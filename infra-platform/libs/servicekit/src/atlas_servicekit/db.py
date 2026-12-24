@@ -15,7 +15,7 @@ from typing import Any
 import sqlalchemy as sa
 from atlas_appconfig.db import JSONType as JSONTypeNullable
 from atlas_appconfig.db import UTCDateTime as StrictUTCDateTime
-from atlas_appconfig.db import UUIDType
+from atlas_appconfig.db import UUIDType, affected
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
@@ -35,6 +35,7 @@ __all__ = [
     "Sessions",
     "UTCDateTime",
     "UUIDType",
+    "affected",
     "make_engine",
     "make_sessions",
     "transaction",

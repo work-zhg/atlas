@@ -11,31 +11,48 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from atlas_lifecycle import Drain
 from atlas_notices import Notices
 from atlas_tenancy import TenantScope
+from atlas_ucclient import Level, LevelName
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..access import Action, ActionPolicy, TeamLevel
+from ..access import AccessControl, Action, ActionPolicy, MarketLevel, NameOut, Principal
+from ..agentplatform import UploadedOut
 from ..db.session import get_sessionmaker
 from ..errors import Conflict, Forbidden, Invalid
 from ..notices import PROCESS_CHANGED
 from ..params import MB, UPLOAD_MAX_MB, teamflow_config
+from ..process.form_values import FormOut
+from ..process.models import Decision, Process, ProcessNode, ReviewStage
+from ..process.status import NodeStatus, ProcessStatus
+from ..structure import StructureOut, structure_out
+from ..teams.members import PersonOut
 from .deps import (
     AccessDep,
     Limit,
     Offset,
     PeopleDep,
     PrincipalDep,
+    Services,
     ServicesDep,
     build_services,
 )
 from .views import (
+    EventOut,
+    InstructionOut,
+    NodeOut,
+    NotificationOut,
+    ProcessOut,
+    ReviewOut,
+    SessionOut,
+    SubmissionOut,
     event_out,
     instruction_out,
     node_out,
@@ -57,27 +74,36 @@ _STREAM_PAGE = 500
 # ───────────────────────────── 我、选人
 
 
+class MeOut(TypedDict):
+    id: str
+    name: str
+    tenant_id: str
+    operations: list[str]
+    system_tenant: bool
+    all_teams_level: LevelName
+    market: MarketLevel
+
+
 @router.get("/me")
-async def me(p: PrincipalDep, access: AccessDep) -> dict[str, Any]:
+async def me(p: PrincipalDep, access: AccessDep) -> MeOut:
     return {
         "id": str(p.uid),
         "name": p.snapshot.name,
         "tenant_id": str(p.tenant),
         "operations": sorted(p.snapshot.operations),
-        "menus": list(p.snapshot.menus),
         "system_tenant": p.snapshot.system_tenant,
-        "all_teams_level": p.snapshot.team_all,
-        "market": access.market_level(p).value,
+        "all_teams_level": p.snapshot.team_all.code,
+        "market": access.market_level(p),
     }
 
 
 @router.get("/people")
-async def people(p: PrincipalDep, svc: ServicesDep, q: str | None = None) -> list[dict[str, Any]]:
+async def people(p: PrincipalDep, svc: ServicesDep, q: str | None = None) -> list[PersonOut]:
     return await svc.teams.members_acl.people(q)
 
 
 @router.get("/people/names")
-async def people_names(p: PrincipalDep, people: PeopleDep, ids: str = "") -> dict[str, Any]:
+async def people_names(p: PrincipalDep, people: PeopleDep, ids: str = "") -> dict[str, NameOut]:
     uids = []
     for raw in ids.split(","):
         try:
@@ -109,13 +135,41 @@ class SubmitIn(BaseModel):
 
 
 class VoteIn(BaseModel):
-    decision: Literal["approve", "reject"]
+    decision: Decision
     comment: str | None = None
     return_to: str | None = None
 
 
 class TerminateIn(BaseModel):
     reason: str | None = None
+
+
+class WaitingStep(TypedDict):
+    node_id: str
+    kind: ReviewStage
+
+
+class StepBrief(TypedDict):
+    id: str
+    name: str
+    status: NodeStatus
+    round: int
+    #: 这一步现在谁负责；数字员工开工后是锁定的那个，之前是角色当前分配的
+    executors: list[str]
+    atlas_agent_id: str | None
+
+
+class ProcessRow(ProcessOut):
+    nodes: list[StepBrief]
+    #: 等我评审的步骤
+    todos: list[WaitingStep]
+    #: 最近一条事件的时间
+    updated_at: str | None
+
+
+class ProcessPageOut(TypedDict):
+    data: list[ProcessRow]
+    total: int
 
 
 @router.get("/projects/{project_id}/processes")
@@ -130,14 +184,14 @@ async def list_processes(
     mine: bool = False,
     limit: Limit = 20,
     offset: Offset = 0,
-) -> dict[str, Any]:
+) -> ProcessPageOut:
     """一页流程：等我评审的排最前，其余按编号倒序。
 
     mine = 只看和我有关的：我发起的、等我评审的、我担任执行角色的。
     """
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
-    todos: dict[UUID, list[dict[str, str]]] = {}
+    todos: dict[UUID, list[WaitingStep]] = {}
     for t in await svc.inbox.todos(p.uid, project_uuid=pr.uuid):
         todos.setdefault(t.process_uuid, []).append({"node_id": t.node_id, "kind": t.kind})
     procs, total = await svc.process.page(
@@ -156,7 +210,7 @@ async def list_processes(
     # 谁负责：各角色现在的人、数字员工
     tables = await svc.process.roles_of(pr.uuid, procs)
     nodes_of = await svc.process.nodes_of(ids)
-    out = []
+    out: list[ProcessRow] = []
     for proc in procs:
         table = tables[proc.template_version_uuid]
         out.append(
@@ -166,7 +220,7 @@ async def list_processes(
                     {
                         "id": n.node_id,
                         "name": n.name,
-                        "status": n.status,
+                        "status": NodeStatus(n.status),
                         "round": n.round,
                         "executors": [str(u) for u in table.members.get(n.exec_role, [])],
                         "atlas_agent_id": n.atlas_agent_id
@@ -174,9 +228,8 @@ async def list_processes(
                     }
                     for n in nodes_of[proc.uuid]
                 ],
-                #: 等我评审的步骤
                 "todos": todos.get(proc.uuid, []),
-                "updated_at": at.isoformat() if (at := touched.get(proc.uuid)) else None,
+                "updated_at": iso(touched.get(proc.uuid)),
             }
         )
     return {"data": out, "total": total}
@@ -185,7 +238,7 @@ async def list_processes(
 @router.post("/projects/{project_id}/processes", status_code=201)
 async def start_process(
     project_id: UUID, body: StartIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ProcessOut:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_RUN, pr.team_uuid)
     proc = await svc.process.start(
@@ -194,28 +247,53 @@ async def start_process(
     return process_out(proc)
 
 
-async def _process(svc: Any, access: Any, p: Any, process_id: UUID, action: Action) -> Any:
+async def _process(
+    svc: Services, access: AccessControl, p: Principal, process_id: UUID, action: Action
+) -> Process:
     proc = await svc.process.get(process_id)
     await access.require(p, action, proc.team_uuid)
     return proc
 
 
+class OpenReviewOut(TypedDict):
+    stage: ReviewStage
+    reviewers: list[str]
+    i_can_vote: bool
+
+
+class ProcessNodeOut(NodeOut):
+    executors: list[str]
+    i_am_executor: bool
+    session: SessionOut
+    open_review: OpenReviewOut | None
+    latest_submission: SubmissionOut | None
+
+
+class ProcessDetailOut(ProcessOut):
+    structure: StructureOut
+    nodes: list[ProcessNodeOut]
+    roles: dict[str, list[str]]
+    can_run: bool
+    can_terminate: bool
+
+
 @router.get("/processes/{process_id}")
 async def get_process(
     process_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ProcessDetailOut:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     s = await svc.process.structure_of(proc)
     table = await svc.process.roles(proc)
-    can_run = p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0]) and (
-        await access.team_level(p, proc.team_uuid)
-    ).at_least(TeamLevel.WRITE)
+    can_run = (
+        p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0])
+        and (await access.team_level(p, proc.team_uuid)) >= Level.WRITE
+    )
     rows = (await svc.process.nodes_of([proc.uuid]))[proc.uuid]
     ids = [n.uuid for n in rows]
     sessions = await svc.collab.sessions_of(ids)
     reviews = await svc.process.open_reviews(ids)
     submitted = await svc.process.latest_submissions(ids)
-    nodes = []
+    nodes: list[ProcessNodeOut] = []
     for n in rows:
         ns, rr, last = sessions.get(n.uuid), reviews.get(n.uuid), submitted.get(n.uuid)
         executor = p.uid in table.members.get(n.exec_role, [])
@@ -241,29 +319,39 @@ async def get_process(
         )
     return {
         **process_out(proc),
-        "structure": s,
+        "structure": structure_out(s),
         "nodes": nodes,
         "roles": {k: [str(u) for u in v] for k, v in table.members.items()},
         "can_run": can_run,
         "can_terminate": can_run
-        and proc.status == "running"
+        and proc.status == ProcessStatus.RUNNING
         and (
-            proc.started_by == p.uid
-            or (await access.team_level(p, proc.team_uuid)).at_least(TeamLevel.OWNER)
+            proc.started_by == p.uid or (await access.team_level(p, proc.team_uuid)) >= Level.OWNER
         ),
     }
+
+
+class NodeDetailOut(NodeOut):
+    process: ProcessOut
+    executors: list[str]
+    i_am_executor: bool
+    session: SessionOut
+    submissions: list[SubmissionOut]
+    reviews: list[ReviewWithFilesOut]
+    instructions: list[InstructionOut]
 
 
 @router.get("/processes/{process_id}/nodes/{node_id}")
 async def get_node(
     process_id: UUID, node_id: str, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> NodeDetailOut:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     n = await svc.process.node(proc, node_id)
     executors = await svc.process.executors(proc, n)
-    can_run = p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0]) and (
-        await access.team_level(p, proc.team_uuid)
-    ).at_least(TeamLevel.WRITE)
+    can_run = (
+        p.has(ActionPolicy.rule(Action.PROCESS_RUN)[0])
+        and (await access.team_level(p, proc.team_uuid)) >= Level.WRITE
+    )
     ns = await svc.collab.session_of(n.uuid)
     executor = p.uid in executors and can_run
     return {
@@ -278,12 +366,17 @@ async def get_node(
     }
 
 
-async def _reviews_out(svc: Any, n: Any) -> list[dict[str, Any]]:
+class ReviewWithFilesOut(ReviewOut):
+    #: 这一轮审的文件：准出是本步骤的提交，准入是上一步的提交
+    files: list[str]
+
+
+async def _reviews_out(svc: Services, n: ProcessNode) -> list[ReviewWithFilesOut]:
     """评审记录：每一轮带上它审的文件（准出是本节点的提交，准入是上游的提交）。"""
     reviews = await svc.process.reviews(n)
     ids = [UUID(x) for r, _ in reviews for x in r.submissions]
     subs = await svc.process.submissions_by_uuid(ids)
-    out = []
+    out: list[ReviewWithFilesOut] = []
     for r, votes in reviews:
         files = [path for x in r.submissions if (sub := subs.get(UUID(x))) for path in sub.paths]
         out.append({**review_out(r, votes), "files": files})
@@ -293,7 +386,7 @@ async def _reviews_out(svc: Any, n: Any) -> list[dict[str, Any]]:
 # ───────────────────────────── 流程表单
 
 
-async def _agent_node(svc: Any, request: Request, process_id: UUID) -> str:
+async def _agent_node(svc: Services, request: Request, process_id: UUID) -> str:
     """数字员工的调用：按 MCP 网关转来的会话号找它所在的节点，要是这条流程的、会话在协同中。"""
     ns = await svc.collab.node_of_thread((request.headers.get("x-thread-id") or "").strip())
     if ns is None or ns.process_uuid != process_id:
@@ -301,7 +394,7 @@ async def _agent_node(svc: Any, request: Request, process_id: UUID) -> str:
     if ns.state != "active":
         raise Conflict("NODE_SESSION_PAUSED", "这个节点现在不能改表单：在评审中、被接管或已停下")
     _, n = await svc.process.node_by_uuid(ns.node_uuid)
-    return str(n.node_id)
+    return n.node_id
 
 
 @router.get("/processes/{process_id}/form")
@@ -312,7 +405,7 @@ async def get_form(
     access: AccessDep,
     svc: ServicesDep,
     node: str | None = None,
-) -> dict[str, Any]:
+) -> FormOut:
     """读表单：字段（定义 + value 存的值、input 接口写法、text 给人看的）、规则、进行中的节点还缺
     哪些（missing）、交过不能清空的（locked）；带了阶段再给这个阶段要填和能改的（stage）。"""
     if p.delegated:
@@ -330,9 +423,9 @@ async def update_form(
     p: PrincipalDep,
     access: AccessDep,
     svc: ServicesDep,
-) -> dict[str, Any]:
+) -> FormOut:
     """改表单：只交改了的字段，按字段合并；按表单规则查，有一条不过整次不改（422，details.violations）。"""
-    if p.delegated:
+    if p.delegated and p.auth_uid is not None:
         node = await _agent_node(svc, request, process_id)
         view = await svc.process.update_form(
             process_id, body.changes, actor=p.auth_uid, node_id=node, agent=True
@@ -348,7 +441,7 @@ async def update_form(
 @router.post("/processes/{process_id}/nodes/{node_id}/begin")
 async def begin_node(
     process_id: UUID, node_id: str, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> NodeOut:
     await _process(svc, access, p, process_id, Action.PROCESS_RUN)
     return node_out(await svc.process.begin(process_id, node_id, actor=p.uid))
 
@@ -361,7 +454,7 @@ async def submit(
     p: PrincipalDep,
     access: AccessDep,
     svc: ServicesDep,
-) -> dict[str, Any]:
+) -> ReviewOut:
     await _process(svc, access, p, process_id, Action.PROCESS_RUN)
     rr = await svc.process.submit(process_id, node_id, body.paths, actor=p.uid)
     return review_out(rr, [])
@@ -375,7 +468,7 @@ async def vote(
     p: PrincipalDep,
     access: AccessDep,
     svc: ServicesDep,
-) -> dict[str, Any]:
+) -> NodeOut:
     await _process(svc, access, p, process_id, Action.PROCESS_RUN)
     n = await svc.process.vote(
         process_id, node_id, body.decision, body.comment, body.return_to, actor=p.uid
@@ -386,9 +479,9 @@ async def vote(
 @router.post("/processes/{process_id}/terminate")
 async def terminate(
     process_id: UUID, body: TerminateIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ProcessOut:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_RUN)
-    owner = (await access.team_level(p, proc.team_uuid)).at_least(TeamLevel.OWNER)
+    owner = (await access.team_level(p, proc.team_uuid)) >= Level.OWNER
     return process_out(
         await svc.process.terminate(process_id, body.reason, actor=p.uid, is_owner=owner)
     )
@@ -403,14 +496,14 @@ async def trace(
     after: int = 0,
     node: str | None = None,
     type: list[str] | None = Query(default=None),
-) -> list[dict[str, Any]]:
+) -> list[EventOut]:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     return [
         event_out(e) for e in await svc.process.events(proc, after=after, node_id=node, types=type)
     ]
 
 
-@router.get("/processes/{process_id}/stream")
+@router.get("/processes/{process_id}/stream", response_class=StreamingResponse)
 async def stream(
     process_id: UUID,
     request: Request,
@@ -467,10 +560,27 @@ async def stream(
 # ───────────────────────────── 流程空间
 
 
+class SpaceEntryOut(TypedDict):
+    path: str
+    name: str
+    is_dir: bool
+    size: int | None
+    modified_at: str | None
+    node: str | None
+    uploaded_by: str | None
+
+
+class SpaceOut(TypedDict):
+    dir: str
+    truncated: bool
+    upload_max_bytes: int
+    entries: list[SpaceEntryOut]
+
+
 @router.get("/processes/{process_id}/space")
 async def space_list(
     process_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, dir: str = ""
-) -> dict[str, Any]:
+) -> SpaceOut:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_VIEW)
     got = await svc.spaces.list(proc.space_uuid, dir)
     uploads = {
@@ -478,8 +588,8 @@ async def space_list(
         for e in await svc.process.events(proc, types=["space.uploaded"], limit=5000)
     }
     return {
-        "dir": got["dir"],
-        "truncated": got["truncated"],
+        "dir": got.dir,
+        "truncated": got.truncated,
         #: 上传的单个文件上限（系统参数 space.upload_max_mb）：页面上提示用
         "upload_max_bytes": await teamflow_config().get(UPLOAD_MAX_MB) * MB,
         "entries": [
@@ -492,12 +602,12 @@ async def space_list(
                 "node": x.node,
                 "uploaded_by": uploads.get(x.path),
             }
-            for x in got["entries"]
+            for x in got.entries
         ],
     }
 
 
-@router.get("/processes/{process_id}/space/download")
+@router.get("/processes/{process_id}/space/download", response_class=StreamingResponse)
 async def space_download(
     process_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, path: str
 ) -> StreamingResponse:
@@ -520,7 +630,7 @@ async def space_upload(
     access: AccessDep,
     svc: ServicesDep,
     path: str,
-) -> dict[str, Any]:
+) -> UploadedOut:
     proc = await _process(svc, access, p, process_id, Action.PROCESS_RUN)
     data = await request.body()
     limit_mb = await teamflow_config().get(UPLOAD_MAX_MB)
@@ -528,7 +638,7 @@ async def space_upload(
         raise Invalid("FILE_TOO_LARGE", f"单个文件不能超过 {limit_mb} MB")
     got = await svc.spaces.upload(proc.space_uuid, path, data)
     await svc.process.record(
-        proc.uuid, "space.uploaded", actor=p.uid, path=got.get("path") or path, size=len(data)
+        proc.uuid, "space.uploaded", actor=p.uid, path=got["path"], size=len(data)
     )
     return got
 
@@ -540,14 +650,24 @@ class ReadIn(BaseModel):
     ids: list[UUID] | None = None
 
 
-class BindIn(BaseModel):
+class BindAccountIn(BaseModel):
     account: str
 
 
+class TodoOut(TypedDict):
+    kind: ReviewStage
+    process_id: str
+    process_code: str
+    process_title: str
+    project_id: str
+    team_id: str
+    node_id: str
+    node_name: str
+    since: str
+
+
 @router.get("/todos")
-async def todos(
-    p: PrincipalDep, svc: ServicesDep, project_id: UUID | None = None
-) -> list[dict[str, Any]]:
+async def todos(p: PrincipalDep, svc: ServicesDep, project_id: UUID | None = None) -> list[TodoOut]:
     return [
         {
             "kind": t.kind,
@@ -558,10 +678,16 @@ async def todos(
             "team_id": str(t.team_uuid),
             "node_id": t.node_id,
             "node_name": t.node_name,
-            "since": t.since.isoformat(),
+            "since": iso(t.since),
         }
         for t in await svc.inbox.todos(p.uid, project_uuid=project_id)
     ]
+
+
+class NotificationPageOut(TypedDict):
+    unread: int
+    items: list[NotificationOut]
+    next_cursor: str | None
 
 
 @router.get("/notifications")
@@ -571,7 +697,7 @@ async def notifications(
     unread: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     cursor: Annotated[str | None, Query(description="上一页的 next_cursor")] = None,
-) -> dict[str, Any]:
+) -> NotificationPageOut:
     """我的通知，最近改过的在前。unread（数字）是全部未读的条数，和翻到第几页无关。"""
     page = await svc.inbox.notifications(p.uid, unread_only=unread, limit=limit, cursor=cursor)
     return {
@@ -594,7 +720,7 @@ async def my_channels(p: PrincipalDep, svc: ServicesDep) -> dict[str, str]:
 
 @router.put("/me/channels/{channel}")
 async def bind_channel(
-    channel: str, body: BindIn, p: PrincipalDep, svc: ServicesDep
+    channel: str, body: BindAccountIn, p: PrincipalDep, svc: ServicesDep
 ) -> dict[str, str]:
     b = await svc.inbox.bind(p.uid, channel, body.account)
     return {b.channel: b.account}

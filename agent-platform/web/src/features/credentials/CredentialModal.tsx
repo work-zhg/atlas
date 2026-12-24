@@ -64,6 +64,8 @@ function customSite(hostPort: string, host: string): CredentialSite {
     ssh: hostPort,
     hosts: [host],
     code_host: false,
+    add_key_url: null,
+    instance_id: null,
     can_manage_keys: false,
     healthy: true,
     changed: false,

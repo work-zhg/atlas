@@ -40,13 +40,13 @@ class PrivateKeyRejected(AppError):
     """不是一把能用的私钥。message 直接给用户看。"""
 
     status_code = 400
-    kind = "invalid_private_key"
+    code = "INVALID_PRIVATE_KEY"
 
 
 class PassphraseRequired(PrivateKeyRejected):
     """设了口令、没给口令：页面据此让用户输一次。"""
 
-    kind = "private_key_passphrase_required"
+    code = "PRIVATE_KEY_PASSPHRASE_REQUIRED"
 
 
 _PUBLIC_PREFIXES = ("ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-")
@@ -86,6 +86,7 @@ class OpenSshPrivateKey:
         pem = f"-----BEGIN {tag}\n{body}\n-----END {tag}\n"
         password = passphrase.get_secret_value().encode() if passphrase else None
         comment = ""
+        key: object
         if label == "OPENSSH":
             blob = _b64(body)
             encrypted = _openssh_encrypted(blob)
@@ -216,9 +217,10 @@ def _openssh_comment(blob: bytes, password: bytes | None) -> str:
         r.string()  # 公钥
         section = r.string()
         if cipher != "none":
-            section = _decrypt(section, cipher, kdf, kdf_options, password)
-            if section is None:
+            plain = _decrypt(section, cipher, kdf, kdf_options, password)
+            if plain is None:
                 return ""
+            section = plain
         s = _Reader(section)
         if s.u32() != s.u32():
             return ""

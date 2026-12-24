@@ -18,7 +18,19 @@ import httpx
 from atlas_servicekit import internal_client
 
 from .faults import Fault, UserCenterFault, classify
-from .models import Accessible, AuthzSnapshot, Grant, Level
+from .models import (
+    Accessible,
+    AuthzSnapshot,
+    DeptInfo,
+    DigitalEmployeeInfo,
+    Grant,
+    GrantInfo,
+    HolderInfo,
+    Level,
+    TenantInfo,
+    UserDetail,
+    UserInfo,
+)
 
 __all__ = ["UserCenterClient", "identity_headers"]
 
@@ -137,20 +149,20 @@ class UserCenterClient:
 
     # ───────────────────────────── 人、部门、企业
 
-    async def user(self, uid: str | UUID) -> dict[str, Any] | None:
+    async def user(self, uid: str | UUID) -> UserDetail | None:
         """资料（含已停用的），带部门路径、直属上级。"""
         return await self._call("GET", f"/users/{uid}", missing=None, not_found=(404, 422))
 
-    async def user_by_account(self, account: str) -> dict[str, Any] | None:
+    async def user_by_account(self, account: str) -> UserDetail | None:
         return await self._call("GET", f"/users/by-account/{account}", missing=None)
 
-    async def users(self, uids: Collection[str]) -> dict[str, dict[str, Any]]:
+    async def users(self, uids: Collection[str]) -> dict[str, UserInfo]:
         """{用户 id: 基本资料}（含已停用的、数字员工）；查不到的不在结果里。
 
         不是 uuid 的（历史数据、system）用户中心里不会有，混在一批里会让整批被拒：先去掉。
         """
         wanted = [u for u in dict.fromkeys(uids) if _is_uuid(u)]
-        out: dict[str, dict[str, Any]] = {}
+        out: dict[str, UserInfo] = {}
         for ids in _batches(wanted):
             rows = await self._call("POST", "/users/batch", json={"ids": ids})
             out |= {str(u["id"]): u for u in rows or ()}
@@ -158,14 +170,14 @@ class UserCenterClient:
 
     async def search_users(
         self, q: str | None, *, size: int = 20, types: str = "human"
-    ) -> list[dict[str, Any]]:
+    ) -> list[UserInfo]:
         """选人：本应用可访问范围内、没停用的。types=human,digital 连数字员工一起。"""
         params = {"q": q or "", "size": size, "types": types}
         return list((await self._call("GET", "/users", params=params))["items"])
 
-    async def all_users(self, *, types: str = "human") -> list[dict[str, Any]]:
+    async def all_users(self, *, types: str = "human") -> list[UserInfo]:
         """本应用可访问范围内没停用的全部人。"""
-        out: list[dict[str, Any]] = []
+        out: list[UserInfo] = []
         page = 1
         while True:
             params = {"types": types, "page": page, "size": _USERS_PAGE}
@@ -176,19 +188,19 @@ class UserCenterClient:
                 return out
             page += 1
 
-    async def depts(self) -> list[dict[str, Any]]:
-        """全部部门：[{id, parent_id, name, leader_id}]，按层级排序。"""
+    async def depts(self) -> list[DeptInfo]:
+        """全部部门，按层级排序。"""
         return list(await self._call("GET", "/depts/tree") or ())
 
-    async def tenants(self) -> list[dict[str, Any]]:
-        """开通了本应用的企业：[{id, code, name, status, is_system}]。"""
+    async def tenants(self) -> list[TenantInfo]:
+        """开通了本应用的企业。"""
         return list(await self._call("GET", "/tenants") or ())
 
     # ───────────────────────────── 数字员工
 
     async def create_digital_employee(
         self, *, external_ref: str, name: str, owner: str | UUID, description: str | None = None
-    ) -> dict[str, Any]:
+    ) -> DigitalEmployeeInfo:
         """同一个 external_ref 重复调用返回同一个。"""
         body = {
             "external_ref": external_ref,
@@ -196,18 +208,24 @@ class UserCenterClient:
             "owner_id": str(owner),
             "description": description,
         }
-        return dict(await self._call("POST", "/digital-employees", json=body))
+        created: DigitalEmployeeInfo = await self._call("POST", "/digital-employees", json=body)
+        return created
 
-    async def digital_employee(self, uid: str | UUID) -> dict[str, Any]:
-        return dict(await self._call("GET", f"/digital-employees/{uid}"))
+    async def digital_employee(self, uid: str | UUID) -> DigitalEmployeeInfo:
+        found: DigitalEmployeeInfo = await self._call("GET", f"/digital-employees/{uid}")
+        return found
 
-    async def update_digital_employee(self, uid: str | UUID, **fields: Any) -> dict[str, Any]:
+    async def update_digital_employee(self, uid: str | UUID, **fields: Any) -> DigitalEmployeeInfo:
         body = {k: str(v) if isinstance(v, UUID) else v for k, v in fields.items()}
-        return dict(await self._call("PATCH", f"/digital-employees/{uid}", json=body))
+        row: DigitalEmployeeInfo = await self._call("PATCH", f"/digital-employees/{uid}", json=body)
+        return row
 
-    async def set_digital_employee_enabled(self, uid: str | UUID, enabled: bool) -> dict[str, Any]:
+    async def set_digital_employee_enabled(
+        self, uid: str | UUID, enabled: bool
+    ) -> DigitalEmployeeInfo:
         action = "enable" if enabled else "disable"
-        return dict(await self._call("POST", f"/digital-employees/{uid}/{action}"))
+        row: DigitalEmployeeInfo = await self._call("POST", f"/digital-employees/{uid}/{action}")
+        return row
 
     # ───────────────────────────── 数据权限：查
 
@@ -261,11 +279,9 @@ class UserCenterClient:
         )
         return {c: str(body["levels"].get(c) or Level.NONE.name) for c in data_codes}
 
-    async def acl(
-        self, data_code: str, data_ids: Collection[str]
-    ) -> dict[str, list[dict[str, Any]]]:
+    async def acl(self, data_code: str, data_ids: Collection[str]) -> dict[str, list[GrantInfo]]:
         """{数据 id: 授权明细}；还没登记的是空列表。"""
-        out: dict[str, list[dict[str, Any]]] = {}
+        out: dict[str, list[GrantInfo]] = {}
         for ids in _batches(dict.fromkeys(data_ids)):
             body = await self._call(
                 "POST",
@@ -278,8 +294,8 @@ class UserCenterClient:
 
     async def holders(
         self, data_code: str, data_id: str, *, min_level: str = "READ"
-    ) -> list[dict[str, Any]]:
-        """实际有权限的人（部门、「全部」级别都展开到人）：[{user, permission}]。"""
+    ) -> list[HolderInfo]:
+        """实际有权限的人（部门、「全部」级别都展开到人）。"""
         params = {"data_code": data_code, "data_id": data_id, "min": min_level}
         rows = await self._call("GET", "/data-permissions/holders", missing=(), params=params)
         return list(rows or ())

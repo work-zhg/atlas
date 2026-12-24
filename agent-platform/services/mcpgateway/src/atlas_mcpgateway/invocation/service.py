@@ -36,8 +36,8 @@ from ..access.authorization import Authorization
 from ..access.identity import use_outbound
 from ..access.key_access import AccessCache, KeyAccess
 from ..access.usercenter import UserCenter
-from ..catalog.repository import AnyService, AnyTool, ServiceRepository
-from ..db.models import ApiKey
+from ..catalog.repository import ServiceRepository
+from ..db.models import AnyService, AnyTool, ApiKey
 from ..errors import Unavailable
 from ..keys.service import ApiKeys
 from ..upstream import InvalidArguments, UpstreamError, UpstreamUnavailable

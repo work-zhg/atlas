@@ -17,7 +17,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TypedDict
 from uuid import UUID
 
 import jwt
@@ -59,6 +59,19 @@ def _raw(pub: Ed25519PublicKey) -> bytes:
 def kid_of(pub: Ed25519PublicKey) -> str:
     """kid = 公钥指纹：同一把钥匙在哪都是同一个 kid，不用另外配置。"""
     return "k-" + hashlib.sha256(_raw(pub)).hexdigest()[:16]
+
+
+class JwksKey(TypedDict):
+    kty: str
+    crv: str
+    kid: str
+    x: str
+    use: str
+    alg: str
+
+
+class JwksOut(TypedDict):
+    keys: list[JwksKey]
 
 
 class KeyRing:
@@ -134,7 +147,7 @@ class KeyRing:
         except (jwt.PyJWTError, ValueError, TypeError) as exc:
             raise TokenError("TOKEN_INVALID") from exc
 
-    def jwks(self) -> dict[str, Any]:
+    def jwks(self) -> JwksOut:
         return {
             "keys": [
                 {

@@ -14,15 +14,16 @@
 
 from __future__ import annotations
 
+import builtins
 import posixpath
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..agentplatform import UploadedOut
 from ..errors import Conflict, Invalid, NotFound, TFError
 from .atlas import AtlasWorkspaces
 from .models import FlowSpace, SpaceStatus
@@ -60,6 +61,14 @@ class SpaceEntry:
     modified_at: str | None
     #: 属于哪个节点：按第一层目录推
     node: str | None
+
+
+@dataclass(frozen=True)
+class SpaceListing:
+    dir: str
+    entries: list[SpaceEntry]
+    #: 太多了，只列了前面的
+    truncated: bool
 
 
 class FlowSpaces:
@@ -121,7 +130,7 @@ class FlowSpaces:
         if not SpaceStatus(s.status).readable:
             raise Conflict("SPACE_UNAVAILABLE", "流程空间已释放")
 
-    async def list(self, space_uuid: UUID, dir: str = "") -> dict[str, Any]:
+    async def list(self, space_uuid: UUID, dir: str = "") -> SpaceListing:
         s = await self.get(space_uuid)
         self._readable(s)
         d = SpacePath.of(dir, allow_root=True)
@@ -146,20 +155,20 @@ class FlowSpaces:
                     p.split("/", 1)[0] if "/" in p else None,
                 )
             )
-        return {"dir": d, "entries": entries, "truncated": bool(got.get("truncated"))}
+        return SpaceListing(d, entries, bool(got.get("truncated")))
 
     async def read(self, space_uuid: UUID, path: str) -> tuple[int, AsyncIterator[bytes]]:
         s = await self.get(space_uuid)
         self._readable(s)
         return await self.atlas.read(s.uuid, SpacePath.of(path))
 
-    async def upload(self, space_uuid: UUID, path: str, data: bytes) -> dict[str, Any]:
+    async def upload(self, space_uuid: UUID, path: str, data: bytes) -> UploadedOut:
         s = await self.get(space_uuid)
         if not s.can_write():
             raise Conflict("SPACE_READONLY", "流程已经结束，流程空间只读")
         return await self.atlas.write(s.uuid, SpacePath.of(path), data)
 
-    async def exists(self, space_uuid: UUID, paths: list[str]) -> list[str]:
+    async def exists(self, space_uuid: UUID, paths: builtins.list[str]) -> builtins.list[str]:
         """→ 不存在的路径。"""
         s = await self.get(space_uuid)
         self._readable(s)

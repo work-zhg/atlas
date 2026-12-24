@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
+from ..db.models import MetadataType
 from ..errors import Invalid
 
 __all__ = ["BUILTIN_FIELDS", "FieldDef", "normalize_value"]
@@ -17,8 +18,7 @@ __all__ = ["BUILTIN_FIELDS", "FieldDef", "normalize_value"]
 @dataclass(frozen=True)
 class FieldDef:
     name: str
-    #: string | number | date | enum
-    type: str
+    type: MetadataType
     multi: bool = False
     options: tuple[str, ...] = ()
     description: str = ""

@@ -37,7 +37,7 @@ from ..repositories.thread_context import ThreadContextRepository
 from ..sandbox.component import SandboxComponent
 from ..sandbox.native import WorkspaceRef
 from ..schemas.agent import AgentSpecIn
-from ..schemas.device import ThreadDeviceOut
+from ..schemas.device import DeviceState, ThreadDeviceOut
 from ..schemas.thread import (
     MessageListOut,
     ThreadApprovalOut,
@@ -45,6 +45,7 @@ from ..schemas.thread import (
     ThreadListOut,
     ThreadModelOut,
     ThreadOut,
+    ThreadRunState,
     ThreadUpdate,
 )
 from .agent_events import AgentArchived
@@ -74,7 +75,7 @@ def _to_out(
         agent_name=agent.name,
         agent_avatar_key=agent.avatar_key,
         title=thread.title,
-        title_source=thread.title_source,  # type: ignore[arg-type]
+        title_source=thread.title_source,
         status=thread.status,  # type: ignore[arg-type]
         parent_thread_id=thread.parent_thread_uuid,
         subagent_name=thread.subagent_name,
@@ -88,7 +89,7 @@ def _to_out(
         device=device,
         subagent_thread_count=subagent_thread_count,
         active_run_id=active_run_id,
-        last_run=last_run,
+        last_run=ThreadRunState(**last_run) if last_run is not None else None,
         message_count=thread.message_count,
         compact_count=compact_count,
         latest_state=thread.latest_state,
@@ -98,7 +99,7 @@ def _to_out(
 
 
 def _device_of(
-    thread: Thread, device: Device | None, status: str = "unknown"
+    thread: Thread, device: Device | None, status: DeviceState = "unknown"
 ) -> ThreadDeviceOut | None:
     """本机 CLI 会话跑在哪（对话头部的「设备名 · 本机路径」）。"""
     if thread.device_uuid is None or not thread.device_project_dir:
@@ -246,7 +247,7 @@ class ThreadService:
             return None
         device = await DeviceRepository(self._session).get(thread.device_uuid)
         gateway = DeviceGateway(self._settings)
-        status = "unknown"
+        status: DeviceState = "unknown"
         if device is not None and device.status == "active" and gateway.configured:
             try:
                 online = await gateway.presence(str(thread.device_uuid)) is not None

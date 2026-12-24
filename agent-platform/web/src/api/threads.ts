@@ -11,11 +11,7 @@ import {
 import { http } from "@/lib/http";
 import { qk } from "./keys";
 import type {
-  Page,
-  PreviewSessionOut,
-  Thread,
   ThreadCreate,
-  WorkspaceFilesOut,
 } from "./types";
 
 /** 会话列表 —— keyset 游标分页（文档 §11，不用 OFFSET）。 */
@@ -32,7 +28,7 @@ export function useThreads(status?: string, filter: ThreadFilter = {}) {
     queryKey: [...qk.threads.list(status), { q, origin }],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      http.get<Page<Thread>>("/v1/threads", { status, q: q || undefined, origin, cursor: pageParam, limit: 30 }),
+      http.get("/v1/threads", { status, q: q || undefined, origin, cursor: pageParam, limit: 30 }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     // 列表上有「运行中 / 待审批」的会话时定时刷新徽标；全部安静时不轮询
     refetchInterval: (query) =>
@@ -52,7 +48,7 @@ export { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/
 export function useCreateThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: ThreadCreate) => http.post<Thread>("/v1/threads", body),
+    mutationFn: (body: ThreadCreate) => http.post("/v1/threads", body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
   });
 }
@@ -61,7 +57,7 @@ export function useRenameThread(threadId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (title: string) =>
-      http.patch<Thread>(`/v1/threads/${threadId}`, { title }),
+      http.patch(`/v1/threads/${threadId}`, { title }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
   });
 }
@@ -69,7 +65,7 @@ export function useRenameThread(threadId: string) {
 export function useDeleteThread() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (threadId: string) => http.del<void>(`/v1/threads/${threadId}`),
+    mutationFn: (threadId: string) => http.del(`/v1/threads/${threadId}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
   });
 }
@@ -83,7 +79,7 @@ export function useDeleteThread() {
 export function useThreadFiles(threadId: string | undefined, running: boolean) {
   return useQuery({
     queryKey: ["threads", "files", threadId ?? ""],
-    queryFn: () => http.get<WorkspaceFilesOut>(`/v1/threads/${threadId}/files`),
+    queryFn: () => http.get(`/v1/threads/${threadId}/files`),
     enabled: Boolean(threadId),
     refetchInterval: running ? 10_000 : false,
   });
@@ -98,7 +94,7 @@ export function useThreadFiles(threadId: string | undefined, running: boolean) {
 export function usePreviewSession(threadId: string | undefined) {
   return useQuery({
     queryKey: ["threads", "preview", threadId ?? ""],
-    queryFn: () => http.post<PreviewSessionOut>(`/v1/threads/${threadId}/files/preview`),
+    queryFn: () => http.post(`/v1/threads/${threadId}/files/preview`),
     enabled: Boolean(threadId),
     staleTime: 50 * 60_000,
     refetchOnWindowFocus: false,
@@ -155,7 +151,7 @@ export async function downloadThreadFile(threadId: string, path: string): Promis
 export async function uploadThreadFile(threadId: string, file: File): Promise<string> {
   try {
     const query = { path: `uploads/${file.name}` };
-    return (await http.putFile<{ path: string }>(`/v1/threads/${threadId}/files`, file, query)).path;
+    return (await http.putFile(`/v1/threads/${threadId}/files`, file, query)).path;
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
     throw new ApiError(e.status, e.code, `「${file.name}」上传失败：${e.message}`, e.details, e.requestId);

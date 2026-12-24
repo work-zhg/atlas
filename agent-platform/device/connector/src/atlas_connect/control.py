@@ -84,6 +84,6 @@ async def ask(path: Path, req: dict[str, Any]) -> dict[str, Any] | None:
     try:
         writer.write(json.dumps(req).encode() + b"\n")
         await writer.drain()
-        return json.loads(await reader.readline())  # type: ignore[no-any-return]
+        return json.loads(await reader.readline())
     finally:
         writer.close()

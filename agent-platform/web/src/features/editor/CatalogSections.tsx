@@ -162,7 +162,7 @@ export function SkillsSection({
             value={null}
             showSearch
             optionFilterProp="label"
-            onChange={(slug: string) => onChange([...skills, { slug, version: bySlug.get(slug)?.latest }])}
+            onChange={(slug: string) => onChange([...skills, { slug, version: bySlug.get(slug)?.latest ?? null }])}
             options={(catalog?.data ?? [])
               .filter((s) => s.latest != null && !skills.some((k) => k.slug === s.slug))
               .map((s) => ({ value: s.slug, label: `${s.slug} · v${s.latest} · ${s.description ?? ""}` }))}

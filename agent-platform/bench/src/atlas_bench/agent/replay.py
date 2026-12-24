@@ -32,9 +32,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean
-from typing import Any
+from typing import Any, cast
 
 import yaml
+from openai.types.chat import ChatCompletionMessageFunctionToolCall
 from pydantic import BaseModel, Field
 
 from ..llm import LlmClient
@@ -225,9 +226,9 @@ class Box:
                 "docker", "exec", "-u", "0", box.name, "chown", "-R", "1000:1000", "/workspace"
             )
         if scenario.prepare:
-            code, out = await box.exec(scenario.prepare)
+            code, printed = await box.exec(scenario.prepare)
             if code != 0:
-                raise RuntimeError(f"prepare 失败：{out[-300:]}")
+                raise RuntimeError(f"prepare 失败：{printed[-300:]}")
         if scenario.background:
             # 跑完留个记号：校验前等它（命令其实还在跑的场景，最终状态要等它跑完再看）
             script = f"{scenario.background}; touch {_BG_DONE}"
@@ -261,11 +262,11 @@ class Box:
         if name == "write_file":
             content = str(args.get("content") or "").encode()
             quoted = shlex.quote(path)
-            code, out = await _sh(
+            code, raw = await _sh(
                 "docker", "exec", "-i", "-w", "/workspace", self.name, "sh", "-c",
                 f'mkdir -p "$(dirname {quoted})" && cat > {quoted}', stdin=content,
             )  # fmt: skip
-            return f"Updated file {path}" if code == 0 else f"Error: {out.decode()[-200:]}"
+            return f"Updated file {path}" if code == 0 else f"Error: {raw.decode()[-200:]}"
         return f"Error: unknown tool {name}"
 
     async def verify(self) -> tuple[bool, str]:
@@ -346,10 +347,15 @@ async def replay_once(llm: LlmClient, cfg: ReplayConfig, sc: Scenario, trial: in
         messages = _history_messages(cfg, sc)
         for _ in range(sc.max_steps):
             resp = await llm.raw.chat.completions.create(
-                model=cfg.model, messages=messages, tools=_TOOLS, temperature=0.7
+                model=cfg.model,
+                messages=cast(Any, messages),
+                tools=cast(Any, _TOOLS),
+                temperature=0.7,
             )
             msg = resp.choices[0].message
-            tool_calls = msg.tool_calls or []
+            # 只给了函数工具，不会有别的种类
+            given = msg.tool_calls or []
+            tool_calls = [c for c in given if isinstance(c, ChatCompletionMessageFunctionToolCall)]
             reply: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
             if tool_calls:
                 reply["tool_calls"] = [tc.model_dump(exclude_none=True) for tc in tool_calls]

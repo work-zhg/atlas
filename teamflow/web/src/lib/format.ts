@@ -1,4 +1,4 @@
-import type { Level, MarketTemplate, NodeStatus, ProcessStatus, Rule } from "./types";
+import type { Level, MarketTemplate, NodeStatus, ProcessStatus, ReviewRule } from "./types";
 
 export const LEVEL: Record<Level, { label: string; color: string; hint: string }> = {
   OWNER: { label: "团队管理员", color: "purple", hint: "另外能配置团队、流程模板、项目" },
@@ -8,7 +8,7 @@ export const LEVEL: Record<Level, { label: string; color: string; hint: string }
 };
 
 /** 权限下拉的选项：名字下面一行说能做什么（不在表格下面另写一行说明） */
-export const levelOptions = (levels: Level[]) =>
+export const levelOptions = <L extends Level>(levels: L[]) =>
   levels.map((l) => ({
     value: l,
     label: LEVEL[l].label,
@@ -44,7 +44,7 @@ export const MARKET_STATUS: Record<MarketTemplate["status"], [string, string]> =
   draft: ["还没发布", "warning"],
 };
 
-export const RULE: Record<Rule, string> = { any: "任一人同意", all: "全部同意" };
+export const RULE: Record<ReviewRule, string> = { any: "任一人同意", all: "全部同意" };
 export const STAGE = { admit: "准入", exit: "准出" } as const;
 
 export function dt(iso: string | null | undefined): string {

@@ -82,6 +82,7 @@ export function Decide({ process, node, detail, nameOf, agent, stage }: Props & 
   const [busy, setBusy] = useState(false);
 
   const go = async () => {
+    if (!decision) return;
     setBusy(true);
     try {
       await api.post(`/processes/${process.id}/nodes/${node.id}/votes`, {

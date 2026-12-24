@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from atlas_tenancy import TenantScope
-from sqlalchemy import func, select
+from sqlalchemy import Table, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import AgentVersion, Run, RunEvent, SkillUsageDaily
@@ -76,7 +76,7 @@ class SkillUsageRepository:
             }
             for slug, version in skills
         ]
-        table = SkillUsageDaily.__table__
+        table = cast(Table, SkillUsageDaily.__table__)
         dialect = self._session.bind.dialect.name if self._session.bind else "postgresql"
         if dialect in ("mysql", "mariadb"):
             from sqlalchemy.dialects.mysql import insert as mysql_insert

@@ -1,0 +1,39 @@
+{
+  "name": "@atlas/ops-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "各运营应用共用的底子：外壳、登录和模块权限、运营服务的请求、系统参数 / 系统任务 / 份额三个通用页面（以源码形式被消费方转译）",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ant-design/nextjs-registry": "^1.0.2",
+    "@ant-design/v5-patch-for-react-19": "^1.0.3",
+    "@atlas/api-types": "workspace:*",
+    "@atlas/appconfig-ui": "workspace:*",
+    "@atlas/jobs-ui": "workspace:*",
+    "@atlas/ui": "workspace:*",
+    "@atlas/web-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "antd": "^5.22.0",
+    "next": "^15.1.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.62.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "antd": "^5.22.0",
+    "next": "^15.5.31",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

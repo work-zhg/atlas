@@ -5,7 +5,6 @@
     hierarchical_model  ParentChildIndexProcessor  父块 → 子块；只有子块进向量库。父块切法：
                                                    structure 按标题小节（默认）/ paragraph 按规则 /
                                                    full_doc 整篇
-    qa_model            （P2）
 
 load（写向量库）在 document/runner.py：它要和库表、向量库一起做，放这里会让纯计算层碰 IO。
 
@@ -29,6 +28,7 @@ import copy
 import uuid
 from typing import Any
 
+from ..db.models import DocForm, ProcessRules, RuleMode, SegmentationRule, StructureRule
 from ..errors import Invalid
 from ..parse.docir import Block, DocIR
 from ..ragdoc import Document, path_text, text_hash
@@ -36,9 +36,14 @@ from .cleaner import clean
 from .splitter import RecursiveSplitter
 from .structure import Embed, Parent, StructureChunker, StructureOptions
 
-__all__ = ["AUTOMATIC_RULES", "HIERARCHICAL_DEFAULT_RULES", "STRUCTURE_TEXT_DEFAULTS", "Chunker"]
+__all__ = [
+    "AUTOMATIC_RULES",
+    "HIERARCHICAL_DEFAULT_RULES",
+    "STRUCTURE_TEXT_DEFAULTS",
+    "Chunker",
+]
 
-HIERARCHICAL_DEFAULT_RULES: dict[str, Any] = {
+HIERARCHICAL_DEFAULT_RULES: ProcessRules = {
     "pre_processing_rules": [
         {"id": "remove_extra_spaces", "enabled": True},
         {"id": "remove_urls_emails", "enabled": False},
@@ -53,7 +58,7 @@ HIERARCHICAL_DEFAULT_RULES: dict[str, Any] = {
 }
 
 #: 通用分段按标题切时的默认值。★ 一段要整体进向量模型（bge 输入上限 512 token），上限比父块小
-STRUCTURE_TEXT_DEFAULTS: dict[str, Any] = {
+STRUCTURE_TEXT_DEFAULTS: StructureRule = {
     "max_heading_level": 3,
     "max_length": 800,
     "min_length": 200,
@@ -62,7 +67,7 @@ STRUCTURE_TEXT_DEFAULTS: dict[str, Any] = {
 #: 通用分段的「自动」：按文档结构切 —— 有标题（Markdown / Word 标题，或第 X 章 / 第 X 条）按标题和
 #: 条款切，没有标题就按段落打包；短的同级小节合并、超长的在单元边界再切。
 #: ★ 不再用 Dify 的「按换行切、500 字」：那样一行一段，条款被切碎、标题和正文分家
-AUTOMATIC_RULES: dict[str, Any] = {
+AUTOMATIC_RULES: ProcessRules = {
     "pre_processing_rules": [
         {"id": "remove_extra_spaces", "enabled": True},
         {"id": "remove_urls_emails", "enabled": False},
@@ -73,7 +78,7 @@ AUTOMATIC_RULES: dict[str, Any] = {
 _MIN_LENGTH = 50
 
 
-def _segmentation(raw: Any, *, max_length: int, label: str) -> dict[str, Any]:
+def _segmentation(raw: Any, *, max_length: int, label: str) -> SegmentationRule:
     if not isinstance(raw, dict):
         raise Invalid(f"{label}缺少分段设置")
     sep = raw.get("separator", raw.get("delimiter", "\n"))
@@ -91,8 +96,8 @@ def _segmentation(raw: Any, *, max_length: int, label: str) -> dict[str, Any]:
     return {"separator": sep, "max_tokens": size, "chunk_overlap": overlap}
 
 
-def _structure(raw: Any, *, defaults: dict[str, Any], max_length: int) -> dict[str, Any]:
-    cfg = {**defaults, **(raw if isinstance(raw, dict) else {})}
+def _structure(raw: Any, *, defaults: StructureRule, max_length: int) -> StructureRule:
+    cfg: dict[str, Any] = {**defaults, **(raw if isinstance(raw, dict) else {})}
     try:
         level = int(cfg["max_heading_level"])
         size = int(cfg["max_length"])
@@ -119,8 +124,8 @@ class Chunker:
 
     @staticmethod
     def normalize_rule(
-        mode: str, rules: dict[str, Any] | None, *, doc_form: str, max_length: int
-    ) -> tuple[str, dict[str, Any]]:
+        mode: str, rules: dict[str, Any] | None, *, doc_form: DocForm, max_length: int
+    ) -> tuple[RuleMode, ProcessRules]:
         """校验并补全处理规则，返回 (mode, rules)。doc_form 决定允许的 mode。
 
         rules.parser（§4.2）：auto（按格式路由，默认）| text（只抽纯文本）；默认值不写进规则。
@@ -130,17 +135,17 @@ class Chunker:
         parser = (rules or {}).get("parser") or "auto"
         if parser not in PARSER_OPTIONS:
             raise Invalid(f"parser 只能是 {' / '.join(PARSER_OPTIONS)}")
-        mode, out = _normalize_rule(mode, rules, doc_form=doc_form, max_length=max_length)
+        kind, out = _normalize_rule(mode, rules, doc_form=doc_form, max_length=max_length)
         if parser != "auto":
             out["parser"] = parser
-        return mode, out
+        return kind, out
 
     @staticmethod
     def transform_text(
         documents: list[Document],
         *,
-        doc_form: str,
-        rules: dict[str, Any],
+        doc_form: DocForm,
+        rules: ProcessRules,
         preview_limit: int | None = None,
     ) -> list[Document]:
         """解析结果 → 分段（父子模式带 children）。preview_limit：预览时最多出几段。"""
@@ -199,8 +204,8 @@ class Chunker:
     def transform(
         ir: DocIR,
         *,
-        doc_form: str,
-        rules: dict[str, Any],
+        doc_form: DocForm,
+        rules: ProcessRules,
         preview_limit: int | None = None,
         embed: Embed | None = None,
         doc_title: str | None = None,
@@ -250,17 +255,16 @@ class Chunker:
 
 
 def _normalize_rule(
-    mode: str, rules: dict[str, Any] | None, *, doc_form: str, max_length: int
-) -> tuple[str, dict[str, Any]]:
+    mode: str, rules: dict[str, Any] | None, *, doc_form: DocForm, max_length: int
+) -> tuple[RuleMode, ProcessRules]:
     if doc_form == "hierarchical_model":
         if mode != "hierarchical":
             raise Invalid("父子分段只能用 hierarchical 规则")
-        merged = copy.deepcopy(HIERARCHICAL_DEFAULT_RULES)
-        merged.update(rules or {})
+        merged: dict[str, Any] = {**copy.deepcopy(HIERARCHICAL_DEFAULT_RULES), **(rules or {})}
         parent_mode = merged.get("parent_mode")
         if parent_mode not in ("structure", "paragraph", "full_doc"):
             raise Invalid("parent_mode 只能是 structure、paragraph 或 full_doc")
-        out = {
+        out: ProcessRules = {
             "pre_processing_rules": list(merged.get("pre_processing_rules") or []),
             "parent_mode": parent_mode,
             "subchunk_segmentation": _segmentation(
@@ -277,13 +281,13 @@ def _normalize_rule(
                 defaults=HIERARCHICAL_DEFAULT_RULES["structure"],
                 max_length=max_length,
             )
-        return mode, out
+        return "hierarchical", out
     if doc_form == "text_model":
         if mode == "automatic":
-            return mode, copy.deepcopy(AUTOMATIC_RULES)
+            return "automatic", copy.deepcopy(AUTOMATIC_RULES)
         rules = rules or {}
         if mode == "structure":
-            return mode, {
+            return "structure", {
                 "pre_processing_rules": list(rules.get("pre_processing_rules") or []),
                 "structure": _structure(
                     rules.get("structure"), defaults=STRUCTURE_TEXT_DEFAULTS, max_length=max_length
@@ -291,7 +295,7 @@ def _normalize_rule(
             }
         if mode != "custom":
             raise Invalid("通用分段只能用 automatic、custom 或 structure 规则")
-        return mode, {
+        return "custom", {
             "pre_processing_rules": list(rules.get("pre_processing_rules") or []),
             "segmentation": _segmentation(
                 rules.get("segmentation"), max_length=max_length, label=""
@@ -300,7 +304,7 @@ def _normalize_rule(
     raise Invalid(f"暂不支持的分段结构：{doc_form}")
 
 
-def _splitter(seg: dict[str, Any]) -> RecursiveSplitter:
+def _splitter(seg: SegmentationRule) -> RecursiveSplitter:
     return RecursiveSplitter(
         chunk_size=seg["max_tokens"],
         chunk_overlap=seg["chunk_overlap"],
@@ -330,7 +334,7 @@ def _nodes(text: str, splitter: RecursiveSplitter, meta: dict[str, Any]) -> list
 
 
 def _structure_opts(
-    rules: dict[str, Any], child_max_length: int, embed: Embed | None = None
+    rules: ProcessRules, child_max_length: int, embed: Embed | None = None
 ) -> StructureOptions:
     cfg = rules["structure"]
     return StructureOptions(
@@ -387,7 +391,7 @@ def _parent_nodes(
 
 def _structure_nodes(
     documents: list[Document],
-    rules: dict[str, Any],
+    rules: ProcessRules,
     *,
     child_max_length: int,
     preview_limit: int | None,
@@ -409,7 +413,7 @@ def _structure_nodes(
 # ───────────────────────────────────────────── DocIR 入口（§4.1）
 
 
-def _clean_blocks(ir: DocIR, rules: dict[str, Any]) -> list[Block]:
+def _clean_blocks(ir: DocIR, rules: ProcessRules) -> list[Block]:
     """清洗规则作用到每个块的文本上；表格单元格不动（列名与数字不该被改写）。"""
     out = []
     for b in ir.blocks:
@@ -420,7 +424,7 @@ def _clean_blocks(ir: DocIR, rules: dict[str, Any]) -> list[Block]:
     return out
 
 
-def _structured(doc_form: str, rules: dict[str, Any]) -> int | None:
+def _structured(doc_form: DocForm, rules: ProcessRules) -> int | None:
     """按结构分段时返回子块长度（0 = 不切子块）；不按结构分段返回 None。"""
     if doc_form == "text_model" and "structure" in rules:
         return 0

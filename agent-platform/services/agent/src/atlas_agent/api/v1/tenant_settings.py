@@ -39,7 +39,7 @@ SETTINGS_MANAGE = "settings:manage"
 TenantSettingsRoutes = APIRouter(prefix="/tenant-settings", tags=["tenant-settings"])
 
 
-class QuotaOut(BaseModel):
+class OwnQuotaOut(BaseModel):
     """null = 不限。"""
 
     running_runs: int | None
@@ -65,7 +65,7 @@ class PerPersonOut(BaseModel):
 class TenantSettingsOut(BaseModel):
     default_agent: UUID | None
     per_person: PerPersonOut
-    quota: QuotaOut
+    quota: OwnQuotaOut
     usage: UsageOut
     can_manage: bool
 
@@ -82,7 +82,7 @@ async def view(
     return TenantSettingsOut(
         default_agent=seen.default_agent,
         per_person=PerPersonOut(**asdict(seen.per_person)),
-        quota=QuotaOut(
+        quota=OwnQuotaOut(
             running_runs=usage.quota.running_runs,
             sandboxes=usage.quota.sandboxes,
             storage_bytes=usage.quota.storage_bytes,

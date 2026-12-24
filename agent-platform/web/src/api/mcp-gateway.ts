@@ -11,7 +11,20 @@
  * ★ 「被哪些智能体引用」只有 Atlas 知道：仍然走 Atlas 的 /v1/mcp/servers/{名字}（api/catalog.ts）。
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { GwCredential, GwCredentialIn, GwEffect, GwKind, GwRestMapping, GwVisibility } from "@atlas/mcp-forms-ui";
+import type {
+  ClientKeyIn,
+  ConnectionIn,
+  DiscoverIn,
+  GrantIn,
+  ImportIn,
+  KeyGrantsIn,
+  KeyOut,
+  ServiceIn,
+  ServicePatch,
+  ToolIn,
+  ToolPatch,
+} from "@atlas/api-types/mcpgateway";
+import type { GwCredentialIn, GwRestMapping } from "@atlas/mcp-forms-ui";
 
 import { mcpGatewayHttp as gw } from "@/lib/http";
 
@@ -32,209 +45,50 @@ export {
   type GwVisibility,
 } from "@atlas/mcp-forms-ui";
 
-export interface GwMyAccess {
-  owner: boolean;
-  /** public = 公开服务；all = 服务级；tools = 工具级；none = 没有授权；no_key = 还没有用户 Key */
-  scope: "public" | "all" | "tools" | "none" | "no_key";
-  tools: string[];
-}
+export type {
+  DiscoveredOut as GwDiscovered,
+  DiscoveredToolOut as GwDiscoveredTool,
+  KeyGrantOut as GwKeyGrant,
+  KeyOut as GwKey,
+  KeyRefOut as GwKeyRef,
+  KeySecretOut as GwKeySecret,
+  MeOut as GwMe,
+  MyAccessOut as GwMyAccess,
+  OwnerOut as GwOwner,
+  RpcErrorOut as GwRpcError,
+  ServerGrantsOut as GwServerGrants,
+  ServiceDetailOut as GwServiceDetail,
+  ServiceIn as GwServiceIn,
+  ServiceOut as GwService,
+  ServiceScopeOut as GwServiceScope,
+  ToolBriefOut as GwToolBrief,
+  ToolOut as GwTool,
+  TryOut as GwTryOut,
+} from "@atlas/api-types/mcpgateway";
 
-export interface GwService {
-  name: string;
-  display_name: string;
-  description: string;
-  kind: GwKind;
-  visibility: GwVisibility;
-  enabled: boolean;
-  /** mcp：url、transport；rest：base_url、spec_url；grpc：address、tls、discovery、services */
-  connection: Record<string, unknown>;
-  credential: GwCredential;
-  pass_identity: boolean;
-  created_by: string;
-  created_at: string;
-  updated_at: string;
-  fetched_at: string | null;
-  fetch_error: string | null;
-  changed_at: string | null;
-  tool_count: number;
-  active_tool_count: number;
-  my: GwMyAccess;
-}
+/** 手工加的工具（只有 REST 有）：映射的形状由共享的表单定 */
+export type GwToolIn = Omit<ToolIn, "mapping"> & { mapping: GwRestMapping };
 
-export interface GwTool {
-  name: string;
-  /** 模型看到的名字（服务名__工具名）；不合规时为空 */
-  model_name: string | null;
-  description: string;
-  input_schema: Record<string, unknown>;
-  annotations: Record<string, unknown> | null;
-  effect: GwEffect;
-  /** REST：GwRestMapping；gRPC：method、stream、request、response；MCP 代理为 null */
-  mapping: Record<string, unknown> | null;
-  status: "active" | "disabled";
-  issues: string[];
-  digest: string;
-  changed_at: string | null;
-  previous: Record<string, unknown> | null;
-  /** 能被调用：没停用、没删除、定义合规 */
-  callable: boolean;
-}
-
-/** 授权时选工具用（工具定义的一部分） */
-export type GwToolBrief = Pick<GwTool, "name" | "description" | "effect" | "status">;
-
-export interface GwServiceDetail extends GwService {
-  tools: GwTool[];
-  removed_tools: string[];
-  /** 能改服务定义（MCP 管理员）/ 能授权（所有者、管理员） */
-  can_manage: boolean;
-  can_assign: boolean;
-}
-
-export interface GwDiscoveredTool {
-  /** REST：「GET /path」；gRPC：「包.服务/方法」；MCP：工具名 */
-  key: string;
-  name: string;
-  label: string;
-  description: string;
-  effect: GwEffect;
-  input_schema: Record<string, unknown>;
-  /** gRPC：unary | server | client | bidi */
-  stream?: string | null;
-  unsupported?: string | null;
-  issues: string[];
-  /** 重新导入时：服务里已经有同名的工具 */
-  exists: boolean;
-}
-
-export interface GwDiscovered {
-  kind: GwKind;
-  tools: GwDiscoveredTool[];
-  /** gRPC：描述里的服务 */
-  services: string[];
-}
-
-export interface GwMe {
-  uid: string;
-  can_manage: boolean;
-  owned_services: string[];
-  owns_all: boolean;
-  has_key: boolean;
-  /** 外部客户端连网关的地址；null = 还没对集群外开放 */
-  public_url: string | null;
-}
-
-export interface GwKeyRef {
-  id: string;
-  key_type: "user" | "client";
-  name: string;
-  status: "active" | "blocked";
-  subject_uid: string;
-  client_code: string | null;
-}
-
-export interface GwKeyGrant {
-  key: GwKeyRef;
-  /** all = 全部工具（含以后新增的）；tools = 只有 tools 里这几个 */
-  scope: "all" | "tools";
-  tools: string[];
-}
-
-export interface GwOwner {
-  user_id: string;
-  name: string;
-}
-
-export interface GwServerGrants {
-  owners: GwOwner[];
-  keys: GwKeyGrant[];
-}
-
-export interface GwServiceScope {
-  service: string;
-  display_name: string;
-  scope: "all" | "tools";
-  tools: string[];
-}
-
-export interface GwKey {
-  id: string;
-  key_type: "user" | "client";
-  user_uid: string | null;
-  client_type: string | null;
-  client_code: string | null;
-  name: string;
-  /** 用户中心里的主体：授权授给它，网关判权时作 X-Auth-Uid */
-  subject_uid: string;
-  /** 掩码，原文不返回 */
-  masked: string;
-  status: "active" | "blocked";
-  created_by: string;
-  created_at: string;
-  rotated_at: string;
-  /** 私有服务上的权限（取不到时为空） */
-  grants: GwServiceScope[];
-}
-
-export interface GwKeySecret extends GwKey {
-  /** 原文：只在申请、重置用户 Key 时返回这一次 */
-  secret: string;
-}
-
-export interface GwRpcError {
-  code: number;
-  message: string;
-  data?: Record<string, unknown>;
-}
-
-export interface GwTryOut {
-  result: Record<string, unknown> | null;
-  error: GwRpcError | null;
-  trace_id: string | null;
-}
-
-export const GW_KEY_STATUS: Record<GwKey["status"], { label: string; color: string }> = {
+export const GW_KEY_STATUS: Record<KeyOut["status"], { label: string; color: string }> = {
   active: { label: "正常", color: "success" },
   blocked: { label: "已停用", color: "default" },
 };
 
 export const GW_CLIENT_TYPE: Record<string, string> = { Agent: "智能体" };
 
-export interface GwServiceIn {
-  kind: GwKind;
-  name: string;
-  display_name: string;
-  description: string;
-  visibility: GwVisibility;
-  connection: Record<string, unknown>;
-  credential: GwCredentialIn;
-  pass_identity: boolean;
-  /** REST：「GET /path」；gRPC：「包.服务/方法」；MCP 代理不用挑 */
-  selected: string[];
-  /** gRPC 上传的 FileDescriptorSet（base64） */
-  descriptor?: string | null;
-}
-
-export interface GwToolIn {
-  name: string;
-  description: string;
-  effect: GwEffect;
-  mapping: GwRestMapping;
-}
-
 // ═══════════════════════════════════════════════ 查询
 
 export interface GwKeyQuery {
-  key_type: GwKey["key_type"];
-  status?: GwKey["status"];
+  key_type: KeyOut["key_type"];
+  status?: KeyOut["status"];
   q?: string;
   limit: number;
   offset: number;
 }
 
 export interface GwKeyOptionQuery {
-  key_type?: GwKey["key_type"];
-  status?: GwKey["status"];
+  key_type?: KeyOut["key_type"];
+  status?: KeyOut["status"];
   q?: string;
   /** 只要这些客户端编码的：查谁已经有 Key 了 */
   client_code?: string[];
@@ -259,7 +113,7 @@ const k = {
 export function useGwMe() {
   return useQuery({
     queryKey: k.me,
-    queryFn: () => gw.get<GwMe>("/api/v1/me"),
+    queryFn: () => gw.get("/api/v1/me"),
     staleTime: 60_000,
     // 网关没部署 / 连不上：导航里不显示 MCP，不反复重试
     retry: false,
@@ -269,7 +123,7 @@ export function useGwMe() {
 export function useGwServices() {
   return useQuery({
     queryKey: k.services,
-    queryFn: () => gw.get<GwService[]>("/api/v1/services"),
+    queryFn: () => gw.get("/api/v1/services"),
     staleTime: 15_000,
     retry: 1,
   });
@@ -278,7 +132,7 @@ export function useGwServices() {
 export function useGwService(name: string | undefined) {
   return useQuery({
     queryKey: k.service(name ?? ""),
-    queryFn: () => gw.get<GwServiceDetail>(`/api/v1/services/${name}`),
+    queryFn: () => gw.get(`/api/v1/services/${name}`),
     enabled: !!name,
   });
 }
@@ -286,7 +140,7 @@ export function useGwService(name: string | undefined) {
 export function useGwGrants(name: string, enabled: boolean) {
   return useQuery({
     queryKey: k.grants(name),
-    queryFn: () => gw.get<GwServerGrants>(`/api/v1/services/${name}/grants`),
+    queryFn: () => gw.get(`/api/v1/services/${name}/grants`),
     enabled,
   });
 }
@@ -295,7 +149,7 @@ export function useGwGrants(name: string, enabled: boolean) {
 export function useGwServiceTools() {
   return useQuery({
     queryKey: k.serviceTools,
-    queryFn: () => gw.get<Record<string, GwToolBrief[]>>("/api/v1/service-tools"),
+    queryFn: () => gw.get("/api/v1/service-tools"),
   });
 }
 
@@ -303,21 +157,21 @@ export function useGwServiceTools() {
 export function useGwKeyOptions(query: GwKeyOptionQuery, enabled = true) {
   return useQuery({
     queryKey: k.keyOptions(query),
-    queryFn: () => gw.get<GwKeyRef[]>("/api/v1/key-options", { ...query }),
+    queryFn: () => gw.get("/api/v1/key-options", { ...query }),
     enabled,
     placeholderData: (prev) => prev,
   });
 }
 
 export function useGwMyKey() {
-  return useQuery({ queryKey: k.myKey, queryFn: () => gw.get<GwKey | null>("/api/v1/keys/me") });
+  return useQuery({ queryKey: k.myKey, queryFn: () => gw.get("/api/v1/keys/me") });
 }
 
 /** 一页 Key（管理员）：新申请的在前，自己的用户 Key 排在最前 */
 export function useGwKeys(query: GwKeyQuery, enabled: boolean) {
   return useQuery({
     queryKey: k.keys(query),
-    queryFn: () => gw.get<{ data: GwKey[]; total: number }>("/api/v1/keys", { ...query }),
+    queryFn: () => gw.get("/api/v1/keys", { ...query }),
     enabled,
     placeholderData: (prev) => prev,
   });
@@ -327,7 +181,7 @@ export function useGwKeys(query: GwKeyQuery, enabled: boolean) {
 export function useGwKeyGrants(id: string | undefined) {
   return useQuery({
     queryKey: k.keyGrants(id ?? ""),
-    queryFn: () => gw.get<GwServiceScope[]>(`/api/v1/keys/${id}/grants`),
+    queryFn: () => gw.get(`/api/v1/keys/${id}/grants`),
     enabled: !!id,
   });
 }
@@ -335,7 +189,7 @@ export function useGwKeyGrants(id: string | undefined) {
 export function useGwClientTypes(enabled: boolean) {
   return useQuery({
     queryKey: k.clientTypes,
-    queryFn: () => gw.get<{ code: string; apps: string[] }[]>("/api/v1/client-types"),
+    queryFn: () => gw.get("/api/v1/client-types"),
     enabled,
     staleTime: 300_000,
   });
@@ -344,7 +198,7 @@ export function useGwClientTypes(enabled: boolean) {
 export function useGwUsers(q: string) {
   return useQuery({
     queryKey: k.users(q),
-    queryFn: () => gw.get<{ id: string; name: string; account?: string }[]>("/api/v1/users", { q }),
+    queryFn: () => gw.get("/api/v1/users", { q }),
     enabled: q.trim().length > 0,
   });
 }
@@ -369,93 +223,93 @@ function useGwMutation<I, O>(fn: (input: I) => Promise<O>) {
 /** 登记前发现工具（不写库） */
 export function useGwDiscover() {
   return useMutation({
-    mutationFn: (body: Pick<GwServiceIn, "kind" | "connection" | "credential" | "descriptor">) =>
-      gw.post<GwDiscovered>("/api/v1/discover", body),
+    mutationFn: (body: DiscoverIn) =>
+      gw.post("/api/v1/discover", body),
   });
 }
 
 export function useCreateGwService() {
-  return useGwMutation((body: GwServiceIn) => gw.post<GwServiceDetail>("/api/v1/services", body));
+  return useGwMutation((body: ServiceIn) => gw.post("/api/v1/services", body));
 }
 
 export function useGwServiceActions(name: string) {
-  const base = `/api/v1/services/${name}`;
+  const base = `/api/v1/services/${name}` as const;
   return {
-    patch: useGwMutation((body: { display_name?: string; description?: string; visibility?: GwVisibility }) =>
-      gw.patch<GwServiceDetail>(base, body),
+    patch: useGwMutation((body: ServicePatch) =>
+      gw.patch(base, body),
     ),
-    connection: useGwMutation((body: { connection: Record<string, unknown>; pass_identity: boolean }) =>
-      gw.put<GwServiceDetail>(`${base}/connection`, body),
+    connection: useGwMutation((body: ConnectionIn) =>
+      gw.put(`${base}/connection`, body),
     ),
-    credential: useGwMutation((body: GwCredentialIn) => gw.put<GwServiceDetail>(`${base}/credential`, body)),
-    setEnabled: useGwMutation((on: boolean) => gw.post<GwServiceDetail>(`${base}/${on ? "enable" : "disable"}`)),
-    refresh: useGwMutation(() => gw.post<GwServiceDetail>(`${base}/refresh`)),
-    test: useMutation({ mutationFn: () => gw.post<{ ok: boolean; detail: string }>(`${base}/test`) }),
+    credential: useGwMutation((body: GwCredentialIn) => gw.put(`${base}/credential`, body)),
+    setEnabled: useGwMutation((on: boolean) => gw.post(`${base}/${on ? "enable" : "disable"}`)),
+    refresh: useGwMutation(() => gw.post(`${base}/refresh`)),
+    test: useMutation({ mutationFn: () => gw.post(`${base}/test`) }),
     rediscover: useMutation({
-      mutationFn: (descriptor: string | null) => gw.post<GwDiscovered>(`${base}/rediscover`, { descriptor }),
+      mutationFn: (descriptor: string | null) => gw.post(`${base}/rediscover`, { descriptor }),
     }),
-    importTools: useGwMutation((body: { selected: string[]; descriptor?: string | null }) =>
-      gw.post<string[]>(`${base}/import`, body),
+    importTools: useGwMutation((body: ImportIn) =>
+      gw.post(`${base}/import`, body),
     ),
   };
 }
 
 export function useGwToolActions(service: string) {
-  const base = `/api/v1/services/${service}/tools`;
+  const base = `/api/v1/services/${service}/tools` as const;
   return {
-    add: useGwMutation((body: GwToolIn) => gw.post<GwTool>(base, body)),
+    add: useGwMutation((body: GwToolIn) => gw.post(base, body)),
     update: useGwMutation(
-      (input: { tool: string; description?: string; effect?: GwEffect; mapping?: GwRestMapping }) => {
+      (input: { tool: string } & Omit<ToolPatch, "mapping"> & { mapping?: GwRestMapping }) => {
         const { tool, ...body } = input;
-        return gw.patch<GwTool>(`${base}/${tool}`, body);
+        return gw.patch(`${base}/${tool}`, body);
       },
     ),
     remove: useGwMutation((tool: string) => gw.del(`${base}/${tool}`)),
     setEnabled: useGwMutation((input: { tool: string; on: boolean }) =>
-      gw.post<GwTool>(`${base}/${input.tool}/${input.on ? "enable" : "disable"}`),
+      gw.post(`${base}/${input.tool}/${input.on ? "enable" : "disable"}`),
     ),
     // 试调不改网关的数据，不用刷新
     call: useMutation({
       mutationFn: (input: { tool: string; key_id: string; arguments: Record<string, unknown> }) =>
-        gw.post<GwTryOut>(`${base}/${input.tool}/call`, { key_id: input.key_id, arguments: input.arguments }),
+        gw.post(`${base}/${input.tool}/call`, { key_id: input.key_id, arguments: input.arguments }),
     }),
   };
 }
 
 export function useGwGrantActions(service: string) {
-  const base = `/api/v1/services/${service}`;
+  const base = `/api/v1/services/${service}` as const;
   return {
-    set: useGwMutation((input: { key_id: string; scope: "all" | "tools"; tools: string[] }) =>
-      gw.put<GwServerGrants>(`${base}/grants/${input.key_id}`, { scope: input.scope, tools: input.tools }),
+    set: useGwMutation((input: GrantIn & { key_id: string }) =>
+      gw.put(`${base}/grants/${input.key_id}`, { scope: input.scope, tools: input.tools }),
     ),
-    revoke: useGwMutation((keyId: string) => gw.del<GwServerGrants>(`${base}/grants/${keyId}`)),
-    addOwner: useGwMutation((userId: string) => gw.post<GwServerGrants>(`${base}/owners`, { user_id: userId })),
-    removeOwner: useGwMutation((userId: string) => gw.del<GwServerGrants>(`${base}/owners/${userId}`)),
+    revoke: useGwMutation((keyId: string) => gw.del(`${base}/grants/${keyId}`)),
+    addOwner: useGwMutation((userId: string) => gw.post(`${base}/owners`, { user_id: userId })),
+    removeOwner: useGwMutation((userId: string) => gw.del(`${base}/owners/${userId}`)),
   };
 }
 
 export function useGwMyKeyActions() {
   return {
-    apply: useGwMutation(() => gw.post<GwKeySecret>("/api/v1/keys/me")),
-    reset: useGwMutation(() => gw.post<GwKeySecret>("/api/v1/keys/me/reset")),
-    setBlocked: useGwMutation((blocked: boolean) => gw.post<GwKey>(`/api/v1/keys/me/${blocked ? "block" : "unblock"}`)),
+    apply: useGwMutation(() => gw.post("/api/v1/keys/me")),
+    reset: useGwMutation(() => gw.post("/api/v1/keys/me/reset")),
+    setBlocked: useGwMutation((blocked: boolean) => gw.post(`/api/v1/keys/me/${blocked ? "block" : "unblock"}`)),
     remove: useGwMutation(() => gw.del("/api/v1/keys/me")),
   };
 }
 
 export function useGwKeyActions() {
   return {
-    createClient: useGwMutation((body: { client_type: string; client_code: string; name: string }) =>
-      gw.post<GwKey>("/api/v1/client-keys", body),
+    createClient: useGwMutation((body: ClientKeyIn) =>
+      gw.post("/api/v1/client-keys", body),
     ),
     act: useGwMutation((input: { id: string; action: "reset" | "block" | "unblock" }) =>
-      gw.post<GwKey>(`/api/v1/keys/${input.id}/${input.action}`),
+      gw.post(`/api/v1/keys/${input.id}/${input.action}`),
     ),
     remove: useGwMutation((id: string) => gw.del(`/api/v1/keys/${id}`)),
     /** 一次给一把 Key 配多个服务：只改列出来的；scope none = 收回 */
     setGrants: useGwMutation(
-      (input: { id: string; grants: { service: string; scope: "all" | "tools" | "none"; tools: string[] }[] }) =>
-        gw.put<GwServiceScope[]>(`/api/v1/keys/${input.id}/grants`, { grants: input.grants }),
+      (input: KeyGrantsIn & { id: string }) =>
+        gw.put(`/api/v1/keys/${input.id}/grants`, { grants: input.grants }),
     ),
   };
 }

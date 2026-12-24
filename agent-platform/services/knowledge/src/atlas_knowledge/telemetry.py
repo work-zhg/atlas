@@ -17,12 +17,16 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from importlib.util import find_spec
 from typing import Any
 
 from atlas_lifecycle import PROBE_PATHS
 from opentelemetry import propagate, trace
-from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.context import Context
+from opentelemetry.sdk.trace.sampling import ALWAYS_ON, Decision, Sampler, SamplingResult
+from opentelemetry.trace import Link, SpanKind, Status, StatusCode, TraceState
+from opentelemetry.util.types import Attributes
 
 from .settings import KnowledgeSettings
 
@@ -75,7 +79,7 @@ def setup_telemetry(settings: KnowledgeSettings, *, service_name: str | None = N
         logger.exception("遥测装配失败，本进程将不产生 span")
 
 
-class _DropHealth:
+class _DropHealth(Sampler):
     """探针每几秒一次，不进链路（FastAPI 自带的埋点没有排除路径的选项）。
 
     ★ 按 url.path 判断：FastAPI 建 span 时还没匹配路由，名字只是「GET」，之后才改成「GET /readyz」。
@@ -83,23 +87,23 @@ class _DropHealth:
 
     def should_sample(
         self,
-        parent_context: Any,
+        parent_context: Context | None,
         trace_id: int,
         name: str,
-        kind: Any = None,
-        attributes: Any = None,
-        *a: Any,
-        **kw: Any,
-    ) -> Any:
-        from opentelemetry.sdk.trace.sampling import ALWAYS_ON, Decision, SamplingResult
-
+        kind: SpanKind | None = None,
+        attributes: Attributes = None,
+        links: Sequence[Link] | None = None,
+        trace_state: TraceState | None = None,
+    ) -> SamplingResult:
         parent = trace.get_current_span(parent_context).get_span_context()
         # 子 span 跟父走（被丢掉的探针下面的 fastapi.endpoint 等也一起丢）
         if parent.is_valid and not parent.trace_flags.sampled:
             return SamplingResult(Decision.DROP)
         if not parent.is_valid and (attributes or {}).get("url.path") in PROBE_PATHS:
             return SamplingResult(Decision.DROP)
-        return ALWAYS_ON.should_sample(parent_context, trace_id, name, kind, attributes, *a, **kw)
+        return ALWAYS_ON.should_sample(
+            parent_context, trace_id, name, kind, attributes, links, trace_state
+        )
 
     def get_description(self) -> str:
         return "DropHealth"
@@ -152,11 +156,7 @@ def trace_requests(app: Any) -> None:
     ★ FastAPI ≥ 0.142 自带 OpenTelemetry 埋点（fastapi.telemetry：SERVER span、取 traceparent、
       span 名用路由模板）—— 有它就不再装这个中间件，否则每个请求两个 SERVER span。
     """
-    try:
-        import fastapi.telemetry  # noqa: F401
-    except ImportError:
-        pass
-    else:
+    if find_spec("fastapi.telemetry") is not None:
         return
 
     @app.middleware("http")

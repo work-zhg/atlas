@@ -13,10 +13,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
 
 from ..db.models import Entry
 from .supersession import Forgotten
+from .values import EntryConflict
 
 __all__ = ["LatestWins", "Verdict"]
 
@@ -28,7 +28,7 @@ class Verdict:
     #: 已被更早地遗忘、因而只做新增的编号
     skipped: list[int] = field(default_factory=list)
     #: 已有更新的信息的编号；不为空 = 本次作废
-    conflicts: list[dict[str, Any]] = field(default_factory=list)
+    conflicts: list[EntryConflict] = field(default_factory=list)
 
 
 class LatestWins:
@@ -48,5 +48,5 @@ class LatestWins:
         return verdict
 
 
-def _conflict(number: int, current: int | None, at: datetime) -> dict[str, Any]:
+def _conflict(number: int, current: int | None, at: datetime) -> EntryConflict:
     return {"number": number, "current": current, "current_at": at.isoformat()}

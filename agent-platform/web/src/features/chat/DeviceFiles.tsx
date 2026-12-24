@@ -32,7 +32,7 @@ const STATUS: Record<string, [string, string]> = {
 const STEP = 19;
 const indent = (depth: number) => 7 + depth * STEP;
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
-const fromEpoch = (s?: number) => (s ? new Date(s * 1000).toISOString() : null);
+const fromEpoch = (s: number | null) => (s ? new Date(s * 1000).toISOString() : null);
 
 export function DeviceFilesDrawer({
   threadId,

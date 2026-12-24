@@ -18,10 +18,12 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Any
+from functools import partial
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from atlas_base import utcnow
+from atlas_servicekit import affected
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import select, update
 
@@ -41,14 +43,17 @@ from ...schemas.memory import (
     BackfillListOut,
     BackfillOut,
     BackfillSeenIn,
+    BackfillSeenOut,
     EntryCreate,
     EntryDetailOut,
     EntryListOut,
     EntryOut,
     EntryRestoreIn,
+    EntryStatus,
     EntryUpdate,
     MemorySettingsIn,
     MemorySettingsOut,
+    MemorySource,
     MoveIn,
     PurgeOut,
     RevisionListOut,
@@ -68,7 +73,7 @@ _ORIGIN = {"via": "manage"}
 
 class MemoryNotEnabled(AppError):
     status_code = 503
-    kind = "memory_not_enabled"
+    code = "MEMORY_NOT_ENABLED"
 
 
 def _runtime(request: Request) -> MemoryRuntime:
@@ -79,7 +84,7 @@ def _runtime(request: Request) -> MemoryRuntime:
     memory = getattr(request.app.state, "memory", None)
     if memory is None:
         raise MemoryNotEnabled("记忆功能未接入（MEMORY_BASE_URL 未配置）")
-    return memory  # type: ignore[no-any-return]
+    return memory
 
 
 RuntimeDep = Annotated[MemoryRuntime, Depends(_runtime)]
@@ -121,9 +126,9 @@ def _entry_out(e: MemoryEntry) -> EntryOut:
         content=e.content,
         topic=e.topic,
         occurred_at=e.occurred_at,
-        source=e.source,
+        source=cast(MemorySource, e.source) if e.source else None,
         origin=e.origin,
-        status=e.status,
+        status=cast(EntryStatus, e.status),
         superseded_by=e.superseded_by,
         retired_at=e.retired_at,
         created_at=e.created_at,
@@ -389,7 +394,7 @@ async def purge_all(memory: RuntimeDep, user: CurrentUserDep) -> Response:
     """删除这位用户的全部记忆（整个用户实例，连同用户中心里的授权），不可恢复。"""
     # 逐个：记忆作用域目前只有「用户」一个
     for scope in memory.scopes_for(user):
-        await _call(memory, user, lambda s=scope: memory.client.purge_instance(s, as_user=user))
+        await _call(memory, user, partial(memory.client.purge_instance, scope, as_user=user))
     await memory.bump_epoch(user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -445,7 +450,7 @@ async def list_backfills(
 @router.post("/backfills/seen")
 async def mark_backfills_seen(
     body: BackfillSeenIn, session: SessionDep, user: CurrentUserDep, _: RuntimeDep
-) -> dict[str, int]:
+) -> BackfillSeenOut:
     stmt = update(MemoryBackfill).where(
         MemoryBackfill.user_uuid == user, MemoryBackfill.seen_at.is_(None)
     )
@@ -453,4 +458,4 @@ async def mark_backfills_seen(
         stmt = stmt.where(MemoryBackfill.memory_backfill_uuid.in_(body.ids))
     result = await session.execute(stmt.values(seen_at=utcnow()))
     await session.commit()
-    return {"updated": int(result.rowcount or 0)}  # type: ignore[attr-defined]
+    return BackfillSeenOut(updated=affected(result))

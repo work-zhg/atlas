@@ -6,9 +6,12 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from atlas_engine.contracts import ApprovalMode
+from atlas_engine.contracts.suspension import SuspensionReason
 from pydantic import BaseModel, BeforeValidator, Field
 
 from .device import ThreadDeviceOut
+from .run import RunStatus
 
 #: 用户可以把会话设成的状态。
 ThreadStatusIn = Literal["active", "archived"]
@@ -56,10 +59,9 @@ class ThreadRunState(BaseModel):
     """会话最近一个 run 的状态 —— 列表上的「运行中 / 待审批 / 等待子智能体 / 失败」。"""
 
     id: UUID
-    #: queued | running | suspended | succeeded | failed | cancelled | interrupted
-    status: str
-    #: 挂起时在等什么：approval / subagent
-    waiting: list[str] = []
+    status: RunStatus
+    #: 挂起时在等什么
+    waiting: list[SuspensionReason] = []
     #: 需要用户处理：本 run 或它委派出去的子 run 在等审批或提问（原生挂起，或 CLI 在线等权限）
     needs_approval: bool = False
 
@@ -68,10 +70,10 @@ class ThreadApprovalOut(BaseModel):
     """审批模式（doc/native-approval-mode-design.html）：输入框旁的选择器据此渲染。"""
 
     #: 下一条消息将用的模式：会话记住的选择（仍在允许范围里），否则智能体默认
-    mode: str
-    default_mode: str
-    #: 按严格程度从高到低：plan / manual / auto 的子集
-    allowed_modes: list[str]
+    mode: ApprovalMode
+    default_mode: ApprovalMode
+    #: 按严格程度从高到低
+    allowed_modes: list[ApprovalMode]
 
 
 class ThreadModelOut(BaseModel):
@@ -98,9 +100,9 @@ class ThreadOut(BaseModel):
     #: 只作为父会话详情页上的可展开分支（设计 §02）。
     parent_thread_id: UUID | None = None
     subagent_name: str | None = None
-    memory: str = "on"
+    memory: Literal["on", "off"] = "on"
     #: 会话记住的审批模式选择（NULL = 没选过，用智能体默认）
-    approval_mode: str | None = None
+    approval_mode: ApprovalMode | None = None
     #: 审批模式的可选范围与当前值。只在单条详情上计算；acp 智能体为空（权限由 CLI 管）
     approval: ThreadApprovalOut | None = None
     #: 会话记住的模型选择（NULL = 跟随智能体配置的模型）

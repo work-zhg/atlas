@@ -14,6 +14,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 
 from ..access.auth import IdentityHeadersMiddleware
 from ..document.storage import StorageNotConfigured
+from ..errors import CATALOG
 from ..jobs import EnhanceCacheCleanup, IngestSweep, RetrievalLogCleanup
 from ..runtime import Runtime, build_runtime
 from ..settings import get_settings
@@ -101,7 +102,7 @@ def create_app(*, runtime: Runtime | None = None, cors_origins: list[str] | None
     # 运营接口：租户的创建、删除，存储份额，系统参数，系统任务
     mount_ops(app, jobs)
     # 请求号、访问日志、指标、错误翻译
-    install(app, unavailable=(ResponseHandlingException, StorageNotConfigured))
+    install(app, catalog=CATALOG, unavailable=(ResponseHandlingException, StorageNotConfigured))
     # 每个请求从「没有租户」开始：由 verified_tenant 核对后进入
     app.add_middleware(TenantIsolation)
     return app

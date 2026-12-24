@@ -14,51 +14,9 @@ import { useState } from "react";
 import { LevelTag, PersonCell, SquareIcon, SubjectPicker, toSubjects, type SubjectValue } from "@/components/common";
 import { api } from "@/lib/api";
 import { fmtTime, LEVEL } from "@/lib/format";
-import type { DataRow, DataTypeInfo, Level, Page } from "@/lib/types";
+import type { DataHolder, DataRow, DataTypeInfo, Granted, GrantLevel, GrantSource, NewAcl, TypeAcl } from "@/lib/types";
 
-interface Source {
-  type: "USER" | "DEPT";
-  dept?: string;
-  include_sub?: boolean;
-  level: Level;
-  /** data = 授给这条数据；data_type = 授给它所属编码下的全部数据 */
-  scope?: "data" | "data_type";
-}
-
-interface DataDetail {
-  id: string;
-  data_code: string;
-  data_type_name: string;
-  app: string;
-  data_id: string;
-  data_name: string | null;
-  created_at: string;
-  my_level: Level;
-  my_sources: Source[];
-  is_owner: boolean;
-  can_manage: boolean;
-  has_active_owner: boolean;
-  acl: {
-    id: string;
-    level: Level;
-    subject: { type: "user" | "dept"; id: string; name: string; account?: string; status?: string };
-    include_sub: boolean;
-    source: "api" | "manual";
-    granted_by: string | null;
-    granted_app: string | null;
-    granted_at: string;
-  }[];
-}
-
-/** 实际能访问这条数据的人（按授权算出来的），单独一个分页接口 */
-interface DataHolder {
-  user: { id: string; name: string; account: string };
-  dept: string;
-  level: Level;
-  sources: Source[];
-}
-
-const srcText = (s: Source) =>
+const srcText = (s: GrantSource) =>
   `${s.scope === "data_type" ? "整类授权·" : ""}${s.type === "USER" ? "直接授权" : `部门：${s.dept}${s.include_sub ? "（含下级）" : ""}`}·${LEVEL[s.level].label}`;
 const LEVEL_OPTS = (["READ", "WRITE", "OWNER"] as const).map((l) => ({ value: l, label: LEVEL[l].label }));
 
@@ -68,10 +26,10 @@ export function DataList() {
   const q = useDebounced(typed.trim(), 300);
   const { page, pagination } = usePaging(`${code} ${q}`);
   const [open, setOpen] = useState<string>();
-  const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get<DataTypeInfo[]>("/data-types") });
+  const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get("/data-types") });
   const list = useQuery({
     queryKey: ["data", "all", code, q, page],
-    queryFn: () => api.get<Page<DataRow>>("/data", { scope: "all", data_code: code, q, page, size: PAGE_SIZE }),
+    queryFn: () => api.get("/data", { scope: "all", data_code: code, q, page, size: PAGE_SIZE }),
   });
   return (
     <>
@@ -138,11 +96,11 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [adding, setAdding] = useState(false);
-  const q = useQuery({ queryKey: ["data", "detail", id], queryFn: () => api.get<DataDetail>(`/data/${id}`) });
+  const q = useQuery({ queryKey: ["data", "detail", id], queryFn: () => api.get(`/data/${id}`) });
   const { page, pagination } = usePaging(id);
   const holders = useQuery({
     queryKey: ["data", "holders", id, page],
-    queryFn: () => api.get<Page<DataHolder>>(`/data/${id}/holders`, { page, size: PAGE_SIZE }),
+    queryFn: () => api.get(`/data/${id}/holders`, { page, size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   const d = q.data;
@@ -217,7 +175,7 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
                     value={a.level}
                     style={{ width: 96 }}
                     options={LEVEL_OPTS}
-                    onChange={(v) => act(() => api.patch(`/data-acl/${a.id}`, { level: v }), `已改为「${LEVEL[v as Level].label}」`)}
+                    onChange={(v) => act(() => api.patch(`/data-acl/${a.id}`, { level: v }), `已改为「${LEVEL[v].label}」`)}
                   />
                 ) : (
                   <LevelTag level={a.level} />
@@ -268,7 +226,7 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
       {adding && (
         <AddAcl
-          url={`/data/${d.id}/acl`}
+          add={(body) => api.post(`/data/${d.id}/acl`, body)}
           name={d.data_name ?? d.data_id}
           ownerHint="授予 Owner 后，对方也能管理这条数据的授权"
           digital
@@ -281,14 +239,14 @@ function DataDetailView({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 function AddAcl({
-  url,
+  add,
   name,
   ownerHint,
   digital = false,
   onClose,
   onDone,
 }: {
-  url: string;
+  add: (body: NewAcl) => Promise<Granted>;
   name: string;
   ownerHint: string;
   /** 能不能选数字员工：整类授权不能授给数字员工 */
@@ -297,13 +255,13 @@ function AddAcl({
   onDone: () => void;
 }) {
   const { message } = App.useApp();
-  const [level, setLevel] = useState<"READ" | "WRITE" | "OWNER">("READ");
+  const [level, setLevel] = useState<GrantLevel>("READ");
   const [value, setValue] = useState<SubjectValue>({ depts: [], users: [], includeSub: true });
   async function ok() {
     const subjects = toSubjects(value);
     if (!subjects.length) return message.warning("请选择组织或用户");
     try {
-      const r = await api.post<{ added: number; updated: number }>(url, { level, subjects, include_sub: value.includeSub });
+      const r = await add({ level, subjects, include_sub: value.includeSub });
       onDone();
       message.success(`新增 ${r.added} 条${r.updated ? `，更新 ${r.updated} 条` : ""}`);
       onClose();
@@ -330,28 +288,14 @@ function AddAcl({
 
 // ───────────────────────────────────────────── 整类授权（某类数据的全部）
 
-interface TypeAcl {
-  id: string;
-  permission: Level;
-  subject: { type: "USER" | "DEPT"; id: string; name: string; account?: string; status?: string };
-  include_sub: boolean;
-  granted_at: string;
-}
-
-interface TypeAclData {
-  data_type: { id: string; code: string; name: string; app: string };
-  can_manage: boolean;
-  acl: TypeAcl[];
-}
-
 /** 整类授权：表里的摘要一次取齐（all），抽屉里的明细按编码取；改了授权两边一起刷新 */
 const TYPE_ACL_KEY = ["data-type-acl"];
 const typeAclKey = (id: string) => [...TYPE_ACL_KEY, id];
 const typeSubjectText = (a: TypeAcl) => (a.subject.type === "USER" ? a.subject.name : `${a.subject.name}${a.include_sub ? "（含下级）" : ""}`);
 
 export function DataTypeGrants() {
-  const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get<DataTypeInfo[]>("/data-types") });
-  const acls = useQuery({ queryKey: [...TYPE_ACL_KEY, "all"], queryFn: () => api.get<Record<string, TypeAcl[]>>("/data-type-acl") });
+  const types = useQuery({ queryKey: ["data-types"], queryFn: () => api.get("/data-types") });
+  const acls = useQuery({ queryKey: [...TYPE_ACL_KEY, "all"], queryFn: () => api.get("/data-type-acl") });
   const [open, setOpen] = useState<DataTypeInfo>();
   return (
     <Card
@@ -400,7 +344,7 @@ function TypeAclView({ dt, onClose }: { dt: DataTypeInfo; onClose: () => void })
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [adding, setAdding] = useState(false);
-  const q = useQuery({ queryKey: typeAclKey(dt.id), queryFn: () => api.get<TypeAclData>(`/data-types/${dt.id}/acl`) });
+  const q = useQuery({ queryKey: typeAclKey(dt.id), queryFn: () => api.get(`/data-types/${dt.id}/acl`) });
   const v = q.data;
   const refresh = () => qc.invalidateQueries({ queryKey: TYPE_ACL_KEY });
 
@@ -469,7 +413,7 @@ function TypeAclView({ dt, onClose }: { dt: DataTypeInfo; onClose: () => void })
                     value={a.permission}
                     style={{ width: 96 }}
                     options={LEVEL_OPTS}
-                    onChange={(lv) => act(() => api.patch(`/data-type-acl/${a.id}`, { level: lv }), `已改为「${LEVEL[lv as Level].label}」`)}
+                    onChange={(lv) => act(() => api.patch(`/data-type-acl/${a.id}`, { level: lv }), `已改为「${LEVEL[lv].label}」`)}
                   />
                 ) : (
                   <LevelTag level={a.permission} />
@@ -499,7 +443,7 @@ function TypeAclView({ dt, onClose }: { dt: DataTypeInfo; onClose: () => void })
       </div>
       {adding && (
         <AddAcl
-          url={`/data-types/${dt.id}/acl`}
+          add={(body) => api.post(`/data-types/${dt.id}/acl`, body)}
           name={`全部${dt.name}`}
           ownerHint={`授予 Owner 后，对方能管理全部${dt.name}的授权`}
           onClose={() => setAdding(false)}

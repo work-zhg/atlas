@@ -17,6 +17,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Protocol
 
 from atlas_base import utcnow
+from atlas_servicekit import affected
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -76,4 +77,4 @@ async def cleanup(sessions: async_sessionmaker[AsyncSession]) -> int:
                 delete(EnhanceCacheEntry).where(EnhanceCacheEntry.created_at < cutoff)
             )
             await s.commit()
-    return int(getattr(result, "rowcount", 0) or 0)
+    return affected(result)

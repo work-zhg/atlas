@@ -8,25 +8,27 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Instruction
+from ..db.models import Instruction, InstructionScope
 from ..db.session import fetch_one
 
 __all__ = ["TENANT", "USER", "InstructionRepository"]
 
-TENANT = "tenant"
-USER = "user"
+TENANT: InstructionScope = "tenant"
+USER: InstructionScope = "user"
 
 
 class InstructionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def get(self, scope: str, owner: str) -> Instruction | None:
+    async def get(self, scope: InstructionScope, owner: str) -> Instruction | None:
         return await fetch_one(
             self._session, Instruction, Instruction.scope == scope, Instruction.owner_id == owner
         )
 
-    async def upsert(self, scope: str, owner: str, content: str, *, actor: UUID) -> Instruction:
+    async def upsert(
+        self, scope: InstructionScope, owner: str, content: str, *, actor: UUID
+    ) -> Instruction:
         """整段覆盖（不提交，由调用方提交）。"""
         row = await self.get(scope, owner)
         if row is None:

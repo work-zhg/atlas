@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from atlas_appconfig import ConfigKey
 from atlas_base import utcnow
+from atlas_servicekit import affected
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -43,7 +44,7 @@ async def cleanup(sessions: async_sessionmaker[AsyncSession], days: int) -> int:
                     batch = select(model.id).where(model.created_at < cutoff).limit(_BATCH)
                     result = await s.execute(delete(model).where(model.id.in_(batch)))
                     await s.commit()
-                n = int(getattr(result, "rowcount", 0) or 0)
+                n = affected(result)
                 total += n
                 if n < _BATCH:
                     break

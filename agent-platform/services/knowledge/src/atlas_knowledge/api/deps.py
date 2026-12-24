@@ -13,7 +13,7 @@ __all__ = ["PrincipalDep", "RuntimeDep", "SessionDep"]
 
 
 def get_runtime(request: Request) -> Runtime:
-    return request.app.state.runtime  # type: ignore[no-any-return]
+    return request.app.state.runtime
 
 
 #: scope="function"：请求事务在响应发出之前提交（不然调用方拿到 200 时库里可能还没写）

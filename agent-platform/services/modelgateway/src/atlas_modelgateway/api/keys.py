@@ -28,14 +28,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, Field
 
 from ..auth import ClientAppDep, ManagerDep, OperatorDep
-from ..db.models import GwApiKey
+from ..db.models import GwApiKey, KeyStatus, KeyType
 from ..errors import Forbidden, Invalid, NotFound
 from ..keys import KeyLimits, KeyService
 from ..shared.health import RouteHealth
@@ -49,6 +49,7 @@ from .models import callable_out
 from .schemas import (
     BlockIn,
     ClientKeyIn,
+    ClientKeyStatus,
     ClientTypeOut,
     InternalClientKeyOut,
     KeyIn,
@@ -56,6 +57,7 @@ from .schemas import (
     KeySecretOut,
     KeysPage,
     KeyUpdate,
+    MeOut,
 )
 from .views import (
     key_out,
@@ -72,12 +74,12 @@ KeysRouter = APIRouter(prefix="/api/v1", tags=["keys"])
 
 
 @KeysRouter.get("/me")
-async def me(operator: OperatorDep, settings: SettingsDep) -> dict[str, Any]:
-    return {
-        "uid": operator.uid,
-        "can_manage": operator.can_manage,
-        "gateway_url": settings.gateway_public_url or None,
-    }
+async def me(operator: OperatorDep, settings: SettingsDep) -> MeOut:
+    return MeOut(
+        uid=operator.uid,
+        can_manage=operator.can_manage,
+        gateway_url=settings.gateway_public_url or None,
+    )
 
 
 def _limits(body: KeyIn | KeyUpdate, current: KeyLimits | None = None) -> KeyLimits:
@@ -185,9 +187,9 @@ async def list_keys(
     _: ManagerDep,
     keys: KeysDep,
     calls: CallsDep,
-    key_type: Literal["user", "client"] | None = None,
+    key_type: KeyType | None = None,
     client_type: str | None = None,
-    status: str | None = Query(default=None, pattern="^(pending|active|blocked)$"),
+    status: KeyStatus | None = None,
     q: str | None = None,
     limit: int = Query(default=20, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -300,21 +302,24 @@ async def client_view(
         raise NotFound(
             f"客户端 {client_type}:{client_code} 还没有 Key", code="CLIENT_KEY_NOT_FOUND"
         )
-    base = {"client_type": client_type, "client_code": client_code, "name": key.name}
+
+    def view(status: ClientKeyStatus) -> InternalClientKeyOut:
+        return InternalClientKeyOut(
+            client_type=client_type, client_code=client_code, name=key.name, status=status
+        )
+
     if key.status == "pending":
-        return InternalClientKeyOut(**base, status="pending_models")
+        return view("pending_models")
     if key.status == "blocked":
-        return InternalClientKeyOut(**base, status="blocked")
+        return view("blocked")
     models = await keys.registry.catalog()
     usable = [models[m] for m in key.effective_models or [] if m in models and models[m].enabled]
     if not usable:
-        return InternalClientKeyOut(**base, status="no_models")
-    return InternalClientKeyOut(
-        **base,
-        status="active",
-        key=await keys.reveal(key) if reveal else None,
-        models=await callable_out(keys.registry, health, usable),
-    )
+        return view("no_models")
+    out = view("active")
+    out.key = await keys.reveal(key) if reveal else None
+    out.models = await callable_out(keys.registry, health, usable)
+    return out
 
 
 @KeysRouter.put("/keys/clients/{client_type}/{client_code}", response_model=InternalClientKeyOut)

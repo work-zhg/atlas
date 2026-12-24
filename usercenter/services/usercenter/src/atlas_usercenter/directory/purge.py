@@ -14,7 +14,7 @@ __all__ = ["purge_tenant"]
 
 
 async def purge_tenant(session: AsyncSession, tenant_uuid: UUID) -> dict[str, int]:
-    user, dept, cred = User.__table__, Dept.__table__, Credential.__table__
+    user, dept, cred = User.table(), Dept.table(), Credential.table()
     users = select(user.c.uuid).where(user.c.tenant_uuid == tenant_uuid)
     out = await delete_rows(session, cred.name, cred.delete().where(cred.c.user_uuid.in_(users)))
     # 用户、部门互相引用：先断开部门负责人

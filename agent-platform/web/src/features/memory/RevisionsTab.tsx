@@ -52,7 +52,7 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
           width: 90,
           render: (_, r) => (
             <span>
-              {REVISION_KIND_LABEL[r.kind] ?? r.kind}
+              {REVISION_KIND_LABEL[r.kind]}
               {r.undone_by && (
                 <Tag style={{ marginLeft: 6 }} color="default">
                   已撤销
@@ -95,7 +95,7 @@ export function RevisionsTab({ onOpenEntry }: { onOpenEntry: (n: number) => void
         {
           title: "来源",
           width: 110,
-          render: (_, r) => (r.source ? (SOURCE_LABEL[r.source] ?? r.source) : "—"),
+          render: (_, r) => (r.source ? SOURCE_LABEL[r.source] : "—"),
         },
         {
           title: "操作",

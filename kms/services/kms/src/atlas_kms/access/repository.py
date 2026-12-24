@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Collection, Iterable
 from uuid import UUID
 
@@ -41,7 +42,7 @@ class AccessRepository:
         )
         return [(key, caller, op) for key, caller, op in rows.all()]
 
-    async def callers(self) -> list[str]:
+    async def callers(self) -> builtins.list[str]:
         return [
             *await self._session.scalars(
                 select(Grant.caller_code).distinct().order_by(Grant.caller_code)

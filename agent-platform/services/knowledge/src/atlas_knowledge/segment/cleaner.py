@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+
+from ..db.models import ProcessRules
 
 __all__ = ["clean"]
 
@@ -19,24 +20,24 @@ _URL = re.compile(r"https?://\S+")
 _SPACES = re.compile(r"[\t\f\r\x20\u00a0\u1680\u180e\u2000-\u200a\u202f\u205f\u3000]{2,}")
 
 
-def _enabled(rules: dict[str, Any], rule_id: str) -> bool:
-    for rule in rules.get("pre_processing_rules") or ():
-        if rule.get("id") == rule_id:
-            return bool(rule.get("enabled"))
-    return False
+def _enabled(rules: ProcessRules | None) -> set[str]:
+    """开着的清洗规则。"""
+    if not rules:
+        return set()
+    return {r["id"] for r in rules.get("pre_processing_rules") or () if r.get("enabled")}
 
 
-def clean(text: str, rules: dict[str, Any] | None) -> str:
+def clean(text: str, rules: ProcessRules | None) -> str:
     text = text.replace("<|", "<").replace("|>", ">")
     text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]", "", text)
     text = text.replace("\ufffe", "")
-    rules = rules or {}
 
-    if _enabled(rules, "remove_extra_spaces"):
+    enabled = _enabled(rules)
+    if "remove_extra_spaces" in enabled:
         text = re.sub(r"\n{3,}", "\n\n", text)
         text = _SPACES.sub(" ", text)
 
-    if _enabled(rules, "remove_urls_emails"):
+    if "remove_urls_emails" in enabled:
         kept: list[str] = []
 
         def _keep(m: re.Match[str]) -> str:

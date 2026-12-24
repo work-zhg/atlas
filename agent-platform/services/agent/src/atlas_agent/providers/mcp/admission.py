@@ -177,6 +177,7 @@ class McpAdmission:
             recorded = self.digests.get(ident)
             status = review_status(config, tool, self.reviews)
             drifted = bool(recorded) and recorded != tool.digest
+            action: str
             if status in ("pending_review", "rejected"):
                 action = status
             elif drifted:

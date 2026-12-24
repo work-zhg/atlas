@@ -101,6 +101,8 @@ class FakePermissions:
                     "permission": level,
                     "subject": {"type": t.upper(), "id": sid, "name": sid},
                     "include_sub": False,
+                    "source": "manual",
+                    "granted_at": "2026-12-01T00:00:00+00:00",
                 }
                 for acl_id, level, t, sid in self.acls.get(m, [])
             ]
@@ -117,14 +119,6 @@ class FakePermissions:
         self._check()
         for model, rows in self.acls.items():
             self.acls[model] = [r for r in rows if r[0] != acl_id]
-
-    async def holders(self, model: str) -> list[dict[str, Any]]:
-        self._check()
-        return [
-            {"user": {"id": uid}, "permission": "READ"}
-            for uid in self.people
-            if any(self._covers(t, sid, uid) for _, _, t, sid in self.acls.get(model, []))
-        ]
 
     async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
         if not user_ids:

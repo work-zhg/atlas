@@ -29,7 +29,7 @@ export function CallersTab({ k, level, canAudit }: { k: KeyDetail; level: Level;
   const lastCall = new Map(k.caller_stats.map((c) => [c.caller, c.last_call]));
 
   const save = useMutation({
-    mutationFn: () => api.put<KeyDetail>(`/keys/${k.id}/callers`, { callers: cleanMatrix(edit) }),
+    mutationFn: () => api.put(`/keys/${k.id}/callers`, { callers: cleanMatrix(edit) }),
     onSuccess: (d) => {
       qc.setQueryData(["key", k.id], d);
       void qc.invalidateQueries({ queryKey: ["keys"] });

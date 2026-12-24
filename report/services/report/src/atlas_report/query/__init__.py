@@ -12,12 +12,14 @@ from .model import (
     DimRef,
     FailureCode,
     QueryFailure,
+    QueryFailureOut,
     QueryResult,
     ResultColumn,
+    Scalar,
     Sort,
     StructuredQuery,
 )
-from .service import QueryService, TrialResult
+from .service import QueryService, TrialError, TrialValue
 from .validator import QueryValidator
 
 __all__ = [
@@ -28,14 +30,17 @@ __all__ = [
     "DimRef",
     "FailureCode",
     "QueryFailure",
+    "QueryFailureOut",
     "QueryResult",
     "QueryService",
     "QueryValidator",
     "ResultCache",
     "ResultColumn",
+    "Scalar",
     "Sort",
     "SqlCompiler",
     "StructuredQuery",
-    "TrialResult",
+    "TrialError",
+    "TrialValue",
     "jsonable",
 ]

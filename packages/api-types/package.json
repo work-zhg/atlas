@@ -1,0 +1,16 @@
+{
+  "name": "@atlas/api-types",
+  "version": "0.1.0",
+  "private": true,
+  "description": "各服务接口的类型，由 scripts/api_types.py 从后端生成（只有类型，没有运行时代码）",
+  "exports": {
+    "./*": "./src/*.d.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.7.0"
+  }
+}

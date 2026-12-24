@@ -35,13 +35,13 @@ __all__ = [
 
 
 class CredentialNotFound(NotFound):
-    kind = "credential_not_found"
+    code = "CREDENTIAL_NOT_FOUND"
 
 
 class SlotTaken(Conflict):
     """同一主体里这个槽已经有一条了（同一个变量名、同一个文件、同一个网站）。"""
 
-    kind = "credential_slot_taken"
+    code = "CREDENTIAL_SLOT_TAKEN"
 
 
 class OwnerKind(StrEnum):

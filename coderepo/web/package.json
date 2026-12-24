@@ -11,6 +11,7 @@
   "dependencies": {
     "@ant-design/nextjs-registry": "^1.0.2",
     "@ant-design/v5-patch-for-react-19": "^1.0.3",
+    "@atlas/api-types": "workspace:*",
     "@atlas/shell-ui": "workspace:*",
     "@atlas/ui": "workspace:*",
     "@atlas/web-core": "workspace:*",

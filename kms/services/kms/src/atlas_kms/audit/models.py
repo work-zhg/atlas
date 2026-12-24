@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
@@ -14,6 +14,9 @@ from sqlalchemy import Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, pk
+
+#: crypto = 加解密；admin = 管理操作
+type AuditCategory = Literal["crypto", "admin"]
 
 
 class AuditAction(StrEnum):
@@ -40,7 +43,7 @@ class AuditAction(StrEnum):
     ROOT_REWRAP = "root_rewrap"
 
     @property
-    def category(self) -> str:
+    def category(self) -> AuditCategory:
         return "crypto" if self in _CRYPTO else "admin"
 
 
@@ -69,8 +72,7 @@ class AuditEvent(Base):
     id: Mapped[int] = pk()
     event_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid4)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-    #: crypto / admin
-    category: Mapped[str] = mapped_column(String(8))
+    category: Mapped[AuditCategory] = mapped_column(String(8))
     action: Mapped[str] = mapped_column(String(24))
     key_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     #: 冗余一份，便于阅读（密钥不存在的被拒请求也照记它写的编码）

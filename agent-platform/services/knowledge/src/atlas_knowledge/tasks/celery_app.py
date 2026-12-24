@@ -53,7 +53,7 @@ BULK_QUEUE = "dataset_bulk"
 _CAUSED_BY = "caused_by"
 
 
-class _TracedTask(Task):  # type: ignore[misc]
+class _TracedTask(Task):
     """任务体在自己的后台上下文里跑：日志、对外调用带着这个任务的编号。"""
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:

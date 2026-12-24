@@ -216,12 +216,13 @@ export function DescriptorUpload({ value, onChange }: { value: string | null; on
 // ═══════════════════════════════════════════════ 上游凭据
 
 export function credentialOf(saved: GwCredential | undefined): GwCredentialIn {
-  const { hint: _hint, ...rest } = saved ?? { type: "none" };
+  if (!saved) return { type: "none", secret: "" };
+  const { hint: _hint, ...rest } = saved;
   return { ...rest, secret: "" };
 }
 
 export function credentialLabel(c: GwCredential): string {
-  const label = GW_CREDENTIAL_LABEL[c.type] ?? c.type;
+  const label = GW_CREDENTIAL_LABEL[c.type];
   if (c.type === "none") return label;
   const where = c.type === "apikey" ? `（${c.where === "query" ? "查询参数" : "请求头"} ${c.key ?? ""}）` : "";
   const named = c.type === "header" || c.type === "metadata" ? `（${c.key ?? ""}）` : "";
@@ -245,7 +246,7 @@ export function CredentialFields({
   const secretPh = keeps ? `已保存（${saved.hint}），留空不修改` : "";
   const text = (k: keyof GwCredentialIn, label: string, placeholder = "") => (
     <FormField label={label}>
-      <Input value={(value[k] as string | null | undefined) ?? ""} onChange={(e) => set({ [k]: e.target.value })} placeholder={placeholder} />
+      <Input value={value[k] ?? ""} onChange={(e) => set({ [k]: e.target.value })} placeholder={placeholder} />
     </FormField>
   );
   const secret = (label: string, multiline = false) => (
@@ -266,7 +267,7 @@ export function CredentialFields({
           style={{ width: 280 }}
           value={value.type}
           onChange={(type) => onChange(saved && saved.type === type ? credentialOf(saved) : { type, secret: "" })}
-          options={GW_CREDENTIAL_TYPES[kind].map((t) => ({ value: t, label: GW_CREDENTIAL_LABEL[t] ?? t }))}
+          options={GW_CREDENTIAL_TYPES[kind].map((t) => ({ value: t, label: GW_CREDENTIAL_LABEL[t] }))}
         />
       </FormField>
       {value.type === "apikey" &&

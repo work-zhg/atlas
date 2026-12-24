@@ -10,7 +10,7 @@ Web：登录、刷新都写 HttpOnly Cookie —— uc_access（访问 JWT，Path
 from __future__ import annotations
 
 import secrets
-from typing import Any
+from typing import Any, TypedDict
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel
@@ -25,17 +25,19 @@ from ..access.credential import (
 from ..access.principal import Carrier
 from ..auth.login import Issued, LoginService
 from ..auth.logs import LoginLogs
-from ..auth.tokens import TokenError, keyring
+from ..auth.tokens import JwksOut, TokenError, keyring
 from ..catalog.apps import AppCatalog
 from ..catalog.enablement import AppEnablement
+from ..catalog.menus import MenuNode
 from ..common import Page
 from ..directory.password_policy import PasswordPolicy
-from ..directory.people import People
+from ..directory.people import People, user_brief
 from ..errors import UCError
 from ..kernel.tenancy import platform_scope
+from ..states import UserType
 from ..tenants.directory import sole_tenant
 from .deps import PrincipalDep, SessionDep, SettingsDep
-from .views import app_view, login_log_view, user_brief, user_view
+from .views import AppOut, LoginLogOut, ManagerOut, UserOut, app_view, login_log_view, user_view
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
@@ -124,7 +126,16 @@ async def _login(body: LoginBody, request: Request, session: Any, settings: Any)
         raise
 
 
-def _tokens_view(issued: Issued, settings: Any) -> dict[str, Any]:
+class TokensOut(TypedDict):
+    access_token: str
+    token_type: str
+    expires_in: int
+    refresh_token: str
+    refresh_expires_in: int
+    must_change_password: bool
+
+
+def _tokens_view(issued: Issued, settings: Any) -> TokensOut:
     return {
         "access_token": issued.access_token,
         "token_type": "Bearer",
@@ -135,6 +146,10 @@ def _tokens_view(issued: Issued, settings: Any) -> dict[str, Any]:
     }
 
 
+class LoginOut(TypedDict):
+    must_change_password: bool
+
+
 @router.post("/auth/login")
 async def login(
     body: LoginBody,
@@ -142,7 +157,7 @@ async def login(
     response: Response,
     session: SessionDep,
     settings: SettingsDep,
-) -> dict[str, Any]:
+) -> LoginOut:
     """Web 登录：令牌写进 Cookie。凭据不对一律 401（触发锁定的那一次也是）。"""
     issued = await _login(body, request, session, settings)
     _set_session_cookies(response, settings, issued.access_token, issued.refresh_token, csrf=True)
@@ -152,7 +167,7 @@ async def login(
 @router.post("/auth/refresh")
 async def refresh(
     request: Request, response: Response, session: SessionDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> LoginOut:
     """Web 刷新：用 uc_refresh 换一对新的（每次都轮换）。401 = 要重新登录。
 
     ★ 前端单飞：同一时刻多个请求撞上 401 只刷新一次，刷新成功后重放原请求。
@@ -170,7 +185,7 @@ async def refresh(
 @router.post("/auth/token")
 async def token_login(
     body: LoginBody, request: Request, session: SessionDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> TokensOut:
     """手机登录：令牌用 JSON 返回（App 存安全存储），不写 Cookie。和 Web 登录共用签发逻辑。"""
     return _tokens_view(await _login(body, request, session, settings), settings)
 
@@ -180,9 +195,7 @@ class RefreshBody(BaseModel):
 
 
 @router.post("/auth/token/refresh")
-async def token_refresh(
-    body: RefreshBody, session: SessionDep, settings: SettingsDep
-) -> dict[str, Any]:
+async def token_refresh(body: RefreshBody, session: SessionDep, settings: SettingsDep) -> TokensOut:
     """手机刷新：换一对新的（每次都轮换）。401 = 要重新登录。"""
     try:
         issued = await LoginService(session, settings).refresh(body.refresh_token)
@@ -205,7 +218,7 @@ async def token_revoke(
 
 
 @router.get("/auth/jwks")
-async def jwks(response: Response, settings: SettingsDep) -> dict[str, Any]:
+async def jwks(response: Response, settings: SettingsDep) -> JwksOut:
     """验签公钥集：网关的公钥环每 5 分钟经内部 Ingress 拉一次。"""
     response.headers["Cache-Control"] = "public, max-age=300"
     return keyring(settings).jwks()
@@ -231,17 +244,50 @@ async def logout(
     return {"ok": True}
 
 
+class PasswordRules(TypedDict):
+    min_len: int
+    need_upper: bool
+    need_digit: bool
+    need_symbol: bool
+
+
+class PasswordPolicyOut(TypedDict):
+    password_policy: str
+    password_rules: PasswordRules
+
+
+class MyProfile(UserOut):
+    #: 从根部门到所在部门
+    dept_path: list[str]
+
+
+class MyTenant(TypedDict):
+    id: str
+    code: str
+    name: str
+
+
+class MeOut(PasswordPolicyOut):
+    user: MyProfile
+    must_change_password: bool
+    first_login: bool
+    manager: ManagerOut | None
+    permissions: list[str]
+    menus: list[MenuNode]
+    tenant: MyTenant
+
+
 @router.get("/auth/me")
-async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep) -> dict[str, Any]:
+async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep) -> MeOut:
     u = principal.user
     org = assembly.org(session, principal.actor)
-    dept = await org.get(u.dept_uuid)
+    path = await org.path_names(await org.get(u.dept_uuid)) if u.dept_uuid else []
     manager, source = await org.manager_of(u)
     return {
-        "user": user_view(u, principal.credential, dept_path=await org.path_names(dept)),
+        "user": {**user_view(u, principal.credential), "dept_path": path},
         "must_change_password": principal.credential.must_change_password,
         "first_login": u.activated_at is None,
-        "manager": {**user_brief(manager), "source": source} if manager else None,  # type: ignore[dict-item]
+        "manager": {**user_brief(manager), "source": source} if manager else None,
         "permissions": sorted(principal.operations),
         "menus": principal.menus,
         "tenant": {
@@ -253,7 +299,7 @@ async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep
     }
 
 
-def _password_policy(settings: Any) -> dict[str, Any]:
+def _password_policy(settings: Any) -> PasswordPolicyOut:
     return {
         "password_policy": PasswordPolicy(settings).text(),
         #: 与 password_policy 同一份规则的结构化形式：前端逐条打勾用
@@ -267,7 +313,7 @@ def _password_policy(settings: Any) -> dict[str, Any]:
 
 
 @router.get("/auth/password-policy")
-async def password_policy(settings: SettingsDep) -> dict[str, Any]:
+async def password_policy(settings: SettingsDep) -> PasswordPolicyOut:
     """密码规则（不用登录）：自助注册页按它逐条打勾，和登录后改密是同一份。"""
     return _password_policy(settings)
 
@@ -302,7 +348,7 @@ async def my_login_logs(
     session: SessionDep,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
-) -> list[dict[str, Any]]:
+) -> list[LoginLogOut]:
     """本人最近 90 天的登录记录（个人中心「账号安全」）；失败的也列出，便于本人发现异常。"""
     logs, _ = await LoginLogs(session).of(principal.user.uuid, Page(page, size))
     return [login_log_view(log) for log in logs]
@@ -311,10 +357,18 @@ async def my_login_logs(
 @router.patch("/me")
 async def update_me(
     body: MeBody, principal: PrincipalDep, session: SessionDep, settings: SettingsDep
-) -> dict[str, Any]:
+) -> UserOut:
     data = body.model_dump(exclude_unset=True)
     u = await assembly.persons(session, principal.actor, settings).update_self(principal.user, data)
     return user_view(u, principal.credential)
+
+
+class DirectoryUserOut(TypedDict):
+    id: str
+    name: str
+    account: str
+    dept: str | None
+    user_type: UserType
 
 
 @router.get("/directory/users")
@@ -324,7 +378,7 @@ async def directory_users(
     q: str | None = None,
     limit: int = 20,
     digital: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[DirectoryUserOut]:
     """通讯录：选人用（数据授权的 Owner 也要能选人），只含未停用用户与姓名、账号、部门名。
 
     digital=true：连数字员工一起（授权时可以选到它，部门名为空、带 user_type 供选人器分组）。
@@ -335,14 +389,20 @@ async def directory_users(
             "name": u.name,
             "account": u.account,
             "dept": d,
-            "user_type": u.user_type,
+            "user_type": UserType(u.user_type),
         }
         for u, d in await People(session).pick(q, digital=digital, limit=limit)
     ]
 
 
+class DirectoryDeptOut(TypedDict):
+    id: str
+    parent_id: str | None
+    name: str
+
+
 @router.get("/directory/depts")
-async def directory_depts(principal: PrincipalDep, session: SessionDep) -> list[dict[str, Any]]:
+async def directory_depts(principal: PrincipalDep, session: SessionDep) -> list[DirectoryDeptOut]:
     """通讯录：部门树（选组织用），只含 id、上级、名称。"""
     return [
         {
@@ -354,8 +414,17 @@ async def directory_depts(principal: PrincipalDep, session: SessionDep) -> list[
     ]
 
 
+class SoleTenant(TypedDict):
+    name: str
+
+
+class TenantRequiredOut(TypedDict):
+    required: bool
+    tenant: SoleTenant | None
+
+
 @router.get("/auth/tenant-required")
-async def tenant_required(session: SessionDep) -> dict[str, Any]:
+async def tenant_required(session: SessionDep) -> TenantRequiredOut:
     """登录页是否要显示企业代码：只有一个租户的部署不显示，改为展示这家企业的名称。
 
     ★ 多租户时 tenant 为空：不在登录前透露有哪些企业。
@@ -366,7 +435,7 @@ async def tenant_required(session: SessionDep) -> dict[str, Any]:
 
 
 @router.get("/me/apps")
-async def my_apps(principal: PrincipalDep, session: SessionDep) -> list[dict[str, Any]]:
+async def my_apps(principal: PrincipalDep, session: SessionDep) -> list[AppOut]:
     apps = await AppCatalog(session, principal.actor).external(active_only=True)
     usable = await AppEnablement.on(session).accessible(principal.user, apps)
     return [app_view(a) for a in apps if a.uuid in usable]

@@ -53,7 +53,7 @@ TITLE_PREFIX = "Atlas · "
 
 
 class RepoNotConnected(Conflict):
-    kind = "coderepo_not_connected"
+    code = "CODEREPO_NOT_CONNECTED"
 
 
 def make_client(settings: Settings) -> CodeRepoClient | None:

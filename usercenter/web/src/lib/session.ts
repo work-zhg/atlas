@@ -3,10 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
-import type { Me } from "./types";
 
 export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/auth/me"), staleTime: 60_000 });
+  return useQuery({ queryKey: ["me"], queryFn: () => api.get("/auth/me"), staleTime: 60_000 });
 }
 
 /** 前端按操作码控制按钮：只负责「看不到」，后端接口会再鉴权一次。 */

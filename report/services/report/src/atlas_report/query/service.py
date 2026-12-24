@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -31,7 +31,15 @@ from ..connections import (
     DbError,
     DbErrorKind,
 )
-from ..datasets import DatasetDef, DatasetService, ExprError, MetricExpr, suggest_type
+from ..datasets import (
+    DatasetDef,
+    DatasetService,
+    DataType,
+    ExprError,
+    MetricExpr,
+    TimeGrain,
+    suggest_type,
+)
 from ..params import Params
 from .cache import ResultCache, jsonable
 from .compare import ComparePeriod
@@ -43,11 +51,12 @@ from .model import (
     FailureCode,
     QueryFailure,
     QueryResult,
+    Scalar,
     StructuredQuery,
 )
 from .validator import QueryValidator
 
-__all__ = ["QueryService", "TrialResult"]
+__all__ = ["QueryService", "TrialError", "TrialResult", "TrialValue"]
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +64,28 @@ logger = logging.getLogger(__name__)
 TRIAL_GROUPS = 50
 
 
-class TrialResult(dict[str, Any]):
+class TrialError(TypedDict):
+    """算不了：为什么、错在表达式的第几个字符。"""
+
+    ok: Literal[False]
+    error: str
+    pos: int
+
+
+class TrialValue(TypedDict):
     """试算结果：整体的值、按一个维度的值、推荐的数据类型、提醒。"""
+
+    ok: Literal[True]
+    value: Scalar
+    #: [维度的值, 指标的值]
+    groups: list[list[Scalar]]
+    suggested_type: DataType
+    warnings: list[str]
+    expr: str
+    display: str
+
+
+TrialResult = TrialError | TrialValue
 
 
 class QueryService:
@@ -103,9 +132,10 @@ class QueryService:
         """指标卡的迷你趋势：第一个指标按数据集的时间字段分组。"""
         if not defn.time_field or not q.metrics:
             return None
+        by_day = defn.time_grain == TimeGrain.DAY.value
         return q.model_copy(
             update={
-                "dims": [DimRef(field=defn.time_field, grain=defn.time_grain or "month")],
+                "dims": [DimRef(field=defn.time_field, grain="day" if by_day else "month")],
                 "metrics": q.metrics[:1],
                 "sort": None,
                 "limit": 400,
@@ -246,11 +276,13 @@ class QueryService:
         try:
             expr = MetricExpr.parse(expr_text, list(defn.fields.values()))
         except ExprError as exc:
-            return TrialResult(error=exc.message, pos=exc.pos)
+            return TrialError(ok=False, error=exc.message, pos=exc.pos)
         lost = [c for c in expr.cols if c in defn.missing]
         if lost:
-            return TrialResult(
-                error=f"{'、'.join(defn.label(c) for c in lost)} 在分析库里找不到了", pos=0
+            return TrialError(
+                ok=False,
+                error=f"{'、'.join(defn.label(c) for c in lost)} 在分析库里找不到了",
+                pos=0,
             )
         conn = await self.connection(defn)
         dialect = self.connections.runner.dialect(conn.kind)
@@ -260,11 +292,11 @@ class QueryService:
         )
         total = await self._execute(conn, defn, compiled, 1, system)
         value = total.rows[0][0] if total.rows else None
-        groups: list[list[Any]] = []
+        groups: list[list[Scalar]] = []
         if by:
             f = defn.fields.get(by)
             if f is None or f.kind == "number" or by in defn.missing:
-                return TrialResult(error=f"不能按 {by} 分组试算", pos=0)
+                return TrialError(ok=False, error=f"不能按 {by} 分组试算", pos=0)
             by_q = StructuredQuery(
                 dataset=dataset_uuid, dims=[DimRef(field=by)], limit=TRIAL_GROUPS
             )
@@ -279,10 +311,11 @@ class QueryService:
             )
             groups = (await self._execute(conn, defn, compiled, TRIAL_GROUPS, system)).rows
         number = float(value) if isinstance(value, int | float) else None
-        return TrialResult(
+        return TrialValue(
+            ok=True,
             value=value,
             groups=groups,
-            suggested_type=suggest_type(expr, number, list(defn.fields.values())),
+            suggested_type=DataType(suggest_type(expr, number, list(defn.fields.values()))),
             warnings=list(expr.warnings),
             expr=expr.text(),
             display=expr.display({c: f.label for c, f in defn.fields.items()}),

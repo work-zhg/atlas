@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
@@ -60,11 +60,25 @@ INDEXING_STATUSES = tuple(IndexingStatus)
 IN_PROGRESS = (IndexingStatus.PARSING, IndexingStatus.SPLITTING, IndexingStatus.INDEXING)
 #: 还没结束的（含排队中）
 UNFINISHED = (IndexingStatus.WAITING, *IN_PROGRESS)
-#: 文档的分段结构（同 Dify doc_form）
-DOC_FORMS = ("text_model", "hierarchical_model", "qa_model")
+#: 文档的分段结构（同 Dify doc_form）：通用；父子（父块给模型看，子块进向量库）
+type DocForm = Literal["text_model", "hierarchical_model"]
 #: 知识库的可见性（知识集方案）：public = 大家都能用（任何人至少可读）；private = 按用户中心的
 #: 数据权限。写、管理（上传、改设置、共享、删除）两种都按数据权限
-VISIBILITIES = ("public", "private")
+type Visibility = Literal["public", "private"]
+#: 处理规则用的哪一种：自动、自定义、按标题（这三种给通用分段）；父子分段只有 hierarchical
+type RuleMode = Literal["automatic", "custom", "structure", "hierarchical"]
+#: 父块怎么切：按标题小节、按分隔符和长度、整篇一块
+type ParentMode = Literal["structure", "paragraph", "full_doc"]
+type SegmentStatus = Literal["waiting", "indexing", "completed", "error"]
+#: 子块是切出来的，还是人手工加、改过的
+type ChildSource = Literal["automatic", "customized"]
+#: 检索记录里的来源：召回测试、原生智能体、控制台、CLI 智能体（经 MCP 网关）
+type RetrievalSource = Literal["hit_testing", "agent", "api", "mcp"]
+#: 索引版本状态：building 构建中 → ready 可切换 → active 当前 → retired 已退役（向量保留，
+#: 可回滚）→ deleted（向量已删）；failed 构建失败
+type IndexVersionStatus = Literal["building", "ready", "active", "retired", "deleted", "failed"]
+#: 元数据字段类型
+type MetadataType = Literal["string", "number", "date", "enum"]
 
 
 class Base(DeclarativeBase):
@@ -107,8 +121,7 @@ class Dataset(TenantOwned, _Row, Base):
 
     #: 所属知识集（kb_knowledge_set.uuid）。升级时按原来的库 1:1 建的知识集与库同一个 uuid
     set_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
-    #: public | private（VISIBILITIES）
-    visibility: Mapped[str] = mapped_column(String(16), default="private", nullable=False)
+    visibility: Mapped[Visibility] = mapped_column(String(16), default="private", nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     icon: Mapped[str] = mapped_column(String(64), default="📚", nullable=False)
@@ -119,7 +132,7 @@ class Dataset(TenantOwned, _Row, Base):
     #: score_threshold、reranking_enable、reranking_mode、reranking_model、weights
     retrieval_config: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     #: 新文档默认的分段结构
-    doc_form: Mapped[str] = mapped_column(String(32), default="text_model", nullable=False)
+    doc_form: Mapped[DocForm] = mapped_column(String(32), default="text_model", nullable=False)
     #: 入库增强开关（doc/knowledge-enterprise-design.html §5.3 / §5.5）：上下文补全 L2、大表摘要
     enhancements: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     #: 这个库的文件在对象存储里的目录（原文件、解析结果、图片都在下面）。多租户以后是
@@ -130,13 +143,44 @@ class Dataset(TenantOwned, _Row, Base):
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class PreProcessingRule(TypedDict):
+    id: str
+    enabled: bool
+
+
+class SegmentationRule(TypedDict):
+    separator: str
+    #: 按字符计
+    max_tokens: int
+    chunk_overlap: int
+
+
+class StructureRule(TypedDict):
+    max_heading_level: int
+    max_length: int
+    min_length: int
+    #: 超长小节在语义变化最大的地方切开，而不是按长度硬切
+    semantic_split: NotRequired[bool]
+
+
+class ProcessRules(TypedDict):
+    """一份处理规则。有哪几项看分段结构和 mode（segment/index_processor.py）。"""
+
+    pre_processing_rules: list[PreProcessingRule]
+    segmentation: NotRequired[SegmentationRule]
+    structure: NotRequired[StructureRule]
+    parent_mode: NotRequired[ParentMode]
+    subchunk_segmentation: NotRequired[SegmentationRule]
+    #: 用哪个解析器；没有这一项 = 按格式自动选
+    parser: NotRequired[str]
+
+
 class ProcessRule(TenantOwned, _Row, Base):
     __tablename__ = "kb_process_rule"
 
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
-    #: automatic | custom | hierarchical
-    mode: Mapped[str] = mapped_column(String(32), nullable=False)
-    rules: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
+    mode: Mapped[RuleMode] = mapped_column(String(32), nullable=False)
+    rules: Mapped[ProcessRules] = mapped_column(JSONType, nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
@@ -153,14 +197,14 @@ class Document(TenantOwned, _Row, Base):
     #: 原文件的字节数：算租户的知识库存储用量（ops/capacity.py）
     file_size: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    doc_form: Mapped[str] = mapped_column(String(32), nullable=False)
+    doc_form: Mapped[DocForm] = mapped_column(String(32), nullable=False)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 解析质量报告（doc/knowledge-enterprise-design.html §4.7）：页数、扫描页、乱码比例、告警……
     parse_report: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     #: DocIR 在对象存储里的 key：解析预览、换分段规则时不必重新解析
     docir_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
-    indexing_status: Mapped[str] = mapped_column(
+    indexing_status: Mapped[IndexingStatus] = mapped_column(
         String(16), default=IndexingStatus.WAITING, nullable=False
     )
     processing_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -239,8 +283,7 @@ class Segment(TenantOwned, _Row, Base):
     index_node_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: ★ 命中次数不存在这里：从检索记录汇总（KnowledgeRetrieval.hit_counts）
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    #: waiting | indexing | completed | error
-    status: Mapped[str] = mapped_column(String(16), default="waiting", nullable=False)
+    status: Mapped[SegmentStatus] = mapped_column(String(16), default="waiting", nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -261,8 +304,7 @@ class ChildChunk(TenantOwned, _Row, Base):
     word_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     index_node_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     index_node_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    #: automatic | customized
-    type: Mapped[str] = mapped_column(String(16), default="automatic", nullable=False)
+    type: Mapped[ChildSource] = mapped_column(String(16), default="automatic", nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
 
     __table_args__ = (Index(None, "segment_uuid", "position"),)
@@ -289,8 +331,7 @@ class QueryLog(TenantOwned, _Row, Base):
 
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     query: Mapped[str] = mapped_column(Text, nullable=False)
-    #: hit_testing | agent | api | mcp
-    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[RetrievalSource] = mapped_column(String(32), nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
     hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -309,7 +350,7 @@ class Retrieval(TenantOwned, _Row, Base):
 
     dataset_uuids: Mapped[list[str]] = mapped_column(JSONType, nullable=False)
     query: Mapped[str] = mapped_column(Text, nullable=False)
-    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[RetrievalSource] = mapped_column(String(32), nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_by: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 实际生效的检索设置（多库时是收口设置，各库自己的设置在 stages 的 attrs 里不重复存）
@@ -323,11 +364,8 @@ class Retrieval(TenantOwned, _Row, Base):
     latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
-#: 索引版本状态：building 构建中 → ready 可切换 → active 当前 → retired 已退役（向量保留，
-#: 可回滚）→ deleted（向量已删）；failed 构建失败
-INDEX_VERSION_STATUSES = ("building", "ready", "active", "retired", "deleted", "failed")
 #: 向量还在的版本：写入（双写）、删除、开关都要同步到这些版本
-LIVE_INDEX_STATUSES = ("building", "ready", "active", "retired")
+LIVE_INDEX_STATUSES: tuple[IndexVersionStatus, ...] = ("building", "ready", "active", "retired")
 
 
 class IndexVersion(TenantOwned, _Row, Base):
@@ -351,7 +389,7 @@ class IndexVersion(TenantOwned, _Row, Base):
     #: ★ 不写进 collection_name：退回不认识共用表的旧代码时，它按 collection_name 删库、删版本，
     #:   会把同企业别的库的向量一起删掉。分成两列，旧代码只会找到一张不存在的表
     shared_collection: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[IndexVersionStatus] = mapped_column(String(16), nullable=False)
     #: 构建完成后自动切换
     auto_activate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     #: 构建进度：{documents, points, done: [已重写的文档], early: [版本建立前就在写的文档]}
@@ -392,10 +430,6 @@ class IndexVersion(TenantOwned, _Row, Base):
     )
 
 
-#: 元数据字段类型
-METADATA_TYPES = ("string", "number", "date", "enum")
-
-
 class MetadataField(TenantOwned, _Row, Base):
     """知识库的元数据字段定义（§7.2）。值存在 kb_document.doc_metadata，检索时转成 payload 过滤。"""
 
@@ -403,8 +437,7 @@ class MetadataField(TenantOwned, _Row, Base):
 
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
-    #: string | number | date | enum
-    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    type: Mapped[MetadataType] = mapped_column(String(16), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     #: enum 的可选值
     options: Mapped[list[str] | None] = mapped_column(JSONType, nullable=True)

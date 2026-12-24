@@ -25,22 +25,26 @@ import hashlib
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
 from ..errors import Invalid
 
-__all__ = ["BY_KIND", "TokenCache", "UpstreamCredential", "hint"]
+__all__ = ["BY_KIND", "CredentialType", "TokenCache", "UpstreamCredential", "hint"]
+
+type CredentialType = Literal[
+    "none", "apikey", "bearer", "header", "basic", "oauth2", "metadata", "mtls"
+]
 
 #: 每种服务能用哪些凭据类型
-BY_KIND: dict[str, tuple[str, ...]] = {
+BY_KIND: dict[str, tuple[CredentialType, ...]] = {
     "mcp": ("none", "bearer", "header", "oauth2"),
     "rest": ("none", "apikey", "bearer", "basic", "oauth2"),
     "grpc": ("none", "metadata", "mtls"),
 }
 #: 类型 → 必填的不保密字段
-_REQUIRED: dict[str, tuple[str, ...]] = {
+_REQUIRED: dict[CredentialType, tuple[str, ...]] = {
     "none": (),
     "apikey": ("key", "where"),
     "bearer": (),

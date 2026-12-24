@@ -31,6 +31,7 @@ from atlas_engine.contracts.tool_names import (
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import AgentSpec
     from atlas_engine.contracts.tools import ToolSpec
+    from atlas_engine.kernel.middleware.filesystem import FsToolName
 
 #: MCP 工具的命名前缀：mcp:<server>:<tool>。
 #: 它们由 server 解析后以 extra_tools 注入，不在本表内。
@@ -69,7 +70,7 @@ def _todo_reminder() -> Any:
 #:
 #: 没有 ls / glob / grep：三者合成 search（前缀 + 文件名 glob）。
 #: 内容检索对象存储做不到，归 execute —— 见 SEARCH_TOOL_DESCRIPTION。
-FS_TOOL_NAMES: tuple[str, ...] = (
+FS_TOOL_NAMES: tuple[FsToolName, ...] = (
     "read_file",
     "write_file",
     "edit_file",
@@ -279,7 +280,7 @@ class ToolRegistry:
         """全部内置工具（/v1/tools 的目录）。"""
         return self._tools
 
-    def filesystem_tools(self, tool_names: Collection[str]) -> list[str]:
+    def filesystem_tools(self, tool_names: Collection[str]) -> list[FsToolName]:
         """装配（GraphBuilder）交给文件中间件的工具白名单。
 
         未勾 filesystem 时传空表：kernel 不装 FilesystemMiddleware，模型看不到任何文件工具。

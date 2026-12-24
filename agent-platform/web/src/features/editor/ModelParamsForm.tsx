@@ -6,13 +6,14 @@
  * ★ 只存用户设过的：清空 = 不设，由模型平台按登记补默认值（没有默认值就不传，用厂商自己的默认）。
  * ★ 思考、力度、温度这些通用参数的含义和取值的说法都来自登记（ModelInfo.params），这里不认识具体的 key。
  */
-import type { ModelInfo } from "@/api/types";
+import type { ModelInfo, ModelSpecIn } from "@/api/types";
 import { Input, InputNumber, Select, Space, Tooltip } from "antd";
 
 import styles from "./studio.module.css";
 
-type Scalar = string | number | boolean;
 type Param = ModelInfo["params"][number];
+type Params = ModelSpecIn["params"];
+type Scalar = Params[string];
 
 function defaultText(p: Param): string {
   if (p.default === undefined || p.default === null) return "不设（用厂商的默认）";
@@ -93,8 +94,8 @@ export function ModelParamsForm({
   disabled,
 }: {
   info: ModelInfo | undefined;
-  value: Record<string, Scalar>;
-  onChange: (next: Record<string, Scalar>) => void;
+  value: Params;
+  onChange: (next: Params) => void;
   disabled?: boolean;
 }) {
   const params = info?.params ?? [];

@@ -4,24 +4,40 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..common import GrantedOut
 from ..db.models import App, DataType, DataTypeAcl, User
 from ..directory.subjects import SubjectResolver
 from ..errors import Forbidden, Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..states import SubjectType, UserType
 from .authority import GrantAuthority
-from .level import Level, level_name
+from .level import Level, LevelName, level_name
 from .levels import Levels
 from .subjects import Subject, check_subjects, on_subjects
-from .views import acl_views, sources
+from .views import AclOut, GrantSourceOut, acl_views, sources
 
 __all__ = ["TypeGrants"]
+
+
+class DataTypeRef(TypedDict):
+    id: str
+    code: str
+    name: str
+    app: str
+
+
+class TypeGrantsOut(TypedDict):
+    data_type: DataTypeRef
+    my_level: LevelName
+    my_sources: list[GrantSourceOut]
+    can_manage: bool
+    acl: list[AclOut]
 
 
 class TypeGrants:
@@ -49,7 +65,7 @@ class TypeGrants:
 
     async def of_type(
         self, by: GrantAuthority, dt_uuid: UUID, *, can_view_all: bool
-    ) -> dict[str, Any]:
+    ) -> TypeGrantsOut:
         dt = await self._type(dt_uuid)
         my_level, hits = await self.levels.of_type(by.person, dt.uuid) if by.person else (0, [])
         if not (can_view_all or by.can_grant_types or my_level):
@@ -70,7 +86,7 @@ class TypeGrants:
             "acl": await acl_views(self.session, rows),
         }
 
-    async def all(self, me: User, *, can_view_all: bool) -> dict[str, list[dict[str, Any]]]:
+    async def all(self, me: User, *, can_view_all: bool) -> dict[str, list[AclOut]]:
         """各编码的编码级授权 → {编码 id: 授权}：「整类授权」表一次取齐，不逐个编码问。
 
         只含有授权的编码；没有 data:view 的人只看得到自己有级别的编码。
@@ -82,7 +98,7 @@ class TypeGrants:
                 DataTypeAcl.data_type_uuid.in_({a.data_type_uuid for a in mine[me.uuid]})
             )
         rows = list(await self.session.scalars(stmt))
-        out: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        out: dict[str, list[AclOut]] = defaultdict(list)
         for row, view in zip(rows, await acl_views(self.session, rows), strict=True):
             out[str(row.data_type_uuid)].append(view)
         return out
@@ -94,7 +110,7 @@ class TypeGrants:
         level: Any,
         subjects: Sequence[Subject],
         include_sub: bool,
-    ) -> dict[str, int]:
+    ) -> GrantedOut:
         dt = await self._type(dt_uuid)
         await self._require_manager(by, dt)
         lv = Level.parse(level)

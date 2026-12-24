@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Collection
 from datetime import datetime
 from typing import Any
@@ -18,15 +19,18 @@ from uuid import UUID
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import McpPlatformService, McpPlatformTool, McpService, McpTool
+from ..db.models import (
+    AnyService,
+    AnyTool,
+    McpPlatformService,
+    McpPlatformTool,
+    McpService,
+    McpTool,
+)
 from ..errors import NotFound
 from ..upstream.kinds import ServiceKind
 
-__all__ = ["AnyService", "AnyTool", "ServiceRepository"]
-
-#: 租户的服务或平台服务（列和行为一样，见 db/models.py 的 _ServiceColumns）
-AnyService = McpService | McpPlatformService
-AnyTool = McpTool | McpPlatformTool
+__all__ = ["ServiceRepository"]
 
 
 class ServiceRepository:
@@ -42,7 +46,7 @@ class ServiceRepository:
         model = self.service_model
         return list(await self.session.scalars(select(model).order_by(model.name)))
 
-    async def platform_services(self) -> list[McpPlatformService]:
+    async def platform_services(self) -> builtins.list[McpPlatformService]:
         return list(
             await self.session.scalars(select(McpPlatformService).order_by(McpPlatformService.name))
         )
@@ -53,7 +57,7 @@ class ServiceRepository:
         )
         if row is None and not self.platform:
             row = await self.find_platform(name)
-        return row  # type: ignore[no-any-return]
+        return row
 
     async def find_platform(self, name: str) -> McpPlatformService | None:
         return await self.session.scalar(
@@ -85,12 +89,14 @@ class ServiceRepository:
     def _tool_model(self, svc: AnyService) -> Any:
         return McpPlatformTool if svc.platform else McpTool
 
-    async def tools(self, svc: AnyService, *, include_removed: bool = False) -> list[AnyTool]:
+    async def tools(
+        self, svc: AnyService, *, include_removed: bool = False
+    ) -> builtins.list[AnyTool]:
         return (await self.tools_of([svc], include_removed=include_removed))[svc.uuid]
 
     async def tools_of(
         self, services: Collection[AnyService], *, include_removed: bool = False
-    ) -> dict[UUID, list[AnyTool]]:
+    ) -> dict[UUID, builtins.list[AnyTool]]:
         """{服务 uuid: 工具（按名字排）}。租户的服务、平台服务各一条查询。"""
         out: dict[UUID, list[AnyTool]] = {s.uuid: [] for s in services}
         by_model: dict[Any, list[UUID]] = {}
@@ -114,7 +120,7 @@ class ServiceRepository:
         )
         if row is None:
             raise NotFound(f"MCP 服务 {svc.name} 上没有工具 {name}", tool=name)
-        return row  # type: ignore[no-any-return]
+        return row
 
     async def lock(self, svc: AnyService) -> None:
         """锁住服务行并重新读一遍（别的实例可能刚刷新过）。先 flush：重读会覆盖没写下去的改动。"""
@@ -132,7 +138,7 @@ class ServiceRepository:
 
     async def claim_due(
         self, *, due: datetime, lease: datetime, now: datetime
-    ) -> list[tuple[str, UUID]]:
+    ) -> builtins.list[tuple[str, UUID]]:
         """领到期的 MCP 代理（写租约时间 = 领取）。→ [(服务名, 租户)]。
 
         ★ 只领租户的：平台服务只能登记 REST、gRPC 转换（工具在登记时定好），没有要拉的定义。

@@ -14,7 +14,7 @@
 
 `make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。CI（[ci.yml](../../.github/workflows/ci.yml)）查同样的内容，外加覆盖率和对全部历史的密钥扫描。
 
-类型错误、没写返回类型的接口、覆盖率由 [scripts/ratchet.py](../../scripts/ratchet.py) 管，变差了不过。前两样变少了，也要跑一次 `scripts/ratchet.py write types routes` 记下来才过。
+覆盖率由 [scripts/ratchet.py](../../scripts/ratchet.py) 管，比记下的低就不过。
 
 ## 从合并到上线
 

@@ -171,7 +171,7 @@ def _decode_id(raw: Any) -> str:
     return raw.decode() if isinstance(raw, bytes) else str(raw)
 
 
-def _read_seq(fields: Mapping[str, Any], seq_field: str) -> int:
+def _read_seq(fields: Mapping[Any, Any], seq_field: str) -> int:
     raw = fields.get(seq_field)
     if raw is None and isinstance(seq_field, str):
         raw = fields.get(seq_field.encode())

@@ -504,7 +504,7 @@ class QueryBatch:
             task = asyncio.create_task(self._flush())
             self._tasks.add(task)  # 事件循环只留弱引用
             task.add_done_callback(self._tasks.discard)
-        return await done  # type: ignore[no-any-return]
+        return await done
 
     async def _flush(self) -> None:
         # 让出几轮：并发的各路都走到自己的查询。没有新的进来就发

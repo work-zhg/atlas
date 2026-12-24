@@ -13,7 +13,6 @@ import { useCreateAgent, useSetAgentStatus, useSetDefaultAgent } from "@/api/age
 import type { Agent } from "@/api/types";
 import { http } from "@/lib/http";
 import { relativeTime } from "@/lib/format";
-import type { AgentDetail } from "@/api/types";
 
 import styles from "./agents.module.css";
 import { avatarBackground, avatarLetter } from "./avatar";
@@ -49,7 +48,7 @@ export function AgentCard({
 
   const duplicate = async () => {
     try {
-      const src = await http.get<AgentDetail>(`/v1/agents/${agent.id}`);
+      const src = await http.get(`/v1/agents/${agent.id}`);
       const copy = await createAgent.mutateAsync({
         slug: newSlug("agent"),
         name: `${agent.name} 副本`,

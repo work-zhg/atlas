@@ -94,7 +94,7 @@ class AnthropicToGoogle:
         for m in body.get("messages") or []:
             role = "model" if m.get("role") == "assistant" else "user"
             content = m.get("content")
-            blocks = (
+            blocks: list[dict[str, Any]] = (
                 [{"type": "text", "text": content}]
                 if isinstance(content, str)
                 else list(content or [])

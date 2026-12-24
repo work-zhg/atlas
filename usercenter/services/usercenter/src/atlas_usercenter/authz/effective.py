@@ -14,14 +14,14 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..catalog.enablement import AppEnablement
-from ..catalog.menus import visible_menus
+from ..catalog.menus import MenuNode, visible_menus
 from ..catalog.roles import RoleService
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..directory.subjects import SubjectResolver
@@ -44,6 +44,13 @@ class EffectiveRole:
     sources: list[RoleSource] = field(default_factory=list)
 
 
+class AuthzOut(TypedDict):
+    can_access: bool
+    roles: list[str]
+    permissions: list[str]
+    menus: list[MenuNode]
+
+
 @dataclass(frozen=True)
 class AuthzSnapshot:
     """一个人在一个应用里能做什么：给业务系统的答案。不可访问的应用，后三样一律为空。"""
@@ -54,13 +61,13 @@ class AuthzSnapshot:
     #: 操作码
     permissions: list[str] = field(default_factory=list)
     #: 可见菜单（树）
-    menus: list[dict[str, Any]] = field(default_factory=list)
+    menus: list[MenuNode] = field(default_factory=list)
 
     @classmethod
     def denied(cls) -> AuthzSnapshot:
         return cls()
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> AuthzOut:
         return {
             "can_access": self.can_access,
             "roles": self.roles,
@@ -79,6 +86,19 @@ class _Loaded:
     #: {岗位: 它的默认角色}
     position_roles: dict[UUID, list[UUID]]
     roles: dict[UUID, Role]
+
+
+class RoleUsageNumbers(TypedDict):
+    """删应用内置角色的影响面：各企业一共几条授权、几个岗位。"""
+
+    grants: int
+    positions: int
+
+
+class RoleUsageOut(TypedDict):
+    grants: int
+    positions: list[str]
+    holders: int
 
 
 class EffectivePermissions:
@@ -230,12 +250,12 @@ class EffectivePermissions:
         )
         for uid, hits in (await self.subjects.expand(grants)).items():
             for g in hits:
-                targets = [g.role_uuid] if g.role_uuid else roles_of_position[g.position_uuid]  # type: ignore[index]
+                targets = [g.role_uuid] if g.role_uuid else roles_of_position[g.position_uuid]
                 for rid in targets:
-                    out[rid].setdefault(uid, []).append(g)  # type: ignore[index]
+                    out[rid].setdefault(uid, []).append(g)
         return out
 
-    async def usage(self, role: Role) -> dict[str, Any]:
+    async def usage(self, role: Role) -> RoleUsageOut:
         """删角色的影响面（租户里看）：几条授权、哪些岗位带着它、多少人因此有它。"""
         positions = list(
             await self.session.scalars(
@@ -250,7 +270,7 @@ class EffectivePermissions:
             "holders": len((await self.holders([role.uuid]))[role.uuid]),
         }
 
-    async def usage_numbers(self, role: Role) -> dict[str, int]:
+    async def usage_numbers(self, role: Role) -> RoleUsageNumbers:
         """删应用内置角色的影响面（运营接口看，在跨租户范围里调）：各租户授了多少只给数字，
         不给租户里的岗位名、人。"""
         return {

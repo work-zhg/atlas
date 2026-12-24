@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
-from .levels import InstanceLevel
+from atlas_ucclient import Level
 
 __all__ = ["Actor", "AuthSnapshot", "Via"]
 
@@ -27,12 +27,12 @@ class AuthSnapshot:
     #: 能不能用「代码仓库」应用（租户开通了、人在应用范围里）
     can_access: bool = False
     #: 「代码仓库实例」编码级（全部实例）的级别
-    all_level: InstanceLevel = InstanceLevel.NONE
+    all_level: Level = Level.NONE
     #: 授给单个实例的级别
-    by_instance: dict[UUID, InstanceLevel] = field(default_factory=dict)
+    by_instance: dict[UUID, Level] = field(default_factory=dict)
 
-    def level(self, instance_uuid: UUID) -> InstanceLevel:
-        return max(self.all_level, self.by_instance.get(instance_uuid, InstanceLevel.NONE))
+    def level(self, instance_uuid: UUID) -> Level:
+        return max(self.all_level, self.by_instance.get(instance_uuid, Level.NONE))
 
 
 @dataclass(frozen=True)
@@ -51,9 +51,9 @@ class Actor:
     def name(self) -> str:
         return self.snapshot.name or self.snapshot.account or self.uid
 
-    def level(self, instance_uuid: UUID) -> InstanceLevel:
+    def level(self, instance_uuid: UUID) -> Level:
         return self.snapshot.level(instance_uuid)
 
     @property
-    def all_level(self) -> InstanceLevel:
+    def all_level(self) -> Level:
         return self.snapshot.all_level

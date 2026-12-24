@@ -11,7 +11,7 @@ import { useState } from "react";
 
 import { api } from "@/lib/api";
 import { guard } from "@/lib/session";
-import type { Account, Candidate, Instance } from "@/lib/types";
+import type { Candidate, Instance } from "@/lib/types";
 
 import { ErrorBox, Tip, Who } from "./common";
 
@@ -26,20 +26,20 @@ export function CandidatesModal({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const base = `/instances/${instance.instance_uuid}/candidates`;
+  const base = `/instances/${instance.instance_uuid}/candidates` as const;
   const { message } = App.useApp();
   const [picked, setPicked] = useState<string[]>([]);
   const write = guard(instance.level, "WRITE");
   const { data = [], error, isFetching, refetch } = useQuery({
     queryKey: ["candidates", instance.instance_uuid],
-    queryFn: () => api.get<Candidate[]>(base),
+    queryFn: () => api.get(base),
     enabled: open,
   });
   const keyOf = (c: Candidate) => `${c.remote.id}:${c.subject.uid}`;
 
   const confirm = useMutation({
     mutationFn: (pairs: Candidate[]) =>
-      api.post<Account[]>(`${base}/confirm`, {
+      api.post(`${base}/confirm`, {
         pairs: pairs.map((c) => ({ remote_user_id: c.remote.id, subject_uid: c.subject.uid })),
       }),
     onSuccess: async (accounts) => {
@@ -50,7 +50,7 @@ export function CandidatesModal({
     },
   });
   const reject = useMutation({
-    mutationFn: (c: Candidate) => api.post<void>(`${base}/reject`, { remote_user_id: c.remote.id, subject_uid: c.subject.uid }),
+    mutationFn: (c: Candidate) => api.post(`${base}/reject`, { remote_user_id: c.remote.id, subject_uid: c.subject.uid }),
     onSuccess: async () => {
       message.success("记下了：不是同一个人");
       await refetch();

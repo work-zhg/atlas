@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
@@ -55,7 +55,7 @@ from .translate.acp_v1 import CliUpdateTranslator
 from .translate.platform_results import PlatformToolResults
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from ..config import Settings
@@ -129,10 +129,10 @@ class CliRuntime:
         segment: Segment,
         *,
         run_id: UUID,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         relay: EventRelay,
         transcript: Any = None,
-    ) -> AsyncIterator[TraceEvent]:
+    ) -> AsyncGenerator[TraceEvent]:
         events = EventFactory(
             run_id, self._clock, start_seq=segment.start_seq, base_depth=segment.base_depth
         )

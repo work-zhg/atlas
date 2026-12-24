@@ -7,6 +7,7 @@ from uuid import UUID
 
 from atlas_base import uuid7
 from atlas_engine.contracts.messages import KIND_CHAT, StoredMessage
+from atlas_servicekit import affected
 from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -291,7 +292,7 @@ class ThreadRepository:
             .where(Thread.agent_uuid == agent_id, Thread.status != "archived")
             .values(status="archived")
         )
-        return int((await self._session.execute(stmt)).rowcount or 0)
+        return affected(await self._session.execute(stmt))
 
     # ------------------------------------------------------------------ 子会话
 
@@ -393,7 +394,7 @@ class ThreadRepository:
             .values(title=title, title_source="fallback" if degraded else "generated")
         )
         result = await self._session.execute(stmt)
-        return bool(result.rowcount)
+        return bool(affected(result))
 
     async def set_placeholder_title(self, thread_id: UUID, *, title: str) -> bool:
         """还没有标题的会话先放一个临时标题（问题的开头），不改 title_source：
@@ -408,7 +409,7 @@ class ThreadRepository:
             .values(title=title)
         )
         result = await self._session.execute(stmt)
-        return bool(result.rowcount)
+        return bool(affected(result))
 
     async def count_messages(self, thread_id: UUID) -> int:
         """★ 与 list_messages 同口径：只数对话轮。
@@ -423,7 +424,7 @@ class ThreadRepository:
         )
         return int((await self._session.execute(stmt)).scalar_one())
 
-    async def tree_ids(self, thread: Thread) -> list[UUID]:
+    async def tree_ids(self, thread: Thread) -> builtins.list[UUID]:
         """这个会话和它下面的全部子会话（SubAgent 可以继续派 SubAgent，子会话是一棵树）。"""
         ids = [thread.thread_uuid]
         frontier = [thread.thread_uuid]
@@ -436,7 +437,7 @@ class ThreadRepository:
             ids.extend(frontier)
         return ids
 
-    async def unfinished_runs(self, ids: Sequence[UUID]) -> list[tuple[UUID, str]]:
+    async def unfinished_runs(self, ids: Sequence[UUID]) -> builtins.list[tuple[UUID, str]]:
         """这些会话里还没结束的 run：(run_id, 状态)。"""
         rows = await self._session.execute(
             select(Run.run_uuid, Run.status).where(

@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
-import yaml  # type: ignore[import-untyped]
+import yaml
 from atlas_kube import KubeApi, KubeError
 from sqlalchemy.ext.asyncio import AsyncSession
 

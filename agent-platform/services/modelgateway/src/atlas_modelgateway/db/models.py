@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
@@ -55,6 +55,18 @@ KEY_TYPES = ("user", "client")
 KEY_STATUSES = ("pending", "active", "blocked")
 
 
+#: public = 所有人可选，不判权；private = 授权给用户或部门后才能选
+type Visibility = Literal["public", "private"]
+type KeyType = Literal["user", "client"]
+#: pending = 客户端 Key 还没分配模型
+type KeyStatus = Literal["pending", "active", "blocked"]
+#: 市场模型：上架中 / 已下架（已添加的照常用）/ 已停用（所有企业马上不能用）
+type MarketStatus = Literal["listed", "delisted", "disabled"]
+#: 市场模型怎么到这个企业的：开通时默认添加 / 企业自己添加 / 运营提供 / 由自己登记的转来
+type AdoptionSource = Literal["OPEN_DEFAULT", "TENANT", "OPS_OFFER", "MIGRATED"]
+type CallStatus = Literal["ok", "error", "interrupted"]
+
+
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
@@ -80,8 +92,7 @@ class GwModel(TenantOwned, _Row, Base):
     caps: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     #: 对内统一价（kernel.Price）：元 / 百万 token；空 = 不计费
     price: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
-    #: public = 所有人可选，不判权；private = 授权给用户或部门后才能选
-    visibility: Mapped[str] = mapped_column(String(16), default="private", nullable=False)
+    visibility: Mapped[Visibility] = mapped_column(String(16), default="private", nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
@@ -170,7 +181,7 @@ class GwApiKey(TenantOwned, _Row, Base):
 
     __tablename__ = "gw_api_key"
 
-    key_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_type: Mapped[KeyType] = mapped_column(String(16), nullable=False)
     #: 用户 Key 的持有人（用户中心 uid）
     user_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     #: 客户端类型（Agent、Service ……）与编码（智能体 id ……）
@@ -184,7 +195,7 @@ class GwApiKey(TenantOwned, _Row, Base):
     models: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
     #: 此刻能用的模型（网关只认它）
     effective_models: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[KeyStatus] = mapped_column(String(16), nullable=False)
     #: 客户端 Key 原文的 KMS 密文（密钥 model.client-key，kms.py）。用户 Key：空（只存摘要）
     secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 旧列：本地加密的原文（v1:…，更早的可能是明文）。只在迁移到 KMS 期间读（新列为空时），
@@ -262,7 +273,7 @@ class GwMarketModel(_Row, Base):
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     caps: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     price: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="listed", nullable=False)
+    status: Mapped[MarketStatus] = mapped_column(String(16), default="listed", nullable=False)
     #: 下架原因：企业在模型详情里看得到
     delist_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     #: 开通时默认添加（模型平台的初始化项 default_models）
@@ -292,7 +303,7 @@ class GwMarketModel(_Row, Base):
         """能不能再给企业：上架中才能。"""
         return self.status == "listed"
 
-    def mark(self, status: str, reason: str = "") -> None:
+    def mark(self, status: MarketStatus, reason: str = "") -> None:
         """上架、下架、停用。下架原因企业看得到，别的状态不留。"""
         self.status = status
         self.delist_reason = (reason.strip()[:200] or None) if status == "delisted" else None
@@ -316,9 +327,9 @@ class GwMarketAdoption(TenantOwned, _Row, Base):
     __tablename__ = "gw_market_adoption"
 
     market_model_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
-    visibility: Mapped[str] = mapped_column(String(16), default="public", nullable=False)
+    visibility: Mapped[Visibility] = mapped_column(String(16), default="public", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    source: Mapped[str] = mapped_column(String(16), default="TENANT", nullable=False)
+    source: Mapped[AdoptionSource] = mapped_column(String(16), default="TENANT", nullable=False)
     rpm_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
     concurrency_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
@@ -382,8 +393,7 @@ class GwModelCall(TenantOwned, Base):
     model: Mapped[str] = mapped_column(String(128), nullable=False)
     session_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     entry_format: Mapped[str] = mapped_column(String(16), nullable=False)
-    #: ok / error / interrupted
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[CallStatus] = mapped_column(String(16), nullable=False)
     error_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: 每次尝试：route_uuid、account_uuid、上游模型、直通或转换、结果、耗时
     attempts: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list, nullable=False)

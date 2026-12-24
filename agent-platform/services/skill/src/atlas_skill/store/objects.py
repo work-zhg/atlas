@@ -38,7 +38,7 @@ class S3SkillStorage:
             self._s3.put_object(Bucket=self._bucket, Key=f"{prefix}{path}", Body=data)
 
     def get(self, key: str) -> bytes:
-        return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()  # type: ignore[no-any-return]
+        return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()
 
     def get_tree(self, prefix: str) -> dict[str, bytes]:
         return {key.removeprefix(prefix): self.get(key) for key in self.list_keys(prefix)}

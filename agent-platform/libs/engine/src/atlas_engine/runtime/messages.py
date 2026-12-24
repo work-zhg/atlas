@@ -29,7 +29,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolCall, ToolMessage
 
 from atlas_engine.contracts.messages import (
     INTERRUPTED_RESULT,
@@ -186,7 +186,7 @@ def _preserved_blocks(content: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _tool_use_block(call: dict[str, Any]) -> dict[str, Any]:
+def _tool_use_block(call: ToolCall) -> dict[str, Any]:
     return {
         "type": "tool_use",
         "id": call.get("id") or "",

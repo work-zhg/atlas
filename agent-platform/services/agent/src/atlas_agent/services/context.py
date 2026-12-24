@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, TypedDict, cast
 from uuid import UUID
 
+from atlas_engine.contracts.events import ContextUsage
 from atlas_engine.contracts.spec import resolve_summarizer_model
+from pydantic import SkipValidation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +28,33 @@ from ..stream.relay import EventRelay
 from .compaction import thread_summarizer
 from .thread_serial import ThreadSerial
 
-__all__ = ["ContextPanel"]
+__all__ = ["CompactedOut", "ContextPanel", "ThreadContextOut"]
+
+
+class ContextSummaryOut(TypedDict):
+    present: bool
+    chars: int
+    #: 摘要覆盖到哪条消息（它的时间）
+    upto: str | None
+    compact_count: int
+
+
+class ThreadContextOut(TypedDict):
+    #: 最近一次模型调用的上下文构成与用量：context.usage 事件的内容，还没调过模型是空
+    usage: Annotated[ContextUsage, SkipValidation] | None
+    usage_at: str | None
+    summary: ContextSummaryOut
+    compaction_failures: int
+    #: 自动压缩连着失败几次就停用
+    compaction_disabled: bool
+
+
+class CompactedOut(TypedDict):
+    summary: str
+    #: 有几条消息并进了摘要
+    messages_summarized: int
+    #: 写摘要用的模型
+    model: str
 
 
 class ContextPanel:
@@ -44,7 +72,7 @@ class ContextPanel:
             raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
         return thread
 
-    async def status(self, thread_id: UUID) -> dict[str, Any]:
+    async def status(self, thread_id: UUID) -> ThreadContextOut:
         thread = await self._thread(thread_id)
         row = await self._s.scalar(
             select(RunEvent)
@@ -61,7 +89,7 @@ class ContextPanel:
         summary = context.summary if context is not None else None
         upto = context.summary_upto if context is not None else None
         return {
-            "usage": dict(row.data) if row is not None else None,
+            "usage": cast(ContextUsage, row.data) if row is not None else None,
             "usage_at": row.ts.isoformat() if row is not None else None,
             "summary": {
                 "present": bool(summary),
@@ -73,7 +101,7 @@ class ContextPanel:
             "compaction_disabled": failures >= 3,
         }
 
-    async def compact(self, thread_id: UUID, *, focus: str = "") -> dict[str, Any]:
+    async def compact(self, thread_id: UUID, *, focus: str = "") -> CompactedOut:
         """压缩期间占住会话：这时提交的一轮得到 409，不会和它互相覆盖摘要。"""
         thread = await self._thread(thread_id)
         try:
@@ -84,7 +112,7 @@ class ContextPanel:
                 "会话里有正在执行的一轮，结束后再压缩", thread_id=str(thread_id)
             ) from exc
 
-    async def _compact(self, thread: Thread, *, focus: str) -> dict[str, Any]:
+    async def _compact(self, thread: Thread, *, focus: str) -> CompactedOut:
         thread_id = thread.thread_uuid
         runs = RunRepository(self._s)
         context = await ThreadContextRepository(self._s).get(thread_id)

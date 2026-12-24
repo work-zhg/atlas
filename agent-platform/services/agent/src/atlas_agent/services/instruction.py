@@ -14,7 +14,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Instruction
+from ..db.models import Instruction, InstructionScope
 from ..repositories.instruction import TENANT, USER, InstructionRepository
 
 __all__ = ["MAX_CHARS", "TENANT", "USER", "InstructionService", "owner_of"]
@@ -23,7 +23,7 @@ __all__ = ["MAX_CHARS", "TENANT", "USER", "InstructionService", "owner_of"]
 MAX_CHARS = 10_000
 
 
-def owner_of(scope: str, uid: UUID) -> str:
+def owner_of(scope: InstructionScope, uid: UUID) -> str:
     """租户指令每个租户一份（owner 为空串）；个人指令一人一份。"""
     return "" if scope == TENANT else str(uid)
 
@@ -32,10 +32,12 @@ class InstructionService:
     def __init__(self, session: AsyncSession) -> None:
         self.repo = InstructionRepository(session)
 
-    async def get(self, scope: str, owner: str) -> Instruction | None:
+    async def get(self, scope: InstructionScope, owner: str) -> Instruction | None:
         return await self.repo.get(scope, owner)
 
-    async def put(self, scope: str, owner: str, content: str, *, actor: UUID) -> Instruction:
+    async def put(
+        self, scope: InstructionScope, owner: str, content: str, *, actor: UUID
+    ) -> Instruction:
         """整段覆盖（不提交，由调用方提交）。"""
         return await self.repo.upsert(scope, owner, content, actor=actor)
 

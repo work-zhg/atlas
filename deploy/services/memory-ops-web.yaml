@@ -1,0 +1,4 @@
+# 记忆服务运营的页面：只给平台运营人员，接口经运营服务（opscenter）
+site: memory-ops-web
+port: 3316
+path: /memory-ops-ui

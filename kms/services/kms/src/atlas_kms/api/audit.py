@@ -7,16 +7,22 @@ GET /v1/audit/callers   审计里出现过的调用方编码（含不在任何�
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TypedDict
 
 from atlas_base import utcnow
 from fastapi import APIRouter, Query
 
 from ..audit import AuditFilter, AuditLog
 from .deps import AdminDep, SessionDep
-from .views import audit_view, parse_uuid
+from .views import AuditEventOut, audit_view, parse_uuid
 
 router = APIRouter(prefix="/v1/audit", tags=["audit"])
+
+
+class AuditPageOut(TypedDict):
+    items: list[AuditEventOut]
+    total: int
+    since: str
 
 
 @router.get("")
@@ -36,8 +42,9 @@ async def list_audit(
     q: str | None = None,
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
-) -> dict[str, Any]:
+) -> AuditPageOut:
     p.require_audit()
+    start = since or utcnow() - timedelta(days=7)
     f = AuditFilter(
         key_uuid=parse_uuid(key_id),
         key_code=key or None,
@@ -47,12 +54,12 @@ async def list_audit(
         category=category or None,
         outcome=outcome or None,
         tenant_uuid=parse_uuid(tenant_id),
-        since=since or utcnow() - timedelta(days=7),
+        since=start,
         until=until,
         q=q or None,
     )
     rows, total = await AuditLog(session).query(f, page=page, size=size)
-    return {"items": [audit_view(e) for e in rows], "total": total, "since": f.since.isoformat()}  # type: ignore[union-attr]
+    return {"items": [audit_view(e) for e in rows], "total": total, "since": start.isoformat()}
 
 
 @router.get("/callers")

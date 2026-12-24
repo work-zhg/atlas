@@ -17,11 +17,11 @@ from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
+from atlas_ucclient import Level, LevelName
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, Visibility, can_see
-from ..auth.principal import LEVEL_RANK
 from ..browser.plan import check_browser
 from ..config import get_settings
 from ..credentials.repo import RepoAccounts, make_client
@@ -38,6 +38,7 @@ from ..errors import (
 )
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
+    AgentArchivedOut,
     AgentBriefOut,
     AgentCreate,
     AgentDetailOut,
@@ -50,6 +51,7 @@ from ..schemas.agent import (
     AgentVersionDetailOut,
     AgentVersionListOut,
     AgentVersionOut,
+    SubAgentBriefOut,
 )
 from .agent_events import AgentArchived, AgentArchivedListener
 from .agent_identity import IdentityView
@@ -58,7 +60,7 @@ from .agent_sharing import AgentSharing
 from .spec_refs import ReferenceGuard, ReferenceTarget
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ..auth.principal import Principal
     from ..auth.uc import UCClient
@@ -101,14 +103,14 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
         skill_count=len(spec.get("skills") or []),
         mcp_servers=sorted({p[0] for t in tools if (p := parse_tool_id(str(t))) is not None}),
         subagents=[
-            {
-                "name": sub.get("name", ""),
-                "kind": sub.get("kind") or "native",
-                "permission_mode": (sub.get("cli") or {}).get("permission_mode"),
-                "placement": (sub.get("cli") or {}).get("placement", "pod")
+            SubAgentBriefOut(
+                name=sub.get("name", ""),
+                kind=sub.get("kind") or "native",
+                permission_mode=(sub.get("cli") or {}).get("permission_mode"),
+                placement=(sub.get("cli") or {}).get("placement", "pod")
                 if sub.get("cli")
                 else None,
-            }
+            )
             for sub in spec.get("subagents") or []
             if isinstance(sub, dict)
         ],
@@ -122,14 +124,14 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
     )
 
 
-def _level_of(vis: Visibility | None, agent: Agent) -> str | None:
+def _level_of(vis: Visibility | None, agent: Agent) -> LevelName | None:
     """列表里每个智能体的有效级别：单条授权与编码级授权取大（与 AgentAccess.level 同一口径）。"""
     if vis is None:
         return None
     if vis.all_:
         return "OWNER"
     own = vis.levels.get(agent.agent_uuid, "NONE")
-    return max(own, vis.type_level, key=lambda lv: LEVEL_RANK.get(lv, 0))
+    return max(Level.of(own), Level.of(vis.type_level)).code
 
 
 class AgentService:
@@ -137,7 +139,7 @@ class AgentService:
         self,
         session: AsyncSession,
         settings: Settings | None = None,
-        redis: aioredis.Redis | None = None,
+        redis: RedisClient | None = None,
         uc: UCClient | None = None,
     ) -> None:
         self._session = session
@@ -228,7 +230,7 @@ class AgentService:
             draft_updated_at=agent.draft_updated_at,
             draft_rev=agent.draft_rev,
         )
-        out.my_level = level
+        out.my_level = Level.of(level).code
         out.mine = principal is not None and agent.created_by_uuid == principal.uid
         return out
 
@@ -252,7 +254,7 @@ class AgentService:
                     if s.get("name") or s.get("slug")
                 ],
             )
-            item.my_level = levels[agent_id]
+            item.my_level = Level.of(levels[agent_id]).code
             item.mine = agent.created_by_uuid == principal.uid
             out.append(item)
         return out
@@ -273,7 +275,7 @@ class AgentService:
                 )
                 for v in rows
             ],
-            next_cursor=str(rows[-1].version) if more else None,
+            next_cursor=rows[-1].version if more else None,
         )
 
     async def get_version(self, agent_id: UUID, version: int) -> AgentVersionDetailOut:
@@ -385,7 +387,7 @@ class AgentService:
 
     # ------------------------------------------------------------------ 谁在编辑
 
-    async def editing(self, agent_id: UUID, user_id: UUID) -> list[AgentEditorOut]:
+    async def editing(self, agent_id: UUID, user_id: UUID) -> builtins.list[AgentEditorOut]:
         """编辑器开着时的心跳：记下「我在编辑」，回其他正在编辑的人。
 
         ★ 编辑版本（draft_rev）只能在保存时发现冲突；两个人同时开着编辑器时先互相知道，少白改
@@ -497,7 +499,7 @@ class AgentService:
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
-    async def delete(self, agent_id: UUID, *, actor: UUID | None = None) -> dict[str, Any]:
+    async def delete(self, agent_id: UUID, *, actor: UUID | None = None) -> AgentArchivedOut:
         """归档语义，不是物理删除 —— 理由见 AgentRepository.soft_delete。
 
         数字员工停用，它名下的凭据一并删掉（操作记录保留，c4-model/agent/credentials/）。
@@ -566,20 +568,18 @@ class AgentService:
             return spec
         cli = spec.cli
         # 本机 CLI 没有镜像、适配器命令：启动什么由电脑上的连接器按本机配置定
-        on_pod = cli is not None and cli.placement == "pod"
-        if spec.kind == "cli" and cli is not None and on_pod and not (cli.image and cli.adapter):
-            spec = spec.model_copy(
-                update={
-                    "cli": spec.cli.model_copy(
-                        update={
-                            "image": spec.cli.image or self._settings.cli_default_image,
-                            "adapter": spec.cli.adapter
-                            or self._settings.cli_default_adapters.get(spec.cli.cli_type, ""),
-                        }
-                    )
-                }
-            )
-        return spec
+        if spec.kind != "cli" or cli is None or cli.placement != "pod":
+            return spec
+        if cli.image and cli.adapter:
+            return spec
+        adapters = self._settings.cli_default_adapters
+        filled = cli.model_copy(
+            update={
+                "image": cli.image or self._settings.cli_default_image,
+                "adapter": cli.adapter or adapters.get(cli.cli_type, ""),
+            }
+        )
+        return spec.model_copy(update={"cli": filled})
 
     async def _settle(
         self, spec: AgentSpecIn, previous: AgentSpecIn | None, target: ReferenceTarget

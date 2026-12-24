@@ -451,10 +451,10 @@ async def test_files_are_read_from_the_computer(tmp_path: Path, devices: None) -
         assert denied.value.status_code == 403
         with pytest.raises(DeviceFileError) as stranger:
             await files.list_dir(DeviceTarget(uuid4(), DEVICE, str(project)), "")
-        assert stranger.value.kind == "device_forbidden"
+        assert stranger.value.code == "DEVICE_FORBIDDEN"
         with pytest.raises(DeviceFileError) as offline:
             await files.list_dir(DeviceTarget(OWNER, ASLEEP, str(project), "Office-PC"), "")
-        assert offline.value.kind == "device_offline"
+        assert offline.value.code == "DEVICE_OFFLINE"
 
 
 async def _empty() -> AsyncIterator[bytes]:

@@ -31,15 +31,18 @@ known[作用域][主题] = Agent 在上下文里看到的内容（常驻块 + �
 from __future__ import annotations
 
 import asyncio
+import builtins
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import UUID
 
 from atlas_engine.contracts.tools import ToolResult, ToolSpec
+from atlas_servicekit import affected
 from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -105,7 +108,7 @@ class _Known:
     def drop(self, scope: str, code: str) -> None:
         self.data.get(scope, {}).pop(code, None)
 
-    def codes(self, scope: str) -> set[str]:
+    def codes(self, scope: str) -> builtins.set[str]:
         return set(self.data.get(scope, {}))
 
     def to_json(self) -> dict[str, dict[str, int]]:
@@ -191,7 +194,7 @@ class MemoryRuntime:
         """
         async with self.sessionmaker() as session:
             result = await session.execute(update(model).where(where).values(**values))
-            if result.rowcount:  # type: ignore[attr-defined]
+            if affected(result):
                 await session.commit()
                 return
             session.add(model(**insert))
@@ -261,7 +264,7 @@ class MemoryRuntime:
                 await self.update_state(thread.thread_uuid, registered_at=datetime.now(UTC))
             # 逐个：记忆作用域目前只有「用户」一个
             catalogs = {
-                s.name: await self.call(owner, lambda s=s: self.client.catalog(s, as_user=owner))
+                s.name: await self.call(owner, partial(self.client.catalog, s, as_user=owner))
                 for s in scopes
             }
         except (MemoryUnavailable, MemoryRejected) as exc:
@@ -628,7 +631,8 @@ class MemoryTurn:
                 except MemoryRejected as exc:
                     if exc.code != "TOPIC_NOT_FOUND":
                         return self._rejected_text(ref, topic, exc), None
-                    if not (topic_description or "").strip():
+                    described = (topic_description or "").strip()
+                    if not described:
                         return (
                             f"没有主题 {topic}。新建主题要给出 topic_description"
                             f"（说明收什么、不收什么）；{self._catalog_hint(ref)}",
@@ -637,7 +641,7 @@ class MemoryTurn:
                     found = await client.create_topic(
                         ref,
                         topic,
-                        topic_description.strip(),
+                        described,
                         attrs={"resident": bool(resident)},
                         as_user=self.owner,
                     )

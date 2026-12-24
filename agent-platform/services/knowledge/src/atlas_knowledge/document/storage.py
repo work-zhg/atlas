@@ -39,7 +39,7 @@ class S3FileStorage:
         self._s3.put_object(Bucket=self._bucket, Key=key, Body=data, **extra)
 
     def get(self, key: str) -> bytes:
-        return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()  # type: ignore[no-any-return]
+        return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()
 
     def delete_prefixes(self, prefixes: Sequence[str]) -> int:
         """删这几个目录下的全部对象。

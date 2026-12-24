@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import builtins
 from collections import defaultdict
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Iterable, Sequence
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..catalog.builtin import uc_app_uuid
-from ..common import Page
+from ..common import GrantedOut, Page
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
 from ..directory.subjects import SubjectResolver, path_uuids
 from ..errors import Invalid, NotFound
@@ -25,6 +27,84 @@ __all__ = ["GrantService"]
 
 def _on_depts(grants: Sequence[Grant]) -> bool:
     return any(g.dept_uuid is not None for g in grants)
+
+
+class GrantTarget(TypedDict):
+    """授的是什么：角色（带所属应用）或岗位。"""
+
+    id: str
+    name: str
+    code: str
+    app: NotRequired[str | None]
+
+
+class GrantSubject(TypedDict):
+    type: SubjectType
+    id: str
+    name: str
+    #: 下面两项只有人才有
+    account: NotRequired[str]
+    status: NotRequired[Status]
+    #: 只有部门才有：从根部门到它的名字
+    path: NotRequired[list[str]]
+
+
+class GrantOut(TypedDict):
+    """一条角色授权、岗位授权。"""
+
+    id: str
+    kind: GrantKind
+    target: GrantTarget
+    subject: GrantSubject
+    include_sub: bool
+    #: 覆盖几个人
+    covered: int
+    granted_by: str | None
+    granted_at: str
+
+
+class RoleHolderUser(TypedDict):
+    id: str
+    name: str
+    account: str
+    status: Status
+
+
+class RoleHolderOut(TypedDict):
+    user: RoleHolderUser
+    dept: str
+    #: 从哪来的：直接授权、部门、岗位
+    sources: list[str]
+
+
+class GrantPageOut(TypedDict):
+    total: int
+    items: list[GrantOut]
+
+
+class SubjectGrantsOut(TypedDict):
+    own: list[GrantOut]
+    inherited: list[GrantOut]
+
+
+class GrantRevokedOut(TypedDict):
+    covered: int
+
+
+class RolePositionOut(TypedDict):
+    id: str
+    name: str
+    grants: list[GrantOut]
+
+
+class RoleGrantsOut(TypedDict):
+    grants: list[GrantOut]
+    positions: list[RolePositionOut]
+
+
+class RoleHolderPageOut(TypedDict):
+    items: list[RoleHolderOut]
+    total: int
 
 
 class GrantService:
@@ -44,7 +124,7 @@ class GrantService:
 
     # ───────────────────────────── 展示
 
-    async def describe(self, grants: list[Grant]) -> list[dict[str, Any]]:
+    async def describe(self, grants: list[Grant]) -> list[GrantOut]:
         """授权行 → 展示用字典（名称、部门路径、覆盖人数）。"""
         role_ids = {g.role_uuid for g in grants if g.role_uuid}
         pos_ids = {g.position_uuid for g in grants if g.position_uuid}
@@ -84,8 +164,10 @@ class GrantService:
                 select(User).where(User.uuid.in_({g.granted_by for g in grants if g.granted_by}))
             )
         }
-        out = []
+        out: list[GrantOut] = []
         for g in grants:
+            target: GrantTarget
+            subject: GrantSubject
             if g.kind == GrantKind.ROLE:
                 r = roles[g.role_uuid]  # type: ignore[index]
                 target = {
@@ -100,28 +182,33 @@ class GrantService:
             if g.subject_type == SubjectType.USER:
                 u = users[g.user_uuid]  # type: ignore[index]
                 subject = {
-                    "type": "user",
+                    "type": SubjectType.USER,
                     "id": str(u.uuid),
                     "name": u.name,
                     "account": u.account,
-                    "status": u.status,
+                    "status": Status(u.status),
                 }
                 covered = 1
             else:
                 d = depts[g.dept_uuid]  # type: ignore[index]
                 names = [depts[x].name for x in path_uuids(d.path) if x in depts]
-                subject = {"type": "dept", "id": str(d.uuid), "name": d.name, "path": names}
+                subject = {
+                    "type": SubjectType.DEPT,
+                    "id": str(d.uuid),
+                    "name": d.name,
+                    "path": names,
+                }
                 covered = (with_sub if g.include_sub else exact).get(d.uuid, 0)
             out.append(
                 {
                     "id": str(g.uuid),
-                    "kind": g.kind,
+                    "kind": GrantKind(g.kind),
                     "target": target,
                     "subject": subject,
                     "include_sub": g.include_sub,
                     "covered": covered,
                     "granted_by": actors.get(g.granted_by) if g.granted_by else None,
-                    "granted_at": g.granted_at.isoformat(),
+                    "granted_at": iso(g.granted_at),
                 }
             )
         return out
@@ -144,7 +231,7 @@ class GrantService:
 
     async def list(
         self, *, kind: str | None, subject_type: str | None, q: str | None, page: Page
-    ) -> dict[str, Any]:
+    ) -> GrantPageOut:
         stmt = select(Grant)
         if kind in GrantKind:
             stmt = stmt.where(Grant.kind == kind)
@@ -170,9 +257,9 @@ class GrantService:
                 .limit(page.limit)
             )
         )
-        return {"total": total, "items": await self.describe(rows)}
+        return {"total": total or 0, "items": await self.describe(rows)}
 
-    async def of_subject(self, subject_type: str, uuid: UUID) -> dict[str, Any]:
+    async def of_subject(self, subject_type: str, uuid: UUID) -> SubjectGrantsOut:
         """某用户 / 部门的自有授权 + 继承授权（继承的只能在来源处修改）。"""
         if subject_type == SubjectType.USER:
             user = (
@@ -215,7 +302,7 @@ class GrantService:
 
     async def _check_subjects(
         self, kind: str, targets: Sequence[Any], subjects: Sequence[tuple[str, UUID]]
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         """核对授权对象都存在、能授，返回名字（按传进来的次序）。"""
         if any(st not in SubjectType for st, _ in subjects):
             raise Invalid("VALIDATION_FAILED", "授权对象类型只能是 user 或 dept")
@@ -248,7 +335,7 @@ class GrantService:
         return [users[i].name if st == SubjectType.USER else depts[i] for st, i in subjects]
 
     async def _check_digital_targets(
-        self, kind: str, targets: Sequence[Any], digital: list[str]
+        self, kind: str, targets: Sequence[Any], digital: builtins.list[str]
     ) -> None:
         """用户中心自身（内置应用）的角色不能授给数字员工，经岗位也不行（数字员工设计 §3.1）：
         Agent 不能管理权限体系本身，否则一次提示注入就能改掉所有授权。"""
@@ -277,19 +364,20 @@ class GrantService:
     async def add(
         self,
         kind: str,
-        target_uuids: list[UUID],
-        subjects: list[tuple[str, UUID]],
+        target_uuids: builtins.list[UUID],
+        subjects: builtins.list[tuple[str, UUID]],
         include_sub: bool,
-    ) -> dict[str, int]:
+    ) -> GrantedOut:
         if kind not in ("role", "position"):
             raise Invalid("VALIDATION_FAILED", "授权内容只能是 role 或 position")
         if not target_uuids or not subjects:
             raise Invalid("VALIDATION_FAILED", "请选择授权内容与授权对象")
-        model = Role if kind == GrantKind.ROLE else Position
-        targets = {
-            t.uuid: t
-            for t in await self.session.scalars(select(model).where(model.uuid.in_(target_uuids)))
-        }
+        rows: Iterable[Role | Position] = (
+            await self.session.scalars(select(Role).where(Role.uuid.in_(target_uuids)))
+            if kind == GrantKind.ROLE
+            else await self.session.scalars(select(Position).where(Position.uuid.in_(target_uuids)))
+        )
+        targets = {t.uuid: t for t in rows}
         if len(targets) != len(set(target_uuids)):
             raise Invalid("TARGET_NOT_FOUND", "岗位或角色不存在")
         names = await self._check_subjects(kind, list(targets.values()), subjects)
@@ -392,7 +480,7 @@ class GrantService:
         )
         return g
 
-    async def revoke(self, uuid: UUID, *, dry_run: bool = False) -> dict[str, Any]:
+    async def revoke(self, uuid: UUID, *, dry_run: bool = False) -> GrantRevokedOut:
         g = await self.get(uuid)
         info = (await self.describe([g]))[0]
         if dry_run:
@@ -412,7 +500,7 @@ class GrantService:
 
     # ───────────────────────────── 角色视角
 
-    async def role_grants(self, role_uuid: UUID) -> dict[str, Any]:
+    async def role_grants(self, role_uuid: UUID) -> RoleGrantsOut:
         grants = list(await self.session.scalars(select(Grant).where(Grant.role_uuid == role_uuid)))
         positions = list(
             await self.session.scalars(
@@ -437,7 +525,9 @@ class GrantService:
             ],
         }
 
-    async def of_positions(self, position_uuids: list[UUID]) -> dict[UUID, list[Grant]]:
+    async def of_positions(
+        self, position_uuids: builtins.list[UUID]
+    ) -> dict[UUID, builtins.list[Grant]]:
         """{岗位: 授给它的授权}。"""
         out: dict[UUID, list[Grant]] = {p: [] for p in position_uuids}
         if position_uuids:
@@ -447,7 +537,7 @@ class GrantService:
                 out[g.position_uuid].append(g)  # type: ignore[index]
         return out
 
-    async def holders(self, role_uuid: UUID, page: Page) -> dict[str, Any]:
+    async def holders(self, role_uuid: UUID, page: Page) -> RoleHolderPageOut:
         """拥有这个角色的人，分页：角色授给一个大部门时，持有人就是整个部门。"""
         mapping = (await EffectivePermissions(self.session).holders([role_uuid]))[role_uuid]
         users = list(
@@ -463,25 +553,25 @@ class GrantService:
         )
         depts = {d.uuid: d for d in await self.session.scalars(select(Dept))}
         positions = {p.uuid: p.name for p in await self.session.scalars(select(Position))}
-        out = []
+        out: list[RoleHolderOut] = []
         for u in users:
-            sources = []
+            sources: list[str] = []
             for g in mapping[u.uuid]:
-                if g.kind == GrantKind.POSITION:
+                if g.position_uuid is not None:
                     sources.append(f"岗位：{positions.get(g.position_uuid)}")
-                elif g.subject_type == SubjectType.USER:
-                    sources.append("直接授权")
-                else:
+                elif g.dept_uuid is not None:
                     sources.append(
                         f"部门：{depts[g.dept_uuid].name}{'（含下级）' if g.include_sub else ''}"
                     )
+                else:
+                    sources.append("直接授权")
             out.append(
                 {
                     "user": {
                         "id": str(u.uuid),
                         "name": u.name,
                         "account": u.account,
-                        "status": u.status,
+                        "status": Status(u.status),
                     },
                     "dept": depts[u.dept_uuid].name if u.dept_uuid else "数字员工",
                     "sources": sorted(set(sources)),

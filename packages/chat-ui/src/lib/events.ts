@@ -1,15 +1,16 @@
 /**
- * TraceEvent 契约的前端镜像 —— 对齐 docs/backend-design.md §4.2。
+ * TraceEvent 契约的前端镜像。
  *
- * ★ 这份类型**生成不了**：TraceEvent.data 在 OpenAPI 里是自由 dict，
- *   openapi-typescript 只能给出 Record<string, unknown>。而 data 恰恰是
- *   前端渲染的全部依据，所以手写判别联合，让 tsc 帮忙兜住字段名拼错。
+ * ★ data 的形状**生成不了**：它在接口说明里是自由 dict，生成出来只有 Record<string, unknown>。
+ *   而 data 恰恰是前端渲染的全部依据，所以手写判别联合，让 tsc 帮忙兜住字段名拼错。
+ *   事件名和后端对着查（BackendEvent）：写错了、后端改名了，编译时就报错。
  *
  * 契约三条规则（破了就是 breaking change）：
  *   1. todos.updated 是**全量快照**，前端不做 diff 合并
  *   2. seq 在单个 run 内从 1 严格递增无空洞，靠它去重与补齐
  *   3. data 只增字段不删不改类型 —— 所以未知 type 必须静默忽略，不能抛错
  */
+import type { EventType as BackendEvent, ThreadContextOut, ThreadOut } from "@atlas/api-types/agent";
 
 export const EventType = {
   RunStarted: "run.started",
@@ -68,7 +69,7 @@ export const EventType = {
   McpToolSkipped: "mcp.tool_skipped",
   /** 这一轮的权限主体读不到某些已绑定的知识库，本轮跳过（auto 模式检索时） */
   KnowledgeSkipped: "knowledge.skipped",
-} as const;
+} as const satisfies Record<string, BackendEvent>;
 
 export type EventTypeValue = (typeof EventType)[keyof typeof EventType];
 
@@ -272,7 +273,7 @@ export interface AgentModeData {
 }
 
 /** native 智能体的审批模式（doc/native-approval-mode-design.html） */
-export type ApprovalMode = "plan" | "manual" | "auto";
+export type ApprovalMode = NonNullable<ThreadOut["approval_mode"]>;
 
 export interface FileWrittenData {
   path: string;
@@ -343,30 +344,8 @@ export interface ContextClearedData {
   reason?: string;
 }
 
-export interface ContextComposition {
-  system: number;
-  tools: number;
-  summary: number;
-  conversation: number;
-  tool_results: number;
-  attachments: number;
-}
-
-export interface ContextUsageData {
-  tokens: number;
-  /** usage = 以模型返回的用量为准；estimate = 估算；acp = CLI 上报 */
-  basis: string;
-  context_window: number;
-  /** 窗口是兜底的估计值：模型平台里这个模型没登记上下文窗口 */
-  window_assumed?: boolean;
-  effective_window: number;
-  input_tokens?: number;
-  output_tokens?: number;
-  thresholds?: { clear: number | null; compact: number; warn: number | null };
-  composition?: ContextComposition;
-  attachments?: string[];
-  compaction_disabled?: boolean;
-}
+/** 和会话的上下文接口（GET /v1/threads/{id}/context）是同一份 */
+export type ContextUsageData = NonNullable<ThreadContextOut["usage"]>;
 
 export interface TitleGeneratedData {
   title: string;

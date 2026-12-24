@@ -35,7 +35,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
   const router = useRouter();
   const { message } = App.useApp();
   const owner = guard(instance.level, "OWNER");
-  const base = `/instances/${instance.instance_uuid}`;
+  const base = `/instances/${instance.instance_uuid}` as const;
   const isGithub = instance.kind === "github";
 
   useEffect(() => {
@@ -56,16 +56,16 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
   const refresh = () => qc.invalidateQueries({ queryKey: ["instances"] });
 
   const save = useMutation({
-    mutationFn: async () => api.patch<Instance>(base, await form.validateFields()),
+    mutationFn: async () => api.patch(base, await form.validateFields()),
     onSuccess: async () => {
       await refresh();
       message.success("已保存");
     },
   });
-  const test = useMutation({ mutationFn: () => api.post<HostInfo>(`${base}/test`), onSuccess: setInfo });
+  const test = useMutation({ mutationFn: () => api.post(`${base}/test`), onSuccess: setInfo });
   const replace = useMutation({
     mutationFn: () =>
-      api.put<HostInfo>(`${base}/credential`, {
+      api.put(`${base}/credential`, {
         secret,
         github_installation_id: isGithub ? installation : undefined,
       }),
@@ -77,7 +77,7 @@ export function SettingsModal({ open, instance, onClose }: { open: boolean; inst
     },
   });
   const disconnect = useMutation({
-    mutationFn: () => api.del<void>(base),
+    mutationFn: () => api.del(base),
     onSuccess: async () => {
       await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["me"] })]);
       message.success(`已断开 ${instance.name}`);

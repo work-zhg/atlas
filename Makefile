@@ -1,9 +1,9 @@
-.PHONY: up down sync hooks config config-check lint types routes coverage secrets arch conventions migrations-check test migrate serve check smoke regress skill-migrate skill-serve \
+.PHONY: up down sync hooks config config-check lint types api-types api-types-check coverage secrets arch conventions errors c4 migrations-check test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
-        ops-migrate ops-serve ops-web-dev \
+        ops-migrate ops-serve ops-web-dev ops-ui-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
         tf-migrate tf-serve tf-web-install tf-web-dev tf-dev \
-        web-install web-dev web-build web-check web-gen dev
+        web-install web-dev web-build web-check dev
 
 # ---------- 后端 ----------
 up:      ; docker compose up -d
@@ -12,15 +12,20 @@ sync:    ; uv sync --all-packages
 lint:    ; uv run ruff check . && uv run ruff format --check .
 # 提交前自动查格式和密钥（几秒）。只改这个仓库的 git 设置，要的人自己跑一次
 hooks:   ; git config core.hooksPath scripts/hooks
-# 只许变好的三样（记在 scripts/ratchet.json）：类型错误、没写明返回什么的接口、测试覆盖率（要先 make test COV=--cov）
-types:   ; uv run python scripts/ratchet.py check types
-routes:  ; uv run python scripts/ratchet.py check routes
-coverage: ; uv run python scripts/ratchet.py check coverage
+types:   ; uv run mypy
+# 前端用的接口类型（packages/api-types）由后端生成，要先 make web-install。改了接口跑 api-types，和代码一起提交；
+# api-types-check 查生成的过期没有、有没有接口没写明返回什么
+api-types:       ; uv run python scripts/api_types.py write
+api-types-check: ; uv run python scripts/api_types.py check
+# 测试覆盖率：不许比 scripts/ratchet.json 里记的低（要先 make test COV=--cov）
+coverage: ; uv run python scripts/ratchet.py check
 # 密钥扫描，查全部历史（brew install gitleaks）；误报的处理见 .gitleaksignore 开头
 secrets: ; gitleaks git --redact --no-banner --verbose .
 arch:    ; uv run lint-imports
 # 项目约定：循环里不逐个调接口 / 操作库，前端列表用共享组件（规则见脚本开头）
 conventions: ; uv run python scripts/check_conventions.py
+# 错误码：抛的、各服务 CATALOG 里登记的、前端判断的，三边一致
+errors:  ; uv run python scripts/check_errors.py
 # C4 图里画的表和代码里的模型一致
 c4: ; uv run python scripts/check_c4.py
 # 每个服务从空库迁移到最新，建出来的表和模型比（要先 make up；建临时库，跑完删掉）
@@ -62,6 +67,8 @@ modelgw-gateway: ; uv run python -m atlas_modelgateway gateway
 ops-migrate:   ; uv run python -m atlas_opscenter migrate
 ops-serve:     ; uv run python -m atlas_opscenter serve
 ops-web-dev:   ; pnpm --filter atlas-opscenter-web dev
+# 某个系统的运营应用：make ops-ui-dev SYS=knowledge（端口见它的 package.json，接口也走 :8100）
+ops-ui-dev:    ; pnpm --filter atlas-$(SYS)-ops-web dev
 # 用户中心（设计见 c4-model/usercenter/）。库是同一 PG 上的 atlas_usercenter（make up 会建）。
 #   首次：make uc-migrate && make uc-bootstrap ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com COMPANY=星海科技
 uc-migrate:   ; uv run python -m atlas_usercenter migrate
@@ -81,7 +88,7 @@ tf-web-dev:     ; cd teamflow/web && pnpm dev
 tf-dev:
 	@echo "TeamFlow 后端 → http://127.0.0.1:8040   前端 → http://127.0.0.1:3200"
 	@$(MAKE) -j2 tf-serve tf-web-dev
-check: lint arch conventions config-check types routes test
+check: lint arch conventions errors c4 config-check types api-types-check test
 # 部署并滚动重启后的冒烟（Agent 评测 L0，只看硬门槛；会真实调用模型）
 smoke: ; deploy/local/smoke.sh
 # L1 回归：跑一轮 agent-baseline 并与基线（var/bench/baselines/agent-l1）配对比较
@@ -96,10 +103,6 @@ web-check:   ; cd agent-platform/web && pnpm typecheck
 # 对真实后端验证 SSE 帧解析、事件归约与断线续传（需要 make serve 在跑，会真实计费）。
 # tsc 只能保证字段名拼对，保证不了"后端真的这么发"—— 改 events/sse/run-reducer 后必跑。
 web-verify:  ; cd agent-platform/web && pnpm verify:stream
-
-# API 类型从运行中的后端生成。★ 生成结果要提交 ——
-# 否则新克隆的仓库在后端没起来时无法通过类型检查。
-web-gen:     ; cd agent-platform/web && pnpm gen:api
 
 # 前后端一起起。后端 :8000，前端 :3000（浏览器直连后端，靠 CORS，不走代理）
 dev:

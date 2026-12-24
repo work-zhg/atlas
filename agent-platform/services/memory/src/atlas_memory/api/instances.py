@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -37,16 +37,21 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from ..access.authz import verified_tenant
 from ..access.control import Grant
 from ..access.identity import Caller
+from ..content.service import EntryChainOut
 from ..content.values import (
     EntryFilter,
+    EntryOut,
     SplitGroup,
     SplitPlan,
+    TopicChangeOut,
+    TopicOut,
     WriteRequest,
+    WriteResult,
     entry_view,
     topic_view,
 )
 from ..errors import Invalid
-from ..revision.log import RevisionFilter, revision_view
+from ..revision.log import RevisionFilter, RevisionOut, revision_view
 from .deps import AccessDep, ContentDep, OwnerGrant, ReadGrant, RevisionDep, WriteGrant
 from .schemas import (
     MoveIn,
@@ -68,7 +73,14 @@ router = APIRouter(
 _BASE = "/instances/{key}"
 
 
-def _instance_view(grant: Grant) -> dict[str, Any]:
+class InstanceOut(TypedDict):
+    scope: str
+    key: dict[str, str]
+    id: str | None
+    version: int
+
+
+def _instance_view(grant: Grant) -> InstanceOut:
     inst = grant.instance
     return {
         "scope": grant.scope.code,
@@ -81,10 +93,21 @@ def _instance_view(grant: Grant) -> dict[str, Any]:
 # ── 实例
 
 
+class InstanceRow(TypedDict):
+    key: dict[str, str]
+    id: str
+    version: int
+    registered: bool
+
+
+class InstancesOut(TypedDict):
+    data: list[InstanceRow]
+
+
 @router.get("/instances")
 async def list_instances(
     scope: str, request: Request, access: AccessDep, limit: int = Query(200, le=500)
-) -> dict[str, Any]:
+) -> InstancesOut:
     """按部分关联主键列实例（例如删除某个用户的全部数据前，列出 uid=… 的全部实例）。
 
     打开数据权限开关的作用域只列出调用用户至少能读的。
@@ -105,8 +128,17 @@ async def list_instances(
     }
 
 
+class RegisterOut(TypedDict):
+    scope: str
+    key: dict[str, str]
+    id: str
+    check_permission: bool
+    registered: bool
+    owner_written: bool
+
+
 @router.post(_BASE + "/register")
-async def register(scope: str, key: str, body: RegisterIn, access: AccessDep) -> dict[str, Any]:
+async def register(scope: str, key: str, body: RegisterIn, access: AccessDep) -> RegisterOut:
     """登记实例归属（§3.7）。幂等：已登记的直接返回；开关关闭的作用域只建实例，不碰用户中心。"""
     done = await access.register(scope, key, body.owner_uid)
     return {
@@ -132,8 +164,12 @@ async def purge_instance(grant: OwnerGrant, access: AccessDep, revisions: Revisi
 # ── 主题
 
 
+class CatalogOut(InstanceOut):
+    topics: list[TopicOut]
+
+
 @router.get(_BASE + "/topics")
-async def catalog(grant: ReadGrant, content: ContentDep) -> dict[str, Any]:
+async def catalog(grant: ReadGrant, content: ContentDep) -> CatalogOut:
     """主题目录：每个主题的编码、描述、扩展属性、当前大小、版本号。"""
     topics = await content.catalog(grant.instance)
     return {**_instance_view(grant), "topics": [topic_view(t) for t in topics]}
@@ -142,21 +178,30 @@ async def catalog(grant: ReadGrant, content: ContentDep) -> dict[str, Any]:
 @router.post(_BASE + "/topics", status_code=201)
 async def create_topic(
     grant: WriteGrant, access: AccessDep, content: ContentDep, body: TopicCreate
-) -> dict[str, Any]:
+) -> TopicOut:
     inst = await access.lock(grant)
     topic = await content.create_topic(inst, body.code, body.description, body.attrs)
     return topic_view(topic)
 
 
+class LoadTopicOut(TypedDict):
+    topic: TopicOut
+    entries: list[EntryOut]
+
+
 @router.get(_BASE + "/topics/{code}")
-async def load_topic(grant: ReadGrant, content: ContentDep, code: str) -> dict[str, Any]:
+async def load_topic(grant: ReadGrant, content: ContentDep, code: str) -> LoadTopicOut:
     """一个主题和它的全部有效条目（按编号排）。"""
     topic, entries = await content.load(grant.instance, code)
     return {"topic": topic_view(topic), "entries": [entry_view(e, topic.code) for e in entries]}
 
 
+class LoadTopicsOut(TypedDict):
+    data: list[LoadTopicOut]
+
+
 @router.post(_BASE + "/topics/batch")
-async def load_topics(grant: ReadGrant, content: ContentDep, body: TopicsLoadIn) -> dict[str, Any]:
+async def load_topics(grant: ReadGrant, content: ContentDep, body: TopicsLoadIn) -> LoadTopicsOut:
     """若干主题和它们的全部有效条目（客户端重建常驻内容时一次取完，不逐个加载）。"""
     loaded = await content.load_many(grant.instance, body.codes)
     return {
@@ -167,10 +212,15 @@ async def load_topics(grant: ReadGrant, content: ContentDep, body: TopicsLoadIn)
     }
 
 
+class UpdateTopicOut(TypedDict):
+    topic: TopicOut
+    changed: list[TopicChangeOut]
+
+
 @router.patch(_BASE + "/topics/{code}")
 async def update_topic(
     grant: WriteGrant, access: AccessDep, content: ContentDep, code: str, body: TopicPatch
-) -> dict[str, Any]:
+) -> UpdateTopicOut:
     inst = await access.lock(grant)
     topic, change = await content.update_topic(
         inst, code, description=body.description, attrs=body.attrs
@@ -187,10 +237,15 @@ async def delete_topic(
     return Response(status_code=204)
 
 
+class SplitTopicOut(TypedDict):
+    topics: list[TopicOut]
+    changed: list[TopicChangeOut]
+
+
 @router.post(_BASE + "/topics/{code}/split")
 async def split_topic(
     grant: WriteGrant, access: AccessDep, content: ContentDep, code: str, body: SplitIn
-) -> dict[str, Any]:
+) -> SplitTopicOut:
     inst = await access.lock(grant)
     created, changes = await content.split(
         inst,
@@ -209,7 +264,7 @@ async def split_topic(
 @router.post(_BASE + "/writes")
 async def write(
     grant: WriteGrant, access: AccessDep, content: ContentDep, body: WriteIn
-) -> dict[str, Any]:
+) -> WriteResult:
     inst = await access.lock(grant)
     return await content.write(
         inst,
@@ -225,10 +280,12 @@ async def write(
     )
 
 
+class MoveOut(TypedDict):
+    changed: list[TopicChangeOut]
+
+
 @router.post(_BASE + "/moves")
-async def move(
-    grant: WriteGrant, access: AccessDep, content: ContentDep, body: MoveIn
-) -> dict[str, Any]:
+async def move(grant: WriteGrant, access: AccessDep, content: ContentDep, body: MoveIn) -> MoveOut:
     inst = await access.lock(grant)
     changes = await content.move(inst, list(body.entries), body.to_topic)
     return {"changed": [c.as_dict() for c in changes]}
@@ -238,6 +295,11 @@ async def move(
 
 
 _ORIGIN_QUERY = Query(None, description='出处过滤：JSON 对象，按包含关系匹配，如 {"thread": "…"}')
+
+
+class EntriesOut(TypedDict):
+    data: list[EntryOut]
+    total: int
 
 
 @router.get(_BASE + "/entries")
@@ -251,7 +313,7 @@ async def list_entries(
     q: str | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-) -> dict[str, Any]:
+) -> EntriesOut:
     rows, total = await content.browse(
         grant.instance,
         EntryFilter(
@@ -268,8 +330,13 @@ async def list_entries(
 
 
 @router.get(_BASE + "/entries/{number}")
-async def entry_detail(grant: ReadGrant, content: ContentDep, number: int) -> dict[str, Any]:
+async def entry_detail(grant: ReadGrant, content: ContentDep, number: int) -> EntryChainOut:
     return await content.detail(grant.instance, number)
+
+
+class RestoreEntryOut(TypedDict):
+    entry: EntryOut
+    changed: list[TopicChangeOut]
 
 
 @router.post(_BASE + "/entries/{number}/restore")
@@ -279,7 +346,7 @@ async def restore_entry(
     revisions: RevisionDep,
     number: int,
     body: RestoreIn | None = None,
-) -> dict[str, Any]:
+) -> RestoreEntryOut:
     body = body or RestoreIn()
     inst = await access.lock(grant)
     entry, home, changes = await revisions.restore(
@@ -288,16 +355,26 @@ async def restore_entry(
     return {"entry": entry_view(entry, home.code), "changed": [c.as_dict() for c in changes]}
 
 
+class PurgeEntryOut(TypedDict):
+    purged: list[int]
+    changed: list[TopicChangeOut]
+
+
 @router.delete(_BASE + "/entries/{number}")
 async def purge_entry(
     grant: OwnerGrant, access: AccessDep, revisions: RevisionDep, number: int
-) -> dict[str, Any]:
+) -> PurgeEntryOut:
     inst = await access.lock(grant)
     gone, changes = await revisions.purge_entry(inst, number)
     return {"purged": gone, "changed": [c.as_dict() for c in changes]}
 
 
 # ── 修订
+
+
+class RevisionsOut(TypedDict):
+    data: list[RevisionOut]
+    total: int
 
 
 @router.get(_BASE + "/revisions")
@@ -310,7 +387,7 @@ async def list_revisions(
     since: datetime | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-) -> dict[str, Any]:
+) -> RevisionsOut:
     rows, total = await revisions.history(
         grant.instance,
         RevisionFilter(
@@ -325,6 +402,11 @@ async def list_revisions(
     return {"data": [revision_view(r) for r in rows], "total": total}
 
 
+class UndoOut(TypedDict):
+    revision: RevisionOut
+    changed: list[TopicChangeOut]
+
+
 @router.post(_BASE + "/revisions/{revision_id}/undo")
 async def undo(
     grant: WriteGrant,
@@ -332,7 +414,7 @@ async def undo(
     revisions: RevisionDep,
     revision_id: UUID,
     body: UndoIn | None = None,
-) -> dict[str, Any]:
+) -> UndoOut:
     body = body or UndoIn()
     inst = await access.lock(grant)
     rev, changes = await revisions.undo(inst, revision_id, source=body.source, origin=body.origin)

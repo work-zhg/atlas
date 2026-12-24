@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
-from ..access import Caller
-from ..connections import KIND_TEXT, Connection, DbKind
-from ..dashboards import Chart, Dashboard
-from ..datasets import Dataset, DatasetDef
+from atlas_base import iso
+
+from ..access import Caller, Visibility
+from ..connections import KIND_TEXT, Connection, ConnSource, ConnStatus, DbKind, SslMode
+from ..dashboards import Chart, Dashboard, FilterKind, Status
+from ..datasets import (
+    ColumnSnapshot,
+    Dataset,
+    DatasetDef,
+    DataType,
+    FieldKind,
+    TimeGrain,
+)
 from ..datasets.expr import ExprError
+from ..query import StructuredQuery
 
 __all__ = [
     "chart_view",
     "connection_view",
+    "dashboard_detail",
     "dashboard_view",
     "dataset_brief",
     "dataset_view",
@@ -20,43 +31,89 @@ __all__ = [
 ]
 
 
-def _iso(v: Any) -> str | None:
-    return v.isoformat() if v is not None else None
+class ConnectionOut(TypedDict):
+    conn_uuid: str
+    name: str
+    description: str | None
+    kind: DbKind
+    kind_text: str
+    source: ConnSource
+    host: str | None
+    port: int | None
+    database: str | None
+    schema: str | None
+    ssl_mode: SslMode
+    account: str | None
+    timeout_s: int
+    max_concurrent: int
+    server_version: str | None
+    writable: bool | None
+    status: ConnStatus
+    status_reason: str | None
+    checked_at: str | None
+    created_by: str
+    created_at: str
+    version: int
+    datasets: int | None
 
 
-def connection_view(c: Connection, datasets: int | None = None) -> dict[str, Any]:
+def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut:
     """平台提供的：地址、端口、库、账号都不给（一律 null），企业只用它看表、建数据集。"""
     hidden = c.provided
     return {
         "conn_uuid": str(c.conn_uuid),
         "name": c.name,
         "description": c.description,
-        "kind": c.kind,
-        "kind_text": KIND_TEXT.get(DbKind(c.kind), c.kind),
-        "source": c.source,
+        "kind": DbKind(c.kind),
+        "kind_text": KIND_TEXT[DbKind(c.kind)],
+        "source": ConnSource(c.source),
         "host": None if hidden else c.host,
         "port": None if hidden else c.port,
         "database": None if hidden else c.database_name,
         "schema": c.schema_name,
-        "ssl_mode": c.ssl_mode,
+        "ssl_mode": SslMode(c.ssl_mode),
         "account": None if hidden else c.account,
         "timeout_s": c.timeout_s,
         "max_concurrent": c.max_concurrent,
         "server_version": c.server_version,
         "writable": c.writable,
-        "status": c.status,
+        "status": ConnStatus(c.status),
         "status_reason": c.status_reason,
-        "checked_at": _iso(c.checked_at),
+        "checked_at": iso(c.checked_at),
         "created_by": c.created_by,
-        "created_at": _iso(c.created_at),
+        "created_at": iso(c.created_at),
         "version": c.row_version,
         "datasets": datasets,
     }
 
 
-def dataset_brief(
-    d: Dataset, caller: Caller, *, conn_name: str | None = None, owner_name: str | None = None
-) -> dict[str, Any]:
+class DatasetHead(TypedDict):
+    """列表和详情都有的几项。"""
+
+    dataset_uuid: str
+    name: str
+    description: str | None
+    conn_uuid: str
+    conn_name: str | None
+    table: str
+    visibility: Visibility
+    readable: bool
+    drifted: bool
+    created_by: str
+    owner_name: str | None
+    updated_at: str
+    version: int
+
+
+class DatasetBriefOut(DatasetHead):
+    #: 各有几个
+    fields: int
+    metrics: int
+
+
+def _dataset_head(
+    d: Dataset, caller: Caller, conn_name: str | None, owner_name: str | None
+) -> DatasetHead:
     return {
         "dataset_uuid": str(d.dataset_uuid),
         "name": d.name,
@@ -64,23 +121,70 @@ def dataset_brief(
         "conn_uuid": str(d.conn_uuid),
         "conn_name": conn_name,
         "table": d.table_name,
-        "visibility": d.visibility,
+        "visibility": Visibility(d.visibility),
         "readable": caller.readable(d.ref()),
-        "fields": len(d.fields),
-        "metrics": len(d.metrics),
         "drifted": bool(d.schema_missing),
         "created_by": d.created_by,
         "owner_name": owner_name,
-        "updated_at": _iso(d.updated_at),
+        "updated_at": iso(d.updated_at),
         "version": d.row_version,
     }
 
 
+def dataset_brief(
+    d: Dataset, caller: Caller, *, conn_name: str | None = None, owner_name: str | None = None
+) -> DatasetBriefOut:
+    return {
+        **_dataset_head(d, caller, conn_name, owner_name),
+        "fields": len(d.fields),
+        "metrics": len(d.metrics),
+    }
+
+
+class DatasetMetric(TypedDict):
+    metric_uuid: str
+    name: str
+    data_type: DataType
+    #: 用字段编码写的表达式，和给人看的（字段换成显示名）
+    expr: str
+    display: str
+    description: str | None
+    cols: list[str]
+    error: str | None
+    warnings: list[str]
+
+
+class DatasetFieldOut(TypedDict):
+    code: str
+    label: str
+    kind: FieldKind
+    hidden: bool
+    order_by: str | None
+    db_type: str
+    missing: bool
+
+
+class TableDrift(TypedDict):
+    missing: list[str]
+    added: list[str]
+    ignored: list[str]
+    checked_at: str | None
+    snapshot: list[ColumnSnapshot]
+
+
+class DatasetOut(DatasetHead):
+    time_field: str | None
+    time_grain: TimeGrain | None
+    fields: list[DatasetFieldOut]
+    metrics: list[DatasetMetric]
+    schema: TableDrift
+
+
 def dataset_view(
     d: Dataset, caller: Caller, *, conn_name: str | None = None, owner_name: str | None = None
-) -> dict[str, Any]:
+) -> DatasetOut:
     labels = {f.code: f.label for f in d.fields}
-    metrics = []
+    metrics: list[DatasetMetric] = []
     for m in d.metrics:
         try:
             expr = m.expr(d.fields)
@@ -96,7 +200,7 @@ def dataset_view(
             {
                 "metric_uuid": str(m.metric_uuid),
                 "name": m.name,
-                "data_type": m.data_type,
+                "data_type": DataType(m.data_type),
                 "expr": m.expr_text,
                 "display": display,
                 "description": m.description,
@@ -106,14 +210,14 @@ def dataset_view(
             }
         )
     return {
-        **dataset_brief(d, caller, conn_name=conn_name, owner_name=owner_name),
+        **_dataset_head(d, caller, conn_name, owner_name),
         "time_field": d.time_field,
-        "time_grain": d.time_grain,
+        "time_grain": TimeGrain(d.time_grain) if d.time_grain else None,
         "fields": [
             {
                 "code": f.code,
                 "label": f.label,
-                "kind": f.kind,
+                "kind": FieldKind(f.kind),
                 "hidden": f.hidden,
                 "order_by": f.order_by,
                 "db_type": f.db_type,
@@ -126,18 +230,47 @@ def dataset_view(
             "missing": list(d.schema_missing or []),
             "added": list(d.schema_added or []),
             "ignored": list(d.schema_ignored or []),
-            "checked_at": _iso(d.schema_checked_at),
+            "checked_at": iso(d.schema_checked_at),
             "snapshot": list(d.schema_snapshot or []),
         },
     }
 
 
-def definition_view(defn: DatasetDef, readable: bool) -> dict[str, Any]:
+class DefinitionField(TypedDict):
+    code: str
+    label: str
+    kind: FieldKind
+    hidden: bool
+
+
+class DefinitionMetric(TypedDict):
+    metric_uuid: str
+    name: str
+    data_type: DataType
+    description: str | None
+    display: str | None
+    cols: list[str]
+    error: str | None
+
+
+class DefinitionOut(TypedDict):
+    dataset_uuid: str
+    name: str
+    visibility: Visibility
+    readable: bool
+    time_field: str | None
+    time_grain: TimeGrain | None
+    missing: list[str]
+    fields: list[DefinitionField]
+    metrics: list[DefinitionMetric]
+
+
+def definition_view(defn: DatasetDef, readable: bool) -> DefinitionOut:
     """看板、编辑器用的数据集定义（不含表结构快照）。"""
     return {
         "dataset_uuid": str(defn.dataset_uuid),
         "name": defn.name,
-        "visibility": defn.visibility.value,
+        "visibility": defn.visibility,
         "readable": readable,
         "time_field": defn.time_field,
         "time_grain": defn.time_grain,
@@ -163,17 +296,46 @@ def definition_view(defn: DatasetDef, readable: bool) -> dict[str, Any]:
     }
 
 
-def chart_view(c: Chart) -> dict[str, Any]:
+class ChartOut(TypedDict):
+    chart_uuid: str
+    title: str
+    query: StructuredQuery
+    #: 形式、显示选项、指标的名字和格式：前端定、前端用，这里原样存取（card_style、看板的 style 同）
+    view: dict[str, Any]
+    width: int
+    height: int
+    card_style: dict[str, Any] | None
+    position: int
+
+
+def chart_view(c: Chart) -> ChartOut:
     return {
         "chart_uuid": str(c.chart_uuid),
         "title": c.title,
-        "query": c.query,
+        "query": StructuredQuery.model_validate(c.query),
         "view": c.view,
         "width": c.width,
         "height": c.height,
         "card_style": c.card_style,
         "position": c.position,
     }
+
+
+class DashboardBriefOut(TypedDict):
+    dashboard_uuid: str
+    name: str
+    description: str | None
+    group: str | None
+    status: Status
+    owner_uid: str
+    owner_name: str
+    mine: bool
+    editable: bool
+    starred: bool
+    charts_count: int
+    updated_at: str
+    published_at: str | None
+    version: int
 
 
 def dashboard_view(
@@ -183,37 +345,66 @@ def dashboard_view(
     charts: int | None = None,
     starred: bool = False,
     owner_name: str | None = None,
-    full: bool = False,
-) -> dict[str, Any]:
+) -> DashboardBriefOut:
     """charts：列表不取图表本身，把数好的张数传进来。"""
-    out: dict[str, Any] = {
+    return {
         "dashboard_uuid": str(d.dashboard_uuid),
         "name": d.name,
         "description": d.description,
         "group": d.group_name,
-        "status": d.status,
+        "status": Status(d.status),
         "owner_uid": d.owner_uid,
         "owner_name": owner_name or d.owner_uid,
         "mine": d.owner_uid == caller.operator_uid,
         "editable": d.editable_by(caller),
         "starred": starred,
         "charts_count": len(d.charts) if charts is None else charts,
-        "updated_at": _iso(d.updated_at),
-        "published_at": _iso(d.published_at),
+        "updated_at": iso(d.updated_at),
+        "published_at": iso(d.published_at),
         "version": d.row_version,
     }
-    if full:
-        out["style"] = d.style or {}
-        out["charts"] = [chart_view(c) for c in d.charts]
-        out["filters"] = [
+
+
+class BoardFilterOut(TypedDict):
+    filter_uuid: str
+    kind: FilterKind
+    title: str
+    field_code: str | None
+    props: dict[str, Any]
+    #: 图 → 它的哪个字段受这个筛选器影响（空：不受影响）
+    links: dict[str, str | None]
+
+
+class DashboardOut(DashboardBriefOut):
+    style: dict[str, Any]
+    charts: list[ChartOut]
+    filters: list[BoardFilterOut]
+    datasets: dict[str, DefinitionOut]
+
+
+def dashboard_detail(
+    d: Dashboard,
+    caller: Caller,
+    *,
+    datasets: dict[str, DefinitionOut],
+    starred: bool = False,
+    owner_name: str | None = None,
+) -> DashboardOut:
+    """打开一个看板要的全部内容：图表、筛选器、样式，和图上用到的数据集定义。"""
+    return {
+        **dashboard_view(d, caller, starred=starred, owner_name=owner_name),
+        "style": d.style or {},
+        "charts": [chart_view(c) for c in d.charts],
+        "filters": [
             {
                 "filter_uuid": str(f.filter_uuid),
-                "kind": f.kind,
+                "kind": FilterKind(f.kind),
                 "title": f.title,
                 "field_code": f.field_code,
                 "props": f.props or {},
                 "links": f.links or {},
             }
             for f in d.filters
-        ]
-    return out
+        ],
+        "datasets": datasets,
+    }

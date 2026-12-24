@@ -15,6 +15,7 @@ from atlas_servicekit import ServiceParams, install, watch_jobs
 from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 
+from ..errors import CATALOG
 from ..ops import DataTenantLifecycle
 from ..settings import PlatformSettings, get_settings
 from ..wiring import DataPlatform
@@ -60,7 +61,7 @@ def create_app(
     ops.router.include_router(PipelineRoutes(dp, ops.dependency()).router)
     app.include_router(ops.router)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有企业」开始
     app.add_middleware(TenantIsolation)
     return app

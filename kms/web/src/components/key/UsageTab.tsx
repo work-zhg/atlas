@@ -7,14 +7,14 @@ import { Card } from "antd";
 
 import { api } from "@/lib/api";
 import { date, fmtN } from "@/lib/format";
-import type { CallerStat, KeyDetail, UsageDay, VersionRow } from "@/lib/types";
+import type { CallerStat, KeyDetail, VersionRow } from "@/lib/types";
 
 import { ErrorBox, VersionTag } from "../common";
 
 export function UsageTab({ k }: { k: KeyDetail }) {
   const usage = useQuery({
     queryKey: ["usage", k.id],
-    queryFn: () => api.get<{ days: UsageDay[] }>(`/keys/${k.id}/usage`, { days: 14 }),
+    queryFn: () => api.get(`/keys/${k.id}/usage`, { days: 14 }),
   });
   const days = usage.data?.days ?? [];
   const max = Math.max(1, ...days.map((d) => d.decrypt));

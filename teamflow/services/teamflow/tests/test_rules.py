@@ -70,4 +70,4 @@ def test_what_each_action_needs() -> None:
     assert set(_ACTIONS.values()) == set(Action)
     for name, action in _ACTIONS.items():
         code, level = ActionPolicy.rule(action)
-        assert [code, level and level.value] == _CASES["actions"][name]
+        assert [code, level and level.code] == _CASES["actions"][name]

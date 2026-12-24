@@ -9,12 +9,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
 from atlas_engine.contracts import APPROVAL_MODES, ApprovalMode, InvalidSpec
 from atlas_engine.contracts.spec import (
     MAX_KNOWLEDGE_SETS,
+    AgentKind,
     AgentSpec,
     ApprovalSpec,
     CliModelSource,
@@ -31,6 +32,7 @@ from atlas_engine.contracts.spec import (
     SkillRefSpec,
     SubAgentSpec,
 )
+from atlas_ucclient import GrantLevel, LevelName, UserStatus
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -41,10 +43,19 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
+from ..providers.llm.model_platform import ParamValue
+
 AgentStatus = Literal["draft", "enabled", "archived"]
 #: 权限类型（数字员工设计 §7.1）：user = 以人为权限，agent = 以 Agent 为权限
 AuthSubject = Literal["user", "agent"]
 SessionMode = Literal["persistent", "ephemeral"]
+
+
+class AgentArchivedOut(TypedDict):
+    archived: Literal[True]
+    #: 跟着归档了几个会话
+    archived_threads: int
+
 
 SLUG_PATTERN = r"^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
 
@@ -58,7 +69,7 @@ class ModelSpecIn(BaseModel):
     provider: Literal["anthropic", "openai"] = "anthropic"
     #: 模型参数（key-value）：通用参数（thinking、effort、temperature……）和模型平台上登记的
     #: 定制参数。只存用户设过的；能传哪些 key、没设的补什么，由模型平台的登记决定
-    params: dict[str, Any] = Field(default_factory=dict, max_length=50)
+    params: dict[str, ParamValue] = Field(default_factory=dict, max_length=50)
     max_output_tokens: int = Field(default=16_384, gt=0)
     prompt_cache: bool = True
 
@@ -81,10 +92,12 @@ class ModelSpecIn(BaseModel):
         out["params"] = params
         return out
 
-    @field_validator("params")
+    @field_validator("params", mode="before")
     @classmethod
-    def _plain_values(cls, value: dict[str, Any]) -> dict[str, Any]:
-        # 值只能是标量（数字、文字、真假）：参数写成厂商字段时原样放进请求
+    def _plain_values(cls, value: Any) -> Any:
+        # 空的 = 没设。值只能是标量（数字、文字、真假）：参数写成厂商字段时原样放进请求
+        if not isinstance(value, dict):
+            return value
         kept = {k: v for k, v in value.items() if v is not None}
         for key, item in kept.items():
             if not isinstance(item, str | int | float | bool) or len(key) > 64:
@@ -428,7 +441,7 @@ class DigitalEmployeeOut(BaseModel):
     id: UUID
     account: str | None = None
     name: str | None = None
-    status: str | None = None
+    status: UserStatus | None = None
     owner_id: UUID | None = None
 
 
@@ -458,13 +471,13 @@ class GrantSubject(BaseModel):
 
 
 class AgentGrantCreate(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"]
+    level: GrantLevel
     subjects: list[GrantSubject] = Field(min_length=1)
     include_sub: bool = True
 
 
 class AgentGrantPatch(BaseModel):
-    level: Literal["READ", "WRITE", "OWNER"] | None = None
+    level: GrantLevel | None = None
     include_sub: bool | None = None
 
 
@@ -537,6 +550,16 @@ class AgentPublishIn(BaseModel):
     rev: int | None = None
 
 
+class SubAgentBriefOut(BaseModel):
+    """委派给谁：卡片上显示「→ claude-code · Auto」。"""
+
+    name: str
+    kind: AgentKind
+    #: CLI 智能体才有
+    permission_mode: PermissionMode | None = None
+    placement: CliPlacement | None = None
+
+
 class AgentOut(BaseModel):
     id: UUID
     slug: str
@@ -549,24 +572,22 @@ class AgentOut(BaseModel):
     model: str
     tool_count: int
     subagent_count: int
-    #: native | acp
-    kind: str = "native"
+    kind: AgentKind = "native"
     #: CLI 智能体跑在哪：pod | device（本机 CLI）；native 为空
-    placement: str | None = None
+    placement: CliPlacement | None = None
     #: 内置工具数（不含 mcp:*）
     builtin_tool_count: int = 0
     skill_count: int = 0
     #: 引用的 MCP server（去重，按名排序）
     mcp_servers: list[str] = []
-    #: 委派关系：[{name, kind, permission_mode}] —— 卡片上显示「→ claude-code · Auto」
-    subagents: list[dict[str, Any]] = []
+    subagents: list[SubAgentBriefOut] = []
     #: 权限类型（数字员工设计 §7.1）
     auth_subject: AuthSubject = "user"
     digital_employee_uid: UUID | None = None
     created_at: datetime
     updated_at: datetime
-    #: 当前主体对它的有效级别（READ / WRITE / OWNER）：前端据此决定能不能编辑、共享
-    my_level: str | None = None
+    #: 当前主体对它的有效级别：前端据此决定能不能编辑、共享
+    my_level: LevelName | None = None
     #: 是不是我创建的（列表的「我创建的 / 共享给我的」）
     mine: bool = False
     #: 创建者姓名
@@ -628,4 +649,5 @@ class AgentShareUseOut(BaseModel):
 
 class AgentVersionListOut(BaseModel):
     data: list[AgentVersionOut]
-    next_cursor: str | None = None
+    #: 这一页最早的版本号
+    next_cursor: int | None = None

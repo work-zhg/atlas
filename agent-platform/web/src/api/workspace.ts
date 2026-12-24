@@ -9,31 +9,31 @@
 import { apiUrl, csrfHeaders, saveFile, toApiError } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { components } from "@atlas/chat-ui/src/api/schema";
 import { API_BASE, http } from "@/lib/http";
 
-type S = components["schemas"];
-export type WorkspaceOverview = S["WorkspaceOut"];
-export type WorkspaceDir = S["WorkspaceDirOut"];
-export type WorkspaceFolder = S["WorkspaceFolder"];
-export type WorkspaceFile = S["WorkspaceEntryFile"];
-export type WorkspaceSearch = S["WorkspaceSearchOut"];
-export type WorkspaceRefs = S["WorkspaceRefsOut"];
-export type PreviewSession = S["PreviewSessionOut"];
+export type {
+  PreviewSessionOut as PreviewSession,
+  WorkspaceDirOut as WorkspaceDir,
+  WorkspaceEntryFile as WorkspaceFile,
+  WorkspaceFolder,
+  WorkspaceOut as WorkspaceOverview,
+  WorkspaceRefsOut as WorkspaceRefs,
+  WorkspaceSearchOut as WorkspaceSearch,
+} from "@atlas/api-types/agent";
 
 const KEY = ["workspace"] as const;
 
 export function useWorkspaceOverview() {
   return useQuery({
     queryKey: [...KEY, "overview"],
-    queryFn: () => http.get<WorkspaceOverview>("/v1/workspace"),
+    queryFn: () => http.get("/v1/workspace"),
   });
 }
 
 export function useWorkspaceDir(dir: string, hidden: boolean, enabled = true) {
   return useQuery({
     queryKey: [...KEY, "dir", dir, hidden],
-    queryFn: () => http.get<WorkspaceDir>("/v1/workspace/entries", { dir, hidden: hidden ? "true" : undefined }),
+    queryFn: () => http.get("/v1/workspace/entries", { dir, hidden: hidden || undefined }),
     enabled,
   });
 }
@@ -41,7 +41,7 @@ export function useWorkspaceDir(dir: string, hidden: boolean, enabled = true) {
 export function useWorkspaceSearch(q: string, hidden: boolean) {
   return useQuery({
     queryKey: [...KEY, "search", q, hidden],
-    queryFn: () => http.get<WorkspaceSearch>("/v1/workspace/search", { q, hidden: hidden ? "true" : undefined }),
+    queryFn: () => http.get("/v1/workspace/search", { q, hidden: hidden || undefined }),
     enabled: q.trim().length > 0,
   });
 }
@@ -61,7 +61,7 @@ export function useWorkspaceRefs(paths: string[]) {
   return useQuery({
     queryKey: [...KEY, "refs", ...paths],
     queryFn: async () => {
-      const parts = await inBatches(paths, (part) => http.post<WorkspaceRefs>("/v1/workspace/refs", { paths: part }));
+      const parts = await inBatches(paths, (part) => http.post("/v1/workspace/refs", { paths: part }));
       return parts.flatMap((r) => r.threads);
     },
   });
@@ -69,7 +69,7 @@ export function useWorkspaceRefs(paths: string[]) {
 
 /** 这些目录里直接有哪些文件（不存在的目录当成空的）：上传前判断同名 */
 export async function fetchFilesIn(dirs: string[]): Promise<string[]> {
-  const parts = await inBatches(dirs, (part) => http.post<S["WorkspaceFilePathsOut"]>("/v1/workspace/files/in", { dirs: part }));
+  const parts = await inBatches(dirs, (part) => http.post("/v1/workspace/files/in", { dirs: part }));
   return parts.flatMap((r) => r.paths);
 }
 
@@ -80,7 +80,7 @@ export async function fetchFilesIn(dirs: string[]): Promise<string[]> {
 export function useWorkspacePreview(enabled: boolean) {
   return useQuery({
     queryKey: [...KEY, "preview"],
-    queryFn: () => http.post<PreviewSession>("/v1/workspace/preview"),
+    queryFn: () => http.post("/v1/workspace/preview"),
     enabled,
     staleTime: 50 * 60_000,
     refetchOnWindowFocus: false,
@@ -96,7 +96,7 @@ function useInvalidate() {
 export function useMakeFolder() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (path: string) => http.post<{ path: string }>("/v1/workspace/folders", { path }),
+    mutationFn: (path: string) => http.post("/v1/workspace/folders", { path }),
     onSuccess: invalidate,
   });
 }
@@ -104,7 +104,7 @@ export function useMakeFolder() {
 export function useMoveEntry() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (v: { src: string; dst: string }) => http.post<{ path: string }>("/v1/workspace/move", v),
+    mutationFn: (v: { src: string; dst: string }) => http.post("/v1/workspace/move", v),
     onSuccess: invalidate,
   });
 }
@@ -113,7 +113,7 @@ export function useMoveEntry() {
 export function useDeleteEntries() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (paths: string[]) => inBatches(paths, (part) => http.post<void>("/v1/workspace/delete", { paths: part })),
+    mutationFn: (paths: string[]) => inBatches(paths, (part) => http.post("/v1/workspace/delete", { paths: part })),
     onSettled: invalidate,
   });
 }

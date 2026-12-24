@@ -40,18 +40,18 @@ __all__ = [
 
 class InvalidSite(AppError):
     status_code = 400
-    kind = "invalid_site"
+    code = "INVALID_SITE"
 
 
 class SiteNotFound(NotFound):
-    kind = "site_not_found"
+    code = "SITE_NOT_FOUND"
 
 
 class HostUnreachable(AppError):
     """连不上、超时、对方不是 SSH、地址不让连：取不到主机公钥，不当成「主机没有公钥」。"""
 
     status_code = 400
-    kind = "ssh_host_unreachable"
+    code = "SSH_HOST_UNREACHABLE"
 
 
 class SiteSource(StrEnum):

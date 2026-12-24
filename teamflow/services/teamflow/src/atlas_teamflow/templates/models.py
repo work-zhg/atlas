@@ -13,7 +13,7 @@ from atlas_tenancy import TenantOwned
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ..db.base import Audited, Base, Keys, Stamped
+from ..db.base import ArchiveStatus, Audited, Base, Keys, Stamped
 
 __all__ = ["FlowTemplate", "TemplateDraft", "TemplateOrigin", "TemplateVersion"]
 
@@ -35,7 +35,7 @@ class FlowTemplate(TenantOwned, Keys, Audited, Base):
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     icon: Mapped[str | None] = mapped_column(String(16))
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[ArchiveStatus] = mapped_column(String(16), default="active", nullable=False)
     origin_market_uuid: Mapped[UUID | None] = mapped_column(UUIDType)
     origin_market_version: Mapped[int | None] = mapped_column(Integer)
     #: 0 = 还没发布过

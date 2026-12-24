@@ -137,8 +137,7 @@ class UserCenterGateway:
             )
         except ReportError:
             return []
-        users = [h.get("user") or {} for h in rows]
-        return [n for u in users if (n := str(u.get("name") or u.get("account") or ""))]
+        return [h["user"]["name"] or h["user"]["account"] for h in rows]
 
     # ── 显示名
 
@@ -161,7 +160,7 @@ class UserCenterGateway:
         if len(self._names) > 10_000:
             self._names.clear()
         for u in missing:
-            user = found.get(u) or {}
-            out[u] = str(user.get("name") or user.get("account") or u)
+            user = found.get(u)
+            out[u] = (user["name"] or user["account"]) if user else u
             self._names[(tenant, u)] = (now + _NAMES_TTL_S, out[u])
         return {u: out[u] for u in wanted}

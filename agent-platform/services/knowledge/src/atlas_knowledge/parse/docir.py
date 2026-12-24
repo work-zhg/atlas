@@ -15,20 +15,32 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from ..ragdoc import Document
 
-__all__ = ["Block", "DocIR", "ParseReport", "table_markdown", "table_row_texts"]
+__all__ = ["Block", "DocIR", "EnhanceStats", "ParseReport", "table_markdown", "table_row_texts"]
 
 BLOCK_TYPES = frozenset(
     {"heading", "paragraph", "list_item", "table", "code", "image", "caption", "text"}
 )
 
 
+class EnhanceStats(TypedDict):
+    """入库增强做了多少（segment/enhance.py）。"""
+
+    #: 补了上下文的分段数
+    contextual: int
+    table_summaries: int
+    #: 模型没答上来、按没增强处理的
+    failed: int
+
+
 class ParseReport(TypedDict, total=False):
     """解析质量。各格式给得出的项不同；随文档存成 JSON，控制台标出警告，不卡入库、不卡检索。"""
 
+    #: 用的哪个解析器
+    parser: str
     pages: int
     two_column_pages: int
     #: 哪几页是扫描件 / 没有文字（页码）
@@ -42,6 +54,8 @@ class ParseReport(TypedDict, total=False):
     header_footer_removed: list[str]
     #: 缺文字（扫描件、没提到文本）、乱码多、没识别出标题
     warnings: list[str]
+    #: 库开了入库增强才有
+    enhance: EnhanceStats
 
 
 @dataclass
@@ -67,7 +81,7 @@ class DocIR:
     #: parser、page_count、title 等
     meta: dict[str, Any] = field(default_factory=dict)
     #: 解析质量（§4.7）：指标与警告
-    report: ParseReport = field(default_factory=lambda: ParseReport())
+    report: ParseReport = field(default_factory=ParseReport)
     #: image_id → (二进制, MIME)。不序列化
     images: dict[str, tuple[bytes, str]] = field(default_factory=dict)
 
@@ -98,7 +112,11 @@ class DocIR:
             )
             for b in data.get("blocks") or []
         ]
-        return cls(blocks=blocks, meta=data.get("meta") or {}, report=data.get("report") or {})
+        return cls(
+            blocks=blocks,
+            meta=data.get("meta") or {},
+            report=cast(ParseReport, data.get("report") or {}),
+        )
 
     # ------------------------------------------------------------------ 渲染
 

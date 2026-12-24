@@ -185,7 +185,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
   const { modal, message } = AntdApp.useApp();
   const keysQ = useMgMyKeys();
   const modelsQ = useMgModels();
-  const { create, update, act, remove } = useMgMyKeyActions();
+  const { create, update, reset: resetKey, setBlocked, remove } = useMgMyKeyActions();
   const [editing, setEditing] = useState<{ key?: MgKey }>();
   const [secret, setSecret] = useState<{ title: string; key: MgKeyWithSecret }>();
   const keys = keysQ.data ?? [];
@@ -197,7 +197,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
       okText: "重置",
       content: `生成新 Key，旧 Key ${k.masked ?? ""} 立即失效，用旧 Key 的工具要换成新的。模型和限额不变。`,
       onOk: () =>
-        act.mutateAsync({ id: k.id, action: "reset" }).then(
+        resetKey.mutateAsync(k.id).then(
           (r) => setSecret({ title: "已重置", key: r }),
           (e: Error) => message.error(errorText(e)),
         ),
@@ -209,7 +209,7 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
       okButtonProps: { danger: true },
       content: "停用后用这把 Key 的调用都会失败，可以随时启用。",
       onOk: () =>
-        act.mutateAsync({ id: k.id, action: "block" }).then(() => message.success("已停用"), (e: Error) => message.error(errorText(e))),
+        setBlocked.mutateAsync({ id: k.id, blocked: true }).then(() => message.success("已停用"), (e: Error) => message.error(errorText(e))),
     });
   const del = (k: MgKey) =>
     modal.confirm({
@@ -267,8 +267,8 @@ function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
                         key: "unblock",
                         label: "启用",
                         onClick: () =>
-                          act.mutate(
-                            { id: k.id, action: "unblock" },
+                          setBlocked.mutate(
+                            { id: k.id, blocked: false },
                             { onSuccess: () => message.success("已启用"), onError: (e) => message.error(errorText(e)) },
                           ),
                       }

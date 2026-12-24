@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -196,7 +196,7 @@ class RoleService:
         before = set(await self.operations(role.uuid))
         after = {o.uuid for o in ops}
         await self.session.execute(
-            RoleOperation.__table__.delete().where(RoleOperation.role_uuid == role.uuid)
+            RoleOperation.table().delete().where(RoleOperation.role_uuid == role.uuid)
         )
         for o in after:
             self.session.add(RoleOperation(role_uuid=role.uuid, operation_uuid=o))
@@ -222,9 +222,7 @@ class RoleService:
             raise Invalid("CROSS_APP_REFERENCE", "只能勾选本应用的菜单")
         # 只存菜单；目录可见性由子菜单推导；公共菜单无需绑定
         keep = {m.uuid for m in menus if m.type == MenuType.MENU and not m.is_public}
-        await self.session.execute(
-            RoleMenu.__table__.delete().where(RoleMenu.role_uuid == role.uuid)
-        )
+        await self.session.execute(RoleMenu.table().delete().where(RoleMenu.role_uuid == role.uuid))
         for m in keep:
             self.session.add(RoleMenu(role_uuid=role.uuid, menu_uuid=m))
         role.version += 1
@@ -234,7 +232,7 @@ class RoleService:
         await self.session.flush()
         return role
 
-    async def delete(self, role: Role, impact: dict[str, Any]) -> None:
+    async def delete(self, role: Role, impact: Mapping[str, object]) -> None:
         """impact：影响面，由入口向角色授权问来，写进审计。
 
         授权与岗位默认角色由外键 ON DELETE CASCADE 一并清理。

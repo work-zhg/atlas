@@ -11,6 +11,7 @@ from atlas_servicekit import ServiceParams, install
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from ..errors import CATALOG
 from ..params import uc_config
 from ..settings import get_settings
 from . import apps, auth, open, ops, org, perm, users
@@ -70,5 +71,5 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         ).router
     )
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     return app

@@ -5,14 +5,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..access.auth import verified_tenant
-from ..dataset.sets import MAX_MAINTAINERS, KnowledgeSetService
+from ..dataset.sets import MAX_MAINTAINERS, KnowledgeSetOut, KnowledgeSetService
 from .deps import PrincipalDep, RuntimeDep, SessionDep
 
 router = APIRouter(
@@ -31,10 +31,14 @@ class SetBody(BaseModel):
     maintainers: list[str] | None = Field(default=None, max_length=MAX_MAINTAINERS)
 
 
+class SetsOut(TypedDict):
+    data: list[KnowledgeSetOut]
+
+
 @router.get("")
 async def list_sets(
     session: SessionDep, rt: RuntimeDep, p: PrincipalDep, keyword: str | None = None
-) -> dict[str, Any]:
+) -> SetsOut:
     """我能看到的知识集。不分页：按主题人工建，几十个；智能体选「使用者能读的全部」时，
     这份清单会整份写进提示词，本来就不能多。"""
     return {"data": await KnowledgeSetService(session, rt).list(p, keyword=keyword)}
@@ -43,7 +47,7 @@ async def list_sets(
 @router.post("", status_code=201)
 async def create_set(
     body: SetBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> KnowledgeSetOut:
     svc = KnowledgeSetService(session, rt)
     ks = await svc.create(p, body.model_dump(exclude_unset=True))
     return await svc.get(ks.uuid, p)
@@ -52,14 +56,14 @@ async def create_set(
 @router.get("/{set_id}")
 async def get_set(
     set_id: UUID, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> KnowledgeSetOut:
     return await KnowledgeSetService(session, rt).get(set_id, p)
 
 
 @router.patch("/{set_id}")
 async def update_set(
     set_id: UUID, body: SetBody, session: SessionDep, rt: RuntimeDep, p: PrincipalDep
-) -> dict[str, Any]:
+) -> KnowledgeSetOut:
     svc = KnowledgeSetService(session, rt)
     await svc.update(set_id, p, body.model_dump(exclude_unset=True))
     return await svc.get(set_id, p)

@@ -61,6 +61,7 @@ _SOURCES = {
         "agent-platform/web",
         "packages",
     ),
+    "opscenter": ("opscenter", "packages/ops-ui"),
     "apigateway": ("infra-platform/gateway", "deploy"),
     "infra-platform": ("infra-platform", "agent-platform/services/devicegw", "deploy", "scripts"),
     **{

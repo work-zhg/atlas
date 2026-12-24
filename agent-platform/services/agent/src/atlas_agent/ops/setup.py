@@ -118,7 +118,7 @@ class GeneralAgentTemplate(BaseModel):
     """通用助手的配置。没改过用这里的默认值（原来前端模板里「通用助手」那份）。
 
     ★ 不含知识集这类各企业不一样的东西：知识库只有「使用者能读的全部」开或关。
-    ★ 技能、MCP 工具默认空：带哪些由运营在「系统 › 新租户初始化」里配，不写在代码里。
+    ★ 技能、MCP 工具默认空：带哪些由运营在Atlas 运营的「新企业初始化」里配，不写在代码里。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -249,7 +249,9 @@ class McpCredential(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    type: str = "none"
+    type: Literal["none", "apikey", "bearer", "header", "basic", "oauth2", "metadata", "mtls"] = (
+        "none"
+    )
     key: str | None = None
     where: str | None = None
     user: str | None = None
@@ -313,7 +315,7 @@ class McpServiceView(McpServiceSpec):
     secret_tail: str = ""
 
 
-class SkillsIn(BaseModel):
+class SetupSkills(BaseModel):
     #: 技能市场里的 slug，或 slug@版本
     skills: list[str] = Field(default_factory=list, max_length=64)
 
@@ -538,6 +540,7 @@ class GeneralAgentSeeder:
             agent = await AgentRepository(session).get_by_slug(GENERAL_SLUG)
             created = False
             dropped: tuple[str, ...] = ()
+            status: str
             if agent is None or agent.status == "archived":
                 # 删过的通用助手（归档）占着标识：另起一个标识，不复活企业删掉的那个
                 slug = GENERAL_SLUG if agent is None else f"{GENERAL_SLUG}-{uuid.uuid4().hex[:6]}"
@@ -820,33 +823,33 @@ GeneralAgentTemplateOps = APIRouter(prefix="/tenant-setup/general-agent", tags=[
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 Operator = Annotated[OperatorStamp, Depends(_operator)]
 
 
 def _seeder(request: Request) -> GeneralAgentSeeder:
-    return request.app.state.general_agent_seeder  # type: ignore[no-any-return]
+    return request.app.state.general_agent_seeder
 
 
 Seeder = Annotated[GeneralAgentSeeder, Depends(_seeder)]
 
 
 def _setup_store(request: Request) -> SetupStore:
-    return request.app.state.setup_store  # type: ignore[no-any-return]
+    return request.app.state.setup_store
 
 
 Store = Annotated[SetupStore, Depends(_setup_store)]
 
 
-@SetupContentOps.get("/tenant-setup/skills", response_model=SkillsIn)
-async def get_skills(_: Operator, store: Store) -> SkillsIn:
-    return SkillsIn(skills=await store.skills())
+@SetupContentOps.get("/tenant-setup/skills", response_model=SetupSkills)
+async def get_skills(_: Operator, store: Store) -> SetupSkills:
+    return SetupSkills(skills=await store.skills())
 
 
-@SetupContentOps.put("/tenant-setup/skills", response_model=SkillsIn)
-async def put_skills(body: SkillsIn, stamp: Operator, store: Store) -> SkillsIn:
+@SetupContentOps.put("/tenant-setup/skills", response_model=SetupSkills)
+async def put_skills(body: SetupSkills, stamp: Operator, store: Store) -> SetupSkills:
     """改了只影响以后开通的企业。市场里有没有不核对：开通时装不上的写进结果。"""
     try:
         body.check()
@@ -886,7 +889,7 @@ class BuiltinToolOut(BaseModel):
     description: str
 
 
-class TemplateOut(BaseModel):
+class GeneralAgentTemplateOut(BaseModel):
     template: GeneralAgentTemplate
     #: 改过（不是内置那份）
     customized: bool
@@ -896,14 +899,14 @@ class TemplateOut(BaseModel):
     tools: list[BuiltinToolOut] = []
 
 
-class TemplateIn(BaseModel):
+class GeneralAgentTemplateIn(BaseModel):
     #: null = 恢复内置那份
     template: GeneralAgentTemplate | None
 
 
-@GeneralAgentTemplateOps.get("", response_model=TemplateOut)
-async def get_template(_: Operator, seeder: Seeder) -> TemplateOut:
-    return TemplateOut(
+@GeneralAgentTemplateOps.get("", response_model=GeneralAgentTemplateOut)
+async def get_template(_: Operator, seeder: Seeder) -> GeneralAgentTemplateOut:
+    return GeneralAgentTemplateOut(
         template=await seeder.store.get(),
         customized=await seeder.store.customized(),
         builtin=GeneralAgentTemplate(),
@@ -915,8 +918,10 @@ async def get_template(_: Operator, seeder: Seeder) -> TemplateOut:
     )
 
 
-@GeneralAgentTemplateOps.put("", response_model=TemplateOut)
-async def put_template(body: TemplateIn, stamp: Operator, seeder: Seeder) -> TemplateOut:
+@GeneralAgentTemplateOps.put("", response_model=GeneralAgentTemplateOut)
+async def put_template(
+    body: GeneralAgentTemplateIn, stamp: Operator, seeder: Seeder
+) -> GeneralAgentTemplateOut:
     """改了只影响以后建的通用助手；已经建好的是企业自己的，不跟着变。"""
     if body.template is not None:
         try:

@@ -48,7 +48,7 @@ from ..native import NativeSandboxService, WorkspaceRef
 from ..provisioning.model import SandboxRef
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from ...credentials.delivery import TurnCredentials
@@ -124,7 +124,7 @@ class ExecutionLedger:
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
-        redis: aioredis.Redis,
+        redis: RedisClient,
         *,
         prefix: str = "atlas:exec",
     ) -> None:

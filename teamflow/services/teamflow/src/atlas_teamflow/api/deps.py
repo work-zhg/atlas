@@ -68,11 +68,11 @@ SessionDep = Annotated[AsyncSession, Depends(_session, scope="function")]
 
 
 def _access(request: Request) -> AccessControl:
-    return request.app.state.access  # type: ignore[no-any-return]
+    return request.app.state.access
 
 
 def _people(request: Request) -> PeopleDirectory:
-    return request.app.state.people  # type: ignore[no-any-return]
+    return request.app.state.people
 
 
 AccessDep = Annotated[AccessControl, Depends(_access)]

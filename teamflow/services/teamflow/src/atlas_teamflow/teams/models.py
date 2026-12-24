@@ -11,7 +11,7 @@ from atlas_tenancy import TenantOwned
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ..db.base import Audited, Base, Keys, Stamped
+from ..db.base import ArchiveStatus, Audited, Base, Keys, Stamped
 
 __all__ = ["DigitalEmployee", "Team"]
 
@@ -23,7 +23,7 @@ class Team(TenantOwned, Keys, Audited, Base):
 
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str | None] = mapped_column(String(500))
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[ArchiveStatus] = mapped_column(String(16), default="active", nullable=False)
     created_by: Mapped[UUID | None] = mapped_column(UUIDType)
 
     __table_args__ = (

@@ -7,11 +7,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from atlas_tenancy import TenantScope
-from sqlalchemy import func, select
+from sqlalchemy import Table, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import RunState
@@ -38,7 +38,7 @@ class CarriedStateRepository:
         """
         if not state:
             return
-        table = RunState.__table__
+        table = cast(Table, RunState.__table__)
         # Core 的批量 upsert 不经过 flush，租户要自己写（atlas_tenancy）
         tenant = TenantScope.require()
         rows = [

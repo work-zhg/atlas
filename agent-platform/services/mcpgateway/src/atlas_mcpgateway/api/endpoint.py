@@ -69,7 +69,7 @@ def _meta(message: dict[str, Any] | None) -> dict[str, Any] | None:
 class McpEndpoint:
     def __init__(self, invocation: ToolInvocation) -> None:
         self.invocation = invocation
-        server: Server[Any, Any] = Server(
+        server: Server[Any] = Server(
             "mcp-gateway", on_list_tools=self._list_tools, on_call_tool=self._call_tool
         )
         self.manager = StreamableHTTPSessionManager(server, json_response=True, stateless=True)
@@ -104,7 +104,7 @@ class McpEndpoint:
 
     @staticmethod
     def _caller(ctx: Any) -> Caller:
-        return ctx.request.state.mcpgw  # type: ignore[no-any-return]
+        return ctx.request.state.mcpgw
 
     async def _list_tools(self, ctx: Any, params: Any) -> mt.ListToolsResult:
         caller = self._caller(ctx)

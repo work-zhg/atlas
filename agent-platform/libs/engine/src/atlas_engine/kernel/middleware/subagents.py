@@ -85,7 +85,9 @@ class TaskToolSchema(BaseModel):
       1975–2759 字、需求要点全覆盖。字段说明改动前先重跑这组对照。
     """
 
-    description: str = Field(description="A short (3-5 word) description of the task, shown to the user as a title.")
+    description: str = Field(
+        description="A short (3-5 word) description of the task, shown to the user as a title."
+    )
 
     prompt: str = Field(
         description=(
@@ -95,7 +97,11 @@ class TaskToolSchema(BaseModel):
         )
     )
 
-    subagent_type: str = Field(description=("The type of subagent to use. Must be one of the available agent types listed in the tool description."))
+    subagent_type: str = Field(
+        description=(
+            "The type of subagent to use. Must be one of the available agent types listed in the tool description."
+        )
+    )
 
     fresh: bool = Field(
         default=False,
@@ -222,10 +228,11 @@ class SubAgentMiddleware(AgentMiddleware[Any, ContextT, ResponseT]):
 
         # 附加到系统提示词的说明（可选）—— SubAgent 名录已在工具描述里，
         # 这里只用于调用方想额外强调的派发方针。
+        self.system_prompt: str | None = None
         if system_prompt is not None:
-            self.system_prompt = system_prompt + "\n\nAvailable subagent types:\n\n" + _agents_block(subagents)
-        else:
-            self.system_prompt = None
+            self.system_prompt = (
+                system_prompt + "\n\nAvailable subagent types:\n\n" + _agents_block(subagents)
+            )
 
     def wrap_model_call(
         self,
@@ -234,7 +241,9 @@ class SubAgentMiddleware(AgentMiddleware[Any, ContextT, ResponseT]):
     ) -> ModelResponse[ResponseT]:
         """Update the system message to include instructions on using subagents."""
         if self.system_prompt is not None:
-            new_system_message = append_to_system_message(request.system_message, self.system_prompt)
+            new_system_message = append_to_system_message(
+                request.system_message, self.system_prompt
+            )
             return handler(request.override(system_message=new_system_message))
         return handler(request)
 
@@ -245,7 +254,9 @@ class SubAgentMiddleware(AgentMiddleware[Any, ContextT, ResponseT]):
     ) -> ModelResponse[ResponseT]:
         """(async) Update the system message to include instructions on using subagents."""
         if self.system_prompt is not None:
-            new_system_message = append_to_system_message(request.system_message, self.system_prompt)
+            new_system_message = append_to_system_message(
+                request.system_message, self.system_prompt
+            )
             return await handler(request.override(system_message=new_system_message))
         return await handler(request)
 

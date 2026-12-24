@@ -17,6 +17,7 @@ from atlas_servicekit import ServiceParams, install, watch_jobs
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from ..errors import CATALOG
 from ..jobs import AuditPurgeJob, KeyRotationJob, VersionDestroyJob
 from ..material import RootKeyring
 from ..params import kms_config
@@ -93,5 +94,5 @@ def create_app(
         app.include_router(r)
     app.include_router(config_router(config, kms.authz))
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     return app

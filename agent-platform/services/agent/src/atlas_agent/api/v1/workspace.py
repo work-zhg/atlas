@@ -41,7 +41,7 @@ PathQ = Annotated[str, Query(max_length=1024)]
 
 async def workspace_limits(request: Request) -> WorkspaceLimits:
     """运行期配置里的上传上限、存储配额（每次读，改了不用重启）。"""
-    return await request.app.state.runtime_config.workspace_limits()  # type: ignore[no-any-return]
+    return await request.app.state.runtime_config.workspace_limits()
 
 
 def capacity(request: Request) -> CapacityService | None:
@@ -129,7 +129,7 @@ async def upload(
     return WorkspacePathOut(path=path.strip("/"), size=size)
 
 
-@router.get("/files/download")
+@router.get("/files/download", response_class=StreamingResponse)
 async def download(
     session: SessionDep,
     settings: SettingsDep,
@@ -149,7 +149,7 @@ async def download(
     )
 
 
-@router.get("/zip")
+@router.get("/zip", response_class=StreamingResponse)
 async def download_zip(
     session: SessionDep, settings: SettingsDep, principal: PrincipalDep, path: PathQ = ""
 ) -> StreamingResponse:

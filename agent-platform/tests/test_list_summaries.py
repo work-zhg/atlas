@@ -122,7 +122,7 @@ def test_agent_summary_exposes_capabilities() -> None:
     out = _summarize(agent, version)
     assert (out.kind, out.builtin_tool_count, out.skill_count) == ("native", 2, 2)
     assert out.mcp_servers == ["github", "serpapi"]
-    assert out.subagents == [
+    assert [s.model_dump() for s in out.subagents] == [
         {"name": "claude-code", "kind": "cli", "permission_mode": "auto", "placement": "pod"},
         {"name": "searcher", "kind": "native", "permission_mode": None, "placement": None},
     ]

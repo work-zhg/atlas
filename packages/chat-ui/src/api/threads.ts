@@ -5,13 +5,13 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { useAtlasHttp } from "../client";
 import { qk } from "./keys";
-import type { Message, Page, Thread } from "./types";
+import type { Message, Page } from "./types";
 
 export function useThread(threadId: string | undefined) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: qk.threads.detail(threadId ?? ""),
-    queryFn: () => http.get<Thread>(`/v1/threads/${threadId}`),
+    queryFn: () => http.get(`/v1/threads/${threadId}`),
     enabled: Boolean(threadId),
   });
 }
@@ -26,7 +26,7 @@ export function useMessages(threadId: string | undefined) {
     queryKey: qk.threads.messages(threadId ?? ""),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      http.get<Page<Message>>(`/v1/threads/${threadId}/messages`, {
+      http.get(`/v1/threads/${threadId}/messages`, {
         cursor: pageParam,
         limit: 50,
       }),

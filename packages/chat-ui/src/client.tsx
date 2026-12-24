@@ -6,7 +6,8 @@
  * ★ 组件与 hooks 不读任何环境变量 —— 同一套代码，Atlas 前端、嵌入方（AI TeamFlow）都注入经网关的
  *   Atlas 接口；嵌入方要自己开新一轮时另给 ThreadConversation 的 submitRun。
  */
-import { makeHttp, type ClientConfig, type Http } from "@atlas/web-core";
+import type { paths } from "@atlas/api-types/agent";
+import { typedHttp, type ClientConfig, type TypedHttp } from "@atlas/web-core";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 const ClientContext = createContext<ClientConfig | null>(null);
@@ -21,7 +22,10 @@ export function useAtlasClient(): ClientConfig {
   return c;
 }
 
-export function useAtlasHttp(): Http {
+/** Agent 服务的接口：返回值、请求体的类型按路径从后端的接口说明推出来 */
+export type AtlasHttp = TypedHttp<paths>;
+
+export function useAtlasHttp(): AtlasHttp {
   const c = useAtlasClient();
-  return useMemo(() => makeHttp(c), [c]);
+  return useMemo(() => typedHttp<paths>(c), [c]);
 }

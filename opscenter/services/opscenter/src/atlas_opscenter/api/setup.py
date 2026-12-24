@@ -5,14 +5,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from ..setup import SetupCatalog
-from ..tenants import TenantOps
+from ..setup import SetupCatalog, SetupItemOut
+from ..tenants import OperationOut, TenantOps
 from .deps import ClientDep, SessionDep, TenantReadDep, TenantWriteDep
 
 SetupRoutes = APIRouter(prefix="/api", tags=["tenants"])
@@ -23,8 +23,13 @@ class SetupIn(BaseModel):
     setup: dict[str, dict[str, bool]]
 
 
+class SetupItemsOut(TypedDict):
+    items: list[SetupItemOut]
+    unavailable: list[str]
+
+
 @SetupRoutes.get("/setup/items")
-async def setup_items(_: TenantReadDep, client: ClientDep) -> dict[str, Any]:
+async def setup_items(_: TenantReadDep, client: ClientDep) -> SetupItemsOut:
     """各系统的初始化项（开通页、注册设置页、新租户初始化页、补做初始化）。按开通的先后排好。"""
     items, unavailable = await SetupCatalog(client).items()
     return {"items": [i.view() for i in items], "unavailable": unavailable}
@@ -33,6 +38,6 @@ async def setup_items(_: TenantReadDep, client: ClientDep) -> dict[str, Any]:
 @SetupRoutes.post("/tenants/{tenant_id}/setup", status_code=202)
 async def setup_tenant(
     tenant_id: UUID, body: SetupIn, p: TenantWriteDep, session: SessionDep, client: ClientDep
-) -> dict[str, Any]:
+) -> OperationOut:
     """对已有企业补做初始化：只做这个企业还没做过的项。"""
     return await TenantOps(session, client).setup(tenant_id, body.setup, p.who)

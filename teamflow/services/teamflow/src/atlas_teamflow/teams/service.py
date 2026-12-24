@@ -19,11 +19,12 @@ from atlas_notices import Notices
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import record
+from ..db.base import ArchiveStatus
 from ..errors import Conflict, Invalid, NotFound
 from ..notices import TEAM_CHANGED
 from ..outbound import acting_as
 from .agents import AgentCard, AgentDirectory
-from .members import TeamMember, TeamMembers
+from .members import GrantOut, TeamMember, TeamMembers
 from .models import DigitalEmployee, Team
 from .repository import TeamRepository
 
@@ -133,7 +134,7 @@ class TeamService:
 
     async def archive(self, team_uuid: UUID, archived: bool, *, actor: UUID) -> Team:
         t = await self.get(team_uuid)
-        status = "archived" if archived else "active"
+        status: ArchiveStatus = "archived" if archived else "active"
         if t.status != status:
             t.status = status
             t.version += 1
@@ -159,7 +160,7 @@ class TeamService:
         await self.get(team_uuid)
         return await self.members_acl.holders(team_uuid, min_level)
 
-    async def grants(self, team_uuid: UUID) -> list[dict[str, Any]]:
+    async def grants(self, team_uuid: UUID) -> list[GrantOut]:
         await self.get(team_uuid)
         return await self.members_acl.grants(team_uuid)
 
@@ -199,7 +200,7 @@ class TeamService:
             "team",
             t.uuid,
             t.name,
-            subject=(row.get("subject") or {}).get("name"),
+            subject=row["subject"]["name"],
         )
 
     # ───────────────────────────── 数字员工

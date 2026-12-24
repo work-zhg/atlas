@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import builtins
 from typing import Any
 from uuid import UUID
 
@@ -73,12 +74,14 @@ class SegmentService:
             children = {str(u): cs for u, cs in found.items()}
         return segs, total, children
 
-    async def children(self, seg: Segment) -> list[ChildChunk]:
+    async def children(self, seg: Segment) -> builtins.list[ChildChunk]:
         return (await self._repo.children([seg.uuid])).get(seg.uuid, [])
 
     # ------------------------------------------------------------------ 分段
 
-    async def _child_pieces(self, doc: Document, seg: Segment) -> list[tuple[str, str | None]]:
+    async def _child_pieces(
+        self, doc: Document, seg: Segment
+    ) -> builtins.list[tuple[str, str | None]]:
         """按文档的子块规则重切子块 → [(原文, 建向量前缀)]。
 
         按标题分段（parent_mode=structure）的文档：父块正文按结构单元重切，前缀用父块的标题路径；
@@ -131,7 +134,7 @@ class SegmentService:
             ],
         )
 
-    async def _stores(self, doc: Document) -> list[VectorStore]:
+    async def _stores(self, doc: Document) -> builtins.list[VectorStore]:
         ds = await DatasetRepository(self._s).get(doc.dataset_uuid)
         assert ds is not None
         return await WriteTargets.stores(self._s, self._rt, ds)

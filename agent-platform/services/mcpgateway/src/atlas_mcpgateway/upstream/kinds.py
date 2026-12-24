@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Literal
 
 from ..errors import Invalid
 
-__all__ = ["ServiceKind"]
+__all__ = ["Effect", "GrpcStream", "ServiceKind"]
+
+#: 工具的副作用，对应 MCP 工具注解（read = readOnlyHint，destructive = destructiveHint）
+type Effect = Literal["read", "write", "destructive"]
+type GrpcStream = Literal["unary", "server", "client", "bidi"]
 
 
 class ServiceKind(StrEnum):

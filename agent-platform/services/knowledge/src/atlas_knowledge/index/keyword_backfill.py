@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -34,6 +35,10 @@ __all__ = ["backfill_keywords"]
 
 #: 一批取多少个 point 的文本（IN 查询的长度）
 _BATCH = 1000
+
+
+def _keywords(texts: Mapping[str, tuple[str, str]]) -> dict[str, list[str]]:
+    return {pid: rerank_keywords(embed) for pid, (_, embed) in texts.items()}
 
 
 async def backfill_keywords(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -> int:
@@ -60,11 +65,7 @@ async def backfill_keywords(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -
             batch = hits[start : start + _BATCH]
             async with sm() as s:
                 texts = await point_texts(s, batch)
-            keywords = await asyncio.to_thread(
-                lambda texts=texts: {
-                    pid: rerank_keywords(embed) for pid, (_, embed) in texts.items()
-                }
-            )
+            keywords = await asyncio.to_thread(_keywords, texts)
             wanted = {h.id for h in batch}
             # 逐个：一个库最多两三个索引版本，各在各的表或分区里
             for i, store in enumerate(targets):

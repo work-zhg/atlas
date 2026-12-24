@@ -81,7 +81,7 @@
         ],
         [
           "+",
-          "candidates(instance_uuid) -> [(RemoteUser, Member)]"
+          "candidates(instance_uuid) -> [(HostUser, Member)]"
         ],
         [
           "+",
@@ -93,7 +93,7 @@
         ],
         [
           "+",
-          "unmatched(instance_uuid, q, page) -> 一页 RemoteUser"
+          "unmatched(instance_uuid, q, page) -> 一页 HostUser"
         ],
         [
           "+",
@@ -168,7 +168,7 @@
     {
       "id": "ru",
       "kind": "class",
-      "name": "RemoteUser",
+      "name": "HostUser",
       "stereotype": "值对象",
       "responsibility": "实例上的一个用户，每次现取：id、用户名、邮箱、是否停用、是否外部用户。不落库。",
       "at": [
@@ -233,11 +233,11 @@
       "methods": [
         [
           "+",
-          "create(instance, member, username?) -> RemoteUser"
+          "create(instance, member, username?) -> HostUser"
         ],
         [
           "+",
-          "invite(instance, username) -> RemoteUser"
+          "invite(instance, username) -> HostUser"
         ]
       ]
     },

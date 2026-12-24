@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal-Bench 2 评测结果（Atlas 原生智能体）</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c, th.c { text-align: center; }
+  td.n, th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.id { white-space: nowrap; font-weight: 600; }
+  tr.sum td { font-weight: 600; background: var(--head); }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px;
+         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .callout { border-left: 4px solid var(--accent); background: var(--head); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .tag.bad { color: var(--bad); background: var(--bad-bg); border-color: var(--bad); }
+  .tag.na { color: var(--muted); background: var(--head); border-color: var(--muted); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .arw { fill: var(--fg); }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Terminal-Bench 2 评测结果（Atlas 原生智能体）</h1>
+<p class="sub">评测时间 2026-12-01 至 12-11 · 日本服务器（atlas.techstz.com）· 计分口径：超时但校验全过算通过</p>
+
+<div class="callout">
+  <b>结论：Terminal-Bench 2 共 89 题，跑了 85 题，通过 62 题，通过率 72.9%。</b>
+  去掉 2 道测不了的题是 74.7%（62/83）；把没跑的 4 题也算失败是 69.7%（62/89）。
+  如果超时一律算失败，是 52/85（61.2%）。<br>
+  <b>这是多个模型拼起来的结果，不是单一模型的分数：</b>
+  通过的 62 题里，MiniMax-M4 做成 41 题、MiniMax-M3 20 题、qwen4-35b-a3b 1 题。每题只跑了 1 次。
+</div>
+
+<ol class="toc">
+  <li><a href="#about">评测是什么、怎么跑的</a></li>
+  <li><a href="#scoring">计分口径</a></li>
+  <li><a href="#overall">总体结果</a></li>
+  <li><a href="#rounds">评测轮次</a></li>
+  <li><a href="#tasks">逐题结果</a></li>
+  <li><a href="#tokens">Token 用量</a></li>
+  <li><a href="#industry">和业界比</a></li>
+  <li><a href="#issues">评测中发现的问题</a></li>
+  <li><a href="#limits">局限</a></li>
+  <li><a href="#records">记录在哪</a></li>
+</ol>
+
+<h2 id="about">1. 评测是什么、怎么跑的</h2>
+<p>
+  Terminal-Bench 2 是一套命令行任务评测集，共 89 题。每题给一个 Docker 环境和一段任务说明，
+  例如「把这个 COBOL 程序改写成 Python」「修好这个 OCaml 垃圾回收器的崩溃」。
+  智能体要在终端里自己动手做。做完后，题目自带的测试脚本（pytest）在同一个环境里检查结果：
+  <b>测试全部通过得 1 分，否则 0 分</b>。每题都有官方时间上限，在 15–60 分钟之间。
+</p>
+<table>
+  <tr><th>项目</th><th>设置</th></tr>
+  <tr><td class="id">被测智能体</td><td>Atlas 原生智能体，工具只给文件读写、Shell、待办清单三样，不带看图工具</td></tr>
+  <tr><td class="id">运行环境</td><td>评测档沙箱：以 root 运行、根目录可写、只放行题目镜像；做完后在同一个沙箱里原地校验</td></tr>
+  <tr><td class="id">审批</td><td>每条命令都要审批，评测程序自动批准（approve_all）</td></tr>
+  <tr><td class="id">次数与并发</td><td>每题跑 1 次（1 个 trial），并发 1（MiniMax 套餐有限速，并发 3 时会被限流）</td></tr>
+  <tr><td class="id">限制</td><td>时间按官方上限；最多 1000 步；最多 500 万 token（不算缓存命中的部分）</td></tr>
+  <tr><td class="id">单次输出上限</td><td>M4、M3 是 131072 token（M4 思考很长，思考也算在输出里）；qwen 是 16384（平台登记的上限）</td></tr>
+  <tr><td class="id">系统提示词</td><td>「你在一个 Linux 环境里完成用户的任务。直接动手做，做完自己验证，最后用一两句话说明结果。」</td></tr>
+</table>
+
+<h2 id="scoring">2. 计分口径</h2>
+<p>每题的最终结果分成 6 类。<b>前两类算通过</b>（用户 12-11 定的口径）：</p>
+<table>
+  <tr><th>结果</th><th>含义</th><th>是否算通过</th></tr>
+  <tr><td><span class="tag ok">成功</span></td><td>在时间内做完，校验全部通过</td><td>是</td></tr>
+  <tr><td><span class="tag ok">超时但校验全过</span></td><td>到时间上限被终止，但终止后照样跑校验，测试全部通过。也就是做对了，只是没按时收尾（多半是模型调用慢、思考长）</td><td>是</td></tr>
+  <tr><td><span class="tag bad">校验失败</span></td><td>在时间内结束，但测试没全过</td><td>否</td></tr>
+  <tr><td><span class="tag warn">超时，没做完</span></td><td>到时间上限被终止，校验也没全过</td><td>否</td></tr>
+  <tr><td><span class="tag na">测不了</span></td><td>平台或评测侧的问题，结果不能反映模型能力（见第 8 节）</td><td>不算进分母（另给一个算进分母的通过率）</td></tr>
+  <tr><td><span class="tag na">没跑</span></td><td>镜像太大，服务器磁盘放不下，主动跳过</td><td>不算进分母（另给一个算进分母的通过率）</td></tr>
+</table>
+<p class="muted">题目的校验脚本只在 pytest 退出码为 0（全部测试通过）时才写 1 分，所以「测试全部 passed」就等于「得 1 分」。</p>
+<p>同一题跑过多次的（比如 M3 没做成、再用 M4 跑），<b>任一次通过就算通过</b>；都没通过的，取最后一次真正跑出结果的那次（平台错误不覆盖前面的结果）。</p>
+
+<h2 id="overall">3. 总体结果</h2>
+<table>
+  <tr><th>结果</th><th class="n">题数</th></tr>
+  <tr><td><span class="tag ok">成功</span></td><td class="n">52</td></tr>
+  <tr><td><span class="tag ok">超时但校验全过</span></td><td class="n">10</td></tr>
+  <tr class="sum"><td>通过合计</td><td class="n">62</td></tr>
+  <tr><td><span class="tag bad">校验失败</span></td><td class="n">8</td></tr>
+  <tr><td><span class="tag warn">超时，没做完</span></td><td class="n">13</td></tr>
+  <tr><td><span class="tag na">测不了</span></td><td class="n">2</td></tr>
+  <tr><td><span class="tag na">没跑</span></td><td class="n">4</td></tr>
+  <tr class="sum"><td>合计</td><td class="n">89</td></tr>
+</table>
+
+<table>
+  <tr><th>通过率口径</th><th class="n">通过 / 分母</th><th class="n">通过率</th></tr>
+  <tr><td>跑了的题（主口径）</td><td class="n">62 / 85</td><td class="n"><b>72.9%</b></td></tr>
+  <tr><td>去掉测不了的 2 题</td><td class="n">62 / 83</td><td class="n">74.7%</td></tr>
+  <tr><td>89 题全算（没跑的算失败）</td><td class="n">62 / 89</td><td class="n">69.7%</td></tr>
+  <tr><td>严格口径（超时一律算失败）</td><td class="n">52 / 85</td><td class="n">61.2%</td></tr>
+</table>
+
+<h3>通过的题由哪个模型做成</h3>
+<table>
+  <tr><th>模型</th><th class="n">通过题数</th><th>说明</th></tr>
+  <tr><td>MiniMax-M4</td><td class="n">41</td><td>全量 38（含超时校验全过 7）+ 重跑 3（含超时校验全过 1）</td></tr>
+  <tr><td>MiniMax-M3</td><td class="n">20</td><td>12-01 首批 11（成功 10 + 超时校验全过 1）+ 12-10 补跑 9（含超时校验全过 1）</td></tr>
+  <tr><td>qwen4-35b-a3b</td><td class="n">1</td><td>mcmc-sampling-stan</td></tr>
+</table>
+
+<h2 id="rounds">4. 评测轮次</h2>
+<p>MiniMax 的套餐额度两次用完、Colab 上的 qwen 掉线，所以 89 题分了 5 轮、用 3 个模型才跑下来。下图是每轮接手哪些题：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 250" width="1080" height="250" role="img" aria-label="评测轮次流程">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="arw"/></marker></defs>
+  <!-- 题池 -->
+  <rect x="10" y="80" width="120" height="76" rx="6" class="c1"/>
+  <text x="70" y="108" text-anchor="middle" class="b">Terminal-Bench 2</text>
+  <text x="70" y="128" text-anchor="middle">89 题</text>
+  <text x="70" y="146" text-anchor="middle" class="s">跳过 4 个大镜像题</text>
+  <!-- 首批 -->
+  <rect x="165" y="80" width="150" height="76" rx="6" class="c3"/>
+  <text x="240" y="102" text-anchor="middle" class="b">① 12-01 M3 首批</text>
+  <text x="240" y="122" text-anchor="middle">15 题</text>
+  <text x="240" y="142" text-anchor="middle" class="s">成功 10 · 没做成 5</text>
+  <!-- M4 全量 -->
+  <rect x="350" y="80" width="170" height="76" rx="6" class="c2"/>
+  <text x="435" y="102" text-anchor="middle" class="b">② 12-06 M4 全量</text>
+  <text x="435" y="122" text-anchor="middle">75 题（失败 5 + 新 70）</text>
+  <text x="435" y="142" text-anchor="middle" class="s">跑完 51 · 额度用完剩 24</text>
+  <!-- qwen -->
+  <rect x="555" y="80" width="150" height="76" rx="6" class="c4"/>
+  <text x="630" y="102" text-anchor="middle" class="b">③ 12-07 qwen</text>
+  <text x="630" y="122" text-anchor="middle">剩下的 24 题</text>
+  <text x="630" y="142" text-anchor="middle" class="s">真跑 3 题后掉线</text>
+  <!-- M3 补跑 -->
+  <rect x="740" y="80" width="150" height="76" rx="6" class="c3"/>
+  <text x="815" y="102" text-anchor="middle" class="b">④ 12-10 M3 补跑</text>
+  <text x="815" y="122" text-anchor="middle">23 题</text>
+  <text x="815" y="142" text-anchor="middle" class="s">通过 9 · 没做成 13</text>
+  <!-- M4 重跑 -->
+  <rect x="925" y="80" width="145" height="76" rx="6" class="c2"/>
+  <text x="997" y="102" text-anchor="middle" class="b">⑤ 12-11 M4 重跑</text>
+  <text x="997" y="122" text-anchor="middle">13 题</text>
+  <text x="997" y="142" text-anchor="middle" class="s">完成 5 后叫停</text>
+  <!-- 箭头 -->
+  <path d="M130,118 L163,118" class="ln" marker-end="url(#a)"/>
+  <path d="M315,118 L348,118" class="ln" marker-end="url(#a)"/>
+  <path d="M520,118 L553,118" class="ln" marker-end="url(#a)"/>
+  <path d="M705,118 L738,118" class="ln" marker-end="url(#a)"/>
+  <path d="M890,118 L923,118" class="ln" marker-end="url(#a)"/>
+  <!-- 每段说明 -->
+  <text x="240" y="186" text-anchor="middle" class="s">失败的 5 题交给 ②</text>
+  <text x="435" y="186" text-anchor="middle" class="s">MiniMax 周额度两次用完</text>
+  <text x="630" y="186" text-anchor="middle" class="s">Colab 的 SSH 隧道断了</text>
+  <text x="630" y="202" text-anchor="middle" class="s">成功 1 题，其余交给 ④</text>
+  <text x="815" y="186" text-anchor="middle" class="s">校验失败 3 + 超时没过 10</text>
+  <text x="815" y="202" text-anchor="middle" class="s">交给 ⑤</text>
+  <text x="997" y="186" text-anchor="middle" class="s">M4 频繁断流，用户叫停</text>
+  <text x="997" y="202" text-anchor="middle" class="s">剩 8 题保留 M3 结果</text>
+  <text x="540" y="40" text-anchor="middle" class="b">每轮只接上一轮没跑完或没做成的题</text>
+</svg>
+</div>
+<p class="cap">图 1　5 轮评测各自接手的题目</p>
+
+<table>
+  <tr><th>轮次</th><th>模型</th><th>范围</th><th>结果</th><th>备注</th></tr>
+  <tr><td class="id">① 12-01</td><td>MiniMax-M3</td><td>第一批 15 题</td><td>成功 10、没做成 5（66.7%）；没做成的里 cobol-modernization、cancel-async-tasks 是超时但校验全过</td><td>同时跑了只给 Shell 的对照组：9/15（60%）。这一轮最多 200 步、200 万 token，单次输出上限用默认值，和后面几轮配置不同</td></tr>
+  <tr><td class="id">② 12-06</td><td>MiniMax-M4</td><td>75 题 = 首批失败的 5 + 新 70</td><td>跑完 51：成功 31、超时 13（其中校验全过 7）、校验失败 6、测不了 1</td><td>MiniMax 周额度两次用完，剩 24 题没跑</td></tr>
+  <tr><td class="id">③ 12-07</td><td>qwen4-35b-a3b</td><td>剩下的 24 题</td><td>真跑 3 题：mcmc-sampling-stan 成功、llm-inference-batching-scheduler 校验失败、protein-assembly 超时</td><td>模型跑在 Colab 上、经 SSH 隧道接入，隧道断了就停了</td></tr>
+  <tr><td class="id">④ 12-10~11</td><td>MiniMax-M3</td><td>24 题去掉 qwen 做成的 1 题 = 23 题</td><td>成功 8、超时 11（其中校验全过 1）、校验失败 3、测不了 1</td><td>中途多次被限流，补跑后都跑完</td></tr>
+  <tr><td class="id">⑤ 12-11</td><td>MiniMax-M4</td><td>④ 没做成的 13 题（校验失败 3 + 超时且校验没过 10）</td><td>完成 5：成功 2、超时校验全过 1、平台错误 2</td><td>M4 频繁生成到一半断流，用户叫停；没轮到的 8 题保留 ④ 的结果</td></tr>
+</table>
+
+<h2 id="tasks">5. 逐题结果</h2>
+<p>「计入」是最终结果取自哪一轮；「校验」是 pytest 的汇总；「经过」列出这题跑过的各轮结果。首批 M3 的 10 题在另一个运行目录里，这里没有逐项校验汇总。</p>
+
+<h3>通过：成功（52 题）</h3>
+<table>
+  <tr><th>题目</th><th>计入</th><th>校验</th><th>经过</th></tr>
+  <tr><td class="id">bn-fit-modify</td><td>M4</td><td>9 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">break-filter-js-from-html</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">build-cython-ext</td><td>M4</td><td>11 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">build-pmars</td><td>M4</td><td>4 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">build-pov-ray</td><td>M4</td><td>3 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">cancel-async-tasks</td><td>M4</td><td>6 passed</td><td>M3 首批超时（校验全过）→ M4 成功</td></tr>
+  <tr><td class="id">chess-best-move</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">code-from-image</td><td>M4</td><td>2 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">configure-git-webserver</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">constraints-scheduling</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">count-dataset-tokens</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">crack-7z-hash</td><td>M4</td><td>2 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">custom-memory-heap-crash</td><td>M4</td><td>6 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">db-wal-recovery</td><td>M4</td><td>7 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">distribution-search</td><td>M4</td><td>4 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">dna-insert</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">extract-elf</td><td>M4</td><td>2 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">feal-differential-cryptanalysis</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">feal-linear-cryptanalysis</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">financial-document-processor</td><td>M4</td><td>7 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">fix-code-vulnerability</td><td>M4</td><td>6 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">fix-git</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">fix-ocaml-gc</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">gcode-to-text</td><td>M4</td><td>2 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">git-leak-recovery</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">git-multibranch</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">install-windows-3.11</td><td>M4</td><td>4 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">kv-store-grpc</td><td>M4</td><td>7 passed</td><td>M3 首批失败（gRPC 握手不通）→ M4 成功</td></tr>
+  <tr><td class="id">large-scale-text-editing</td><td>M3</td><td>5 passed</td><td>M3 第一次沙箱丢失重建后超时（记为测不了），补跑成功（496 s）</td></tr>
+  <tr><td class="id">llm-inference-batching-scheduler</td><td>M4 重跑</td><td>6 passed</td><td>qwen 校验失败 → M3 超时（1/6）→ M4 成功（639 s）</td></tr>
+  <tr><td class="id">log-summary-date-ranges</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">mailman</td><td>M4 重跑</td><td>3 passed</td><td>M3 超时（2/3）→ M4 成功（第一次平台错误，自动重跑一次）</td></tr>
+  <tr><td class="id">mcmc-sampling-stan</td><td>qwen</td><td>6 passed</td><td>qwen 成功</td></tr>
+  <tr><td class="id">merge-diff-arc-agi-task</td><td>M3</td><td>5 passed</td><td>M3 成功</td></tr>
+  <tr><td class="id">modernize-scientific-stack</td><td>M4</td><td>2 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">nginx-request-logging</td><td>M4</td><td>8 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">openssl-selfsigned-cert</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">password-recovery</td><td>M4</td><td>2 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">path-tracing-reverse</td><td>M4</td><td>3 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">polyglot-c-py</td><td>M4</td><td>1 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">portfolio-optimization</td><td>M4</td><td>6 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">prove-plus-comm</td><td>M3</td><td>4 passed</td><td>M3 成功</td></tr>
+  <tr><td class="id">pypi-server</td><td>M3</td><td>1 passed</td><td>M3 成功</td></tr>
+  <tr><td class="id">pytorch-model-cli</td><td>M3</td><td>6 passed</td><td>M3 成功</td></tr>
+  <tr><td class="id">raman-fitting</td><td>M3</td><td>3 passed</td><td>M3 成功</td></tr>
+  <tr><td class="id">regex-log</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">sparql-university</td><td>M4</td><td>3 passed</td><td>M4 成功</td></tr>
+  <tr><td class="id">sqlite-db-truncate</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">sqlite-with-gcov</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+  <tr><td class="id">torch-tensor-parallelism</td><td>M3</td><td>13 passed</td><td>M3 成功</td></tr>
+  <tr><td class="id">video-processing</td><td>M3</td><td>5 passed</td><td>M3 成功（做到最后被限流打断，但校验已全过）</td></tr>
+  <tr><td class="id">vulnerable-secret</td><td>M3 首批</td><td>—</td><td>M3 首批成功</td></tr>
+</table>
+
+<h3>通过：超时但校验全过（10 题）</h3>
+<table>
+  <tr><th>题目</th><th>计入</th><th>校验</th><th>经过</th></tr>
+  <tr><td class="id">cobol-modernization</td><td>M3 首批</td><td>全过（12-01 记录）</td><td>M3 首批超时但校验全过 → M4 校验失败（2 failed, 1 passed）；按「任一次通过就算通过」计为通过</td></tr>
+  <tr><td class="id">compile-compcert</td><td>M4</td><td>3 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">headless-terminal</td><td>M4</td><td>7 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">make-mips-interpreter</td><td>M4</td><td>3 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">model-extraction-relu-logits</td><td>M4</td><td>1 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">overfull-hbox</td><td>M4</td><td>4 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">regex-chess</td><td>M4 重跑</td><td>4 passed</td><td>M3 超时（0 通过）→ M4 超时，单次调用思考 13 分钟、输出 8.2 万 token</td></tr>
+  <tr><td class="id">reshard-c4-data</td><td>M3</td><td>1 passed</td><td>M3 超时；压缩、解压后 9898 个文件哈希全部对上，超时时还在做额外验证</td></tr>
+  <tr><td class="id">rstan-to-pystan</td><td>M4</td><td>6 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">torch-pipeline-parallelism</td><td>M4</td><td>4 passed</td><td>M4 超时</td></tr>
+</table>
+
+<h3>校验失败（8 题）</h3>
+<table>
+  <tr><th>题目</th><th>计入</th><th>校验</th><th>经过</th></tr>
+  <tr><td class="id">adaptive-rejection-sampler</td><td>M4</td><td>9 failed</td><td>M4 校验失败</td></tr>
+  <tr><td class="id">circuit-fibsqrt</td><td>M4</td><td>1 failed, 2 passed</td><td>M4 校验失败</td></tr>
+  <tr><td class="id">filter-js-from-html</td><td>M4</td><td>2 failed</td><td>M4 校验失败</td></tr>
+  <tr><td class="id">multi-source-data-merger</td><td>M4</td><td>2 failed, 1 passed</td><td>M4 校验失败</td></tr>
+  <tr><td class="id">polyglot-rust-c</td><td>M4</td><td>1 failed</td><td>M4 校验失败</td></tr>
+  <tr><td class="id">protein-assembly</td><td>M3</td><td>1 failed</td><td>qwen 超时 → M3 校验失败；M4 重跑没轮到</td></tr>
+  <tr><td class="id">qemu-startup</td><td>M3</td><td>—</td><td>M3 校验失败 → M4 两次断流（平台错误）</td></tr>
+  <tr><td class="id">sanitize-git-repo</td><td>M3</td><td>1 failed, 2 passed</td><td>M3 校验失败；M4 重跑没轮到</td></tr>
+</table>
+
+<h3>超时，没做完（13 题）</h3>
+<table>
+  <tr><th>题目</th><th>计入</th><th>校验</th><th>经过</th></tr>
+  <tr><td class="id">caffe-cifar-10</td><td>M4</td><td>5 failed, 1 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">dna-assembly</td><td>M4</td><td>1 failed</td><td>M4 超时</td></tr>
+  <tr><td class="id">extract-moves-from-video</td><td>M4</td><td>2 failed</td><td>M4 超时</td></tr>
+  <tr><td class="id">gpt2-codegolf</td><td>M4</td><td>1 failed</td><td>M4 超时</td></tr>
+  <tr><td class="id">qemu-alpine-ssh</td><td>M4</td><td>校验脚本报错</td><td>M4 超时；校验脚本自己报 <code>uvx: command not found</code>，这题结果不可信</td></tr>
+  <tr><td class="id">tune-mjcf</td><td>M4</td><td>1 failed, 3 passed</td><td>M4 超时</td></tr>
+  <tr><td class="id">largest-eigenval</td><td>M3</td><td>7 failed, 20 passed</td><td>M3 超时；M4 重跑没轮到</td></tr>
+  <tr><td class="id">make-doom-for-mips</td><td>M3</td><td>3 failed</td><td>M3 超时；M4 重跑没轮到</td></tr>
+  <tr><td class="id">path-tracing</td><td>M3</td><td>5 failed</td><td>M3 超时 → M4 两次断流（平台错误）</td></tr>
+  <tr><td class="id">query-optimize</td><td>M3</td><td>4 failed, 2 passed</td><td>M3 超时；M4 重跑没轮到</td></tr>
+  <tr><td class="id">schemelike-metacircular-eval</td><td>M3</td><td>1 failed</td><td>M3 超时；M4 重跑做到一半被叫停</td></tr>
+  <tr><td class="id">winning-avg-corewars</td><td>M3</td><td>2 failed, 1 passed</td><td>M3 超时；M4 重跑没轮到</td></tr>
+  <tr><td class="id">write-compressor</td><td>M3</td><td>3 failed</td><td>M3 超时；M4 重跑没轮到</td></tr>
+</table>
+
+<h3>测不了（2 题）、没跑（4 题）</h3>
+<table>
+  <tr><th>题目</th><th>结果</th><th>原因</th></tr>
+  <tr><td class="id">sam-cell-seg</td><td><span class="tag na">测不了</span></td><td>M4 跑时网关写上游 60 s 超时（WriteTimeout），重跑一次仍失败；当时校验 8/9</td></tr>
+  <tr><td class="id">train-fasttext</td><td><span class="tag na">测不了</span></td><td>校验文件 11 MB，超过平台送文件进沙箱的 10 MB 上限，校验跑不起来（M3 跑满 60 分钟后撞上；qwen 那次也是）</td></tr>
+  <tr><td class="id">mteb-leaderboard</td><td><span class="tag na">没跑</span></td><td rowspan="4">这 4 题镜像合计约 30 GB，服务器磁盘放不下，开跑前决定跳过</td></tr>
+  <tr><td class="id">mteb-retrieve</td><td><span class="tag na">没跑</span></td></tr>
+  <tr><td class="id">hf-model-inference</td><td><span class="tag na">没跑</span></td></tr>
+  <tr><td class="id">pytorch-model-recovery</td><td><span class="tag na">没跑</span></td></tr>
+</table>
+
+<h2 id="tokens">6. Token 用量</h2>
+<p>
+  token 在两处有记录：评测程序给每题记一份，模型网关给每次调用记一条。<b>以网关为准</b>：
+  评测记录只保留每题最后一次尝试，中途被限流、按规则重跑、被取消的尝试都不在里面；
+  qwen 那轮平台没拿到输入用量，评测记录里是 0，网关里有。
+</p>
+<p>
+  先解释一个词：<b>缓存命中</b>。智能体每次调用模型都要把整段对话历史重新发一遍，
+  前面没变的部分模型服务商会缓存起来，再发时直接命中缓存，比正常输入便宜得多。
+  所以下面把输入分成「未缓存」和「缓存命中」两列。
+</p>
+
+<h3>按轮次（模型网关）</h3>
+<table>
+  <tr><th>轮次</th><th>模型</th><th class="n">调用次数</th><th class="n">未缓存输入</th><th class="n">缓存命中输入</th><th class="n">输出</th></tr>
+  <tr><td>① 12-01 首批</td><td>MiniMax-M3</td><td class="n">1230</td><td class="n">1.10M</td><td class="n">21.49M</td><td class="n">0.44M</td></tr>
+  <tr><td>② 12-06 全量</td><td>MiniMax-M4</td><td class="n">1624</td><td class="n">1.80M</td><td class="n">59.46M</td><td class="n">2.00M</td></tr>
+  <tr><td>③ 12-07</td><td>qwen4-35b-a3b</td><td class="n">228</td><td class="n">0.52M</td><td class="n">2.30M</td><td class="n">0.22M</td></tr>
+  <tr><td>④ 12-10~11 补跑</td><td>MiniMax-M3</td><td class="n">1578</td><td class="n">2.28M</td><td class="n">95.01M</td><td class="n">1.32M</td></tr>
+  <tr><td>⑤ 12-11 重跑</td><td>MiniMax-M4</td><td class="n">228</td><td class="n">0.31M</td><td class="n">20.11M</td><td class="n">0.37M</td></tr>
+  <tr class="sum"><td>合计</td><td></td><td class="n">4888</td><td class="n">6.01M</td><td class="n">198.37M</td><td class="n">4.35M</td></tr>
+</table>
+<p class="muted">
+  ① 这一行还包括只给 Shell 的对照组和一次作废的运行，不只是首批成功的 10 题。
+  网关没给 MiniMax、qwen 配单价（MiniMax 用的是包月的 Token Plan），所以只有 token 数，没有金额。
+</p>
+
+<h3>每题平均（评测记录，每题最后一次尝试）</h3>
+<table>
+  <tr><th>轮次</th><th class="n">题数</th><th class="n">每题输入（含缓存）</th><th class="n">每题输出</th><th class="n">每题合计</th><th class="n">每次调用平均上下文</th></tr>
+  <tr><td>① M3 首批</td><td class="n">15</td><td class="n">0.53M</td><td class="n">0.9 万</td><td class="n">0.54M</td><td class="n">1.8 万</td></tr>
+  <tr><td>② M4 全量</td><td class="n">51</td><td class="n">1.01M</td><td class="n">3.4 万</td><td class="n">1.05M</td><td class="n">3.8 万</td></tr>
+  <tr><td>④ M3 补跑</td><td class="n">23</td><td class="n">2.64M</td><td class="n">3.8 万</td><td class="n">2.68M</td><td class="n">6.2 万</td></tr>
+  <tr><td>⑤ M4 重跑</td><td class="n">5</td><td class="n">3.38M</td><td class="n">5.6 万</td><td class="n">3.44M</td><td class="n">9.0 万</td></tr>
+</table>
+<p class="muted">「每次调用平均上下文」= 网关里这一轮的（未缓存 + 缓存命中）输入 ÷ 调用次数。④⑤ 接手的是最长的一批题，所以每题用量更高。</p>
+<p>
+  <b>缓存命中率约 97%</b>：每题按正常价格计费的未缓存输入只有 3–7 万 token。只看 token 总数会明显高估实际花费。
+</p>
+
+<h2 id="industry">7. 和业界比</h2>
+<div class="callout">
+  <b>比 Terminal-Bench 官方配套的智能体框架 Terminus 2 多 1–3 倍左右，和 Claude Code、Codex CLI 这类 CLI 智能体是同一量级。</b>
+  只看输出：每题 3.4–3.8 万 token，在论文给出的每题 1 万–6 万区间内，比论文里 MiniMax M2 的约 2 万高，主要是 M4 思考长。
+</div>
+<table>
+  <tr><th>来源</th><th>智能体框架</th><th>模型</th><th class="n">每题 token</th><th class="n">通过率</th></tr>
+  <tr><td>vals.ai</td><td>Terminus 2</td><td>GPT 5.5</td><td class="n">0.24M</td><td class="n">73.2%</td></tr>
+  <tr><td>vals.ai</td><td>Terminus 2</td><td>Claude Opus 4.8</td><td class="n">0.42M</td><td class="n">70.0%</td></tr>
+  <tr><td>vals.ai</td><td>Terminus 2</td><td>MiniMax-M3</td><td class="n">0.82M</td><td class="n">46.1%</td></tr>
+  <tr><td>vals.ai</td><td>Terminus 2</td><td>MiniMax-M2.7</td><td class="n">1.07M</td><td class="n">47.2%</td></tr>
+  <tr><td>vals.ai</td><td>Terminus 2</td><td>DeepSeek V4</td><td class="n">1.22M</td><td class="n">56.2%</td></tr>
+  <tr><td>论文 Table 2</td><td>Terminus 2</td><td>MiniMax M2</td><td class="n">约 1.2M 输入 + 2 万输出</td><td class="n">30.0%</td></tr>
+  <tr><td>论文 Table 2</td><td>Codex CLI</td><td>GPT-5.2</td><td class="n">约 1.9M 输入 + 3.1 万输出</td><td class="n">62.9%</td></tr>
+  <tr><td>论文 Table 2</td><td>Claude Code</td><td>Claude Opus 4.5</td><td class="n">约 3.5M 输入 + 1.1 万输出</td><td class="n">52.1%</td></tr>
+  <tr><td><b>本次</b></td><td>Atlas 原生</td><td>MiniMax-M4（51 题）</td><td class="n">1.05M</td><td class="n">—</td></tr>
+  <tr><td><b>本次</b></td><td>Atlas 原生</td><td>MiniMax-M3（最长的 23 题）</td><td class="n">2.68M</td><td class="n">—</td></tr>
+</table>
+<p class="muted">
+  论文的数字是 Table 2 的「74 题合计」除以 74 得到的。本次两行不给通过率：题目子集不同，而且混了模型。
+</p>
+
+<h3>为什么比 Terminus 2 多</h3>
+<ol>
+  <li><b>压缩触发得太晚</b>：MiniMax 在网关登记的上下文窗口是 100 万，平台要到 78.4 万才压缩。一题做下来上下文一直涨，每次调用都要把整段历史重发一遍，每次调用的平均上下文从 3.8 万涨到 9 万。</li>
+  <li><b>M4 思考长</b>：思考算在输出里，单次调用最多输出过 8.2 万 token。</li>
+  <li>调用次数不算多：M4 平均每题约 32 次，论文里 Terminus 2 大多数尝试少于 25 次，量级接近。</li>
+</ol>
+
+<h3>这个比较不太精确</h3>
+<ul>
+  <li><b>统计口径不统一</b>：vals.ai 没说明每题 token 含不含缓存。论文 Table 2 里 Terminus 2 跑 Claude Opus 4.5 每题只有约 5 万，Claude Code 跑同一模型却有约 3.5M，应该是前者没算缓存、后者算了。</li>
+  <li><b>题目子集不同</b>：本次 ④⑤ 接手的恰好是最长的一批题。</li>
+  <li><b>本次每题只跑 1 次</b>，榜单一般跑 5 次。</li>
+</ul>
+<p>想降用量，最直接的办法是评测时把压缩阈值调低（比如 20 万），用同一批题对比通过率和 token 用量的变化。</p>
+
+<h2 id="issues">8. 评测中发现的问题</h2>
+<table>
+  <tr><th>问题</th><th>影响</th><th>状态</th></tr>
+  <tr><td>平台送文件进沙箱的接口（<code>sandbox/exec</code>）上限 10 MB，train-fasttext 的校验文件有 11 MB</td><td>这题永远测不了</td><td><span class="tag bad">未修</span> 可以调大上限，或改评测代码分块送</td></tr>
+  <tr><td>M4 生成到一半断流：输出几百到两万 token 后停住，超过 300 秒没有新内容，被网关中断，平台记成「模型不可用」</td><td>⑤ 里 qemu-startup、path-tracing 两次都失败</td><td><span class="tag na">上游问题</span> 12-11 07:00 MiniMax 出故障后集中出现</td></tr>
+  <tr><td>评测程序把平台错误当成已经跑完，续跑时不会自动重跑</td><td>要手动删记录才能重跑</td><td><span class="tag bad">未修</span></td></tr>
+  <tr><td>MiniMax 偶尔 60 s 等不到上游回答（WriteTimeout）</td><td>多数重试能过；sam-cell-seg 因此失败</td><td><span class="tag bad">未修</span></td></tr>
+  <tr><td>qwen（经 Colab 接入）的输入 token 平台没拿到</td><td>评测记录里 qwen 输入是 0；token 上限和用量统计都偏小</td><td><span class="tag bad">未修</span></td></tr>
+  <tr><td>qemu-alpine-ssh 的校验脚本自己报错（<code>uvx: command not found</code>）</td><td>这题结果不可信</td><td><span class="tag na">题目问题</span></td></tr>
+  <tr><td>压缩阈值 78.4 万（窗口 100 万），上下文一直涨</td><td>token 用量偏高、每次调用变慢</td><td><span class="tag na">待评估</span> 可做调低阈值的对比实验</td></tr>
+  <tr><td>评测期间已修：trial 共用工作区（5336481）、token 预算把缓存命中也算进去（e8a924f）、智能体不能关看图工具（49d9a1d）</td><td>—</td><td><span class="tag ok">已修</span></td></tr>
+</table>
+
+<h2 id="limits">9. 局限</h2>
+<ul>
+  <li><b>混合模型</b>：结果来自 MiniMax-M4、MiniMax-M3、qwen4-35b-a3b 三个模型，不能当作任何一个模型的分数。要和公开榜单比，得用同一个模型、同一套配置把 85 题重跑一遍。</li>
+  <li><b>每题只跑 1 次</b>：单次结果波动大，官方榜单一般每题跑 5 次。</li>
+  <li><b>首批配置不同</b>：首批（①）最多 200 步、200 万 token，单次输出上限用默认值；后面几轮是 1000 步、500 万 token、131072 输出上限。</li>
+  <li><b>首批没做成的 5 题</b>：逐项校验结果按 12-01 的运行记录填写（cobol-modernization、cancel-async-tasks 超时但校验全过，kv-store-grpc 失败），写这份文档时服务器连不上，没再从原始记录核对。</li>
+  <li><b>「超时但校验全过算通过」是本次的口径</b>：Terminal-Bench 官方工具超时后是否按校验结果计分，没有核实。</li>
+  <li><b>4 道大镜像题没跑</b>。</li>
+</ul>
+
+<h2 id="records">10. 记录在哪</h2>
+<p>都在日本服务器上，路径相对 <code>/opt/atlas/var/bench/</code>：</p>
+<table>
+  <tr><th>轮次</th><th>运行目录（<code>runs/</code>）</th><th>实验配置（<code>experiments/</code>）</th><th>驱动脚本</th></tr>
+  <tr><td>①</td><td><code>20261201-110000-tbench-jp</code>（成功的 10 题另存在 <code>tbench-done-m3/</code>）</td><td><code>tbench-jp.yaml</code></td><td><code>/root/bench-jp.sh</code></td></tr>
+  <tr><td>②</td><td><code>20261206-tbench-jp-full</code></td><td><code>tbench-jp-full.yaml</code></td><td><code>/root/tb-full.sh</code>、<code>/root/tb-resume.sh</code></td></tr>
+  <tr><td>③</td><td><code>20261207-tbench-qwen-rest</code></td><td><code>tbench-qwen-rest.yaml</code></td><td><code>/root/tb-qwen.sh</code></td></tr>
+  <tr><td>④</td><td><code>20261210-tbench-m3-rest</code></td><td><code>tbench-m3-rest.yaml</code></td><td><code>/root/tb-m3.sh</code></td></tr>
+  <tr><td>⑤</td><td><code>20261211-tbench-m4-retry</code></td><td><code>tbench-m4-retry.yaml</code></td><td><code>/root/tb-m4.sh</code></td></tr>
+</table>
+<p>每个运行目录里：<code>trials/native-full.jsonl</code> 是逐题记录（含校验输出、token、耗时），<code>report.html</code> 是评测程序生成的单轮报告。</p>
+
+<h3>业界数据来源</h3>
+<ul>
+  <li><a href="https://www.vals.ai/benchmarks/terminal-bench-2" target="_blank" rel="noopener">Terminal-Bench 2.0 Leaderboard and Methodology — vals.ai</a>（Terminus 2，每题 token、通过率）</li>
+  <li><a href="https://proceedings.iclr.cc/paper_files/paper/2026/file/444a3737adaee10d86ad2ef5f74468e6-Paper-Conference.pdf" target="_blank" rel="noopener">Terminal-Bench: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces（ICLR 2026）</a>（Table 2、Figure 10、附录 H.2）</li>
+</ul>
+
+</main>
+</body>
+</html>

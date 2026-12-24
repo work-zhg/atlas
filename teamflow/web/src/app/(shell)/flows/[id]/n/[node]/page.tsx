@@ -281,7 +281,7 @@ function Conversation({
   // 开新一轮经 TeamFlow：它记下 run 和步骤的对应，幂等键就是对话组件给的那个
   const submitRun = useMemo<SubmitRun>(
     () => async (input) => {
-      const r = await api.post<{ run_id: string }>(`/processes/${p.id}/nodes/${node.id}/messages`, {
+      const r = await api.post(`/processes/${p.id}/nodes/${node.id}/messages`, {
         content: input.content,
         idempotency_key: input.idempotencyKey,
       });

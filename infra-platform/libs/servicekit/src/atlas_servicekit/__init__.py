@@ -20,11 +20,12 @@ from .db import (
     Sessions,
     UTCDateTime,
     UUIDType,
+    affected,
     make_engine,
     make_sessions,
     transaction,
 )
-from .errors import ErrorBody
+from .errors import ErrorBody, ErrorCatalog
 from .http import internal_client, observed_transport
 from .logs import ServiceIdentity, build_version, setup_logging
 from .metrics import serve_metrics, watch_engine, watch_jobs
@@ -35,6 +36,7 @@ from .web import install
 
 __all__ = [
     "ErrorBody",
+    "ErrorCatalog",
     "JSONType",
     "JSONTypeNullable",
     "Login",
@@ -45,6 +47,7 @@ __all__ = [
     "Sessions",
     "UTCDateTime",
     "UUIDType",
+    "affected",
     "build_version",
     "install",
     "internal_client",

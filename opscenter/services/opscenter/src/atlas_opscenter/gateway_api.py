@@ -4,7 +4,7 @@
     UserCenterOpsApi      只有用户中心实现：租户目录、应用目录
     TenantLifecycleApi    每个存租户数据的系统都实现：创建、列初始化项、删除
 
-★ 份额、系统参数、系统任务、沙箱模板这些契约没有对应的类：运营中心自己不用，是控制台的页面经系统
+★ 份额、系统参数、系统任务、沙箱模板这些契约没有对应的类：运营中心自己不用，是各系统的运营页面经系统
   代理（api/systems.py，白名单 proxy_rule）直接读写的。
 失败一律抛 CallFailed，由调用方决定重试还是转述给人。
 """
@@ -12,14 +12,99 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
 from atlas_opsapi import OperatorStamp
+from atlas_ucclient import TenantStatus, UserStatus
 
 from .gateway import Capability, OpsClient, SystemEntry
 
-__all__ = ["OpsGateway", "TenantLifecycleApi", "UserCenterOpsApi"]
+__all__ = [
+    "AdminInfo",
+    "OpsGateway",
+    "TenantAdminPassword",
+    "TenantAppInfo",
+    "TenantCounts",
+    "TenantCreated",
+    "TenantInfo",
+    "TenantLifecycleApi",
+    "TenantsFound",
+    "UserCenterOpsApi",
+]
+
+
+# ── 用户中心回的内容
+
+
+class TenantInfo(TypedDict):
+    """租户目录里的一个租户。"""
+
+    id: str
+    code: str
+    name: str
+    status: TenantStatus
+    #: 现在能不能用（没停用、没到期）
+    usable: bool
+    max_users: int | None
+    expires_at: str | None
+    is_system: bool
+    created_at: str
+    version: int
+    #: 首个管理员（运营中心建的租户才有）
+    admin_id: str | None
+    #: 在用的人数；刚建、刚改的返回里没有
+    users: NotRequired[int]
+
+
+class TenantCounts(TypedDict):
+    """各筛选的个数（全部租户的，不随搜索词变）。"""
+
+    all: int
+    active: int
+    #: 启用着、30 天内到期或已经过期
+    expiring: int
+    suspended: int
+    closed: int
+
+
+class TenantsFound(TypedDict):
+    data: list[TenantInfo]
+    total: int
+    counts: TenantCounts
+
+
+class AdminInfo(TypedDict):
+    id: str
+    account: str
+    name: str
+
+
+class TenantAdminPassword(TypedDict):
+    admin: AdminInfo
+    #: 只在这一次的返回里
+    temp_password: str
+
+
+class TenantCreated(TypedDict):
+    tenant: TenantInfo
+    admin: AdminInfo
+    #: 只在这一次的返回里；自己设了密码、已经登录过的为空
+    temp_password: str | None
+
+
+class AppBrief(TypedDict):
+    id: str
+    name: str
+    code: str | None
+    icon: str | None
+    status: UserStatus
+
+
+class TenantAppInfo(TypedDict):
+    app: AppBrief
+    enabled: bool
+    enabled_at: str | None
 
 
 class UserCenterOpsApi:
@@ -33,27 +118,31 @@ class UserCenterOpsApi:
 
     # ── 租户
 
-    async def tenants(self) -> list[dict[str, Any]]:
+    async def tenants(self) -> list[TenantInfo]:
         """全部租户（带是不是系统租户）。"""
         return list(await self._call("GET", "/tenants") or [])
 
-    async def search(self, params: Mapping[str, Any]) -> dict[str, Any]:
-        """一页租户 → {data, total, counts}。"""
-        return dict(await self._call("GET", "/tenants/search", params=dict(params)))
+    async def search(self, params: Mapping[str, Any]) -> TenantsFound:
+        """一页租户。"""
+        found: TenantsFound = await self._call("GET", "/tenants/search", params=dict(params))
+        return found
 
-    async def tenant(self, tenant_uuid: UUID) -> dict[str, Any]:
+    async def tenant(self, tenant_uuid: UUID) -> TenantInfo:
         """没有这个租户抛 CallFailed(status=404)。"""
-        return dict(await self._call("GET", f"/tenants/{tenant_uuid}") or {})
+        found: TenantInfo = await self._call("GET", f"/tenants/{tenant_uuid}")
+        return found
 
     async def code_taken(self, code: str) -> bool:
         return bool((await self._call("GET", f"/tenant-codes/{code}") or {}).get("taken"))
 
-    async def create_tenant(self, spec: Mapping[str, Any]) -> dict[str, Any]:
+    async def create_tenant(self, spec: Mapping[str, Any]) -> TenantCreated:
         """按 uuid 幂等；没带首个管理员的密码就生成临时密码，只在这一次的返回里。"""
-        return dict(await self._call("POST", "/tenants", spec) or {})
+        created: TenantCreated = await self._call("POST", "/tenants", spec)
+        return created
 
-    async def update_tenant(self, tenant_uuid: UUID, data: Mapping[str, Any]) -> dict[str, Any]:
-        return dict(await self._call("PATCH", f"/tenants/{tenant_uuid}", data))
+    async def update_tenant(self, tenant_uuid: UUID, data: Mapping[str, Any]) -> TenantInfo:
+        updated: TenantInfo = await self._call("PATCH", f"/tenants/{tenant_uuid}", data)
+        return updated
 
     async def set_blocked(self, tenant_uuid: UUID, blocked: bool) -> None:
         """停用、恢复只在这里做：挡住后这个租户的人登录不了，取授权一律无权限。"""
@@ -62,15 +151,18 @@ class UserCenterOpsApi:
     async def delete_tenant(self, tenant_uuid: UUID) -> dict[str, Any]:
         return dict(await self._call("DELETE", f"/tenants/{tenant_uuid}") or {})
 
-    async def reissue_admin_password(self, tenant_uuid: UUID) -> dict[str, Any]:
-        return dict(await self._call("POST", f"/tenants/{tenant_uuid}/admin-password"))
+    async def reissue_admin_password(self, tenant_uuid: UUID) -> TenantAdminPassword:
+        issued: TenantAdminPassword = await self._call(
+            "POST", f"/tenants/{tenant_uuid}/admin-password"
+        )
+        return issued
 
     # ── 应用目录
 
     async def apps(self) -> list[dict[str, Any]]:
         return list(await self._call("GET", "/apps") or [])
 
-    async def tenant_apps(self, tenant_uuid: UUID | str) -> list[dict[str, Any]]:
+    async def tenant_apps(self, tenant_uuid: UUID | str) -> list[TenantAppInfo]:
         return list(await self._call("GET", f"/tenants/{tenant_uuid}/apps") or [])
 
     async def enable_app(self, tenant_uuid: UUID | str, app_uuid: UUID | str, on: bool) -> None:

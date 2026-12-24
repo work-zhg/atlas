@@ -28,7 +28,7 @@ from ..sandbox.native import WorkspaceRef
 from ..schemas.thread import SandboxExecIn, SandboxExecOut, WorkspaceFilesOut
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
 __all__ = ["SandboxNotRunningError", "ThreadFiles"]
 
@@ -39,7 +39,7 @@ SANDBOX_EXEC_FILES_MAX = 10 * 1024 * 1024
 
 
 class SandboxNotRunningError(Conflict):
-    kind = "sandbox_not_running"
+    code = "SANDBOX_NOT_RUNNING"
 
 
 class ThreadFiles:
@@ -116,7 +116,7 @@ class ThreadFiles:
         )
 
     async def _listing(
-        self, thread_id: UUID, *, redis: aioredis.Redis | None = None
+        self, thread_id: UUID, *, redis: RedisClient | None = None
     ) -> WorkspaceListing | None:
         """redis：要按沙箱选路时给（上传）；列举、打开直连对象存储，不用给。"""
         thread = await self._thread(thread_id)
@@ -131,7 +131,7 @@ class ThreadFiles:
         )
         return None if fs is None else WorkspaceListing(fs)
 
-    def _routing(self, thread: Thread, redis: aioredis.Redis) -> WorkspaceRouting:
+    def _routing(self, thread: Thread, redis: RedisClient) -> WorkspaceRouting:
         sandbox = SandboxComponent.build(self._settings, redis)
         return WorkspaceRouting(sandbox.native, sandbox.exec, WorkspaceRef.of_thread(thread))
 

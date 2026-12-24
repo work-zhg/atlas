@@ -25,15 +25,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Caller, Visibility
 from ..dashboards import ChartUsage, Status
 from ..datasets import (
+    Dataset,
     DatasetCreate,
     DatasetFilter,
     DatasetPatch,
@@ -44,8 +46,9 @@ from ..datasets import (
     TimeGrain,
 )
 from ..errors import Conflict
+from ..wiring import Report
 from .deps import CallerDep, ManagerDep, ReportDep, SessionDep
-from .views import dataset_brief, dataset_view
+from .views import DatasetBriefOut, DatasetOut, dataset_brief, dataset_view
 
 router = APIRouter(prefix="/v1", tags=["数据集"])
 
@@ -96,11 +99,16 @@ class VersionIn(BaseModel):
 
 
 async def _names(
-    rp: Any, caller: Caller, session: Any, datasets: list[Any]
+    rp: Report, caller: Caller, session: AsyncSession, datasets: list[Dataset]
 ) -> tuple[dict[UUID, str], dict[str, str]]:
     conns = await rp.connections(session).names(d.conn_uuid for d in datasets)
     owners = await rp.access.names(caller, [d.created_by for d in datasets])
     return conns, owners
+
+
+class DatasetsOut(TypedDict):
+    items: list[DatasetBriefOut]
+    total: int
 
 
 @router.get("/datasets")
@@ -115,7 +123,7 @@ async def list_datasets(
     sort: Literal["name", "updated"] = "name",
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-) -> dict[str, Any]:
+) -> DatasetsOut:
     items, total = await rp.datasets(session).page(
         DatasetFilter(
             conn_uuid=conn, visibility=visibility, q=q, readable_by=c if readable == "yes" else None
@@ -136,25 +144,36 @@ async def list_datasets(
     }
 
 
+class ConnectionDatasets(TypedDict):
+    conn_uuid: str
+    name: str
+    datasets: int
+
+
+class DatasetSummaryOut(TypedDict):
+    total: int
+    connections: list[ConnectionDatasets]
+
+
 # ★ 写在 /datasets/{dataset_uuid} 前面，否则 summary 会被当成数据集编号
 @router.get("/datasets/summary")
-async def summary(_: CallerDep, rp: ReportDep, session: SessionDep) -> dict[str, Any]:
+async def summary(_: CallerDep, rp: ReportDep, session: SessionDep) -> DatasetSummaryOut:
     counts = await rp.datasets(session).per_connection()
     names = await rp.connections(session).names(counts)
-    connections = [
+    connections: list[ConnectionDatasets] = [
         {"conn_uuid": str(k), "name": names.get(k, str(k)), "datasets": n}
         for k, n in counts.items()
     ]
     return {
         "total": sum(counts.values()),
-        "connections": sorted(connections, key=lambda x: str(x["name"])),
+        "connections": sorted(connections, key=lambda x: x["name"]),
     }
 
 
 @router.post("/datasets", status_code=201)
 async def create(
     body: DatasetIn, c: ManagerDep, rp: ReportDep, session: SessionDep, request: Request
-) -> dict[str, Any]:
+) -> DatasetOut:
     ds = await rp.datasets(session).create(
         c,
         DatasetCreate(
@@ -176,7 +195,7 @@ async def create(
     )
 
 
-async def _detail(rp: Any, c: Caller, session: Any, dataset_uuid: UUID) -> dict[str, Any]:
+async def _detail(rp: Report, c: Caller, session: AsyncSession, dataset_uuid: UUID) -> DatasetOut:
     ds = await rp.datasets(session).get(dataset_uuid)
     conns, owners = await _names(rp, c, session, [ds])
     return dataset_view(
@@ -187,14 +206,14 @@ async def _detail(rp: Any, c: Caller, session: Any, dataset_uuid: UUID) -> dict[
 @router.get("/datasets/{dataset_uuid}")
 async def get_dataset(
     dataset_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DatasetOut:
     return await _detail(rp, c, session, dataset_uuid)
 
 
 @router.put("/datasets/{dataset_uuid}")
 async def update(
     dataset_uuid: UUID, body: DatasetPatchIn, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).update(
         c,
         dataset_uuid,
@@ -220,7 +239,7 @@ async def set_visibility(
     rp: ReportDep,
     session: SessionDep,
     request: Request,
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).set_visibility(
         c, dataset_uuid, body.visibility, expected_version=body.version
     )
@@ -230,7 +249,7 @@ async def set_visibility(
 @router.post("/datasets/{dataset_uuid}/metrics", status_code=201)
 async def add_metric(
     dataset_uuid: UUID, body: MetricIn, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).put_metric(
         dataset_uuid,
         MetricDraft(body.name, body.data_type, body.expr, body.description),
@@ -247,7 +266,7 @@ async def update_metric(
     c: ManagerDep,
     rp: ReportDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).put_metric(
         dataset_uuid,
         MetricDraft(body.name, body.data_type, body.expr, body.description, metric_uuid),
@@ -264,26 +283,49 @@ async def remove_metric(
     rp: ReportDep,
     session: SessionDep,
     version: int = Query(),
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).remove_metric(dataset_uuid, metric_uuid, expected_version=version)
     return await _detail(rp, c, session, dataset_uuid)
+
+
+class DatasetCheckedOut(DatasetOut):
+    #: 分析库连上了、核对过；False 时给的还是上一次的结果
+    checked: bool
 
 
 @router.post("/datasets/{dataset_uuid}/check")
 async def check(
     dataset_uuid: UUID, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> DatasetCheckedOut:
     """管理员打开数据集时核对一次表结构（第二个核对时机）。连不上时结果不变。"""
     result = await rp.datasets(session).check_schema(dataset_uuid, reason="打开数据集")
     detail = await _detail(rp, c, session, dataset_uuid)
-    detail["checked"] = result is not None
-    return detail
+    return {**detail, "checked": result is not None}
+
+
+class ImpactMetric(TypedDict):
+    metric_uuid: str
+    name: str
+
+
+class ImpactChart(TypedDict):
+    chart_uuid: str
+    title: str
+    dashboard_uuid: str
+    dashboard_name: str
+    owner_name: str
+    status: Status
+
+
+class ImpactOut(TypedDict):
+    metrics: list[ImpactMetric]
+    charts: list[ImpactChart]
 
 
 @router.get("/datasets/{dataset_uuid}/fields/{code}/impact")
 async def impact(
     dataset_uuid: UUID, code: str, c: ManagerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ImpactOut:
     """删字段前列出影响面：数据集说哪些指标用到了它，看板说哪些图用到了这些指标或这个字段。"""
     datasets = rp.datasets(session)
     ds = await datasets.get(dataset_uuid)
@@ -301,7 +343,7 @@ async def impact(
                 "dashboard_uuid": str(u.dashboard_uuid),
                 "dashboard_name": u.dashboard_name,
                 "owner_name": owners.get(u.owner_uid, u.owner_uid),
-                "status": u.status,
+                "status": Status(u.status),
             }
             for u in usage
         ],
@@ -316,7 +358,7 @@ async def remove_field(
     rp: ReportDep,
     session: SessionDep,
     version: int = Query(),
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).remove_field(dataset_uuid, code, expected_version=version)
     return await _detail(rp, c, session, dataset_uuid)
 
@@ -329,7 +371,7 @@ async def accept_column(
     c: ManagerDep,
     rp: ReportDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).accept_column(dataset_uuid, column, expected_version=body.version)
     return await _detail(rp, c, session, dataset_uuid)
 
@@ -342,9 +384,23 @@ async def ignore_column(
     c: ManagerDep,
     rp: ReportDep,
     session: SessionDep,
-) -> dict[str, Any]:
+) -> DatasetOut:
     await rp.datasets(session).ignore_column(dataset_uuid, column, expected_version=body.version)
     return await _detail(rp, c, session, dataset_uuid)
+
+
+class DatasetUsageOut(TypedDict):
+    items: list[UsageRow]
+    total: int
+
+
+class UsageRow(TypedDict):
+    chart_uuid: str
+    title: str
+    dashboard_uuid: str | None
+    dashboard_name: str
+    owner_name: str
+    status: Status
 
 
 @router.get("/datasets/{dataset_uuid}/usage")
@@ -355,14 +411,14 @@ async def usage(
     session: SessionDep,
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-) -> dict[str, Any]:
+) -> DatasetUsageOut:
     await rp.datasets(session).get(dataset_uuid)
     rows, total = await rp.dashboards(session).usage_page(
         dataset_uuid, offset=(page - 1) * size, limit=size
     )
     owners = await rp.access.names(c, [u.owner_uid for u in rows])
 
-    def view(u: ChartUsage) -> dict[str, Any]:
+    def view(u: ChartUsage) -> UsageRow:
         # 别人的草稿只露出「有一张图在用」，不露出看板名字
         seen = u.status == Status.PUBLISHED.value or u.owner_uid == c.operator_uid
         return {
@@ -371,7 +427,7 @@ async def usage(
             "dashboard_uuid": str(u.dashboard_uuid) if seen else None,
             "dashboard_name": u.dashboard_name if seen else "别人的草稿",
             "owner_name": owners.get(u.owner_uid, u.owner_uid),
-            "status": u.status,
+            "status": Status(u.status),
         }
 
     return {"items": [view(u) for u in rows], "total": total}

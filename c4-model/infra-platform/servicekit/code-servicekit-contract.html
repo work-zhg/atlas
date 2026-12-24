@@ -60,12 +60,12 @@
         5.1,
         0.4
       ],
-      "source": "scripts/ratchet.py",
+      "source": "scripts/api_types.py",
       "external": true,
       "methods": [
         [
           "+",
-          "没写明返回什么的接口只许变少"
+          "每个接口都写明返回什么，前端类型不过期"
         ]
       ]
     },
@@ -98,7 +98,7 @@
       "methods": [
         [
           "+",
-          "install(app)"
+          "install(app, catalog=CATALOG)"
         ],
         [
           "+",
@@ -238,11 +238,19 @@
       "attributes": [
         [
           "+",
-          "codes: 错误码 → 状态码、含义"
+          "codes: 错误码 → KnownError（状态码、含义）"
+        ],
+        [
+          "+",
+          "check(code, status, where)"
+        ],
+        [
+          "+",
+          "document(app)"
         ]
       ],
-      "responsibility": "一个服务的错误码清单。抛了清单里没有的码，测试时报错；码发出去以后不许改名、不许改含义。",
-      "source": "还没有实现"
+      "responsibility": "一个服务会回的错误码，写在它的 errors.py 里，名字叫 CATALOG。抛了没登记的码：线上照常回给调用方、记一条错误日志，单元测试里用例失败。码发出去以后不许改名、不许改含义。",
+      "source": "infra-platform/libs/servicekit/src/atlas_servicekit/errors.py · 检查 scripts/check_errors.py"
     },
     {
       "id": "exp",
@@ -291,9 +299,9 @@
       "labelAt": 0.6
     },
     {
-      "from": "err",
+      "from": "trans",
       "to": "cat",
-      "description": "错误码要登记过"
+      "description": "核对：码和状态码登记过没有"
     },
     {
       "from": "ci",
@@ -321,7 +329,7 @@
     },
     {
       "name": "统一错误响应",
-      "entry": "install(app)",
+      "entry": "install(app, catalog=CATALOG)",
       "callers": "各服务的 create_app",
       "description": "没想到的异常也有请求号，不会把堆栈回给用户"
     },

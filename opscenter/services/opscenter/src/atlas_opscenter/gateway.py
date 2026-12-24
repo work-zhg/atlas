@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 import httpx
@@ -67,6 +67,14 @@ class Capability(StrEnum):
     DATA_PIPELINE = "data_pipeline"
 
 
+class SystemOut(TypedDict):
+    code: str
+    name: str
+    capabilities: list[Capability]
+    module: str
+    after: list[str]
+
+
 @dataclass(frozen=True)
 class SystemEntry:
     code: str
@@ -94,11 +102,11 @@ class SystemEntry:
     def has(self, cap: Capability) -> bool:
         return cap in self.capabilities
 
-    def view(self) -> dict[str, Any]:
+    def view(self) -> SystemOut:
         return {
             "code": self.code,
             "name": self.name,
-            "capabilities": sorted(c.value for c in self.capabilities),
+            "capabilities": sorted(self.capabilities),
             "module": self.module_code,
             "after": list(self.after),
         }

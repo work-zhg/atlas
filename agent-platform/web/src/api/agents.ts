@@ -1,5 +1,6 @@
 "use client";
 
+import type { AgentDraftIn, AgentGrantCreate, AgentGrantPatch } from "@atlas/api-types/agent";
 import { ApiError } from "@atlas/web-core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -8,15 +9,10 @@ import { qk } from "./keys";
 import type {
   Agent,
   AgentCreate,
-  AgentDetail,
-  AgentIdentity,
   AgentStatus,
   AgentUpdate,
-  AgentVersion,
-  AgentVersionDetail,
   AuthSubject,
   Page,
-  Thread,
 } from "./types";
 
 export interface AgentListParams {
@@ -41,7 +37,7 @@ export function useAgents(params: AgentListParams = {}) {
       const data: Agent[] = [];
       let cursor: string | undefined;
       do {
-        const page = await http.get<Page<Agent>>("/v1/agents", {
+        const page = await http.get("/v1/agents", {
           q,
           status: status === "all" ? undefined : status,
           model,
@@ -61,7 +57,7 @@ export function useAgents(params: AgentListParams = {}) {
 export function useAgentSearch(q: string) {
   return useQuery({
     queryKey: [...qk.agents.list("all"), "search", q],
-    queryFn: async () => (await http.get<Page<Agent>>("/v1/agents", { q, limit: 50 })).data,
+    queryFn: async () => (await http.get("/v1/agents", { q, limit: 50 })).data,
     placeholderData: (prev) => prev,
   });
 }
@@ -69,7 +65,7 @@ export function useAgentSearch(q: string) {
 export function useAgent(agentId: string | undefined) {
   return useQuery({
     queryKey: qk.agents.detail(agentId ?? ""),
-    queryFn: () => http.get<AgentDetail>(`/v1/agents/${agentId}`),
+    queryFn: () => http.get(`/v1/agents/${agentId}`),
     enabled: Boolean(agentId),
   });
 }
@@ -77,9 +73,8 @@ export function useAgent(agentId: string | undefined) {
 export function useAgentVersions(agentId: string | undefined) {
   return useInfiniteQuery({
     queryKey: qk.agents.versions(agentId ?? ""),
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      http.get<Page<AgentVersion>>(`/v1/agents/${agentId}/versions`, { cursor: pageParam }),
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) => http.get(`/v1/agents/${agentId}/versions`, { cursor: pageParam }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: Boolean(agentId),
   });
@@ -89,14 +84,14 @@ export function useAgentVersions(agentId: string | undefined) {
 export function useAgentVersionDetail(agentId: string) {
   return useMutation({
     mutationFn: (version: number) =>
-      http.get<AgentVersionDetail>(`/v1/agents/${agentId}/versions/${version}`),
+      http.get(`/v1/agents/${agentId}/versions/${version}`),
   });
 }
 
 export function useCreateAgent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: AgentCreate) => http.post<AgentDetail>("/v1/agents", body),
+    mutationFn: (body: AgentCreate) => http.post("/v1/agents", body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.agents.all }),
   });
 }
@@ -108,7 +103,7 @@ export function useCreateAgent() {
 export function useUpdateAgent(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: AgentUpdate) => http.patch<AgentDetail>(`/v1/agents/${agentId}`, body),
+    mutationFn: (body: AgentUpdate) => http.patch(`/v1/agents/${agentId}`, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.agents.all }),
   });
 }
@@ -118,7 +113,7 @@ export function useSetAgentStatus(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (status: AgentStatus) =>
-      http.post<AgentDetail>(`/v1/agents/${agentId}/status`, { status }),
+      http.post(`/v1/agents/${agentId}/status`, { status }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.agents.all }),
   });
 }
@@ -128,7 +123,7 @@ export function useSetAuthSubject(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (auth_subject: AuthSubject) =>
-      http.put<AgentDetail>(`/v1/agents/${agentId}/auth-subject`, { auth_subject }),
+      http.put(`/v1/agents/${agentId}/auth-subject`, { auth_subject }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.agents.all }),
   });
 }
@@ -137,69 +132,39 @@ export function useSetAuthSubject(agentId: string) {
 export function useAgentIdentity(agentId: string | undefined) {
   return useQuery({
     queryKey: ["agents", "identity", agentId ?? ""],
-    queryFn: () => http.get<AgentIdentity>(`/v1/agents/${agentId}/identity`),
+    queryFn: () => http.get(`/v1/agents/${agentId}/identity`),
     enabled: Boolean(agentId),
   });
 }
 
 // ---------- 共享（用户中心数据权限 AtlasAgent，数字员工设计 §8.1）
 
-export type AgentLevel = "READ" | "WRITE" | "OWNER";
-
-export interface AgentGrant {
-  id: string;
-  permission: AgentLevel;
-  subject: {
-    type: "USER" | "DEPT";
-    id: string;
-    name?: string;
-    account?: string;
-    status?: string;
-    user_type?: "human" | "digital";
-  };
-  include_sub: boolean;
-}
-
-export interface AgentGrants {
-  data: AgentGrant[];
-  my_level: AgentLevel;
-}
+export type { AgentGrantsOut as AgentGrants, GrantInfo as AgentGrant, GrantLevel as AgentLevel } from "@atlas/api-types/agent";
 
 export function useAgentGrants(agentId: string | undefined) {
   return useQuery({
     queryKey: ["agents", "grants", agentId ?? ""],
-    queryFn: () => http.get<AgentGrants>(`/v1/agents/${agentId}/grants`),
+    queryFn: () => http.get(`/v1/agents/${agentId}/grants`),
     enabled: Boolean(agentId),
   });
 }
 
 export const agentGrantsApi = {
-  add: (
-    agentId: string,
-    body: { level: AgentLevel; subjects: { type: "user" | "dept"; id: string }[]; include_sub: boolean },
-  ) => http.post(`/v1/agents/${agentId}/grants`, body),
-  update: (agentId: string, aclId: string, body: { level?: AgentLevel; include_sub?: boolean }) =>
+  add: (agentId: string, body: AgentGrantCreate) => http.post(`/v1/agents/${agentId}/grants`, body),
+  update: (agentId: string, aclId: string, body: AgentGrantPatch) =>
     http.patch(`/v1/agents/${agentId}/grants/${aclId}`, body),
   revoke: (agentId: string, aclId: string) => http.del(`/v1/agents/${agentId}/grants/${aclId}`),
 };
 
 // ---------- 默认智能体（租户设置 tenant.default_agent；首页输入框默认用它）
 
-/** 没设、没启用、或我看不到它 → null（首页退回让用户自己选） */
-/** 创建智能体的起点（GET /v1/agents/templates，后端 services/agent_templates.py）。
- *  默认值都在后端；spec.model.model 为空，建的时候填上这个企业能用的模型。 */
-export interface AgentTemplate {
-  id: string;
-  name: string;
-  description: string;
-  avatar_key: string;
-  spec: AgentCreate["spec"];
-}
+/** 创建智能体的起点：默认值都在后端；spec.model.model 为空，建的时候填上这个企业能用的模型。 */
+export type { AgentTemplateOut as AgentTemplate } from "@atlas/api-types/agent";
 
 export function useAgentTemplates(enabled = true) {
   return useQuery({
     queryKey: ["agents", "templates"],
-    queryFn: () => http.get<AgentTemplate[]>("/v1/agents/templates"),
+    queryFn: () => http.get("/v1/agents/templates"),
     enabled,
     // 运营改了通用助手要能看到，不用太实时
     staleTime: 5 * 60_000,
@@ -211,7 +176,7 @@ export function useDefaultAgent() {
     queryKey: ["agents", "default"],
     queryFn: async () => {
       try {
-        return await http.get<AgentDetail>("/v1/agents/default");
+        return await http.get("/v1/agents/default");
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;
@@ -237,24 +202,20 @@ export function useSetDefaultAgent() {
  * 409 draft_conflict（多人同时编辑不互相覆盖）。保存成功回新的编辑版本。
  */
 export const agentDraftApi = {
-  save: (agentId: string, spec: unknown, rev: number) =>
-    http.put<{ rev: number }>(`/v1/agents/${agentId}/draft`, { spec, rev }),
-  discard: (agentId: string, rev: number) => http.del<void>(`/v1/agents/${agentId}/draft?rev=${rev}`),
+  save: (agentId: string, spec: AgentDraftIn["spec"], rev: number) =>
+    http.put(`/v1/agents/${agentId}/draft`, { spec, rev }),
+  discard: (agentId: string, rev: number) => http.del(`/v1/agents/${agentId}/draft`, { rev }),
   publish: (agentId: string, note: string, rev: number) =>
-    http.post<AgentDetail>(`/v1/agents/${agentId}/publish`, { note, rev }),
+    http.post(`/v1/agents/${agentId}/publish`, { note, rev }),
   /** 调试预览用的会话：不进会话列表，每一轮按草稿运行 */
-  previewThread: (agentId: string) => http.post<Thread>(`/v1/agents/${agentId}/preview-thread`),
+  previewThread: (agentId: string) => http.post(`/v1/agents/${agentId}/preview-thread`),
 };
 
 /** 也开着这个智能体编辑器的人（不含自己）；seen_s：多少秒前还在 */
-export interface AgentEditor {
-  user_id: string;
-  name: string;
-  seen_s: number;
-}
+export type { AgentEditorOut as AgentEditor } from "@atlas/api-types/agent";
 
 /** 编辑器开着时的心跳（60 秒没心跳算离开）、关掉时离开 */
 export const agentEditingApi = {
-  heartbeat: (agentId: string) => http.post<{ editors: AgentEditor[] }>(`/v1/agents/${agentId}/editing`),
-  leave: (agentId: string) => http.del<void>(`/v1/agents/${agentId}/editing`),
+  heartbeat: (agentId: string) => http.post(`/v1/agents/${agentId}/editing`),
+  leave: (agentId: string) => http.del(`/v1/agents/${agentId}/editing`),
 };

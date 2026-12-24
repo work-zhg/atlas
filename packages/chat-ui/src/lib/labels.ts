@@ -4,6 +4,8 @@
  * ★ 加一种取值只改这里。连接器（atlas-connect）单独安装、不带前端代码，权限模式的名称它自己有一份，
  *   由它的测试和这里比对。
  */
+import type { CliSpecIn, FeedbackIn } from "@atlas/api-types/agent";
+
 import type { ApprovalMode, PermissionMode } from "./events";
 
 export interface Choice<T extends string> {
@@ -33,7 +35,7 @@ export function approvalMode(mode: ApprovalMode): Choice<ApprovalMode> {
 
 // ── CLI 的权限模式
 
-export type CliMode = "auto" | "accept_edits" | "manual" | "plan";
+export type CliMode = CliSpecIn["permission_mode"];
 
 /** 由宽到严 */
 export const CLI_MODES: readonly Choice<CliMode>[] = [
@@ -68,7 +70,7 @@ export function mcpDriftText(action: string): string {
 
 // ── 「没帮助」的原因：存编码，这里只管显示
 
-export type FeedbackReason = "inaccurate" | "misunderstood" | "verbose" | "wrong_action" | "other";
+export type FeedbackReason = NonNullable<FeedbackIn["reasons"]>[number];
 
 export const FEEDBACK_REASONS: readonly { value: FeedbackReason; label: string }[] = [
   { value: "inaccurate", label: "内容不准确" },

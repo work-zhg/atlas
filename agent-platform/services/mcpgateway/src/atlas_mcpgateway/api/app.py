@@ -18,6 +18,7 @@ from ..access.key_access import AccessCache
 from ..access.usercenter import UserCenter, UserCenterGateway
 from ..db.models import ApiKey, Base, McpAudit, McpDataObject, McpService, McpTool
 from ..db.session import get_sessionmaker
+from ..errors import CATALOG
 from ..invocation import trace
 from ..invocation.service import ToolInvocation
 from ..kms import kms_client
@@ -117,7 +118,7 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     app.include_router(internal.router)
     _mount_ops(app, jobs)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有租户」开始：管理接口由 verified_tenant 进入，数据面按 Key 进入
     app.add_middleware(TenantIsolation)
     return app

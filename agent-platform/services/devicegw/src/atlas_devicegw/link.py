@@ -94,7 +94,7 @@ class DeviceAuth:
             return None
         if resp.status_code >= 300:
             raise AuthUnavailable(f"Agent 服务返回 {resp.status_code}")
-        return resp.json()  # type: ignore[no-any-return]
+        return resp.json()
 
 
 def _version_tuple(v: str) -> tuple[int, ...]:

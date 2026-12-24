@@ -9,7 +9,6 @@
     DELETE /api/v1/models/{id}
     GET|POST /api/v1/models/{id}/grants        私有模型的授权
     DELETE /api/v1/models/{id}/grants/{acl}
-    GET    /api/v1/models/{id}/holders         实际能用的人
     GET    /api/v1/param-catalog               登记模型、加线路时要的：通用参数、可选的参数写法
 
 ★ 授权写的是用户中心的数据权限，本服务只转交：操作人交给用户中心（operator_id）。
@@ -42,7 +41,9 @@ from .deps import (
 from .schemas import (
     GrantIn,
     GrantOut,
+    GrantRevokedOut,
     InternalModelOut,
+    ModelDeletedOut,
     ModelIn,
     ModelOut,
     ModelUpdate,
@@ -94,8 +95,7 @@ async def _reader_grants(perms: Permissions, models: Sequence[Any]) -> dict[str,
     """{私有模型: 授给了谁}：全部私有模型问用户中心一次。"""
     acls = await perms.acl([m.name for m in models if m.visibility == "private"])
     return {
-        name: [grant_out(a) for a in acl if str(a.get("permission")) == "READ"]
-        for name, acl in acls.items()
+        name: [grant_out(a) for a in acl if a["permission"] == "READ"] for name, acl in acls.items()
     }
 
 
@@ -306,7 +306,7 @@ async def disable_model(
 @ModelsRouter.delete("/models/{model_id}")
 async def delete_model(
     model_id: UUID, operator: ManagerDep, registry: RegistryDep, keys: KeysDep
-) -> dict[str, Any]:
+) -> ModelDeletedOut:
     row = await registry.get(model_id)
     name = row.name
     affected = await keys.containing(name)
@@ -316,7 +316,7 @@ async def delete_model(
         if k.key_type == "client" and not k.models and k.status == "active":
             k.status = "pending"
     await keys.refresh_after(affected)
-    return {"deleted": name, "keys_updated": len(affected)}
+    return ModelDeletedOut(deleted=name, keys_updated=len(affected))
 
 
 async def _grantable(model_id: UUID, registry: ModelRegistry) -> Any:
@@ -366,17 +366,9 @@ async def revoke_grant(
     registry: RegistryDep,
     perms: PermsDep,
     keys: KeysDep,
-) -> dict[str, Any]:
+) -> GrantRevokedOut:
     row = await _grantable(model_id, registry)
     await perms.revoke(acl_id, operator.uid)
     keys.subjects.forget()
     changed = await keys.refresh_after(await keys.containing(row.name), fresh=True)
-    return {"revoked": acl_id, "keys_updated": changed}
-
-
-@ModelsRouter.get("/models/{model_id}/holders")
-async def holders(
-    model_id: UUID, _: ManagerDep, registry: RegistryDep, perms: PermsDep
-) -> list[dict[str, Any]]:
-    row = await _grantable(model_id, registry)
-    return await perms.holders(row.name)
+    return GrantRevokedOut(revoked=acl_id, keys_updated=changed)

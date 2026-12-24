@@ -1,4 +1,4 @@
-"""系统参数（应用配置库 atlas_appconfig）：settings.py 里 param() 声明的字段。运营中心「系统参数」改
+"""系统参数（应用配置库 atlas_appconfig）：settings.py 里 param() 声明的字段。运营应用「系统参数」改
 （运营接口 /ops/v1/configs），LiveParams 跟着刷新。
 
 ★ 每次新建 AppConfig（coderepo_config()）：会话工厂跟着当前的数据库引擎走。

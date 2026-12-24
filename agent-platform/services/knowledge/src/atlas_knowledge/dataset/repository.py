@@ -10,6 +10,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -183,4 +184,4 @@ class DatasetRepository:
                 MetadataField.dataset_uuid == dataset_uuid, MetadataField.name == name
             )
         )
-        return bool(res.rowcount)  # type: ignore[attr-defined]
+        return bool(affected(res))

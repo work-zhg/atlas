@@ -7,62 +7,28 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { qk } from "@atlas/chat-ui/src/api/keys";
-import type { components } from "@atlas/chat-ui/src/api/schema";
-import type { Agent, AgentDetail, Page, Thread, ThreadCreate } from "@atlas/chat-ui/src/api/types";
+import type { AgentSpecIn, paths } from "@atlas/api-types/agent";
+import type { Agent, Page, ThreadCreate } from "@atlas/chat-ui/src/api/types";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
-import { ApiError, makeHttp, type ClientConfig } from "@atlas/web-core";
+import { ApiError, typedHttp, type ClientConfig } from "@atlas/web-core";
 
-type S = components["schemas"];
-export type WorkspaceOverview = S["WorkspaceOut"];
-export type WorkspaceDir = S["WorkspaceDirOut"];
-export type WorkspaceSearch = S["WorkspaceSearchOut"];
-export type WorkspaceFilesOut = S["WorkspaceFilesOut"];
-export type PreviewSession = S["PreviewSessionOut"];
-export type DeviceChoice = S["DeviceChoiceOut"];
-export type ThreadDevice = S["ThreadDeviceOut"];
-
-// 下面几个接口返回的是自由 dict，不在 OpenAPI 里（同网页 web/src/api/devices.ts、lib/session.ts）
-
-/** 当前主体（GET /v1/me） */
-export interface Me {
-  id: string;
-  name: string;
-  account?: string | null;
-  dept?: string | null;
-  operations: string[];
-}
-
-/** 选已有项目：每个允许目录下一层的子目录名 */
-export interface ProjectRoots {
-  roots: {
-    root: string;
-    exists: boolean;
-    entries: { name: string; path: string; is_repo: boolean }[];
-    truncated: boolean;
-  }[];
-}
-
-/** 本机文件 · 改动（git 仓库里还没提交的） */
-export interface DeviceChanges {
-  is_repo: boolean;
-  entries: {
-    path: string;
-    /** A 新增 · M 修改 · D 删除 · R 改名 */
-    status: "A" | "M" | "D" | "R";
-    size?: number;
-    modified_at?: number;
-  }[];
-}
-
-/** 本机文件 · 一层目录 */
-export interface DeviceDirPage {
-  entries: { name: string; is_dir: boolean; size?: number; modified_at: number }[];
-  truncated: boolean;
-}
+export type {
+  ChangeList as DeviceChanges,
+  DeviceChoiceOut as DeviceChoice,
+  DirPage as DeviceDirPage,
+  MeOut as Me,
+  PreviewSessionOut as PreviewSession,
+  ProjectList as ProjectRoots,
+  ThreadDeviceOut as ThreadDevice,
+  WorkspaceDirOut as WorkspaceDir,
+  WorkspaceFilesOut,
+  WorkspaceOut as WorkspaceOverview,
+  WorkspaceSearchOut as WorkspaceSearch,
+} from "@atlas/api-types/agent";
 
 export function useMe() {
   const http = useAtlasHttp();
-  return useQuery({ queryKey: ["me"], queryFn: () => http.get<Me>("/v1/me"), staleTime: 60_000 });
+  return useQuery({ queryKey: ["me"], queryFn: () => http.get("/v1/me"), staleTime: 60_000 });
 }
 
 // ── 智能体（只选不改）
@@ -76,7 +42,7 @@ export function useAgents() {
       const data: Agent[] = [];
       let cursor: string | undefined;
       do {
-        const page = await http.get<Page<Agent>>("/v1/agents", { status: "enabled", limit: 200, cursor });
+        const page = await http.get("/v1/agents", { status: "enabled", limit: 200, cursor });
         data.push(...page.data);
         cursor = page.next_cursor ?? undefined;
       } while (cursor);
@@ -90,7 +56,7 @@ export function useAgent(agentId: string | undefined) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: qk.agents.detail(agentId ?? ""),
-    queryFn: () => http.get<AgentDetail>(`/v1/agents/${agentId}`),
+    queryFn: () => http.get(`/v1/agents/${agentId}`),
     enabled: Boolean(agentId),
     staleTime: 60_000,
   });
@@ -103,7 +69,7 @@ export function useDefaultAgent() {
     queryKey: ["agents", "default"],
     queryFn: async () => {
       try {
-        return await http.get<AgentDetail>("/v1/agents/default");
+        return await http.get("/v1/agents/default");
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;
@@ -113,14 +79,8 @@ export function useDefaultAgent() {
   });
 }
 
-/** 智能体配置里首页要用的几项（spec 在接口里是自由 dict） */
-export interface AgentSpecView {
-  kind?: string;
-  model?: { model: string };
-  cli?: { cli_type: string; placement?: string; default_project_dir?: string; model_source?: string };
-  approval?: { default_mode: "plan" | "manual" | "auto"; allowed_modes: ("plan" | "manual" | "auto")[] };
-  suggested_questions?: string[];
-}
+/** 智能体配置里首页要用的几项。spec 在接口里是自由 dict：很早的智能体可能缺几项 */
+export type AgentSpecView = Partial<Pick<AgentSpecIn, "kind" | "model" | "cli" | "approval" | "suggested_questions">>;
 
 // ── 会话
 
@@ -132,7 +92,7 @@ export function useThreads() {
   return useInfiniteQuery({
     queryKey: qk.threads.list(),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => http.get<Page<Thread>>("/v1/threads", { cursor: pageParam, limit: 30 }),
+    queryFn: ({ pageParam }) => http.get("/v1/threads", { cursor: pageParam, limit: 30 }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchInterval: (query) =>
       query.state.data?.pages.some((p) => p.data.some((t) => t.last_run && UNFINISHED.has(t.last_run.status)))
@@ -145,7 +105,7 @@ export function useCreateThread() {
   const http = useAtlasHttp();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: ThreadCreate) => http.post<Thread>("/v1/threads", body),
+    mutationFn: (body: ThreadCreate) => http.post("/v1/threads", body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
   });
 }
@@ -154,7 +114,7 @@ export function useRenameThread(threadId: string) {
   const http = useAtlasHttp();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (title: string) => http.patch<Thread>(`/v1/threads/${threadId}`, { title }),
+    mutationFn: (title: string) => http.patch(`/v1/threads/${threadId}`, { title }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
   });
 }
@@ -163,7 +123,7 @@ export function useDeleteThread() {
   const http = useAtlasHttp();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (threadId: string) => http.del<void>(`/v1/threads/${threadId}`),
+    mutationFn: (threadId: string) => http.del(`/v1/threads/${threadId}`),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
   });
 }
@@ -173,7 +133,7 @@ export function useThreadFiles(threadId: string | undefined, running: boolean, e
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["threads", "files", threadId ?? ""],
-    queryFn: () => http.get<WorkspaceFilesOut>(`/v1/threads/${threadId}/files`),
+    queryFn: () => http.get(`/v1/threads/${threadId}/files`),
     enabled: Boolean(threadId) && enabled,
     refetchInterval: running ? 10_000 : false,
   });
@@ -188,7 +148,7 @@ export function usePreviewSession(src: string | undefined) {
   return useQuery({
     queryKey: src === "ws" ? ["workspace", "preview"] : ["threads", "preview", src ?? ""],
     queryFn: () =>
-      http.post<PreviewSession>(src === "ws" ? "/v1/workspace/preview" : `/v1/threads/${src}/files/preview`),
+      http.post(src === "ws" ? "/v1/workspace/preview" : `/v1/threads/${src}/files/preview`),
     enabled: Boolean(src),
     staleTime: 50 * 60_000,
     refetchOnWindowFocus: false,
@@ -208,7 +168,7 @@ export async function uploadThreadFile(
 ): Promise<string> {
   try {
     const query = { path: `uploads/${file.name}` };
-    return (await makeHttp(client).putFile<{ path: string }>(`/v1/threads/${threadId}/files`, file.body, query)).path;
+    return (await typedHttp<paths>(client).putFile(`/v1/threads/${threadId}/files`, file.body, query)).path;
   } catch (e) {
     throw new Error(`「${file.name}」上传失败：${(e as Error).message}`);
   }
@@ -226,7 +186,7 @@ export function useWorkspaceOverview(enabled = true) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["workspace", "overview"],
-    queryFn: () => http.get<WorkspaceOverview>("/v1/workspace"),
+    queryFn: () => http.get("/v1/workspace"),
     enabled,
   });
 }
@@ -235,7 +195,7 @@ export function useWorkspaceDir(dir: string) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["workspace", "dir", dir, false],
-    queryFn: () => http.get<WorkspaceDir>("/v1/workspace/entries", { dir }),
+    queryFn: () => http.get("/v1/workspace/entries", { dir }),
   });
 }
 
@@ -243,7 +203,7 @@ export function useWorkspaceSearch(q: string) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["workspace", "search", q, false],
-    queryFn: () => http.get<WorkspaceSearch>("/v1/workspace/search", { q }),
+    queryFn: () => http.get("/v1/workspace/search", { q }),
     enabled: q.trim().length > 0,
   });
 }
@@ -254,7 +214,7 @@ export function useDeviceChoices(cliType: string | undefined) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["devices", "choices", cliType ?? ""],
-    queryFn: () => http.get<DeviceChoice[]>("/v1/devices/choices", { cli_type: cliType }),
+    queryFn: () => http.get("/v1/devices/choices", { cli_type: cliType }),
     enabled: Boolean(cliType),
     refetchInterval: 15_000,
   });
@@ -264,7 +224,7 @@ export function useDeviceProjects(deviceId: string | undefined, enabled: boolean
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["devices", "projects", deviceId ?? ""],
-    queryFn: () => http.get<ProjectRoots>(`/v1/devices/${deviceId}/projects`),
+    queryFn: () => http.get(`/v1/devices/${deviceId}/projects`),
     enabled: Boolean(deviceId) && enabled,
   });
 }
@@ -274,7 +234,7 @@ export function useDeviceChanges(threadId: string, enabled: boolean) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["devices", "changes", threadId],
-    queryFn: () => http.get<DeviceChanges>(`/v1/threads/${threadId}/device-files/changes`),
+    queryFn: () => http.get(`/v1/threads/${threadId}/device-files/changes`),
     enabled,
   });
 }
@@ -284,7 +244,7 @@ export function useDeviceDir(threadId: string, path: string, enabled: boolean) {
   const http = useAtlasHttp();
   return useQuery({
     queryKey: ["devices", "dir", threadId, path],
-    queryFn: () => http.get<DeviceDirPage>(`/v1/threads/${threadId}/device-files/list`, { path }),
+    queryFn: () => http.get(`/v1/threads/${threadId}/device-files/list`, { path }),
     enabled,
   });
 }

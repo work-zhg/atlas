@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -116,8 +116,7 @@ class AppWorkspaceOut(BaseModel):
     space_uuid: UUID
     app_code: str
     title: str
-    #: active | released
-    status: str
+    status: Literal["active", "released"]
     created_at: str
 
 

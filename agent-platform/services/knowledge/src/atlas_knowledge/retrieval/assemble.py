@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Dataset
 from ..db.models import Document as DocRow
 from ..index.keyword import identifiers
 from ..index.loader import CHILD_KINDS
@@ -17,8 +17,40 @@ from ..ragdoc import Document
 from ..segment.repository import SegmentRepository
 from .recorder import RetrievalRecorder
 from .rerank import cosine
+from .target import IndexedDataset
 
 __all__ = ["ResultAssembler", "RetrievedSegment"]
+
+
+class ChildHit(TypedDict):
+    """父子分段里命中的一个子块。"""
+
+    content: str
+    score: float
+    kind: str
+
+
+class DocumentVersion(TypedDict):
+    is_current: bool
+    valid_from: str | None
+    valid_to: str | None
+
+
+class RetrievedSegmentOut(TypedDict):
+    dataset_uuid: str
+    dataset_name: str
+    document_uuid: str
+    document_name: str
+    segment_uuid: str
+    position: int
+    content: str
+    title_path: list[str]
+    score: float
+    child_chunks: list[ChildHit]
+    source_locator: dict[str, Any] | None
+    merged_segments: list[str]
+    document_version: DocumentVersion | None
+    sub_question: int | None
 
 
 @dataclass
@@ -31,20 +63,20 @@ class RetrievedSegment:
     position: int
     content: str
     score: float
-    child_chunks: list[dict[str, Any]] = field(default_factory=list)
+    child_chunks: list[ChildHit] = field(default_factory=list)
     title_path: list[str] = field(default_factory=list)
     #: 引用定位：{pages, boxes, assets}（DocIR 入库的文档才有）
     source_locator: dict[str, Any] | None = None
     #: 相邻合并进来的其他分段（§7.3）
     merged_segments: list[str] = field(default_factory=list)
-    #: 文档版本与时效（§7.5）：{is_current, valid_from, valid_to}
-    document_version: dict[str, Any] | None = None
+    #: 文档版本与时效（§7.5）
+    document_version: DocumentVersion | None = None
     #: 相邻合并后的末位置
     position_end: int | None = None
     #: 复合问题时命中的子问题序号
     sub_question: int | None = None
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> RetrievedSegmentOut:
         return {
             "dataset_uuid": self.dataset_uuid,
             "dataset_name": self.dataset_name,
@@ -69,7 +101,7 @@ class ResultAssembler:
 
     async def assemble(
         self,
-        datasets: dict[str, Dataset],
+        datasets: dict[str, IndexedDataset],
         docs: list[Document],
         cfg: dict[str, Any],
         rec: RetrievalRecorder,
@@ -94,7 +126,7 @@ class ResultAssembler:
         return result
 
     async def _segments(
-        self, datasets: dict[str, Dataset], docs: list[Document]
+        self, datasets: dict[str, IndexedDataset], docs: list[Document]
     ) -> list[RetrievedSegment]:
         """point 级候选 → 分段级结果（保持分数顺序）。"""
         seg_ids = list(dict.fromkeys(UUID(d.metadata["segment_uuid"]) for d in docs))
@@ -110,11 +142,11 @@ class ResultAssembler:
             )
         ).all()
         names = {str(r[0]): r[1] for r in rows}
-        versions = {
+        versions: dict[str, DocumentVersion] = {
             str(r[0]): {
                 "is_current": r[2],
-                "valid_from": r[3].isoformat() if r[3] else None,
-                "valid_to": r[4].isoformat() if r[4] else None,
+                "valid_from": iso(r[3]),
+                "valid_to": iso(r[4]),
             }
             for r in rows
         }
@@ -149,7 +181,7 @@ class ResultAssembler:
                     {
                         "content": d.metadata.get("raw", d.page_content),
                         "score": round(score, 6),
-                        "kind": d.metadata.get("kind"),
+                        "kind": d.metadata["kind"],
                     }
                 )
         await self._s.commit()  # 把连接交还连接池： 之后可能还有一轮（自适应多查询要调模型）
@@ -244,9 +276,9 @@ class ResultAssembler:
             for items in groups.values():
                 items = sorted(items, key=lambda r: r.position)
                 run: list[RetrievedSegment] = []
-                for r in [*items, None]:
-                    if r is not None and run and r.position == run[-1].position + 1:
-                        run.append(r)
+                for at in [*items, None]:
+                    if at is not None and run and at.position == run[-1].position + 1:
+                        run.append(at)
                         continue
                     if len(run) > 1:
                         head = max(run, key=lambda x: x.score)
@@ -255,7 +287,7 @@ class ResultAssembler:
                         head.child_chunks = [c for x in run for c in x.child_chunks]
                         head.position, head.position_end = run[0].position, run[-1].position
                         absorbed.update(head.merged_segments)
-                    run = [r] if r is not None else []
+                    run = [at] if at is not None else []
             out = [r for r in result if r.segment_uuid not in absorbed]
             st.set(out)
         return out

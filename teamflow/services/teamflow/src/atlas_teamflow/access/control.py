@@ -15,17 +15,18 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any
+from enum import StrEnum
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import TenantScope
+from atlas_ucclient import Level
 
 from ..errors import Forbidden, NotFound, TFError, Unauthorized
 from ..notices import TEAM_CHANGED
 from ..usercenter import MARKET_CODE, TEAM_CODE, UserCenter
-from .policy import Action, ActionPolicy, TeamLevel
+from .policy import Action, ActionPolicy
 
 __all__ = [
     "AccessControl",
@@ -38,7 +39,7 @@ __all__ = [
 ]
 
 
-class MarketLevel(Enum):
+class MarketLevel(StrEnum):
     MAINTAIN = "maintain"
     VIEW = "view"
 
@@ -52,12 +53,11 @@ class AuthzSnapshot:
 
     name: str = ""
     operations: frozenset[str] = frozenset()
-    menus: tuple[Any, ...] = ()
     system_tenant: bool = False
     #: 「全部团队」编码级授权的级别
-    team_all: TeamLevel = TeamLevel.NONE
+    team_all: Level = Level.NONE
     #: 「流程市场」编码级授权的级别（只在系统租户里取）
-    market: TeamLevel = TeamLevel.NONE
+    market: Level = Level.NONE
 
 
 @dataclass(frozen=True)
@@ -87,17 +87,17 @@ class VisibleTeams:
     """这个人能看哪些团队、各是什么级别。一次取好，列团队时逐行只查内存。"""
 
     #: 「全部团队」的级别
-    everywhere: TeamLevel
+    everywhere: Level
     #: 有单条授权的团队 → 级别
-    granted: dict[UUID, TeamLevel] = field(default_factory=dict)
+    granted: dict[UUID, Level] = field(default_factory=dict)
 
     @property
     def only(self) -> set[UUID] | None:
         """列哪些：有「全部团队」级别的是 None（不限）。"""
-        return None if self.everywhere.at_least(TeamLevel.READ) else set(self.granted)
+        return None if self.everywhere >= Level.READ else set(self.granted)
 
-    def level(self, team_uuid: UUID) -> TeamLevel:
-        return TeamLevel.effective(self.granted.get(team_uuid, TeamLevel.NONE), self.everywhere)
+    def level(self, team_uuid: UUID) -> Level:
+        return max(self.granted.get(team_uuid, Level.NONE), self.everywhere)
 
 
 class _Ttl:
@@ -142,11 +142,11 @@ class AuthzCache:
             self._snapshots.put((uid, tenant), snapshot)
         return snapshot
 
-    async def team_level(self, uid: UUID, tenant: UUID, team_uuid: UUID) -> TeamLevel:
+    async def team_level(self, uid: UUID, tenant: UUID, team_uuid: UUID) -> Level:
         key = (uid, tenant, team_uuid)
-        level: TeamLevel | None = self._levels.get(key)
+        level: Level | None = self._levels.get(key)
         if level is None:
-            level = TeamLevel.parse(await self.uc.data_level(TEAM_CODE, team_uuid, uid))
+            level = Level.of(await self.uc.data_level(TEAM_CODE, team_uuid, uid))
             self._levels.put(key, level)
         return level
 
@@ -185,10 +185,9 @@ class AuthzCache:
         return AuthzSnapshot(
             name=got.name,
             operations=got.operations,
-            menus=got.menus,
             system_tenant=system,
-            team_all=TeamLevel.parse(levels[TEAM_CODE]),
-            market=TeamLevel.parse(levels.get(MARKET_CODE, "NONE")),
+            team_all=Level.of(levels[TEAM_CODE]),
+            market=Level.of(levels.get(MARKET_CODE)),
         )
 
     async def is_system_tenant(self, tenant: UUID) -> bool:
@@ -227,20 +226,18 @@ class AccessControl:
 
     # ───────────────────────────── 团队级别
 
-    async def team_level(self, p: Principal, team_uuid: UUID) -> TeamLevel:
+    async def team_level(self, p: Principal, team_uuid: UUID) -> Level:
         """有效级别 = 单条授权和「全部团队」里高的（用户中心的 check 已经合在一起）。"""
-        if p.snapshot.team_all.at_least(TeamLevel.OWNER):
+        if p.snapshot.team_all >= Level.OWNER:
             return p.snapshot.team_all
         level = await self.cache.team_level(p.uid, p.tenant, team_uuid)
-        return TeamLevel.effective(level, p.snapshot.team_all)
+        return max(level, p.snapshot.team_all)
 
     async def visible_teams(self, p: Principal) -> VisibleTeams:
-        if p.snapshot.team_all.at_least(TeamLevel.OWNER):
+        if p.snapshot.team_all >= Level.OWNER:
             return VisibleTeams(p.snapshot.team_all)
         rows = await self.uc.accessible(TEAM_CODE, p.uid, "READ")
-        return VisibleTeams(
-            p.snapshot.team_all, {UUID(k): TeamLevel.parse(v) for k, v in rows.items()}
-        )
+        return VisibleTeams(p.snapshot.team_all, {UUID(k): Level.of(v) for k, v in rows.items()})
 
     # ───────────────────────────── 判动作
 
@@ -251,22 +248,32 @@ class AccessControl:
         if min_level is None or team_uuid is None:
             return
         level = await self.team_level(p, team_uuid)
-        if level.at_least(min_level):
+        if level >= min_level:
             return
-        if level is TeamLevel.NONE:
+        if level is Level.NONE:
             # 看不到这个团队：和不存在一样
             raise NotFound("TEAM_NOT_FOUND", "团队不存在")
-        need = {"OWNER": "团队管理员", "WRITE": "团队的读写成员", "READ": "团队成员"}
+        need = {
+            Level.OWNER: "团队管理员",
+            Level.WRITE: "团队的读写成员",
+            Level.READ: "团队成员",
+        }
         raise Forbidden("TEAM_LEVEL_REQUIRED", f"只有{need[min_level]}可以做这件事")
 
     def market_level(self, p: Principal) -> MarketLevel:
-        if p.snapshot.system_tenant and p.snapshot.market.at_least(TeamLevel.WRITE):
+        if p.snapshot.system_tenant and p.snapshot.market >= Level.WRITE:
             return MarketLevel.MAINTAIN
         return MarketLevel.VIEW
 
     def require_market(self, p: Principal) -> None:
         if self.market_level(p) is not MarketLevel.MAINTAIN:
             raise Forbidden("MARKET_MAINTAIN_REQUIRED", "只有运营管理员可以维护流程市场")
+
+
+class NameOut(TypedDict):
+    id: str
+    name: str
+    account: str | None
 
 
 class PeopleDirectory:
@@ -279,9 +286,9 @@ class PeopleDirectory:
     def remember(self, uid: UUID, name: str, account: str | None = None) -> None:
         self._cache.put(uid, {"id": str(uid), "name": name, "account": account})
 
-    async def names(self, uids: list[UUID]) -> dict[str, dict[str, Any]]:
-        """{uid: {id, name, account}}；没缓存的一次问完，查不到的不在结果里。"""
-        out: dict[str, dict[str, Any]] = {}
+    async def names(self, uids: list[UUID]) -> dict[str, NameOut]:
+        """{uid: 名字、账号}；没缓存的一次问完，查不到的不在结果里。"""
+        out: dict[str, NameOut] = {}
         missing: list[UUID] = []
         for uid in dict.fromkeys(uids):
             hit = self._cache.get(uid)

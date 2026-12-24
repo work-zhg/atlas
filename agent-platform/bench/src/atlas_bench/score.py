@@ -74,6 +74,7 @@ async def score_run(
             retrieval = score_retrieval(questions, rows, top_k=cfg.top_k, match=ds.evidence_match)
 
             async def judge(
+                scorer: GenerationScorer,
                 qid: str,
                 gen: dict[str, Any],
                 rows: dict[str, Any] = rows,
@@ -84,12 +85,12 @@ async def score_run(
                     return {
                         "repeat": gen["repeat"],
                         **await scorer.score(questions[qid], gen["text"], contexts),
-                    }  # type: ignore[union-attr]
+                    }
 
             gen_scores: dict[str, list[dict[str, Any]]] = defaultdict(list)
             if scorer is not None:
                 jobs = [(qid, g) for qid, row in rows.items() for g in row.get("generations") or []]
-                results = await asyncio.gather(*(judge(qid, g) for qid, g in jobs))
+                results = await asyncio.gather(*(judge(scorer, qid, g) for qid, g in jobs))
                 for (qid, _), res in zip(jobs, results, strict=True):
                     gen_scores[qid].append(res)
 
@@ -120,12 +121,10 @@ async def score_run(
     return summary
 
 
-def _mean_over_repeats(  # type: ignore[no-untyped-def]
-    gens: list[dict[str, Any]], key: str, fn=None
-) -> float | None:
-    vals = [fn(g) if fn else g.get(key) for g in gens]
-    vals = [v for v in vals if v is not None]
-    return float(np.mean(vals)) if vals else None
+def _mean_over_repeats(gens: list[dict[str, Any]], key: str, fn=None) -> float | None:
+    scores = [fn(g) if fn else g.get(key) for g in gens]
+    vals = [float(v) for v in scores if v is not None]
+    return sum(vals) / len(vals) if vals else None
 
 
 def _summarize(per_q: list[dict[str, Any]], rows: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -134,7 +133,7 @@ def _summarize(per_q: list[dict[str, Any]], rows: dict[str, dict[str, Any]]) -> 
     unanswerable = [p for p in per_q if p["unanswerable"] and p["generations"]]
     gen_all = [p for p in per_q if p["generations"]]
 
-    def est(items: list[dict[str, Any]], getter) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    def est(items: list[dict[str, Any]], getter) -> dict[str, Any]:
         return asdict(estimate([getter(p) for p in items]))
 
     out: dict[str, Any] = {

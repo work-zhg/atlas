@@ -45,7 +45,7 @@ function useMeta(src: string, path: string, isDevice: boolean, running: boolean)
   }
   if (isDevice) {
     const f = devDir.data?.entries.find((x) => x.name === baseName(path));
-    return f ? { size: f.size, version: `${f.size}:${f.modified_at}` } : undefined;
+    return f ? { size: f.size ?? undefined, version: `${f.size}:${f.modified_at}` } : undefined;
   }
   const f = threadFiles.data?.data.find((x) => x.path === path);
   return f ? { size: f.size, version: f.etag ?? f.modified_at ?? undefined, time: f.modified_at ?? undefined } : undefined;

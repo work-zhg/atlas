@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import contextlib
 import json
 import logging
@@ -499,7 +500,7 @@ class SessionHost:
             for b in self.bridges.running
         ]
 
-    async def stop(self, prefix: str) -> list[str]:
+    async def stop(self, prefix: str) -> builtins.list[str]:
         """按会话 id 前缀结束会话（bridge 排空后退出，这一轮在网页上显示为结束）。"""
         matched = [b.thread for b in self.bridges.running if b.thread.startswith(prefix)]
         for thread in matched:

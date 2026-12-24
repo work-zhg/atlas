@@ -7,6 +7,7 @@
 from .expr import AGG_FNS, Agg, Bin, Col, ExprError, MetricExpr, Neg, Node, Num, suggest_type
 from .job import SchemaCheckJob
 from .model import (
+    ColumnSnapshot,
     Dataset,
     DatasetDef,
     DatasetField,
@@ -27,6 +28,7 @@ __all__ = [
     "Agg",
     "Bin",
     "Col",
+    "ColumnSnapshot",
     "DataType",
     "Dataset",
     "DatasetCreate",

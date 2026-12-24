@@ -7,15 +7,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
-from atlas_ucclient import Grant
+from atlas_ucclient import Grant, GrantLevel, SubjectType
 
 from ..errors import Invalid, NotFound
 from ..usercenter import TEAM_CODE, UserCenter
 
-__all__ = ["LEVELS", "TeamMember", "TeamMembers"]
+__all__ = ["LEVELS", "GrantOut", "PersonOut", "TeamMember", "TeamMembers"]
 
 #: 团队级别：Owner = 团队管理员，读写 = 成员，只读 = 只能看
 LEVELS = ("OWNER", "WRITE", "READ")
@@ -25,8 +25,29 @@ LEVELS = ("OWNER", "WRITE", "READ")
 class TeamMember:
     uid: UUID
     name: str
-    account: str | None
-    level: str
+    account: str
+    level: GrantLevel
+
+
+class GrantSubject(TypedDict):
+    type: SubjectType
+    id: str
+    name: str
+
+
+class GrantOut(TypedDict):
+    """一条授权（可以是人或部门）：改级别、移除按它的 id。"""
+
+    id: str
+    subject: GrantSubject
+    permission: GrantLevel
+    include_sub: bool
+
+
+class PersonOut(TypedDict):
+    id: str
+    name: str
+    account: str
 
 
 def _grant(level: str, subject: dict[str, Any]) -> Grant:
@@ -47,14 +68,23 @@ class TeamMembers:
         out = []
         for h in await self.uc.holders(TEAM_CODE, team_uuid, min_level):
             u = h["user"]
-            out.append(
-                TeamMember(UUID(u["id"]), u.get("name") or "", u.get("account"), h["permission"])
-            )
+            out.append(TeamMember(UUID(u["id"]), u["name"], u["account"], h["permission"]))
         return out
 
-    async def grants(self, team_uuid: UUID) -> list[dict[str, Any]]:
-        """授权行（可以是人或部门）：[{id, subject: {type, id, name}, permission, include_sub}]"""
-        return await self.uc.acl(TEAM_CODE, team_uuid)
+    async def grants(self, team_uuid: UUID) -> list[GrantOut]:
+        return [
+            {
+                "id": g["id"],
+                "subject": {
+                    "type": g["subject"]["type"],
+                    "id": g["subject"]["id"],
+                    "name": g["subject"]["name"],
+                },
+                "permission": g["permission"],
+                "include_sub": g["include_sub"],
+            }
+            for g in await self.uc.acl(TEAM_CODE, team_uuid)
+        ]
 
     async def first_grant(
         self, team_uuid: UUID, name: str, owner: UUID, members: list[dict[str, Any]]
@@ -84,7 +114,7 @@ class TeamMembers:
         _grant(level, {"type": "USER", "id": "x"})
         await self.uc.update_grant(acl_id, operator, permission=level)
 
-    async def revoke(self, team_uuid: UUID, acl_id: str, *, operator: UUID) -> dict[str, Any]:
+    async def revoke(self, team_uuid: UUID, acl_id: str, *, operator: UUID) -> GrantOut:
         row = await self._grant_row(team_uuid, acl_id)
         await self.uc.delete_grant(acl_id, operator)
         return row
@@ -92,11 +122,14 @@ class TeamMembers:
     async def rename(self, team_uuid: UUID, name: str) -> None:
         await self.uc.rename_data(TEAM_CODE, team_uuid, name)
 
-    async def _grant_row(self, team_uuid: UUID, acl_id: str) -> dict[str, Any]:
+    async def _grant_row(self, team_uuid: UUID, acl_id: str) -> GrantOut:
         for g in await self.grants(team_uuid):
             if g["id"] == acl_id:
                 return g
         raise NotFound("GRANT_NOT_FOUND", "成员授权不存在")
 
-    async def people(self, q: str | None) -> list[dict[str, Any]]:
-        return await self.uc.search_users(q)
+    async def people(self, q: str | None) -> list[PersonOut]:
+        return [
+            {"id": u["id"], "name": u["name"], "account": u["account"]}
+            for u in await self.uc.search_users(q)
+        ]

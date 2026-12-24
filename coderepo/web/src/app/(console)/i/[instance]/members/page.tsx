@@ -30,7 +30,7 @@ import { PickMemberModal } from "@/components/PickMemberModal";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE } from "@/lib/format";
 import { can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
-import type { DirectoryPage, DirectoryRow, RemoteUser } from "@/lib/types";
+import type { DirectoryRow, RemoteUser } from "@/lib/types";
 import { useUnmatched } from "@/lib/unmatched";
 
 type Filter = "all" | "human" | "digital" | "gap" | "unmatched";
@@ -52,7 +52,7 @@ export default function MembersView() {
   const members = useQuery({
     queryKey: ["members", iid, filter, q, page],
     queryFn: () =>
-      api.get<DirectoryPage>(`/instances/${iid}/members`, {
+      api.get(`/instances/${iid}/members`, {
         q,
         kind: filter === "human" || filter === "digital" ? filter : undefined,
         without_account: filter === "gap" || undefined,
@@ -71,7 +71,7 @@ export default function MembersView() {
 
   const link = useMutation({
     mutationFn: ({ u, uid }: { u: RemoteUser; uid: string }) =>
-      api.post<void>(`/instances/${iid}/unmatched/${u.id}/link`, { subject_uid: uid }),
+      api.post(`/instances/${iid}/unmatched/${u.id}/link`, { subject_uid: uid }),
     onSuccess: async () => {
       setLinking(null);
       await reload();
@@ -79,7 +79,7 @@ export default function MembersView() {
     },
   });
   const block = useMutation({
-    mutationFn: (u: RemoteUser) => api.post<void>(`/instances/${iid}/unmatched/${u.id}/block`),
+    mutationFn: (u: RemoteUser) => api.post(`/instances/${iid}/unmatched/${u.id}/block`),
     onSuccess: async () => {
       await reload();
       message.success("已在实例上停用");

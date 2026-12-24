@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@atlas/api-types": "link:../../packages/api-types",
     "@atlas/chat-ui": "link:../../packages/chat-ui",
     "@atlas/web-core": "link:../../packages/web-core",
     "@tanstack/react-query": "^5.107.1",

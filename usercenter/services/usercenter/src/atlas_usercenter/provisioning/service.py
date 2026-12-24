@@ -188,7 +188,7 @@ class TenantProvisioning:
             deleted: dict[str, int] = {}
             for purge in PURGES:  # 一个领域一个，写死的几个
                 deleted |= await purge(self.session, t.uuid)
-            table = Tenant.__table__
+            table = Tenant.table()
             await self.session.execute(table.delete().where(table.c.uuid == t.uuid))
             record(
                 self.session,

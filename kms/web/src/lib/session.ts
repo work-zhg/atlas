@@ -6,7 +6,7 @@ import type { Level, Me } from "./types";
 
 /** 当前管理员（网关写的身份 + 用户中心里的授权）。401 = 没登录；403 NOT_KMS_ADMIN = 没开通。 */
 export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), retry: false, staleTime: 30_000 });
+  return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
 }
 
 export const LEVEL_TEXT: Record<Level, string> = { NONE: "无", READ: "只读", WRITE: "读写", OWNER: "Owner" };

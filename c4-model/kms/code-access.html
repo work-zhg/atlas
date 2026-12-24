@@ -203,11 +203,11 @@
         ],
         [
           "+",
-          "key_all: AdminLevel"
+          "key_all: Level"
         ],
         [
           "+",
-          "key_levels: {key_uuid: AdminLevel}"
+          "key_levels: {key_uuid: Level}"
         ],
         [
           "+",
@@ -217,20 +217,20 @@
       "methods": [
         [
           "+",
-          "level(key_uuid=None) -> AdminLevel"
+          "level(key_uuid=None) -> Level"
         ]
       ]
     },
     {
       "id": "level",
       "kind": "enum",
-      "name": "AdminLevel",
+      "name": "Level",
       "at": [
         -3.0,
         1.9
       ],
       "stereotype": "值对象",
-      "responsibility": "有效级别 = 单把密钥的授权和「全部密钥」里高的；不是系统租户一律 NONE。",
+      "responsibility": "公共库 atlas_ucclient 里的，各业务系统判数据权限用同一个。有效级别 = 单把密钥的授权和「全部密钥」里高的；不是系统租户一律 NONE。",
       "attributes": [
         [
           "",

@@ -6,24 +6,17 @@
  * 刷新也不行（接口仍 401）才整页跳到统一登录页（/uc-ui/login?next=<当前页>），登录后回来。
  */
 
+import type { MeOut } from "@atlas/api-types/agent";
 import { useQuery } from "@tanstack/react-query";
 
 import { http } from "@/lib/http";
 
-export interface Me {
-  id: string;
-  name: string;
-  account?: string | null;
-  email?: string | null;
-  dept?: string | null;
-  operations: string[];
-  menus: { name: string; path?: string | null; children?: unknown[] }[];
-}
+export type Me = MeOut;
 
 export const ME_KEY = ["me"] as const;
 
 export function useMe() {
-  return useQuery({ queryKey: ME_KEY, queryFn: () => http.get<Me>("/v1/me"), staleTime: 60_000 });
+  return useQuery({ queryKey: ME_KEY, queryFn: () => http.get("/v1/me"), staleTime: 60_000 });
 }
 
 export function can(me: Me | undefined, ...ops: string[]): boolean {

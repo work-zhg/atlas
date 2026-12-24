@@ -212,8 +212,14 @@ class FakeDataPermissions:
             {
                 "id": r["id"],
                 "permission": r["level"],
-                "subject": {"type": r["subject_type"].upper(), "id": r["subject_id"]},
+                "subject": {
+                    "type": r["subject_type"].upper(),
+                    "id": r["subject_id"],
+                    "name": r["subject_id"],
+                },
                 "include_sub": r["include_sub"],
+                "source": "api",
+                "granted_at": "2026-12-01T00:00:00+00:00",
             }
             for r in self.rows.get(dataset_id, [])
         ]

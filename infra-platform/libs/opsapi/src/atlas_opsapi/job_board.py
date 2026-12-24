@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import sqlalchemy as sa
+from atlas_appconfig.db import affected
 from atlas_jobs import STALE_AFTER_S, InstanceMetrics, InstanceReport
 from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,7 +32,7 @@ class DatabaseJobBoard:
         values = {"jobs": _JOBS.dump_python(jobs, mode="json"), "reported_at": sa.func.now()}
         async with self._sessions() as s:
             mine = board.update().where(board.c.instance == instance).values(values)
-            if not (await s.execute(mine)).rowcount:  # type: ignore[attr-defined]
+            if not affected(await s.execute(mine)):
                 await s.execute(board.insert().values(instance=instance, **values))
             # ★ 先提交自己那行再清别人的：放在一个事务里，两个实例同时清会互相等
             await s.commit()

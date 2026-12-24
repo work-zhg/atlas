@@ -17,7 +17,7 @@ import { MARKET_STATUS } from "@/lib/format";
 import { useMarket, useTemplates } from "@/lib/queries";
 import { summary } from "@/lib/structure";
 import { useCurrentTeam } from "@/lib/team";
-import type { MarketCategory, MarketTemplate } from "@/lib/types";
+import type { MarketCategory } from "@/lib/types";
 
 export default function MarketPage() {
   const cat = useSearchParams().get("cat") ?? "all";
@@ -36,7 +36,7 @@ export default function MarketPage() {
 
   const create = async () => {
     try {
-      const t = await api.post<MarketTemplate>("/market", { name: name.trim(), category });
+      const t = await api.post("/market", { name: name.trim(), category });
       await qc.invalidateQueries({ queryKey: ["market"] });
       router.push(`/market/${t.id}/edit`);
     } catch (e) {

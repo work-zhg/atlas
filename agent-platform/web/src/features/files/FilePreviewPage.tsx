@@ -59,8 +59,8 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
     ? local && {
         path,
         size: local.size ?? 0,
-        modified_at: new Date(local.modified_at * 1000).toISOString(),
-        etag: local.version ?? null,
+        modified_at: new Date((local.modified_at ?? 0) * 1000).toISOString(),
+        etag: local.version,
       }
     : files.find((f) => f.path === path);
   const listing = device ? dirQ : filesQ;

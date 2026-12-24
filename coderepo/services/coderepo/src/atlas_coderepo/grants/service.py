@@ -19,7 +19,7 @@ from datetime import date
 
 from atlas_base import utcnow
 
-from ..access import InstanceLevel, MemberDirectory
+from ..access import Level, MemberDirectory
 from ..accounts import AccountService
 from ..errors import Conflict, Forbidden, Invalid
 from ..instances import (
@@ -83,7 +83,7 @@ class GrantService:
         page: int = 1,
     ) -> ProjectsPage:
         host = await self.registry.host(instance)
-        if actor.instance_level >= InstanceLevel.READ:
+        if actor.instance_level >= Level.READ:
             found = await host.projects(kind, page, q)
             return ProjectsPage(found.items, filtered=False, has_more=found.has_more)
         account = await self.accounts.account_of(instance.instance_uuid, actor.uid)

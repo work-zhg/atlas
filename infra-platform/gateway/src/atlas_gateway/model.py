@@ -13,7 +13,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -307,11 +307,11 @@ def _substitute(value: Any, env: dict[str, str], missing: set[str]) -> Any:
     return value
 
 
-def _section(raw: dict[str, Any], key: str, cls: type) -> Any:
+def _section(raw: dict[str, Any], key: str, cls: Any) -> Any:
     data = raw.get(key) or {}
     if not isinstance(data, dict):
         raise ConfigError(f"gateway.{key} 应该是映射")
-    known = set(cls.__dataclass_fields__)
+    known = {f.name for f in fields(cls)}
     extra = set(data) - known
     if extra:
         raise ConfigError(f"gateway.{key} 有不认识的字段：{sorted(extra)}")
@@ -382,7 +382,7 @@ def _service(raw: dict[str, Any]) -> Service:
     except (KeyError, ValueError) as exc:
         raise ConfigError(f"服务 {name} 的 kind 只能是 api 或 ui") from exc
     # 只有一条整服务路由时，可以把 mode / proxy 直接写在服务上
-    base = {k: raw[k] for k in ("mode", "proxy") if k in raw}
+    base: dict[str, Any] = {k: raw[k] for k in ("mode", "proxy") if k in raw}
     routes_raw = raw.get("routes") or [{}]
     routes = tuple(_route(name, kind, {**base, **r}) for r in routes_raw)
     return Service(

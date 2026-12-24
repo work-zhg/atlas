@@ -12,15 +12,22 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_ucclient import Fault, UserCenterClient, UserCenterFault, identity_headers
+from atlas_ucclient import (
+    DeptInfo,
+    Fault,
+    Level,
+    UserCenterClient,
+    UserCenterFault,
+    UserDetail,
+    UserInfo,
+    identity_headers,
+)
 
 from ..errors import CodeRepoError, Forbidden, NotFound, Unauthorized, Unavailable
 from .actor import AuthSnapshot
-from .levels import InstanceLevel
 
 __all__ = ["UserCenterGateway"]
 
@@ -73,7 +80,7 @@ class UserCenterGateway:
         if got.tenant != tenant:
             raise Unauthorized("TENANT_MISMATCH", "请求头里的租户和用户所属的不一致")
         all_level, by_instance = (
-            await self._levels(client, uid) if got.can_access else (InstanceLevel.NONE, {})
+            await self._levels(client, uid) if got.can_access else (Level.NONE, {})
         )
         return AuthSnapshot(
             name=got.name,
@@ -83,34 +90,32 @@ class UserCenterGateway:
             by_instance=by_instance,
         )
 
-    async def _levels(
-        self, client: UserCenterClient, uid: str
-    ) -> tuple[InstanceLevel, dict[UUID, InstanceLevel]]:
+    async def _levels(self, client: UserCenterClient, uid: str) -> tuple[Level, dict[UUID, Level]]:
         """一次取齐：编码级授权（「全部实例」）+ 授给单个实例的。"""
         found = await client.accessible_by(self.data_code, uid)
-        levels: dict[UUID, InstanceLevel] = {}
+        levels: dict[UUID, Level] = {}
         for data_id, level in found.items.items():
             try:
-                levels[UUID(data_id)] = InstanceLevel.parse(level)
+                levels[UUID(data_id)] = Level.of(level)
             except ValueError:
                 logger.warning("「代码仓库实例」里有不是实例编号的数据：%s", data_id)
-        return InstanceLevel.parse(found.type_level), levels
+        return Level.of(found.type_level), levels
 
     # ── 成员目录
 
-    async def users(self, tenant: UUID) -> list[dict[str, Any]]:
+    async def users(self, tenant: UUID) -> list[UserInfo]:
         """本租户（应用范围内）未停用的人和数字员工。"""
         return await self._as(tenant).all_users(types="human,digital")
 
-    async def user(self, uid: str, tenant: UUID) -> dict[str, Any] | None:
+    async def user(self, uid: str, tenant: UUID) -> UserDetail | None:
         """单个用户（含已停用的）。不存在、不在这个租户 → None。"""
         return await self._as(tenant).user(uid)
 
-    async def users_by_ids(self, tenant: UUID, uids: list[str]) -> list[dict[str, Any]]:
+    async def users_by_ids(self, tenant: UUID, uids: list[str]) -> list[UserInfo]:
         """一批用户（含已停用的），一次取回；查不到的不在结果里。没有部门路径，只有部门 id。"""
         return list((await self._as(tenant).users(uids)).values())
 
-    async def depts(self, tenant: UUID) -> list[dict[str, Any]]:
+    async def depts(self, tenant: UUID) -> list[DeptInfo]:
         """部门名只是给人看的：取不到就不显示，不挡成员列表。"""
         try:
             return await self._as(tenant).depts()

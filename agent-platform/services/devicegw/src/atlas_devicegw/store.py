@@ -10,13 +10,13 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, fields
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from atlas_redis import RedisClient, ScriptRegistry
 
 from .binding import SessionBinding
 
-__all__ = ["BindingStore", "Presence", "PresenceTable"]
+__all__ = ["BindingStore", "Presence", "PresenceRow", "PresenceTable"]
 
 _SCRIPT_KEEP = "devicegw.presence.keep"
 _SCRIPT_DROP = "devicegw.presence.drop_if_mine"
@@ -53,6 +53,18 @@ return 0
 """
 
 
+class PresenceRow(TypedDict):
+    """在线表里一条的形状（也是交给 Agent 服务的形状）；字段说明见 Presence。"""
+
+    device: str
+    owner: str
+    name: str
+    instance: str
+    link: str
+    connected_at: float
+    report: dict[str, Any]
+
+
 @dataclass(frozen=True)
 class Presence:
     """在线表里的一条。Agent 服务按 instance 直接连这个网关实例，网关实例之间不转发。"""
@@ -69,8 +81,8 @@ class Presence:
     #: 原样给 Agent 服务
     report: dict[str, Any] = field(default_factory=dict)
 
-    def to_json(self) -> dict[str, Any]:
-        return asdict(self)
+    def to_json(self) -> PresenceRow:
+        return cast(PresenceRow, asdict(self))
 
     @classmethod
     def of(cls, raw: dict[str, Any]) -> Presence:

@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -48,6 +48,16 @@ class TenantState(StrEnum):
     EXPIRING = "expiring"
     SUSPENDED = "suspended"
     CLOSED = "closed"
+
+
+class TenantCounts(TypedDict):
+    """每种筛选有几个租户，见 TenantState。"""
+
+    all: int
+    active: int
+    expiring: int
+    suspended: int
+    closed: int
 
 
 _EXPIRING_WITHIN = timedelta(days=30)
@@ -134,7 +144,7 @@ class TenantDirectory:
         ids: Sequence[UUID] | None = None,
         limit: int,
         offset: int = 0,
-    ) -> tuple[list[Tenant], int, dict[str, int]]:
+    ) -> tuple[list[Tenant], int, TenantCounts]:
         """一页租户（名称、企业代码里找）→ (租户, 总数, 各状态的个数)。
 
         各状态的个数是全部租户的，不随搜索词变：页面上几个筛选按钮后面的数字。
@@ -162,7 +172,14 @@ class TenantDirectory:
                     select(Tenant).where(*where).order_by(Tenant.id).limit(limit).offset(offset)
                 )
             )
-        counts = {s.value: int(n) for s, n in zip(TenantState, totals[1:], strict=True)}
+        found = {s: int(n) for s, n in zip(TenantState, totals[1:], strict=True)}
+        counts: TenantCounts = {
+            "all": found[TenantState.ALL],
+            "active": found[TenantState.ACTIVE],
+            "expiring": found[TenantState.EXPIRING],
+            "suspended": found[TenantState.SUSPENDED],
+            "closed": found[TenantState.CLOSED],
+        }
         return rows, int(totals[0]), counts
 
     async def expired(self) -> list[Tenant]:

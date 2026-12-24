@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter
 
@@ -14,18 +14,27 @@ from ...deps import SessionDep
 router = APIRouter(tags=["auth"])
 
 
+class MeOut(TypedDict):
+    id: str
+    name: str
+    account: str | None
+    email: str | None
+    #: 部门路径（一级部门 / 二级部门）
+    dept: str | None
+    operations: list[str]
+    #: 数据权限领域：对各数据编码下全部数据的级别（前端据此显示「全部」视图）
+    data_levels: dict[str, str]
+
+
 @router.get("/me")
-async def me(principal: PrincipalDep, session: SessionDep) -> dict[str, Any]:
-    p = principal
-    out: dict[str, Any] = {
-        "id": str(p.uid),
-        "name": p.name,
-        "operations": sorted(p.operations),
-        "menus": list(p.menus),
-        # 数据权限领域：对各数据编码下全部数据的级别（前端据此显示「全部」视图）
-        "data_levels": dict(p.data_levels),
+async def me(principal: PrincipalDep, session: SessionDep) -> MeOut:
+    user = await fetch_one(session, AppUser, AppUser.user_uuid == principal.uid)
+    return {
+        "id": str(principal.uid),
+        "name": user.name if user is not None else principal.name,
+        "account": user.account if user is not None else None,
+        "email": user.email if user is not None else None,
+        "dept": user.dept_name if user is not None else None,
+        "operations": sorted(principal.operations),
+        "data_levels": dict(principal.data_levels),
     }
-    user = await fetch_one(session, AppUser, AppUser.user_uuid == p.uid)
-    if user is not None:
-        out.update(name=user.name, account=user.account, email=user.email, dept=user.dept_name)
-    return out

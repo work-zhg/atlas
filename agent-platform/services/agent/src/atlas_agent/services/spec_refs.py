@@ -30,7 +30,7 @@ from ..skills.directory import SkillKey
 from .model_access import ModelManagement
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ..auth.principal import Principal
     from ..config import Settings
@@ -179,7 +179,7 @@ class SkillScope:
 class McpToolScope:
     """MCP 工具：问网关这个智能体的 Key 能用哪些；钉死时记下工具此刻的定义指纹。"""
 
-    def __init__(self, settings: Settings, redis: aioredis.Redis | None) -> None:
+    def __init__(self, settings: Settings, redis: RedisClient | None) -> None:
         self._settings = settings
         self._redis = redis
 
@@ -354,7 +354,7 @@ class KnowledgeScope:
 class ReferenceGuard:
     """保存时处理 spec（含子智能体）里的外部引用：全部钉死，新增的查可用范围。"""
 
-    def __init__(self, settings: Settings, redis: aioredis.Redis | None) -> None:
+    def __init__(self, settings: Settings, redis: RedisClient | None) -> None:
         self._skills = SkillScope(settings)
         self._mcp = McpToolScope(settings, redis)
         self._admission: tuple[ReferenceScope, ...] = (
@@ -377,7 +377,7 @@ class ReferenceGuard:
 
         ★ 主智能体和全部 SubAgent 的引用合在一起取一次，再各自核对；不按智能体、按技能逐个取。
         """
-        agents = [spec, *spec.subagents]
+        agents: list[AgentSpecIn | SubAgentSpecIn] = [spec, *spec.subagents]
         skills = await self._skills.load([r for a in agents for r in a.skills])
         tools = [t for a in agents for t in a.tool_names if parse_tool_id(t)]
         catalog = await self._mcp.load() if tools else None

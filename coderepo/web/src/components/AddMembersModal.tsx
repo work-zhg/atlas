@@ -12,7 +12,7 @@ import { useEffect } from "react";
 import { api } from "@/lib/api";
 import { daysLater } from "@/lib/format";
 import { can, cannotReason } from "@/lib/session";
-import type { AddResult, Instance, Role } from "@/lib/types";
+import type { Instance, Role } from "@/lib/types";
 
 import { Hint } from "./common";
 import { SubjectSelect } from "./PickMemberModal";
@@ -33,7 +33,8 @@ const EXPIRY = [
 export function AddMembersModal({
   open,
   instance,
-  base,
+  kind,
+  id,
   roles,
   existing,
   onClose,
@@ -41,7 +42,9 @@ export function AddMembersModal({
 }: {
   open: boolean;
   instance: Instance;
-  base: string;
+  kind: "projects" | "groups";
+  /** 项目或群组在实例上的编号 */
+  id: string;
   /** 能授的角色（已经按「不高于自己」截好） */
   roles: Role[];
   existing: Set<string>;
@@ -59,7 +62,7 @@ export function AddMembersModal({
   const add = useMutation({
     mutationFn: async () => {
       const v = await form.validateFields();
-      return api.post<AddResult[]>(base, {
+      return api.post(`/instances/${instance.instance_uuid}/${kind}/${id}/members`, {
         subjects: v.subjects,
         role: v.role,
         expires_on: v.expiry ? daysLater(Number(v.expiry)) : null,

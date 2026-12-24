@@ -2,15 +2,18 @@
 
 编码、名字、声明了哪几组能力、运营中心里的模块、开通顺序都随代码定：加一种能力得先有对应的运营接口，
 加一个系统得先给它写接入，改这些本来就要发版。各系统的地址是系统参数（settings.py 的
-systems.<编码>.base_url），运营中心「系统参数 › 运营中心」里改，改了不用重启。
+systems.<编码>.base_url），运营中心「系统参数」里改，改了不用重启。
 
+★ 每个系统有自己的运营页面（站点 <编码>-ops-web，地址 /<编码>-ops-ui），代码在各产品目录里、归它的
+  团队；这里加一个系统，那边就要加一个站点（scripts/tests/test_ops_ui.py 核对）。
 ★ 运营中心自己也登记成一个系统（只有系统参数这一组能力）：它自己的系统参数和别的系统一样，
-  在「系统参数」页里改。地址是本机回环，不用配，也就不会出现「地址配错了改不回来」。
+  在自己的「系统参数」页里改。地址是本机回环，不用配，也就不会出现「地址配错了改不回来」。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 from .gateway import Capability, SystemEntry, SystemRegistry
 from .settings import OpsSettings
@@ -92,7 +95,7 @@ def system_registry(settings: OpsSettings) -> SystemRegistry:
                 s.module_code,
                 s.after,
                 s.optional,
-                address=(lambda code=s.code: settings.url_of(code)),
+                address=partial(settings.url_of, s.code),
             )
             for s in SYSTEMS
         ]

@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import or_, select, update
 
 from ..db.models import Run, Thread
@@ -38,16 +39,16 @@ async def reassign_threads(mapping: dict[str, str]) -> dict[str, Any]:
             changed = await session.execute(
                 update(Thread).where(Thread.thread_uuid.in_(ids)).values(created_by_uuid=user_id)
             )
-            if not changed.rowcount:  # type: ignore[attr-defined]
+            if not affected(changed):
                 out["missing"] += 1
                 continue
-            out["threads"] += changed.rowcount  # type: ignore[attr-defined]
+            out["threads"] += affected(changed)
             unowned = or_(Run.created_by_uuid.is_(None), Run.auth_uid.is_(None))
             runs = await session.execute(
                 update(Run)
                 .where(Run.thread_uuid.in_(ids), unowned)
                 .values(created_by_uuid=user_id, auth_uid=user_id)
             )
-            out["runs"] += runs.rowcount  # type: ignore[attr-defined]
+            out["runs"] += affected(runs)
         await session.commit()
     return out

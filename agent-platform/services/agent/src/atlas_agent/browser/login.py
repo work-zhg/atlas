@@ -24,16 +24,17 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from atlas_base import uuid7
+from atlas_servicekit import affected
 from atlas_tenancy import TenantScope
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import SecretStr
-from sqlalchemy import delete, func, select
+from sqlalchemy import Table, delete, func, select
 
 from ..db.models import BrowserLogin
 from ..errors import CapabilityUnavailable
@@ -349,7 +350,7 @@ class LoginRepository:
             }
             for x in logins
         ]
-        table = BrowserLogin.__table__
+        table = cast(Table, BrowserLogin.__table__)
         dialect = self._session.bind.dialect.name if self._session.bind else "postgresql"
         newer = ("sealed", "key_version", "captured_from", "expires_at", "captured_at")
         if dialect in ("mysql", "mariadb"):
@@ -401,7 +402,7 @@ class LoginRepository:
         stmt = delete(BrowserLogin).where(
             BrowserLogin.user_uuid == user, BrowserLogin.site == site.name
         )
-        return bool((await self._session.execute(stmt)).rowcount)  # type: ignore[attr-defined]
+        return bool(affected(await self._session.execute(stmt)))
 
 
 # ---------------------------------------------------------------------------- 入口

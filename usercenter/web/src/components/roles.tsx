@@ -13,7 +13,7 @@ import { AppIcon, PersonCell, StatusTag } from "@/components/common";
 import { GrantToModal, useGrantMutations } from "@/components/grantActions";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
-import type { AppInfo, GrantRow, MenuItem, Operation, Page, Role } from "@/lib/types";
+import type { AppInfo, GrantRow, MenuItem, Operation, Role } from "@/lib/types";
 
 export function menuRows(items: MenuItem[], parent: string | null = null, depth = 0): (MenuItem & { depth: number })[] {
   return items
@@ -47,7 +47,7 @@ export function RoleForm({
         await api.patch(`/roles/${role.id}`, { name: v.name, description: v.description });
         onDone(role.id, appId);
       } else {
-        const r = await api.post<Role>(`/apps/${appId}/roles`, { name: v.name, code: v.code, description: v.description, copy_from: mode === "copy" ? role?.id : undefined });
+        const r = await api.post(`/apps/${appId}/roles`, { name: v.name, code: v.code, description: v.description, copy_from: mode === "copy" ? role?.id : undefined });
         onDone(r.id, appId);
       }
       onClose();
@@ -82,25 +82,19 @@ export function RoleForm({
   );
 }
 
-interface Holder {
-  user: { id: string; name: string; account: string; status: string };
-  dept: string;
-  sources: string[];
-}
-
 /** 一个角色的详情：操作权限 / 菜单权限 / 授权 / 拥有者 */
 export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; roleId: string; onEdit: (mode: "edit" | "copy") => void; onDeleted: () => void }) {
   const can = useCan();
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
-  const role = useQuery({ queryKey: ["role", roleId], queryFn: () => api.get<Role>(`/roles/${roleId}`) });
-  const ops = useQuery({ queryKey: ["app", app.id, "ops"], queryFn: () => api.get<Operation[]>(`/apps/${app.id}/operations`) });
-  const menus = useQuery({ queryKey: ["app", app.id, "menus"], queryFn: () => api.get<MenuItem[]>(`/apps/${app.id}/menus`) });
-  const grants = useQuery({ queryKey: ["role", roleId, "grants"], queryFn: () => api.get<{ grants: GrantRow[]; positions: { id: string; name: string; grants: GrantRow[] }[] }>(`/roles/${roleId}/grants`) });
+  const role = useQuery({ queryKey: ["role", roleId], queryFn: () => api.get(`/roles/${roleId}`) });
+  const ops = useQuery({ queryKey: ["app", app.id, "ops"], queryFn: () => api.get(`/apps/${app.id}/operations`) });
+  const menus = useQuery({ queryKey: ["app", app.id, "menus"], queryFn: () => api.get(`/apps/${app.id}/menus`) });
+  const grants = useQuery({ queryKey: ["role", roleId, "grants"], queryFn: () => api.get(`/roles/${roleId}/grants`) });
   const { page, pagination } = usePaging(roleId);
   const holders = useQuery({
     queryKey: ["role", roleId, "holders", page],
-    queryFn: () => api.get<Page<Holder>>(`/roles/${roleId}/holders`, { page, size: PAGE_SIZE }),
+    queryFn: () => api.get(`/roles/${roleId}/holders`, { page, size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   const grantActs = useGrantMutations();
@@ -130,7 +124,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
   if (!r) return <Card loading />;
 
   async function remove() {
-    const pre = await api.del<{ grants: number; positions: string[]; holders: number }>(`/roles/${roleId}`, { dry_run: true });
+    const pre = await api.del(`/roles/${roleId}`, { dry_run: true });
     modal.confirm({
       title: `删除角色 · ${r!.name}`,
       content: `将撤销 ${pre.grants} 条授权${pre.positions.length ? `，并从岗位 ${pre.positions.join("、")} 的默认角色中移除` : ""}；目前 ${pre.holders} 人拥有该角色。`,

@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { TYPE_TEXT } from "@/lib/format";
 import { useUsage } from "@/lib/hooks";
-import type { Dataset, DatasetField, DatasetMetric, FieldKind, Impact, Failure } from "@/lib/types";
+import type { Dataset, DatasetField, DatasetMetric, FieldKind } from "@/lib/types";
 
 import { FailureView, FieldType } from "./common";
 import { MetricEditor } from "./MetricEditor";
@@ -62,7 +62,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   const save = async () => {
     setSaving(true);
     try {
-      const out = await api.put<Dataset>(`/datasets/${ds.dataset_uuid}`, {
+      const out = await api.put(`/datasets/${ds.dataset_uuid}`, {
         name: ds.name,
         description: ds.description,
         time_field: draft.time_field,
@@ -83,7 +83,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 
   const column = async (col: string, act: "accept" | "ignore") => {
     try {
-      onChange(await api.post<Dataset>(`/datasets/${ds.dataset_uuid}/columns/${encodeURIComponent(col)}/${act}`, { version: ds.version }));
+      onChange(await api.post(`/datasets/${ds.dataset_uuid}/columns/${encodeURIComponent(col)}/${act}`, { version: ds.version }));
       message.success(act === "accept" ? `已加入 ${col}` : `已忽略 ${col}`);
     } catch (e) {
       message.error(errorText(e));
@@ -255,14 +255,14 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
   const [busy, setBusy] = useState(false);
   const { data, isLoading } = useQuery({
     queryKey: ["impact", ds.dataset_uuid, code],
-    queryFn: () => api.get<Impact>(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}/impact`),
+    queryFn: () => api.get(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}/impact`),
     enabled: !!code,
   });
   const field = ds.fields.find((f) => f.code === code);
   const drop = async () => {
     setBusy(true);
     try {
-      onChange(await api.del<Dataset>(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}`, { version: ds.version }));
+      onChange(await api.del(`/datasets/${ds.dataset_uuid}/fields/${encodeURIComponent(code!)}`, { version: ds.version }));
       message.success("已删除");
       onClose();
     } catch (e) {
@@ -324,7 +324,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
-          onChange(await api.del<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
+          onChange(await api.del(`/datasets/${ds.dataset_uuid}/metrics/${m.metric_uuid}`, { version: ds.version }));
           message.success("已删除");
         } catch (e) {
           message.error(errorText(e));
@@ -410,17 +410,10 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
 
 // ── 数据预览
 
-interface Preview {
-  ok: boolean;
-  columns?: { key: string; label: string }[];
-  rows?: (string | number | null)[][];
-  failure?: Failure;
-}
-
 export function PreviewTab({ ds }: { ds: Dataset }) {
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["ds-preview", ds.dataset_uuid, ds.version],
-    queryFn: () => api.post<Preview>("/query/preview", { dataset: ds.dataset_uuid }),
+    queryFn: () => api.post("/query/preview", { dataset: ds.dataset_uuid }),
     enabled: ds.readable,
     retry: false,
   });
@@ -437,13 +430,14 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
       </div>
     );
   if (isLoading) return <Spin />;
-  if (data && !data.ok && data.failure)
+  if (data && !data.ok)
     return (
       <div className="rp-panel" style={{ padding: 30 }}>
         <FailureView failure={data.failure} />
       </div>
     );
   const cols = data?.columns ?? [];
+  const rows = data?.rows ?? [];
   return (
     <>
       <div className="rp-row" style={{ marginBottom: 10 }}>
@@ -456,7 +450,7 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
         inset
         scroll={{ x: "max-content", y: 520 }}
         rowKey="__row"
-        dataSource={(data?.rows ?? []).map((r, n) => ({ __row: n, ...Object.fromEntries(cols.map((c, i) => [c.key, r[i]])) }))}
+        dataSource={rows.map((r, n) => ({ __row: n, ...Object.fromEntries(cols.map((c, i) => [c.key, r[i]])) }))}
         columns={cols.map((c) => ({
           title: (
             <span>
@@ -486,7 +480,7 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
       okText: "确定",
       onOk: async () => {
         try {
-          onChange(await api.put<Dataset>(`/datasets/${ds.dataset_uuid}/visibility`, { visibility: v, version: ds.version }));
+          onChange(await api.put(`/datasets/${ds.dataset_uuid}/visibility`, { visibility: v, version: ds.version }));
           message.success(v === "public" ? "已设为公开" : "已设为私有");
         } catch (e) {
           message.error(errorText(e));

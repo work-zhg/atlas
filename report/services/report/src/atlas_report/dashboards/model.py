@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
@@ -105,7 +105,7 @@ class Dashboard(TenantOwned, Timestamps, Base):
         lazy="selectin",
     )
 
-    __mapper_args__: ClassVar[dict[str, Any]] = {
+    __mapper_args__ = {  # noqa: RUF012 —— SQLAlchemy 规定的名字
         "version_id_col": row_version,
         "version_id_generator": False,
     }

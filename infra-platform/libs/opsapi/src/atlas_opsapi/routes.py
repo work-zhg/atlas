@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_appconfig import AppConfig, ConfigRoutes, ConfigScope
@@ -28,7 +28,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 
 from .guard import OpsGuard
 from .lifecycle import Rejected, TenantLifecycle
-from .setup import SetupContext, SetupRunner, TenantBasics
+from .setup import SetupContext, SetupItemOut, SetupOutcomeOut, SetupRunner, TenantBasics
 
 __all__ = ["PREFIX", "OpsRoutes"]
 
@@ -37,8 +37,18 @@ logger = logging.getLogger(__name__)
 PREFIX = "/ops/v1"
 
 
-def _report_out(report: PurgeReport) -> dict[str, Any]:
+class TenantPurgeOut(TypedDict):
+    deleted: dict[str, int]
+    remaining: bool
+
+
+def _report_out(report: PurgeReport) -> TenantPurgeOut:
     return {"deleted": dict(report.deleted), "remaining": report.remaining}
+
+
+class TenantCreatedOut(TypedDict):
+    tenant_uuid: str
+    setup: list[SetupOutcomeOut]
 
 
 class OpsRoutes:
@@ -85,11 +95,11 @@ class OpsRoutes:
         """宿主自己的运营接口挂上它：先验签名，拿到 OperatorStamp。"""
         return self._guard.dependency()
 
-    async def setup_items(self, request: Request) -> list[dict[str, Any]]:
+    async def setup_items(self, request: Request) -> list[SetupItemOut]:
         await self._guard.verify(request)
         return [item.view() for item in self._lifecycle.setup_items]
 
-    async def create(self, tenant_uuid: UUID, request: Request) -> dict[str, Any]:
+    async def create(self, tenant_uuid: UUID, request: Request) -> TenantCreatedOut:
         stamp = await self._guard.verify(request)
         body = _create_body(await request.body())
         logger.info(
@@ -104,7 +114,7 @@ class OpsRoutes:
             raise HTTPException(409, str(exc)) from exc
         return {"tenant_uuid": str(tenant_uuid), "setup": [o.view() for o in outcomes]}
 
-    async def delete(self, tenant_uuid: UUID, request: Request) -> dict[str, Any]:
+    async def delete(self, tenant_uuid: UUID, request: Request) -> TenantPurgeOut:
         stamp = await self._guard.verify(request)
         logger.info(
             "运营接口：删除租户 %s 的数据（%s，步骤 %s）",

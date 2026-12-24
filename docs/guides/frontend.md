@@ -10,8 +10,10 @@
 |---|---|
 | [@atlas/ui](../../packages/ui/) | 主题、页头、工具栏、表格、卡片网格、分页、报错文字。**所有页面都用** |
 | [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件。**所有请求都经它** |
+| [@atlas/api-types](../../packages/api-types/README.md) | 各服务接口的类型，由后端生成，不手改 |
 | [@atlas/shell-ui](../../packages/shell-ui/README.md) | 顶栏：切换应用、头像、个人中心地址 |
 | [@atlas/chat-ui](../../packages/chat-ui/README.md) | 对话界面 |
+| [@atlas/ops-ui](../../packages/ops-ui/README.md) | 运营应用的外壳、登录和模块权限、系统参数 / 系统任务 / 份额三个通用页 |
 | [@atlas/appconfig-ui](../../packages/appconfig-ui/README.md)、[@atlas/jobs-ui](../../packages/jobs-ui/README.md) | 系统参数面板、定时任务面板 |
 | [@atlas/model-params-ui](../../packages/model-params-ui/README.md)、[@atlas/mcp-forms-ui](../../packages/mcp-forms-ui/README.md) | 模型参数、MCP 服务的表单 |
 
@@ -45,7 +47,10 @@ const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
 
 ## 请求
 
-- 应用的 `src/lib/api.ts`（Agent 平台是 `src/lib/http.ts`）只说自己的接口在哪：`makeHttp(webClient("/report/v1"))`。登录过期、续期重发、CSRF 头、错误格式都在 `@atlas/web-core`，不自己再写，也不在页面里直接 `fetch`。
+- 应用的 `src/lib/api.ts`（Agent 平台是 `src/lib/http.ts`）只说自己的接口在哪：`typedHttp<paths, "/v1">(webClient("/report/v1"))`。登录过期、续期重发、CSRF 头、错误格式都在 `@atlas/web-core`，不自己再写，也不在页面里直接 `fetch`。
+- **接口的形状不手写**：`paths` 和各种 `…Out` 从 `@atlas/api-types/<服务>` 来，后端改了跑 `make api-types`，对不上的地方编译时就报错。页面上想用别的名字，在 `src/lib/types.ts` 里 `export type { BoardOut as Board }`。
+- 请求的路径直接写在调用处（`api.get(`/boards/${id}`)`），不先拼进变量：编译器按路径认是哪个接口。
+- 接口里说不清的内容（后端原样存的 JSON）在 `types.ts` 收窄一次，写明是谁写进去的，页面里不到处断言。
 - 上限、选项、状态名称由后端给，不在前端再写一份。
 - 不在循环里逐个请求；要一批数据就让后端给批量接口。
 
@@ -76,6 +81,19 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 | [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径和构建时的地址 |
 | [deploy/services/](../../deploy/services/) | `<产品>-web.yaml`：端口和页面前缀 |
 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
+
+## 运营应用
+
+给平台运营人员用的页面，**一个系统一个应用，归这个系统的团队**，和给企业用的页面分开。运营中心（[opscenter/web/](../../opscenter/web/)）只放跨系统的事：租户、自助注册、初始化总览、接入的系统、运营审计。
+
+判断放哪：只调一个系统的运营接口，就放这个系统的应用；要编排几个系统，才放运营中心。
+
+- 位置：`<产品>/ops-web/`；Agent 平台的几个服务在 `agent-platform/ops-web/<系统编码>/`。
+- 编码用 [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 里登记的，站点名 `<编码>-ops-web`、页面 `/<编码>-ops-ui`，运营中心按这个规则跳过去。
+- 接口都经运营服务：应用的 `src/lib/api.ts` 里用 `opsOf<接口说明>("<编码>")` 起个名字（照[技能的](../../agent-platform/ops-web/skill/src/lib/api.ts)），路径和返回类型来自 `@atlas/api-types`。权限、签名、审计在那里做，页面不直连自己的后端；要新接口，先在运营服务的 `proxy_rule` 白名单里放行。
+- 跳到别的运营应用用原生 `<a href={opsUrl("<编码>", "/路径")}>`：它们是不同的站点，Next 的 `Link` 会加上自己的前缀。
+
+新建一个：照[知识库的](../../agent-platform/ops-web/knowledge/)抄一份，改 `src/ops.ts`（编码、名称、菜单）和端口，再按上表登记 workspace、镜像、部署、网关。漏了哪处，`scripts/tests/test_ops_ui.py` 会指出来。
 
 ## 提交前
 

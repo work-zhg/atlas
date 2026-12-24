@@ -20,9 +20,9 @@ export default function RootPage() {
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [asking, setAsking] = useState(false);
-  const q = useQuery({ queryKey: ["root"], queryFn: () => api.get<RootStatus>("/root") });
+  const q = useQuery({ queryKey: ["root"], queryFn: () => api.get("/root") });
   const rewrap = useMutation({
-    mutationFn: () => api.post<{ rewrapped: number; current: string; remaining: number }>("/root/rewrap"),
+    mutationFn: () => api.post("/root/rewrap"),
     onSuccess: (r) => {
       setAsking(false);
       void qc.invalidateQueries({ queryKey: ["root"] });

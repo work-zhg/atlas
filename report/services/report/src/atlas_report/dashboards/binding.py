@@ -12,13 +12,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from ..datasets import DatasetDef, FieldKind
 from ..query import Condition
 from .model import BoardFilter, FilterKind
 
-__all__ = ["Binding", "FilterBinding", "time_range"]
+__all__ = ["Binding", "FilterBinding", "SkippedFilter", "time_range"]
 
 #: 时间筛选的常用范围（按月 / 按日）
 MONTH_PRESETS = {
@@ -100,11 +100,19 @@ def time_range(grain: str, value: Any, today: date) -> tuple[date, date] | None:
     return None
 
 
+class SkippedFilter(TypedDict):
+    """对这张图不起作用的一个筛选器，和原因。"""
+
+    filter: str
+    title: str
+    reason: str
+
+
 @dataclass
 class Binding:
     conditions: list[Condition] = field(default_factory=list)
-    #: 不受影响的筛选器：[{filter, title, reason}]，图标题旁提示
-    skipped: list[dict[str, str]] = field(default_factory=list)
+    #: 不受影响的筛选器，图标题旁提示
+    skipped: list[SkippedFilter] = field(default_factory=list)
 
 
 class FilterBinding:
@@ -124,9 +132,9 @@ class FilterBinding:
         for f in filters:
             fid = str(f.filter_uuid)
             value = values.get(fid, (f.props or {}).get("default"))
-            linked = chart_key is not None and chart_key in (f.links or {})
-            target = (f.links or {}).get(chart_key) if linked else None
-            if linked and target is None:
+            links = f.links or {}
+            target = links.get(chart_key) if chart_key is not None else None
+            if chart_key is not None and chart_key in links and target is None:
                 out.skipped.append(
                     {"filter": fid, "title": f.title, "reason": "这张图没有关联这个筛选器"}
                 )
@@ -139,7 +147,7 @@ class FilterBinding:
                         {"filter": fid, "title": f.title, "reason": "数据集没有时间字段"}
                     )
                     continue
-                if not linked and defn.time_grain and defn.time_grain != grain:
+                if target is None and defn.time_grain and defn.time_grain != grain:
                     text = "日" if defn.time_grain == "day" else "月"
                     out.skipped.append(
                         {

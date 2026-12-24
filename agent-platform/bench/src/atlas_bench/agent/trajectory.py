@@ -58,8 +58,8 @@ def metrics_from_trace(events: list[dict[str, Any]], runs: list[dict[str, Any]])
                 shell_calls += 1
         elif t == "tool.failed":
             tool_errors += 1
-            artifact = d.get("artifact") if isinstance(d.get("artifact"), dict) else {}
-            kind = artifact.get("sandbox_error")
+            artifact = d.get("artifact")
+            kind = artifact.get("sandbox_error") if isinstance(artifact, dict) else None
             if kind in _SANDBOX_KINDS:
                 sandbox[_SANDBOX_KINDS[kind]] += 1
             elif kind is None and str(d.get("result") or "").startswith(_SANDBOX_DOWN_LEGACY):

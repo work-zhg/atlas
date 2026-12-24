@@ -17,7 +17,7 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ..llm import LlmClient
 from ..schema import Question
@@ -75,7 +75,7 @@ class GenerationScorer:
         metrics: list[str],
         cache_path: Path,
         *,
-        factual_mode: str = "recall",
+        factual_mode: Literal["recall", "precision", "f1"] = "recall",
     ) -> None:
         self._llm = llm
         self._judge = judge_model
@@ -114,11 +114,9 @@ class GenerationScorer:
             ],
             max_tokens=4096,
         )
-        verdict = (
-            res.get("verdict")
-            if res.get("verdict") in ("correct", "incorrect", "missing")
-            else "incorrect"
-        )
+        verdict = str(res.get("verdict"))
+        if verdict not in ("correct", "incorrect", "missing"):
+            verdict = "incorrect"
         refused = bool(res.get("refused"))
         if q.unanswerable:
             crag = 1.0 if refused else -1.0

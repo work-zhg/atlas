@@ -20,6 +20,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..upstream.kinds import Effect
+
 __all__ = [
     "SERVICE_NAME_PATTERN",
     "ToolDefinition",
@@ -73,7 +75,7 @@ def content_hash(digests: Iterable[str]) -> str:
     return _sha(_canonical(sorted(digests)))
 
 
-def effect_of(annotations: Mapping[str, Any] | None) -> str:
+def effect_of(annotations: Mapping[str, Any] | None) -> Effect:
     """上游注解 → 副作用。★ 上游没标注的按「有副作用」处理（不按 MCP 默认的破坏性）。"""
     a = annotations or {}
     if a.get("readOnlyHint") is True:
@@ -83,7 +85,7 @@ def effect_of(annotations: Mapping[str, Any] | None) -> str:
     return "write"
 
 
-def annotations_for(effect: str) -> dict[str, Any]:
+def annotations_for(effect: Effect) -> dict[str, Any]:
     """副作用 → MCP 工具注解（REST / gRPC 的工具）。"""
     if effect == "read":
         return {"readOnlyHint": True}
@@ -102,7 +104,7 @@ class ToolDefinition:
     issues: tuple[str, ...]
 
     @property
-    def effect(self) -> str:
+    def effect(self) -> Effect:
         return effect_of(self.annotations)
 
 

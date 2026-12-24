@@ -27,12 +27,12 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from atlas_engine.contracts.events import EventType, TraceEvent
 from atlas_engine.contracts.messages import KIND_CHAT, StoredLike, StoredMessage, answered_calls
 from atlas_engine.contracts.spec import AgentSpec, spec_for_subagent
 from atlas_engine.runtime.messages import Transcript
 from atlas_engine.runtime.translator import extract_text
+from atlas_redis import RedisClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -215,7 +215,7 @@ class SegmentLoader:
         if input_index is None or resume:
             history = stored
             input_content: Any = ""
-            upto = rows[-1].created_at
+            upto: datetime | None = rows[-1].created_at
         else:
             history = stored[:input_index]
             input_content = rows[input_index].content
@@ -443,7 +443,7 @@ class SegmentExecution:
         self._continuation = continuation
         self._loader = SegmentLoader()
 
-    def _redis(self) -> aioredis.Redis:
+    def _redis(self) -> RedisClient:
         """共享的短命令客户端（redisx.RedisComponent）。★ 不关。"""
         return shared_redis()
 
@@ -677,7 +677,10 @@ class SegmentExecution:
         # 挂起时还在等的调用：事件里是数组，落库还原成 state 的形状 {tool_call_id: Wait}
         waits = (segment_end.data.get("waiting_on") or []) if suspended and segment_end else []
         waiting_on = {
-            str(wait["tool_call_id"]): {"reason": wait.get("reason"), "token": wait.get("token")}
+            str(wait["tool_call_id"]): {
+                "reason": str(wait.get("reason", "")),
+                "token": str(wait.get("token", "")),
+            }
             for wait in waits
             if isinstance(wait, dict) and wait.get("tool_call_id")
         }

@@ -23,7 +23,7 @@ import styles from "@/components/auth/auth.module.css";
 import { api, authApi } from "@/lib/api";
 import { goNext, nextTarget, rememberTenant, withNext } from "@/lib/session";
 import { signupApi, type SignupForm } from "@/lib/signup";
-import type { AppInfo, PasswordRules } from "@/lib/types";
+import type { AppInfo } from "@/lib/types";
 
 /** 和用户中心的企业代码规则一致 */
 const CODE_RE = /^[a-z][a-z0-9-]{1,31}$/;
@@ -50,7 +50,7 @@ export default function SignupPage() {
   const status = useQuery({ queryKey: ["signup-status"], queryFn: signupApi.status });
   const policy = useQuery({
     queryKey: ["password-policy"],
-    queryFn: () => api.get<{ password_policy: string; password_rules: PasswordRules }>("/auth/password-policy"),
+    queryFn: () => api.get("/auth/password-policy"),
   });
   const [err, setErr] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -88,7 +88,7 @@ export default function SignupPage() {
       rememberTenant(tenantCode, v.company_name.trim());
       qc.removeQueries({ queryKey: ["me"] });
       loggedIn = true;
-      const apps = await api.get<AppInfo[]>("/me/apps").catch(() => [] as AppInfo[]);
+      const apps = await api.get("/me/apps").catch(() => [] as AppInfo[]);
       atlas = apps.find((a) => a.code === "atlas")?.home_url ?? apps.find((a) => a.home_url)?.home_url ?? null;
     } catch {
       /* 登录没成功：成功卡片上让他去登录页 */

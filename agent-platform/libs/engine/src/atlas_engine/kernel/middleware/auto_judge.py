@@ -1,15 +1,15 @@
 """自动模式的判断器：判定矩阵里「判断」那一格交给一个独立配置的快模型（permission.py）。
 
-    看什么    用户的消息 + 智能体的非只读工具调用 + 待判定的动作。
-              ★ 智能体的文字和工具结果都不给 —— 工具结果是提示词注入的主要入口，智能体的文字可能
-                已经被带偏。例外是用户经平台做的决定（批准计划、回答提问）：工具结果由 kernel 生成，
-                不是外部内容，内容就是用户的意思
-              ★ 用户的消息由 server 从消息表取（JudgeSetup.instructions），不从 state 里拿 —— 上下文
-                压缩会把早期的用户消息换成摘要（摘要是模型写的）
-    两阶段    阶段一只回答「是否拦截」，拿不准就拦；回答拦截的才进阶段二推理复核，给出命中的规则和理由。
-              两次请求只有最后一个文本块（指令）不同，前缀（规则 + 记录）完全相同，复核基本命中缓存
-    出错      模型调用失败、超时、复核结论解析不出 —— 抛异常，由 PermissionMiddleware 退回请示用户。
-              不替用户做决定
+看什么    用户的消息 + 智能体的非只读工具调用 + 待判定的动作。
+          ★ 智能体的文字和工具结果都不给 —— 工具结果是提示词注入的主要入口，智能体的文字可能
+            已经被带偏。例外是用户经平台做的决定（批准计划、回答提问）：工具结果由 kernel 生成，
+            不是外部内容，内容就是用户的意思
+          ★ 用户的消息由 server 从消息表取（JudgeSetup.instructions），不从 state 里拿 —— 上下文
+            压缩会把早期的用户消息换成摘要（摘要是模型写的）
+两阶段    阶段一只回答「是否拦截」，拿不准就拦；回答拦截的才进阶段二推理复核，给出命中的规则和理由。
+          两次请求只有最后一个文本块（指令）不同，前缀（规则 + 记录）完全相同，复核基本命中缓存
+出错      模型调用失败、超时、复核结论解析不出 —— 抛异常，由 PermissionMiddleware 退回请示用户。
+          不替用户做决定
 """
 
 from __future__ import annotations
@@ -203,10 +203,14 @@ async def _complete(setup: JudgeSetup, view: JudgeRecord, ask: str, max_tokens: 
       历史操作上 —— 下一次判断多一条操作，前面的块原样不变，按块对齐的缓存接得上。整段一块发的话，
       每次都只有规则那一小段命中（会话 01a1f830：判断器 150 次，缓存命中 3–25%）。
     """
-    blocks: list[dict[str, Any]] = [{"type": "text", "text": text} for text in view.history]
+    shared: list[dict[str, Any]] = [{"type": "text", "text": text} for text in view.history]
     if setup.cache:
-        blocks[-1]["cache_control"] = {"type": "ephemeral"}
-    blocks += [{"type": "text", "text": view.pending}, {"type": "text", "text": ask}]
+        shared[-1]["cache_control"] = {"type": "ephemeral"}
+    blocks: list[str | dict[Any, Any]] = [
+        *shared,
+        {"type": "text", "text": view.pending},
+        {"type": "text", "text": ask},
+    ]
     request = [SystemMessage(content=JUDGE_RULES), HumanMessage(content=blocks)]
     # ★ nostream：判断器在图里（工具节点）被调用，不打这个标签它的输出会混进 messages 流、
     #   被当成智能体的正文发给前端

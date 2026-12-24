@@ -18,6 +18,7 @@ from ..access.permissions import CachedPermissions, DataPermissions, UCDataPermi
 from ..access.usercenter import user_center
 from ..db.models import Base, Entry, MemoryInstance, Revision, Topic
 from ..db.session import get_sessionmaker
+from ..errors import CATALOG
 from ..params import memory_config
 from ..settings import get_settings
 from . import instances, scopes
@@ -68,7 +69,7 @@ def create_app(
     app.include_router(instances.router)
     _mount_ops(app)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有租户」开始，由 authz.verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

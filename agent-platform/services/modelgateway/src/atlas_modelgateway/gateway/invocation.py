@@ -18,7 +18,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -153,7 +153,7 @@ class Answer:
 
     status: int = 200
     body: bytes | None = None
-    stream: AsyncIterator[bytes] | None = None
+    stream: AsyncGenerator[bytes] | None = None
     headers: dict[str, str] = field(default_factory=dict)
 
 
@@ -260,7 +260,7 @@ class StreamCommitPump:
         #: 提交后断了：只能在流里发错误事件
         self.error: GatewayError | None = None
 
-    async def wait_before_commit(self, timeout_s: float) -> AsyncIterator[bytes]:
+    async def wait_before_commit(self, timeout_s: float) -> AsyncGenerator[bytes]:
         """等到第一段内容，或者 failure。只会写出保活注释。"""
         deadline = time.monotonic() + timeout_s
         while self.failure is None:
@@ -303,7 +303,7 @@ class StreamCommitPump:
             if piece.info.is_content:
                 break
 
-    async def pump_after_commit(self) -> AsyncIterator[bytes]:
+    async def pump_after_commit(self) -> AsyncGenerator[bytes]:
         """压着的先写出，再把剩下的逐段透传；断了看 error。"""
         for data in self._held:
             yield data
@@ -471,7 +471,7 @@ class Invocation:
 
     async def _stream(
         self, call: Call, body: Mapping[str, Any], headers: Mapping[str, str]
-    ) -> AsyncIterator[bytes]:
+    ) -> AsyncGenerator[bytes]:
         """逐段的字节。还没写出任何东西时出错就抛 GatewayError（入口回正常的错误状态码），
         写出过（哪怕只是保活注释）就只能在流里发错误事件。"""
         assert call.grant and call.summary

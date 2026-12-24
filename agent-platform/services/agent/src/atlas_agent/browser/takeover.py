@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 class TakeoverUnavailable(Conflict):
     """这次接管现在打不开（浏览器起不来、沙箱是开浏览器之前建的……）。消息给人看。"""
 
-    kind = "takeover_unavailable"
+    code = "TAKEOVER_UNAVAILABLE"
 
 
 @dataclass(frozen=True)

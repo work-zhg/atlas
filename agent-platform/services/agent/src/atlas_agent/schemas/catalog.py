@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from atlas_skill.schemas import SkillVersionBrief
+from atlas_skill.schemas import SkillSource, SkillVersionBrief
 from pydantic import BaseModel, Field
+
+from ..providers.mcp.review import ReviewStatus
+
+#: 工具的定义和上一版比，变了哪里
+type McpToolChange = Literal["added", "description", "schema"]
+#: 服务现在怎样；stale = 最近一次刷新失败，用的是上次的结果
+type McpServerState = Literal["ok", "changed", "stale", "error", "disabled"]
 
 
 class SkillReference(BaseModel):
@@ -23,7 +31,7 @@ class SkillReference(BaseModel):
 
 class SkillListItem(BaseModel):
     slug: str
-    source: str
+    source: SkillSource
     latest: int | None = None
     description: str | None = None
     has_scripts: bool | None = None
@@ -63,10 +71,9 @@ class McpToolOut(BaseModel):
     description: str
     digest: str
     issues: list[str] = Field(default_factory=list)
-    #: ok | invalid | pending_review | rejected
-    review_status: str
-    #: 与上一版定义相比：None = 没变；added / description / schema
-    change: str | None = None
+    review_status: ReviewStatus
+    #: 与上一版定义相比：None = 没变
+    change: McpToolChange | None = None
     previous_description: str | None = None
 
 
@@ -80,8 +87,7 @@ class McpServerSummary(BaseModel):
     call_timeout_s: float | None
     enabled: bool
     review_required: bool
-    #: ok | changed | stale | error
-    status: str
+    status: McpServerState
     error: str | None = None
     tools_count: int = 0
     invalid_tools: int = 0
@@ -97,7 +103,18 @@ class McpServerListOut(BaseModel):
     data: list[McpServerSummary]
 
 
+class McpReferenceOut(BaseModel):
+    """哪个智能体（或它的哪个子智能体）用了这个服务的哪些工具。"""
+
+    agent_id: UUID
+    agent_slug: str
+    agent_name: str
+    agent_version: int
+    subagent: str | None = None
+    tools: list[str]
+
+
 class McpServerDetailOut(McpServerSummary):
     tools: list[McpToolOut] = Field(default_factory=list)
     removed_tools: list[str] = Field(default_factory=list)
-    referenced_by: list[dict[str, object]] = Field(default_factory=list)
+    referenced_by: list[McpReferenceOut] = Field(default_factory=list)

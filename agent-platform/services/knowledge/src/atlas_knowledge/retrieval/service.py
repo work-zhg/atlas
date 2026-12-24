@@ -11,10 +11,10 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, cast
 from uuid import UUID, uuid4
 
-from atlas_base import utcnow
+from atlas_base import iso, utcnow
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,24 +24,26 @@ from ..dataset.events import DatasetDeleted
 from ..dataset.fields import FieldDef
 from ..dataset.metadata import MetadataSchema
 from ..dataset.repository import DatasetRepository
-from ..dataset.retrieval_config import RetrievalConfig
-from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval
+from ..dataset.retrieval_config import RetrievalConfig, RetrievalSettings, RetrievalSettingsOut
+from ..db.models import Dataset, IndexVersion, QueryLog, Retrieval, RetrievalSource
 from ..db.models import Document as DocRow
 from ..errors import Invalid, NotFound
 from ..index.index_versions import IndexVersions
-from ..index.vdb import place_of
 from ..runtime import Runtime
 from ..segment.repository import SegmentRepository
 from ..telemetry import SPAN_KIND, current_trace_id, set_content, tracer
-from .assemble import RetrievedSegment
+from .assemble import RetrievedSegment, RetrievedSegmentOut
 from .filters import RetrievalScope, Scope
 from .log import RetrievalLog
 from .pipeline import RetrievalService
 from .query import QueryPlan, QueryUnderstanding
 from .recorder import RetrievalRecorder
+from .target import IndexedDataset
 
 __all__ = ["KnowledgeRetrieval", "RetrieveResult", "on_dataset_deleted"]
 
+#: 检索范围和检索设置存在同一列里，用这个名字分开
+_SCOPE = "_scope"
 _THREAD = re.compile(r"thread:([0-9a-fA-F-]{36})")
 
 _MAX_QUERY = 2000
@@ -61,19 +63,15 @@ async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDele
     await RetrievalLog(session).purge(ev.dataset.uuid)
 
 
-class _VersionView:
-    """知识库加上要查的索引版本（模型、向量在哪）的只读视图：平时是 active 版本，
-    召回测试可以指定别的版本。知识库本身不存这些。"""
-
-    def __init__(self, ds: Dataset, version: IndexVersion) -> None:
-        self._ds = ds
-        self.embedding_provider = version.embedding_provider
-        self.embedding_model = version.embedding_model
-        self.embedding_dim = version.embedding_dim
-        self.place = place_of(version)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._ds, name)
+class RetrieveResultOut(TypedDict):
+    query: str
+    records: list[RetrievedSegmentOut]
+    elapsed_ms: int
+    retrieval_id: str
+    trace_id: str | None
+    skipped: list[str]
+    sub_questions: NotRequired[list[str]]
+    query_plan: NotRequired[dict[str, Any]]
 
 
 @dataclass
@@ -88,8 +86,8 @@ class RetrieveResult:
     #: 内部调用里权限主体读不到（或已删除）、本次跳过的库 id。不区分两种原因：不暴露库是否存在
     skipped: list[str] = field(default_factory=list)
 
-    def as_dict(self, query: str) -> dict[str, Any]:
-        out: dict[str, Any] = {
+    def as_dict(self, query: str) -> RetrieveResultOut:
+        out: RetrieveResultOut = {
             "query": query,
             "records": [r.as_dict() for r in self.records],
             "elapsed_ms": self.elapsed_ms,
@@ -104,6 +102,39 @@ class RetrieveResult:
         return out
 
 
+#: 候选分段的结局：进了结果；排名靠后被截断；分数不到门槛；组装时分段已经不在；其他环节掉的
+type FunnelStatus = Literal["selected", "truncated", "below_threshold", "missing", "dropped"]
+
+
+class FunnelCell(TypedDict):
+    """一个分段在一个环节里：最好名次、分数、命中了几个 point。"""
+
+    rank: int
+    score: float
+    points: int
+
+
+class FunnelRow(TypedDict):
+    """一个候选分段走过的环节，和它在哪一环掉的。"""
+
+    segment_uuid: str
+    #: 检索之后分段被删了：下面和它有关的几项为空
+    deleted: bool
+    dataset_uuid: str | None
+    dataset_name: str | None
+    document_uuid: str | None
+    document_name: str | None
+    position: int | None
+    title_path: list[str]
+    content: str
+    status: FunnelStatus
+    #: 掉在第几个环节
+    dropped_at: int | None
+    final_rank: int | None
+    #: 和 stages 一一对应；这个环节里没有它的为空
+    cells: list[FunnelCell | None]
+
+
 @dataclass
 class RetrieveOptions:
     """检索请求里的企业级参数（§7）。"""
@@ -115,6 +146,47 @@ class RetrieveOptions:
     #: 按时间点检索（ISO 8601）
     as_of: datetime | None = None
     include_superseded: bool = False
+
+
+class FunnelDataset(TypedDict):
+    id: str
+    name: str | None
+
+
+class FunnelStage(TypedDict):
+    name: str
+    dataset_uuid: str | None
+    dataset_name: str | None
+    elapsed_ms: float | None
+    attrs: dict[str, Any]
+    count: int
+
+
+class FunnelScope(TypedDict):
+    """这次检索在什么范围里找：元数据过滤、按哪个时间点、含不含历史版本。"""
+
+    filter: dict[str, Any] | None
+    as_of: str | None
+    include_superseded: bool
+
+
+class FunnelOut(TypedDict):
+    id: str
+    query: str
+    source: RetrievalSource
+    source_ref: str | None
+    created_by: str
+    created_at: str
+    latency_ms: int
+    trace_id: str | None
+    trace_url: str | None
+    config: RetrievalSettingsOut
+    #: 早先的检索没有记
+    scope: FunnelScope | None
+    datasets: list[FunnelDataset]
+    stages: list[FunnelStage]
+    rows: list[FunnelRow]
+    truncated: bool
 
 
 class KnowledgeRetrieval:
@@ -133,11 +205,11 @@ class KnowledgeRetrieval:
 
     async def _traced(
         self,
-        datasets: list[Any],
+        datasets: list[IndexedDataset],
         query: str,
         cfg: dict[str, Any] | None,
         *,
-        source: str,
+        source: RetrievalSource,
         source_ref: str | None,
         actor: str,
         single: bool,
@@ -145,7 +217,7 @@ class KnowledgeRetrieval:
     ) -> RetrieveResult:
         """开根 span → 查询理解 → 检索 → 落 kb_retrieval 与 kb_query_log。
 
-        datasets：带着要查的索引版本的知识库（_VersionView）。调用方已核对过库级权限。
+        datasets：带着要查的索引版本的知识库。调用方已核对过库级权限。
         """
         opts = opts or RetrieveOptions()
         rec = RetrievalRecorder()
@@ -267,9 +339,9 @@ class KnowledgeRetrieval:
                 created_by=actor,
                 config={
                     **eff,
-                    "_scope": {
+                    _SCOPE: {
                         "filter": user_filter,
-                        "as_of": opts.as_of.isoformat() if opts.as_of else None,
+                        "as_of": iso(opts.as_of),
                         "include_superseded": opts.include_superseded,
                     },
                 },
@@ -304,7 +376,7 @@ class KnowledgeRetrieval:
         self,
         query: str,
         cfg: dict[str, Any],
-        datasets: list[Any],
+        datasets: list[IndexedDataset],
         fields: dict[str, FieldDef],
         opts: RetrieveOptions,
         rec: RetrievalRecorder,
@@ -341,16 +413,15 @@ class KnowledgeRetrieval:
         *,
         version: IndexVersion | None = None,
         opts: RetrieveOptions | None = None,
-    ) -> dict[str, Any]:
+    ) -> RetrieveResultOut:
         query = _query(query)
         if version is not None and version.status != "active":
             if version.status not in ("ready", "retired", "building"):
                 raise Invalid(f"版本状态为 {version.status}，不能用于检索")
         else:
             version = await IndexVersions.active(self._s, access.ds.uuid)
-        ds: Any = _VersionView(access.ds, version)
         res = await self._traced(
-            [ds],
+            [IndexedDataset.of(access.ds, version)],
             query,
             retrieval_config,
             source="hit_testing",
@@ -368,7 +439,7 @@ class KnowledgeRetrieval:
         query: str,
         retrieval_config: dict[str, Any] | None,
         *,
-        source: str,
+        source: RetrievalSource,
         source_ref: str | None = None,
         actor: str | None = None,
         auth_uid: str | None = None,
@@ -402,7 +473,7 @@ class KnowledgeRetrieval:
                 )
         actives = await IndexVersions.active_of(self._s, [d.uuid for d in datasets])
         res = await self._traced(
-            [_VersionView(d, actives[d.uuid]) for d in datasets],
+            [IndexedDataset.of(d, actives[d.uuid]) for d in datasets],
             query,
             retrieval_config,
             source=source,
@@ -446,7 +517,7 @@ class KnowledgeRetrieval:
             raise NotFound("检索记录不存在")
         return row
 
-    async def funnel(self, row: Retrieval) -> dict[str, Any]:
+    async def funnel(self, row: Retrieval) -> FunnelOut:
         """分段 × 环节的矩阵：每个候选分段在各环节的名次与分数，以及它在哪一环掉的。"""
         stages = row.stages or []
         seg_ids: dict[str, None] = {}
@@ -456,23 +527,25 @@ class KnowledgeRetrieval:
                     seg_ids.setdefault(it["segment"])
         uuids = [UUID(s) for s in list(seg_ids)[:_FUNNEL_MAX]]
         segs = {str(s.uuid): s for s in (await SegmentRepository(self._s).many(uuids)).values()}
-        doc_names = dict(
+        doc_names: dict[UUID, str] = dict(
             (
                 await self._s.execute(
                     select(DocRow.uuid, DocRow.name).where(
                         DocRow.uuid.in_({s.document_uuid for s in segs.values()})
                     )
                 )
-            ).all()
+            )
+            .tuples()
+            .all()
         )
         found = await DatasetRepository(self._s).many([UUID(u) for u in row.dataset_uuids])
         ds_names = {u: d.name for u, d in found.items()}
 
         # 每个环节里，分段的最好名次 / 分数 / 命中的 point 数（父子分段时一个分段可能有多个子块）。
         # 新记录每个分段一条、带 rank / points；旧记录逐个 point 存，按位置算
-        cells: list[dict[str, dict[str, Any]]] = []
+        cells: list[dict[str, FunnelCell]] = []
         for st in stages:
-            best: dict[str, dict[str, Any]] = {}
+            best: dict[str, FunnelCell] = {}
             for pos, it in enumerate(st["items"], 1):
                 sid = it.get("segment")
                 if not sid:
@@ -488,7 +561,7 @@ class KnowledgeRetrieval:
                     cur["points"] += it.get("points", 1)
             cells.append(best)
 
-        rows: list[dict[str, Any]] = []
+        rows: list[FunnelRow] = []
         for sid in uuids:
             key = str(sid)
             seg = segs.get(key)
@@ -526,6 +599,7 @@ class KnowledgeRetrieval:
                 ),
                 None,
             )
+            status: FunnelStatus
             if final_rank is not None:
                 status = "selected"
             elif dropped_at is None:
@@ -550,7 +624,7 @@ class KnowledgeRetrieval:
                 }
             )
 
-        def _order(r: dict[str, Any]) -> tuple[int, int, float]:
+        def _order(r: FunnelRow) -> tuple[int, int, float]:
             if r["final_rank"] is not None:
                 return (0, r["final_rank"], 0.0)
             reached = r["dropped_at"] if r["dropped_at"] is not None else 0
@@ -565,11 +639,12 @@ class KnowledgeRetrieval:
             "source": row.source,
             "source_ref": row.source_ref,
             "created_by": row.created_by,
-            "created_at": row.created_at.isoformat(),
+            "created_at": iso(row.created_at),
             "latency_ms": row.latency_ms,
             "trace_id": row.trace_id,
             "trace_url": tpl.replace("{trace_id}", row.trace_id) if tpl and row.trace_id else None,
-            "config": row.config,
+            "config": cast(RetrievalSettings, {k: v for k, v in row.config.items() if k != _SCOPE}),
+            "scope": row.config.get(_SCOPE),
             "datasets": [{"id": u, "name": ds_names.get(UUID(u))} for u in row.dataset_uuids],
             "stages": [
                 {
@@ -592,7 +667,7 @@ class KnowledgeRetrieval:
 #: 并行的召回环节：一个分段只在其中一路出现是正常的，不算「掉」
 _PARALLEL = {"semantic", "full_text"}
 #: 掉在哪个环节 → 状态
-_DROP_STATUS = {
+_DROP_STATUS: dict[str, FunnelStatus] = {
     "threshold": "below_threshold",
     "final": "truncated",
     "assemble": "missing",

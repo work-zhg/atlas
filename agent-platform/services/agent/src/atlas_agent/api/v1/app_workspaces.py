@@ -44,7 +44,7 @@ router = APIRouter(prefix="/app-workspaces", tags=["app-workspaces"])
 PathQ = Annotated[str, Query(min_length=1, max_length=1024)]
 
 
-def _out(space) -> AppWorkspaceOut:  # type: ignore[no-untyped-def]
+def _out(space) -> AppWorkspaceOut:
     return AppWorkspaceOut(
         space_uuid=space.space_uuid,
         app_code=space.app_code,
@@ -153,7 +153,7 @@ async def upload(
     return WorkspacePathOut(path=files.rel(path), size=size)
 
 
-@router.get("/{space_uuid}/files/download")
+@router.get("/{space_uuid}/files/download", response_class=StreamingResponse)
 async def download(
     space_uuid: UUID,
     session: SessionDep,

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -125,7 +126,7 @@ class ApprovalRepository:
                 outcome=outcome or None,
             )
         )
-        return bool((await self._session.execute(stmt)).rowcount)
+        return bool(affected(await self._session.execute(stmt)))
 
     async def expire(self, approval_id: UUID) -> bool:
         stmt = (
@@ -133,7 +134,7 @@ class ApprovalRepository:
             .where(Approval.approval_uuid == approval_id, Approval.status == "pending")
             .values(status="expired", decided_at=datetime.now(UTC))
         )
-        return bool((await self._session.execute(stmt)).rowcount)
+        return bool(affected(await self._session.execute(stmt)))
 
     async def expire_pending(self, run_id: UUID) -> int:
         """这个 run 还挂着的事项全部作废（run 进入终态时）。返回作废了几件。"""
@@ -142,4 +143,4 @@ class ApprovalRepository:
             .where(Approval.run_uuid == run_id, Approval.status == "pending")
             .values(status="expired", decided_at=datetime.now(UTC))
         )
-        return int((await self._session.execute(stmt)).rowcount or 0)  # type: ignore[attr-defined]
+        return affected(await self._session.execute(stmt))

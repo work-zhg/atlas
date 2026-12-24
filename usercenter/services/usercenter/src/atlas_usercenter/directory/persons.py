@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+import builtins
+from dataclasses import dataclass
+from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -18,14 +20,33 @@ from ..db.models import Credential, Dept, User
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, mask_email, mask_phone, record
 from ..kernel.tenancy import current_tenant
-from ..states import Status, UserType
+from ..states import PersonStatus, Status, UserType
 from ..tenants.directory import get_tenant
 from .credentials import CredentialService
 from .leader_rule import LeaderRule
 from .lookup import get_person, human
 from .ports import AccessGuard, SessionRevoker
 
-__all__ = ["PersonService"]
+__all__ = ["PersonCounts", "PersonPage", "PersonService"]
+
+
+class PersonCounts(TypedDict):
+    """每种状态有几个人：状态筛选后面的数字，不随选中的状态变。"""
+
+    all: int
+    active: int
+    pending: int
+    locked: int
+    disabled: int
+
+
+@dataclass(frozen=True)
+class PersonPage:
+    """一页人。"""
+
+    total: int
+    counts: PersonCounts
+    rows: list[tuple[User, Credential | None]]
 
 
 class PersonService:
@@ -48,13 +69,16 @@ class PersonService:
     async def get(self, uuid: UUID) -> User:
         return await get_person(self.session, uuid)
 
-    def _status_expr(self):  # type: ignore[no-untyped-def]
+    def _status_expr(self):
         now = utcnow()
         return case(
-            (User.status == Status.DISABLED, "disabled"),
-            (Credential.locked_until > now, "locked"),
-            (and_(User.activated_at.is_(None), User.user_type == UserType.HUMAN), "pending"),
-            else_="active",
+            (User.status == Status.DISABLED, PersonStatus.DISABLED),
+            (Credential.locked_until > now, PersonStatus.LOCKED),
+            (
+                and_(User.activated_at.is_(None), User.user_type == UserType.HUMAN),
+                PersonStatus.PENDING,
+            ),
+            else_=PersonStatus.ACTIVE,
         )
 
     async def list(
@@ -65,7 +89,7 @@ class PersonService:
         q: str | None,
         page: Page,
         user_type: str = "human",
-    ) -> dict[str, Any]:
+    ) -> PersonPage:
         """人和数字员工分开列（数字员工不进组织树，管理台单独一个入口）。"""
         st = self._status_expr().label("display_status")
         base = (
@@ -89,14 +113,17 @@ class PersonService:
                 )
             )
         sub = base.subquery()
-        counts = dict(
-            (
-                await self.session.execute(
-                    select(sub.c.display_status, func.count()).group_by(sub.c.display_status)
-                )
-            ).all()
+        by_status = await self.session.execute(
+            select(sub.c.display_status, func.count()).group_by(sub.c.display_status)
         )
-        counts["all"] = sum(counts.values())
+        found: dict[str, int] = dict(by_status.tuples().all())
+        counts: PersonCounts = {
+            "all": sum(found.values()),
+            "active": found.get(PersonStatus.ACTIVE, 0),
+            "pending": found.get(PersonStatus.PENDING, 0),
+            "locked": found.get(PersonStatus.LOCKED, 0),
+            "disabled": found.get(PersonStatus.DISABLED, 0),
+        }
         if status and status != "all":
             base = base.where(st == status)
         total = await self.session.scalar(select(func.count()).select_from(base.subquery()))
@@ -107,7 +134,7 @@ class PersonService:
                 .limit(page.limit)
             )
         ).all()
-        return {"total": total, "counts": counts, "rows": rows}
+        return PersonPage(total or 0, counts, [(u, cred) for u, cred, _ in rows])
 
     # ───────────────────────────── 校验
 
@@ -223,7 +250,7 @@ class PersonService:
 
     async def update(
         self, uuid: UUID, data: dict[str, Any], *, version: int | None = None
-    ) -> tuple[User, list[str]]:
+    ) -> tuple[User, builtins.list[str]]:
         user = human(await self.get(uuid), "数字员工的资料由来源应用维护")
         if version is not None and version != user.version:
             raise Conflict("VERSION_CONFLICT", "该用户已被他人修改，请刷新后重试")
@@ -235,8 +262,8 @@ class PersonService:
         dept_changed = "dept_uuid" in clean and clean["dept_uuid"] != user.dept_uuid
         if dept_changed:
             new_dept = await self._check_dept(clean["dept_uuid"])
-            old_dept = await self._check_dept(user.dept_uuid)
-            changes["dept"] = [old_dept.name, new_dept.name]
+            old_dept = await self._check_dept(user.dept_uuid) if user.dept_uuid else None
+            changes["dept"] = [old_dept.name if old_dept else None, new_dept.name]
         for key in ("name", "email", "phone"):
             if key in clean and clean[key] != getattr(user, key):
                 old, new = getattr(user, key), clean[key]

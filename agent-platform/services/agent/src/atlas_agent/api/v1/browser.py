@@ -47,7 +47,7 @@ from ...db.session import fetch_one, get_sessionmaker
 from ...deps import ApprovalServiceDep, RedisDep, SessionDep, SettingsDep
 from ...device.gateway import DeviceGateway, GatewayUnavailable
 from ...errors import AppError, Conflict, Forbidden, NotFound
-from ...redisx import make_redis
+from ...redisx import shared_redis
 from ...sandbox.component import SandboxComponent
 from ...sandbox.provisioning.model import SandboxRef
 from ...schemas.browser import (
@@ -67,7 +67,7 @@ ws_router = APIRouter(tags=["browser"])
 
 
 class BrowserDisabled(Conflict):
-    kind = "browser_disabled"
+    code = "BROWSER_DISABLED"
 
 
 async def get_browser(settings: SettingsDep, redis: RedisDep) -> BrowserComponent | None:
@@ -199,7 +199,7 @@ async def browser_status(
 
 
 class BrowserNotRunning(Conflict):
-    kind = "browser_not_running"
+    code = "BROWSER_NOT_RUNNING"
 
 
 def _operates(thread: Thread, principal: Principal) -> bool:
@@ -364,27 +364,23 @@ async def _sandbox_view(websocket: WebSocket, thread_id: UUID, subprotocols: lis
     if not settings.sandbox_enabled:
         await close(websocket, CloseReason.NO_BROWSER)
         return
-    redis = make_redis(settings)
+    sandbox = SandboxComponent.build(settings, shared_redis())
+    browser = BrowserComponent.attach(settings, sandbox)
+    if browser is None:
+        await close(websocket, CloseReason.NO_BROWSER)
+        return
+    live = LiveView(
+        ViewAccess(browser.hosts, browser.keys, browser.view_port, browser.daemon),
+        sandbox.channels,
+    )
     try:
-        sandbox = SandboxComponent.build(settings, redis)
-        browser = BrowserComponent.attach(settings, sandbox)
-        if browser is None:
-            await close(websocket, CloseReason.NO_BROWSER)
-            return
-        live = LiveView(
-            ViewAccess(browser.hosts, browser.keys, browser.view_port, browser.daemon),
-            sandbox.channels,
-        )
-        try:
-            async with get_sessionmaker()() as session:
-                principal = await principal_of(websocket, session, settings)
-                target = await live.check(session, principal.uid, thread_id)
-        except ViewDenied as exc:
-            await close(websocket, exc.reason)
-            return
-        except AppError:
-            await close(websocket, CloseReason.NOT_OWNER)
-            return
-        await live.connect(websocket, target, subprotocols=subprotocols)
-    finally:
-        await redis.aclose()
+        async with get_sessionmaker()() as session:
+            principal = await principal_of(websocket, session, settings)
+            target = await live.check(session, principal.uid, thread_id)
+    except ViewDenied as exc:
+        await close(websocket, exc.reason)
+        return
+    except AppError:
+        await close(websocket, CloseReason.NOT_OWNER)
+        return
+    await live.connect(websocket, target, subprotocols=subprotocols)

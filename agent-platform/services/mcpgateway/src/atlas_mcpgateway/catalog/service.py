@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -32,7 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..audit import AuditLog
-from ..db.models import McpService, McpTool
+from ..db.models import AnyService, AnyTool, McpPlatformService, McpService
 from ..errors import Conflict, Forbidden, Invalid
 from ..params import DISCOVERY_TIMEOUT_S, gateway_config
 from ..settings import GatewaySettings
@@ -41,7 +42,7 @@ from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
 from ..upstream.credentials import UpstreamCredential
 from ..upstream.gateway import UpstreamGateway
-from ..upstream.kinds import ServiceKind
+from ..upstream.kinds import Effect, ServiceKind
 from ..upstream.mcp import TRANSPORTS
 from ..upstream.spec import Discovered, UpstreamSpec
 from .definitions import (
@@ -54,7 +55,7 @@ from .definitions import (
     schema_from_params,
 )
 from .events import CatalogEvents
-from .repository import AnyService, ServiceRepository
+from .repository import ServiceRepository
 from .sync import DefinitionSync, tool_from
 
 __all__ = ["NewTool", "Preview", "ServiceCatalog", "validate_connection"]
@@ -104,7 +105,7 @@ def validate_connection(kind: str, raw: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _defined(
-    service: str, name: str, description: str, schema: Mapping[str, Any], effect: str
+    service: str, name: str, description: str, schema: Mapping[str, Any], effect: Effect
 ) -> ToolDefinition:
     return define(service, name, description, schema, annotations_for(effect))
 
@@ -115,7 +116,7 @@ class NewTool:
 
     name: str
     description: str
-    effect: str
+    effect: Effect
     mapping: Mapping[str, Any]
 
 
@@ -148,31 +149,33 @@ class ServiceCatalog:
 
     # ------------------------------------------------------------------ 读目录
 
-    async def list(self) -> list[McpService]:
+    async def list(self) -> list[AnyService]:
         """本租户的服务（平台目录：全部平台服务）。智能体配置里选服务用它：平台服务另有入口。"""
-        return await self.repo.list()  # type: ignore[return-value]
+        return await self.repo.list()
 
-    async def platform_services(self) -> list[AnyService]:
+    async def platform_services(self) -> builtins.list[McpPlatformService]:
         """平台服务：租户的管理员看得到、改不了。"""
-        return await self.repo.platform_services()  # type: ignore[return-value]
+        return await self.repo.platform_services()
 
-    async def find(self, name: str) -> McpService | None:
+    async def find(self, name: str) -> AnyService | None:
         return await self.repo.find(name)
 
-    async def get(self, name: str) -> McpService:
+    async def get(self, name: str) -> AnyService:
         return await self.repo.get(name)
 
-    async def get_many(self, names: Collection[str]) -> dict[str, McpService]:
-        return await self.repo.get_many(names)  # type: ignore[return-value]
+    async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
+        return await self.repo.get_many(names)
 
-    async def tools(self, svc: McpService, *, include_removed: bool = False) -> list[McpTool]:
+    async def tools(
+        self, svc: AnyService, *, include_removed: bool = False
+    ) -> builtins.list[AnyTool]:
         return await self.repo.tools(svc, include_removed=include_removed)
 
     async def tools_of(
         self, services: Collection[AnyService], *, include_removed: bool = False
-    ) -> dict[UUID, list[McpTool]]:
+    ) -> dict[UUID, builtins.list[AnyTool]]:
         """多个服务的工具：{服务 uuid: 工具}。"""
-        return await self.repo.tools_of(services, include_removed=include_removed)  # type: ignore[return-value]
+        return await self.repo.tools_of(services, include_removed=include_removed)
 
     # ------------------------------------------------------------------ 发现（预览）
 
@@ -185,7 +188,7 @@ class ServiceCatalog:
         secret: str | None,
         descriptor: bytes | None,
         service: str = "preview",
-        previous: McpService | None = None,
+        previous: AnyService | None = None,
     ) -> Preview:
         """登记前、重新导入时给管理员看：能转换成哪些工具。不写库。"""
         conn = validate_connection(kind, connection)
@@ -241,7 +244,7 @@ class ServiceCatalog:
         selected: Sequence[str],
         descriptor: bytes | None,
         actor: str,
-    ) -> McpService:
+    ) -> AnyService:
         if not _SERVICE_NAME.match(name):
             raise Invalid("服务名：小写字母开头，2–24 位小写字母、数字、连字符")
         existing = await self.repo.find(name)
@@ -332,7 +335,9 @@ class ServiceCatalog:
             return
         AuditLog.record(self.session, actor=actor, action=action, target=target, **detail)
 
-    def _pick(self, service: str, preview: Preview, selected: Sequence[str]) -> list[McpTool]:
+    def _pick(
+        self, service: str, preview: Preview, selected: Sequence[str]
+    ) -> builtins.list[AnyTool]:
         found = preview.found
         if found.kind == ServiceKind.MCP:
             return [tool_from(d, self.repo.tool_model) for d in preview.definitions]
@@ -353,8 +358,8 @@ class ServiceCatalog:
                 for o in ops
                 if o is not None
             ]
-        by_key = {m.key: m for m in found.methods}
-        methods = [by_key.get(k) for k in wanted]
+        method_of = {m.key: m for m in found.methods}
+        methods = [method_of.get(k) for k in wanted]
         missing = [k for k, m in zip(wanted, methods, strict=True) if m is None]
         if missing:
             raise Invalid(f"描述里没有这些方法：{'、'.join(missing)}")
@@ -366,21 +371,21 @@ class ServiceCatalog:
         return [self._grpc_tool(service, m) for m in methods if m is not None]
 
     def _rest_tool(
-        self, service: str, name: str, description: str, effect: str, mapping: Mapping[str, Any]
-    ) -> McpTool:
+        self, service: str, name: str, description: str, effect: Effect, mapping: Mapping[str, Any]
+    ) -> AnyTool:
         clean = rest_up.validate(mapping)
         d = _defined(service, name, description, schema_from_params(clean["params"]), effect)
         tool = tool_from(d, self.repo.tool_model)
         tool.mapping, tool.effect = clean, effect
         return tool
 
-    def _grpc_tool(self, service: str, m: grpc_up.Method) -> McpTool:
+    def _grpc_tool(self, service: str, m: grpc_up.Method) -> AnyTool:
         d = _defined(service, m.name, f"gRPC {m.key}", m.input_schema, m.effect)
         tool = tool_from(d, self.repo.tool_model)
         tool.mapping, tool.effect = m.mapping(), m.effect
         return tool
 
-    async def update(self, name: str, changes: Mapping[str, Any], *, actor: str) -> McpService:
+    async def update(self, name: str, changes: Mapping[str, Any], *, actor: str) -> AnyService:
         """基本信息：显示名称、描述、可见性。改了显示名称发 service_renamed。"""
         row = await self._editable(name)
         if "visibility" in changes and changes["visibility"] not in ("public", "private"):
@@ -397,7 +402,7 @@ class ServiceCatalog:
 
     async def change_connection(
         self, name: str, connection: Mapping[str, Any], *, pass_identity: bool, actor: str
-    ) -> McpService:
+    ) -> AnyService:
         """MCP 代理改了连接立即重新拉一次。"""
         row = await self._editable(name)
         conn = validate_connection(row.kind, connection)
@@ -416,7 +421,7 @@ class ServiceCatalog:
 
     async def change_credential(
         self, name: str, credential: Mapping[str, Any], secret: str | None, *, actor: str
-    ) -> McpService:
+    ) -> AnyService:
         row = await self._editable(name)
         cred = UpstreamCredential.validate(row.kind, credential, secret, previous=row.credential)
         await self._check_addresses(
@@ -434,7 +439,7 @@ class ServiceCatalog:
         self._audit(actor=actor, action="service.credential", target=name, type=cred["type"])
         return row
 
-    async def set_enabled(self, name: str, enabled: bool, *, actor: str) -> McpService:
+    async def set_enabled(self, name: str, enabled: bool, *, actor: str) -> AnyService:
         """停用在网关立即生效：所有调用都经过网关。"""
         row = await self._editable(name)
         row.status = "enabled" if enabled else "disabled"
@@ -448,10 +453,10 @@ class ServiceCatalog:
 
     # ------------------------------------------------------------------ MCP 代理：刷新定义
 
-    async def claim_due(self) -> list[tuple[str, UUID]]:
+    async def claim_due(self) -> builtins.list[tuple[str, UUID]]:
         return await self.sync.claim_due()
 
-    async def refresh(self, row: McpService, *, manual: bool = False) -> McpService:
+    async def refresh(self, row: AnyService, *, manual: bool = False) -> AnyService:
         removed = await self.sync.refresh(row, manual=manual)
         if removed:
             await self.events.tools_removed(row, removed)
@@ -466,7 +471,7 @@ class ServiceCatalog:
         *,
         descriptor: bytes | None,
         actor: str,
-    ) -> list[str]:
+    ) -> builtins.list[str]:
         """重新导入（REST）/ 重新发现（gRPC）后，把挑中的、还没有的工具加进来。→ 加了哪些。
 
         gRPC 同时换成新的描述（已有工具的映射按类型名引用，新描述里没了的类型调用时会报错）。
@@ -492,7 +497,7 @@ class ServiceCatalog:
         )
         return [t.name for t in tools]
 
-    async def preview_of(self, row: McpService, *, descriptor: bytes | None = None) -> Preview:
+    async def preview_of(self, row: AnyService, *, descriptor: bytes | None = None) -> Preview:
         """按保存的连接和凭据发现一次（测试连接、重新发现）。不写库。"""
         return await self.discover(
             kind=row.kind,
@@ -508,7 +513,7 @@ class ServiceCatalog:
 
     async def add_tools(
         self, name: str, tools: Sequence[NewTool], *, actor: str
-    ) -> Sequence[McpTool]:
+    ) -> Sequence[AnyTool]:
         """REST：手工添加接口（管理页面一次一个；登记文件里可以有好几个）。"""
         row = await self._editable(name)
         if row.kind != ServiceKind.REST:
@@ -539,10 +544,10 @@ class ServiceCatalog:
         tool_name: str,
         *,
         description: str | None,
-        effect: str | None,
+        effect: Effect | None,
         mapping: Mapping[str, Any] | None,
         actor: str,
-    ) -> McpTool:
+    ) -> AnyTool:
         """REST / gRPC：改描述、副作用（REST 还能改映射）。工具名不能改：它是智能体配置里的
         引用、用户中心里工具级授权的数据标识。"""
         row = await self._editable(name)
@@ -555,6 +560,7 @@ class ServiceCatalog:
             raise Invalid("描述不能为空")
         new_desc = description.strip() if description is not None else tool.description
         new_effect = effect or tool.effect
+        new_mapping: Mapping[str, Any] | None
         if row.kind == ServiceKind.REST:
             new_mapping = rest_up.validate(
                 {**(tool.mapping or {}), **mapping} if mapping is not None else tool.mapping or {}
@@ -594,7 +600,7 @@ class ServiceCatalog:
 
     async def set_tool_status(
         self, name: str, tool_name: str, *, active: bool, actor: str
-    ) -> McpTool:
+    ) -> AnyTool:
         row = await self._editable(name)
         tool = await self.repo.tool(row, tool_name)
         tool.status = "active" if active else "disabled"

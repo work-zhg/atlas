@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-import redis.asyncio as aioredis
+from atlas_redis import RedisClient
 
 from ..config import Settings
 from ..db.models import Thread
@@ -82,7 +82,7 @@ class PreviewToken:
 
 
 class PreviewTokens:
-    def __init__(self, redis: aioredis.Redis, settings: Settings) -> None:
+    def __init__(self, redis: RedisClient, settings: Settings) -> None:
         self._redis = redis
         self._settings = settings
 

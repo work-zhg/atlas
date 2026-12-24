@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -23,7 +23,20 @@ from pydantic import BaseModel, Field
 
 from ..access import AccessControl
 from ..connections import Busy, DbError
-from ..query import Compare, DimRef, FailureCode, QueryFailure, StructuredQuery, jsonable
+from ..dashboards import SkippedFilter
+from ..query import (
+    Compare,
+    DimRef,
+    FailureCode,
+    QueryFailure,
+    QueryFailureOut,
+    QueryResult,
+    Scalar,
+    StructuredQuery,
+    TrialError,
+    TrialValue,
+    jsonable,
+)
 from .deps import CallerDep, ReportDep, SessionDep
 
 router = APIRouter(prefix="/v1", tags=["取数"])
@@ -58,14 +71,49 @@ class PreviewIn(BaseModel):
     dataset: UUID
 
 
+class FailedOut(TypedDict):
+    """取不到数：不是报错，说清原因。"""
+
+    ok: Literal[False]
+    failure: QueryFailureOut
+
+
+class ChartFailedOut(FailedOut):
+    skipped: list[SkippedFilter]
+
+
+class ChartDataOut(TypedDict):
+    ok: Literal[True]
+    #: 迷你趋势画不出来时为空
+    result: QueryResult | None
+    skipped: list[SkippedFilter]
+
+
+class ValuesOut(TypedDict):
+    ok: Literal[True]
+    values: list[Scalar]
+    truncated: bool
+
+
+class PreviewColumn(TypedDict):
+    key: str
+    label: str
+
+
+class PreviewOut(TypedDict):
+    ok: Literal[True]
+    columns: list[PreviewColumn]
+    rows: list[list[Scalar]]
+
+
 @router.post("/query")
 async def run_query(
     body: QueryIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ChartDataOut | ChartFailedOut:
     dashboards = rp.dashboards(session)
     service = rp.query(session)
     today = rp.today()
-    skipped: list[dict[str, str]] = []
+    skipped: list[SkippedFilter] = []
     try:
         if body.query is None:
             if body.dashboard is None or body.chart is None:
@@ -98,30 +146,31 @@ async def run_query(
         )
     except QueryFailure as exc:
         return {"ok": False, "failure": exc.view(), "skipped": skipped}
-    return {"ok": True, "result": result.model_dump(mode="json"), "skipped": skipped}
+    return {"ok": True, "result": result, "skipped": skipped}
 
 
 @router.post("/query/trial")
-async def trial(body: TrialIn, c: CallerDep, rp: ReportDep, session: SessionDep) -> dict[str, Any]:
+async def trial(
+    body: TrialIn, c: CallerDep, rp: ReportDep, session: SessionDep
+) -> TrialValue | TrialError | FailedOut:
     AccessControl.require_manager(c, what="指标试算")
     try:
-        out = await rp.query(session).trial(c, body.dataset, body.expr, body.by)
+        return await rp.query(session).trial(c, body.dataset, body.expr, body.by)
     except QueryFailure as exc:
         return {"ok": False, "failure": exc.view()}
-    return {"ok": "error" not in out, **out}
 
 
 @router.post("/query/values")
 async def values(
     body: ValuesIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> ValuesOut | FailedOut:
     """一个维度的取值，按出现的先后（有排序依据的按依据）。要能看这个数据集。"""
     q = StructuredQuery(dataset=body.dataset, dims=[DimRef(field=body.field)], limit=VALUES_LIMIT)
     try:
         result = await rp.query(session).run(c, q, [])
     except QueryFailure as exc:
         return {"ok": False, "failure": exc.view()}
-    vals = [r[0] for r in result.rows if r and r[0] is not None]
+    vals: list[Scalar] = [r[0] for r in result.rows if r and r[0] is not None]
     if body.q:
         vals = [v for v in vals if body.q.strip().lower() in str(v).lower()]
     return {"ok": True, "values": vals, "truncated": result.truncated}
@@ -130,7 +179,7 @@ async def values(
 @router.post("/query/preview")
 async def preview(
     body: PreviewIn, c: CallerDep, rp: ReportDep, session: SessionDep
-) -> dict[str, Any]:
+) -> PreviewOut | FailedOut:
     """数据集预览：前 50 行（不聚合），隐藏的字段也列出来（预览本来就要能看数据）。"""
     service = rp.query(session)
     try:
@@ -153,12 +202,12 @@ async def preview(
     except Busy:
         return {
             "ok": False,
-            "failure": {"code": "BUSY", "message": "排队中，稍后再试", "details": {}},
+            "failure": {"code": FailureCode.BUSY, "message": "排队中，稍后再试", "details": {}},
         }
     except DbError as exc:
         return {
             "ok": False,
-            "failure": {"code": "UNREACHABLE", "message": exc.message, "details": {}},
+            "failure": {"code": FailureCode.UNREACHABLE, "message": exc.message, "details": {}},
         }
     return {
         "ok": True,

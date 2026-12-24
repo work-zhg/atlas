@@ -14,7 +14,8 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
-from sqlalchemy import CursorResult, and_, func, insert, or_, select, text, update
+from atlas_servicekit import affected
+from sqlalchemy import Result, and_, func, insert, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -53,8 +54,8 @@ class LeaseLost(Exception):
     """这条已经被别人接走了：停手，不记结果。"""
 
 
-def _expect(result: CursorResult[Any]) -> None:
-    if result.rowcount != 1:
+def _expect(result: Result[Any]) -> None:
+    if affected(result) != 1:
         raise LeaseLost
 
 
@@ -129,7 +130,7 @@ class RunQueue:
                 .values(status=RunStatus.QUEUED.value, not_before=None, updated_at=utcnow())
                 .execution_options(synchronize_session=False)
             )
-        return result.rowcount
+        return affected(result)
 
     async def reset(self, session: AsyncSession, run_uuid: UUID, *, with_downstream: bool) -> UUID:
         """重跑：这一条改回排队，连下游时下游改回等上游。返回它的批次。"""
@@ -192,7 +193,7 @@ class RunQueue:
             .values(status=RunStatus.CANCELLED.value, finished_at=utcnow(), updated_at=utcnow())
             .execution_options(synchronize_session=False)
         )
-        return result.rowcount
+        return affected(result)
 
     # ───────────────────────────── 执行器用
 

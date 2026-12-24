@@ -26,7 +26,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def _repo(request: Request) -> CodeRepo:
-    return request.app.state.coderepo  # type: ignore[no-any-return]
+    return request.app.state.coderepo
 
 
 CodeRepoDep = Annotated[CodeRepo, Depends(_repo)]

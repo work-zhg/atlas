@@ -19,7 +19,7 @@ import { api } from "@/lib/api";
 import { canEdit, defaultInput, emptyValue, formOf, isRequired, START, violationsOf } from "@/lib/form";
 import { useTeamMembers } from "@/lib/queries";
 import { summary } from "@/lib/structure";
-import type { Binding, FormField, Process, ProjectDetail } from "@/lib/types";
+import type { Binding, FormField, ProjectDetail } from "@/lib/types";
 
 import { FieldInput } from "./FormFields";
 import { Icon, useNameOf } from "./ui";
@@ -51,15 +51,16 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
   const required = form.fields.filter((f) => isRequired(form, f.key, START));
   const rest = form.fields.filter((f) => !isRequired(form, f.key, START) && f.type !== "file" && canEdit(form, f.key, START));
   const valueOf = (f: FormField) => (f.label in values ? values[f.label] : defaultInput(f));
-  const memberOpts = (members.data?.members ?? []).filter((m) => m.account).map((m) => ({ account: m.account, name: m.name }));
+  const memberOpts = (members.data?.members ?? []).map((m) => ({ account: m.account, name: m.name }));
 
   const go = async () => {
+    if (!tpl) return;
     setBusy(true);
     const formIn = Object.fromEntries(
       [...required, ...rest].map((f) => [f.label, valueOf(f)] as const).filter(([, v]) => !emptyValue(v)),
     );
     try {
-      const proc = await api.post<Process>(`/projects/${project.id}/processes`, { template_id: tpl, title: title.trim(), form: formIn });
+      const proc = await api.post(`/projects/${project.id}/processes`, { template_id: tpl, title: title.trim(), form: formIn });
       await qc.invalidateQueries({ queryKey: ["project", project.id] });
       onClose();
       router.push(`/flows/${proc.id}`);

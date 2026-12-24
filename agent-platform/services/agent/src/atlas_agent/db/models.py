@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from atlas_base import uuid7
+from atlas_engine.contracts import ApprovalMode
+from atlas_engine.contracts.permission import ApprovalKind
 from atlas_servicekit import JSONType, JSONTypeNullable, UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from pydantic import SecretStr
@@ -48,6 +50,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..domain.workspace_layout import WORKSPACE_DIR_MAX, app_space_prefix
 from ..sandbox.base.lifecycle.state import SandboxState
 from .base import Base, TimestampMixin
+
+#: 标题从哪来：还没生成、模型生成、生成失败先用问题开头顶上、用户自己改的
+type TitleSource = Literal["pending", "generated", "fallback", "manual"]
+#: 公钥登记：登记好了、没登记上、要删还没删掉（代码仓库连不上，维护任务会再删）
+type RegistrationState = Literal["registered", "failed", "delete_pending"]
+#: 指令给谁用：整个企业，或一个人
+type InstructionScope = Literal["tenant", "user"]
 
 
 def _pk() -> Mapped[int]:
@@ -220,7 +229,9 @@ class Thread(TenantOwned, Base, TimestampMixin):
     agent_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # 决策 5：pending|generated|fallback|manual。manual 永不被自动覆盖。
-    title_source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    title_source: Mapped[TitleSource] = mapped_column(
+        String(16), nullable=False, server_default="pending"
+    )
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="active")
     # 冗余快照（文档 §6 纪律 2）：可从事件流重建，丢了不影响正确性。
     latest_state: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
@@ -238,10 +249,12 @@ class Thread(TenantOwned, Base, TimestampMixin):
     #: 同一应用来访时信任它已做过授权；从别处来只读。子会话继承父会话
     source_app: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: 用户记忆：on | off。off = 不抽取、不注入、不挂检索工具（业务应用建的会话默认 off）
-    memory: Mapped[str] = mapped_column(String(8), nullable=False, server_default="on")
+    memory: Mapped[Literal["on", "off"]] = mapped_column(
+        String(8), nullable=False, server_default="on"
+    )
     #: 用户在会话里选的审批模式 plan | manual | auto（迁移 0022），作用于下一个 run。
     #: NULL = 用智能体的默认模式（doc/native-approval-mode-design.html）
-    approval_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    approval_mode: Mapped[ApprovalMode | None] = mapped_column(String(8), nullable=True)
     #: 用户在会话里选的主模型（迁移 0043），作用于之后的 run。NULL = 跟随智能体配置的模型。
     #: 只对原生智能体的根会话生效（executor/segment.py）
     model: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -316,7 +329,7 @@ class Thread(TenantOwned, Base, TimestampMixin):
         """用户改名。★ 改过的标题永不被自动生成覆盖（决策 5）。"""
         self.title, self.title_source = title, "manual"
 
-    def remember_mode(self, mode: str) -> None:
+    def remember_mode(self, mode: ApprovalMode) -> None:
         """记住用户选的审批模式，作用于之后的消息。"""
         self.approval_mode = mode
 
@@ -574,7 +587,7 @@ class Run(TenantOwned, Base):
     )
     #: 这个 run 当前的审批模式（迁移 0022）：建 run 时取自会话，计划获批时更新，续跑与接管时
     #: 从这里读。子 run 记的是派活那一刻父 run 的模式。NULL = 旧数据，按智能体默认
-    approval_mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    approval_mode: Mapped[ApprovalMode | None] = mapped_column(String(8), nullable=True)
     error_kind: Mapped[str | None] = mapped_column(String(48), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
@@ -711,7 +724,7 @@ class Approval(TenantOwned, Base):
     #:   outcome  决策带回的附加信息：{"mode": 计划审批选的执行模式, "feedback": 拒绝原因}
     #: 迁移 0034：execution_modes  计划审批登记时允许的执行模式。做决定时按它校验 —— 不再回头查
     #:   智能体版本，作者之后收窄了配置，这次计划也按提交那一刻的范围
-    kind: Mapped[str] = mapped_column(String(8), nullable=False, server_default="tool")
+    kind: Mapped[ApprovalKind] = mapped_column(String(8), nullable=False, server_default="tool")
     source: Mapped[str | None] = mapped_column(String(24), nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     outcome: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
@@ -942,9 +955,8 @@ class Instruction(TenantOwned, Base):
 
     __tablename__ = "instruction"
 
-    #: services/instruction.SCOPES
     id: Mapped[int] = _pk()
-    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    scope: Mapped[InstructionScope] = mapped_column(String(16), nullable=False)
     #: platform 为空串；user 为用户 uid
     owner_id: Mapped[str] = mapped_column(String(64), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -1607,8 +1619,7 @@ class KeyRegistration(TenantOwned, Base, TimestampMixin):
     username: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     #: 实例上的公钥 id；删除时按它删
     remote_key_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    #: registered | failed | delete_pending
-    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    state: Mapped[RegistrationState] = mapped_column(String(16), nullable=False)
     #: 最近一次失败的原因
     error: Mapped[str | None] = mapped_column(String(256), nullable=True)
     #: 最近一次操作的人：补删、重试时用他的身份调 coderepo

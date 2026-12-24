@@ -23,10 +23,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypedDict
 from uuid import UUID
 
 import sqlalchemy as sa
+from atlas_appconfig.db import affected
 from atlas_base import uuid7
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -52,6 +53,12 @@ class SetupStatus(StrEnum):
     ALREADY = "ALREADY"
 
 
+class SetupOutcomeOut(TypedDict):
+    item: str
+    status: SetupStatus
+    note: str
+
+
 @dataclass(frozen=True)
 class SetupOutcome:
     """一项的结果。
@@ -72,8 +79,8 @@ class SetupOutcome:
     def skipped(cls, item: str, reason: str) -> SetupOutcome:
         return cls(item, SetupStatus.SKIPPED, reason[:500])
 
-    def view(self) -> dict[str, Any]:
-        return {"item": self.item, "status": self.status.value, "note": self.note}
+    def view(self) -> SetupOutcomeOut:
+        return {"item": self.item, "status": self.status, "note": self.note}
 
 
 @dataclass(frozen=True)
@@ -116,6 +123,13 @@ class SetupContext:
         return self.basics.admin_uuid
 
 
+class SetupItemOut(TypedDict):
+    code: str
+    name: str
+    description: str
+    default_on: bool
+
+
 class SetupItem(ABC):
     """一个初始化项。宿主继承它：给出编码（系统内唯一）、名字、一句话说明、默认开不开，写 run。
 
@@ -132,7 +146,7 @@ class SetupItem(ABC):
     @abstractmethod
     async def run(self, ctx: SetupContext) -> SetupOutcome: ...
 
-    def view(self) -> dict[str, Any]:
+    def view(self) -> SetupItemOut:
         return {
             "code": self.code,
             "name": self.name,
@@ -203,7 +217,7 @@ class SetupLedger:
         result = await session.execute(
             setup_table.delete().where(setup_table.c.tenant_uuid == tenant_uuid)
         )
-        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+        return affected(result)
 
 
 class SetupRunner:

@@ -93,7 +93,7 @@ class SegmentRepository:
 
     async def delete_of_documents(self, document_uuids: Collection[UUID]) -> None:
         for model in (ChildChunk, Segment):
-            await self._s.execute(delete(model).where(model.document_uuid.in_(document_uuids)))  # type: ignore[attr-defined]
+            await self._s.execute(delete(model).where(model.document_uuid.in_(document_uuids)))
 
     # ───────────────────────────── 子块
 
@@ -143,4 +143,4 @@ class SegmentRepository:
     async def purge(self, dataset_uuid: UUID) -> None:
         """删库：这个库的子块、分段和处理规则。"""
         for model in (ChildChunk, Segment, ProcessRule):
-            await self._s.execute(delete(model).where(model.dataset_uuid == dataset_uuid))  # type: ignore[attr-defined]
+            await self._s.execute(delete(model).where(model.dataset_uuid == dataset_uuid))

@@ -17,7 +17,7 @@ __all__ = ["EXPORTS"]
 #: 类别 → 中文名；没登记过名字的原样给代码
 _ERROR_NAME = (
     "CASE error_category "
-    + " ".join(f"WHEN '{c.value}' THEN '{c.title}'" for c in ErrorCategory)
+    + " ".join(f"WHEN '{c.value}' THEN '{c.label}'" for c in ErrorCategory)
     + " ELSE error_category END"
 )
 

@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 from atlas_agent.auth.catalog import ALL_OPERATIONS
+from atlas_ucclient import GrantInfo, UserDept, UserDetail
 
 #: 测试请求的身份（原 dev 模式的默认用户）
 TEST_USER = "00000000-0000-0000-0000-000000000001"
@@ -25,6 +26,26 @@ _ANYONE = {"can_access": True, "roles": [], "permissions": sorted(ALL_OPERATIONS
 _RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 
 
+def _person(
+    uid: str, account: str, name: str, *, tenant: str = TEST_TENANT, dept: UserDept | None = None
+) -> UserDetail:
+    """一个人的资料，字段和真实接口一样多（atlas_ucclient.UserDetail）。"""
+    return {
+        "id": uid,
+        "tenant_id": tenant,
+        "user_type": "human",
+        "account": account,
+        "name": name,
+        "email": f"{account}@x.com",
+        "status": "active",
+        "dept": dept,
+        "owner_id": None,
+        "source_app": None,
+        "external_ref": None,
+        "manager": None,
+    }
+
+
 class FakeUC:
     """用户中心开放接口的替身：内网免令牌，只认请求头（X-Caller-App 必须是 atlas）。
 
@@ -36,7 +57,7 @@ class FakeUC:
     """
 
     def __init__(self) -> None:
-        self.users: dict[str, dict[str, Any]] = {}
+        self.users: dict[str, UserDetail] = {}
         self.snapshots: dict[str, dict[str, Any]] = {}
         #: 数据编码级授权：用户 id → {数据编码: 级别}
         self.data_levels: dict[str, dict[str, str]] = {}
@@ -57,14 +78,8 @@ class FakeUC:
     ) -> str:
         uid = str(uuid.uuid4())
         self.tenants[uid] = tenant
-        self.users[account] = {
-            "id": uid,
-            "account": account,
-            "name": account.upper(),
-            "email": f"{account}@x.com",
-            "status": "active",
-            "dept": {"id": str(uuid.uuid4()), "path": "研发部"},
-        }
+        dept: UserDept = {"id": str(uuid.uuid4()), "path": "研发部"}
+        self.users[account] = _person(uid, account, account.upper(), tenant=tenant, dept=dept)
         self.snapshots[uid] = {
             "can_access": can_access,
             "roles": ["ATLAS_MEMBER"],
@@ -146,9 +161,7 @@ class FakeUC:
             snap = self.snapshots.get(uid) or _ANYONE
             return ok(200, json={**snap, "user": {"id": uid, "tenant_id": tenant}})
         u = next((x for x in self.users.values() if x["id"] == uid), None)
-        return ok(
-            200, json=u or {"id": uid, "account": "tester", "name": "测试", "status": "active"}
-        )
+        return ok(200, json=u or _person(uid, "tester", "测试"))
 
     def _accessible(self, uid: str, code: str, minimum: str) -> dict[str, Any]:
         """一个人在一个编码上：单条授权（≥ minimum）+ 整类授权的级别。"""
@@ -162,13 +175,15 @@ class FakeUC:
         }
         return {"items": items, "type_permission": self.type_level(uid, code)}
 
-    def _acl(self, code: str, data_id: str) -> list[dict[str, Any]]:
+    def _acl(self, code: str, data_id: str) -> list[GrantInfo]:
         return [
             {
                 "id": a["id"],
                 "permission": a["level"],
-                "subject": {"type": a["subject_type"], "id": a["subject_id"]},
+                "subject": {"type": a["subject_type"], "id": a["subject_id"], "name": "某人"},
                 "include_sub": a["subject_type"] == "DEPT",
+                "source": "api",
+                "granted_at": "2026-01-01T00:00:00+00:00",
             }
             for a in self.acl.get((code, data_id), [])
         ]
@@ -215,7 +230,15 @@ class FakeUC:
                 "permissions": [],
                 "menus": [],
             }
-            self.users[de["account"]] = {**de, "email": None, "dept": None}
+            person = _person(de_id, de["account"], de["name"])
+            person.update(
+                user_type="digital",
+                email=None,
+                owner_id=body["owner_id"],
+                source_app="atlas",
+                external_ref=body["external_ref"],
+            )
+            self.users[de["account"]] = person
             return httpx.Response(201, json=de)
         de = self.digital[parts[4]]
         if len(parts) == 6:

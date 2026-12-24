@@ -16,23 +16,10 @@ export const CLARIFY_TEMPLATE = `## 需求澄清
 需求已经足够具体时直接做，在回复开头列出你做的假设。`;
 
 /**
- * 编辑器内部用的 spec —— 把 tool_names / subagents / limits / compaction 的可选性去掉。
- *
- * 它们在生成类型里是可选的，因为后端用了 default_factory，OpenAPI 里就不在 required 列表中。
- * 但后端给出的 spec 都按默认值补齐了（schemas/agent.py 的 filled_spec；新建用的模板也是后端给的），
- * 全程不会是 undefined，让每个读取点都写 `?.` 只是噪音。默认值只在后端有一份，这里不再写。
+ * 编辑器内部用的 spec：后端给出来的都按默认值补齐了（schemas/agent.py 的 filled_spec；新建用的模板
+ * 也是后端给的），每一项都有。默认值只在后端有一份，这里不写。
  */
-export type ResolvedSpec = AgentSpecIn & {
-  tool_names: string[];
-  skills: NonNullable<AgentSpecIn["skills"]>;
-  subagents: NonNullable<AgentSpecIn["subagents"]>;
-  limits: NonNullable<AgentSpecIn["limits"]>;
-  compaction: NonNullable<AgentSpecIn["compaction"]>;
-  approval: NonNullable<AgentSpecIn["approval"]>;
-  knowledge: NonNullable<AgentSpecIn["knowledge"]>;
-  /** 首页上的推荐问题 */
-  suggested_questions: string[];
-};
+export type ResolvedSpec = AgentSpecIn;
 
 /**
  * 换模型时只留新模型登记了的参数，回答长度不超过新模型的上限。

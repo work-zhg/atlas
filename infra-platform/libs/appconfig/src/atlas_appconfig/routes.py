@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import builtins
 from datetime import datetime
 from typing import Any, Protocol, cast
 from uuid import UUID
@@ -62,7 +63,7 @@ class ConfigOut(BaseModel):
     updated_at: datetime
 
 
-class RevisionOut(BaseModel):
+class ConfigRevisionOut(BaseModel):
     version: int
     value: Any | None
     note: str
@@ -100,8 +101,8 @@ def _out(entry: ConfigEntry) -> ConfigOut:
     )
 
 
-def _rev(r: ConfigRevision) -> RevisionOut:
-    return RevisionOut(
+def _rev(r: ConfigRevision) -> ConfigRevisionOut:
+    return ConfigRevisionOut(
         version=r.version,
         value=r.value,
         note=r.note,
@@ -129,7 +130,10 @@ class ConfigRoutes:
         self.router.add_api_route("/{key}", self.get, methods=["GET"], response_model=ConfigOut)
         self.router.add_api_route("/{key}", self.put, methods=["PUT"], response_model=ConfigOut)
         self.router.add_api_route(
-            "/{key}/revisions", self.revisions, methods=["GET"], response_model=list[RevisionOut]
+            "/{key}/revisions",
+            self.revisions,
+            methods=["GET"],
+            response_model=list[ConfigRevisionOut],
         )
         self.router.add_api_route(
             "/{key}/rollback", self.rollback, methods=["POST"], response_model=ConfigOut
@@ -165,7 +169,7 @@ class ConfigRoutes:
         )
         return _out(entry)
 
-    async def revisions(self, key: str, request: Request) -> list[RevisionOut]:
+    async def revisions(self, key: str, request: Request) -> builtins.list[ConfigRevisionOut]:
         await self._guard.view(request)
         tenant = await self._tenant(request)
         return [_rev(r) for r in await _call(self._config.history(key, tenant_uuid=tenant))]

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from ..device.gateway import GatewayUnavailable
-from ..errors import CapabilityUnavailable
+from ..errors import CATALOG, CapabilityUnavailable
 from ..providers.filesystem import STORAGE_ERRORS
 from ..stream.gate import StreamsBusy
 
@@ -22,8 +22,8 @@ __all__ = ["install_errors"]
 class _Translated(AppError):
     """不是 AppError 的异常，写成同样的几项。"""
 
-    def __init__(self, status: int, kind: str, message: str, *, retry_after_s: int = 0) -> None:
-        super().__init__(kind.upper(), message)
+    def __init__(self, status: int, code: str, message: str, *, retry_after_s: int = 0) -> None:
+        super().__init__(code, message)
         self.status_code = status
         self.retry_after_s = retry_after_s
 
@@ -31,14 +31,14 @@ class _Translated(AppError):
 def _engine(exc: EngineError) -> AppError:
     """engine 的 InvalidSpec 在这里变成 400 —— 编辑器点保存时就能看到「opus-5 不接受
     temperature」，而不是等到某次 run 才炸（§3 D3）。"""
-    out = _Translated(503 if exc.retryable else 400, exc.kind, exc.message)
+    out = _Translated(503 if exc.retryable else 400, exc.kind.upper(), exc.message)
     out.details = dict(exc.details)
     return out
 
 
 def _streams(exc: StreamsBusy) -> AppError:
     """★ 明确拒绝，不排队等一个可能几小时才释放的槽位。"""
-    return _Translated(503, "streams_busy", str(exc), retry_after_s=5)
+    return _Translated(503, "STREAMS_BUSY", str(exc), retry_after_s=5)
 
 
 def _capability(exc: CapabilityUnavailable) -> AppError | None:
@@ -48,16 +48,18 @@ def _capability(exc: CapabilityUnavailable) -> AppError | None:
       （多人验证 2026-12-14「顺带看到的」）。
     ★ 不是依赖故障的（system_fault 为假，配置、授权一类）是 500 并记堆栈：这里只收依赖故障。
     """
-    return _Translated(503, exc.kind, str(exc), retry_after_s=5) if exc.system_fault else None
+    if not exc.system_fault:
+        return None
+    return _Translated(503, exc.kind.upper(), str(exc), retry_after_s=5)
 
 
 def _device(exc: GatewayUnavailable) -> AppError:
-    return _Translated(503, "device_gateway_unavailable", f"设备网关不可用：{exc}")
+    return _Translated(503, "DEVICE_GATEWAY_UNAVAILABLE", f"设备网关不可用：{exc}")
 
 
 def install_errors(app: FastAPI) -> None:
     """放在 create_app 的最后：请求号、访问日志、指标、错误翻译。"""
-    errors = install(app, unavailable=STORAGE_ERRORS)
+    errors = install(app, catalog=CATALOG, unavailable=STORAGE_ERRORS)
 
     def handler(
         translate: Callable[[Any], AppError | None],

@@ -44,8 +44,9 @@ class FreshLogin(CredentialProvider):
     def __init__(self, login: Callable[[], tuple[str, str] | None]) -> None:
         self._login = login
 
-    def get_credentials(self) -> tuple[str, str] | tuple[()]:
-        return self._login() or ()
+    def get_credentials(self) -> tuple[str, str]:
+        # 有账号时才装上它（_login_options）；中途没了就用空的去连，由 Redis 拒绝
+        return self._login() or ("", "")
 
 
 def _login_options(config: RedisConfig) -> dict[str, Any]:
@@ -226,7 +227,7 @@ class RedisRuntime:
 
     def lock(self, key: str, *, ttl_s: float = 30.0, owner: str | None = None) -> RedisLock:
         """构造分布式锁：复用独立的 atlas_redislock，并让拿锁/续租/释放都经过 commands 拦截链。"""
-        return RedisLock(self.commands, key, ttl_s=ttl_s, owner=owner)  # type: ignore[arg-type]
+        return RedisLock(self.commands, key, ttl_s=ttl_s, owner=owner)
 
     def stream(
         self,

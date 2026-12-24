@@ -25,7 +25,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 def _kms(request: Request) -> Kms:
-    return request.app.state.kms  # type: ignore[no-any-return]
+    return request.app.state.kms
 
 
 KmsDep = Annotated[Kms, Depends(_kms)]

@@ -10,7 +10,7 @@ DELETE /ops/v1/tenants/{企业}/provided-connections/{提供方}   撤销；没�
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, TypedDict
 from uuid import UUID
 
 from atlas_opsapi import OpsGuard
@@ -64,6 +64,11 @@ class ProvidedConnectionIn(BaseModel):
         )
 
 
+class RegisteredOut(TypedDict):
+    uuid: str
+    server_version: str | None
+
+
 class ProvidedConnectionRoutes:
     """每个接口都先验提供方自己的那把密钥（verified_provider）。"""
 
@@ -81,7 +86,7 @@ class ProvidedConnectionRoutes:
         body: ProvidedConnectionIn,
         rp: ReportDep,
         session: SessionDep,
-    ) -> dict[str, Any]:
+    ) -> RegisteredOut:
         TenantScope.bind(tenant_uuid)
         conn = await rp.connections(session).register_provided(provider, body.draft())
         return {"uuid": str(conn.conn_uuid), "server_version": conn.server_version}

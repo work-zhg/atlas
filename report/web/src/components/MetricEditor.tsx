@@ -20,21 +20,10 @@ import { api } from "@/lib/api";
 import { EMPTY_TEXT } from "@/lib/charts";
 import { AGG_FNS, check, insideAgg, segments, suggest, type ExprField } from "@/lib/expr";
 import { TYPE_TEXT, formatValue, typeFormat } from "@/lib/format";
-import type { DataType, Dataset, DatasetMetric, Failure } from "@/lib/types";
+import type { DataType, Dataset, DatasetMetric } from "@/lib/types";
 
 import { FieldType } from "./common";
 import { Seg } from "./StyleControls";
-
-interface Trial {
-  ok: boolean;
-  value?: number | string | null;
-  groups?: [string | number | null, number | string | null][];
-  suggested_type?: DataType;
-  warnings?: string[];
-  error?: string;
-  pos?: number;
-  failure?: Failure;
-}
 
 const FN_HELP: { fn: string; text: string; sample: (n: string, d: string) => string }[] = [
   { fn: "SUM", text: "把这一组里所有行的值加起来", sample: (n) => `SUM([${n}])` },
@@ -111,7 +100,7 @@ export function MetricEditor({
   const trialOn = open && ds.readable && parsed.ok && settled === expr;
   const { data: trial, isFetching: trying } = useQuery({
     queryKey: ["trial", ds.dataset_uuid, settled, by],
-    queryFn: () => api.post<Trial>("/query/trial", { dataset: ds.dataset_uuid, expr: settled, by: by || undefined }),
+    queryFn: () => api.post("/query/trial", { dataset: ds.dataset_uuid, expr: settled, by: by || undefined }),
     enabled: trialOn,
     staleTime: 60_000,
     retry: false,
@@ -119,7 +108,7 @@ export function MetricEditor({
   const live = trialOn ? trial : undefined;
 
   useEffect(() => {
-    if (!typeTouched && live?.ok && live.suggested_type) setDataType(live.suggested_type);
+    if (!typeTouched && live?.ok) setDataType(live.suggested_type);
   }, [live, typeTouched]);
 
   const word = wordBefore(expr, cursor);
@@ -180,8 +169,8 @@ export function MetricEditor({
     try {
       const body = { name: name.trim(), data_type: dataType, expr, description: desc.trim() || null, version: ds.version };
       const out = metric
-        ? await api.put<Dataset>(`/datasets/${ds.dataset_uuid}/metrics/${metric.metric_uuid}`, body)
-        : await api.post<Dataset>(`/datasets/${ds.dataset_uuid}/metrics`, body);
+        ? await api.put(`/datasets/${ds.dataset_uuid}/metrics/${metric.metric_uuid}`, body)
+        : await api.post(`/datasets/${ds.dataset_uuid}/metrics`, body);
       message.success(metric ? "指标已保存：用到它的图下次取数就按新口径算" : "指标已建好");
       onSaved(out);
       onClose();
@@ -196,9 +185,9 @@ export function MetricEditor({
   const sampleNum = fields.find((f) => f.kind === "number")?.label ?? "销售额";
   const sampleDim = fields.find((f) => f.kind === "dimension")?.label ?? "省份";
   const shown = fields.filter((f) => !q || f.label.includes(q) || f.code.toLowerCase().includes(q.toLowerCase()));
-  const groups = live?.groups ?? [];
+  const groups = live?.ok ? live.groups : [];
   const maxAbs = Math.max(0, ...groups.map((g) => Math.abs(Number(g[1]) || 0)));
-  const warnings = live?.ok ? (live.warnings ?? []) : parsed.warnings;
+  const warnings = live?.ok ? live.warnings : parsed.warnings;
 
   return (
     <Modal
@@ -340,7 +329,7 @@ export function MetricEditor({
             </div>
           ) : live && !live.ok ? (
             <div className="rp-sm rp-warn-text">
-              <Icon name="warn" size={13} /> {live.error ?? live.failure?.message}
+              <Icon name="warn" size={13} /> {"error" in live ? live.error : live.failure.message}
             </div>
           ) : (
             <div className="rp-sm rp-ok">

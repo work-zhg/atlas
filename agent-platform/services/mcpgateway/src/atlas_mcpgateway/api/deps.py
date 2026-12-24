@@ -47,19 +47,19 @@ SettingsDep = Annotated[GatewaySettings, Depends(get_settings)]
 
 def get_uc(request: Request) -> UserCenter:
     """进程内单例（app 生命周期里建好；测试注入内存实现）。"""
-    return request.app.state.uc  # type: ignore[no-any-return]
+    return request.app.state.uc
 
 
 def get_cache(request: Request) -> AccessCache:
-    return request.app.state.access  # type: ignore[no-any-return]
+    return request.app.state.access
 
 
 def get_upstream(request: Request) -> UpstreamGateway:
-    return request.app.state.upstream  # type: ignore[no-any-return]
+    return request.app.state.upstream
 
 
 def get_invocation(request: Request) -> ToolInvocation:
-    return request.app.state.invocation  # type: ignore[no-any-return]
+    return request.app.state.invocation
 
 
 UcDep = Annotated[UserCenter, Depends(get_uc)]

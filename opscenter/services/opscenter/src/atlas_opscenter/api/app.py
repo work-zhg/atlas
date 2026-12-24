@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from ..access import AuthzSnapshotClient, CatalogSync, ModuleCatalog, PrincipalResolver
 from ..db.session import get_sessionmaker
+from ..errors import CATALOG
 from ..gateway import OpsClient, SystemRegistry
 from ..params import ops_config, params_engine
 from ..settings import OpsSettings, get_settings
@@ -124,5 +125,5 @@ def create_app(
         ).router
     )
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     return app

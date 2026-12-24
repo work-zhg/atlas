@@ -24,9 +24,8 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { RestMappingFields, annotationsOf, previewSchema, restMappingOf } from "@atlas/mcp-forms-ui";
+import { type GwGrpcMapping, RestMappingFields, annotationsOf, previewSchema, restMappingOf } from "@atlas/mcp-forms-ui";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { useMcpServer } from "@/api/catalog";
@@ -76,7 +75,6 @@ import { ServiceGrants } from "./McpGrants";
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
-  const router = useRouter();
   const { modal, message } = AntdApp.useApp();
   const detailQ = useGwService(name);
   const actions = useGwServiceActions(name);
@@ -173,16 +171,23 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
 
 // ═══════════════════════════════════════════════ 工具
 
+/** gRPC 服务的工具一定有映射（网关从服务定义里读出来的） */
+const grpcMappingOf = (t: GwTool) => t.mapping as unknown as GwGrpcMapping;
+
 function mappingCell(s: GwServiceDetail, t: GwTool) {
-  const m = t.mapping ?? {};
-  if (s.kind === "rest") return <code>{`${String(m.method ?? "")} ${String(m.path ?? "")}`}</code>;
-  if (s.kind === "grpc")
+  if (s.kind === "rest") {
+    const m = restMappingOf(t.mapping);
+    return <code>{`${m.method} ${m.path}`}</code>;
+  }
+  if (s.kind === "grpc") {
+    const m = grpcMappingOf(t);
     return (
       <span>
-        <code>{String(m.method ?? "")}</code>
-        {m.stream && m.stream !== "unary" ? <Tag style={{ marginLeft: 4 }}>{STREAM_LABEL[String(m.stream)]}</Tag> : null}
+        <code>{m.method}</code>
+        {m.stream !== "unary" && <Tag style={{ marginLeft: 4 }}>{STREAM_LABEL[m.stream]}</Tag>}
       </span>
     );
+  }
   return <span className={styles.muted}>服务自带</span>;
 }
 
@@ -392,8 +397,8 @@ function ToolModal({ service: s, tool: t, onClose }: { service: GwServiceDetail;
   };
 
   if (!editable && t) {
-    const m = t.mapping ?? {};
     const base = String(s.connection.base_url ?? "");
+    const saved = restMappingOf(t.mapping);
     return (
       <Modal open width={820} title={`${s.name} · ${t.name}`} onCancel={onClose} footer={<Button onClick={onClose}>关闭</Button>}>
         <div className={styles.kv}>
@@ -417,9 +422,9 @@ function ToolModal({ service: s, tool: t, onClose }: { service: GwServiceDetail;
           <span>映射到</span>
           <span>
             {s.kind === "rest" ? (
-              <code>{`${String(m.method ?? "")} ${base}${String(m.path ?? "")}`}</code>
+              <code>{`${saved.method} ${base}${saved.path}`}</code>
             ) : s.kind === "grpc" ? (
-              <code>{`${String(m.method ?? "")}（${STREAM_LABEL[String(m.stream)] ?? ""}）`}</code>
+              <code>{`${grpcMappingOf(t).method}（${STREAM_LABEL[grpcMappingOf(t).stream]}）`}</code>
             ) : (
               <>
                 <code>{String(s.connection.url ?? "")}</code> 的同名工具
@@ -523,18 +528,18 @@ function ToolModal({ service: s, tool: t, onClose }: { service: GwServiceDetail;
             <div className={styles.secTitle}>方法</div>
             <div className={styles.kv}>
               <span>gRPC 方法</span>
-              <code>{String(t.mapping?.method ?? "")}</code>
+              <code>{grpcMappingOf(t).method}</code>
             </div>
             <div className={styles.kv}>
               <span>流式</span>
               <span>
-                {STREAM_LABEL[String(t.mapping?.stream)] ?? ""}
-                {t.mapping?.stream === "server" ? " · 流里的消息合并成数组返回" : ""}
+                {STREAM_LABEL[grpcMappingOf(t).stream]}
+                {grpcMappingOf(t).stream === "server" ? " · 流里的消息合并成数组返回" : ""}
               </span>
             </div>
             <div className={styles.kv}>
               <span>请求消息</span>
-              <code>{String(t.mapping?.request ?? "")}</code>
+              <code>{grpcMappingOf(t).request}</code>
             </div>
             <div style={{ marginTop: 12 }}>
               <ParamTable schema={t.input_schema} />

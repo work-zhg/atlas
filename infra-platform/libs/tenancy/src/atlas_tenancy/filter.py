@@ -23,6 +23,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
+from sqlalchemy.orm.attributes import get_history
 from sqlalchemy.sql import visitors
 
 from .context import SystemReason, TenantViolation, raw_scope
@@ -147,10 +148,7 @@ class TenantFilter:
                     f"在租户 {scope} 的上下文里写入别的租户的 {type(obj).__name__}",
                 )
         for obj in session.dirty:
-            if (
-                isinstance(obj, TenantOwned)
-                and sa.inspect(obj).attrs.tenant_uuid.history.has_changes()
-            ):
+            if isinstance(obj, TenantOwned) and get_history(obj, "tenant_uuid").has_changes():
                 raise TenantViolation(
                     TenantViolation.CROSS_TENANT, f"{type(obj).__name__} 的租户建好后不能改"
                 )

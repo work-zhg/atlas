@@ -21,7 +21,7 @@ import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 
 from opentelemetry.trace import Span
 
@@ -70,6 +70,15 @@ def _by_segment(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
+class StageOut(TypedDict):
+    name: str
+    dataset_uuid: str | None
+    elapsed_ms: float
+    attrs: dict[str, Any]
+    count: int
+    items: list[dict[str, Any]]
+
+
 @dataclass
 class Stage:
     name: str
@@ -99,7 +108,7 @@ class Stage:
             if any(contents):
                 set_content(self.span, output=contents, level="full")
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> StageOut:
         return {
             "name": self.name,
             "dataset_uuid": self.dataset_uuid,
@@ -143,5 +152,5 @@ class RetrievalRecorder:
         if st.items is None:  # 只计时、不产出候选的环节（如查询向量）不进漏斗
             self.stages.remove(st)
 
-    def dump(self) -> list[dict[str, Any]]:
+    def dump(self) -> list[StageOut]:
         return [s.as_dict() for s in self.stages]

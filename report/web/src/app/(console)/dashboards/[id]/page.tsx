@@ -117,7 +117,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
   const copy = async () => {
     setBusy(true);
     try {
-      const d = await api.post<Dashboard>(`/dashboards/${board.dashboard_uuid}/copy`, {});
+      const d = await api.post(`/dashboards/${board.dashboard_uuid}/copy`, {});
       await qc.invalidateQueries({ queryKey: ["dashboards"] });
       message.success("已复制");
       router.push(`/dashboards/${d.dashboard_uuid}/edit`);

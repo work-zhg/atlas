@@ -13,7 +13,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import ClassVar
 from uuid import UUID
 
 from atlas_base import uuid7
@@ -92,7 +91,7 @@ class Instance(TenantOwned, Timestamps, Base):
             "human_username_rule IN ('same_as_account','email_prefix')", name="rule_enum"
         ),
     )
-    __mapper_args__: ClassVar[dict[str, object]] = {"version_id_col": row_version}
+    __mapper_args__ = {"version_id_col": row_version}  # noqa: RUF012 —— SQLAlchemy 规定的名字
 
     @property
     def credential(self) -> HostCredential:

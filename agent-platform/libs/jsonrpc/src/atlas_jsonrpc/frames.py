@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeIs
 
 from .errors import ErrorCode, RpcFault
 
@@ -82,7 +82,7 @@ class InvalidFrame(Exception):
         self.reply = reply
 
 
-def _is_id(value: Any) -> bool:
+def _is_id(value: Any) -> TypeIs[int | str]:
     # bool 是 int 的子类，要单独排除
     return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
 

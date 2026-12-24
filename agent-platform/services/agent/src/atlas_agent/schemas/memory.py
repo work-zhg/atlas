@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SkipValidation
 
 __all__ = [
     "BackfillListOut",
     "BackfillOut",
     "BackfillSeenIn",
+    "BackfillSeenOut",
     "EntryCreate",
     "EntryDetailOut",
     "EntryListOut",
@@ -29,6 +30,11 @@ __all__ = [
     "TopicPatch",
     "WriteOut",
 ]
+
+
+#: 谁写的：用户亲自、Agent、会话后补记
+type MemorySource = Literal["user", "agent", "backfill"]
+type EntryStatus = Literal["active", "deleted"]
 
 
 class TopicOut(BaseModel):
@@ -55,12 +61,11 @@ class EntryOut(BaseModel):
     topic: str | None
     #: 信息成立的时间
     occurred_at: str
-    #: user = 用户亲自 / agent = Agent 写入 / backfill = 会话后补记
-    source: str
+    #: 没记的为空
+    source: MemorySource | None
     #: 出处，例如 {"thread": 会话 id, "run": run id}
     origin: dict[str, Any] | None = None
-    #: active | deleted
-    status: str
+    status: EntryStatus
     superseded_by: int | None = None
     retired_at: str | None = None
     created_at: str | None = None
@@ -124,12 +129,13 @@ class PurgeOut(BaseModel):
 
 class RevisionOut(BaseModel):
     id: str
-    kind: str
+    #: 写入、撤销、恢复、换主题、拆主题
+    kind: Literal["write", "undo", "restore", "move", "split"]
     topic: str | None
     removed: list[int]
     added: list[int]
     occurred_at: str
-    source: str | None
+    source: MemorySource | None
     origin: dict[str, Any] | None = None
     undoes: str | None = None
     undone_by: str | None = None
@@ -151,19 +157,44 @@ class MemorySettingsIn(BaseModel):
     paused: bool
 
 
+class BackfillWritten(TypedDict):
+    """补记写进去的一条。"""
+
+    scope: str
+    topic: str
+    #: 只删没写时为空
+    number: int | None
+    content: str
+    removed: list[int]
+    #: 撤销用
+    revision: str | None
+
+
+class BackfillSplit(TypedDict):
+    """补记把一个写满的主题拆成了哪几个。"""
+
+    scope: str
+    topic: str
+    into: list[str]
+
+
 class BackfillOut(BaseModel):
     id: UUID
     thread_id: UUID
     created_at: str
     seen_at: str | None
-    #: [{scope, topic, number, content, revision}]
-    written: list[dict[str, Any]]
-    #: [{scope, topic, into}]
-    split: list[dict[str, Any]]
+    #: 按当时的写法存的，不校验
+    written: Annotated[list[BackfillWritten], SkipValidation]
+    split: Annotated[list[BackfillSplit], SkipValidation]
 
 
 class BackfillListOut(BaseModel):
     data: list[BackfillOut]
+
+
+class BackfillSeenOut(BaseModel):
+    #: 标了几条
+    updated: int
 
 
 class BackfillSeenIn(BaseModel):

@@ -138,7 +138,7 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
   const test = async () => {
     setTesting(true);
     try {
-      setReport(await api.post<TestReport>(conn ? `/connections/${conn.conn_uuid}/test` : "/connections/test", body()));
+      setReport(await api.post(conn ? `/connections/${conn.conn_uuid}/test` : "/connections/test", body()));
     } catch (e) {
       message.error(errorText(e));
     } finally {
@@ -150,8 +150,8 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
     setSaving(true);
     try {
       const out = conn
-        ? await api.put<{ connection: Connection; report: TestReport | null }>(`/connections/${conn.conn_uuid}`, body())
-        : await api.post<{ connection: Connection; report: TestReport }>("/connections", body());
+        ? await api.put(`/connections/${conn.conn_uuid}`, body())
+        : await api.post("/connections", body());
       await qc.invalidateQueries({ queryKey: ["connections"] });
       message.success(conn ? "已保存" : "已添加");
       onSaved(out.connection);

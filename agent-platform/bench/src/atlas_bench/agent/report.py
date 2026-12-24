@@ -353,11 +353,11 @@ def _sections(run_dir: Path, summary: dict[str, Any]) -> list[tuple[str, str | T
         by_cat = {t["id"]: t["category"] for t in tasks}
         rows = []
         for c in cats:
-            row: list[Any] = [c]
+            cat_row: list[Any] = [c]
             for v in order:
                 vals = [s for t, s in summary["task_success"][v].items() if by_cat.get(t) == c]
-                row.append(_pct(mean(vals)) if vals else "—")
-            rows.append(row)
+                cat_row.append(_pct(mean(vals)) if vals else "—")
+            rows.append(cat_row)
         secs.append(("按类别", (["类别", *order], rows)))
 
     per_task_rows = []
@@ -365,10 +365,10 @@ def _sections(run_dir: Path, summary: dict[str, Any]) -> list[tuple[str, str | T
         row: list[Any] = [t["id"], t["category"]]
         for v in order:
             rs = [r for r in data.get(v, []) if r.task_id == t["id"]]
-            ok = sum(r.passed for r in rs if r.outcome != "infra_error")
+            passed = sum(r.passed for r in rs if r.outcome != "infra_error")
             n = sum(1 for r in rs if r.outcome != "infra_error")
             infra = sum(1 for r in rs if r.outcome == "infra_error")
-            row.append(f"{ok}/{n}" + (f"（+{infra} 平台错误）" if infra else ""))
+            row.append(f"{passed}/{n}" + (f"（+{infra} 平台错误）" if infra else ""))
         per_task_rows.append(row)
     secs.append(("逐题", (["任务", "类别", *order], per_task_rows)))
 
@@ -382,11 +382,11 @@ def _sections(run_dir: Path, summary: dict[str, Any]) -> list[tuple[str, str | T
                 for x in r.expectations:
                     descs.setdefault(x["desc"], {}).setdefault(v, []).append(bool(x["ok"]))
         for desc, by_v in descs.items():
-            row: list[Any] = [t["id"], desc]
+            desc_row: list[Any] = [t["id"], desc]
             for v in order:
                 oks = by_v.get(v, [])
-                row.append(f"{sum(oks)}/{len(oks)}" if oks else "—")
-            expect_rows.append(row)
+                desc_row.append(f"{sum(oks)}/{len(oks)}" if oks else "—")
+            expect_rows.append(desc_row)
     if expect_rows:
         secs.append(("过程断言（通过次数 / 检查次数）", (["任务", "断言", *order], expect_rows)))
 

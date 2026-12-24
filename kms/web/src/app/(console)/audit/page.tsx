@@ -14,7 +14,6 @@ import { Suspense, useState } from "react";
 import { AuditLocked, AuditTable } from "@/components/AuditTable";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import type { AuditPage as Page, KeyList } from "@/lib/types";
 
 export default function AuditPage() {
   return (
@@ -38,11 +37,11 @@ function Audit() {
 
   const list = useQuery({
     queryKey: ["audit", category, outcome, key, caller, q, page],
-    queryFn: () => api.get<Page>("/audit", { category, outcome, key, caller, q, page, size: PAGE_SIZE }),
+    queryFn: () => api.get("/audit", { category, outcome, key, caller, q, page, size: PAGE_SIZE }),
     enabled: can,
   });
-  const callers = useQuery({ queryKey: ["audit-callers"], queryFn: () => api.get<string[]>("/audit/callers"), enabled: can });
-  const keys = useQuery({ queryKey: ["keys"], queryFn: () => api.get<KeyList>("/keys"), enabled: can });
+  const callers = useQuery({ queryKey: ["audit-callers"], queryFn: () => api.get("/audit/callers"), enabled: can });
+  const keys = useQuery({ queryKey: ["keys"], queryFn: () => api.get("/keys"), enabled: can });
 
   if (!can) return <AuditLocked />;
 

@@ -5,7 +5,7 @@ MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转
 ## 用户中心登记
 
 代码里只有判断用到的编码（`atlas_mcpgateway/access/authorization.py`、`access/usercenter.py`），不往用户中心登记。下面这些由
-运营人员在运营中心「应用目录」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
+运营人员在用户中心运营「应用目录」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
 
 **应用**
 
@@ -13,7 +13,7 @@ MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转
 |---|---|---|
 | `mcp-gateway` | MCP 网关 | MCP 服务的唯一入口：连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用 |
 
-应用编码由系统参数 `uc.app_code` 决定（默认 `mcp-gateway`，运营中心「系统参数」里改）。
+应用编码由系统参数 `uc.app_code` 决定（默认 `mcp-gateway`，运营应用「系统参数」里改）。
 
 **操作码**
 

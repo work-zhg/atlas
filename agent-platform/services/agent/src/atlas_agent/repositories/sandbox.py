@@ -11,6 +11,7 @@ import builtins
 from datetime import datetime
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,4 +93,4 @@ class SandboxEventLog:
         result = await self._session.execute(
             delete(SandboxEvent).where(SandboxEvent.occurred_at < before)
         )
-        return int(getattr(result, "rowcount", 0) or 0)
+        return affected(result)

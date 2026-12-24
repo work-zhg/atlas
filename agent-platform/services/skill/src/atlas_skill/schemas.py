@@ -159,6 +159,15 @@ class SkillVersionSummary(BaseModel):
     published_at: datetime | None = None
 
 
+class MeOut(BaseModel):
+    """当前登录人能做什么：页面据此显不显示入口和按钮（权限仍在各接口上判）。"""
+
+    uid: str
+    can_upload: bool
+    can_review: bool
+    can_audit: bool
+
+
 class SkillSummaryOut(BaseModel):
     """技能列表里的一项。全部版本、文件清单、检查结果用 GET /skills/{slug} 取。"""
 

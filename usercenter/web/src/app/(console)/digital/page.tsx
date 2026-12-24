@@ -25,13 +25,7 @@ import { PersonCell, StatusTag } from "@/components/common";
 import { useUserActions } from "@/components/userActions";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
-import type { User } from "@/lib/types";
-
-interface UserList {
-  total: number;
-  counts: Record<string, number>;
-  items: User[];
-}
+import type { Person, PersonCounts } from "@/lib/types";
 
 export default function DigitalPage() {
   const can = useCan();
@@ -43,10 +37,9 @@ export default function DigitalPage() {
   const actions = useUserActions();
   const list = useQuery({
     queryKey: ["users", "digital", status, q, page],
-    queryFn: () => api.get<UserList>("/users", { type: "digital", status, q, page, size: PAGE_SIZE }),
+    queryFn: () => api.get("/users", { type: "digital", status, q, page, size: PAGE_SIZE }),
   });
-  const counts = list.data?.counts ?? {};
-  const tab = (key: string, label: string) => ({ value: key, label, count: counts[key] ?? 0 });
+  const tab = (key: keyof PersonCounts, label: string) => ({ value: key, label, count: list.data?.counts[key] ?? 0 });
   return (
     <>
       <PageHead
@@ -57,7 +50,7 @@ export default function DigitalPage() {
         <SearchInput placeholder="搜索名称、账号" value={typed} onChange={setTyped} />
         <CountFilter value={status} onChange={setStatus} options={[tab("all", "全部"), tab("active", "正常"), tab("disabled", "已停用")]} />
       </ListToolbar>
-      <DataTable<User>
+      <DataTable<Person>
         rowKey="id"
         loading={list.isLoading}
         error={list.error}

@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
 import { useDashboardFeed, useDashboards, useDashboardSummary } from "@/lib/hooks";
-import type { Dashboard, DashboardBrief } from "@/lib/types";
+import type { DashboardBrief } from "@/lib/types";
 
 
 export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
@@ -91,7 +91,7 @@ export function NewDashboardModal({ open, onClose }: { open: boolean; onClose: (
     const v = await form.validateFields();
     setSaving(true);
     try {
-      const d = await api.post<Dashboard>("/dashboards", v);
+      const d = await api.post("/dashboards", v);
       await qc.invalidateQueries({ queryKey: ["dashboards"] });
       onClose();
       form.resetFields();

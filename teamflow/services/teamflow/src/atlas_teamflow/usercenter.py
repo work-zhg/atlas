@@ -11,11 +11,20 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_ucclient import AuthzSnapshot, Fault, Grant, UserCenterClient, UserCenterFault
+from atlas_ucclient import (
+    AuthzSnapshot,
+    Fault,
+    Grant,
+    GrantInfo,
+    HolderInfo,
+    TenantInfo,
+    UserCenterClient,
+    UserCenterFault,
+    UserInfo,
+)
 
 from .errors import Conflict, Forbidden, Invalid, NotFound, Upstream
 from .outbound import outbound_headers
@@ -62,15 +71,15 @@ class UserCenter:
     async def authz(self, uid: UUID) -> AuthzSnapshot:
         return await self._client.authz(uid)
 
-    async def users_by_id(self, uids: Sequence[UUID]) -> list[dict[str, Any]]:
-        """一批人的资料：[{id, name, account, status, …}]；查不到的不在结果里。"""
+    async def users_by_id(self, uids: Sequence[UUID]) -> list[UserInfo]:
+        """一批人的资料；查不到的不在结果里。"""
         return list((await self._client.users([str(u) for u in uids])).values())
 
-    async def search_users(self, q: str | None, *, size: int = 20) -> list[dict[str, Any]]:
+    async def search_users(self, q: str | None, *, size: int = 20) -> list[UserInfo]:
         return await self._client.search_users(q, size=size)
 
-    async def tenants(self) -> list[dict[str, Any]]:
-        """开通了 TeamFlow 的租户：[{id, code, name, status, is_system}]。"""
+    async def tenants(self) -> list[TenantInfo]:
+        """开通了 TeamFlow 的租户。"""
         return await self._client.tenants()
 
     # ───────────────────────────── 数据权限
@@ -96,13 +105,11 @@ class UserCenter:
         key = str(data_id)
         await self._client.write(code, {key: grants}, names={key: data_name}, operator=operator)
 
-    async def acl(self, code: str, data_id: UUID) -> list[dict[str, Any]]:
+    async def acl(self, code: str, data_id: UUID) -> list[GrantInfo]:
         return (await self._client.acl(code, [str(data_id)]))[str(data_id)]
 
-    async def holders(
-        self, code: str, data_id: UUID, min_level: str = "READ"
-    ) -> list[dict[str, Any]]:
-        """展开到人的持有人：[{user: {id, name, account}, permission}]。"""
+    async def holders(self, code: str, data_id: UUID, min_level: str = "READ") -> list[HolderInfo]:
+        """展开到人的持有人。"""
         return await self._client.holders(code, str(data_id), min_level=min_level)
 
     async def update_grant(self, acl_id: str, operator: UUID, *, permission: str) -> None:

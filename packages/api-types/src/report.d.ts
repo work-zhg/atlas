@@ -1,0 +1,2906 @@
+// 由 scripts/api_types.py 从后端的接口说明生成，不要手改。
+// 后端改了接口：uv run python scripts/api_types.py write report
+
+export interface paths {
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MeOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connection-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KindOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConnectionOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConnectionIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConnectionSavedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConnectionIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TestReportOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{conn_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConnectionOut"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConnectionIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConnectionUpdatedOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{conn_uuid}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ConnectionIn"] | null;
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TestReportOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{conn_uuid}/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableRow"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{conn_uuid}/tables/{table}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                    table: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableColumnsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    conn?: string | null;
+                    visibility?: components["schemas"]["Visibility"] | null;
+                    q?: string;
+                    readable?: "all" | "yes";
+                    sort?: "name" | "updated";
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DatasetIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetSummaryOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DatasetPatchIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VisibilityIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MetricIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/metrics/{metric_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                    metric_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MetricIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query: {
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                    metric_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 管理员打开数据集时核对一次表结构（第二个核对时机）。连不上时结果不变。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetCheckedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/fields/{code}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 删字段前列出影响面：数据集说哪些指标用到了它，看板说哪些图用到了这些指标或这个字段。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ImpactOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/fields/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query: {
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/columns/{column}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                    column: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VersionIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/columns/{column}/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                    column: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VersionIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/{dataset_uuid}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path: {
+                    dataset_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetUsageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TimePresetsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    view?: components["schemas"]["DashboardView"];
+                    group?: string | null;
+                    q?: string;
+                    editable?: boolean;
+                    sort?: "group" | "updated";
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DashboardIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardSummaryOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardOut"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DashboardDocIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ChartIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChartSavedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/charts/{chart_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                    chart_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ChartIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChartSavedOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query: {
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                    chart_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardOut"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/charts/{chart_uuid}/copy-to": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                    chart_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CopyToIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChartCopiedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PublishIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CopyIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/star": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StarIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: boolean;
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboards/{dashboard_uuid}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    dashboard_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ExportIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QueryIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChartDataOut"] | components["schemas"]["ChartFailedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/query/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TrialIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TrialValue"] | components["schemas"]["TrialError"] | components["schemas"]["FailedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/query/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 一个维度的取值，按出现的先后（有排序依据的按依据）。要能看这个数据集。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ValuesIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ValuesOut"] | components["schemas"]["FailedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/query/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 数据集预览：前 50 行（不聚合），隐藏的字段也列出来（预览本来就要能看数据）。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PreviewIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewOut"] | components["schemas"]["FailedOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/tenants/{tenant_uuid}/provided-connections/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tenant_uuid: string;
+                    provider: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProvidedConnectionIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegisteredOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tenant_uuid: string;
+                    provider: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/tenants/{tenant_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tenant_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantCreatedOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tenant_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantPurgeOut"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/tenant-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SetupItemOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigOut"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs/{key}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigRevisionOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs/{key}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RollbackIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConfigOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        BoardFilterOut: {
+            filter_uuid: string;
+            kind: components["schemas"]["FilterKind"];
+            title: string;
+            field_code: string | null;
+            props: {
+                [key: string]: unknown;
+            };
+            links: {
+                [key: string]: string | null;
+            };
+        };
+        ChartCopiedOut: {
+            chart: components["schemas"]["ChartOut"];
+            dashboard_uuid: string;
+        };
+        ChartDataOut: {
+            /** @constant */
+            ok: true;
+            result: components["schemas"]["QueryResult"] | null;
+            skipped: components["schemas"]["SkippedFilter"][];
+        };
+        ChartDoc: {
+            chart_uuid?: string | null;
+            title?: string;
+            query: components["schemas"]["StructuredQueryInput"];
+            view: {
+                [key: string]: unknown;
+            };
+            width?: number;
+            height?: number;
+            card_style?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        ChartFailedOut: {
+            /** @constant */
+            ok: false;
+            failure: components["schemas"]["QueryFailureOut"];
+            skipped: components["schemas"]["SkippedFilter"][];
+        };
+        ChartIn: {
+            chart_uuid?: string | null;
+            title?: string;
+            query: components["schemas"]["StructuredQueryInput"];
+            view: {
+                [key: string]: unknown;
+            };
+            width?: number;
+            height?: number;
+            card_style?: {
+                [key: string]: unknown;
+            } | null;
+            version: number;
+        };
+        ChartOut: {
+            chart_uuid: string;
+            title: string;
+            query: components["schemas"]["StructuredQuery"];
+            view: {
+                [key: string]: unknown;
+            };
+            width: number;
+            height: number;
+            card_style: {
+                [key: string]: unknown;
+            } | null;
+            position: number;
+        };
+        ChartSavedOut: {
+            chart: components["schemas"]["ChartOut"];
+            dashboard: components["schemas"]["DashboardOut"];
+        };
+        /** @description 上一次核对时表里的一列。 */
+        ColumnSnapshot: {
+            name: string;
+            db_type: string;
+            comment: string;
+        };
+        /** @enum {string} */
+        Compare: "yoy" | "pop";
+        /**
+         * @description 一个筛选条件。值永远作为参数传给库。
+         *
+         *     in / not_in   字段属于 / 不属于这些值
+         *     range         时间在 [values[0], values[1]) 里（ISO 日期，空 = 不限）
+         */
+        Condition: {
+            field: string;
+            /** @enum {string} */
+            op: "in" | "not_in" | "range";
+            values: (string | number | boolean | null)[];
+            /** @enum {string} */
+            source: "chart" | "board";
+        };
+        /**
+         * @description 一个筛选条件。值永远作为参数传给库。
+         *
+         *     in / not_in   字段属于 / 不属于这些值
+         *     range         时间在 [values[0], values[1]) 里（ISO 日期，空 = 不限）
+         */
+        ConditionInput: {
+            field: string;
+            /** @enum {string} */
+            op?: "in" | "not_in" | "range";
+            values?: (string | number | boolean | null)[];
+            /** @enum {string} */
+            source?: "chart" | "board";
+        };
+        ConfigOut: {
+            key: string;
+            type: string;
+            /** @description system = 系统参数；tenant = 租户设置 */
+            scope: string;
+            description: string;
+            default: unknown;
+            /** @description 库里覆盖的值；null = 用默认值（租户设置：用系统值） */
+            value: unknown | null;
+            /** @description 租户设置的系统值（看某个租户的值时才有） */
+            inherited: unknown | null;
+            effective: unknown;
+            overridden: boolean;
+            restart: boolean;
+            version: number;
+            updated_by: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ConfigRevisionOut: {
+            version: number;
+            value: unknown | null;
+            note: string;
+            changed_by: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @enum {string} */
+        ConnSource: "own" | "provided";
+        /** @enum {string} */
+        ConnStatus: "ok" | "unreachable" | "auth_failed" | "revoked";
+        ConnectionDatasets: {
+            conn_uuid: string;
+            name: string;
+            datasets: number;
+        };
+        ConnectionIn: {
+            name: string;
+            kind: components["schemas"]["DbKind"];
+            host: string;
+            port?: number | null;
+            database: string;
+            schema?: string | null;
+            ssl_mode?: components["schemas"]["SslMode"];
+            account: string;
+            password?: string | null;
+            description?: string | null;
+            timeout_s?: number | null;
+            max_concurrent?: number | null;
+            version?: number | null;
+        };
+        ConnectionOut: {
+            conn_uuid: string;
+            name: string;
+            description: string | null;
+            kind: components["schemas"]["DbKind"];
+            kind_text: string;
+            source: components["schemas"]["ConnSource"];
+            host: string | null;
+            port: number | null;
+            database: string | null;
+            schema: string | null;
+            ssl_mode: components["schemas"]["SslMode"];
+            account: string | null;
+            timeout_s: number;
+            max_concurrent: number;
+            server_version: string | null;
+            writable: boolean | null;
+            status: components["schemas"]["ConnStatus"];
+            status_reason: string | null;
+            checked_at: string | null;
+            created_by: string;
+            created_at: string;
+            version: number;
+            datasets: number | null;
+        };
+        ConnectionSavedOut: {
+            connection: components["schemas"]["ConnectionOut"];
+            report: components["schemas"]["TestReportOut"];
+        };
+        ConnectionUpdatedOut: {
+            connection: components["schemas"]["ConnectionOut"];
+            report: components["schemas"]["TestReportOut"] | null;
+        };
+        CopyIn: {
+            name?: string | null;
+        };
+        CopyToIn: {
+            /** Format: uuid */
+            target: string;
+            version: number;
+        };
+        DashboardBriefOut: {
+            dashboard_uuid: string;
+            name: string;
+            description: string | null;
+            group: string | null;
+            status: components["schemas"]["Status"];
+            owner_uid: string;
+            owner_name: string;
+            mine: boolean;
+            editable: boolean;
+            starred: boolean;
+            charts_count: number;
+            updated_at: string;
+            published_at: string | null;
+            version: number;
+        };
+        DashboardDocIn: {
+            name: string;
+            description?: string | null;
+            group?: string | null;
+            style?: {
+                [key: string]: unknown;
+            };
+            charts?: components["schemas"]["ChartDoc"][];
+            filters?: components["schemas"]["FilterDoc"][];
+            version: number;
+        };
+        DashboardGroup: {
+            name: string;
+            dashboards: number;
+        };
+        DashboardIn: {
+            name: string;
+            group?: string | null;
+            description?: string | null;
+        };
+        DashboardOut: {
+            dashboard_uuid: string;
+            name: string;
+            description: string | null;
+            group: string | null;
+            status: components["schemas"]["Status"];
+            owner_uid: string;
+            owner_name: string;
+            mine: boolean;
+            editable: boolean;
+            starred: boolean;
+            charts_count: number;
+            updated_at: string;
+            published_at: string | null;
+            version: number;
+            style: {
+                [key: string]: unknown;
+            };
+            charts: components["schemas"]["ChartOut"][];
+            filters: components["schemas"]["BoardFilterOut"][];
+            datasets: {
+                [key: string]: components["schemas"]["DefinitionOut"];
+            };
+        };
+        DashboardSummaryOut: {
+            counts: components["schemas"]["ViewCounts"];
+            groups: components["schemas"]["DashboardGroup"][];
+        };
+        /**
+         * @description 列表页的四个分类。
+         * @enum {string}
+         */
+        DashboardView: "all" | "starred" | "mine" | "draft";
+        DashboardsOut: {
+            items: components["schemas"]["DashboardBriefOut"][];
+            total: number;
+        };
+        /**
+         * @description 指标是什么数，只决定图表里的默认格式（显示格式在图表里配）。
+         * @enum {string}
+         */
+        DataType: "integer" | "decimal" | "percent";
+        DatasetBriefOut: {
+            dataset_uuid: string;
+            name: string;
+            description: string | null;
+            conn_uuid: string;
+            conn_name: string | null;
+            table: string;
+            visibility: components["schemas"]["Visibility"];
+            readable: boolean;
+            drifted: boolean;
+            created_by: string;
+            owner_name: string | null;
+            updated_at: string;
+            version: number;
+            fields: number;
+            metrics: number;
+        };
+        DatasetCheckedOut: {
+            dataset_uuid: string;
+            name: string;
+            description: string | null;
+            conn_uuid: string;
+            conn_name: string | null;
+            table: string;
+            visibility: components["schemas"]["Visibility"];
+            readable: boolean;
+            drifted: boolean;
+            created_by: string;
+            owner_name: string | null;
+            updated_at: string;
+            version: number;
+            time_field: string | null;
+            time_grain: components["schemas"]["TimeGrain"] | null;
+            fields: components["schemas"]["DatasetFieldOut"][];
+            metrics: components["schemas"]["DatasetMetric"][];
+            schema: components["schemas"]["TableDrift"];
+            checked: boolean;
+        };
+        DatasetFieldOut: {
+            code: string;
+            label: string;
+            kind: components["schemas"]["FieldKind"];
+            hidden: boolean;
+            order_by: string | null;
+            db_type: string;
+            missing: boolean;
+        };
+        DatasetIn: {
+            /** Format: uuid */
+            conn_uuid: string;
+            table: string;
+            name?: string | null;
+            description?: string | null;
+            visibility?: components["schemas"]["Visibility"];
+            time_field?: string | null;
+            time_grain?: components["schemas"]["TimeGrain"] | null;
+            metric_columns?: string[] | null;
+        };
+        DatasetMetric: {
+            metric_uuid: string;
+            name: string;
+            data_type: components["schemas"]["DataType"];
+            expr: string;
+            display: string;
+            description: string | null;
+            cols: string[];
+            error: string | null;
+            warnings: string[];
+        };
+        DatasetOut: {
+            dataset_uuid: string;
+            name: string;
+            description: string | null;
+            conn_uuid: string;
+            conn_name: string | null;
+            table: string;
+            visibility: components["schemas"]["Visibility"];
+            readable: boolean;
+            drifted: boolean;
+            created_by: string;
+            owner_name: string | null;
+            updated_at: string;
+            version: number;
+            time_field: string | null;
+            time_grain: components["schemas"]["TimeGrain"] | null;
+            fields: components["schemas"]["DatasetFieldOut"][];
+            metrics: components["schemas"]["DatasetMetric"][];
+            schema: components["schemas"]["TableDrift"];
+        };
+        DatasetPatchIn: {
+            name: string;
+            description?: string | null;
+            time_field?: string | null;
+            time_grain?: components["schemas"]["TimeGrain"] | null;
+            fields?: components["schemas"]["FieldIn"][] | null;
+            version: number;
+        };
+        DatasetSummaryOut: {
+            total: number;
+            connections: components["schemas"]["ConnectionDatasets"][];
+        };
+        DatasetUsageOut: {
+            items: components["schemas"]["UsageRow"][];
+            total: number;
+        };
+        DatasetsOut: {
+            items: components["schemas"]["DatasetBriefOut"][];
+            total: number;
+        };
+        /** @enum {string} */
+        DbKind: "postgresql" | "doris" | "starrocks";
+        DefinitionField: {
+            code: string;
+            label: string;
+            kind: components["schemas"]["FieldKind"];
+            hidden: boolean;
+        };
+        DefinitionMetric: {
+            metric_uuid: string;
+            name: string;
+            data_type: components["schemas"]["DataType"];
+            description: string | null;
+            display: string | null;
+            cols: string[];
+            error: string | null;
+        };
+        DefinitionOut: {
+            dataset_uuid: string;
+            name: string;
+            visibility: components["schemas"]["Visibility"];
+            readable: boolean;
+            time_field: string | null;
+            time_grain: components["schemas"]["TimeGrain"] | null;
+            missing: string[];
+            fields: components["schemas"]["DefinitionField"][];
+            metrics: components["schemas"]["DefinitionMetric"][];
+        };
+        DimRef: {
+            field: string;
+            grain: ("day" | "week" | "month" | "quarter" | "year") | null;
+        };
+        DimRefInput: {
+            field: string;
+            grain?: ("day" | "week" | "month" | "quarter" | "year") | null;
+        };
+        ExportIn: {
+            filters?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description 取不到数：不是报错，说清原因。 */
+        FailedOut: {
+            /** @constant */
+            ok: false;
+            failure: components["schemas"]["QueryFailureOut"];
+        };
+        /** @enum {string} */
+        FailureCode: "NO_PERMISSION" | "DATASET_DELETED" | "FIELD_CHANGED" | "METRIC_DELETED" | "METRIC_BROKEN" | "BAD_QUERY" | "CONNECTION_DELETED" | "CONNECTION_REVOKED" | "TIMEOUT" | "BUSY" | "UNREACHABLE" | "FAILED";
+        FieldIn: {
+            code: string;
+            label: string;
+            kind: components["schemas"]["FieldKind"];
+            hidden?: boolean;
+            order_by?: string | null;
+        };
+        /** @enum {string} */
+        FieldKind: "time" | "dimension" | "number";
+        FilterDoc: {
+            filter_uuid?: string | null;
+            /** @enum {string} */
+            kind: "time" | "dimension";
+            title: string;
+            field_code?: string | null;
+            props?: {
+                [key: string]: unknown;
+            };
+            links?: {
+                [key: string]: string | null;
+            };
+        };
+        /** @enum {string} */
+        FilterKind: "time" | "dimension";
+        ImpactChart: {
+            chart_uuid: string;
+            title: string;
+            dashboard_uuid: string;
+            dashboard_name: string;
+            owner_name: string;
+            status: components["schemas"]["Status"];
+        };
+        ImpactMetric: {
+            metric_uuid: string;
+            name: string;
+        };
+        ImpactOut: {
+            metrics: components["schemas"]["ImpactMetric"][];
+            charts: components["schemas"]["ImpactChart"][];
+        };
+        InstanceJobOut: {
+            type: string;
+            description: string;
+            /**
+             * @description instance = 每个实例各跑一份
+             * @constant
+             */
+            scope: "instance";
+            /** @description 两轮之间隔多久（秒） */
+            every: number;
+            /** @description 每轮在 every 上随机加减的秒数 */
+            jitter: number;
+            running: boolean;
+            /** @description 下一轮大约什么时候开始；正在跑时为空 */
+            next_fire_at: string | null;
+            runs: number;
+            failures: number;
+            /** @description 连续失败次数，成功一次就清零 */
+            consecutive_failures: number;
+            last_started_at: string | null;
+            last_finished_at: string | null;
+            last_duration_s: number | null;
+            last_error: string | null;
+        };
+        InstanceOut: {
+            instance: string;
+            /**
+             * Format: date-time
+             * @description 下面的数是什么时候的
+             */
+            reported_at: string;
+            jobs: components["schemas"]["InstanceJobOut"][];
+        };
+        JobsOut: {
+            /** @description 回应这个请求的实例 */
+            instance: string;
+            /** @description 回应这个请求的实例上的情况 */
+            jobs: components["schemas"]["InstanceJobOut"][];
+            /** @description 全部实例，含回应这个请求的 */
+            instances: components["schemas"]["InstanceOut"][];
+        };
+        /** @description 一种分析库；enabled=False 是还没支持的，界面上灰着。 */
+        KindOut: {
+            kind: string;
+            name: string;
+            port: number;
+            enabled: boolean;
+            note: string;
+        };
+        MeOut: {
+            uid: string;
+            name: string;
+            account: string;
+            tenant_uuid: string;
+            manager: boolean;
+        };
+        MetricIn: {
+            name: string;
+            data_type: components["schemas"]["DataType"];
+            expr: string;
+            description?: string | null;
+            version: number;
+        };
+        PreviewColumn: {
+            key: string;
+            label: string;
+        };
+        PreviewIn: {
+            /** Format: uuid */
+            dataset: string;
+        };
+        PreviewOut: {
+            /** @constant */
+            ok: true;
+            columns: components["schemas"]["PreviewColumn"][];
+            rows: (string | number | boolean | null)[][];
+        };
+        ProvidedConnectionIn: {
+            name: string;
+            kind: components["schemas"]["DbKind"];
+            host: string;
+            port: number;
+            database: string;
+            schema?: string | null;
+            ssl_mode?: components["schemas"]["SslMode"];
+            account: string;
+            /** Format: password */
+            password: string;
+            description?: string | null;
+        };
+        PublishIn: {
+            published: boolean;
+            version: number;
+        };
+        QueryFailureOut: {
+            code: components["schemas"]["FailureCode"];
+            message: string;
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        QueryIn: {
+            dashboard?: string | null;
+            chart?: string | null;
+            query?: components["schemas"]["StructuredQueryInput"] | null;
+            filters?: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            variant?: "main" | "spark";
+            compare?: components["schemas"]["Compare"] | null;
+            refresh?: boolean;
+        };
+        QueryResult: {
+            columns: components["schemas"]["ResultColumn"][];
+            rows: (string | number | boolean | null)[][];
+            truncated: boolean;
+            limit: number;
+            cached: boolean;
+            fetched_at: string;
+            compare_rows: (string | number | boolean | null)[][] | null;
+            compare_note: string | null;
+        };
+        RegisteredOut: {
+            uuid: string;
+            server_version: string | null;
+        };
+        ResultColumn: {
+            key: string;
+            /** @enum {string} */
+            kind: "dim" | "time" | "metric";
+            label: string;
+            field: string | null;
+            metric: string | null;
+            data_type: components["schemas"]["DataType"] | null;
+        };
+        RollbackIn: {
+            to_version: number;
+            expected_version: number;
+        };
+        SetIn: {
+            value?: unknown | null;
+            expected_version: number;
+            note?: string;
+        };
+        SetupItemOut: {
+            code: string;
+            name: string;
+            description: string;
+            default_on: boolean;
+        };
+        SetupOutcomeOut: {
+            item: string;
+            status: components["schemas"]["SetupStatus"];
+            note: string;
+        };
+        /** @enum {string} */
+        SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
+        /** @description 对这张图不起作用的一个筛选器，和原因。 */
+        SkippedFilter: {
+            filter: string;
+            title: string;
+            reason: string;
+        };
+        Sort: {
+            by: string;
+            /** @enum {string} */
+            dir: "asc" | "desc";
+        };
+        SortInput: {
+            by: string;
+            /** @enum {string} */
+            dir?: "asc" | "desc";
+        };
+        /** @enum {string} */
+        SslMode: "disable" | "require";
+        StarIn: {
+            on: boolean;
+        };
+        /** @enum {string} */
+        Status: "draft" | "published";
+        StructuredQuery: {
+            /** Format: uuid */
+            dataset: string;
+            dims: components["schemas"]["DimRef"][];
+            metrics: string[];
+            filters: components["schemas"]["Condition"][];
+            sort: components["schemas"]["Sort"] | null;
+            limit: number;
+        };
+        StructuredQueryInput: {
+            /** Format: uuid */
+            dataset: string;
+            dims?: components["schemas"]["DimRefInput"][];
+            metrics?: string[];
+            filters?: components["schemas"]["ConditionInput"][];
+            sort?: components["schemas"]["SortInput"] | null;
+            limit?: number;
+        };
+        TableColumn: {
+            name: string;
+            db_type: string;
+            comment: string;
+            label: string;
+            kind: components["schemas"]["FieldKind"];
+        };
+        TableColumnsOut: {
+            table: string;
+            columns: components["schemas"]["TableColumn"][];
+        };
+        TableDrift: {
+            missing: string[];
+            added: string[];
+            ignored: string[];
+            checked_at: string | null;
+            snapshot: components["schemas"]["ColumnSnapshot"][];
+        };
+        TableRow: {
+            name: string;
+            comment: string;
+            rows: number | null;
+            datasets: string[];
+        };
+        TenantCreatedOut: {
+            tenant_uuid: string;
+            setup: components["schemas"]["SetupOutcomeOut"][];
+        };
+        TenantPurgeOut: {
+            deleted: {
+                [key: string]: number;
+            };
+            remaining: boolean;
+        };
+        /** @enum {string} */
+        TestFailure: "unsafe_address" | "unreachable" | "auth_failed" | "no_database" | "failed";
+        TestReportOut: {
+            ok: boolean;
+            version: string | null;
+            tables: number | null;
+            writable: boolean | null;
+            failure: components["schemas"]["TestFailure"] | null;
+            message: string;
+        };
+        /**
+         * @description 数据按什么粒度更新：决定看板的时间筛选给按日还是按月的范围。
+         * @enum {string}
+         */
+        TimeGrain: "day" | "month";
+        TimePreset: {
+            id: string;
+            label: string;
+        };
+        TimePresetsOut: {
+            month: components["schemas"]["TimePreset"][];
+            day: components["schemas"]["TimePreset"][];
+        };
+        /** @description 算不了：为什么、错在表达式的第几个字符。 */
+        TrialError: {
+            /** @constant */
+            ok: false;
+            error: string;
+            pos: number;
+        };
+        TrialIn: {
+            /** Format: uuid */
+            dataset: string;
+            expr: string;
+            by?: string | null;
+        };
+        /** @description 试算结果：整体的值、按一个维度的值、推荐的数据类型、提醒。 */
+        TrialValue: {
+            /** @constant */
+            ok: true;
+            value: string | number | boolean | null;
+            groups: (string | number | boolean | null)[][];
+            suggested_type: components["schemas"]["DataType"];
+            warnings: string[];
+            expr: string;
+            display: string;
+        };
+        UsageRow: {
+            chart_uuid: string;
+            title: string;
+            dashboard_uuid: string | null;
+            dashboard_name: string;
+            owner_name: string;
+            status: components["schemas"]["Status"];
+        };
+        ValuesIn: {
+            /** Format: uuid */
+            dataset: string;
+            field: string;
+            q?: string | null;
+        };
+        ValuesOut: {
+            /** @constant */
+            ok: true;
+            values: (string | number | boolean | null)[];
+            truncated: boolean;
+        };
+        VersionIn: {
+            version: number;
+        };
+        /** @description 列表页四个分类各有几个看板（DashboardView）。 */
+        ViewCounts: {
+            all: number;
+            starred: number;
+            mine: number;
+            draft: number;
+        };
+        /** @enum {string} */
+        Visibility: "public" | "private";
+        VisibilityIn: {
+            visibility: components["schemas"]["Visibility"];
+            version: number;
+        };
+    };
+    responses: never;
+    parameters: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type BoardFilterOut = components['schemas']['BoardFilterOut'];
+export type ChartCopiedOut = components['schemas']['ChartCopiedOut'];
+export type ChartDataOut = components['schemas']['ChartDataOut'];
+export type ChartDoc = components['schemas']['ChartDoc'];
+export type ChartFailedOut = components['schemas']['ChartFailedOut'];
+export type ChartIn = components['schemas']['ChartIn'];
+export type ChartOut = components['schemas']['ChartOut'];
+export type ChartSavedOut = components['schemas']['ChartSavedOut'];
+export type ColumnSnapshot = components['schemas']['ColumnSnapshot'];
+export type Compare = components['schemas']['Compare'];
+export type Condition = components['schemas']['Condition'];
+export type ConditionInput = components['schemas']['ConditionInput'];
+export type ConfigOut = components['schemas']['ConfigOut'];
+export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
+export type ConnSource = components['schemas']['ConnSource'];
+export type ConnStatus = components['schemas']['ConnStatus'];
+export type ConnectionDatasets = components['schemas']['ConnectionDatasets'];
+export type ConnectionIn = components['schemas']['ConnectionIn'];
+export type ConnectionOut = components['schemas']['ConnectionOut'];
+export type ConnectionSavedOut = components['schemas']['ConnectionSavedOut'];
+export type ConnectionUpdatedOut = components['schemas']['ConnectionUpdatedOut'];
+export type CopyIn = components['schemas']['CopyIn'];
+export type CopyToIn = components['schemas']['CopyToIn'];
+export type DashboardBriefOut = components['schemas']['DashboardBriefOut'];
+export type DashboardDocIn = components['schemas']['DashboardDocIn'];
+export type DashboardGroup = components['schemas']['DashboardGroup'];
+export type DashboardIn = components['schemas']['DashboardIn'];
+export type DashboardOut = components['schemas']['DashboardOut'];
+export type DashboardSummaryOut = components['schemas']['DashboardSummaryOut'];
+export type DashboardView = components['schemas']['DashboardView'];
+export type DashboardsOut = components['schemas']['DashboardsOut'];
+export type DataType = components['schemas']['DataType'];
+export type DatasetBriefOut = components['schemas']['DatasetBriefOut'];
+export type DatasetCheckedOut = components['schemas']['DatasetCheckedOut'];
+export type DatasetFieldOut = components['schemas']['DatasetFieldOut'];
+export type DatasetIn = components['schemas']['DatasetIn'];
+export type DatasetMetric = components['schemas']['DatasetMetric'];
+export type DatasetOut = components['schemas']['DatasetOut'];
+export type DatasetPatchIn = components['schemas']['DatasetPatchIn'];
+export type DatasetSummaryOut = components['schemas']['DatasetSummaryOut'];
+export type DatasetUsageOut = components['schemas']['DatasetUsageOut'];
+export type DatasetsOut = components['schemas']['DatasetsOut'];
+export type DbKind = components['schemas']['DbKind'];
+export type DefinitionField = components['schemas']['DefinitionField'];
+export type DefinitionMetric = components['schemas']['DefinitionMetric'];
+export type DefinitionOut = components['schemas']['DefinitionOut'];
+export type DimRef = components['schemas']['DimRef'];
+export type DimRefInput = components['schemas']['DimRefInput'];
+export type ExportIn = components['schemas']['ExportIn'];
+export type FailedOut = components['schemas']['FailedOut'];
+export type FailureCode = components['schemas']['FailureCode'];
+export type FieldIn = components['schemas']['FieldIn'];
+export type FieldKind = components['schemas']['FieldKind'];
+export type FilterDoc = components['schemas']['FilterDoc'];
+export type FilterKind = components['schemas']['FilterKind'];
+export type ImpactChart = components['schemas']['ImpactChart'];
+export type ImpactMetric = components['schemas']['ImpactMetric'];
+export type ImpactOut = components['schemas']['ImpactOut'];
+export type InstanceJobOut = components['schemas']['InstanceJobOut'];
+export type InstanceOut = components['schemas']['InstanceOut'];
+export type JobsOut = components['schemas']['JobsOut'];
+export type KindOut = components['schemas']['KindOut'];
+export type MeOut = components['schemas']['MeOut'];
+export type MetricIn = components['schemas']['MetricIn'];
+export type PreviewColumn = components['schemas']['PreviewColumn'];
+export type PreviewIn = components['schemas']['PreviewIn'];
+export type PreviewOut = components['schemas']['PreviewOut'];
+export type ProvidedConnectionIn = components['schemas']['ProvidedConnectionIn'];
+export type PublishIn = components['schemas']['PublishIn'];
+export type QueryFailureOut = components['schemas']['QueryFailureOut'];
+export type QueryIn = components['schemas']['QueryIn'];
+export type QueryResult = components['schemas']['QueryResult'];
+export type RegisteredOut = components['schemas']['RegisteredOut'];
+export type ResultColumn = components['schemas']['ResultColumn'];
+export type RollbackIn = components['schemas']['RollbackIn'];
+export type SetIn = components['schemas']['SetIn'];
+export type SetupItemOut = components['schemas']['SetupItemOut'];
+export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
+export type SetupStatus = components['schemas']['SetupStatus'];
+export type SkippedFilter = components['schemas']['SkippedFilter'];
+export type Sort = components['schemas']['Sort'];
+export type SortInput = components['schemas']['SortInput'];
+export type SslMode = components['schemas']['SslMode'];
+export type StarIn = components['schemas']['StarIn'];
+export type Status = components['schemas']['Status'];
+export type StructuredQuery = components['schemas']['StructuredQuery'];
+export type StructuredQueryInput = components['schemas']['StructuredQueryInput'];
+export type TableColumn = components['schemas']['TableColumn'];
+export type TableColumnsOut = components['schemas']['TableColumnsOut'];
+export type TableDrift = components['schemas']['TableDrift'];
+export type TableRow = components['schemas']['TableRow'];
+export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
+export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
+export type TestFailure = components['schemas']['TestFailure'];
+export type TestReportOut = components['schemas']['TestReportOut'];
+export type TimeGrain = components['schemas']['TimeGrain'];
+export type TimePreset = components['schemas']['TimePreset'];
+export type TimePresetsOut = components['schemas']['TimePresetsOut'];
+export type TrialError = components['schemas']['TrialError'];
+export type TrialIn = components['schemas']['TrialIn'];
+export type TrialValue = components['schemas']['TrialValue'];
+export type UsageRow = components['schemas']['UsageRow'];
+export type ValuesIn = components['schemas']['ValuesIn'];
+export type ValuesOut = components['schemas']['ValuesOut'];
+export type VersionIn = components['schemas']['VersionIn'];
+export type ViewCounts = components['schemas']['ViewCounts'];
+export type Visibility = components['schemas']['Visibility'];
+export type VisibilityIn = components['schemas']['VisibilityIn'];
+export type $defs = Record<string, never>;
+export type operations = Record<string, never>;

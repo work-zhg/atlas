@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,4 +75,4 @@ class KeyRepository:
             .values(state=VersionState.DESTROYED.value, destroyed_at=now, state_changed_at=now)
             .execution_options(synchronize_session=False)
         )
-        return bool(res.rowcount)  # type: ignore[attr-defined]
+        return bool(affected(res))

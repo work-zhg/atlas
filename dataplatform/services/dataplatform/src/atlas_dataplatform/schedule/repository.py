@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
+from atlas_servicekit import affected
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -103,7 +104,7 @@ class BatchRepository:
             .where(Batch.batch_uuid == batch_uuid, Batch.recounted_at.is_(None))
             .values(recounted_at=utcnow(), updated_at=utcnow())
         )
-        return result.rowcount == 1
+        return affected(result) == 1
 
     async def get(self, batch_uuid: UUID, *, lock: bool = False) -> Batch | None:
         stmt = select(Batch).where(Batch.batch_uuid == batch_uuid)

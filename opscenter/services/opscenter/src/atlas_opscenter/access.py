@@ -20,7 +20,7 @@ import logging
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -148,18 +148,12 @@ class OpsPrincipal:
 class AccessPolicy:
     """唯一的判断规则：模块级别 ≥ 这个动作要的级别。跨模块的只有查运营审计，判操作码。"""
 
-    _TEXT: ClassVar[dict[Level, str]] = {
-        Level.READ: "只读",
-        Level.WRITE: "读写",
-        Level.OWNER: "Owner",
-    }
-
     @classmethod
     def require(cls, principal: OpsPrincipal, module: OpsModule, need: Level) -> None:
         if principal.grants.level(module) < need:
             raise Forbidden(
                 "MODULE_FORBIDDEN",
-                f"你在「{module.name}」的权限不够（要{cls._TEXT[need]}）",
+                f"你在「{module.name}」的权限不够（要{need.text}）",
                 module=module.code,
                 need=need.name,
             )
@@ -288,7 +282,7 @@ class CatalogSync(Job):
         app = await uc.upsert_app(APP_CODE, self.spec())
         # 逐个：只有系统租户会往下走，全平台就一个
         for t in await uc.tenants():
-            if not t.get("is_system"):
+            if not t["is_system"]:
                 continue
             apps = await uc.tenant_apps(t["id"])
             if any(a["app"]["id"] == app["id"] and a["enabled"] for a in apps):

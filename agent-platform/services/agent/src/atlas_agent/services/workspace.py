@@ -43,13 +43,13 @@ class UploadTooLarge(AppError):
     """单个文件超过上限，或者超出存储配额。"""
 
     status_code = 413
-    kind = "upload_too_large"
+    code = "UPLOAD_TOO_LARGE"
 
 
 class WorkspaceInUse(Conflict):
     """目录是会话的工作目录（或含有），这次操作不允许。"""
 
-    kind = "workspace_in_use"
+    code = "WORKSPACE_IN_USE"
 
 
 class WorkspaceService:
@@ -89,7 +89,7 @@ class WorkspaceService:
         return WorkspaceSearchOut.model_validate(await _call(files.search, q, hidden=hidden))
 
     async def files_in(self, owner: UUID, dirs: list[str]) -> list[str]:
-        return await _call(self._files(owner).files_in, dirs)  # type: ignore[no-any-return]
+        return await _call(self._files(owner).files_in, dirs)
 
     async def refs(self, owner: UUID, paths: list[str]) -> WorkspaceRefsOut:
         files = self._files(owner)
@@ -168,7 +168,8 @@ class WorkspaceService:
         if not rel:
             raise AppError("不能移动工作空间的根目录")
         users = await self._threads.using_workspace(owner, [rel])
-        if users and await asyncio.to_thread(files.is_dir, rel):
+        is_folder = bool(users) and await asyncio.to_thread(files.is_dir, rel)
+        if is_folder:
             names = "、".join(f"「{t.title or '未命名对话'}」" for t, _ in users[:3])
             more = f" 等 {len(users)} 个" if len(users) > 3 else ""
             raise WorkspaceInUse(

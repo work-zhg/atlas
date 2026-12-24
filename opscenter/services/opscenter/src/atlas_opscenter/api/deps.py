@@ -36,11 +36,11 @@ SettingsDep = Annotated[OpsSettings, Depends(get_settings)]
 
 
 def _client(request: Request) -> OpsClient:
-    return request.app.state.ops_client  # type: ignore[no-any-return]
+    return request.app.state.ops_client
 
 
 def _catalog(request: Request) -> ModuleCatalog:
-    return request.app.state.modules  # type: ignore[no-any-return]
+    return request.app.state.modules
 
 
 ClientDep = Annotated[OpsClient, Depends(_client)]
@@ -55,7 +55,7 @@ async def current_principal(request: Request) -> OpsPrincipal:
 PrincipalDep = Annotated[OpsPrincipal, Depends(current_principal)]
 
 
-def _tenant_module(need: Level):  # type: ignore[no-untyped-def]
+def _tenant_module(need: Level):
     async def dep(p: PrincipalDep, catalog: CatalogDep) -> OpsPrincipal:
         AccessPolicy.require(p, catalog.tenant(), need)
         return p

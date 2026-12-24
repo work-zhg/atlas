@@ -61,7 +61,8 @@ make sync                      # 装 Python 依赖；前端用 make web-install
 uv run pytest <一个测试目录>     # 一次只跑一个目录：各服务的 conftest.py 同名，放一起会互相顶掉
 make test                      # 全部测试，一个目录一个进程
 make lint arch conventions     # 格式、依赖方向、项目约定
-make types routes              # 类型错误、没写返回类型的接口：只许比 scripts/ratchet.json 少
+make types                     # 类型检查，不许有错误
+make api-types                 # 改了接口以后重新生成前端用的类型，和代码一起提交
 make config                    # 改了 Settings 以后重新生成 config/*.example.yaml
 make check                     # 上面这些检查加测试，合并前跑一遍
 make c4                        # 改了表、类、文件名：C4 图要和代码一致

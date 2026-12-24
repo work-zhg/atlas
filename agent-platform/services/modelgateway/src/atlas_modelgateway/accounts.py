@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -63,10 +63,13 @@ class AccountInput:
     enabled: bool = True
 
 
+#: 账号、线路此刻的状态：正常 / 冷却中（限流、过载后歇一会）/ 异常（密钥失效、欠费）/ 已停用
+type Health = Literal["ok", "cooling", "abnormal", "disabled"]
+
+
 @dataclass(frozen=True)
 class AccountStatus:
-    #: ok / cooling / abnormal / disabled
-    state: str
+    state: Health
     issue: IssueRecord | None = None
     #: 冷却中的线路数
     cooling: int = 0
@@ -327,7 +330,7 @@ class AccountService:
         cfg_model, cfg_interface = (
             await self._configured_target(ref.uuid) if not upstream_model else (None, None)
         )
-        model = upstream_model or cfg_model or (result.upstream_models or [None])[0]
+        model = upstream_model or cfg_model or next(iter(result.upstream_models or ()), None)
         if model:
             step = await self._probe_call(
                 ref, client, model, interface or cfg_interface or Interface.CHAT
@@ -358,6 +361,7 @@ class AccountService:
         self, ref: AccountRef, client: UpstreamClient, model: str, interface: Interface
     ) -> ProbeStep:
         dialect = self.catalog.dialect(ref.provider)
+        body: dict[str, Any]
         if interface in (Interface.EMBEDDING, Interface.RERANK):
             if not ref.endpoints.get(Format.OPENAI):
                 return ProbeStep(f"探测 {model}", False, "向量与重排需要登记 OpenAI 格式地址")
@@ -369,17 +373,12 @@ class AccountService:
                 step_name = f"用 {model} 探测重排接口"
                 op, body = Op.RERANK, {"model": model, "query": "hi", "documents": ["hi"]}
         else:
-            fmt = next(
-                (
-                    f
-                    for f in (Format.ANTHROPIC, Format.OPENAI, Format.GOOGLE)
-                    if ref.endpoints.get(f)
-                ),
-                None,
-            )
-            step_name = f"用 {model} 发 1 token 的请求"
-            if fmt is None:
+            order = (Format.ANTHROPIC, Format.OPENAI, Format.GOOGLE)
+            registered = [f for f in order if ref.endpoints.get(f)]
+            if not registered:
                 return ProbeStep("发 1 token 的请求", False, "没有登记地址")
+            fmt = registered[0]
+            step_name = f"用 {model} 发 1 token 的请求"
             hello = [{"role": "user", "content": "hi"}]
             match fmt:
                 case Format.ANTHROPIC:

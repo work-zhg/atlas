@@ -42,7 +42,7 @@ export default function DatasetPage() {
     if (!manager || !ds || checked.current === id) return;
     checked.current = id;
     api
-      .post<Dataset>(`/datasets/${id}/check`)
+      .post(`/datasets/${id}/check`)
       .then(apply)
       .catch(() => undefined);
   }, [manager, ds, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -236,7 +236,7 @@ function EditInfoModal({ open, ds, onClose, onChange }: { open: boolean; ds: Dat
     setBusy(true);
     try {
       onChange(
-        await api.put<Dataset>(`/datasets/${ds.dataset_uuid}`, {
+        await api.put(`/datasets/${ds.dataset_uuid}`, {
           name,
           description: desc || null,
           time_field: ds.time_field,

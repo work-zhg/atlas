@@ -17,7 +17,7 @@ from uuid import UUID
 
 from atlas_base import utcnow
 
-from ..db.models import McpService, McpTool
+from ..db.models import AnyService, AnyTool, McpTool
 from ..errors import Invalid, TooSoon
 from ..params import DISCOVERY_TIMEOUT_S, MANUAL_REFRESH_MIN_S, REFRESH_INTERVAL_S, gateway_config
 from ..upstream import DiscoveryFailed
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 __all__ = ["DefinitionSync", "tool_from"]
 
 
-def tool_from(d: ToolDefinition, model: Any = McpTool) -> McpTool:
+def tool_from(d: ToolDefinition, model: Any = McpTool) -> AnyTool:
     """model：McpTool（租户的服务）或 McpPlatformTool（平台服务），列一样。"""
     return model(
         name=d.name,
@@ -63,7 +63,7 @@ class DefinitionSync:
             now=now,
         )
 
-    async def refresh(self, row: McpService, *, manual: bool = False) -> list[str]:
+    async def refresh(self, row: AnyService, *, manual: bool = False) -> list[str]:
         """从上游拉一次完整的工具列表，存库。→ 这次上游没了的工具。失败保留旧定义、记下原因。"""
         if row.kind != ServiceKind.MCP:
             raise Invalid("只有 MCP 代理的服务从上游拉取工具定义")
@@ -89,7 +89,7 @@ class DefinitionSync:
         row.fetch_error = None
         return await self.apply(row, [normalize(row.name, t) for t in found.tools])
 
-    async def apply(self, svc: McpService, defs: Sequence[ToolDefinition]) -> list[str]:
+    async def apply(self, svc: AnyService, defs: Sequence[ToolDefinition]) -> list[str]:
         """按指纹比对、写定义。→ 上游没了的工具（标 removed_at，留行）。"""
         session = self._repo.session
         rows = {t.name: t for t in await self._repo.tools(svc, include_removed=True)}

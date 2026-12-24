@@ -9,11 +9,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Request
 
-from ..access import AdminLevel
+from ..access import Level
 from ..audit import AuditAction, AuditLog
 from .deps import AdminDep, KmsDep, SessionDep, admin_meta
 
@@ -23,8 +23,25 @@ router = APIRouter(prefix="/v1/root", tags=["root"])
 _MAX_BATCHES = 40
 
 
+class RootStatusRoot(TypedDict):
+    id: str
+    current: bool
+    materials: int
+    missing: bool
+
+
+class RootStatusOut(TypedDict):
+    source: str
+    path: str
+    instance: str
+    current: str
+    materials: int
+    roots: list[RootStatusRoot]
+    can_rewrap: bool
+
+
 @router.get("")
-async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str, Any]:
+async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> RootStatusOut:
     usage = await kms.vault(session).root_status()
     return {
         "source": kms.settings.root_keys_source,
@@ -36,15 +53,21 @@ async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> dict[str
             {"id": u.root_id, "current": u.current, "materials": u.materials, "missing": u.missing}
             for u in usage
         ],
-        "can_rewrap": p.level() >= AdminLevel.OWNER,
+        "can_rewrap": p.level() >= Level.OWNER,
     }
+
+
+class RewrapRootOut(TypedDict):
+    rewrapped: int
+    current: str
+    remaining: int
 
 
 @router.post("/rewrap")
 async def rewrap_root(
     request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
-) -> dict[str, Any]:
-    p.require(AdminLevel.OWNER, what="换根")
+) -> RewrapRootOut:
+    p.require(Level.OWNER, what="换根")
     vault = kms.vault(session)
     total = 0
     for _ in range(_MAX_BATCHES):

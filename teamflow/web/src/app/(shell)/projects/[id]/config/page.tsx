@@ -146,7 +146,7 @@ function BindCard({
 
   const assign = async (role: string, next: { members: string[]; agent: string | null }) => {
     try {
-      const r = await api.put<{ ok: boolean; warnings: string[] }>(`/projects/${project.id}/templates/${t.id}/roles/${role}`, next);
+      const r = await api.put(`/projects/${project.id}/templates/${t.id}/roles/${role}`, next);
       for (const w of r.warnings ?? []) message.warning(w);
       await qc.invalidateQueries({ queryKey: ["project", project.id] });
     } catch (e) {

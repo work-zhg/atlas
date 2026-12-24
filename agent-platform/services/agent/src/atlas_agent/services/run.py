@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID, uuid4
 
-import redis.asyncio as aioredis
+from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.subject import AuthSubjectPolicy
@@ -63,7 +63,7 @@ class RunService:
     def __init__(
         self,
         session: AsyncSession,
-        redis: aioredis.Redis,
+        redis: RedisClient,
         settings: Settings,
         executor: RunExecutor,
     ) -> None:

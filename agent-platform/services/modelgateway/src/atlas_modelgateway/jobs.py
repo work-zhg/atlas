@@ -202,8 +202,11 @@ class KeyRefresh(Job):
         self._lock_ttl_s = lock_ttl_s
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
-        if not await _try_job_lock(self._redis, self.type, ttl_s=self._lock_ttl_s):
-            return
+        if await _try_job_lock(self._redis, self.type, ttl_s=self._lock_ttl_s):
+            await self.refresh()
+
+    async def refresh(self) -> None:
+        """重算一遍（命令行也能直接调）。"""
 
         async def fetch() -> list[tuple[UUID, UUID]]:
             async with self._sm() as session:

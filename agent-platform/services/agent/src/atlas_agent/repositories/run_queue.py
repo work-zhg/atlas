@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import utcnow
+from atlas_servicekit import affected
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -122,7 +123,7 @@ class RunQueue:
             .where(Run.run_uuid == run_id, Run.owner == owner, Run.status.in_(_LEASED))
             .values(owner=None, lease_until=utcnow())
         )
-        return bool(result.rowcount)
+        return bool(affected(result))
 
     async def requeue(self, run_id: UUID) -> bool:
         """把挂起的 run 放回排队（CAS：suspended → queued）。放回去了返回 True。
@@ -142,7 +143,7 @@ class RunQueue:
             #   run 结束时清（finish）。读它的地方都按状态过滤（_wait_reasons）。
             .values(status="queued", queued_at=utcnow())
         )
-        return bool(result.rowcount)
+        return bool(affected(result))
 
     async def candidates(
         self, *, after_id: int, limit: int, queued_for_s: float

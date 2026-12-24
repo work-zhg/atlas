@@ -89,7 +89,7 @@ class QuotasOut(BaseModel):
     total: int
 
 
-class CapacityOut(BaseModel):
+class PlatformCapacityOut(BaseModel):
     usage: UsageOut
 
 
@@ -101,14 +101,14 @@ class TenantUsageOut(BaseModel):
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    return await request.app.state.ops_guard.verify(request)  # type: ignore[no-any-return]
+    return await request.app.state.ops_guard.verify(request)
 
 
 Operator = Annotated[OperatorStamp, Depends(_operator)]
 
 
 def _cap(request: Request) -> KnowledgeCapacity:
-    return request.app.state.capacity  # type: ignore[no-any-return]
+    return request.app.state.capacity
 
 
 Capacity = Annotated[KnowledgeCapacity, Depends(_cap)]
@@ -126,12 +126,12 @@ def _usage_out(u: TenantStorage) -> TenantUsageOut:
     )
 
 
-@CapacityOps.get("/capacity", response_model=CapacityOut)
-async def capacity_total(_: Operator, cap: Capacity) -> CapacityOut:
+@CapacityOps.get("/capacity", response_model=PlatformCapacityOut)
+async def capacity_total(_: Operator, cap: Capacity) -> PlatformCapacityOut:
     with TenantScope.system(SystemReason.OPS):
         async with get_sessionmaker()() as session:
             used = await cap.total_used(session)
-    return CapacityOut(usage=UsageOut(storage_bytes=used))
+    return PlatformCapacityOut(usage=UsageOut(storage_bytes=used))
 
 
 @CapacityOps.get("/quotas", response_model=QuotasOut)

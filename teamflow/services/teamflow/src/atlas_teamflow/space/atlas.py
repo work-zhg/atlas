@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 from uuid import UUID
 
-from ..agentplatform import AgentPlatform
+from ..agentplatform import AgentPlatform, UploadedOut
 
 __all__ = ["AtlasWorkspaces"]
 
@@ -34,9 +35,9 @@ class AtlasWorkspaces:
         """→ (大小, 字节流)。"""
         return await self._atlas.download(space_uuid, path)
 
-    async def write(self, space_uuid: UUID, path: str, data: bytes) -> dict[str, Any]:
+    async def write(self, space_uuid: UUID, path: str, data: bytes) -> UploadedOut:
         return await self._atlas.put_file(space_uuid, path, data)
 
-    async def missing(self, space_uuid: UUID, paths: Sequence[str]) -> Sequence[str]:
+    async def missing(self, space_uuid: UUID, paths: Sequence[str]) -> builtins.list[str]:
         """这些路径里不存在的。"""
         return await self._atlas.stat_files(space_uuid, [*paths])

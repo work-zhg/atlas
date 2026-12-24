@@ -1,21 +1,18 @@
 "use client";
 
 /** 对话框模型选择器的候选：这个智能体能用的模型（按它的 Key 列出，与编辑器同一个接口）。 */
+import type { ModelInfo, ModelListResponse } from "@atlas/api-types/agent";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAtlasHttp } from "../client";
 import { qk } from "./keys";
-import type { components } from "./schema";
-
-type ModelListResponse = components["schemas"]["ModelListResponse"];
-type ModelInfo = components["schemas"]["ModelInfo"];
 
 export function useAgentModels(agentId: string | undefined, enabled = true) {
   const http = useAtlasHttp();
   return useQuery({
     // ★ 与 Atlas 编辑器的 useModels 同一个 key、同一个接口：两边共用缓存
     queryKey: [...qk.models, agentId ?? ""],
-    queryFn: () => http.get<ModelListResponse>("/v1/models", { agent_id: agentId }),
+    queryFn: () => http.get("/v1/models", { agent_id: agentId }),
     enabled: Boolean(agentId) && enabled,
     // 管理员给智能体分配模型后要能看到：和编辑器一样缓 1 分钟
     staleTime: 60_000,

@@ -20,9 +20,16 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
-from atlas_ucclient import Accessible, Grant, UserCenterClient
+from atlas_ucclient import (
+    Accessible,
+    Grant,
+    GrantInfo,
+    UserCenterClient,
+    UserDetail,
+    UserInfo,
+)
 
 from .errors import Forbidden, Unavailable
 
@@ -80,7 +87,7 @@ class Permissions(Protocol):
         """删除数据对象和它的全部授权（删除模型时）。"""
         ...
 
-    async def acl(self, models: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+    async def acl(self, models: Collection[str]) -> dict[str, list[GrantInfo]]:
         """每个模型的授权；没登记的是空列表。"""
         ...
 
@@ -88,15 +95,11 @@ class Permissions(Protocol):
 
     async def revoke(self, acl_id: str, operator: str) -> None: ...
 
-    async def holders(self, model: str) -> list[dict[str, Any]]:
-        """实际持有「使用」的人（含经部门、编码级授权得来的），用户中心展开。"""
-        ...
-
-    async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    async def users(self, user_ids: Collection[str]) -> dict[str, UserInfo]:
         """{用户 id: 用户}；不存在的不在结果里。"""
         ...
 
-    async def user_by_account(self, account: str) -> dict[str, Any] | None: ...
+    async def user_by_account(self, account: str) -> UserDetail | None: ...
 
 
 class UCPermissions:
@@ -125,7 +128,7 @@ class UCPermissions:
     async def remove(self, model: str) -> None:
         await self._client.drop(DATA_CODE, [model])
 
-    async def acl(self, models: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+    async def acl(self, models: Collection[str]) -> dict[str, list[GrantInfo]]:
         return await self._client.acl(DATA_CODE, models)
 
     async def grant(self, model: str, operator: str, grants: list[Grant]) -> None:
@@ -134,13 +137,10 @@ class UCPermissions:
     async def revoke(self, acl_id: str, operator: str) -> None:
         await self._client.revoke(acl_id, operator)
 
-    async def holders(self, model: str) -> list[dict[str, Any]]:
-        return await self._client.holders(DATA_CODE, model)
-
-    async def users(self, user_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    async def users(self, user_ids: Collection[str]) -> dict[str, UserInfo]:
         return await self._client.users(user_ids)
 
-    async def user_by_account(self, account: str) -> dict[str, Any] | None:
+    async def user_by_account(self, account: str) -> UserDetail | None:
         return await self._client.user_by_account(account)
 
 
@@ -152,13 +152,13 @@ def _subject_models(by_code: dict[str, Accessible] | None) -> SubjectModels:
     return SubjectModels(frozenset(mine.items), level >= LEVEL_RANK["READ"])
 
 
-def subject_info(uid: str, user: dict[str, Any] | None) -> SubjectInfo | None:
+def subject_info(uid: str, user: UserInfo | None) -> SubjectInfo | None:
     if user is None:
         return None
     return SubjectInfo(
         uid=uid,
-        name=str(user.get("name") or user.get("account") or ""),
-        active=user.get("status") == "active",
+        name=user["name"] or user["account"],
+        active=user["status"] == "active",
     )
 
 

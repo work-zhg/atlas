@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Entry, MemoryInstance, Topic
 from ..db.queries import json_contains
 from ..errors import NotFound, TopicGone
-from .values import EntryFilter, topic_view
+from .values import EntryFilter, TopicOut, topic_view
 
 __all__ = ["ContentRepository", "pick"]
 
@@ -222,5 +222,5 @@ class ContentRepository:
         await self._session.execute(sa.delete(Topic).where(Topic.instance_uuid == inst.uuid))
 
 
-def _topic_not_found(code: str, catalog: list[dict[str, Any]]) -> NotFound:
+def _topic_not_found(code: str, catalog: list[TopicOut]) -> NotFound:
     return NotFound(f"主题 {code} 不存在", code="TOPIC_NOT_FOUND", topic=code, catalog=catalog)

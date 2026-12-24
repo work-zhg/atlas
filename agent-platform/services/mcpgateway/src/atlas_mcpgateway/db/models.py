@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
@@ -54,6 +54,7 @@ from sqlalchemy.schema import SchemaItem
 from ..keys.owner import KeyOwner
 from ..keys.secret import KeySecret
 from ..upstream.credentials import UpstreamCredential
+from ..upstream.kinds import Effect
 from ..upstream.spec import ToolBinding, UpstreamSpec
 
 NAMING_CONVENTION = {
@@ -63,14 +64,11 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-#: 服务类型：mcp = 代理已有的 MCP Server；rest / grpc = 把接口转换成 MCP 工具
-SERVICE_KINDS = ("mcp", "rest", "grpc")
-VISIBILITIES = ("public", "private")
-SERVICE_STATUSES = ("enabled", "disabled")
-#: 副作用：对应 MCP 工具注解（read = readOnlyHint，destructive = destructiveHint）
-EFFECTS = ("read", "write", "destructive")
-TOOL_STATUSES = ("active", "disabled")
-KEY_TYPES = ("user", "client")
+#: public = 任何有效的 Key 都能用全部工具；private = 按授给 Key 的数据权限
+type Visibility = Literal["public", "private"]
+type ServiceStatus = Literal["enabled", "disabled"]
+type ToolStatus = Literal["active", "disabled"]
+type KeyType = Literal["user", "client"]
 #: 用户中心里的数据编码：只表达语义，不带应用名
 DATA_SERVER = "McpServer"
 DATA_TOOL = "McpTool"
@@ -106,9 +104,9 @@ class _ServiceColumns:
     name: Mapped[str] = mapped_column(String(24), nullable=False)
     display_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: ServiceKind
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
-    #: public = 任何有效的 Key 都能用全部工具；private = 按授给 Key 的数据权限
-    visibility: Mapped[str] = mapped_column(String(8), default="private", nullable=False)
+    visibility: Mapped[Visibility] = mapped_column(String(8), default="private", nullable=False)
     #: 连接（不含凭据）。mcp: {url, transport}；rest: {base_url, spec_url}；
     #: grpc: {address, tls, discovery, service}
     connection: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
@@ -125,7 +123,7 @@ class _ServiceColumns:
     descriptor: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     #: 向上游传递调用者身份（X-Auth-Uid = Key 的 uid，X-Uid = 使用者）
     pass_identity: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="enabled", nullable=False)
+    status: Mapped[ServiceStatus] = mapped_column(String(16), default="enabled", nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     updated_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
@@ -188,13 +186,13 @@ class _ToolColumns:
     input_schema: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     #: MCP 线上格式的注解。MCP 代理取上游的；REST / gRPC 由副作用算出
     annotations: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
-    effect: Mapped[str] = mapped_column(String(16), default="write", nullable=False)
+    effect: Mapped[Effect] = mapped_column(String(16), default="write", nullable=False)
     #: rest: {method, path, params: [...], pick, limit_kb}；
     #: grpc: {method, stream, request, response}；
     #: mcp: None
     mapping: Mapped[dict[str, Any] | None] = mapped_column(JSONType, nullable=True)
     #: disabled = 管理员停用：对所有 Key 都不可用，和授权无关
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    status: Mapped[ToolStatus] = mapped_column(String(16), default="active", nullable=False)
     #: 定义指纹（definitions.digest_of）：Atlas 据此提示定义变化
     digest: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 不能用的原因（工具名不合规、参数定义不是对象）。非空 = 不可用
@@ -232,6 +230,11 @@ class McpPlatformTool(_ToolColumns, _Row, Base):
     __table_args__ = _tool_rules()
 
 
+#: 租户的服务或平台服务；租户服务的工具或平台服务的工具（列和行为一样）
+AnyService = McpService | McpPlatformService
+AnyTool = McpTool | McpPlatformTool
+
+
 class ApiKey(TenantOwned, _Row, Base):
     """一把 API Key。
 
@@ -247,7 +250,7 @@ class ApiKey(TenantOwned, _Row, Base):
 
     __tablename__ = "mcp_api_key"
 
-    key_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_type: Mapped[KeyType] = mapped_column(String(16), nullable=False)
     #: 用户 Key 的持有人（用户中心 uid）
     user_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     #: 客户端类型（Agent）与编码（智能体 id）
@@ -264,6 +267,7 @@ class ApiKey(TenantOwned, _Row, Base):
     secret_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 旧列：原文明文。只在迁移到 KMS 期间读（新列为空时），kms-migrate 搬走；下个版本删
     secret: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
+    #: KeyStatus
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
     created_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     #: 最近一次生成原文的时间（申请、重置）

@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -63,7 +63,7 @@ from opentelemetry import trace
 from ..access.authorization import Authorization, GrantScope, Operator, ScopeChange
 from ..access.key_access import KeyAccess
 from ..catalog.service import NewTool, ServiceCatalog
-from ..db.models import ApiKey, McpService
+from ..db.models import AnyService, ApiKey, KeyStatus, KeyType
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
 from ..invocation.rejection import Rejection
 from ..keys.service import ApiKeys
@@ -94,9 +94,12 @@ from .schemas import (
     KeyPageOut,
     KeyRefOut,
     KeySecretOut,
+    MeOut,
     OwnerIn,
     OwnerOut,
+    PersonOut,
     RediscoverIn,
+    RpcErrorOut,
     ServerGrantsOut,
     ServiceDetailOut,
     ServiceIn,
@@ -128,8 +131,8 @@ from .views import (
 router = APIRouter(prefix="/api/v1", tags=["admin"], dependencies=[Depends(verified_tenant)])
 _tracer = trace.get_tracer("atlas_mcpgateway")
 
-KeyTypeQuery = Annotated[Literal["user", "client"] | None, Query()]
-KeyStatusQuery = Annotated[Literal["active", "blocked"] | None, Query()]
+KeyTypeQuery = Annotated[KeyType | None, Query()]
+KeyStatusQuery = Annotated[KeyStatus | None, Query()]
 
 
 def _uid(operator: Operator) -> UUID | None:
@@ -177,15 +180,15 @@ class _Viewer:
         access = (await _accesses(authz, [key])).get(key.subject_uid) if key else None
         return cls(operator, key, access)
 
-    def owner(self, svc: McpService) -> bool:
+    def owner(self, svc: AnyService) -> bool:
         return self.operator.can_assign(svc.name)
 
-    def my(self, svc: McpService) -> Any:
+    def my(self, svc: AnyService) -> Any:
         return my_access(
             svc, owner=self.owner(svc), access=self.access, has_key=self.key is not None
         )
 
-    def sees(self, svc: McpService) -> bool:
+    def sees(self, svc: AnyService) -> bool:
         if self.owner(svc):
             return True
         if svc.status != "enabled":
@@ -197,19 +200,17 @@ class _Viewer:
 
 
 @router.get("/me")
-async def me(
-    operator: OperatorDep, authz: AuthzDep, keys: KeysDep, settings: SettingsDep
-) -> dict[str, Any]:
+async def me(operator: OperatorDep, authz: AuthzDep, keys: KeysDep, settings: SettingsDep) -> MeOut:
     op = await authz.with_ownership(operator)
     uid = _uid(op)
-    return {
-        "uid": op.uid,
-        "can_manage": op.can_manage,
-        "owned_services": sorted(op.owned or ()),
-        "owns_all": op.owns_all,
-        "has_key": uid is not None and await keys.user_key(uid) is not None,
-        "public_url": settings.public_url.rstrip("/") or None,
-    }
+    return MeOut(
+        uid=op.uid,
+        can_manage=op.can_manage,
+        owned_services=sorted(op.owned or ()),
+        owns_all=op.owns_all,
+        has_key=uid is not None and await keys.user_key(uid) is not None,
+        public_url=settings.public_url.rstrip("/") or None,
+    )
 
 
 # ───────────────────────────── 服务
@@ -537,7 +538,7 @@ async def try_call(
             caller = await invocation.admit(name, None, user_uid=operator.uid, key=key)
             result = await invocation.execute(caller, tool, body.arguments)
         except Rejection as r:
-            return TryOut(error=r.error(name), trace_id=trace_id)
+            return TryOut(error=RpcErrorOut(**r.error(name)), trace_id=trace_id)
     return TryOut(result=result, trace_id=trace_id)
 
 
@@ -576,7 +577,7 @@ async def set_grant(
     key = await keys.get(key_id)
     await authz.set_scopes(
         str(key.subject_uid),
-        [ScopeChange(svc, GrantScope.parse(body.scope), tuple(body.tools))],
+        [ScopeChange(svc, body.scope, tuple(body.tools))],
         operator=operator.uid,
     )
     await session.commit()
@@ -640,10 +641,10 @@ async def remove_owner(
 @router.get("/users")
 async def search_users(
     operator: OperatorDep, authz: AuthzDep, q: str = Query(min_length=1, max_length=50)
-) -> list[dict[str, Any]]:
+) -> list[PersonOut]:
     await authz.require_grantor(operator)
     return [
-        {"id": u.get("id"), "name": u.get("name"), "account": u.get("account")}
+        PersonOut(id=u["id"], name=u["name"], account=u["account"])
         for u in await authz.search_people(q)
     ]
 
@@ -891,10 +892,7 @@ async def set_key_grants(
     subject = str(key.subject_uid)
     await authz.set_scopes(
         subject,
-        [
-            ScopeChange(services[n], GrantScope.parse(i.scope), tuple(i.tools))
-            for n, i in wanted.items()
-        ],
+        [ScopeChange(services[n], i.scope, tuple(i.tools)) for n, i in wanted.items()],
         operator=operator.uid,
     )
     await session.commit()

@@ -24,6 +24,7 @@ from ..schemas import (
     AuditOut,
     MarketInstalled,
     MarketSkillOut,
+    MeOut,
     ReviewDecisionIn,
     SkillDetailOut,
     SkillSummaryOut,
@@ -57,14 +58,14 @@ def _admin_out(row: object) -> SkillVersionAdminOut:
 
 
 @router.get("/me")
-async def me(principal: SkillReader) -> dict[str, object]:
+async def me(principal: SkillReader) -> MeOut:
     """前端据此决定显不显示「技能」入口和各个按钮（只是体验，权限在各接口上）。"""
-    return {
-        "uid": principal.user,
-        "can_upload": principal.has_any(SKILL_UPLOAD, SKILL_REVIEW),
-        "can_review": principal.has_any(SKILL_REVIEW),
-        "can_audit": principal.has_any(AUDIT_VIEW),
-    }
+    return MeOut(
+        uid=principal.user,
+        can_upload=principal.has_any(SKILL_UPLOAD, SKILL_REVIEW),
+        can_review=principal.has_any(SKILL_REVIEW),
+        can_audit=principal.has_any(AUDIT_VIEW),
+    )
 
 
 # ───────────────────────────────────────────── 技能 · 读
@@ -89,7 +90,7 @@ def _file_response(path: str, body: bytes) -> Response:
     return Response(content=body, media_type=f"{media}; charset=utf-8")
 
 
-@router.get("/skills/{slug}/versions/{version}/files/{path:path}")
+@router.get("/skills/{slug}/versions/{version}/files/{path:path}", response_class=Response)
 async def read_published_file(
     slug: str, version: int, path: str, service: SkillServiceDep, _: SkillReader
 ) -> Response:
@@ -97,7 +98,7 @@ async def read_published_file(
     return _file_response(path, await service.read_file(row, path))
 
 
-@router.get("/skill-uploads/{upload_id}/files/{path:path}")
+@router.get("/skill-uploads/{upload_id}/files/{path:path}", response_class=Response)
 async def read_upload_file(
     upload_id: UUID, path: str, service: SkillServiceDep, _: SkillReader
 ) -> Response:

@@ -218,10 +218,10 @@ class VectorIndex:
                     )
                 ]
             )
-        for pid, text, _seg, child in units:
-            if child is not None:
-                child.index_node_id = pid
-                child.index_node_hash = text_hash(text)
+        for pid, text, _seg, written_child in units:
+            if written_child is not None:
+                written_child.index_node_id = pid
+                written_child.index_node_hash = text_hash(text)
         for seg in segments:
             if doc.doc_form != "hierarchical_model":
                 seg.index_node_id = str(seg.uuid)

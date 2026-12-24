@@ -28,7 +28,7 @@ import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
 import { useAgentCandidates, useAgentCards, useTeamAgents, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { AgentCard, Level, Team, TeamAgent, TeamGrant } from "@/lib/types";
+import type { AgentCard, Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
 
 export default function TeamPage() {
   const { team, loading } = useCurrentTeam();
@@ -178,11 +178,11 @@ function AgentCardView({ team, agent: a, skills, admin }: { team: Team; agent: T
   );
 }
 
-function Members({ team, grants, people, admin }: { team: Team; grants: TeamGrant[]; people: { id: string; name: string; account: string; level: Level }[]; admin: boolean }) {
+function Members({ team, grants, people, admin }: { team: Team; grants: TeamGrant[]; people: TeamMember[]; admin: boolean }) {
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const reload = () => qc.invalidateQueries({ queryKey: ["team", team.id, "members"] });
-  const setLevel = async (g: TeamGrant, level: Level) => {
+  const setLevel = async (g: TeamGrant, level: TeamLevel) => {
     try {
       await api.patch(`/teams/${team.id}/members/${g.id}`, { level });
       await reload();
@@ -245,7 +245,7 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
               size="small"
               style={{ width: 150 }}
               value={g.permission}
-              onChange={(v: Level) => void setLevel(g, v)}
+              onChange={(v: TeamLevel) => void setLevel(g, v)}
               options={levelOptions(["OWNER", "WRITE", "READ"])}
               optionRender={(o) => (
                 <div>
@@ -273,9 +273,9 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<{ id: string; name: string; account?: string }[]>([]);
+  const [found, setFound] = useState<Person[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
-  const [level, setLevel] = useState<Level>("WRITE");
+  const [level, setLevel] = useState<TeamLevel>("WRITE");
   const [busy, setBusy] = useState(false);
   const search = async (text: string) => {
     setQ(text);
@@ -288,7 +288,7 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
   const ok = async () => {
     setBusy(true);
     try {
-      await api.post(`/teams/${team.id}/members`, { subjects: picked.map((id) => ({ type: "USER", id })), level });
+      await api.post(`/teams/${team.id}/members`, { subjects: picked.map((id) => ({ type: "USER" as const, id })), level });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "members"] });
       onClose();
     } catch (e) {
@@ -310,7 +310,7 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
           onFocus={() => !found.length && void search("")}
           value={picked}
           onChange={setPicked}
-          options={found.map((u) => ({ value: u.id, label: `${u.name}${u.account ? `（${u.account}）` : ""}` }))}
+          options={found.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }))}
           style={{ width: "100%" }}
         />
         <div className="row">
@@ -319,7 +319,7 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
             style={{ width: 160 }}
             value={level}
             onChange={setLevel}
-            options={(["WRITE", "READ", "OWNER"] as Level[]).map((l) => ({ value: l, label: LEVEL[l].label }))}
+            options={(["WRITE", "READ", "OWNER"] as const).map((l) => ({ value: l, label: LEVEL[l].label }))}
           />
         </div>
         <div className="xs faint">只读的人不能在项目里担任角色</div>

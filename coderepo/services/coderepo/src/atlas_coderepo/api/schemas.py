@@ -7,21 +7,24 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
+from atlas_ucclient import Level, LevelName
 from pydantic import BaseModel, Field, SecretStr
 
-from ..access import Actor, InstanceLevel, Member, MemberDirectory
-from ..accounts import Account
-from ..grants import MemberView, Role, RoleSet
+from ..access import Actor, Member, MemberDirectory, MemberKind
+from ..accounts import Account, LinkState
+from ..grants import MemberSource, MemberView, Role, RoleSet
 from ..instances import (
     CAPABILITY_TEXT,
     HEALTH_TEXT,
     Capability,
+    Health,
     HostInfo,
     HostKind,
     HostProject,
     HostUser,
     HumanUsernameRule,
     Instance,
+    ProjectKind,
 )
 from ..keys import RemoteKey
 
@@ -41,7 +44,7 @@ class RoleOut(BaseModel):
 
 
 class CapabilityOut(BaseModel):
-    key: str
+    key: Capability
     name: str
     supported: bool
     reason: str | None = None
@@ -50,7 +53,7 @@ class CapabilityOut(BaseModel):
 def capabilities(kind: HostKind) -> list[CapabilityOut]:
     return [
         CapabilityOut(
-            key=c.value,
+            key=c,
             name=CAPABILITY_TEXT[c],
             supported=kind.can(c),
             reason=None if kind.can(c) else kind.cannot_reason(c),
@@ -63,7 +66,7 @@ class SubjectOut(BaseModel):
     """平台成员。"""
 
     uid: str
-    kind: str
+    kind: MemberKind
     name: str
     account: str
     email: str | None = None
@@ -82,7 +85,7 @@ async def subjects_out(
     return {
         m.uid: SubjectOut(
             uid=m.uid,
-            kind=m.kind.value,
+            kind=m.kind,
             name=m.name,
             account=m.account,
             email=m.email,
@@ -124,7 +127,7 @@ class AccountOut(BaseModel):
     instance_uuid: UUID
     remote_user_id: str
     username: str
-    state: str
+    state: LinkState
     created_by_platform: bool
     linked_by: str | None = None
     linked_at: datetime | None = None
@@ -136,7 +139,7 @@ class AccountOut(BaseModel):
             instance_uuid=a.instance_uuid,
             remote_user_id=a.remote_user_id,
             username=a.username,
-            state=a.state,
+            state=LinkState(a.state),
             created_by_platform=a.created_by_platform,
             linked_by=a.linked_by,
             linked_at=a.linked_at,
@@ -149,24 +152,24 @@ class AccountOut(BaseModel):
 class MeOut(BaseModel):
     uid: str
     name: str
-    all_level: str
+    all_level: LevelName
     #: 能接入新实例（「全部实例」读写）
     can_connect: bool
 
 
 class InstanceOut(BaseModel):
     instance_uuid: UUID
-    kind: str
+    kind: HostKind
     kind_title: str
     name: str
     base_url: str
     ssh_endpoint: str | None
-    health: str
+    health: Health
     health_text: str
     health_reason: str | None
     health_since: datetime | None
     #: 我对它的级别
-    level: str
+    level: LevelName
     capabilities: list[CapabilityOut]
     roles: list[RoleOut]
     manage_role: str
@@ -175,7 +178,7 @@ class InstanceOut(BaseModel):
     credential_expires_at: datetime | None = None
     github_app_id: int | None = None
     github_installation_id: int | None = None
-    human_username_rule: str | None = None
+    human_username_rule: HumanUsernameRule | None = None
     agent_prefix: str | None = None
     agent_mail_domain: str | None = None
     created_by: str | None = None
@@ -187,28 +190,28 @@ class InstanceOut(BaseModel):
         roles = RoleSet.of(i.host_kind)
         out = cls(
             instance_uuid=i.instance_uuid,
-            kind=i.kind,
-            kind_title=i.host_kind.title,
+            kind=i.host_kind,
+            kind_title=i.host_kind.label,
             name=i.name,
             base_url=i.base_url,
             ssh_endpoint=i.ssh_endpoint,
-            health=i.health,
+            health=i.health_state,
             health_text=HEALTH_TEXT[i.health_state],
             health_reason=i.health_reason,
             health_since=i.health_since,
-            level=level.name,
+            level=level.code,
             capabilities=capabilities(i.host_kind),
             roles=[RoleOut.of(r) for r in roles.roles],
             manage_role=roles.manage,
         )
-        if level >= InstanceLevel.READ:
+        if level >= Level.READ:
             out = out.model_copy(
                 update={
                     "credential_hint": i.credential_hint,
                     "credential_expires_at": i.credential_expires_at,
                     "github_app_id": i.github_app_id,
                     "github_installation_id": i.github_installation_id,
-                    "human_username_rule": i.human_username_rule,
+                    "human_username_rule": HumanUsernameRule(i.human_username_rule),
                     "agent_prefix": i.agent_prefix,
                     "agent_mail_domain": i.agent_mail_domain,
                     "created_by": i.created_by,
@@ -247,7 +250,7 @@ class CredentialIn(BaseModel):
 
 
 class HostInfoOut(BaseModel):
-    kind: str
+    kind: HostKind
     version: str
     holder: str
     is_admin: bool
@@ -261,7 +264,7 @@ class HostInfoOut(BaseModel):
     @classmethod
     def of(cls, info: HostInfo) -> HostInfoOut:
         return cls(
-            kind=info.kind.value,
+            kind=info.kind,
             version=info.version,
             holder=info.holder,
             is_admin=info.is_admin,
@@ -278,7 +281,7 @@ class HostInfoOut(BaseModel):
 
 
 class ProjectOut(BaseModel):
-    kind: str
+    kind: ProjectKind
     id: str
     path: str
     name: str
@@ -288,7 +291,7 @@ class ProjectOut(BaseModel):
     @classmethod
     def of(cls, p: HostProject) -> ProjectOut:
         return cls(
-            kind=p.ref.kind.value,
+            kind=p.ref.kind,
             id=p.ref.id,
             path=p.path,
             name=p.name,
@@ -321,7 +324,7 @@ class MemberRowOut(BaseModel):
     username: str
     role: str
     expires_on: date | None
-    source: str
+    source: MemberSource
     source_path: str | None
     direct_role: str | None
     blocked: bool
@@ -335,7 +338,7 @@ def member_row(v: MemberView, subject: SubjectOut | None) -> MemberRowOut:
         username=v.username,
         role=v.role,
         expires_on=v.expires_on,
-        source=v.source.value,
+        source=v.source,
         source_path=v.source_path,
         direct_role=v.direct_role,
         blocked=v.blocked,
@@ -486,7 +489,7 @@ class InternalAccountOut(BaseModel):
     instance_id: UUID
     instance_name: str
     username: str
-    state: str
+    state: LinkState
     created_by_platform: bool
     #: 现取：是不是外部用户（连不上时为空）
     external: bool | None = None

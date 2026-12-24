@@ -10,6 +10,14 @@ import type { User } from "@/lib/types";
 
 import { DeptSelect, showOnce, useLoginInfo } from "./common";
 
+interface UserValues {
+  name: string;
+  account: string;
+  email: string;
+  phone?: string;
+  dept_id: string;
+}
+
 /** 新建 / 编辑用户。★ 没有岗位、直属上级字段：岗位在权限管理中授予，直属上级由组织计算。 */
 export function UserForm({
   open,
@@ -38,9 +46,9 @@ export function UserForm({
   }, [open, user, presetDept, form]);
 
   const save = useMutation({
-    mutationFn: async (v: Record<string, string>) => {
+    mutationFn: async (v: UserValues) => {
       if (user) {
-        const r = await api.patch<{ leaders_cleared: string[] }>(`/users/${user.id}`, {
+        const r = await api.patch(`/users/${user.id}`, {
           name: v.name,
           email: v.email,
           phone: v.phone || null,
@@ -49,7 +57,7 @@ export function UserForm({
         });
         return { cleared: r.leaders_cleared, temp: null as string | null, account: user.account, name: v.name };
       }
-      const r = await api.post<{ user: User; temp_password: string }>("/users", { ...v, phone: v.phone || null });
+      const r = await api.post("/users", { ...v, phone: v.phone || null });
       return { cleared: [] as string[], temp: r.temp_password, account: r.user.account, name: r.user.name };
     },
     onSuccess: (r) => {

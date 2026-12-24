@@ -23,7 +23,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import httpx
@@ -37,7 +37,7 @@ from .config import McpServerConfig
 from .review import ReviewIndex
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ...config import Settings
 
@@ -96,8 +96,7 @@ class AgentAccess:
     servers: Mapping[str, frozenset[str]] = field(default_factory=dict)
     #: 原文；停用时为 None
     key: str | None = None
-    #: active | blocked
-    key_status: str = "active"
+    key_status: Literal["active", "blocked"] = "active"
 
     def allows(self, service: str) -> bool:
         return service in self.servers
@@ -113,7 +112,7 @@ class AgentAccess:
                 str(s["name"]): frozenset(s.get("tools") or ()) for s in body.get("servers") or ()
             },
             key=body.get("key"),
-            key_status=str(body.get("status") or "active"),
+            key_status=body.get("status") or "active",
         )
 
 
@@ -336,7 +335,7 @@ class _MetadataCache:
             self._rows.pop(tenant, None)
 
     async def get(
-        self, client: McpGatewayClient, ttl_s: float, redis: aioredis.Redis | None
+        self, client: McpGatewayClient, ttl_s: float, redis: RedisClient | None
     ) -> list[dict[str, Any]]:
         tenant = _tenant_of_call()
         row = self._rows.get(tenant)
@@ -363,9 +362,7 @@ def _tenant_of_call() -> str:
     return outbound_headers().get("X-Tenant-Id", "")
 
 
-async def _write_copy(
-    redis: aioredis.Redis | None, tenant: str, value: list[dict[str, Any]]
-) -> None:
+async def _write_copy(redis: RedisClient | None, tenant: str, value: list[dict[str, Any]]) -> None:
     if redis is None:
         return
     try:
@@ -376,7 +373,7 @@ async def _write_copy(
         logger.warning("写入 MCP 元数据缓存失败", exc_info=True)
 
 
-async def _read_copy(redis: aioredis.Redis | None, tenant: str) -> list[dict[str, Any]] | None:
+async def _read_copy(redis: RedisClient | None, tenant: str) -> list[dict[str, Any]] | None:
     if redis is None:
         return None
     try:
@@ -401,7 +398,7 @@ def reset_gateway_cache() -> None:
 
 
 async def gateway_catalog(
-    base_url: str, *, ttl_s: float, redis: aioredis.Redis | None
+    base_url: str, *, ttl_s: float, redis: RedisClient | None
 ) -> GatewayCatalog:
     client = McpGatewayClient(base_url)
     return GatewayCatalog(client, await _metadata.get(client, ttl_s, redis))
@@ -438,7 +435,7 @@ def _gateway_url(settings: Settings) -> str:
     return settings.mcp_gateway_url
 
 
-async def make_mcp_catalog(settings: Settings, redis: aioredis.Redis | None) -> GatewayCatalog:
+async def make_mcp_catalog(settings: Settings, redis: RedisClient | None) -> GatewayCatalog:
     """MCP 工具目录：服务、工具定义都来自 MCP 网关（读缓存）。"""
     return await gateway_catalog(
         _gateway_url(settings), ttl_s=settings.mcp_metadata_ttl_s, redis=redis

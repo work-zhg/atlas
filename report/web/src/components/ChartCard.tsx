@@ -47,7 +47,7 @@ export function useChartData(
   const main = useQuery({
     queryKey: ["chart", dashboard, chart.chart_uuid, JSON.stringify(chart.query), JSON.stringify(chart.view.options ?? {}), filters, nonce],
     queryFn: () =>
-      api.post<QueryOut>("/query", {
+      api.post("/query", {
         dashboard,
         chart: chart.chart_uuid,
         filters,
@@ -61,7 +61,7 @@ export function useChartData(
   const spark = useQuery({
     queryKey: ["spark", dashboard, chart.chart_uuid, JSON.stringify(chart.query), filters, nonce],
     queryFn: () =>
-      api.post<QueryOut>("/query", { dashboard, chart: chart.chart_uuid, filters, variant: "spark" }),
+      api.post("/query", { dashboard, chart: chart.chart_uuid, filters, variant: "spark" }),
     enabled: wantSpark,
     staleTime: 60_000,
   });

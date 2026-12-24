@@ -1,4 +1,4 @@
-"""管理员（c4-model/kms/code-access.html 的 AdminPrincipal、AdminLevel、AuthzCache、
+"""管理员（c4-model/kms/code-access.html 的 AdminPrincipal、Level、AuthzCache、
 UserCenterGateway）。
 
 管理请求来自经 API 网关打开 kms-ui 的人：身份取网关写的 X-Uid、X-Tenant-Id，授权快照向用户中心取、
@@ -21,32 +21,17 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from enum import IntEnum
 from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_ucclient import Fault, UserCenterClient, UserCenterFault, identity_headers
+from atlas_ucclient import Fault, Level, UserCenterClient, UserCenterFault, identity_headers
 
 from ..errors import Forbidden, KmsError, Unauthorized, Unavailable
 
-__all__ = ["AdminLevel", "AdminPrincipal", "AuthzCache", "UserCenterGateway"]
+__all__ = ["AdminPrincipal", "AuthzCache", "Level", "UserCenterGateway"]
 
 logger = logging.getLogger(__name__)
-
-
-class AdminLevel(IntEnum):
-    NONE = 0
-    READ = 1
-    WRITE = 2
-    OWNER = 3
-
-    @classmethod
-    def parse(cls, value: Any) -> AdminLevel:
-        return cls.__members__.get(str(value or "NONE").upper(), cls.NONE)
-
-
-LEVEL_TEXT = {AdminLevel.READ: "只读", AdminLevel.WRITE: "读写", AdminLevel.OWNER: "Owner"}
 
 
 @dataclass(frozen=True)
@@ -56,17 +41,17 @@ class AdminPrincipal:
     name: str
     account: str
     #: 「全部密钥」的级别
-    key_all: AdminLevel = AdminLevel.NONE
+    key_all: Level = Level.NONE
     #: 单把密钥的级别（只列授给单把密钥的）
-    key_levels: dict[UUID, AdminLevel] = field(default_factory=dict)
+    key_levels: dict[UUID, Level] = field(default_factory=dict)
     operations: frozenset[str] = frozenset()
     audit_op: str = "kms:audit"
 
-    def level(self, key_uuid: UUID | None = None) -> AdminLevel:
+    def level(self, key_uuid: UUID | None = None) -> Level:
         """对单把密钥：它自己的和「全部密钥」取高的；不给密钥：「全部密钥」的。"""
         if key_uuid is None:
             return self.key_all
-        return max(self.key_all, self.key_levels.get(key_uuid, AdminLevel.NONE))
+        return max(self.key_all, self.key_levels.get(key_uuid, Level.NONE))
 
     @property
     def can_audit(self) -> bool:
@@ -76,17 +61,17 @@ class AdminPrincipal:
     def is_admin(self) -> bool:
         """能进 kms-ui：对至少一把密钥只读，或者能看审计。"""
         return (
-            self.key_all >= AdminLevel.READ
-            or any(lv >= AdminLevel.READ for lv in self.key_levels.values())
+            self.key_all >= Level.READ
+            or any(lv >= Level.READ for lv in self.key_levels.values())
             or self.can_audit
         )
 
-    def require(self, need: AdminLevel, key_uuid: UUID | None = None, *, what: str = "") -> None:
+    def require(self, need: Level, key_uuid: UUID | None = None, *, what: str = "") -> None:
         if self.level(key_uuid) < need:
             scope = "「全部密钥」" if key_uuid is None else "这把密钥"
             raise Forbidden(
                 "KEY_LEVEL_FORBIDDEN",
-                f"{what or '这个操作'}要{scope}的「{LEVEL_TEXT[need]}」权限",
+                f"{what or '这个操作'}要{scope}的「{need.text}」权限",
                 need=need.name,
                 scope="all" if key_uuid is None else "key",
             )
@@ -142,10 +127,10 @@ class UserCenterGateway:
             raise _not_admin()
         # 一次取齐：编码级授权（「全部密钥」）+ 授给单把密钥的
         found = await client.accessible_by(self.data_code, uid)
-        levels: dict[UUID, AdminLevel] = {}
+        levels: dict[UUID, Level] = {}
         for data_id, level in found.items.items():
             try:
-                levels[UUID(data_id)] = AdminLevel.parse(level)
+                levels[UUID(data_id)] = Level.of(level)
             except ValueError:
                 logger.warning("「密钥」里有不是密钥编号的数据：%s", data_id)
         return AdminPrincipal(
@@ -153,7 +138,7 @@ class UserCenterGateway:
             tenant_uuid=tid,
             name=got.name,
             account=got.account,
-            key_all=AdminLevel.parse(found.type_level),
+            key_all=Level.of(found.type_level),
             key_levels=levels,
             operations=got.operations,
             audit_op=audit_op,

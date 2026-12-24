@@ -29,7 +29,7 @@ from ..process.service import ProcessService
 from ..process.status import NodeStatus, ProcessStatus
 from .atlas import AtlasSessions
 from .brief import BriefRenderer
-from .models import Instruction, NodeSession
+from .models import Instruction, NodeSession, SessionState
 from .repository import SessionRepository
 
 __all__ = ["NodeCollab"]
@@ -115,7 +115,7 @@ class NodeCollab:
     async def stop(self, nodes: Sequence[ProcessNode]) -> None:
         await self._halt(nodes, "stopped")
 
-    async def _halt(self, nodes: Sequence[ProcessNode], state: str) -> None:
+    async def _halt(self, nodes: Sequence[ProcessNode], state: SessionState) -> None:
         sessions = (await self.sessions_of([n.uuid for n in nodes])).values()
         for ns in sessions:
             ns.state = state

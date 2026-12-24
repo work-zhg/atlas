@@ -7,14 +7,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..common import GrantedOut
 from ..db.models import App, DataAcl, DataObject, DataType, User
 from ..errors import Forbidden, Invalid, NotFound
 from ..kernel.audit import Actor, record
@@ -35,6 +36,25 @@ class ObjectGrants:
     data_id: str
     data_name: str | None
     grants: list[tuple[Any, Subject, bool]]
+
+
+class GrantWrittenOut(TypedDict):
+    data_object_id: str
+    data_object_created: bool
+    added: int
+    updated: int
+
+
+class DataWrittenOut(TypedDict):
+    data_id: str
+    data_object_id: str
+    created: bool
+
+
+class GrantsWrittenOut(TypedDict):
+    added: int
+    updated: int
+    items: list[DataWrittenOut]
 
 
 class DataGrants:
@@ -65,7 +85,7 @@ class DataGrants:
         level: Any,
         subjects: Sequence[Subject],
         include_sub: bool,
-    ) -> dict[str, int]:
+    ) -> GrantedOut:
         obj = await self.owners.lock_one(obj_uuid)
         await self.owners.check(self._person(by), obj)
         lv = Level.parse(level)
@@ -94,7 +114,7 @@ class DataGrants:
         data_id: str,
         data_name: str | None,
         grants: list[tuple[Any, Subject, bool]],
-    ) -> dict[str, Any]:
+    ) -> GrantWrittenOut:
         """给一条数据写入一条或多条授权（write 的特例）。"""
         res = await self.write(
             by,
@@ -111,7 +131,7 @@ class DataGrants:
 
     async def write(
         self, by: GrantAuthority, *, data_code: str, objects: Sequence[ObjectGrants]
-    ) -> dict[str, Any]:
+    ) -> GrantsWrittenOut:
         """给一条或多条数据写入授权，在一个事务里：有一条不合规就都不写。
 
         ★ 数据还没有任何授权时（创建场景），应用可以不带 operator 一次写入多条，
@@ -199,7 +219,7 @@ class DataGrants:
 
     async def _upsert(
         self,
-        grants: dict[UUID, list[tuple[int, Subject, bool]]],
+        grants: Mapping[UUID, Sequence[tuple[int, Subject, bool]]],
         *,
         source: str,
         app_uuid: UUID | None = None,

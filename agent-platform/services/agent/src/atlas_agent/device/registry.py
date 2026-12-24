@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-import redis.asyncio as aioredis
+from atlas_redis import RedisClient
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -112,7 +112,7 @@ def normalize_code(raw: str) -> str:
 
 
 class PairingCodes:
-    def __init__(self, redis: aioredis.Redis, ttl_s: int) -> None:
+    def __init__(self, redis: RedisClient, ttl_s: int) -> None:
         self._redis = redis
         self._ttl = ttl_s
 
@@ -175,7 +175,7 @@ class DeviceService:
         self,
         session: AsyncSession,
         *,
-        redis: aioredis.Redis | None = None,
+        redis: RedisClient | None = None,
         pairing_ttl_s: int = 600,
     ) -> None:
         self._repo = DeviceRepository(session)

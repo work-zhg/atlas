@@ -98,7 +98,7 @@ class RpcEndpoint:
         request_id = next(self._ids)
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
-        future.add_done_callback(lambda _f, rid=request_id: self._pending.pop(rid, None))
+        future.add_done_callback(lambda _done: self._pending.pop(request_id, None))
         try:
             await self._send(encode(Request(request_id, method, params)))
         except BaseException:

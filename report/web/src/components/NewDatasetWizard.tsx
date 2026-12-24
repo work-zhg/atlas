@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
 import { useConnections, useTables } from "@/lib/hooks";
-import type { ColumnInfo, Dataset, Visibility } from "@/lib/types";
+import type { ColumnInfo, Visibility } from "@/lib/types";
 
 import { FieldType } from "./common";
 
@@ -54,7 +54,7 @@ export function NewDatasetWizard({
   const { data: tables, isLoading: loadingTables, error: tablesError } = useTables(conn);
   const { data: cols } = useQuery({
     queryKey: ["columns", conn, table],
-    queryFn: () => api.get<{ columns: ColumnInfo[] }>(`/connections/${conn}/tables/${table}`),
+    queryFn: () => api.get(`/connections/${conn}/tables/${table}`),
     enabled: !!conn && !!table && step >= 1,
   });
 
@@ -88,9 +88,10 @@ export function NewDatasetWizard({
   const needGrain = hasTime && !grain;
 
   const create = async () => {
+    if (!conn || !table) return;
     setSaving(true);
     try {
-      const ds = await api.post<Dataset>("/datasets", {
+      const ds = await api.post("/datasets", {
         conn_uuid: conn,
         table,
         name: name.trim() || undefined,

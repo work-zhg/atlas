@@ -257,7 +257,7 @@ class Outbox:
         first = next((e.seq for e in self._retained), None)
         resend_from = first if first is not None else self._seq + 1
         gaps = [(max(a, last_seq + 1), b) for a, b in self.gaps if b > last_seq]
-        return resend_from, gaps  # type: ignore[return-value]
+        return resend_from, gaps
 
     def rewind(self, conn: UpstreamSink, response_text: str) -> None:
         """attach 的响应之后，先补发还在等答复的请求，再按 seq 顺序补发保留缓冲里的全部消息，

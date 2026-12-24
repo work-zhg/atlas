@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 if TYPE_CHECKING:
-    from redis.asyncio import Redis
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -89,12 +89,13 @@ class LockLost(LockError):
 class RedisLock:
     """★ 一个实例对应一次持有：不可重入，也不要在并发的任务之间共享同一个实例。
 
-    redis 是 redis.asyncio 客户端，decode_responses 开不开都行。
+    redis 是 redis.asyncio 客户端，或者 atlas_redis 的 RedisClient（用到 set、get、eval）；
+    decode_responses 开不开都行。
     """
 
     def __init__(
         self,
-        redis: Redis,
+        redis: Any,
         key: str,
         *,
         ttl_s: float = 30.0,
@@ -141,7 +142,7 @@ class RedisLock:
     async def release(self) -> bool:
         """放锁。只删自己持有的；返回 False 表示锁早已过期或不在自己手里。"""
         self._valid_until = 0.0
-        return bool(await self._redis.eval(_RELEASE, 1, self.key, self.owner))
+        return bool(await self._eval(_RELEASE))
 
     async def owned(self) -> bool:
         value = await self._redis.get(self.key)
@@ -157,9 +158,12 @@ class RedisLock:
         """
         return _Hold(self, wait_s)
 
+    async def _eval(self, script: str, *args: str) -> Any:
+        return await self._redis.eval(script, 1, self.key, self.owner, *args)
+
     async def _extend(self, script: str) -> bool:
         sent = time.monotonic()
-        ok = bool(await self._redis.eval(script, 1, self.key, self.owner, str(self._ttl_ms)))
+        ok = bool(await self._eval(script, str(self._ttl_ms)))
         self._valid_until = sent + self.ttl_s if ok else 0.0
         return ok
 

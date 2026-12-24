@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from typing import TypedDict, overload
 from uuid import UUID
 
 from sqlalchemy import Select, func, or_, select
@@ -14,7 +15,26 @@ from ..errors import NotFound
 from ..states import Status, UserType
 from .subjects import path_uuids
 
-__all__ = ["People"]
+__all__ = ["People", "UserBrief", "user_brief"]
+
+
+class UserBrief(TypedDict):
+    """页面上提到一个人时给的几样。"""
+
+    id: str
+    name: str
+    account: str
+    status: Status
+
+
+@overload
+def user_brief(u: User) -> UserBrief: ...
+@overload
+def user_brief(u: User | None) -> UserBrief | None: ...
+def user_brief(u: User | None) -> UserBrief | None:
+    if u is None:
+        return None
+    return {"id": str(u.uuid), "name": u.name, "account": u.account, "status": Status(u.status)}
 
 
 class People:
@@ -121,7 +141,7 @@ class People:
         }
 
 
-def _matching[T: Select](stmt: T, q: str | None) -> T:  # type: ignore[type-arg]
+def _matching[T: Select](stmt: T, q: str | None) -> T:
     if not q:
         return stmt
     like = f"%{q.strip().lower()}%"

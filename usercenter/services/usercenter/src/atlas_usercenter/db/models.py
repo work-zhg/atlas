@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
@@ -31,6 +31,7 @@ from sqlalchemy import (
     MetaData,
     SmallInteger,
     String,
+    Table,
     Text,
     UniqueConstraint,
     text,
@@ -51,6 +52,11 @@ NAMING_CONVENTION = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+    @classmethod
+    def table(cls) -> Table:
+        """表对象：写不经 ORM 的语句（整表删、批量改）用。"""
+        return cast(Table, cls.__table__)
 
 
 class Keys:

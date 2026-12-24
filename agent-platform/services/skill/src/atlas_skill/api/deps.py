@@ -51,7 +51,7 @@ def get_storage(request: Request, settings: SettingsDep) -> SkillStorage:
         except StorageNotConfigured as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         request.app.state.storage = storage
-    return storage  # type: ignore[no-any-return]
+    return storage
 
 
 StorageDep = Annotated[SkillStorage, Depends(get_storage)]
@@ -77,7 +77,7 @@ MarketServiceDep = Annotated[MarketService, Depends(get_market_service)]
 
 
 def get_access(request: Request) -> AccessControl:
-    return request.app.state.access  # type: ignore[no-any-return]
+    return request.app.state.access
 
 
 async def verified_tenant(
@@ -107,7 +107,7 @@ async def current_principal(
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
 
 
-def require_any(*ops: str):  # type: ignore[no-untyped-def]
+def require_any(*ops: str):
     """有其中任一操作码即可（前端隐藏只负责「看不到」）。"""
 
     def dep(principal: PrincipalDep) -> Principal:

@@ -14,14 +14,13 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Any, Protocol
+from typing import Protocol
 
-from atlas_ucclient import Grant
+from atlas_ucclient import Grant, GrantInfo
 
-__all__ = ["DATA_CODE", "LEVEL_RANK", "DataPermissions", "Grant"]
+__all__ = ["DATA_CODE", "DataPermissions", "Grant"]
 
 DATA_CODE = "AtlasKnowledgeBase"
-LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 
 
 class DataPermissions(Protocol):
@@ -40,7 +39,7 @@ class DataPermissions(Protocol):
         """新库首次写入（须含一条 OWNER）。"""
         ...
 
-    async def acl(self, dataset_id: str) -> list[dict[str, Any]]: ...
+    async def acl(self, dataset_id: str) -> list[GrantInfo]: ...
 
     async def grant(self, dataset_id: str, operator: str, grants: list[Grant]) -> None: ...
 

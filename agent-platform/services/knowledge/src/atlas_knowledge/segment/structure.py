@@ -117,7 +117,7 @@ class Parent:
             if u.page is not None and u.page not in pages:
                 pages.append(u.page)
             if u.bbox is not None:
-                box = {"page": u.page, "bbox": u.bbox}
+                box: dict[str, object] = {"page": u.page, "bbox": u.bbox}
                 if not boxes or boxes[-1] != box:
                     boxes.append(box)
             if u.asset and u.asset not in assets:
@@ -286,7 +286,7 @@ class StructureChunker:
         return [s for s in sections if s.units]
 
     @staticmethod
-    def sections_of_blocks(blocks: list, max_heading_level: int = 3) -> list[Section]:  # type: ignore[type-arg]
+    def sections_of_blocks(blocks: list, max_heading_level: int = 3) -> list[Section]:
         """DocIR 的块 → 小节（结构由解析器给出，不再从文本里识别）。
 
         ★ text 块（纯文本类格式混在里面时）交给 sections；heading 的层级按文档里实际出现的

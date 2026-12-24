@@ -95,19 +95,18 @@ class SourceResolver:
                 cands.append((capped, 2, MemberSource.SHARED, path))
         want = roles.rank(m.role)
         exact = sorted((c for c in cands if c[0] == want), key=lambda c: c[1])
+        source, via = MemberSource.INHERITED, None
         if exact:
-            _, _, source, path = exact[0]
+            _, _, source, via = exact[0]
         elif cands:
-            _, _, source, path = max(cands, key=lambda c: (c[0], -c[1]))
-        else:
-            source, path = MemberSource.INHERITED, None
+            _, _, source, via = max(cands, key=lambda c: (c[0], -c[1]))
         return MemberView(
             remote_user_id=m.user_id,
             username=m.username,
             role=m.role,
             expires_on=m.expires_on,
             source=source,
-            source_path=path,
+            source_path=via,
             direct_role=d.role if d is not None else None,
             blocked=m.blocked,
         )

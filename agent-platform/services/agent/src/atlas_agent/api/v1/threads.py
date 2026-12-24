@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
@@ -16,7 +16,7 @@ from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep, ensure_thread_owner
 from ...auth.dependency import uc_client
 from ...config import Settings
-from ...db.models import Agent, Thread
+from ...db.models import Agent, MessageFeedback, Thread
 from ...deps import (
     AgentServiceDep,
     ExecutorDep,
@@ -53,7 +53,8 @@ from ...schemas.thread import (
     ThreadUpdate,
     WorkspaceFilesOut,
 )
-from ...services.context import ContextPanel
+from ...schemas.workspace import WorkspacePathOut
+from ...services.context import CompactedOut, ContextPanel, ThreadContextOut
 from ...services.preview import PreviewTokens
 from ...services.workspace import WorkspaceService
 from ...stream.relay import EventRelay
@@ -197,7 +198,7 @@ async def create_preview(
     )
 
 
-@router.get("/{thread_id}/files/download")
+@router.get("/{thread_id}/files/download", response_class=StreamingResponse)
 async def download_file(
     thread_id: UUID,
     request: Request,
@@ -288,7 +289,7 @@ async def upload_file(
     settings: SettingsDep,
     principal: PrincipalDep,
     path: Annotated[str, Query(min_length=1, max_length=1024)],
-) -> dict[str, Any]:
+) -> WorkspacePathOut:
     """把请求体原样写成工作目录里的一个文件（覆盖同名）。与 download 对称。
 
     用途：用户给智能体准备输入文件；评测给任务准备初始工作区（doc/agent-eval-design.html）。
@@ -303,7 +304,7 @@ async def upload_file(
         workspace = WorkspaceService(session, settings, capacity(request))
         await workspace.check_upload(owner, len(data), limits)
     size = await files.put(thread_id, path, data)
-    return {"path": path, "size": size}
+    return WorkspacePathOut(path=path, size=size)
 
 
 @router.post("/{thread_id}/sandbox/exec", response_model=SandboxExecOut)
@@ -335,7 +336,7 @@ class CompactIn(BaseModel):
 @router.get("/{thread_id}/context")
 async def get_context(
     thread_id: UUID, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
-) -> dict[str, Any]:
+) -> ThreadContextOut:
     """会话的上下文状态：最近一次模型调用的构成与用量、摘要、熔断（上下文管理 §16）。"""
     await ensure_thread_owner(session, thread_id, principal)
     return await ContextPanel(session, settings, _relay(settings), None).status(thread_id)
@@ -349,7 +350,7 @@ async def compact_thread(
     settings: SettingsDep,
     executor: ExecutorDep,
     principal: PrincipalDep,
-) -> dict[str, Any]:
+) -> CompactedOut:
     """手动压缩：把摘要之后的全部历史并入新摘要，下一轮生效（上下文管理 §16）。"""
     await ensure_thread_owner(session, thread_id, principal, write=True)
     builder = getattr(executor, "model_builder", None)
@@ -411,7 +412,7 @@ async def create_run(
     )
 
 
-@router.get("/{thread_id}/events")
+@router.get("/{thread_id}/events", response_class=StreamingResponse)
 async def stream_thread_events(
     thread_id: UUID,
     stream: ThreadStreamDep,
@@ -467,6 +468,17 @@ async def list_messages(
 # ───────────────────────────────────────────── 回答反馈
 
 
+def _feedback_out(row: MessageFeedback) -> FeedbackOut:
+    return FeedbackOut.model_validate(
+        {
+            "message_id": row.message_uuid,
+            "rating": row.rating,
+            "reasons": row.reasons,
+            "comment": row.comment,
+        }
+    )
+
+
 @router.get("/{thread_id}/feedback", response_model=FeedbackListOut)
 async def list_feedback(
     thread_id: UUID, session: SessionDep, principal: PrincipalDep
@@ -474,14 +486,7 @@ async def list_feedback(
     """我对这条会话里各条回答的反馈：刷新后按钮仍显示我点过的那个。"""
     await ensure_thread_owner(session, thread_id, principal)
     rows = await FeedbackRepository(session).of_thread(thread_id, user_id=principal.uid)
-    return FeedbackListOut(
-        data=[
-            FeedbackOut(
-                message_id=r.message_uuid, rating=r.rating, reasons=r.reasons, comment=r.comment
-            )
-            for r in rows
-        ]
-    )
+    return FeedbackListOut(data=[_feedback_out(r) for r in rows])
 
 
 @router.put("/{thread_id}/messages/{message_id}/feedback", response_model=FeedbackOut)
@@ -505,9 +510,7 @@ async def put_feedback(
         reasons=payload.reasons,
         comment=payload.comment,
     )
-    return FeedbackOut(
-        message_id=row.message_uuid, rating=row.rating, reasons=row.reasons, comment=row.comment
-    )
+    return _feedback_out(row)
 
 
 @router.delete(

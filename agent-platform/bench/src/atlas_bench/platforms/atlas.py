@@ -125,12 +125,12 @@ class AtlasPlatform:
         process_rule = ingest.get("process_rule")
         if isinstance(process_rule, str):
             process_rule = {"mode": process_rule}
-        docs = list(corpus.documents)
-        for i in range(0, len(docs), _UPLOAD_BATCH):
+        sources = corpus.documents
+        for i in range(0, len(sources), _UPLOAD_BATCH):
             files = []
-            for d in docs[i : i + _UPLOAD_BATCH]:
-                mime = mimetypes.guess_type(d.doc_id)[0] or "application/octet-stream"
-                files.append(("files", (d.doc_id, Path(d.path).read_bytes(), mime)))
+            for source in sources[i : i + _UPLOAD_BATCH]:
+                mime = mimetypes.guess_type(source.doc_id)[0] or "application/octet-stream"
+                files.append(("files", (source.doc_id, Path(source.path).read_bytes(), mime)))
             data = {"doc_form": doc_form}
             if process_rule:
                 data["process_rule"] = json.dumps(process_rule, ensure_ascii=False)

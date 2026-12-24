@@ -10,27 +10,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Checkbox, Tag } from "antd";
 
-import { SystemIcon } from "@/components/common";
-import { api } from "@/lib/api";
+import { api, SystemIcon } from "@atlas/ops-ui";
 
-export interface SetupItem {
-  system: string;
-  system_name: string;
-  code: string;
-  name: string;
-  description: string;
-  default_on: boolean;
-}
+import type { SetupItem, SetupOutcome } from "@/lib/types";
 
 /** {系统编码: {初始化项: 开 / 关}} */
 export type SetupSelection = Record<string, Record<string, boolean>>;
-
-export interface SetupOutcome {
-  item: string;
-  /** DONE 做了 / SKIPPED 跳过（附原因）/ ALREADY 以前做过 */
-  status: "DONE" | "SKIPPED" | "ALREADY";
-  note: string;
-}
 
 export const SETUP_STATUS: Record<SetupOutcome["status"], { label: string; color: string }> = {
   DONE: { label: "做了", color: "success" },
@@ -41,7 +26,7 @@ export const SETUP_STATUS: Record<SetupOutcome["status"], { label: string; color
 export function useSetupItems() {
   return useQuery({
     queryKey: ["setup-items"],
-    queryFn: () => api.get<{ items: SetupItem[]; unavailable: string[] }>("/setup/items"),
+    queryFn: () => api.get("/setup/items"),
     staleTime: 60_000,
   });
 }
@@ -116,8 +101,8 @@ export function SetupReport({ result, items }: { result: Record<string, unknown>
       {setup.map((o) => (
         <div key={o.item} className="ops-sub" style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
           <span>{name(o.item)}：</span>
-          <Tag color={SETUP_STATUS[o.status]?.color} style={{ marginInlineEnd: 0 }}>
-            {SETUP_STATUS[o.status]?.label ?? o.status}
+          <Tag color={SETUP_STATUS[o.status].color} style={{ marginInlineEnd: 0 }}>
+            {SETUP_STATUS[o.status].label}
           </Tag>
           {o.note && <span>{o.note}</span>}
         </div>

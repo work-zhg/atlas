@@ -63,6 +63,10 @@ jobs:
       - name: Conventions
         run: uv run python scripts/check_conventions.py
 
+      # 错误码：抛的、各服务 CATALOG 里登记的、前端判断的，三边一致
+      - name: Error codes
+        run: uv run python scripts/check_errors.py
+
       # c4-model/ 里画的表和代码里的模型一致：列、类型、能不能为空、索引；代码里有的表都要画
       - name: C4 tables match code
         run: uv run python scripts/check_c4.py
@@ -71,9 +75,21 @@ jobs:
       - name: Config files
         run: uv run python scripts/config_files.py check
 
-      # 类型错误、没写明返回什么的接口：不许比 scripts/ratchet.json 里记的多
-      - name: Types and routes (only better)
-        run: uv run python scripts/ratchet.py check types routes
+      - name: Types
+        run: uv run mypy
+
+      # 前端用的接口类型由后端生成：生成的要是最新的，每个接口都要写明返回什么。生成要用 openapi-typescript
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: API types are up to date
+        run: |
+          pnpm install --frozen-lockfile --filter @atlas/api-types
+          uv run python scripts/api_types.py check
 
       # 每个服务从空库迁移到最新，建出来的表要和代码里的模型一样
       - name: Migrations match models
@@ -86,7 +102,7 @@ jobs:
         run: scripts/test-all.sh --cov
 
       - name: Coverage (only better)
-        run: uv run python scripts/ratchet.py check coverage
+        run: uv run python scripts/ratchet.py check
 
   web:
     runs-on: ubuntu-latest

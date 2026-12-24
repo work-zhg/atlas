@@ -325,7 +325,7 @@ class SessionLink:
         if result.get("gaps"):
             # 补发不完整：缺的只是一段展示内容，会话与轮次的状态仍然完整
             logger.warning("bridge 的补发缓冲溢出过，缺失区间 %s", result["gaps"])
-        return result  # type: ignore[no-any-return]
+        return result
 
     async def remember(self, agent_session_id: str) -> None:
         """CLI 自己的会话 id 变了（新建 / 重启后恢复）：记下，下一次 open 时带上。"""

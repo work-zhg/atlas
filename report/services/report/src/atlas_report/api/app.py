@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from ..connections.guard import Resolver
+from ..errors import CATALOG
 from ..ops import ReportTenantLifecycle
 from ..params import Params
 from ..settings import ReportSettings, get_settings
@@ -93,7 +94,7 @@ def create_app(
         jobs=rp.jobs,
     )
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有企业」开始，由身份依赖进入
     app.add_middleware(TenantIsolation)
     return app

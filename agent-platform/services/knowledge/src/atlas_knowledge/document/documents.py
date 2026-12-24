@@ -7,15 +7,17 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import hashlib
 import logging
 import mimetypes
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
+from atlas_base import iso
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -25,9 +27,12 @@ from ..dataset.metadata import MetadataSchema
 from ..db.models import (
     UNFINISHED,
     Dataset,
+    DocForm,
     Document,
     IndexingStatus,
     ProcessRule,
+    ProcessRules,
+    RuleMode,
 )
 from ..errors import Conflict, Invalid, NotFound
 from ..index.loader import VectorIndex
@@ -103,6 +108,47 @@ class UploadFile:
     content_type: str | None = None
 
 
+#: 文档列表按什么筛：能不能查到、停用、归档，或入库状态
+type DocumentFilter = Literal["available", "disabled", "archived"] | IndexingStatus
+#: 一批文档的开关
+type StatusAction = Literal["enable", "disable", "archive", "un_archive"]
+
+
+class PreviewChunk(TypedDict):
+    content: str
+    word_count: int
+    title_path: list[str]
+    #: 父子分段才有：前几个子块、一共几个
+    child_chunks: NotRequired[list[str]]
+    child_count: NotRequired[int]
+
+
+class DocumentRef(TypedDict):
+    id: str
+    name: str
+
+
+class DuplicateHint(TypedDict):
+    document_id: str
+    document_name: str
+    #: 库里内容完全相同的
+    same_as: list[DocumentRef]
+
+
+class VersionHint(TypedDict):
+    document_id: str
+    document_name: str
+    #: 库里名字只差年份、年份更早的
+    older: list[DocumentRef]
+
+
+class ChunkEstimate(TypedDict):
+    total_segments: int
+    total_words: int
+    preview: list[PreviewChunk]
+    rules: ProcessRules
+
+
 class DocumentService:
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
@@ -125,7 +171,7 @@ class DocumentService:
         page: int = 1,
         limit: int = 20,
         keyword: str | None = None,
-        status: str | None = None,
+        status: DocumentFilter | None = None,
     ) -> tuple[list[Document], int]:
         conds: list[Any] = []
         if keyword:
@@ -142,7 +188,7 @@ class DocumentService:
 
     async def search(
         self, p: Principal, keyword: str, *, page: int = 1, limit: int = 20
-    ) -> tuple[list[tuple[Document, Dataset]], int]:
+    ) -> tuple[builtins.list[tuple[Document, Dataset]], int]:
         """在我能读的全部库里按文件名找文档（产品走查 2026-12-17 #10）：最新上传的在前。
 
         ★ 只找现行版本：被新版本取代的旧文档不列（要找旧版本进那份文档看）。
@@ -154,11 +200,13 @@ class DocumentService:
         visible = (await self._rt.access.visible(p)).clause
         return await self._repo.search(visible, like, page=page, limit=limit)
 
-    async def segment_counts(self, document_uuids: list[UUID]) -> dict[UUID, tuple[int, int]]:
+    async def segment_counts(
+        self, document_uuids: builtins.list[UUID]
+    ) -> dict[UUID, tuple[int, int]]:
         """文档 → (分段总数, 已完成数)。"""
         return await self._repo.segment_counts(document_uuids)
 
-    async def batch(self, access: DatasetAccess, batch: str) -> list[Document]:
+    async def batch(self, access: DatasetAccess, batch: str) -> builtins.list[Document]:
         return await self._repo.batch(access.ds.uuid, batch)
 
     async def process_rule(self, rule_uuid: UUID) -> ProcessRule | None:
@@ -179,8 +227,8 @@ class DocumentService:
 
     @staticmethod
     def _rule(
-        doc_form: str, process_rule: dict[str, Any] | None, limits: UploadLimits
-    ) -> tuple[str, dict[str, Any]]:
+        doc_form: DocForm, process_rule: dict[str, Any] | None, limits: UploadLimits
+    ) -> tuple[RuleMode, ProcessRules]:
         process_rule = process_rule or {}
         default_mode = "hierarchical" if doc_form == "hierarchical_model" else "automatic"
         return index_processor.Chunker.normalize_rule(
@@ -191,8 +239,8 @@ class DocumentService:
         )
 
     async def estimate(
-        self, f: UploadFile, *, doc_form: str, process_rule: dict[str, Any] | None
-    ) -> dict[str, Any]:
+        self, f: UploadFile, *, doc_form: DocForm, process_rule: dict[str, Any] | None
+    ) -> ChunkEstimate:
         """分段预览（同 Dify indexing-estimate）：返回前 10 段与总数。"""
         limits = await UploadLimits.load(self._rt.config)
         self._check_file(f, limits)
@@ -201,7 +249,7 @@ class DocumentService:
             ParserRouter.parse, f.filename, f.data, rules.get("parser") or "auto"
         )
         embed = None
-        if (rules.get("structure") or {}).get("semantic_split"):
+        if (s := rules.get("structure")) and s.get("semantic_split"):
             # 预览不属于某个知识库：语义分段用默认向量模型（与入库时可能略有差异）
             model = await asyncio.to_thread(
                 self._rt.registry.embedding, "fastembed", self._rt.settings.embedding_model
@@ -215,9 +263,9 @@ class DocumentService:
             embed=embed,
             doc_title=index_processor.doc_title_of(ir, f.filename),
         )
-        preview = []
+        preview: list[PreviewChunk] = []
         for n in nodes[:10]:
-            item: dict[str, Any] = {
+            item: PreviewChunk = {
                 "content": n.page_content,
                 "word_count": len(n.page_content),
                 "title_path": n.metadata.get("title_path") or [],
@@ -261,12 +309,12 @@ class DocumentService:
     async def upload(
         self,
         access: DatasetAccess,
-        files: list[UploadFile],
+        files: builtins.list[UploadFile],
         *,
         process_rule: dict[str, Any] | None,
-        doc_form: str | None = None,
+        doc_form: DocForm | None = None,
         attrs: dict[str, Any] | None = None,
-    ) -> tuple[str, list[Document]]:
+    ) -> tuple[str, builtins.list[Document]]:
         """attrs：文档属性（metadata / valid_from / valid_to / supersedes），
         批内各文档相同。"""
         access.require_write()
@@ -353,9 +401,11 @@ class DocumentService:
             self._rt.dispatcher.indexing(str(d.uuid), bulk=bulk)
         return batch, docs
 
-    async def duplicate_hints(self, ds_uuid: UUID, docs: list[Document]) -> list[dict[str, Any]]:
+    async def duplicate_hints(
+        self, ds_uuid: UUID, docs: builtins.list[Document]
+    ) -> builtins.list[DuplicateHint]:
         """刚传的文档里，内容和库里已有的（含同一批里排在前面的）完全相同的：
-        → [{document_id, document_name, same_as: [{id, name}]}]。不拦，让上传的人决定删不删。
+        不拦，让上传的人决定删不删。
 
         同一份内容两篇都在库里，检索时会白占一个名额（分段与检索评估 2026-12-15：JavaGuide 的
         Async.md 和 async.md）。只比完全相同的文件（原文件的 sha256）。
@@ -364,9 +414,9 @@ class DocumentService:
         if not hashes:
             return []
         rows = await self._repo.same_content(ds_uuid, hashes)
-        out = []
+        out: list[DuplicateHint] = []
         for d in docs:
-            same = [
+            same: list[DocumentRef] = [
                 {"id": str(u), "name": name}
                 for u, name, h, pos in rows
                 if h == d.content_hash and u != d.uuid and pos < d.position
@@ -375,9 +425,11 @@ class DocumentService:
                 out.append({"document_id": str(d.uuid), "document_name": d.name, "same_as": same})
         return out
 
-    async def version_hints(self, ds_uuid: UUID, docs: list[Document]) -> list[dict[str, Any]]:
+    async def version_hints(
+        self, ds_uuid: UUID, docs: builtins.list[Document]
+    ) -> builtins.list[VersionHint]:
         """刚传的文档里，名字和库里的只差年份、年份更新的（「差旅制度2026版」对「差旅制度2025版」）：
-        → [{document_id, document_name, older: [{id, name}]}]，让上传的人确认是不是新版本。
+        让上传的人确认是不是新版本。
 
         用户按「2025版.docx」这样一份份上传时不会去设「新版本」，旧版一直是当前版本，检索时常排在
         新版前面（多人验证 2026-12-14 #10）。同一批里有同名的几年，只给最新那份提示。
@@ -391,7 +443,7 @@ class DocumentService:
                 mine[key[0]] = (d, key[1])
         if not mine:
             return []
-        older: dict[str, list[dict[str, str]]] = {}
+        older: dict[str, list[DocumentRef]] = {}
         for uuid, name in await self._repo.current_names(ds_uuid):
             key = version_key(name)
             if key is not None and key[0] in mine and key[1] < mine[key[0]][1]:
@@ -403,8 +455,8 @@ class DocumentService:
         ]
 
     async def supersede(
-        self, access: DatasetAccess, pairs: dict[UUID, list[UUID]]
-    ) -> dict[UUID, list[Document]]:
+        self, access: DatasetAccess, pairs: dict[UUID, builtins.list[UUID]]
+    ) -> dict[UUID, builtins.list[Document]]:
         """把已经传上来的文档设为旧文档的新版本（同上传时指定 supersedes，只是事后补设）。
 
         pairs：新文档 → 它取代的几份旧版本，一次可以设多份。旧版本各自有版本组的并成一组。
@@ -449,7 +501,7 @@ class DocumentService:
 
     async def resegment(
         self, access: DatasetAccess, doc: Document, process_rule: dict[str, Any] | None
-    ) -> tuple[str, list[Document]]:
+    ) -> tuple[str, builtins.list[Document]]:
         """重新分段：用原文件、新规则入库一个新版本（supersedes）。
 
         新版本入库完成后才取代旧版本 —— 处理完之前旧的分段照常能查；元数据、权限、生效区间沿用。
@@ -467,8 +519,8 @@ class DocumentService:
             process_rule=process_rule,
             attrs={
                 "supersedes": doc.uuid,
-                "valid_from": doc.valid_from.isoformat() if doc.valid_from else None,
-                "valid_to": doc.valid_to.isoformat() if doc.valid_to else None,
+                "valid_from": iso(doc.valid_from),
+                "valid_to": iso(doc.valid_to),
             },
         )
         docs[0].name = doc.name
@@ -495,7 +547,9 @@ class DocumentService:
         self._rt.dispatcher.indexing(str(doc.uuid))
         return doc
 
-    async def retry(self, access: DatasetAccess, docs: list[Document]) -> list[Document]:
+    async def retry(
+        self, access: DatasetAccess, docs: builtins.list[Document]
+    ) -> builtins.list[Document]:
         access.require_write()
         for doc in docs:
             if doc.indexing_status != IndexingStatus.ERROR:
@@ -508,7 +562,9 @@ class DocumentService:
             self._rt.dispatcher.indexing(str(d.uuid))
         return docs
 
-    async def set_status(self, access: DatasetAccess, docs: list[Document], action: str) -> None:
+    async def set_status(
+        self, access: DatasetAccess, docs: builtins.list[Document], action: StatusAction
+    ) -> None:
         access.require_write()
         for doc in docs:
             if action == "enable":
@@ -517,10 +573,8 @@ class DocumentService:
                 doc.enabled = False
             elif action == "archive":
                 doc.archived = True
-            elif action == "un_archive":
-                doc.archived = False
             else:
-                raise Invalid(f"未知操作：{action}")
+                doc.archived = False
         await self._s.flush()
         await VectorIndex(self._s, self._rt).sync_documents(access.ds, docs)
 
@@ -532,7 +586,7 @@ class DocumentService:
         doc.name = name[:255]
         return doc
 
-    async def delete(self, access: DatasetAccess, docs: list[Document]) -> None:
+    async def delete(self, access: DatasetAccess, docs: builtins.list[Document]) -> None:
         """删一批文档：向量、分段、文档行各删一次，文件放最后。
 
         ★ 文件最后删：前面哪一步失败整个事务回滚时文件还在。删文件失败只记日志，残留不影响结果。
@@ -551,7 +605,9 @@ class DocumentService:
         except Exception:
             logger.warning("删除原文件失败：%s", prefixes, exc_info=True)
 
-    async def many(self, access: DatasetAccess, document_uuids: list[UUID]) -> list[Document]:
+    async def many(
+        self, access: DatasetAccess, document_uuids: builtins.list[UUID]
+    ) -> builtins.list[Document]:
         if not document_uuids:
             raise Invalid("请选择文档")
         rows = await self._repo.in_dataset(access.ds.uuid, document_uuids)

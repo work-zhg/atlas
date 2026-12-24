@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import TypedDict
 from uuid import UUID
 
 from atlas_base import uuid7
@@ -28,6 +28,7 @@ from ..db.base import Base, Timestamps, pk
 from .expr import ExprError, FieldLike, MetricExpr
 
 __all__ = [
+    "ColumnSnapshot",
     "DataType",
     "Dataset",
     "DatasetDef",
@@ -75,6 +76,14 @@ def kind_of(db_type: str) -> FieldKind:
     return FieldKind.DIMENSION
 
 
+class ColumnSnapshot(TypedDict):
+    """上一次核对时表里的一列。"""
+
+    name: str
+    db_type: str
+    comment: str
+
+
 class Dataset(TenantOwned, Timestamps, Base):
     __tablename__ = "rp_dataset"
     __table_args__ = (
@@ -97,7 +106,7 @@ class Dataset(TenantOwned, Timestamps, Base):
     time_field: Mapped[str | None] = mapped_column(Text, nullable=True)
     time_grain: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 建数据集（或加入新列）时记下的表结构：[{name, db_type, comment}]
-    schema_snapshot: Mapped[list[dict[str, Any]]] = mapped_column(
+    schema_snapshot: Mapped[list[ColumnSnapshot]] = mapped_column(
         JSONB, nullable=False, default=list
     )
     #: 库里找不到的列（字段已变）
@@ -123,7 +132,7 @@ class Dataset(TenantOwned, Timestamps, Base):
         lazy="selectin",
     )
 
-    __mapper_args__: ClassVar[dict[str, Any]] = {
+    __mapper_args__ = {  # noqa: RUF012 —— SQLAlchemy 规定的名字
         "version_id_col": row_version,
         "version_id_generator": False,
     }
@@ -193,7 +202,7 @@ class Metric(TenantOwned, Timestamps, Base):
 class FieldDef:
     code: str
     label: str
-    kind: str
+    kind: FieldKind
     hidden: bool
     order_by: str | None
     db_type: str
@@ -203,7 +212,7 @@ class FieldDef:
 class MetricDef:
     metric_uuid: UUID
     name: str
-    data_type: str
+    data_type: DataType
     description: str | None
     #: 解析不了（比如用到的字段被改成了维度）时为空，error 写原因
     expr: MetricExpr | None
@@ -219,7 +228,7 @@ class DatasetDef:
     visibility: Visibility
     version: int
     time_field: str | None
-    time_grain: str | None
+    time_grain: TimeGrain | None
     fields: dict[str, FieldDef]
     metrics: dict[UUID, MetricDef]
     #: 库里找不到的列
@@ -235,7 +244,7 @@ class DatasetDef:
     @classmethod
     def of(cls, ds: Dataset) -> DatasetDef:
         fields = {
-            f.code: FieldDef(f.code, f.label, f.kind, f.hidden, f.order_by, f.db_type)
+            f.code: FieldDef(f.code, f.label, FieldKind(f.kind), f.hidden, f.order_by, f.db_type)
             for f in ds.fields
         }
         metrics: dict[UUID, MetricDef] = {}
@@ -246,7 +255,7 @@ class DatasetDef:
             except ExprError as exc:
                 expr, error = None, exc.message
             metrics[m.metric_uuid] = MetricDef(
-                m.metric_uuid, m.name, m.data_type, m.description, expr, error
+                m.metric_uuid, m.name, DataType(m.data_type), m.description, expr, error
             )
         return cls(
             dataset_uuid=ds.dataset_uuid,
@@ -256,7 +265,7 @@ class DatasetDef:
             visibility=Visibility(ds.visibility),
             version=ds.row_version,
             time_field=ds.time_field,
-            time_grain=ds.time_grain,
+            time_grain=TimeGrain(ds.time_grain) if ds.time_grain else None,
             fields=fields,
             metrics=metrics,
             missing=frozenset(ds.schema_missing or ()),

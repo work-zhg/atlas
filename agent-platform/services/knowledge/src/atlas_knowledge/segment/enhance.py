@@ -23,8 +23,9 @@ import re
 import uuid
 from typing import Any
 
+from ..dataset.enhancements import Enhancements
 from ..models.llm import ChatModel
-from ..parse.docir import DocIR, table_markdown
+from ..parse.docir import DocIR, EnhanceStats, table_markdown
 from ..ragdoc import Document, text_hash
 from .enhance_cache import EnhanceCache
 
@@ -87,26 +88,26 @@ class Enhancer:
         *,
         full_text: str,
         tables: list[list[list[str]]] | None = None,
-        cfg: dict[str, Any],
+        cfg: Enhancements,
         llm: ChatModel | None,
         cache: EnhanceCache | None = None,
         doc_chars: int = 30_000,
         concurrency: int = 4,
-    ) -> dict[str, int]:
+    ) -> EnhanceStats:
         """就地增强分段：metadata.llm_context（拼进向量化前缀），表格摘要追加为 summary 子块。
 
         cache：增强结果缓存（重跑入库不用再调模型）；None = 不缓存。
         返回统计（写进解析报告）：生成了多少上下文、多少摘要、失败多少。
         """
-        stats = {"contextual": 0, "table_summaries": 0, "failed": 0}
-        if llm is None or not (cfg.get("contextual") or cfg.get("table_summary")):
+        stats: EnhanceStats = {"contextual": 0, "table_summaries": 0, "failed": 0}
+        if llm is None or not (cfg["contextual"] or cfg["table_summary"]):
             return stats
         sem = asyncio.Semaphore(max(1, concurrency))
         doc_hash = text_hash(full_text)
 
         # 要增强的：(缓存键, 给模型的提示词, 最多几个 token, 结果怎么用)
         jobs: list[tuple[str, str, int, Any]] = []
-        if cfg.get("contextual"):
+        if cfg["contextual"]:
             for node in nodes:
                 excerpt = _doc_excerpt(full_text, node.page_content, doc_chars)
                 key = (
@@ -114,17 +115,17 @@ class Enhancer:
                 )
                 prompt = _CONTEXT_PROMPT.format(document=excerpt, chunk=node.page_content[:4000])
                 jobs.append((key, prompt, 160, _context_into(node, stats)))
-        if cfg.get("table_summary"):
+        if cfg["table_summary"]:
             min_rows = cfg["table_summary_min_rows"]
             for rows in tables or []:
-                node = _owner(nodes, rows) if len(rows) - 1 >= min_rows else None
-                if node is None:
+                owner = _owner(nodes, rows) if len(rows) - 1 >= min_rows else None
+                if owner is None:
                     continue
                 table = table_markdown(rows)
-                path = " > ".join(node.metadata.get("title_path") or [])
+                path = " > ".join(owner.metadata.get("title_path") or [])
                 key = f"tbl:{llm.model}:{_TABLE_VERSION}:{text_hash(path + table)}"
                 prompt = _TABLE_PROMPT.format(path=path or "（无）", table=table[:6000])
-                jobs.append((key, prompt, 300, _summary_into(node, path, stats)))
+                jobs.append((key, prompt, 300, _summary_into(owner, path, stats)))
         if not jobs:
             return stats
 
@@ -192,7 +193,7 @@ def _doc_excerpt(full: str, chunk: str, limit: int) -> str:
     return full[start : start + limit]
 
 
-def _context_into(node: Document, stats: dict[str, int]) -> Any:
+def _context_into(node: Document, stats: EnhanceStats) -> Any:
     def use(value: str) -> None:
         node.metadata["llm_context"] = value[:400]
         stats["contextual"] += 1
@@ -200,7 +201,7 @@ def _context_into(node: Document, stats: dict[str, int]) -> Any:
     return use
 
 
-def _summary_into(node: Document, path: str, stats: dict[str, int]) -> Any:
+def _summary_into(node: Document, path: str, stats: EnhanceStats) -> Any:
     def use(value: str) -> None:
         node.children = [
             *(node.children or []),

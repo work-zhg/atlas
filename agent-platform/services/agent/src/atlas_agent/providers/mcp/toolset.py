@@ -28,7 +28,7 @@ from .native import CallContext, NativeMcpTools
 from .session import KeyAuth, SegmentSessions
 
 if TYPE_CHECKING:
-    import redis.asyncio as aioredis
+    from atlas_redis import RedisClient
 
     from ...config import Settings
 
@@ -41,7 +41,7 @@ Notice = tuple[EventType, dict[str, Any]]
 
 
 class McpToolset:
-    def __init__(self, settings: Settings, redis: aioredis.Redis | None) -> None:
+    def __init__(self, settings: Settings, redis: RedisClient | None) -> None:
         self._settings = settings
         self._redis = redis
 

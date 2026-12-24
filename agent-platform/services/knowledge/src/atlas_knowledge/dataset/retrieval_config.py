@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from typing import Any
+from typing import Annotated, Any, Literal, TypedDict
 
 from atlas_appconfig import AppConfig, ConfigKey
+from pydantic import SkipValidation
 
 from ..errors import Invalid
 
@@ -18,13 +19,64 @@ __all__ = [
     "HYBRID_THRESHOLDS",
     "SEMANTIC_THRESHOLDS",
     "RetrievalConfig",
+    "RetrievalSettings",
+    "RetrievalSettingsOut",
     "suggested_thresholds",
 ]
 
-SEARCH_METHODS = ("semantic_search", "full_text_search", "hybrid_search")
+type SearchMethod = Literal["semantic_search", "full_text_search", "hybrid_search"]
+#: 重排模型；或按权重合并两路分数
+type RerankingMode = Literal["reranking_model", "weighted_score"]
+
+SEARCH_METHODS: tuple[SearchMethod, ...] = ("semantic_search", "full_text_search", "hybrid_search")
+
+
+class RerankingModel(TypedDict):
+    provider: str
+    model: str
+
+
+class VectorSetting(TypedDict):
+    vector_weight: float
+
+
+class KeywordSetting(TypedDict):
+    keyword_weight: float
+
+
+class RerankWeights(TypedDict):
+    vector_setting: VectorSetting
+    keyword_setting: KeywordSetting
+
+
+class RetrievalSettings(TypedDict):
+    """一份补全了的检索设置。每一项是什么意思见 DEFAULT_RETRIEVAL_CONFIG。"""
+
+    search_method: SearchMethod
+    top_k: int
+    score_threshold_enabled: bool
+    score_threshold: float
+    reranking_enable: bool
+    reranking_mode: RerankingMode
+    reranking_model: RerankingModel
+    weights: RerankWeights
+    multi_query: bool
+    adaptive_multi_query_threshold: float
+    hyde: bool
+    decompose: bool
+    filter_extraction: bool
+    routing_threshold: int
+    max_per_document: int
+    mmr_enable: bool
+    mmr_lambda: float
+    merge_adjacent: bool
+
+
+#: 接口里给出库上存着的设置。不校验：早先存的可能少几项（用的时候才补默认值）
+type RetrievalSettingsOut = Annotated[RetrievalSettings, SkipValidation]
 
 #: 同 Dify 的默认检索设置
-DEFAULT_RETRIEVAL_CONFIG: dict[str, Any] = {
+DEFAULT_RETRIEVAL_CONFIG: RetrievalSettings = {
     "search_method": "semantic_search",
     "top_k": 4,
     "score_threshold_enabled": False,

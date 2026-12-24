@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 __all__ = ["DEFAULT_ENHANCEMENTS", "normalize_enhancements"]
 
@@ -13,7 +13,13 @@ DEFAULT_ENHANCEMENTS: dict[str, Any] = {
 }
 
 
-def normalize_enhancements(raw: Any) -> dict[str, Any]:
+class Enhancements(TypedDict):
+    contextual: bool
+    table_summary: bool
+    table_summary_min_rows: int
+
+
+def normalize_enhancements(raw: Any) -> Enhancements:
     cfg = {**DEFAULT_ENHANCEMENTS, **(raw if isinstance(raw, dict) else {})}
     return {
         "contextual": bool(cfg["contextual"]),

@@ -267,8 +267,8 @@ async def _attempt(
     ops: ClusterOps | None = None,
 ) -> TrialResult:
     t0 = time.monotonic()
-    base = {"task_id": task.id, "variant": variant, "trial": trial,
-            "known_defect": task.known_defect}  # fmt: skip
+    base: dict[str, Any] = {"task_id": task.id, "variant": variant, "trial": trial,
+                            "known_defect": task.known_defect}  # fmt: skip
     policy = task.approval_policy or cfg.approval_policy
     try:
         tr = await platform.run_trial(

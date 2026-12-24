@@ -11,11 +11,14 @@
 
 from __future__ import annotations
 
+import builtins
 from collections import defaultdict
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
+from atlas_base import iso
+from atlas_ucclient import Level
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access.auth import Principal
@@ -23,7 +26,7 @@ from ..access.permission import Visibility
 from ..db.models import Dataset, KnowledgeSet
 from ..errors import Conflict, Forbidden, Invalid, NotFound
 from ..runtime import Runtime
-from .cards import dataset_cards
+from .cards import DatasetCard, dataset_cards
 from .repository import DatasetRepository
 
 __all__ = ["MAX_MAINTAINERS", "KnowledgeSetService"]
@@ -32,8 +35,36 @@ MAX_MAINTAINERS = 20
 _TOP_K = (1, 20)
 
 
-def _ts(v: Any) -> str | None:
-    return v.isoformat() if v else None
+class Maintainer(TypedDict):
+    id: str
+    name: str
+
+
+class KnowledgeSetOut(TypedDict):
+    id: str
+    name: str
+    description: str
+    icon: str
+    #: 智能体在这个知识集里一次取几条
+    top_k: int
+    maintainers: list[Maintainer]
+    created_by: str
+    created_at: str
+    updated_at: str
+    #: 只算我能读的库
+    dataset_count: int
+    document_count: int
+    can_manage: bool
+
+
+class ReadableSet(TypedDict):
+    """能用的一个知识集，和其中能读的库。"""
+
+    id: str
+    name: str
+    description: str
+    top_k: int
+    datasets: builtins.list[DatasetCard]
 
 
 class KnowledgeSetService:
@@ -46,7 +77,7 @@ class KnowledgeSetService:
 
     @staticmethod
     def _manages(ks: KnowledgeSet, p: Principal, vis: Visibility) -> bool:
-        return p.auth_uid in ks.maintainers or vis.type_level == "OWNER"
+        return p.auth_uid in ks.maintainers or vis.type_level == Level.OWNER
 
     async def _load(self, set_uuid: UUID) -> KnowledgeSet:
         ks = await self._repo.set(set_uuid)
@@ -69,7 +100,9 @@ class KnowledgeSetService:
 
     # ------------------------------------------------------------------ 查询
 
-    async def list(self, p: Principal, *, keyword: str | None = None) -> list[dict[str, Any]]:
+    async def list(
+        self, p: Principal, *, keyword: str | None = None
+    ) -> builtins.list[KnowledgeSetOut]:
         vis = await self._rt.access.visible(p)
         datasets = await self._repo.visible(vis.clause)
         by_set: dict[UUID, list[Dataset]] = defaultdict(list)
@@ -78,32 +111,32 @@ class KnowledgeSetService:
         rows = [
             ks
             for ks in await self._repo.sets(keyword=keyword)
-            if ks.uuid in by_set or self._manages(ks, p, vis) or vis.type_level != "NONE"
+            if ks.uuid in by_set or self._manages(ks, p, vis) or vis.type_level != Level.NONE
         ]
         return await self._out(rows, by_set, p, vis)
 
-    async def get(self, set_uuid: UUID, p: Principal) -> dict[str, Any]:
+    async def get(self, set_uuid: UUID, p: Principal) -> KnowledgeSetOut:
         ks = await self._load(set_uuid)
         vis = await self._rt.access.visible(p)
         datasets = await self._repo.visible(vis.clause, set_uuids=[set_uuid])
-        if not datasets and not self._manages(ks, p, vis) and vis.type_level == "NONE":
+        if not datasets and not self._manages(ks, p, vis) and vis.type_level == Level.NONE:
             raise NotFound("知识集不存在")
         return (await self._out([ks], {ks.uuid: datasets}, p, vis))[0]
 
     async def _out(
         self,
         rows: Sequence[KnowledgeSet],
-        by_set: dict[UUID, list[Dataset]],
+        by_set: dict[UUID, builtins.list[Dataset]],
         p: Principal,
         vis: Visibility,
-    ) -> list[dict[str, Any]]:
+    ) -> builtins.list[KnowledgeSetOut]:
         names = await self._rt.user_center.user_names(
             list(dict.fromkeys(u for ks in rows for u in ks.maintainers))
         )
         docs = await self._repo.current_documents(
             [d.uuid for ks in rows for d in by_set.get(ks.uuid, [])]
         )
-        out = []
+        out: list[KnowledgeSetOut] = []
         for ks in rows:
             mine = by_set.get(ks.uuid, [])
             out.append(
@@ -115,9 +148,8 @@ class KnowledgeSetService:
                     "top_k": ks.top_k,
                     "maintainers": [{"id": u, "name": names.get(u, u)} for u in ks.maintainers],
                     "created_by": ks.created_by,
-                    "created_at": _ts(ks.created_at),
-                    "updated_at": _ts(ks.updated_at),
-                    # 只算我能读的库
+                    "created_at": iso(ks.created_at),
+                    "updated_at": iso(ks.updated_at),
                     "dataset_count": len(mine),
                     "document_count": sum(docs.get(d.uuid, 0) for d in mine),
                     "can_manage": self._manages(ks, p, vis),
@@ -125,7 +157,9 @@ class KnowledgeSetService:
             )
         return out
 
-    async def readable(self, p: Principal, set_ids: list[UUID] | None) -> list[dict[str, Any]]:
+    async def readable(
+        self, p: Principal, set_ids: builtins.list[UUID] | None
+    ) -> builtins.list[ReadableSet]:
         """内部调用（智能体编辑、运行时）：auth-uid 能用的知识集，每个带上其中能读的库。
 
         set_ids = None 是「使用者能读的全部」。一个能读的库都没有的知识集不返回。

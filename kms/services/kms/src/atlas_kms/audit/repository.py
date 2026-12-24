@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from atlas_servicekit import affected
 from sqlalchemy import String, and_, cast, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -212,4 +213,4 @@ class AuditRepository:
             .where(AuditEvent.id.in_(ids.scalar_subquery()))
             .execution_options(synchronize_session=False)
         )
-        return int(res.rowcount or 0)  # type: ignore[attr-defined]
+        return affected(res)

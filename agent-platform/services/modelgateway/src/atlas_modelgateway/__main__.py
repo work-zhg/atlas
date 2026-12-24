@@ -238,8 +238,8 @@ class _Tools:
         user = await self.perms.user_by_account(account)
         if user is None:
             raise GatewayError(f"用户中心里没有账号 {account}")
-        use_outbound({"X-Uid": str(user["id"])})
-        return str(user["id"])
+        use_outbound({"X-Uid": user["id"]})
+        return user["id"]
 
 
 def _secret_from_env(name: str) -> str:
@@ -387,7 +387,7 @@ def encrypt_secrets_command(_: argparse.Namespace) -> int:
                 rows = await session.execute(
                     select(GwApiKey.uuid, GwApiKey.tenant_uuid).where(GwApiKey.secret.is_not(None))
                 )
-                return list(rows)
+                return list(rows.tuples())
 
         async def handle(key_uuid: UUID) -> None:
             async with get_sessionmaker()() as session:
@@ -418,7 +418,7 @@ async def kms_migrate(secrets: ModelSecrets) -> dict[str, tuple[int, int]]:
                     GwAccount.secret_kms.is_(None), GwAccount.secret_cipher.is_not(None)
                 )
             )
-            return list(rows)
+            return list(rows.tuples())
 
     async def move_account(account_uuid: UUID) -> None:
         async with get_sessionmaker()() as session:
@@ -442,7 +442,7 @@ async def kms_migrate(secrets: ModelSecrets) -> dict[str, tuple[int, int]]:
                     GwApiKey.secret.is_not(None),
                 )
             )
-            return list(rows)
+            return list(rows.tuples())
 
     async def move_key(key_uuid: UUID) -> None:
         async with get_sessionmaker()() as session:
@@ -502,9 +502,7 @@ def refresh_keys_command(_: argparse.Namespace) -> int:
     async def run(_: Any) -> None:
         from .jobs import KeyRefresh
 
-        await KeyRefresh(get_sessionmaker(), tools.perms, tools.subjects, tools.secrets).execute(
-            None, None
-        )  # type: ignore[arg-type]
+        await KeyRefresh(get_sessionmaker(), tools.perms, tools.subjects, tools.secrets).refresh()
 
     asyncio.run(tools.run(None, run))
     return 0

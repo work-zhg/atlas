@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
 from uuid import UUID
 
+from ..catalog.menus import MenuNode
 from ..db.models import Credential, Tenant, User
 from ..kernel.audit import Actor
 
@@ -32,7 +32,7 @@ class Principal:
     #: 在用户中心里的操作码
     operations: frozenset[str]
     #: 在用户中心里看得到的菜单（树）
-    menus: list[dict[str, Any]]
+    menus: list[MenuNode]
     #: 这次登录的会话（刷新令牌那一行）；经网关身份头进来的请求不知道，为空
     session_uuid: UUID | None
     carrier: Carrier

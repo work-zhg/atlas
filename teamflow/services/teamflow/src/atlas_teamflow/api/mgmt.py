@@ -5,17 +5,29 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, TypedDict
 from uuid import UUID
 
+from atlas_ucclient import GrantLevel, Level, SubjectType
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ..access import Action, MarketLevel
 from ..errors import Conflict
-from ..structure import FlowStructure
-from .deps import AccessDep, Limit, Offset, PrincipalDep, ServicesDep
+from ..market.models import Category
+from ..projects.service import MissingWhat
+from ..structure import FlowStructure, StructureOut, structure_out
+from ..structure.form import Issue
+from ..teams.members import GrantOut
+from ..templates.models import TemplateDraft, TemplateVersion
+from .deps import AccessDep, Limit, Offset, PrincipalDep, Services, ServicesDep
 from .views import (
+    AgentCardOut,
+    AgentOut,
+    MarketOut,
+    ProjectOut,
+    TeamOut,
+    TemplateOut,
     agent_out,
     card_out,
     market_out,
@@ -33,10 +45,10 @@ router = APIRouter(prefix="/api/v1", tags=["mgmt"])
 
 
 class Subject(BaseModel):
-    type: Literal["USER", "DEPT"] = "USER"
+    type: SubjectType = "USER"
     id: str
     include_sub: bool = False
-    level: Literal["OWNER", "WRITE", "READ"] = "WRITE"
+    level: GrantLevel = "WRITE"
 
 
 class TeamIn(BaseModel):
@@ -57,11 +69,11 @@ class ArchiveIn(BaseModel):
 
 class MembersIn(BaseModel):
     subjects: list[Subject]
-    level: Literal["OWNER", "WRITE", "READ"] = "WRITE"
+    level: GrantLevel = "WRITE"
 
 
 class LevelIn(BaseModel):
-    level: Literal["OWNER", "WRITE", "READ"]
+    level: GrantLevel
 
 
 class AgentIn(BaseModel):
@@ -74,6 +86,11 @@ class ChannelsIn(BaseModel):
     email_digest: bool = True
 
 
+class TeamPageOut(TypedDict):
+    data: list[TeamOut]
+    total: int
+
+
 @router.get("/teams")
 async def list_teams(
     p: PrincipalDep,
@@ -83,7 +100,7 @@ async def list_teams(
     archived: bool = False,
     limit: Limit = 20,
     offset: Offset = 0,
-) -> dict[str, Any]:
+) -> TeamPageOut:
     visible = await access.visible_teams(p)
     rows, total = await svc.teams.page(
         visible.only, q=q, include_archived=archived, limit=limit, offset=offset
@@ -94,18 +111,16 @@ async def list_teams(
 @router.post("/teams", status_code=201)
 async def create_team(
     body: TeamIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TeamOut:
     await access.require(p, Action.TEAM_CREATE)
     t = await svc.teams.create(
         body.name, body.description, [m.model_dump() for m in body.members], actor=p.uid
     )
-    return team_out(t, "OWNER")
+    return team_out(t, Level.OWNER)
 
 
 @router.get("/teams/{team_id}")
-async def get_team(
-    team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+async def get_team(team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep) -> TeamOut:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     return team_out(await svc.teams.get(team_id), await access.team_level(p, team_id))
 
@@ -113,7 +128,7 @@ async def get_team(
 @router.patch("/teams/{team_id}")
 async def update_team(
     team_id: UUID, body: TeamPatch, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TeamOut:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     t = await svc.teams.update(
         team_id, name=body.name, description=body.description, version=body.version, actor=p.uid
@@ -124,15 +139,27 @@ async def update_team(
 @router.post("/teams/{team_id}/archive")
 async def archive_team(
     team_id: UUID, body: ArchiveIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TeamOut:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     return team_out(await svc.teams.archive(team_id, body.archived, actor=p.uid))
+
+
+class TeamMemberOut(TypedDict):
+    id: str
+    name: str
+    account: str
+    level: GrantLevel
+
+
+class TeamMembersOut(TypedDict):
+    grants: list[GrantOut]
+    members: list[TeamMemberOut]
 
 
 @router.get("/teams/{team_id}/members")
 async def team_members(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TeamMembersOut:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     holders = await svc.teams.members(team_id)
     return {
@@ -173,10 +200,14 @@ async def remove_member(
     return {"ok": True}
 
 
+class TeamAgentOut(AgentOut):
+    on_form_templates: bool
+
+
 @router.get("/teams/{team_id}/agents")
 async def team_agents(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> list[dict[str, Any]]:
+) -> list[TeamAgentOut]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     stats = await svc.process.agent_stats(team_id)
     on_form = await svc.projects.agents_on_form_templates(team_id)
@@ -189,7 +220,7 @@ async def team_agents(
 @router.get("/teams/{team_id}/agents/cards")
 async def agent_cards(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, AgentCardOut]:
     """团队的数字员工在 Agent 平台里现在的样子（技能、能不能读写表单）：{数字员工 id: 卡片}。
 
     我在 Agent 平台里看不到的、已经删了的不在里面。单独一个接口：要问 Agent 平台，不拖慢列表。
@@ -199,10 +230,14 @@ async def agent_cards(
     return {str(ta.uuid): card_out(card) for ta, card in rows if card is not None}
 
 
+class AgentCandidateOut(AgentCardOut):
+    added: bool
+
+
 @router.get("/teams/{team_id}/agents/candidates")
 async def agent_candidates(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, q: str | None = None
-) -> list[dict[str, Any]]:
+) -> list[AgentCandidateOut]:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     return [{**card_out(c), "added": added} for c, added in await svc.teams.candidates(team_id, q)]
 
@@ -210,7 +245,7 @@ async def agent_candidates(
 @router.post("/teams/{team_id}/agents", status_code=201)
 async def add_agent(
     team_id: UUID, body: AgentIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> AgentOut:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     return agent_out(await svc.teams.add_agent(team_id, body.atlas_agent_id, actor=p.uid))
 
@@ -218,7 +253,7 @@ async def add_agent(
 @router.post("/teams/{team_id}/agents/sync")
 async def sync_agents(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> list[dict[str, Any]]:
+) -> list[AgentOut]:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     return [agent_out(a) for a in await svc.teams.sync_agents(team_id)]
 
@@ -232,10 +267,18 @@ async def remove_agent(
     return {"ok": True}
 
 
+class TeamChannelsOut(TypedDict):
+    """团队的通知往哪些渠道发。"""
+
+    wecom: bool
+    dingtalk: bool
+    email_digest: bool
+
+
 @router.get("/teams/{team_id}/channels")
 async def team_channels(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, bool]:
+) -> TeamChannelsOut:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     c = await svc.inbox.team_channels(team_id)
     return {"wecom": c.wecom, "dingtalk": c.dingtalk, "email_digest": c.email_digest}
@@ -244,7 +287,7 @@ async def team_channels(
 @router.put("/teams/{team_id}/channels")
 async def set_team_channels(
     team_id: UUID, body: ChannelsIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, bool]:
+) -> TeamChannelsOut:
     await access.require(p, Action.TEAM_CONFIG, team_id)
     c = await svc.inbox.set_team_channels(
         team_id, wecom=body.wecom, dingtalk=body.dingtalk, email_digest=body.email_digest
@@ -277,22 +320,36 @@ class PublishIn(BaseModel):
     note: str | None = None
 
 
-async def _template_team(svc: Any, template_id: UUID) -> UUID:
+async def _template_team(svc: Services, template_id: UUID) -> UUID:
     return (await svc.templates.get(template_id)).team_uuid
+
+
+class TemplateSummary(TypedDict):
+    """卡片上的概要：按最新发布版，没发布过的按草稿。"""
+
+    steps: list[str]
+    has_form: bool
+    #: 用在哪几个项目
+    projects: list[str]
+
+
+class TemplateCardOut(TemplateOut):
+    summary: TemplateSummary
 
 
 @router.get("/teams/{team_id}/templates")
 async def list_templates(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, archived: bool = False
-) -> list[dict[str, Any]]:
+) -> list[TemplateCardOut]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     rows = await svc.templates.of_team(team_id, include_archived=archived)
     ids = [t.uuid for t in rows]
     used = await svc.projects.projects_using(ids)
-    # 卡片上的概要：按最新发布版（没发布过按草稿）
-    shown: dict[UUID, Any] = {**await svc.templates.latest_published_many(ids)}
+    shown: dict[UUID, TemplateVersion | TemplateDraft] = {
+        **await svc.templates.latest_published_many(ids)
+    }
     shown.update(await svc.templates.drafts([i for i in ids if i not in shown]))
-    out = []
+    out: list[TemplateCardOut] = []
     for t in rows:
         s = shown[t.uuid].structure if t.uuid in shown else {}
         nodes = s.get("nodes") or {}
@@ -312,7 +369,7 @@ async def list_templates(
 @router.post("/teams/{team_id}/templates", status_code=201)
 async def create_template(
     team_id: UUID, body: TemplateIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TemplateOut:
     await access.require(p, Action.FLOW_CONFIG, team_id)
     await svc.teams.get(team_id)
     if body.market_template_id:
@@ -325,7 +382,7 @@ async def create_template(
 @router.get("/templates/{template_id}")
 async def get_template(
     template_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TemplateOut:
     t = await svc.templates.get(template_id)
     await access.require(p, Action.PROCESS_VIEW, t.team_uuid)
     latest = await svc.templates.latest_published(t.uuid)
@@ -340,52 +397,81 @@ async def get_template(
 @router.patch("/templates/{template_id}")
 async def update_template(
     template_id: UUID, body: TemplatePatch, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TemplateOut:
     await access.require(p, Action.FLOW_CONFIG, await _template_team(svc, template_id))
     return template_out(
         await svc.templates.update(template_id, body.model_dump(exclude_none=True), actor=p.uid)
     )
 
 
+class DraftSavedOut(TypedDict):
+    structure: StructureOut
+    rev: int
+    errors: list[Issue]
+    warnings: list[Issue]
+
+
 @router.put("/templates/{template_id}/draft")
 async def save_draft(
     template_id: UUID, body: DraftIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> DraftSavedOut:
     await access.require(p, Action.FLOW_CONFIG, await _template_team(svc, template_id))
     d = await svc.templates.save_draft(template_id, body.structure, rev=body.rev, actor=p.uid)
     errors, warnings = await svc.templates.validate(template_id)
-    return {"structure": d.structure, "rev": d.rev, "errors": errors, "warnings": warnings}
+    return {
+        "structure": structure_out(d.structure),
+        "rev": d.rev,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+class ValidationOut(TypedDict):
+    errors: list[Issue]
+    warnings: list[Issue]
 
 
 @router.post("/templates/{template_id}/validate")
 async def validate_template(
     template_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ValidationOut:
     await access.require(p, Action.PROCESS_VIEW, await _template_team(svc, template_id))
     errors, warnings = await svc.templates.validate(template_id)
     return {"errors": errors, "warnings": warnings}
 
 
+class TemplatePublishedOut(TypedDict):
+    id: str
+    version_no: int
+
+
 @router.post("/templates/{template_id}/publish", status_code=201)
 async def publish_template(
     template_id: UUID, body: PublishIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TemplatePublishedOut:
     await access.require(p, Action.FLOW_CONFIG, await _template_team(svc, template_id))
     v = await svc.templates.publish(template_id, body.note, actor=p.uid)
     return {"id": str(v.uuid), "version_no": v.version_no}
 
 
+class TemplateVersionOut(TypedDict):
+    id: str
+    version_no: int
+    structure: StructureOut
+    note: str | None
+
+
 @router.get("/templates/{template_id}/versions/{version_no}")
 async def get_version(
     template_id: UUID, version_no: int, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> TemplateVersionOut:
     await access.require(p, Action.PROCESS_VIEW, await _template_team(svc, template_id))
     for v in await svc.templates.versions(template_id):
         if v.version_no == version_no:
             return {
                 "id": str(v.uuid),
                 "version_no": v.version_no,
-                "structure": v.structure,
+                "structure": structure_out(v.structure),
                 "note": v.note,
             }
     raise Conflict("VERSION_NOT_FOUND", "没有这个版本")
@@ -396,13 +482,13 @@ async def get_version(
 
 class MarketIn(BaseModel):
     name: str
-    category: Literal["rd", "content", "legal", "data"]
+    category: Category
 
 
 class MarketDraftIn(BaseModel):
     structure: dict[str, Any] | None = None
     name: str | None = None
-    category: Literal["rd", "content", "legal", "data"] | None = None
+    category: Category | None = None
     description: str | None = None
     who: str | None = None
     icon: str | None = None
@@ -413,10 +499,15 @@ class ListedIn(BaseModel):
     listed: bool
 
 
+class MarketListingOut(TypedDict):
+    maintainer: bool
+    items: list[MarketOut]
+
+
 @router.get("/market")
 async def market_listing(
     p: PrincipalDep, access: AccessDep, svc: ServicesDep, category: str | None = None
-) -> dict[str, Any]:
+) -> MarketListingOut:
     maintainer = access.market_level(p) is MarketLevel.MAINTAIN
     rows = await svc.market.listing(category, maintainer=maintainer)
     stats = await svc.market.stats([t.uuid for t in rows]) if maintainer else {}
@@ -429,7 +520,7 @@ async def market_listing(
 @router.get("/market/{template_id}")
 async def market_detail(
     template_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> MarketOut:
     maintainer = access.market_level(p) is MarketLevel.MAINTAIN
     t, latest = await svc.market.detail(template_id, maintainer=maintainer)
     stats = await svc.market.stats([t.uuid]) if maintainer else {}
@@ -439,17 +530,22 @@ async def market_detail(
 @router.post("/market", status_code=201)
 async def market_create(
     body: MarketIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> MarketOut:
     access.require_market(p)
     return market_out(
         await svc.market.create(body.name, body.category, actor=p.uid), maintainer=True
     )
 
 
+class MarketDraftSavedOut(MarketOut):
+    errors: list[Issue]
+    warnings: list[Issue]
+
+
 @router.put("/market/{template_id}/draft")
 async def market_save(
     template_id: UUID, body: MarketDraftIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> MarketDraftSavedOut:
     access.require_market(p)
     meta = body.model_dump(exclude_none=True, exclude={"structure"})
     t = await svc.market.save_draft(template_id, body.structure, meta, actor=p.uid)
@@ -457,10 +553,15 @@ async def market_save(
     return {**market_out(t, maintainer=True), "errors": errors, "warnings": warnings}
 
 
+class MarketPublishedOut(TypedDict):
+    id: str
+    version: int
+
+
 @router.post("/market/{template_id}/publish", status_code=201)
 async def market_publish(
     template_id: UUID, body: PublishIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> MarketPublishedOut:
     access.require_market(p)
     v = await svc.market.publish(template_id, body.note, actor=p.uid)
     return {"id": str(v.uuid), "version": v.version}
@@ -469,7 +570,7 @@ async def market_publish(
 @router.post("/market/{template_id}/listing")
 async def market_listed(
     template_id: UUID, body: ListedIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> MarketOut:
     access.require_market(p)
     return market_out(
         await svc.market.set_listed(template_id, body.listed, actor=p.uid), maintainer=True
@@ -490,7 +591,7 @@ class ProjectPatch(BaseModel):
     archived: bool | None = None
 
 
-class BindIn(BaseModel):
+class BindTemplateIn(BaseModel):
     template_id: UUID
 
 
@@ -499,10 +600,15 @@ class AssignIn(BaseModel):
     agent: UUID | None = None
 
 
+class ProjectRow(ProjectOut):
+    running: int
+    todos: int
+
+
 @router.get("/teams/{team_id}/projects")
 async def list_projects(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep, archived: bool = False
-) -> list[dict[str, Any]]:
+) -> list[ProjectRow]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     rows = await svc.projects.of_team(team_id, include_archived=archived)
     ids = [pr.uuid for pr in rows]
@@ -521,22 +627,51 @@ async def list_projects(
 @router.post("/teams/{team_id}/projects", status_code=201)
 async def create_project(
     team_id: UUID, body: ProjectIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ProjectOut:
     await access.require(p, Action.FLOW_CONFIG, team_id)
     return project_out(await svc.projects.create(team_id, body.name, body.description, actor=p.uid))
+
+
+class RoleAssignmentOut(TypedDict):
+    members: list[str]
+    agent: str | None
+
+
+class MissingRole(TypedDict):
+    role: str
+    what: MissingWhat
+
+
+class BindingOut(TypedDict):
+    """项目绑定的一个模板：最新发布版、角色分配、配齐了没有。"""
+
+    template: TemplateOut
+    version_no: int
+    #: 最新发布版的结构（没发布过为空）：步骤概要、发起表单都从它来，不用再逐个模板取版本
+    structure: StructureOut | None
+    roles_of_template: dict[str, str]
+    exec_roles: list[str]
+    assignments: dict[str, RoleAssignmentOut]
+    ready: bool
+    missing: list[MissingRole]
+    running: int
+
+
+class ProjectDetailOut(ProjectOut):
+    bindings: list[BindingOut]
 
 
 @router.get("/projects/{project_id}")
 async def get_project(
     project_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ProjectDetailOut:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
     running = (await svc.process.running_counts([pr.uuid]))[pr.uuid]
-    bindings = []
+    bindings: list[BindingOut] = []
     for b in await svc.projects.bound(pr.uuid):
         v = b.version
-        roles = {
+        roles: dict[str, RoleAssignmentOut] = {
             key: {
                 "members": [str(u) for u in a.members],
                 "agent": str(a.agent) if a.agent else None,
@@ -547,8 +682,7 @@ async def get_project(
             {
                 "template": template_out(b.template),
                 "version_no": v.version_no if v else 0,
-                #: 最新发布版的结构：步骤概要、发起表单都从它来，页面不用再逐个模板去取版本
-                "structure": v.structure if v else None,
+                "structure": structure_out(v.structure) if v else None,
                 "roles_of_template": (v.structure.get("roles") if v else {}) or {},
                 "exec_roles": FlowStructure(v.structure).exec_roles() if v else [],
                 "assignments": roles,
@@ -563,7 +697,7 @@ async def get_project(
 @router.patch("/projects/{project_id}")
 async def update_project(
     project_id: UUID, body: ProjectPatch, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> dict[str, Any]:
+) -> ProjectOut:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
     return project_out(
@@ -573,7 +707,7 @@ async def update_project(
 
 @router.post("/projects/{project_id}/templates", status_code=201)
 async def bind_template(
-    project_id: UUID, body: BindIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
+    project_id: UUID, body: BindTemplateIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
 ) -> dict[str, bool]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
@@ -594,6 +728,11 @@ async def unbind_template(
     return {"ok": True}
 
 
+class RoleAssignedOut(TypedDict):
+    ok: bool
+    warnings: list[str]
+
+
 @router.put("/projects/{project_id}/templates/{template_id}/roles/{role_key}")
 async def assign_role(
     project_id: UUID,
@@ -603,7 +742,7 @@ async def assign_role(
     p: PrincipalDep,
     access: AccessDep,
     svc: ServicesDep,
-) -> dict[str, Any]:
+) -> RoleAssignedOut:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
     warnings = await svc.projects.assign(
@@ -615,7 +754,7 @@ async def assign_role(
 @router.get("/projects/{project_id}/launchable")
 async def launchable(
     project_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> list[dict[str, Any]]:
+) -> list[TemplateOut]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.PROCESS_VIEW, pr.team_uuid)
     return [template_out(b.template) for b in await svc.projects.launchable(pr.uuid)]
