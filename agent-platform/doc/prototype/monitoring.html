@@ -381,13 +381,14 @@ textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 
 .pane-h { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 14px; }
 .opt { font-weight: 400; margin-left: 6px; }
 .fl { display: grid; gap: 8px; align-items: center; margin-bottom: 6px; }
-.fl.d { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 92px 26px; } .fl.v { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 92px 26px; }
+.fl.d { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.2fr) 26px; } .fl.v { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 92px 26px; }
 .fl > span { font-size: 12px; color: var(--ink-3); margin-bottom: -4px; }
 .fl .mono { font-size: 12.5px; }
 .btn.add { color: var(--primary); padding: 0 8px; margin-left: -8px; }
 .loose { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 9px 12px; border-radius: 8px; font-size: 13px; background: var(--warning-weak); color: #92400e; }
 .rl-c { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 9px; }
-.rl-h { display: grid; grid-template-columns: minmax(0, 1fr) 140px 26px; gap: 8px; align-items: center; }
+.rl-h { display: grid; grid-template-columns: minmax(0, 1fr) auto 26px; gap: 8px; align-items: center; }
+.hold { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); white-space: nowrap; } .hold .input { width: 58px; text-align: center; }
 .input.code-i { font-family: var(--mono); font-size: 13px; height: 38px; background: var(--surface-2); }
 .input.err { border-color: var(--danger); }
 .toks { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -585,9 +586,9 @@ const ALERTS = [
   {
     id: 'a2', kind: 'biz', title: '企业本月模型费用偏高', rule: '企业本月模型费用偏高', ruleId: 'r1', since: '12-21 14:35', dur: '2 天 12 小时',
     now: '远山制造 / 模型 A：模型费用 9,640 元，调用次数 61,200 次；另有 1 个对象', hit: '远山制造、星河科技',
-    to: [['企业管理员', 'now', '已通知这 2 家企业的管理员，不重复'], ['运维群', 'today', '12-23 15:10 已通知，不重复']], next: null,
+    to: [['财务组邮箱', 'now', '12-23 15:10 已通知，不重复'], ['运维群', 'today', '12-23 15:10 已通知，不重复']], next: null,
     cond: '模型费用 &gt; 8,000 元 且 调用次数 &gt; 50,000 次', rows: [['远山制造 / 模型 A', 9640, 61200, '12-21 14:35'], ['星河科技 / 模型 A', 8210, 52300, '12-23 15:10']],
-    trail: [['12-21 14:35', '远山制造 / 模型 A 触发规则「用量过高」，已通知 2 位企业管理员和运维群'], ['12-23 15:10', '星河科技 / 模型 A 触发规则「用量过高」，已通知 1 位企业管理员和运维群']],
+    trail: [['12-21 14:35', '远山制造 / 模型 A 触发规则「用量过高」，已通知财务组邮箱和运维群'], ['12-23 15:10', '星河科技 / 模型 A 触发规则「用量过高」，已通知财务组邮箱和运维群']],
   },
 ];
 
@@ -609,20 +610,20 @@ const HISTORY = [
 const SIL = {};
 
 /* ---------- 告警配置：一条配置 = 指标 + 规则 + 通知路由 ---------- */
-const SQL1 = `SELECT tenant_uuid, model,
-       sum(cost)       AS model_cost,
-       sum(call_count) AS model_calls
-FROM dw.dwd_model_call
-WHERE biz_date >= date_trunc('month', curdate())
-GROUP BY tenant_uuid, model`;
-const TENANT_ADMIN = '企业管理员';
+const SQL1 = `SELECT t.tenant_name, c.model,
+       sum(c.cost)       AS model_cost,
+       sum(c.call_count) AS model_calls
+FROM dw.dwd_model_call c
+JOIN dw.dim_tenant t ON t.tenant_uuid = c.tenant_uuid
+WHERE c.biz_date >= date_trunc('month', curdate())
+GROUP BY t.tenant_name, c.model`;
 const R = (who, lv, repeat, when, rule = '*', dim = '', val = '') => ({ rule, dim, val, who, lv, repeat, when });
 const CFGS = [
   { id: 'r1', name: '企业本月模型费用偏高', src: 'sql', q: SQL1, every: 5,
-    dims: [{ col: 'tenant_uuid', name: '企业', type: 'tenant' }, { col: 'model', name: '模型', type: 'text' }],
+    dims: [{ col: 'tenant_name', name: '企业' }, { col: 'model', name: '模型' }],
     vals: [{ col: 'model_cost', name: '模型费用', unit: '元' }, { col: 'model_calls', name: '调用次数', unit: '次' }],
     rules: [{ id: 'A', name: '用量过高', expr: 'model_cost > 8000 and model_calls > 50000', hold: 0 }, { id: 'B', name: '单次成本过高', expr: 'model_cost / model_calls > 0.5', hold: 10 }],
-    routes: [R(TENANT_ADMIN, 'now', 'once', 'day', 'A'), R('c1', 'today', 'once', 'day')],
+    routes: [R('c3', 'now', 'once', 'day', 'A'), R('c1', 'today', 'once', 'day')],
     state: 'on', ver: 4, ran: '03:20', cost: '0.4 秒', week: 2,
     versions: [
       { v: 4, at: '12-20 10:12', by: '周岚', what: '规则「用量过高」：增加条件 调用次数 > 50,000 次' },
@@ -631,7 +632,7 @@ const CFGS = [
       { v: 1, at: '12-09 17:03', by: '陈默', what: '新建' },
     ] },
   { id: 'r2', name: '知识库内存偏高', src: 'promql', q: `max by (pod) (\n  container_memory_working_set_bytes{container="knowledge"}\n) / 1024^3`, every: 1,
-    dims: [{ col: 'pod', name: '副本', type: 'text' }], vals: [{ col: 'memory_gb', name: '内存使用量', unit: 'GB' }],
+    dims: [{ col: 'pod', name: '副本' }], vals: [{ col: 'memory_gb', name: '内存使用量', unit: 'GB' }],
     rules: [{ id: 'A', name: '内存偏高', expr: 'memory_gb > 3', hold: 10 }], routes: [R('c1', 'today', 'daily', 'day')],
     state: 'on', ver: 2, ran: '03:21', week: 5,
     versions: [{ v: 2, at: '12-16 11:30', by: '陈默', what: '规则「内存偏高」：持续 5 分钟 → 持续 10 分钟' }, { v: 1, at: '12-15 18:20', by: '陈默', what: '新建' }] },
@@ -640,7 +641,7 @@ const CFGS = [
     rules: [{ id: 'A', name: '注册过快', expr: 'new_tenants > 20', hold: 0 }], routes: [R('c1', 'today', 'daily', 'day')],
     state: 'on', ver: 1, ran: '03:20', cost: '0.1 秒', week: 1, versions: [{ v: 1, at: '12-14 15:00', by: '周岚', what: '新建' }] },
   { id: 'r4', name: '智能体当日费用过高', src: 'sql', q: `SELECT agent_name, sum(cost) AS agent_cost\nFROM dw.dwd_model_call\nWHERE biz_date = curdate()\nGROUP BY agent_name`, every: 5,
-    dims: [{ col: 'agent_name', name: '智能体', type: 'text' }], vals: [{ col: 'agent_cost', name: '当日费用', unit: '元' }],
+    dims: [{ col: 'agent_name', name: '智能体' }], vals: [{ col: 'agent_cost', name: '当日费用', unit: '元' }],
     rules: [{ id: 'A', name: '费用偏高', expr: 'agent_cost > 500', hold: 0 }, { id: 'B', name: '费用严重超出', expr: 'agent_cost > 2000', hold: 0 }],
     routes: [R('c1', 'today', 'daily', 'day', 'A'), R('c1', 'now', 'hourly', 'any', 'B')],
     state: 'on', ver: 3, ran: '03:20', cost: '0.3 秒', bad: '03:20 执行失败：分析库数据延迟 9 分钟，超过上限 5 分钟，沿用 03:15 的结果', week: 0,
@@ -662,23 +663,21 @@ const TABLES = [
   ['dim_tenant', '企业', 'tenant_uuid 企业、tenant_name 名称、created_at 开通时间'],
   ['dim_agent', '智能体', 'tenant_uuid 企业、agent_uuid、agent_name 智能体'],
 ];
-/* 识别出列以后，名称、类型、单位先按这里填，用户可以改 */
+/* 识别出列以后，名称、单位先按这里填，用户可以改 */
 const KNOWN = {
-  tenant_uuid: { name: '企业', type: 'tenant' }, model: { name: '模型' }, agent_name: { name: '智能体' }, dept_name: { name: '部门' }, status: { name: '结果' }, pod: { name: '副本' }, container: { name: '容器' },
+  tenant_name: { name: '企业' }, tenant_uuid: { name: '企业编号' }, model: { name: '模型' }, agent_name: { name: '智能体' }, dept_name: { name: '部门' }, status: { name: '结果' }, pod: { name: '副本' }, container: { name: '容器' },
   model_cost: { name: '模型费用', unit: '元' }, model_calls: { name: '调用次数', unit: '次' }, agent_cost: { name: '当日费用', unit: '元' }, new_tenants: { name: '新增企业数', unit: '家' }, call_count: { name: '调用次数', unit: '次' }, cost: { name: '费用', unit: '元' },
 };
 const isDimCol = (c) => !!KNOWN[c] && KNOWN[c].unit === undefined;
-const DTYPE = [['text', '文本'], ['tenant', '企业']];
 const EVERY = [[1, '1 分钟'], [5, '5 分钟'], [15, '15 分钟'], [60, '1 小时']];
-const HOLD = [[0, '立即触发'], [5, '持续 5 分钟'], [10, '持续 10 分钟'], [30, '持续 30 分钟']];
 const REPEAT = [['hourly', '每小时一次'], ['daily', '每天一次'], ['once', '不重复']];
 const repText = (k) => REPEAT.find(([x]) => x === k)[1];
 
 /* 分析库里的假数：列名 → 值。SQL 里选了哪些列，就按那些列汇总 */
 const USAGE = (() => {
   const top = [['远山制造', '模型 A', 9640, 61200], ['星河科技', '模型 A', 8210, 52300], ['青禾教育', '模型 B', 8420, 21300], ['远山制造', '模型 B', 3377, 40800], ['北辰物流', '模型 A', 2815, 17600], ['澄海医疗', '模型 A', 1964, 12900], ['星河科技', '模型 B', 1204, 15100], ['云杉零售', '模型 A', 960, 6100], ['白鹿文旅', '模型 A', 731, 4900], ['松果出行', '模型 B', 512, 6700]];
-  const rows = top.map(([t, m, c, n]) => ({ tenant_uuid: t, model: m, model_cost: c, model_calls: n }));
-  const r = rnd(77); for (let i = 10; i < 42; i++) { const c = Math.round((42 - i) * 6 * (0.7 + r() * 0.6)); rows.push({ tenant_uuid: `演示企业 ${pad(i + 1)}`, model: r() > 0.5 ? '模型 A' : '模型 B', model_cost: c, model_calls: Math.round(c * (5 + r() * 5)) }); }
+  const rows = top.map(([t, m, c, n]) => ({ tenant_name: t, model: m, model_cost: c, model_calls: n }));
+  const r = rnd(77); for (let i = 10; i < 42; i++) { const c = Math.round((42 - i) * 6 * (0.7 + r() * 0.6)); rows.push({ tenant_name: `演示企业 ${pad(i + 1)}`, model: r() > 0.5 ? '模型 A' : '模型 B', model_cost: c, model_calls: Math.round(c * (5 + r() * 5)) }); }
   return rows;
 })();
 const AGENTS = (() => {
@@ -717,17 +716,17 @@ const BASE_TO = [
 const CHANNELS = [
   { id: 'c1', name: '运维群', type: 'bot', fixed: true, last: '03:16 发送成功', ok: true },
   { id: 'c2', name: '数据组群', type: 'bot', url: 'https://bot.example.com/hook/demo_9f2c…', last: '12-20 09:00 发送成功', ok: true },
-  { id: 'c3', name: '邮件（SMTP）', type: 'mail', url: 'alert@example.com', last: '12-23 15:10 发送成功', ok: true },
+  { id: 'c3', name: '财务组邮箱', type: 'mail', url: 'finance@example.com', last: '12-23 15:10 发送成功', ok: true },
 ];
 const WHEN = { any: '全天', day: '9:00 – 21:00' };
-const toName = (t) => (t === TENANT_ADMIN ? t : CHANNELS.find((c) => c.id === t)?.name || t);
+const toName = (t) => CHANNELS.find((c) => c.id === t)?.name || t;
 const SENDS = [
-  { id: 'm1', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'now', to: '星河科技的管理员', how: '邮件', st: 'ok', n: '1 人', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
+  { id: 'm1', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'now', to: '财务组邮箱', how: '邮件', st: 'ok', n: '', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
   { id: 'm7', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
   { id: 'm2', at: '12-23 09:20', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.05 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM，正在入库的文档需重新处理'] },
   { id: 'm3', at: '12-22 14:02', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.08 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM'] },
   { id: 'm4', at: '12-22 10:15', title: '企业注册数异常增长', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', retry: 2, body: ['1 小时内注册 23 家，超过阈值 20 家'] },
-  { id: 'm5', at: '12-21 14:35', title: '企业本月模型费用偏高', lv: 'now', to: '远山制造的管理员', how: '邮件', st: 'part', n: '2 人中 1 人发送失败', body: ['企业 / 模型：远山制造 / 模型 A', '当前值：模型费用 8,020 元，调用次数 50,910 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'], err: '1 位收件人的邮件被退回：邮箱地址不存在，请在用户中心核对。' },
+  { id: 'm5', at: '12-21 14:35', title: '企业本月模型费用偏高', lv: 'now', to: '财务组邮箱', how: '邮件', st: 'part', n: '2 个地址中 1 个发送失败', body: ['企业 / 模型：远山制造 / 模型 A', '当前值：模型费用 8,020 元，调用次数 50,910 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'], err: '1 个收件地址被退回：邮箱不存在，请在通知渠道中核对。' },
   { id: 'm6', at: '12-20 16:50', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.04 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM'] },
 ];
 const ST = { ok: ['发送成功', 'success', 'check'], retry: ['重试中', 'warning', 'refresh'], part: ['部分失败', 'warning', 'alert'], bad: ['发送失败', 'danger', 'alert'] };
@@ -1088,7 +1087,8 @@ function say(n, vals, unit = '') {
   }
 }
 const condText = (r, c) => { const p = parseExpr(r.expr, c.vals); return p.err ? r.expr : say(p.ast, c.vals); };
-const holdText = (h) => HOLD.find(([k]) => +k === +h)[1];
+const holdText = (h) => (+h ? `持续 ${+h} 分钟` : '立即触发');
+const holdBad = (h) => !/^\d+$/.test(String(h).trim()) || +h > 1440;
 
 /* =====================================================================
  * 告警配置：列表
@@ -1215,7 +1215,7 @@ const PICK = ['id', 'name', 'src', 'q', 'every', 'dims', 'vals', 'rules', 'route
 const NEW_TO = () => R('c1', 'today', 'daily', 'day');
 const newForm = (c) => (c ? JSON.parse(JSON.stringify(Object.fromEntries(PICK.map((k) => [k, c[k]])))) : { id: '', name: '', src: 'sql', q: '', every: 5, dims: [], vals: [], rules: [{ id: 'A', name: '规则 1', expr: '', hold: 0 }], routes: [NEW_TO()] });
 /** 演示控制里的「填充示例」 */
-const EXAMPLE = () => ({ name: '企业当日模型费用偏高', q: SQL1.replace(">= date_trunc('month', curdate())", '= curdate()'), dims: JSON.parse(JSON.stringify(CFGS[0].dims)), vals: JSON.parse(JSON.stringify(CFGS[0].vals)), rules: [{ id: 'A', name: '用量过高', expr: 'model_cost > 600 and model_calls > 3000', hold: 0 }], routes: [R(TENANT_ADMIN, 'now', 'once', 'day'), R('c1', 'today', 'daily', 'day', '*', 'tenant_uuid', '远山制造')] });
+const EXAMPLE = () => ({ name: '企业当日模型费用偏高', q: SQL1.replace(">= date_trunc('month', curdate())", '= curdate()'), dims: JSON.parse(JSON.stringify(CFGS[0].dims)), vals: JSON.parse(JSON.stringify(CFGS[0].vals)), rules: [{ id: 'A', name: '用量过高', expr: 'model_cost > 600 and model_calls > 3000', hold: 0 }], routes: [R('c3', 'now', 'once', 'day'), R('c1', 'today', 'daily', 'day', '*', 'tenant_name', '远山制造')] });
 /** 输入框里打出来的都是字，比较有没有改过之前先统一成字 */
 const snap = (f) => JSON.stringify(f, (k, v) => (typeof v === 'number' ? String(v) : v));
 const fresh = (f) => { const T = S.trial; return !!T && !T.busy && T.q === f.q && T.src === f.src; };
@@ -1235,11 +1235,11 @@ function problems(f) {
   if (ready(f) && (loose(f).length || dupRows(f))) p1.push('未指定用途的列');
   if (!f.rules.length) p2.push('至少一条规则');
   if (f.rules.some((r) => !r.name.trim())) p2.push('规则名称');
+  if (f.rules.some((r) => holdBad(r.hold))) p2.push('持续时间');
   if (f.rules.some((r) => parseExpr(r.expr, f.vals).err)) p2.push('触发条件');
   if (!f.routes.length) p3.push('至少一条路由');
   if (f.routes.some((t) => t.rule !== '*' && !f.rules.some((r) => r.id === t.rule))) p3.push('匹配规则');
   if (f.routes.some((t) => t.dim && (!t.val.trim() || !f.dims.some((d) => d.col === t.dim)))) p3.push('匹配维度');
-  if (f.routes.some((t) => t.who === TENANT_ADMIN) && !f.dims.some((d) => d.type === 'tenant')) p3.push('「企业」类型的维度');
   return [f.name.trim() ? [] : ['名称'], p1, p2, p3];
 }
 const TRIAL_ERR = {
@@ -1288,7 +1288,7 @@ function msgPanel(f) {
   if (!t) return box(empty('send', '添加路由后预览'));
   const hits = routeHits(f, t); const top = hits[0]; const rule = (top ? top.by.find((r) => t.rule === '*' || r.id === t.rule) : f.rules.find((r) => t.rule === '*' || r.id === t.rule)) || { name: '…', expr: '' };
   const lines = [...(top ? [`${f.dims.length ? `${f.dims.map((d) => d.name).join(' / ')}：` : ''}${whoOf(f, top.row)}`, `当前值：${f.vals.map((v) => `${v.name} ${dec(top.row[v.col] ?? 0)} ${v.unit}`).join('，')}`] : []), `触发条件：${condText(rule, f) || '…'}`];
-  if (hits.length > 1 && t.who !== TENANT_ADMIN) lines.push(`另有 ${hits.length - 1} 个对象同时触发`);
+  if (hits.length > 1) lines.push(`另有 ${hits.length - 1} 个对象同时触发`);
   return box(`<div class="card-b">${msgCard({ how: howOf(t.who), lv: t.lv, title: `${f.name || '（未填写名称）'}：${rule.name}`, lines })}
     <div class="sm muted" style="margin-top:10px">${ready(f) ? (hits.length ? `按当前数据，此路由匹配 ${hits.length} 个对象` : '按当前数据，此路由没有匹配的对象') : '完成试运行后显示实际数据'}</div></div>`,
   f.routes.length > 1 ? `<div class="seg">${f.routes.map((x, i) => `<a class="${x === t ? 'on' : ''}" data-act="pvTo" data-v="${i}">路由 ${i + 1}</a>`).join('')}</div>` : '');
@@ -1308,11 +1308,11 @@ function metricForm(f) {
   return `<div class="form">
     <div class="form-2"><div><label class="label">数据来源</label><div class="seg">${[['sql', 'SQL'], ['promql', 'PromQL']].map(([k, t]) => `<a class="${f.src === k ? 'on' : ''}" data-act="srcSet" data-v="${k}">${t}</a>`).join('')}</div><div class="help">${sql ? 'StarRocks 分析库：费用、数量等业务数据' : 'Prometheus：内存、请求量等监控指标'}</div></div><div><label class="label">执行周期</label>${fsel('every', EVERY, '执行周期')}</div></div>
     <div><div class="row" style="margin-bottom:6px"><label class="label" style="margin:0">${sql ? 'SQL 语句' : 'PromQL 语句'}</label><span class="sp"></span>${sql ? '<a class="sm" data-act="drawer" data-id="views">可用数据表</a>' : ''}</div>
-      <textarea class="input code" data-f="q" rows="${sql ? 7 : 4}" spellcheck="false" placeholder="${sql ? 'SELECT tenant_uuid, sum(cost) AS model_cost FROM dw.dwd_model_call …' : 'max by (pod) (…)'}">${esc(f.q)}</textarea></div>
+      <textarea class="input code" data-f="q" rows="${sql ? 7 : 4}" spellcheck="false" placeholder="${sql ? 'SELECT agent_name, sum(cost) AS model_cost FROM dw.dwd_model_call …' : 'max by (pod) (…)'}">${esc(f.q)}</textarea></div>
     ${lo.length ? `<div class="loose">${ic('info')}<span>查询返回了未指定用途的列：</span>${lo.map((c) => `<span class="chip"><b class="mono">${c}</b><a data-act="useCol" data-l="dims" data-v="${c}">设为维度</a>${sql ? `<a data-act="useCol" data-l="vals" data-v="${c}">设为值</a>` : ''}</span>`).join('')}</div>` : ''}
     ${dup ? alertBox('danger', '同一组维度对应了多行结果，无法区分。请在 SQL 中按维度汇总，或增加维度。') : ''}
     <div><label class="label">维度 <span class="muted opt">按什么分组，每种组合单独告警；不分组可留空</span></label>
-      ${f.dims.length ? `<div class="fl d"><span>${sql ? '列' : '标签'}</span><span>名称</span><span>类型</span><span></span>${f.dims.map((_, i) => `${colBox(`dims.${i}.col`, '列')}${fin(`dims.${i}.name`, '例如 企业')}${fsel(`dims.${i}.type`, DTYPE, '类型')}${del('dims', i)}`).join('')}</div>` : ''}${adder('dims', '添加维度')}</div>
+      ${f.dims.length ? `<div class="fl d"><span>${sql ? '列' : '标签'}</span><span>名称</span><span></span>${f.dims.map((_, i) => `${colBox(`dims.${i}.col`, '列')}${fin(`dims.${i}.name`, '例如 企业')}${del('dims', i)}`).join('')}</div>` : ''}${adder('dims', '添加维度')}</div>
     <div><label class="label">值 <span class="muted opt">用于判断的数字，在规则中以${sql ? '列名' : '指标名'}引用</span></label>
       ${f.vals.length ? `<div class="fl v"><span>${sql ? '列' : '指标名'}</span><span>名称</span><span>单位</span><span></span>${f.vals.map((_, i) => `${colBox(`vals.${i}.col`, '列')}${fin(`vals.${i}.name`, '例如 模型费用')}${fin(`vals.${i}.unit`, '例如 元')}${del('vals', i)}`).join('')}</div>` : ''}${sql || !f.vals.length ? adder('vals', '添加值') : '<div class="help">一条 PromQL 只返回一个值</div>'}</div>
   </div>`;
@@ -1322,22 +1322,21 @@ function ruleForm(f) {
   return `<div class="form">${f.rules.map((r, i) => {
     const p = parseExpr(r.expr, f.vals); const n = hits.filter((h) => h.by.includes(r)).length;
     const put = (t, l = t, m = '') => `<a class="tok ${m}" data-act="put" data-i="${i}" data-v="${esc(t)}">${esc(l)}</a>`;
-    return `<div class="rl-c"><div class="rl-h">${fin(`rules.${i}.name`, '规则名称')}${fsel(`rules.${i}.hold`, HOLD, '持续时间')}${del('rules', i, f.rules.length === 1 ? '至少保留一条规则' : '')}</div>
+    return `<div class="rl-c"><div class="rl-h">${fin(`rules.${i}.name`, '规则名称')}<div class="hold"><span>持续</span><input class="input ${holdBad(r.hold) ? 'err' : ''}" data-f="rules.${i}.hold" value="${esc(r.hold)}" inputmode="numeric" aria-label="持续分钟数"><span>分钟</span></div>${del('rules', i, f.rules.length === 1 ? '至少保留一条规则' : '')}</div>
       <input class="input code-i ${r.expr.trim() && p.err ? 'err' : ''}" data-f="rules.${i}.expr" value="${esc(r.expr)}" spellcheck="false" placeholder="例如 ${f.vals[0]?.col || 'model_cost'} > 8000" aria-label="触发条件">
       <div class="toks">${f.vals.filter((v) => v.col).map((v) => put(v.col, v.name || v.col, 'id')).join('')}${['>', '<', 'and', 'or', '+', '-', '*', '/', '(', ')'].map((t) => put(t, { and: 'and 且', or: 'or 或' }[t] || t)).join('')}</div>
-      ${p.err ? `<div class="sm ${r.expr.trim() ? 'bad-t' : 'muted'}">${esc(p.err)}</div>` : `<div class="rd"><span>${esc(say(p.ast, f.vals))}</span>${ok && f.src === 'sql' ? `<span class="tag xs ${n ? 'danger' : ''}">当前 ${n} 个满足</span>` : ''}</div>`}</div>`;
+      ${p.err ? `<div class="sm ${r.expr.trim() ? 'bad-t' : 'muted'}">${esc(p.err)}</div>` : `<div class="rd"><span>${esc(say(p.ast, f.vals))}${holdBad(r.hold) ? '' : `，${holdText(r.hold)}`}</span>${ok && f.src === 'sql' ? `<span class="tag xs ${n ? 'danger' : ''}">当前 ${n} 个满足</span>` : ''}</div>`}
+      ${holdBad(r.hold) ? '<div class="sm bad-t">持续时间请填写 0 – 1440 的整数，0 表示立即触发</div>' : +r.hold && +r.hold < +f.every ? `<div class="xs warn-t">持续时间短于执行周期（${f.every} 分钟），期间不会有新数据，等同于延迟 ${+r.hold} 分钟通知。如需更快确认，请缩短执行周期</div>` : ''}</div>`;
   }).join('')}<div>${adder('rules', '添加规则')}</div></div>`;
 }
 function routeForm(f) {
-  const who = [...CHANNELS.filter((c) => c.type === 'bot').map((c) => [c.id, c.name]), [TENANT_ADMIN, TENANT_ADMIN]];
+  const who = CHANNELS.map((c) => [c.id, c.name]);
   const rules = [['*', '全部规则'], ...f.rules.map((r) => [r.id, r.name || '（未命名）'])]; const dims = [['', '不限维度'], ...f.dims.filter((d) => d.col).map((d) => [d.col, d.name || d.col])];
-  const noTenant = f.routes.some((t) => t.who === TENANT_ADMIN) && !f.dims.some((d) => d.type === 'tenant');
   return `<div class="form">${f.routes.map((t, i) => `<div class="rl-c rt"><div class="rt-n"><b>路由 ${i + 1}</b><span class="sp"></span>${del('routes', i, f.routes.length === 1 ? '至少保留一条路由' : '')}</div>
       <div class="rt-r"><span class="k">匹配</span>${fsel(`routes.${i}.rule`, rules, '匹配规则')}${fsel(`routes.${i}.dim`, dims, '匹配维度')}${t.dim ? `<span class="eq">=</span>${fin(`routes.${i}.val`, '例如 远山制造')}` : ''}</div>
       <div class="rt-r"><span class="k">通知</span>${fsel(`routes.${i}.who`, who, '接收人')}${fsel(`routes.${i}.lv`, [['now', '严重'], ['today', '警告']], '级别')}${fsel(`routes.${i}.repeat`, REPEAT, '重复通知')}${fsel(`routes.${i}.when`, Object.entries(WHEN), '通知时段')}</div>
       ${t.lv === 'now' && t.when === 'day' ? '<div class="xs warn-t">夜间触发的严重告警将延迟到 9:00 发送</div>' : ''}</div>`).join('')}
     <div>${adder('routes', '添加路由')}</div>
-    ${noTenant ? alertBox('danger', '通知企业管理员，需要在指标配置中有一个类型为「企业」的维度。') : f.routes.some((t) => t.who === TENANT_ADMIN) ? '<div class="help">各企业的管理员仅收到自身的告警；未设置管理员的企业由运维群接收。</div>' : ''}
     <div class="help" style="margin:0">命中多条路由时分别发送。未命中任何路由的告警由运维群接收（警告，每天一次）。</div></div>`;
 }
 function configEdit(r0) {
@@ -1373,12 +1372,12 @@ function changes(cur, f) {
 /* =====================================================================
  * 通知渠道、通知记录
  * ===================================================================== */
-const howOf = (t) => (t === TENANT_ADMIN || CHANNELS.find((c) => c.id === t)?.type === 'mail' ? '邮件' : '群机器人');
+const howOf = (t) => (CHANNELS.find((c) => c.id === t)?.type === 'mail' ? '邮件' : '群机器人');
 const toLine = (t) => `<div class="to-l"><span class="nw">${toName(t.who)} ${lvTag(t.lv, 'xs')}</span><span class="muted">${repText(t.repeat)}，${WHEN[t.when]}</span></div>`;
 function chanTab() {
-  const used = (id) => CFGS.filter((c) => c.routes.some((t) => t.who === id || (id === 'c3' && t.who === TENANT_ADMIN))).length;
+  const used = (id) => CFGS.filter((c) => c.routes.some((t) => t.who === id)).length;
   return `<table class="table"><thead><tr><th>渠道名称</th><th>地址</th><th>使用情况</th><th>最近发送</th><th></th></tr></thead><tbody>${CHANNELS.map((c) => `<tr>
-    <td><div class="row">${sq(c.type === 'mail' ? 'mail' : 'bot', c.type === 'mail' ? '#0ea5e9' : '#6366f1', 30)}<div><b>${esc(c.name)}</b><div class="xs muted">${c.type === 'mail' ? '用于通知企业管理员' : '群机器人'}</div></div></div></td>
+    <td><div class="row">${sq(c.type === 'mail' ? 'mail' : 'bot', c.type === 'mail' ? '#0ea5e9' : '#6366f1', 30)}<div><b>${esc(c.name)}</b><div class="xs muted">${c.type === 'mail' ? '邮件' : '群机器人'}</div></div></div></td>
     <td>${c.fixed ? '<span class="muted">部署时配置，不可修改</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id) ? `${used(c.id)} 条告警配置` : '<span class="muted">未使用</span>'}${c.fixed ? '、全部基础告警' : ''}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
     <td class="acts"><button class="btn sm" data-act="testSend" data-name="${esc(c.name)}" ${guard()}>${ic('send')}发送测试</button>${c.fixed ? '' : `<button class="ibtn sm" data-act="modal" data-id="channel" data-c="${c.id}" title="编辑" ${guard()}>${ic('pencil')}</button>`}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -1495,7 +1494,7 @@ function modal() {
     case 'offRule': { const r = cfgOf(m.r); return wrap(`停用「${esc(r.name)}」`, `<p>停用后不再执行查询，也不再发送通知。${isFiring(r) ? '当前触发中的告警会同时关闭。' : ''}可随时重新启用。</p>`, `${cancel}<button class="btn primary" data-act="ruleOff" data-id="${r.id}">停用</button>`); }
     case 'delRule': { const r = cfgOf(m.r); return wrap(`删除「${esc(r.name)}」`, `<p>将删除该配置及其 ${r.versions.length} 个历史版本，且无法恢复。历史告警记录会保留。</p>${r.state === 'on' ? '<p class="sm muted" style="margin-top:8px">如只需暂停通知，请使用「停用」。</p>' : ''}`, `${cancel}<button class="btn danger solid" data-act="doDelRule" data-id="${r.id}">删除</button>`); }
     case 'channel': { const c = CHANNELS.find((x) => x.id === m.c); return wrap(c ? `编辑渠道：${c.name}` : '新建渠道', `<div class="form"><div><label class="label">渠道名称</label><input class="input" value="${esc(c?.name || '')}" placeholder="例如：数据组群"></div>
-        ${c?.type === 'mail' ? `<div><label class="label">发件地址</label><input class="input mono" value="${esc(c.url)}"></div><div><label class="label">密码</label><input class="input mono" value="" placeholder="已设置，留空则不修改"></div>` : `<div><label class="label">Webhook 地址</label><input class="input mono" value="" placeholder="${c ? '已设置，留空则不修改' : 'https://bot.example.com/hook/…'}"><div class="help">加密存储，保存后不再明文显示</div></div>`}</div>`,
+        ${c?.type === 'mail' ? `<div><label class="label">收件地址</label><input class="input mono" value="${esc(c.url)}"><div class="help">多个地址用逗号分隔</div></div>` : `<div><label class="label">Webhook 地址</label><input class="input mono" value="" placeholder="${c ? '已设置，留空则不修改' : 'https://bot.example.com/hook/…'}"><div class="help">加密存储，保存后不再明文显示</div></div>`}</div>`,
         `<button class="btn" data-act="testSend" data-name="${esc(c?.name || '该渠道')}">${ic('send')}发送测试</button><span class="sp"></span>${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">保存</button>`); }
   }
   return '';
@@ -1518,7 +1517,7 @@ function drawer() {
   if (d.id === 'send') {
     const m = SENDS.find((x) => x.id === d.m);
     return shell(m.title, `${m.at} · ${m.to}`, `<div class="row" style="margin-bottom:14px">${stTag(m)}${lvTag(m.lv)}${m.n ? `<span class="sm muted">${m.n}</span>` : ''}</div>${m.err ? `<div style="margin-bottom:14px">${alertBox('warning', m.err)}</div>` : ''}<div class="label">通知内容</div>${msgCard({ lv: m.lv, title: m.title, lines: m.body, how: m.how })}
-      <div class="label" style="margin-top:18px">时间线</div><ul class="trail">${m.retry ? `<li><span class="t">${m.at}:02</span><span>第 1 次发送：群机器人响应超时（10 秒）</span></li><li><span class="t">${m.at}:32</span><span>第 2 次发送：成功</span></li>` : `<li><span class="t">${m.at}:02</span><span>${m.st === 'ok' ? '发送成功' : '1 人发送成功，1 人退信'}</span></li>`}</ul>`, m.st === 'ok' ? '' : `<button class="btn" data-act="toastClose" data-msg="（原型）已向失败的接收人重新发送" ${guard()}>${ic('refresh')}重新发送</button>`);
+      <div class="label" style="margin-top:18px">时间线</div><ul class="trail">${m.retry ? `<li><span class="t">${m.at}:02</span><span>第 1 次发送：群机器人响应超时（10 秒）</span></li><li><span class="t">${m.at}:32</span><span>第 2 次发送：成功</span></li>` : `<li><span class="t">${m.at}:02</span><span>${m.st === 'ok' ? '发送成功' : '1 个地址发送成功，1 个退信'}</span></li>`}</ul>`, m.st === 'ok' ? '' : `<button class="btn" data-act="toastClose" data-msg="（原型）已向失败的接收人重新发送" ${guard()}>${ic('refresh')}重新发送</button>`);
   }
   if (d.id === 'dataset') {
     const [n, u, q, agg, by] = DATASETS[d.ds];
@@ -1544,9 +1543,9 @@ function notesFor(r) {
     return N('告警详情', ['通知内容中的「详情」链接到本页，地址固定，可直接转发', '可跳转到报表平台的图表，以及独立的日志查询系统', '「通知」列出每个接收人收到的级别和发送情况', '图表仅展示该规则的指标，用于定位开始时间；其他图表在报表平台查看'], [], '第二期');
   }
   if (r.p === 'config') {
-    if (r.a === 'new' || r.b === 'edit') return N(r.a === 'new' ? '新建告警配置' : '编辑告警配置', ['一条配置在一页内完成：指标配置 → 告警规则 → 通知路由，三块一起发布、一起回滚', '每块左侧填写，右侧立即显示效果：查询结果、会触发哪些对象、收到的通知', '试运行后自动识别返回的列，由用户设为维度或值；未指定用途的列会提示，不能发布', '维度可添加多个，每种组合单独告警；类型选「企业」后显示企业名称，并可通知该企业的管理员', '值可添加多个，各自设置名称和单位；规则用列名引用，也可点击插入', '条件支持 > >= < <= == !=、四则运算、and、or 和括号，下方实时显示中文含义，写错时说明原因', '可添加多条规则，例如不同阈值对应不同级别', '路由按规则和维度取值匹配，可添加多条，命中多条时分别发送；未命中任何路由的由运维群接收'], ['SQL 仅查询 StarRocks 分析库，不访问业务数据库，不影响业务性能', '分析库目前每天凌晨同步一次，5 分钟级告警依赖实时同步（读取数据库日志），需提前到本期；企业维度表 dw.dim_tenant 需新增', '数据延迟超过 5 分钟时按执行失败处理，不用旧数据判断', '使用独立的只读账号和资源组，单次限制 10 秒、1,000 行，避免影响报表查询', '每个值存为一个 Prometheus 指标，维度存为标签；序列数 = 行数 × 值的个数', '条件转换为 PromQL 时按全部维度对齐；除数为 0 时不触发；通知中列出全部值，而不只是条件左侧的值', '发布流程：语法校验 → 下发配置 → 等待 Prometheus 加载 → 生效；3 分钟未加载则自动回滚', '企业管理员在发送时从用户中心实时查询，平台不存储名单；邮件不带平台链接'], '第二期；通知企业管理员在第五期');
+    if (r.a === 'new' || r.b === 'edit') return N(r.a === 'new' ? '新建告警配置' : '编辑告警配置', ['一条配置在一页内完成：指标配置 → 告警规则 → 通知路由，三块一起发布、一起回滚', '每块左侧填写，右侧立即显示效果：查询结果、会触发哪些对象、收到的通知', '试运行后自动识别返回的列，由用户设为维度或值；未指定用途的列会提示，不能发布', '维度可添加多个，每种组合单独告警；只需设置列和名称，对企业、模型、副本等一视同仁', '值可添加多个，各自设置名称和单位；规则用列名引用，也可点击插入', '条件支持 > >= < <= == !=、四则运算、and、or 和括号，下方实时显示中文含义，写错时说明原因', '可添加多条规则，例如不同阈值对应不同级别', '持续时间直接填写分钟数，0 为立即触发；短于执行周期时提示', '路由按规则和维度取值匹配，可添加多条，命中多条时分别发送；未命中任何路由的由运维群接收'], ['SQL 仅查询 StarRocks 分析库，不访问业务数据库，不影响业务性能', '分析库目前每天凌晨同步一次，5 分钟级告警依赖实时同步（读取数据库日志），需提前到本期；企业维度表 dw.dim_tenant 需新增', '数据延迟超过 5 分钟时按执行失败处理，不用旧数据判断', '使用独立的只读账号和资源组，单次限制 10 秒、1,000 行，避免影响报表查询', '每个值存为一个 Prometheus 指标，维度存为标签；序列数 = 行数 × 值的个数', '条件转换为 PromQL 时按全部维度对齐；除数为 0 时不触发；通知中列出全部值，而不只是条件左侧的值', '发布流程：语法校验 → 下发配置 → 等待 Prometheus 加载 → 生效；3 分钟未加载则自动回滚', '维度取值按查询结果原样显示，需要名称时在 SQL 中关联维度表'], '第二期');
     if (r.a) return N('配置详情', ['顶部按指标、规则、路由三块汇总', '执行结果：展示每个对象的全部值，以及触发了哪条规则', '版本记录：回滚会生成新版本，历史版本均保留'], [], '第二期');
-    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 直接通知运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['在此统一维护，通知路由中直接选用', '运维群在部署时配置，页面不可修改', '每个渠道支持「发送测试」', 'Webhook 地址和密码加密存储，保存后不再明文显示'], [], '第二期；邮件渠道在第五期') }[S.cfgTab];
+    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 直接通知运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['在此统一维护，通知路由中直接选用', '运维群在部署时配置，页面不可修改', '每个渠道支持「发送测试」', 'Webhook 地址和密码加密存储，保存后不再明文显示'], [], '第二期') }[S.cfgTab];
   }
   if (r.p === 'board') return N('报表平台 · 主机与容器', ['本页属于报表平台，第一期上线，替代 Grafana', '右上：当前内存使用率排行；左上：变化趋势；下方：容器重启记录', '点击排行中的容器，左侧切换为该容器的内存使用量与内存限制', '系统预置看板不可修改，可复制后编辑', '时间范围越大采样间隔越大，内存取区间最大值而非平均值', '图表可切换为表格，并可查看数据来源'], ['报表平台新增 Prometheus 数据源，支持分钟、小时粒度和自动刷新'], '第一期');
   return N('', []);
@@ -1568,7 +1567,7 @@ function notesPanel(r) {
 }
 function iaPage() {
   const P = [
-    ['当前告警', '#/alerts', '点击「静默」可静默单条告警；演示控制可切换：有告警、无告警、Prometheus 连接失败'], ['告警详情：用户中心不可用', '#/alerts/a1', '点击「日志查询」，在新窗口打开独立的日志系统，并带入服务'], ['告警详情：企业本月模型费用偏高', '#/alerts/a2', '一条规则触发 2 个对象（企业 / 模型），可只静默其中一个；企业管理员收到「严重」，运维群收到「警告」'],
+    ['当前告警', '#/alerts', '点击「静默」可静默单条告警；演示控制可切换：有告警、无告警、Prometheus 连接失败'], ['告警详情：用户中心不可用', '#/alerts/a1', '点击「日志查询」，在新窗口打开独立的日志系统，并带入服务'], ['告警详情：企业本月模型费用偏高', '#/alerts/a2', '一条规则触发 2 个对象（企业 / 模型），可只静默其中一个；财务组邮箱收到「严重」，运维群收到「警告」'],
     ['历史告警', '#/alerts/history', '可切换「按触发次数」'],
     ['通知记录', '#/alerts/sends', '点击一行查看通知内容和发送过程'],
     ['告警配置', '#/config', '可切换「基础告警」「通知渠道」'], ['配置详情', '#/config/r1', '执行结果、触发记录、版本记录'],
@@ -1579,7 +1578,7 @@ function iaPage() {
     <p class="muted" style="margin-top:8px">告警和告警配置属于监控告警平台；监控图表属于报表平台；日志是独立系统，见 <a href="logs.html" target="_blank" rel="noopener">日志查询原型</a>。方案见 <a href="../design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>。</p>
     <h2>功能菜单</h2><table class="table"><thead><tr><th>菜单</th><th>功能</th><th>角色</th><th>上线阶段</th></tr></thead><tbody>
       <tr><td><b>告警</b></td><td>当前告警（可静默单条）、历史告警、通知记录</td><td>值班、管理员</td><td>第二期</td></tr>
-      <tr><td><b>告警配置</b></td><td>业务告警：指标配置、告警规则、通知路由在同一页设置，支持试运行、发布、回滚；基础告警查看；通知渠道</td><td>查看：值班；管理：管理员</td><td>第二期；通知企业管理员第五期</td></tr>
+      <tr><td><b>告警配置</b></td><td>业务告警：指标配置、告警规则、通知路由在同一页设置，支持试运行、发布、回滚；基础告警查看；通知渠道</td><td>查看：值班；管理：管理员</td><td>第二期</td></tr>
       <tr><td><b>主机与容器</b><div class="xs muted">报表平台</div></td><td>内存、CPU、磁盘使用率，容器重启记录</td><td>平台运维所在企业</td><td>第一期</td></tr></tbody></table>
     <h2>页面导览</h2><table class="table"><tbody>${P.map(([n, h, d]) => `<tr class="click" data-go="${h}"><td style="width:280px"><a href="${h}">${n}</a></td><td class="muted">${d}</td></tr>`).join('')}</tbody></table>
     <p class="sm muted" style="margin-top:16px">演示数据均为虚构，刷新后重置。演示时间固定为 12-24 03:22。</p></div>`;
@@ -1619,7 +1618,7 @@ const ACT = {
     if (l === 'routes') { f.routes.push(NEW_TO()); S.pv = f.routes.length - 1; return; }
     const left = loose(f); const c = left.find((x) => isDimCol(x) === (l === 'dims')) || left[0] || ''; ACT.addCol(l, c);
   },
-  addCol: (l, c) => { const k = KNOWN[c] || {}; S.f[l].push(l === 'dims' ? { col: c, name: k.name || '', type: k.type || 'text' } : { col: c, name: k.name || '', unit: k.unit || '' }); },
+  addCol: (l, c) => { const k = KNOWN[c] || {}; S.f[l].push(l === 'dims' ? { col: c, name: k.name || '' } : { col: c, name: k.name || '', unit: k.unit || '' }); },
   useCol: (el) => { ACT.addCol(el.dataset.l, el.dataset.v); },
   rowDel: (el) => {
     const f = S.f; const l = el.dataset.l; const [x] = f[l].splice(+el.dataset.i, 1); S.pv = 0;
@@ -1691,7 +1690,7 @@ function onField(e) {
   const k = hit; const name = d[hit]; const v = e.target.value;
   if (k === 'f') {
     const p = name.split('.'); const last = p.pop(); const o = p.reduce((a, x) => a[x], S.f); const was = o[last]; o[last] = v;
-    if (last === 'col') { const n = KNOWN[v] || {}; const w = KNOWN[was] || {}; ['name', 'unit', 'type'].forEach((x) => { if (x in o && (!o[x] || o[x] === w[x])) o[x] = n[x] || (x === 'type' ? 'text' : ''); }); if (p[0] === 'dims') S.f.routes.forEach((t) => { if (t.dim === was) t.dim = v; }); }   // 换了列，没改过的名称跟着换
+    if (last === 'col') { const n = KNOWN[v] || {}; const w = KNOWN[was] || {}; ['name', 'unit'].forEach((x) => { if (x in o && (!o[x] || o[x] === w[x])) o[x] = n[x] || ''; }); if (p[0] === 'dims') S.f.routes.forEach((t) => { if (t.dim === was) t.dim = v; }); }   // 换了列，没改过的名称跟着换
     if (last === 'dim') o.val = '';
   } else if (k === 'sil') S.sil[name] = v; else S[name] = v;
   S.refocus = { sel: `[data-${k}="${name}"]`, pos: e.target.tagName === 'SELECT' ? null : e.target.selectionStart };
