@@ -8,7 +8,7 @@
 |---|---|
 | 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / ops，入口 api/） | `report/services/report/` |
 | 界面 report-ui（Next.js，basePath `/report-ui`） | `report/web/` |
-| 部署 | `deploy/services/report.yaml`、`report-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
+| 部署 | `deploy/services/report.yaml`、页面在 `deploy/services/pages.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
 ## 接口
 

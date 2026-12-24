@@ -1,0 +1,70 @@
+{{- $name := printf "atlas-%s" .Values.service }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+spec:
+  replicas: {{ .Values.replicas }}
+  # 退回上一版由 Helm 管，这里只留一份应急
+  revisionHistoryLimit: 1
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+    spec:
+      # 普通用户、不能提权；根目录只读，能写的只有 /tmp（整个命名空间按 restricted 校验，00-namespaces.yaml）
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        {{- range $site, $s := .Values.sites }}
+        - name: {{ $site }}
+          image: "{{ $s.image.repository }}:{{ $s.image.tag }}{{ with $s.image.digest }}@{{ . }}{{ end }}"
+          imagePullPolicy: IfNotPresent
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # 起不来时把最后几行日志写进 Pod 的状态：kubectl describe 就看得到原因
+          terminationMessagePolicy: FallbackToLogsOnError
+          env: [{name: PORT, value: {{ $s.port | quote }}}]
+          ports: [{containerPort: {{ $s.port }}}]
+          volumeMounts: [{name: tmp, mountPath: /tmp, subPath: {{ $site }}}]
+          # ★ 只看端口通不通：Pod 里有一个容器没就绪，整个 Pod 就收不到请求，一个页面出错不能连累别的
+          readinessProbe: {tcpSocket: {port: {{ $s.port }}}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: {{ $s.port }}}, initialDelaySeconds: 60, periodSeconds: 10, failureThreshold: 6}
+          # 起来时要真的能发出页面，新的一版才算好
+          startupProbe: {httpGet: {path: {{ $s.path }}, port: {{ $s.port }}}, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 60}
+          resources:
+            requests: {cpu: {{ $.Values.cpu }}, memory: {{ $.Values.memory.request }}}
+            limits: {memory: {{ $.Values.memory.limit }}}
+        {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 512Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+spec:
+  type: ClusterIP
+  # 一个容器重启的那几秒，别的页面照常访问
+  publishNotReadyAddresses: true
+  selector: {app: {{ $name }}}
+  ports:
+    {{- range .Values.sites }}
+    - {name: p{{ .port }}, port: {{ .port }}, targetPort: {{ .port }}}
+    {{- end }}
+---
+# 页面经 API 网关：/<名>-ui/… 原样发到这里，Host = <名>-ui.internal.techstz.com 是网关写的，不进 DNS
+# （infra-platform/gateway/routes.yaml）。登录校验都在网关，这里只是页面。
+# ★ 本机没有网关和 Traefik：kubectl -n atlas-system port-forward svc/{{ $name }} <端口> 只能看页面，接口要经网关
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: {{ $name }}, namespace: {{ .Release.Namespace }}}
+spec:
+  ingressClassName: traefik
+  rules:
+    {{- range .Values.sites }}
+    - host: {{ trimPrefix "/" .path }}.internal.techstz.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: {{ $name }}, port: {number: {{ .port }}}}}}
+    {{- end }}

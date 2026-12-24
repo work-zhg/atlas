@@ -1,4 +1,0 @@
-# 知识库运营的页面：只给平台运营人员，接口经运营服务（opscenter）
-site: knowledge-ops-web
-port: 3312
-path: /knowledge-ops-ui

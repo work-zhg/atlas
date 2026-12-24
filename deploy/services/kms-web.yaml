@@ -1,4 +1,0 @@
-# 密钥管理的页面
-site: kms-web
-port: 3400
-path: /kms-ui

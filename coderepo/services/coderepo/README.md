@@ -11,7 +11,7 @@
 |---|---|
 | 服务 `atlas_coderepo`（五个领域：access / instances / accounts / keys / grants，入口 api/） | `coderepo/services/coderepo/` |
 | 管理界面 coderepo-ui（Next.js，basePath `/coderepo-ui`） | `coderepo/web/` |
-| 部署 | `deploy/services/coderepo.yaml`、`coderepo-web.yaml`；网关 `infra-platform/gateway/routes.yaml` |
+| 部署 | `deploy/services/coderepo.yaml`、页面在 `deploy/services/pages.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
 ## 接口
 

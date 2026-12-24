@@ -1,0 +1,26 @@
+# 全部页面：放在一个 Pod 里，一个站点一个容器。镜像还是一个站点一个（deploy/images.yaml）。
+#
+# ★ 改了哪个站点，都是整个 Pod 换一遍：先起新的、好了再停旧的，不中断；换的时候两份同时在，内存要够。
+# ★ 端口在同一个 Pod 里，不能重复；和本地开发的端口一致（各站点的 package.json）。
+# ★ 不调接口，只发页面；接口经 API 网关。运营应用（*-ops-web）只给平台运营人员。
+service: pages
+sites:
+  web: {port: 3000, path: /atlas-ui}
+  usercenter-web: {port: 3100, path: /uc-ui}
+  teamflow-web: {port: 3200, path: /teamflow-ui}
+  opscenter-web: {port: 3300, path: /opscenter-ui}
+  usercenter-ops-web: {port: 3310, path: /usercenter-ops-ui}
+  atlas-ops-web: {port: 3311, path: /atlas-ops-ui}
+  knowledge-ops-web: {port: 3312, path: /knowledge-ops-ui}
+  skill-ops-web: {port: 3313, path: /skill-ops-ui}
+  mcpgateway-ops-web: {port: 3314, path: /mcpgateway-ops-ui}
+  modelgateway-ops-web: {port: 3315, path: /modelgateway-ops-ui}
+  memory-ops-web: {port: 3316, path: /memory-ops-ui}
+  teamflow-ops-web: {port: 3317, path: /teamflow-ops-ui}
+  coderepo-ops-web: {port: 3318, path: /coderepo-ops-ui}
+  report-ops-web: {port: 3319, path: /report-ops-ui}
+  dataplatform-ops-web: {port: 3320, path: /dataplatform-ops-ui}
+  devicegw-ops-web: {port: 3321, path: /devicegw-ops-ui}
+  kms-web: {port: 3400, path: /kms-ui}
+  coderepo-web: {port: 3500, path: /coderepo-ui}
+  report-web: {port: 3600, path: /report-ui}

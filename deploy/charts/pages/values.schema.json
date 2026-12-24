@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["service", "sites"],
+  "definitions": {"size": {"type": "string", "pattern": "^[0-9]+(Mi|Gi)$"}},
+  "properties": {
+    "global": {"type": "object"},
+    "service": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "sites": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[a-z][a-z0-9-]*$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["image", "port", "path"],
+        "properties": {
+          "image": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["repository", "tag"],
+            "properties": {
+              "repository": {"type": "string", "minLength": 1},
+              "tag": {"type": "string", "minLength": 1},
+              "digest": {"type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$"}
+            }
+          },
+          "port": {"type": "integer", "minimum": 1},
+          "path": {"type": "string", "pattern": "^/[a-z-]+-ui$"}
+        }
+      }
+    },
+    "replicas": {"type": "integer", "minimum": 0},
+    "cpu": {"type": "string"},
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request", "limit"],
+      "properties": {"request": {"$ref": "#/definitions/size"}, "limit": {"$ref": "#/definitions/size"}}
+    }
+  }
+}

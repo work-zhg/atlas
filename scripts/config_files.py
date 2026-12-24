@@ -209,7 +209,7 @@ def check_deployment() -> list[str]:
             if pod := _pod_spec(doc):
                 where = f"{service.name} 的 {doc['metadata']['name']}"
                 problems += _check_limits(where, pod)
-                if not service.is_site:
+                if not service.is_pages:
                     problems += _check_pod(where, doc, pod, service, values)
                     pods.append((where, service.name, pod))
             if doc["kind"] == "Role" and doc["metadata"]["name"] == "atlas-accounts":

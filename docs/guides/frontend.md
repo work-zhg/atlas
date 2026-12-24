@@ -79,7 +79,7 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 | [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | `packages` 加 `<产品>/web` |
 | `<产品>/web/` | 照[报表平台的页面](../../report/web/)：`next.config.ts`（`basePath`、`output: "standalone"`）、`src/lib/api.ts`、`src/lib/providers.tsx`；`layout.tsx` 里引入 `@atlas/ui/src/theme/tokens.css` |
 | [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径和构建时的地址 |
-| [deploy/services/](../../deploy/services/) | `<产品>-web.yaml`：端口和页面前缀 |
+| [deploy/services/pages.yaml](../../deploy/services/pages.yaml) | `sites` 加 `<产品>-web`：端口和页面前缀。全部页面在一个 Pod 里，端口不能重复 |
 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
 
 ## 运营应用
