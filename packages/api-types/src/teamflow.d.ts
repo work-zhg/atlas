@@ -1233,7 +1233,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["atlas_teamflow__api__mgmt__BindIn"];
+                    "application/json": components["schemas"]["BindTemplateIn"];
                 };
             };
             responses: {
@@ -2226,7 +2226,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["atlas_teamflow__api__flow__BindIn"];
+                    "application/json": components["schemas"]["BindAccountIn"];
                 };
             };
             responses: {
@@ -2484,7 +2484,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PurgeOut"];
+                        "application/json": components["schemas"]["TenantPurgeOut"];
                     };
                 };
             };
@@ -2650,7 +2650,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RevisionOut"][];
+                        "application/json": components["schemas"]["ConfigRevisionOut"][];
                     };
                 };
             };
@@ -2794,6 +2794,13 @@ export interface components {
             members?: string[];
             agent?: string | null;
         };
+        BindAccountIn: {
+            account: string;
+        };
+        BindTemplateIn: {
+            /** Format: uuid */
+            template_id: string;
+        };
         /** @description 项目绑定的一个模板：最新发布版、角色分配、配齐了没有。 */
         BindingOut: {
             template: components["schemas"]["TemplateOut"];
@@ -2838,6 +2845,14 @@ export interface components {
             updated_by: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ConfigRevisionOut: {
+            version: number;
+            value: unknown | null;
+            note: string;
+            changed_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         /** @enum {string} */
         Decision: "approve" | "reject";
@@ -3310,12 +3325,6 @@ export interface components {
         PublishIn: {
             note?: string | null;
         };
-        PurgeOut: {
-            deleted: {
-                [key: string]: number;
-            };
-            remaining: boolean;
-        };
         ReadIn: {
             ids?: string[] | null;
         };
@@ -3357,14 +3366,6 @@ export interface components {
             votes: components["schemas"]["VoteOut"][];
             files: string[];
         };
-        RevisionOut: {
-            version: number;
-            value: unknown | null;
-            note: string;
-            changed_by: string;
-            /** Format: date-time */
-            created_at: string;
-        };
         RoleAssignedOut: {
             ok: boolean;
             warnings: string[];
@@ -3401,9 +3402,11 @@ export interface components {
         };
         SetupOutcomeOut: {
             item: string;
-            status: string;
+            status: components["schemas"]["SetupStatus"];
             note: string;
         };
+        /** @enum {string} */
+        SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
         SpaceEntryOut: {
             path: string;
             name: string;
@@ -3605,6 +3608,12 @@ export interface components {
             tenant_uuid: string;
             setup: components["schemas"]["SetupOutcomeOut"][];
         };
+        TenantPurgeOut: {
+            deleted: {
+                [key: string]: number;
+            };
+            remaining: boolean;
+        };
         TerminateIn: {
             reason?: string | null;
         };
@@ -3646,13 +3655,6 @@ export interface components {
             node_id: string;
             kind: components["schemas"]["ReviewStage"];
         };
-        atlas_teamflow__api__flow__BindIn: {
-            account: string;
-        };
-        atlas_teamflow__api__mgmt__BindIn: {
-            /** Format: uuid */
-            template_id: string;
-        };
     };
     responses: never;
     parameters: never;
@@ -3668,10 +3670,13 @@ export type AgentStats = components['schemas']['AgentStats'];
 export type ArchiveIn = components['schemas']['ArchiveIn'];
 export type ArchiveStatus = components['schemas']['ArchiveStatus'];
 export type AssignIn = components['schemas']['AssignIn'];
+export type BindAccountIn = components['schemas']['BindAccountIn'];
+export type BindTemplateIn = components['schemas']['BindTemplateIn'];
 export type BindingOut = components['schemas']['BindingOut'];
 export type Category = components['schemas']['Category'];
 export type ChannelsIn = components['schemas']['ChannelsIn'];
 export type ConfigOut = components['schemas']['ConfigOut'];
+export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type Decision = components['schemas']['Decision'];
 export type DraftIn = components['schemas']['DraftIn'];
 export type DraftSavedOut = components['schemas']['DraftSavedOut'];
@@ -3737,7 +3742,6 @@ export type ProjectOut = components['schemas']['ProjectOut'];
 export type ProjectPatch = components['schemas']['ProjectPatch'];
 export type ProjectRow = components['schemas']['ProjectRow'];
 export type PublishIn = components['schemas']['PublishIn'];
-export type PurgeOut = components['schemas']['PurgeOut'];
 export type ReadIn = components['schemas']['ReadIn'];
 export type ReviewOut = components['schemas']['ReviewOut'];
 export type ReviewRule = components['schemas']['ReviewRule'];
@@ -3745,7 +3749,6 @@ export type ReviewSpec = components['schemas']['ReviewSpec'];
 export type ReviewStage = components['schemas']['ReviewStage'];
 export type ReviewStatus = components['schemas']['ReviewStatus'];
 export type ReviewWithFilesOut = components['schemas']['ReviewWithFilesOut'];
-export type RevisionOut = components['schemas']['RevisionOut'];
 export type RoleAssignedOut = components['schemas']['RoleAssignedOut'];
 export type RoleAssignmentOut = components['schemas']['RoleAssignmentOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
@@ -3755,6 +3758,7 @@ export type SessionState = components['schemas']['SessionState'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
+export type SetupStatus = components['schemas']['SetupStatus'];
 export type SpaceEntryOut = components['schemas']['SpaceEntryOut'];
 export type SpaceOut = components['schemas']['SpaceOut'];
 export type StartFormStage = components['schemas']['StartFormStage'];
@@ -3786,6 +3790,7 @@ export type TemplateSummary = components['schemas']['TemplateSummary'];
 export type TemplateVersionBrief = components['schemas']['TemplateVersionBrief'];
 export type TemplateVersionOut = components['schemas']['TemplateVersionOut'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
+export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
 export type TerminateIn = components['schemas']['TerminateIn'];
 export type TodoOut = components['schemas']['TodoOut'];
 export type Track = components['schemas']['Track'];
@@ -3794,7 +3799,5 @@ export type ValidationOut = components['schemas']['ValidationOut'];
 export type VoteIn = components['schemas']['VoteIn'];
 export type VoteOut = components['schemas']['VoteOut'];
 export type WaitingStep = components['schemas']['WaitingStep'];
-export type atlas_teamflow__api__flow__BindIn = components['schemas']['atlas_teamflow__api__flow__BindIn'];
-export type atlas_teamflow__api__mgmt__BindIn = components['schemas']['atlas_teamflow__api__mgmt__BindIn'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

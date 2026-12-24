@@ -650,7 +650,7 @@ class ReadIn(BaseModel):
     ids: list[UUID] | None = None
 
 
-class BindIn(BaseModel):
+class BindAccountIn(BaseModel):
     account: str
 
 
@@ -720,7 +720,7 @@ async def my_channels(p: PrincipalDep, svc: ServicesDep) -> dict[str, str]:
 
 @router.put("/me/channels/{channel}")
 async def bind_channel(
-    channel: str, body: BindIn, p: PrincipalDep, svc: ServicesDep
+    channel: str, body: BindAccountIn, p: PrincipalDep, svc: ServicesDep
 ) -> dict[str, str]:
     b = await svc.inbox.bind(p.uid, channel, body.account)
     return {b.channel: b.account}

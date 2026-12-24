@@ -1350,7 +1350,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PurgeOut"];
+                        "application/json": components["schemas"]["TenantPurgeOut"];
                     };
                 };
             };
@@ -1516,7 +1516,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RevisionOut"][];
+                        "application/json": components["schemas"]["ConfigRevisionOut"][];
                     };
                 };
             };
@@ -1643,6 +1643,14 @@ export interface components {
             updated_by: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ConfigRevisionOut: {
+            version: number;
+            value: unknown | null;
+            note: string;
+            changed_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         ConfirmIn: {
             pairs: components["schemas"]["PairIn"][];
@@ -1861,12 +1869,6 @@ export interface components {
             filtered: boolean;
             notice: string | null;
         };
-        PurgeOut: {
-            deleted: {
-                [key: string]: number;
-            };
-            remaining: boolean;
-        };
         RemoteUserOut: {
             id: string;
             username: string;
@@ -1874,14 +1876,6 @@ export interface components {
             email: string | null;
             blocked: boolean;
             external: boolean;
-        };
-        RevisionOut: {
-            version: number;
-            value: unknown | null;
-            note: string;
-            changed_by: string;
-            /** Format: date-time */
-            created_at: string;
         };
         RoleOut: {
             key: string;
@@ -1907,9 +1901,11 @@ export interface components {
         };
         SetupOutcomeOut: {
             item: string;
-            status: string;
+            status: components["schemas"]["SetupStatus"];
             note: string;
         };
+        /** @enum {string} */
+        SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
         /** @description 平台成员。 */
         SubjectOut: {
             uid: string;
@@ -1925,6 +1921,12 @@ export interface components {
         TenantCreatedOut: {
             tenant_uuid: string;
             setup: components["schemas"]["SetupOutcomeOut"][];
+        };
+        TenantPurgeOut: {
+            deleted: {
+                [key: string]: number;
+            };
+            remaining: boolean;
         };
         TestIn: {
             kind: components["schemas"]["HostKind"];
@@ -1955,6 +1957,7 @@ export type Capability = components['schemas']['Capability'];
 export type CapabilityOut = components['schemas']['CapabilityOut'];
 export type ChangeMemberIn = components['schemas']['ChangeMemberIn'];
 export type ConfigOut = components['schemas']['ConfigOut'];
+export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type ConfirmIn = components['schemas']['ConfirmIn'];
 export type ConnectIn = components['schemas']['ConnectIn'];
 export type CreateAccountIn = components['schemas']['CreateAccountIn'];
@@ -1990,16 +1993,16 @@ export type ProjectDetailOut = components['schemas']['ProjectDetailOut'];
 export type ProjectKind = components['schemas']['ProjectKind'];
 export type ProjectOut = components['schemas']['ProjectOut'];
 export type ProjectsOut = components['schemas']['ProjectsOut'];
-export type PurgeOut = components['schemas']['PurgeOut'];
 export type RemoteUserOut = components['schemas']['RemoteUserOut'];
-export type RevisionOut = components['schemas']['RevisionOut'];
 export type RoleOut = components['schemas']['RoleOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
+export type SetupStatus = components['schemas']['SetupStatus'];
 export type SubjectOut = components['schemas']['SubjectOut'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
+export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
 export type TestIn = components['schemas']['TestIn'];
 export type UnmatchedPageOut = components['schemas']['UnmatchedPageOut'];
 export type $defs = Record<string, never>;

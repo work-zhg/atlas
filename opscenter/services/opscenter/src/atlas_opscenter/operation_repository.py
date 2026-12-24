@@ -15,7 +15,7 @@ from atlas_servicekit import affected
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .db.models import OperationStep, StepStatus, TenantOperation
+from .db.models import Initiator, OperationStep, StepStatus, TenantOperation
 
 __all__ = ["OperationRepository"]
 
@@ -75,7 +75,7 @@ class OperationRepository:
             )
         )
 
-    async def openers(self, tenant_uuids: Collection[UUID]) -> dict[UUID, str]:
+    async def openers(self, tenant_uuids: Collection[UUID]) -> dict[UUID, Initiator]:
         """{租户: 开通它的那次操作的发起人}；作废的不算。"""
         rows = await self._session.execute(
             select(TenantOperation.tenant_uuid, TenantOperation.initiator).where(
@@ -84,7 +84,7 @@ class OperationRepository:
                 TenantOperation.tenant_uuid.in_(tenant_uuids),
             )
         )
-        return {tenant: initiator for tenant, initiator in rows.all()}
+        return {tenant: Initiator(initiator) for tenant, initiator in rows.all()}
 
     # ───────────────────────────── 步骤
 

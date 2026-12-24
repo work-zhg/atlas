@@ -22,21 +22,17 @@ import {
   TenantIcon,
   TenantTags,
   UsageBar,
+  quotaFields,
   AppIcon,
 } from "@/components/common";
 import { TenantMarket } from "@/components/market";
 import { QuotaModal } from "@/components/quota";
-import { type SetupItem, type SetupSelection, SetupReport, SetupSwitches, useSetupItems } from "@/components/setup";
+import { type SetupSelection, SetupReport, SetupSwitches, useSetupItems } from "@/components/setup";
 import { useTenantActions } from "@/components/tenantActions";
-import { UC, api, sys } from "@/lib/api";
+import { api, capacityOps, uc } from "@/lib/api";
 import { ACTION_LABEL, KIND_LABEL, dateTime } from "@/lib/format";
 import { TENANT_MODULE, systemName, useAccess, useSystems, withCapability } from "@/lib/session";
-import type { Operation, SystemInfo, Tenant, TenantApp, TenantUsage } from "@/lib/types";
-
-interface Detail {
-  tenant: Tenant;
-  operations: Operation[];
-}
+import type { Operation, Quota, SetupItem, SystemInfo, Tenant, TenantApp, Usage } from "@/lib/types";
 
 export default function TenantPage() {
   const { id } = useParams<{ id: string }>();
@@ -44,7 +40,7 @@ export default function TenantPage() {
   const admin = acc.write(TENANT_MODULE);
   const q = useQuery({
     queryKey: ["tenant", id],
-    queryFn: () => api.get<Detail>(`/tenants/${id}`),
+    queryFn: () => api.get(`/tenants/${id}`),
     refetchInterval: (query) => (query.state.data?.operations.some((o) => o.status === "RUNNING") ? 3000 : 15000),
   });
   const { data: systems } = useSystems();
@@ -243,19 +239,20 @@ function Overview({
 
 /** 一个系统的用量 / 份额（Atlas 三项，知识库只有存储） */
 function UsageRows({ system, tenantId, prefix }: { system: SystemInfo; tenantId: string; prefix?: boolean }) {
-  const q = useQuery({ queryKey: ["usage", system.code, tenantId], queryFn: () => sys(system.code).get<TenantUsage>(`/usage/${tenantId}`) });
+  const q = useQuery({ queryKey: ["usage", system.code, tenantId], queryFn: () => capacityOps(system.code).get(`/usage/${tenantId}`) });
   if (q.error) return <ErrorBox error={q.error} />;
   if (!q.data) return null;
-  const u = q.data;
+  const usage: Usage = q.data.usage;
+  const quota: Quota = q.data.quota;
   return (
     <Space direction="vertical" size={14} style={{ width: "100%" }}>
-      {Object.keys(u.quota).map((f) => (
+      {quotaFields(quota).map((f) => (
         <UsageBar
           key={f}
-          label={prefix ? `${system.name} · ${QUOTA_LABEL[f] ?? f}` : (QUOTA_LABEL[f] ?? f)}
+          label={prefix ? `${system.name} · ${QUOTA_LABEL[f]}` : QUOTA_LABEL[f]}
           field={f}
-          used={u.usage[f as keyof TenantUsage["usage"]] ?? 0}
-          cap={u.quota[f as keyof TenantUsage["quota"]]}
+          used={usage[f] ?? 0}
+          cap={quota[f]}
         />
       ))}
     </Space>
@@ -265,10 +262,10 @@ function UsageRows({ system, tenantId, prefix }: { system: SystemInfo; tenantId:
 function TenantApps({ tenantId, admin }: { tenantId: string; admin: boolean }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const q = useQuery({ queryKey: ["tenant-apps", tenantId], queryFn: () => sys(UC).get<TenantApp[]>(`/tenants/${tenantId}/apps`) });
+  const q = useQuery({ queryKey: ["tenant-apps", tenantId], queryFn: () => uc.get(`/tenants/${tenantId}/apps`) });
   async function toggle(appId: string, enabled: boolean) {
     try {
-      await sys(UC).put(`/tenants/${tenantId}/apps/${appId}`, { enabled });
+      await uc.put(`/tenants/${tenantId}/apps/${appId}`, { enabled });
       await qc.invalidateQueries({ queryKey: ["tenant-apps", tenantId] });
       message.success(enabled ? "已开通" : "已关闭：这个企业的人马上用不了");
     } catch (e) {
@@ -331,13 +328,14 @@ function TenantQuotas({ tenantId, admin, systems }: { tenantId: string; admin: b
 function QuotaCard({ system, tenantId, admin }: { system: SystemInfo; tenantId: string; admin: boolean }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const q = useQuery({ queryKey: ["usage", system.code, tenantId], queryFn: () => sys(system.code).get<TenantUsage>(`/usage/${tenantId}`) });
+  const q = useQuery({ queryKey: ["usage", system.code, tenantId], queryFn: () => capacityOps(system.code).get(`/usage/${tenantId}`) });
   const [editing, setEditing] = useState(false);
-  const fields = Object.keys(q.data?.quota ?? {});
+  const usage: Usage = q.data?.usage ?? {};
+  const quota: Quota = q.data?.quota ?? {};
 
-  async function save(body: Record<string, unknown>) {
+  async function save(body: Quota & { use_default?: boolean }) {
     try {
-      await sys(system.code).put(`/quotas/${tenantId}`, body);
+      await capacityOps(system.code).put(`/quotas/${tenantId}`, body);
       await qc.invalidateQueries({ queryKey: ["usage", system.code, tenantId] });
       await qc.invalidateQueries({ queryKey: ["quotas", system.code] });
       message.success(body.use_default ? "已改回默认份额" : "份额已保存");
@@ -376,14 +374,8 @@ function QuotaCard({ system, tenantId, admin }: { system: SystemInfo; tenantId: 
       <ErrorBox error={q.error} />
       {q.data && (
         <div className="ops-ubars">
-          {fields.map((f) => (
-            <UsageBar
-              key={f}
-              label={QUOTA_LABEL[f] ?? f}
-              field={f}
-              used={q.data?.usage[f as keyof TenantUsage["usage"]] ?? 0}
-              cap={q.data?.quota[f as keyof TenantUsage["quota"]]}
-            />
+          {quotaFields(quota).map((f) => (
+            <UsageBar key={f} label={QUOTA_LABEL[f]} field={f} used={usage[f] ?? 0} cap={quota[f]} />
           ))}
         </div>
       )}
@@ -516,7 +508,7 @@ function Operations({ ops, systems, admin, items }: { ops: Operation[]; systems:
                         <div className="ops-row">
                           <SystemIcon code={s.system} size={20} />
                           <b>{systemName(systems, s.system)}</b>
-                          <span className="ops-muted">{ACTION_LABEL[s.action] ?? s.action}</span>
+                          <span className="ops-muted">{ACTION_LABEL[s.action]}</span>
                         </div>
                         {s.last_error && (
                           <div className="ops-sub" style={{ color: s.rejected ? "var(--danger)" : "#b45309", marginTop: 3 }}>

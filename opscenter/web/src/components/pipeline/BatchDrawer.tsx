@@ -94,7 +94,7 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
                 title: "说明",
                 render: (_, r) => {
                   if (r.failure_kind && r.status !== "succeeded")
-                    return <span style={{ color: "var(--danger)" }}>{FAILURE[r.failure_kind] ?? r.error}</span>;
+                    return <span style={{ color: "var(--danger)" }}>{FAILURE[r.failure_kind]}</span>;
                   const blocked = r.waits_for.map((u) => titles.get(u)).filter((u) => u && u.status !== "succeeded");
                   return r.status === "waiting" && blocked.length > 0 ? (
                     <span className="ops-muted">等 {blocked.map((u) => u!.title).join("、")}</span>

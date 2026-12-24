@@ -11,7 +11,7 @@ import { Alert, App, Button, Empty, Input, Modal, Tag, Tooltip, Upload } from "a
 import { useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, SquareIcon } from "@/components/common";
-import { sys } from "@/lib/api";
+import { skillOps } from "@/lib/api";
 import { bytes, dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import type { MarketSkill, MarketVersion } from "@/lib/types";
@@ -30,14 +30,14 @@ export default function SkillsPage() {
 }
 
 function Market({ code }: { code: string }) {
-  const ops = sys(code);
+  const ops = skillOps(code);
   const qc = useQueryClient();
   const { message } = App.useApp();
   // 这个系统的运营模块：改要读写
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const key = ["market", code];
-  const q = useQuery({ queryKey: key, queryFn: () => ops.get<MarketSkill[]>("/market/skills") });
+  const q = useQuery({ queryKey: key, queryFn: () => ops.get("/market/skills") });
   const [upload, setUpload] = useState(false);
   const [revoking, setRevoking] = useState<MarketVersion | null>(null);
 
@@ -193,7 +193,7 @@ function Publish({ system, onClose, onDone }: { system: string; onClose: () => v
     try {
       const form = new FormData();
       form.append("file", file);
-      await sys(system).post("/market/skills", form);
+      await skillOps(system).post("/market/skills", form);
       await onDone();
       onClose();
     } catch (e) {

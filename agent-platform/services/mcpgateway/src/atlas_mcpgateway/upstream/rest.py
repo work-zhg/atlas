@@ -33,6 +33,7 @@ from opentelemetry.trace import SpanKind
 
 from ..errors import Invalid
 from . import DiscoveryFailed, UpstreamUnavailable, describe_error, tool_result, trace_headers
+from .kinds import Effect
 from .spec import Discovered, ToolBinding, UpstreamAuth, UpstreamSpec
 
 __all__ = [
@@ -62,7 +63,7 @@ _TOOL_NAME = re.compile(TOOL_NAME_PATTERN)
 _PARAM_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
 
 
-def effect_of_method(method: str) -> str:
+def effect_of_method(method: str) -> Effect:
     return "read" if method == "GET" else "destructive" if method == "DELETE" else "write"
 
 
@@ -83,7 +84,7 @@ class Operation:
         return f"{self.method} {self.path}"
 
     @property
-    def effect(self) -> str:
+    def effect(self) -> Effect:
         return effect_of_method(self.method)
 
     def mapping(self) -> dict[str, Any]:

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
@@ -91,6 +91,19 @@ class AuditEntry(Base):
 
 # ───────────────────────────── 租户操作
 
+#: 对租户做什么。SETUP = 补做初始化
+type OperationKind = Literal["OPEN", "SUSPEND", "RESUME", "CLOSE", "BACKFILL", "SETUP"]
+#: VOID = 作废：自助注册的第一步确认用户中心没建成
+type OperationStatus = Literal["RUNNING", "DONE", "VOID"]
+
+
+class Initiator(StrEnum):
+    """谁发起的操作。"""
+
+    OPERATOR = "OPERATOR"
+    #: 自助注册：没有运营人员（requested_by 为空）
+    SIGNUP = "SIGNUP"
+
 
 class TenantOperation(Base):
     """对一个租户的一次操作：开通、停用、恢复、关闭。步骤在 ops_operation_step。
@@ -107,11 +120,9 @@ class TenantOperation(Base):
     tenant_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
     #: 企业代码快照：租户删了以后记录里还看得懂
     tenant_code: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: OPEN | SUSPEND | RESUME | CLOSE | BACKFILL | SETUP（补做初始化）
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    #: RUNNING | DONE | VOID（作废：自助注册的第一步确认用户中心没建成）
-    status: Mapped[str] = mapped_column(String(16), default="RUNNING", nullable=False)
-    #: 谁发起的：OPERATOR（运营人员）| SIGNUP（自助注册，requested_by 为空）
+    kind: Mapped[OperationKind] = mapped_column(String(16), nullable=False)
+    status: Mapped[OperationStatus] = mapped_column(String(16), default="RUNNING", nullable=False)
+    #: Initiator
     initiator: Mapped[str] = mapped_column(
         String(16), default="OPERATOR", server_default="OPERATOR", nullable=False
     )
@@ -136,7 +147,7 @@ class TenantOperation(Base):
         """有一步被明确拒绝，整个操作作废。"""
         self._end("VOID")
 
-    def _end(self, status: str) -> None:
+    def _end(self, status: OperationStatus) -> None:
         self.status, self.finished_at = status, utcnow()
         self.lease_owner = self.lease_until = None
 

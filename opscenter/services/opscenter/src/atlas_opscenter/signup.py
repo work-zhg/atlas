@@ -25,7 +25,7 @@ import hashlib
 import logging
 import re
 import secrets
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, TypedDict
@@ -43,7 +43,7 @@ from .errors import Conflict, Forbidden, Invalid, NotFound, OpsError, TooMany
 from .gateway import Capability, OpsClient, stamp_of
 from .gateway_api import OpsGateway
 from .operation_repository import OperationRepository
-from .setup import LEGACY_SKILLS_ITEM, SKILLS_ITEM, Selection, SetupCatalog, parse_selection
+from .setup import LEGACY_SKILLS_ITEM, SKILLS_ITEM, Quota, Selection, SetupCatalog, parse_selection
 from .signup_repository import SignupRepository
 from .tenants import Initiator, OpenRequest, TenantOps
 
@@ -117,6 +117,20 @@ def _opt_int(raw: Any, name: str, *, low: int, high: int) -> int | None:
     return None if raw is None else _int(raw, name, low=low, high=high)
 
 
+class SignupLimitsOut(TypedDict):
+    checks_per_ip_minute: int
+    submits_per_ip_hour: int
+    signups_per_day: int
+
+
+class SignupPlanOut(TypedDict):
+    apps: list[str]
+    max_users: int | None
+    valid_days: int | None
+    quotas: dict[str, Quota]
+    setup: Selection
+
+
 @dataclass(frozen=True)
 class SignupLimits:
     """限频和封顶的数字。"""
@@ -139,8 +153,12 @@ class SignupLimits:
             signups_per_day=get("signups_per_day", 0, 100_000),
         )
 
-    def dump(self) -> dict[str, Any]:
-        return asdict(self)
+    def dump(self) -> SignupLimitsOut:
+        return {
+            "checks_per_ip_minute": self.checks_per_ip_minute,
+            "submits_per_ip_hour": self.submits_per_ip_hour,
+            "signups_per_day": self.signups_per_day,
+        }
 
 
 @dataclass(frozen=True)
@@ -154,7 +172,7 @@ class SignupPlan:
     #: 有效期（天）；None = 不到期
     valid_days: int | None = 30
     #: 各系统的份额 {系统编码: 份额}；没给的系统用它的默认份额
-    quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
+    quotas: dict[str, Quota] = field(default_factory=dict)
     #: 初始化开关 {系统编码: {初始化项: 开 / 关}}：只存运营人员改过默认的项，以后新加的项按它的默认
     setup: Selection = field(default_factory=dict)
 
@@ -181,10 +199,14 @@ class SignupPlan:
             setup=_plan_setup(raw),
         )
 
-    def dump(self) -> dict[str, Any]:
-        out = asdict(self)
-        out["apps"] = list(self.apps)
-        return out
+    def dump(self) -> SignupPlanOut:
+        return {
+            "apps": list(self.apps),
+            "max_users": self.max_users,
+            "valid_days": self.valid_days,
+            "quotas": self.quotas,
+            "setup": self.setup,
+        }
 
     def open_request(self, form: SignupForm, now: datetime) -> OpenRequest:
         """企业和首个管理员来自表单，其余全部来自方案；到期时间 = 现在 + 有效期。"""
@@ -317,8 +339,8 @@ class SignupResultOut(TypedDict):
 
 class SignupSettingsOut(TypedDict):
     enabled: bool
-    plan: SignupPlan
-    limits: SignupLimits
+    plan: SignupPlanOut
+    limits: SignupLimitsOut
     reserved_codes: list[str]
     #: 内置的保留代码（代码里写的 + 各系统的编码），只读
     builtin_reserved_codes: list[str]
@@ -481,8 +503,8 @@ class SignupService:
     def _settings_view(self, row: SignupSettingsRow) -> SignupSettingsOut:
         return {
             "enabled": row.enabled,
-            "plan": SignupPlan.parse(row.plan),
-            "limits": SignupLimits.parse(row.limits),
+            "plan": SignupPlan.parse(row.plan).dump(),
+            "limits": SignupLimits.parse(row.limits).dump(),
             "reserved_codes": list(row.reserved_codes or []),
             "builtin_reserved_codes": sorted(self._builtin_reserved()),
             "terms_url": row.terms_url,
@@ -506,12 +528,12 @@ class SignupService:
             plan = SignupPlan.parse(changes["plan"] or {})
             await self._check_plan(plan, by)
             if plan.dump() != SignupPlan.parse(row.plan).dump():
-                row.plan = plan.dump()
+                row.plan = dict(plan.dump())
                 diff["plan"] = row.plan
         if "limits" in changes:
             limits = SignupLimits.parse(changes["limits"] or {}).dump()
             if limits != SignupLimits.parse(row.limits).dump():
-                row.limits = limits
+                row.limits = dict(limits)
                 diff["limits"] = limits
         if "reserved_codes" in changes:
             codes = _reserved(changes["reserved_codes"])

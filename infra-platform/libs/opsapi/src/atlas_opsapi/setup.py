@@ -55,7 +55,7 @@ class SetupStatus(StrEnum):
 
 class SetupOutcomeOut(TypedDict):
     item: str
-    status: str
+    status: SetupStatus
     note: str
 
 
@@ -80,7 +80,7 @@ class SetupOutcome:
         return cls(item, SetupStatus.SKIPPED, reason[:500])
 
     def view(self) -> SetupOutcomeOut:
-        return {"item": self.item, "status": self.status.value, "note": self.note}
+        return {"item": self.item, "status": self.status, "note": self.note}
 
 
 @dataclass(frozen=True)

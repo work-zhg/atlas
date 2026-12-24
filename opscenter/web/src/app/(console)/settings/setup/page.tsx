@@ -20,12 +20,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, SystemIcon } from "@/components/common";
-import { type SetupItem, useSetupItems } from "@/components/setup";
-import { sys } from "@/lib/api";
+import { useSetupItems } from "@/components/setup";
+import { agentOps, skillOps } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
-import type { MarketSkill } from "@/lib/types";
+import type { GeneralAgentTemplate, McpService, McpServiceDraft, SetupItem } from "@/lib/types";
 
-import { type McpService, McpServiceModal } from "./McpServiceModal";
+import { McpServiceModal } from "./McpServiceModal";
 
 /** 有这个初始化项的系统（Atlas）维护新企业的技能、MCP 服务、通用助手 */
 const GENERAL_AGENT = "general_agent";
@@ -108,29 +108,6 @@ export default function SetupPage() {
   );
 }
 
-interface Template {
-  name: string;
-  description: string;
-  avatar_key: string;
-  system_prompt: string;
-  tool_names: string[];
-  mcp_tools: string[];
-  skills: string[];
-  browser: boolean;
-  knowledge_all_readable: boolean;
-  approval_mode: "plan" | "manual" | "auto";
-  suggested_questions: string[];
-  model_preference: string[];
-}
-
-interface TemplateOut {
-  template: Template;
-  customized: boolean;
-  builtin: Template;
-  /** 能勾的内置工具：Atlas 的工具注册表给，叫法和 Atlas 编辑器一样 */
-  tools: { name: string; display_name: string; description: string }[];
-}
-
 const APPROVAL = [
   { value: "auto", label: "自动（危险操作才问）" },
   { value: "manual", label: "手动（每步都问）" },
@@ -142,9 +119,9 @@ function GeneralAgentCard({ system }: { system: string }) {
   const admin = acc.write(acc.moduleOf(system));
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const [form] = Form.useForm<Template>();
+  const [form] = Form.useForm<GeneralAgentTemplate>();
   const key = ["general-agent-template", system];
-  const q = useQuery({ queryKey: key, queryFn: () => sys(system).get<TemplateOut>("/tenant-setup/general-agent") });
+  const q = useQuery({ queryKey: key, queryFn: () => agentOps(system).get("/tenant-setup/general-agent") });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // 技能、MCP 工具从上面两块配置里选：新企业里只有它们
@@ -161,11 +138,11 @@ function GeneralAgentCard({ system }: { system: string }) {
     if (q.data) form.setFieldsValue(q.data.template);
   }, [q.data, form]);
 
-  async function save(template: Template | null) {
+  async function save(template: GeneralAgentTemplate | null) {
     setBusy(true);
     setError(null);
     try {
-      const out = await sys(system).put<TemplateOut>("/tenant-setup/general-agent", { template });
+      const out = await agentOps(system).put("/tenant-setup/general-agent", { template });
       qc.setQueryData(key, out);
       form.setFieldsValue(out.template);
       message.success(template ? "已保存：只影响以后建的通用助手" : "已恢复内置配置");
@@ -188,7 +165,7 @@ function GeneralAgentCard({ system }: { system: string }) {
       extra={<span className="ops-sub">全平台一份；企业引导里的「一键创建通用助手」也用这份</span>}
     >
       <ErrorBox error={q.error ?? error} />
-      <Form<Template> form={form} layout="vertical" requiredMark={false} disabled={!admin} onFinish={(v) => void save({ ...q.data!.template, ...v })}>
+      <Form<GeneralAgentTemplate> form={form} layout="vertical" requiredMark={false} disabled={!admin} onFinish={(v) => void save({ ...q.data!.template, ...v })}>
         <div className="ops-cols-2">
           <Form.Item name="name" label="名称" rules={[{ required: true, message: "请输入名称" }]}>
             <Input maxLength={128} />
@@ -281,14 +258,14 @@ function GeneralAgentCard({ system }: { system: string }) {
 function useSetupSkills(system: string) {
   return useQuery({
     queryKey: ["setup-skills", system],
-    queryFn: () => sys(system).get<{ skills: string[] }>("/tenant-setup/skills"),
+    queryFn: () => agentOps(system).get("/tenant-setup/skills"),
   });
 }
 
 function useSetupMcp(system: string) {
   return useQuery({
     queryKey: ["setup-mcp-services", system],
-    queryFn: () => sys(system).get<{ services: McpService[] }>("/tenant-setup/mcp-services"),
+    queryFn: () => agentOps(system).get("/tenant-setup/mcp-services"),
   });
 }
 
@@ -306,7 +283,7 @@ function SkillsCard({ system }: { system: string }) {
   const marketCode = withCapability(systems, "skill_market")[0]?.code;
   const market = useQuery({
     queryKey: ["market", marketCode],
-    queryFn: () => sys(marketCode!).get<MarketSkill[]>("/market/skills"),
+    queryFn: () => skillOps(marketCode!).get("/market/skills"),
     enabled: !!marketCode,
   });
   const notInMarket = market.data ? value.filter((r) => !market.data.some((m) => m.slug === r.split("@")[0] && m.latest)) : [];
@@ -319,7 +296,7 @@ function SkillsCard({ system }: { system: string }) {
     setBusy(true);
     setError(null);
     try {
-      const out = await sys(system).put<{ skills: string[] }>("/tenant-setup/skills", { skills: value });
+      const out = await agentOps(system).put("/tenant-setup/skills", { skills: value });
       qc.setQueryData(["setup-skills", system], out);
       message.success("已保存：只影响以后开通的企业");
     } catch (e) {
@@ -379,13 +356,13 @@ function McpServicesCard({ system }: { system: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  async function save(next: McpService[]) {
+  async function save(next: (McpService | McpServiceDraft)[]) {
     setBusy(true);
     setError(null);
     try {
       // 读出来的只有密钥末 4 位：不传 secret = 沿用原来的
-      const body = next.map(({ secret_tail: _, ...svc }) => svc);
-      const out = await sys(system).put<{ services: McpService[] }>("/tenant-setup/mcp-services", { services: body });
+      const body = next.map((svc) => ({ ...svc, secret_tail: undefined }));
+      const out = await agentOps(system).put("/tenant-setup/mcp-services", { services: body });
       qc.setQueryData(["setup-mcp-services", system], out);
       message.success("已保存：只影响以后开通的企业");
       return true;
@@ -398,7 +375,7 @@ function McpServicesCard({ system }: { system: string }) {
     }
   }
 
-  async function submit(svc: McpService) {
+  async function submit(svc: McpServiceDraft) {
     if (editing === null) return;
     const next = editing < 0 ? [...services, svc] : services.map((s, i) => (i === editing ? svc : s));
     if (await save(next)) setEditing(null);

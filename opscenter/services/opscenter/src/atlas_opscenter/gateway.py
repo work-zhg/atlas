@@ -70,7 +70,7 @@ class Capability(StrEnum):
 class SystemOut(TypedDict):
     code: str
     name: str
-    capabilities: list[str]
+    capabilities: list[Capability]
     module: str
     after: list[str]
 
@@ -106,7 +106,7 @@ class SystemEntry:
         return {
             "code": self.code,
             "name": self.name,
-            "capabilities": sorted(c.value for c in self.capabilities),
+            "capabilities": sorted(self.capabilities),
             "module": self.module_code,
             "after": list(self.after),
         }

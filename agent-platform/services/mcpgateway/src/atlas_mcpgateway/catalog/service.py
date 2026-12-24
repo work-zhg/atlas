@@ -42,7 +42,7 @@ from ..upstream import grpc as grpc_up
 from ..upstream import rest as rest_up
 from ..upstream.credentials import UpstreamCredential
 from ..upstream.gateway import UpstreamGateway
-from ..upstream.kinds import ServiceKind
+from ..upstream.kinds import Effect, ServiceKind
 from ..upstream.mcp import TRANSPORTS
 from ..upstream.spec import Discovered, UpstreamSpec
 from .definitions import (
@@ -105,7 +105,7 @@ def validate_connection(kind: str, raw: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _defined(
-    service: str, name: str, description: str, schema: Mapping[str, Any], effect: str
+    service: str, name: str, description: str, schema: Mapping[str, Any], effect: Effect
 ) -> ToolDefinition:
     return define(service, name, description, schema, annotations_for(effect))
 
@@ -116,7 +116,7 @@ class NewTool:
 
     name: str
     description: str
-    effect: str
+    effect: Effect
     mapping: Mapping[str, Any]
 
 
@@ -371,7 +371,7 @@ class ServiceCatalog:
         return [self._grpc_tool(service, m) for m in methods if m is not None]
 
     def _rest_tool(
-        self, service: str, name: str, description: str, effect: str, mapping: Mapping[str, Any]
+        self, service: str, name: str, description: str, effect: Effect, mapping: Mapping[str, Any]
     ) -> AnyTool:
         clean = rest_up.validate(mapping)
         d = _defined(service, name, description, schema_from_params(clean["params"]), effect)
@@ -544,7 +544,7 @@ class ServiceCatalog:
         tool_name: str,
         *,
         description: str | None,
-        effect: str | None,
+        effect: Effect | None,
         mapping: Mapping[str, Any] | None,
         actor: str,
     ) -> AnyTool:

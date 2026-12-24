@@ -89,23 +89,23 @@
       "methods": [
         [
           "+",
-          "status() -> SignupInfo"
+          "status() -> SignupStatusOut"
         ],
         [
           "+",
-          "check_code(code, ip) -> CodeCheck"
+          "check_code(code, ip) -> CodeCheckOut"
         ],
         [
           "+",
-          "register(form, ip) -> SignupResult"
+          "register(form, ip) -> SignedUpOut"
         ],
         [
           "+",
-          "result(receipt) -> SignupView"
+          "result(receipt) -> SignupResultOut"
         ],
         [
           "+",
-          "settings() -> SignupSettings"
+          "settings() -> SignupSettingsOut"
         ],
         [
           "+",
@@ -113,7 +113,7 @@
         ],
         [
           "+",
-          "records(filter, page) -> list[SignupView]"
+          "records(filter, page) -> list[SignupRecordOut]"
         ]
       ]
     },
@@ -168,13 +168,13 @@
     {
       "id": "settings",
       "kind": "class",
-      "name": "SignupSettings",
+      "name": "SignupSettingsRow",
       "stereotype": "聚合根",
       "at": [
         -1.0,
         1.75
       ],
-      "source": "lib/types.ts",
+      "source": "db/models.py",
       "responsibility": "全平台一份的注册设置：开关、注册方案、上限、保留的企业代码、服务条款链接。改了只影响以后的注册；保存时按版本号 CAS，两个运营人员同时改，后保存的会被拒、要先看到别人的改动。",
       "attributes": [
         [
@@ -183,35 +183,26 @@
         ],
         [
           "+",
-          "plan: SignupPlan"
+          "plan: dict  # SignupPlan"
         ],
         [
           "+",
-          "limits: SignupLimits"
+          "limits: dict  # SignupLimits"
         ],
         [
           "+",
-          "codes: CodePolicy"
+          "reserved_codes: list[str]  # 运营人员加的"
         ],
         [
           "+",
-          "terms_url: str"
+          "terms_url: str | None"
         ],
         [
           "-",
           "version: int"
         ]
       ],
-      "methods": [
-        [
-          "+",
-          "ensure_open()"
-        ],
-        [
-          "+",
-          "revise(changes, version, by)"
-        ]
-      ]
+      "methods": []
     },
     {
       "id": "gate",
@@ -393,7 +384,7 @@
       "methods": [
         [
           "+",
-          "settings() -> SignupSettings"
+          "settings() -> SignupSettingsRow"
         ],
         [
           "+",
@@ -623,7 +614,7 @@
   "tables": [
     {
       "name": "ops_signup_settings",
-      "description": "对应聚合根 SignupSettings；只有一行",
+      "description": "对应聚合根 SignupSettingsRow；只有一行",
       "at": [
         0,
         0

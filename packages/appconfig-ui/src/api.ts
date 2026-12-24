@@ -8,50 +8,26 @@
  *   POST  {endpoint}/{key}/rollback     把某一版的值写成新版本，带期望版本
  *
  * endpoint = 宿主挂 ConfigRoutes 的位置（如 Atlas 是 `${API_BASE}/v1/configs`）。
- * ★ 类型手写、跟着 routes.py 的 ConfigOut / RevisionOut / SetIn / RollbackIn 改：库不属于任何一个宿主，
- *   没有一份可以生成类型的 openapi.json。
+ * 库不属于任何一个服务，类型取一个挂了它的服务的（各服务的这几个接口都一样）；值在接口说明里是「任意」
+ * （按 key 的类型才知道是什么），这里写成配置允许的那几种。
  */
-import { ApiError, makeHttp, webClient } from "@atlas/web-core";
+import type * as gen from "@atlas/api-types/usercenter";
+import { ApiError, typedHttp, webClient } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
 import type { ConfigValue } from "./value";
 
-export interface ConfigOut {
-  key: string;
-  /** ValueType.describe()：int、string、list<string>、map<int>…… 用 parseType 解析 */
-  type: string;
-  description: string;
+/** type 是 ValueType.describe() 的文本，用 parseType 解析；value 为 null = 用默认值 */
+export type ConfigOut = Omit<gen.ConfigOut, "default" | "value" | "effective"> & {
   default: ConfigValue;
-  /** 库里覆盖的值；null = 用默认值 */
   value: ConfigValue | null;
   effective: ConfigValue;
-  overridden: boolean;
-  /** 进程启动时就用掉的参数：改了要重启才生效（老版本的服务没有这个字段） */
-  restart?: boolean;
-  version: number;
-  updated_by: string;
-  updated_at: string;
-}
+};
 
-export interface RevisionOut {
-  version: number;
-  /** 这一版覆盖的值；null = 这一版用默认值（登记、恢复默认） */
-  value: ConfigValue | null;
-  note: string;
-  changed_by: string;
-  created_at: string;
-}
+/** 某一版覆盖的值；value 为 null = 这一版用默认值（登记、恢复默认） */
+export type RevisionOut = Omit<gen.ConfigRevisionOut, "value"> & { value: ConfigValue | null };
 
-export interface SetIn {
-  value: ConfigValue | null;
-  expected_version: number;
-  note?: string;
-}
-
-export interface RollbackIn {
-  to_version: number;
-  expected_version: number;
-}
+export type SetIn = Omit<gen.SetIn, "value"> & { value: ConfigValue | null };
 
 /** atlas_appconfig.model.SYSTEM：登记时记的操作人 */
 export const SYSTEM = "system";
@@ -62,19 +38,19 @@ export interface AppConfigApi {
   get: (key: string) => Promise<ConfigOut>;
   set: (key: string, body: SetIn) => Promise<ConfigOut>;
   revisions: (key: string) => Promise<RevisionOut[]>;
-  rollback: (key: string, body: RollbackIn) => Promise<ConfigOut>;
+  rollback: (key: string, body: gen.RollbackIn) => Promise<ConfigOut>;
 }
 
 export function appConfigApi(endpoint: string): AppConfigApi {
-  const http = makeHttp(webClient(endpoint));
-  const at = (key: string) => `/${encodeURIComponent(key)}`;
+  const http = typedHttp<gen.paths, "/ops/v1/configs">(webClient(endpoint));
+  const at = encodeURIComponent;
   return {
     endpoint,
-    list: () => http.get(""),
-    get: (key) => http.get(at(key)),
-    set: (key, body) => http.put(at(key), body),
-    revisions: (key) => http.get(`${at(key)}/revisions`),
-    rollback: (key, body) => http.post(`${at(key)}/rollback`, body),
+    list: () => http.get("") as Promise<ConfigOut[]>,
+    get: (key) => http.get(`/${at(key)}`) as Promise<ConfigOut>,
+    set: (key, body) => http.put(`/${at(key)}`, body) as Promise<ConfigOut>,
+    revisions: (key) => http.get(`/${at(key)}/revisions`) as Promise<RevisionOut[]>,
+    rollback: (key, body) => http.post(`/${at(key)}/rollback`, body) as Promise<ConfigOut>,
   };
 }
 

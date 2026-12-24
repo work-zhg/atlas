@@ -1,11 +1,11 @@
 /**
- * MCP 网关登记一个服务用到的类型和取值（网关 api/schemas.py、upstreams/credentials.py）。
- * 值的形状就是网关接口、登记文件（deploy/server/mcp-*.yaml）要的，校验以网关为准。
+ * MCP 网关登记一个服务用到的类型和取值：类型由网关的接口说明生成，校验以网关为准。
  */
+import type { CredentialIn, CredentialOut, CredentialType, Effect, GrpcStream, ServiceKind, Visibility } from "@atlas/api-types/mcpgateway";
 
-export type GwKind = "mcp" | "rest" | "grpc";
-export type GwVisibility = "public" | "private";
-export type GwEffect = "read" | "write" | "destructive";
+export type GwKind = ServiceKind;
+export type GwVisibility = Visibility;
+export type GwEffect = Effect;
 
 export const GW_KIND: Record<GwKind, { label: string; desc: string }> = {
   mcp: { label: "MCP 服务", desc: "填写服务地址，自动读取工具列表" },
@@ -20,13 +20,13 @@ export const GW_EFFECT: Record<GwEffect, { label: string; color: string }> = {
 };
 
 /** 每种服务能用哪些上游凭据（网关 upstreams/credentials.py 的 BY_KIND） */
-export const GW_CREDENTIAL_TYPES: Record<GwKind, string[]> = {
+export const GW_CREDENTIAL_TYPES: Record<GwKind, CredentialType[]> = {
   mcp: ["none", "bearer", "header", "oauth2"],
   rest: ["none", "apikey", "bearer", "basic", "oauth2"],
   grpc: ["none", "metadata", "mtls"],
 };
 
-export const GW_CREDENTIAL_LABEL: Record<string, string> = {
+export const GW_CREDENTIAL_LABEL: Record<CredentialType, string> = {
   none: "不需要",
   apikey: "API Key",
   bearer: "Bearer Token",
@@ -37,22 +37,11 @@ export const GW_CREDENTIAL_LABEL: Record<string, string> = {
   mtls: "mTLS 客户端证书",
 };
 
-export interface GwCredential {
-  type: string;
-  key?: string | null;
-  where?: string | null;
-  user?: string | null;
-  token_url?: string | null;
-  scope?: string | null;
-  cert?: string | null;
-  /** 「••••末 4 位」；没有为 null */
-  hint?: string | null;
-}
+/** 存着的凭据。hint 是「••••末 4 位」，没有密钥为 null */
+export type GwCredential = CredentialOut;
 
-/** secret 留空 = 沿用原来的（类型没变时） */
-export interface GwCredentialIn extends Omit<GwCredential, "hint"> {
-  secret?: string | null;
-}
+/** 要保存的凭据：secret 留空 = 沿用原来的（类型没变时） */
+export type GwCredentialIn = CredentialIn & { type: CredentialType };
 
 export interface GwRestParam {
   name: string;
@@ -66,6 +55,17 @@ export interface GwRestParam {
   field: string;
 }
 
+// 工具的映射：网关按服务的种类存，接口说明里只说是个对象。MCP 服务的工具没有映射
+
+/** gRPC：哪个方法；接入时由网关从服务定义里读出来，不在界面上改 */
+export interface GwGrpcMapping {
+  method: string;
+  stream: GrpcStream;
+  request: string;
+  response: string;
+}
+
+/** REST：restMappingOf 补齐缺的 */
 export interface GwRestMapping {
   method: string;
   path: string;
@@ -75,7 +75,7 @@ export interface GwRestMapping {
   limit_kb: number;
 }
 
-export const STREAM_LABEL: Record<string, string> = {
+export const STREAM_LABEL: Record<GrpcStream, string> = {
   unary: "一元",
   server: "服务端流",
   client: "客户端流",

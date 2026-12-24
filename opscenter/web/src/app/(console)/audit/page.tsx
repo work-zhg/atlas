@@ -21,17 +21,17 @@ import type { AuditCategory, AuditEntry } from "@/lib/types";
 const PAGE = 50;
 
 export default function AuditPage() {
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState<AuditCategory["code"] | null>(null);
   const [module, setModule] = useState<string>("");
   const [kw, setKw] = useState("");
   const [open, setOpen] = useState<AuditEntry | null>(null);
   const { data: me } = useMe();
   const moduleName = useMemo(() => new Map((me?.modules ?? []).map((m) => [m.code, m.name])), [me]);
-  const categoriesQ = useQuery({ queryKey: ["audit-categories"], queryFn: () => api.get<AuditCategory[]>("/audit/categories"), staleTime: Infinity });
+  const categoriesQ = useQuery({ queryKey: ["audit-categories"], queryFn: () => api.get("/audit/categories"), staleTime: Infinity });
   const q = useInfiniteQuery({
     queryKey: ["audit", category, module],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => api.get<AuditEntry[]>("/audit", { category, module, before: pageParam, limit: PAGE }),
+    queryFn: ({ pageParam }) => api.get("/audit", { category, module, before: pageParam, limit: PAGE }),
     getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1]?.at : undefined),
   });
   const rows = useMemo(() => {
@@ -54,8 +54,8 @@ export default function AuditPage() {
         />
         <Segmented
           value={category}
-          onChange={(v) => setCategory(v as string)}
-          options={[{ value: "", label: "全部" }, ...(categoriesQ.data ?? []).map((c) => ({ value: c.code, label: c.label }))]}
+          onChange={setCategory}
+          options={[{ value: null, label: "全部" }, ...(categoriesQ.data ?? []).map((c) => ({ value: c.code, label: c.label }))]}
         />
       </ListToolbar>
       <DataTable<AuditEntry>

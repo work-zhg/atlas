@@ -11,13 +11,13 @@ import { App, Button, Card, Space, Tooltip } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { ErrorBox, OBSERVER_TIP, QUOTA_LABEL, SystemIcon, quotaText } from "@/components/common";
+import { ErrorBox, OBSERVER_TIP, QUOTA_LABEL, SystemIcon, quotaFields, quotaText } from "@/components/common";
 import { QuotaModal } from "@/components/quota";
-import { sys } from "@/lib/api";
+import { capacityOps } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import { useTenantsById } from "@/lib/tenants";
-import type { CapacityTotal, Quota, Quotas, SystemInfo, TenantQuota } from "@/lib/types";
+import type { Quota, SystemInfo, TenantQuota, Usage } from "@/lib/types";
 
 export default function CapacityPage() {
   const { data: systems } = useSystems();
@@ -39,23 +39,24 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
   const admin = acc.write(system.module);
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const ops = sys(system.code);
-  const total = useQuery({ queryKey: ["capacity", system.code], queryFn: () => ops.get<CapacityTotal>("/capacity") });
+  const ops = capacityOps(system.code);
+  const total = useQuery({ queryKey: ["capacity", system.code], queryFn: () => ops.get("/capacity") });
   const { page, pagination } = usePaging();
   const quotas = useQuery({
     queryKey: ["quotas", system.code, page],
-    queryFn: () => ops.get<Quotas>(`/quotas?limit=${PAGE_SIZE}&offset=${(page - 1) * PAGE_SIZE}`),
+    queryFn: () => ops.get("/quotas", { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   const [editing, setEditing] = useState<"default" | TenantQuota | null>(null);
-  const fields = Object.keys(quotas.data?.default ?? {});
-  const own = quotas.data?.tenants ?? [];
+  const defaults: Quota = quotas.data?.default ?? {};
+  const fields = quotaFields(defaults);
+  const own: TenantQuota[] = quotas.data?.tenants ?? [];
   const names = useTenantsById(own.map((r) => r.tenant_uuid));
   const tenantOf = (id: string) => names.data?.get(id);
 
-  async function save(path: string, body: Record<string, unknown>, ok: string) {
+  async function save(put: () => Promise<unknown>, ok: string) {
     try {
-      await ops.put(path, body);
+      await put();
       await qc.invalidateQueries({ queryKey: ["quotas", system.code] });
       await qc.invalidateQueries({ queryKey: ["usage", system.code] });
       message.success(ok);
@@ -65,10 +66,10 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
     }
   }
 
-  const stats: [string, string][] = [
-    ...(total.data?.runs_per_instance !== undefined ? ([["每个实例的并发槽位", String(total.data.runs_per_instance)]] as [string, string][]) : []),
-    ...Object.entries(total.data?.usage ?? {}).map(([k, v]) => [`当前用量 · ${QUOTA_LABEL[k] ?? k}`, quotaText(k, v)] as [string, string]),
-  ];
+  const used: Usage = total.data?.usage ?? {};
+  const stats: [string, string][] = quotaFields(used).map((k) => [`当前用量 · ${QUOTA_LABEL[k]}`, quotaText(k, used[k])]);
+  // 知识库没有「每个实例跑几个对话」这回事
+  if (total.data && "runs_per_instance" in total.data) stats.unshift(["每个实例的并发槽位", String(total.data.runs_per_instance)]);
 
   return (
     <Card
@@ -92,7 +93,7 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
         <b>默认份额</b>
         {fields.map((k) => (
           <span key={k} className="ops-chip">
-            {QUOTA_LABEL[k] ?? k} <b>{quotaText(k, quotas.data?.default[k as keyof Quota])}</b>
+            {QUOTA_LABEL[k]} <b>{quotaText(k, defaults[k])}</b>
           </span>
         ))}
         <span className="ops-grow" />
@@ -123,10 +124,10 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
             },
           },
           ...fields.map((k) => ({
-            title: QUOTA_LABEL[k] ?? k,
+            title: QUOTA_LABEL[k],
             render: (_: unknown, r: TenantQuota) => (
               <span className="ops-nw">
-                {quotaText(k, r.usage[k as keyof TenantQuota["usage"]])} <span className="ops-muted">/ {quotaText(k, r[k as keyof Quota])}</span>
+                {quotaText(k, (r.usage as Usage)[k])} <span className="ops-muted">/ {quotaText(k, (r as Quota)[k])}</span>
               </span>
             ),
           })),
@@ -143,7 +144,7 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
                     label: "改回默认份额",
                     disabled: !admin,
                     hint: admin ? undefined : OBSERVER_TIP,
-                    onClick: () => void save(`/quotas/${r.tenant_uuid}`, { use_default: true }, "已改回默认份额").catch(() => undefined),
+                    onClick: () => void save(() => ops.put(`/quotas/${r.tenant_uuid}`, { use_default: true }), "已改回默认份额").catch(() => undefined),
                   },
                 ]}
               />
@@ -154,18 +155,18 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
       {editing === "default" && quotas.data && (
         <QuotaModal
           title={`${system.name} · 默认份额`}
-          quota={quotas.data.default}
+          quota={defaults}
           hint="留空 = 不限。改默认份额是改系统参数，有修订历史；单独定了份额的企业不受影响"
-          onSave={(body) => save("/quotas/default", body, "默认份额已保存（没单独定份额的企业都跟着变）")}
+          onSave={(body) => save(() => ops.put("/quotas/default", body), "默认份额已保存（没单独定份额的企业都跟着变）")}
           onClose={() => setEditing(null)}
         />
       )}
       {editing && editing !== "default" && (
         <QuotaModal
           title={`${system.name} · ${tenantOf(editing.tenant_uuid)?.name ?? "企业"}的份额`}
-          quota={Object.fromEntries(fields.map((k) => [k, editing[k as keyof Quota] ?? null]))}
+          quota={Object.fromEntries(fields.map((k) => [k, (editing as Quota)[k] ?? null]))}
           hint="留空 = 不限；只对这个企业生效"
-          onSave={(body) => save(`/quotas/${editing.tenant_uuid}`, body, "份额已保存")}
+          onSave={(body) => save(() => ops.put(`/quotas/${editing.tenant_uuid}`, body), "份额已保存")}
           onClose={() => setEditing(null)}
         />
       )}

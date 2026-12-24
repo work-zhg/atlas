@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -63,10 +63,13 @@ class AccountInput:
     enabled: bool = True
 
 
+#: 账号、线路此刻的状态：正常 / 冷却中（限流、过载后歇一会）/ 异常（密钥失效、欠费）/ 已停用
+type Health = Literal["ok", "cooling", "abnormal", "disabled"]
+
+
 @dataclass(frozen=True)
 class AccountStatus:
-    #: ok / cooling / abnormal / disabled
-    state: str
+    state: Health
     issue: IssueRecord | None = None
     #: 冷却中的线路数
     cooling: int = 0

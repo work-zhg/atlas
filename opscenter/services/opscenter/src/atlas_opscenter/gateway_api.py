@@ -16,6 +16,7 @@ from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
 from atlas_opsapi import OperatorStamp
+from atlas_ucclient import TenantStatus, UserStatus
 
 from .gateway import Capability, OpsClient, SystemEntry
 
@@ -24,6 +25,7 @@ __all__ = [
     "OpsGateway",
     "TenantAdminPassword",
     "TenantAppInfo",
+    "TenantCounts",
     "TenantCreated",
     "TenantInfo",
     "TenantLifecycleApi",
@@ -41,7 +43,7 @@ class TenantInfo(TypedDict):
     id: str
     code: str
     name: str
-    status: str
+    status: TenantStatus
     #: 现在能不能用（没停用、没到期）
     usable: bool
     max_users: int | None
@@ -55,11 +57,21 @@ class TenantInfo(TypedDict):
     users: NotRequired[int]
 
 
+class TenantCounts(TypedDict):
+    """各筛选的个数（全部租户的，不随搜索词变）。"""
+
+    all: int
+    active: int
+    #: 启用着、30 天内到期或已经过期
+    expiring: int
+    suspended: int
+    closed: int
+
+
 class TenantsFound(TypedDict):
     data: list[TenantInfo]
     total: int
-    #: 各筛选的个数（全部租户的，不随搜索词变）
-    counts: dict[str, int]
+    counts: TenantCounts
 
 
 class AdminInfo(TypedDict):
@@ -70,12 +82,15 @@ class AdminInfo(TypedDict):
 
 class TenantAdminPassword(TypedDict):
     admin: AdminInfo
+    #: 只在这一次的返回里
+    temp_password: str
+
+
+class TenantCreated(TypedDict):
+    tenant: TenantInfo
+    admin: AdminInfo
     #: 只在这一次的返回里；自己设了密码、已经登录过的为空
     temp_password: str | None
-
-
-class TenantCreated(TenantAdminPassword):
-    tenant: TenantInfo
 
 
 class AppBrief(TypedDict):
@@ -83,7 +98,7 @@ class AppBrief(TypedDict):
     name: str
     code: str | None
     icon: str | None
-    status: str
+    status: UserStatus
 
 
 class TenantAppInfo(TypedDict):

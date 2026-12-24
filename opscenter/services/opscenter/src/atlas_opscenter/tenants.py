@@ -31,11 +31,10 @@ import socket
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
-from atlas_base import utcnow
+from atlas_base import iso, utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_opsapi import OperatorStamp
 from sqlalchemy.exc import IntegrityError
@@ -43,19 +42,28 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .access import TENANT_MODULE
 from .audit import AuditLog, Who
-from .db.models import OperationStep, StepAction, StepStatus, TenantOperation
+from .db.models import (
+    Initiator,
+    OperationKind,
+    OperationStatus,
+    OperationStep,
+    StepAction,
+    StepStatus,
+    TenantOperation,
+)
 from .errors import Conflict, Invalid, NotFound, OpsError, Upstream
 from .gateway import CallFailed, Capability, OpsClient, SystemRegistry, stamp_of
 from .gateway_api import (
     AdminInfo,
     OpsGateway,
     TenantAdminPassword,
+    TenantCounts,
     TenantCreated,
     TenantInfo,
     UserCenterOpsApi,
 )
 from .operation_repository import OperationRepository
-from .setup import Selection, SetupCatalog, parse_selection
+from .setup import Quota, Selection, SetupCatalog, parse_selection
 
 __all__ = [
     "Initiator",
@@ -80,14 +88,6 @@ RUNNING_MAX = 100
 _CONFIRM_AFTER = timedelta(minutes=3)
 
 
-class Initiator(StrEnum):
-    """谁发起的操作。"""
-
-    OPERATOR = "OPERATOR"
-    #: 自助注册：没有运营人员（requested_by 为空）
-    SIGNUP = "SIGNUP"
-
-
 def backoff(attempts: int, *, rejected: bool) -> timedelta:
     first, cap = _REJECT if rejected else _RETRY
     # 翻 10 次早就到上限了。指数不封顶的话，失败几十次后超出 timedelta 能表示的范围会抛错，
@@ -108,7 +108,7 @@ class OpenRequest:
     #: 各系统的创建参数：{系统编码: 参数}。没给的系统按它自己的默认（份额用默认份额）
     params: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: 控制台的便捷项，开通时并进 params：各系统的份额（{系统编码: 份额}）
-    quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
+    quotas: dict[str, Quota] = field(default_factory=dict)
     #: 初始化开关 {系统编码: {初始化项: 开 / 关}}；没给的项按各项的默认值（开通时补全写明）
     setup: Selection = field(default_factory=dict)
     initiator: Initiator = Initiator.OPERATOR
@@ -126,7 +126,7 @@ class OperationPlanner:
     def __init__(self, registry: SystemRegistry) -> None:
         self.registry = registry
 
-    def plan(self, kind: str, params: dict[str, Any]) -> list[tuple[str, StepAction]]:
+    def plan(self, kind: OperationKind, params: dict[str, Any]) -> list[tuple[str, StepAction]]:
         uc = self.registry.user_center.code
         life = [e.code for e in self.registry.with_capability(Capability.LIFECYCLE)]
         order = self.registry.order
@@ -146,18 +146,17 @@ class OperationPlanner:
             ]
         if kind == "BACKFILL":
             return [(params["system"], StepAction.CREATE)]
-        if kind == "SETUP":
-            chosen = [s for s in life if s in (params.get("setup") or {})]
-            return [(s, StepAction.CREATE) for s in order.for_create(chosen)]
-        raise ValueError(kind)
+        # SETUP：只做选中的那几个系统
+        chosen = [s for s in life if s in (params.get("setup") or {})]
+        return [(s, StepAction.CREATE) for s in order.for_create(chosen)]
 
 
 class StepOut(TypedDict):
     id: str
     seq: int
     system: str
-    action: str
-    status: str
+    action: StepAction
+    status: StepStatus
     attempts: int
     next_attempt_at: str
     last_error: str | None
@@ -170,9 +169,9 @@ class OperationOut(TypedDict):
     id: str
     tenant_id: str
     tenant_code: str
-    kind: str
-    status: str
-    initiator: str
+    kind: OperationKind
+    status: OperationStatus
+    initiator: Initiator
     reason: str | None
     requested_by: str | None
     created_at: str
@@ -188,25 +187,25 @@ def operation_view(op: TenantOperation, steps: list[OperationStep]) -> Operation
         "tenant_code": op.tenant_code,
         "kind": op.kind,
         "status": op.status,
-        "initiator": op.initiator,
+        "initiator": Initiator(op.initiator),
         "reason": op.reason,
         "requested_by": op.requested_by_name,
         "created_at": op.created_at.isoformat(),
-        "finished_at": op.finished_at.isoformat() if op.finished_at else None,
+        "finished_at": iso(op.finished_at),
         "stuck": any(s.status == StepStatus.FAILED for s in steps),
         "steps": [
             {
                 "id": str(s.step_uuid),
                 "seq": s.seq,
                 "system": s.system,
-                "action": s.action,
-                "status": s.status,
+                "action": StepAction(s.action),
+                "status": StepStatus(s.status),
                 "attempts": s.attempts,
                 "next_attempt_at": s.next_attempt_at.isoformat(),
                 "last_error": s.last_error,
                 "rejected": s.rejected,
                 "result": s.result,
-                "finished_at": s.finished_at.isoformat() if s.finished_at else None,
+                "finished_at": iso(s.finished_at),
             }
             for s in steps
         ],
@@ -410,7 +409,7 @@ class OperationBrief(TypedDict):
     """进行中的操作；stuck：有一步失败了、等着重试。"""
 
     id: str
-    kind: str
+    kind: OperationKind
     stuck: bool
 
 
@@ -419,8 +418,8 @@ class BusyTenantOut(TenantInfo):
 
 
 class TenantDetailOut(TenantInfo):
-    #: 来源：开通它的操作的发起人（OPERATOR | SIGNUP）；不是运营中心开的为空
-    source: str | None
+    #: 来源：开通它的操作的发起人；不是运营中心开的为空
+    source: Initiator | None
 
 
 class TenantRow(TenantDetailOut):
@@ -430,8 +429,7 @@ class TenantRow(TenantDetailOut):
 class TenantPageOut(TypedDict):
     data: list[TenantRow]
     total: int
-    #: 各筛选的个数（全部租户的，不随搜索词变）
-    counts: dict[str, int]
+    counts: TenantCounts
 
 
 class TenantOpenedOut(TypedDict):
@@ -511,8 +509,8 @@ class TenantOps:
         """企业代码有没有被占用：问用户中心，只回答是或否。"""
         return await self._ask(self._directory(who).code_taken(code))
 
-    async def _sources(self, tenant_uuids: Sequence[UUID]) -> dict[UUID, str]:
-        """租户的来源 = 开通它的那次操作的发起人（OPERATOR | SIGNUP）。不是运营中心开的（系统租户、
+    async def _sources(self, tenant_uuids: Sequence[UUID]) -> dict[UUID, Initiator]:
+        """租户的来源 = 开通它的那次操作的发起人。不是运营中心开的（系统租户、
         运营中心之前建的）没有。"""
         return await self.repo.openers(tenant_uuids)
 
@@ -715,7 +713,7 @@ class TenantOps:
         self,
         tenant_uuid: UUID,
         code: str,
-        kind: str,
+        kind: OperationKind,
         by: Who,
         params: dict[str, Any],
         reason: str | None,
@@ -732,7 +730,7 @@ class TenantOps:
     async def _start_many(
         self,
         tenants: Mapping[UUID, str],
-        kind: str,
+        kind: OperationKind,
         by: Who,
         params: dict[str, Any],
         reason: str | None,
@@ -762,7 +760,7 @@ class TenantOps:
         self,
         tenant_uuid: UUID,
         code: str,
-        kind: str,
+        kind: OperationKind,
         by: Who,
         params: dict[str, Any],
         reason: str | None,

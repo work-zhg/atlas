@@ -27,14 +27,15 @@ import {
 import { useParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
+import type { AppUpdate, CatalogSource, DataTypeCreate, MenuCreate, OpCreate, RoleCreate } from "@atlas/api-types/usercenter";
+
 import { AppIcon, ErrorBox, OBSERVER_TIP, OWNER_TIP, OneTimeSecret, SquareIcon } from "@/components/common";
-import { UC, sys } from "@/lib/api";
+import { UC, uc } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess } from "@/lib/session";
 import type { AppInfo, DataTypeInfo, MenuInfo, OpInfo, RoleInfo } from "@/lib/types";
 
-const uc = sys(UC);
-const SOURCE: Record<string, string> = { builtin: "产品自带", manual: "手动" };
+const SOURCE: Record<CatalogSource, string> = { builtin: "产品自带", manual: "手动" };
 
 function useAct() {
   const { message } = App.useApp();
@@ -60,7 +61,7 @@ export default function AppPage() {
   const owner = acc.owner(acc.moduleOf(UC));
   const act = useAct();
   const { modal } = App.useApp();
-  const q = useQuery({ queryKey: ["app", id], queryFn: () => uc.get<AppInfo>(`/apps/${id}`) });
+  const q = useQuery({ queryKey: ["app", id], queryFn: () => uc.get(`/apps/${id}`) });
   const [edit, setEdit] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const app = q.data;
@@ -71,7 +72,7 @@ export default function AppPage() {
 
   async function rotate() {
     try {
-      const out = await uc.post<{ app_secret: string }>(`/apps/${app!.id}/rotate-secret`);
+      const out = await uc.post(`/apps/${app!.id}/rotate-secret`);
       setSecret(out.app_secret);
     } catch (e) {
       await act(() => Promise.reject(e), "", []);
@@ -92,7 +93,7 @@ export default function AppPage() {
         }
         sub={
           <>
-            应用编码 <span className="ops-mono">{app.code ?? "—"}</span> · {app.is_builtin ? "所有企业都能用" : `${app.tenants ?? 0} 个企业开通`}
+            应用编码 <span className="ops-mono">{app.code ?? "—"}</span> · {app.is_builtin ? "所有企业都能用" : `${app.tenants} 个企业开通`}
           </>
         }
         extra={
@@ -150,14 +151,14 @@ export default function AppPage() {
         style={{ marginTop: 8 }}
         items={[
           { key: "info", label: "基本信息", children: <Info app={app} /> },
-          { key: "ops", label: `操作码 ${app.operations ?? 0}`, children: <Operations appId={id} editable={editable} builtin={app.is_builtin} /> },
-          { key: "menus", label: `菜单 ${app.menus ?? 0}`, children: <Menus appId={id} editable={editable} builtin={app.is_builtin} /> },
-          { key: "data", label: `数据编码 ${app.data_types ?? 0}`, children: <DataTypes appId={id} editable={editable} builtin={app.is_builtin} /> },
-          { key: "roles", label: `内置角色 ${app.roles ?? 0}`, children: <Roles app={app} admin={admin} /> },
+          { key: "ops", label: `操作码 ${app.operations}`, children: <Operations appId={id} editable={editable} builtin={app.is_builtin} /> },
+          { key: "menus", label: `菜单 ${app.menus}`, children: <Menus appId={id} editable={editable} builtin={app.is_builtin} /> },
+          { key: "data", label: `数据编码 ${app.data_types}`, children: <DataTypes appId={id} editable={editable} builtin={app.is_builtin} /> },
+          { key: "roles", label: `内置角色 ${app.roles}`, children: <Roles app={app} admin={admin} /> },
         ]}
       />
       {edit && (
-        <FormModal
+        <FormModal<AppUpdate>
           title={`编辑 ${app.name}`}
           initial={app}
           fields={[
@@ -221,8 +222,8 @@ function Info({ app }: { app: AppInfo }) {
 
 // ───────────────────────────── 通用的表单弹窗
 
-interface Field {
-  name: string;
+interface Field<Values> {
+  name: keyof Values & string;
   label: string;
   required?: boolean;
   textarea?: boolean;
@@ -231,7 +232,7 @@ interface Field {
   render?: () => ReactNode;
 }
 
-function FormModal({
+function FormModal<Values extends object>({
   title,
   initial,
   fields,
@@ -239,16 +240,16 @@ function FormModal({
   onSubmit,
 }: {
   title: string;
-  initial?: object;
-  fields: Field[];
+  initial?: Partial<Values>;
+  fields: Field<Values>[];
   onClose: () => void;
-  onSubmit: (v: Record<string, unknown>) => Promise<boolean>;
+  onSubmit: (v: Values) => Promise<boolean>;
 }) {
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<Values>();
   const [busy, setBusy] = useState(false);
   return (
     <Modal open title={title} okText="保存" onCancel={onClose} onOk={() => form.submit()} confirmLoading={busy}>
-      <Form
+      <Form<Values>
         form={form}
         layout="vertical"
         requiredMark={false}
@@ -261,7 +262,7 @@ function FormModal({
         }}
       >
         {fields.map((f) => (
-          <Form.Item key={f.name} name={f.name} label={f.label} extra={f.extra} rules={f.required ? [{ required: true, message: `请输入${f.label}` }] : []}>
+          <Form.Item<Record<string, unknown>> key={f.name} name={f.name} label={f.label} extra={f.extra} rules={f.required ? [{ required: true, message: `请输入${f.label}` }] : []}>
             {f.render ? f.render() : f.textarea ? <Input.TextArea rows={2} /> : <Input disabled={f.disabled} />}
           </Form.Item>
         ))}
@@ -287,7 +288,7 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
   const act = useAct();
   const { modal } = App.useApp();
   const key = ["app-ops", appId];
-  const q = useQuery({ queryKey: key, queryFn: () => uc.get<OpInfo[]>(`/apps/${appId}/operations`) });
+  const q = useQuery({ queryKey: key, queryFn: () => uc.get(`/apps/${appId}/operations`) });
   const [edit, setEdit] = useState<OpInfo | "new" | null>(null);
   const [kw, setKw] = useState("");
   // 按模块排好，模块那一格合并（同模块的放一起）
@@ -300,7 +301,7 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
 
   async function remove(op: OpInfo) {
     try {
-      const impact = await uc.del<{ roles: string[] }>(`/operations/${op.id}`, { dry_run: true });
+      const impact = await uc.del(`/operations/${op.id}`, { dry_run: true });
       modal.confirm({
         title: `删除操作码 ${op.code}`,
         content: impact.roles.length
@@ -335,7 +336,7 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
           { title: "模块", dataIndex: "module", onCell: (o) => ({ rowSpan: o.span }), render: (v: string) => <b>{v}</b> },
           { title: "编码", dataIndex: "code", render: (v: string) => <span className="ops-mono">{v}</span> },
           { title: "名称", dataIndex: "name" },
-          { title: "来源", dataIndex: "source", render: (v: string) => <Tag color={v === "builtin" ? "processing" : undefined}>{SOURCE[v] ?? v}</Tag> },
+          { title: "来源", dataIndex: "source", render: (v: CatalogSource) => <Tag color={v === "builtin" ? "processing" : undefined}>{SOURCE[v]}</Tag> },
           {
             title: "所在的内置角色",
             dataIndex: "roles",
@@ -358,7 +359,7 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
         ]}
       />
       {edit && (
-        <FormModal
+        <FormModal<OpCreate>
           title={edit === "new" ? "新增操作码" : `编辑 ${edit.code}`}
           initial={edit === "new" ? {} : edit}
           fields={[
@@ -392,7 +393,7 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
   const act = useAct();
   const { modal } = App.useApp();
   const key = ["app-menus", appId];
-  const q = useQuery({ queryKey: key, queryFn: () => uc.get<MenuInfo[]>(`/apps/${appId}/menus`) });
+  const q = useQuery({ queryKey: key, queryFn: () => uc.get(`/apps/${appId}/menus`) });
   const [edit, setEdit] = useState<MenuInfo | "new" | null>(null);
   const menus = q.data ?? [];
   const dirs = menus.filter((m) => m.type === "dir");
@@ -408,7 +409,7 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
 
   async function remove(m: MenuInfo) {
     try {
-      const impact = await uc.del<{ roles: string[] }>(`/menus/${m.id}`, { dry_run: true });
+      const impact = await uc.del(`/menus/${m.id}`, { dry_run: true });
       modal.confirm({
         title: `删除菜单 ${m.name}`,
         content: impact.roles.length ? `内置角色「${impact.roles.join("、")}」上的这个菜单会一起去掉。` : "确定删除？",
@@ -453,7 +454,7 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
           { title: "路径", dataIndex: "path", render: (v: string | null) => <span className="ops-mono ops-muted">{v ?? "—"}</span> },
           { title: "可见", dataIndex: "is_public", render: (v: boolean, m) => (m.type === "dir" ? null : v ? <Tag color="success">公共</Tag> : <span className="ops-muted">按角色</span>) },
           { title: "角色数", dataIndex: "role_count" },
-          { title: "来源", dataIndex: "source", render: (v: string) => <Tag color={v === "builtin" ? "processing" : undefined}>{SOURCE[v] ?? v}</Tag> },
+          { title: "来源", dataIndex: "source", render: (v: CatalogSource) => <Tag color={v === "builtin" ? "processing" : undefined}>{SOURCE[v]}</Tag> },
           {
             title: "",
             width: 100,
@@ -472,7 +473,7 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
         ]}
       />
       {edit && (
-        <FormModal
+        <FormModal<MenuCreate>
           title={edit === "new" ? "新增菜单" : `编辑 ${edit.name}`}
           initial={edit === "new" ? { type: "menu", is_public: false } : edit}
           fields={[
@@ -498,21 +499,12 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
           ]}
           onClose={() => setEdit(null)}
           onSubmit={(v) => {
-            const body = { ...v, parent_id: v.parent_id ?? null };
-            if (v.type === "dir") {
-              delete (body as Record<string, unknown>).path;
-              delete (body as Record<string, unknown>).is_public;
-            }
+            const { type, code, path, is_public, ...rest } = v;
+            // 目录没有路径，也没有「公共」一说；类型、编码建好后不能改
+            const body = { ...rest, parent_id: v.parent_id ?? null, ...(type === "menu" ? { path, is_public } : {}) };
             return edit === "new"
-              ? act(() => uc.post(`/apps/${appId}/menus`, body), "已新增", [key, ["app", appId]])
-              : act(
-                  () => {
-                    const { type: _t, code: _c, ...rest } = body as Record<string, unknown>;
-                    return uc.patch(`/menus/${edit.id}`, rest);
-                  },
-                  "已保存",
-                  [key],
-                );
+              ? act(() => uc.post(`/apps/${appId}/menus`, { type, code, ...body }), "已新增", [key, ["app", appId]])
+              : act(() => uc.patch(`/menus/${edit.id}`, body), "已保存", [key]);
           }}
         />
       )}
@@ -526,7 +518,7 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
   const act = useAct();
   const { modal } = App.useApp();
   const key = ["app-data-types", appId];
-  const q = useQuery({ queryKey: key, queryFn: () => uc.get<DataTypeInfo[]>(`/apps/${appId}/data-types`) });
+  const q = useQuery({ queryKey: key, queryFn: () => uc.get(`/apps/${appId}/data-types`) });
   const [edit, setEdit] = useState<DataTypeInfo | "new" | null>(null);
   return (
     <>
@@ -548,7 +540,7 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
           { title: "编码", dataIndex: "code", render: (v: string) => <span className="ops-mono">{v}</span> },
           { title: "名称", dataIndex: "name" },
           { title: "说明", dataIndex: "description", render: (v: string | null) => <span className="ops-muted">{v || "—"}</span> },
-          { title: "各企业登记的数据", dataIndex: "data_count", render: (v: number | undefined) => `${v ?? 0} 条` },
+          { title: "各企业登记的数据", dataIndex: "data_count", render: (v: number) => `${v} 条` },
           {
             title: "",
             width: 100,
@@ -578,7 +570,7 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
         ]}
       />
       {edit && (
-        <FormModal
+        <FormModal<DataTypeCreate>
           title={edit === "new" ? "新增数据编码" : `编辑 ${edit.code}`}
           initial={edit === "new" ? {} : edit}
           fields={[
@@ -605,7 +597,7 @@ function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
   const act = useAct();
   const { modal } = App.useApp();
   const key = ["app-roles", appId];
-  const q = useQuery({ queryKey: key, queryFn: () => uc.get<RoleInfo[]>(`/apps/${appId}/roles`) });
+  const q = useQuery({ queryKey: key, queryFn: () => uc.get(`/apps/${appId}/roles`) });
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<RoleInfo | "new" | null>(null);
   const roles = q.data ?? [];
@@ -613,7 +605,7 @@ function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
 
   async function remove(r: RoleInfo) {
     try {
-      const impact = await uc.del<{ grants: number; positions: number }>(`/roles/${r.id}`, { dry_run: true });
+      const impact = await uc.del(`/roles/${r.id}`, { dry_run: true });
       modal.confirm({
         title: `删除内置角色 ${r.name}`,
         content: `各企业里授了这个角色的 ${impact.grants} 条授权、${impact.positions} 个岗位上的默认角色会一起删掉。`,
@@ -691,7 +683,7 @@ function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
         )}
       </div>
       {edit && (
-        <FormModal
+        <FormModal<RoleCreate>
           title={edit === "new" ? "新增内置角色" : `编辑 ${edit.code}`}
           initial={edit === "new" ? {} : edit}
           fields={[
@@ -732,9 +724,9 @@ function RoleDetail({
   onMark: (on: boolean) => void;
 }) {
   const act = useAct();
-  const detail = useQuery({ queryKey: ["role", role.id], queryFn: () => uc.get<RoleInfo>(`/roles/${role.id}`) });
-  const ops = useQuery({ queryKey: ["app-ops", appId], queryFn: () => uc.get<OpInfo[]>(`/apps/${appId}/operations`) });
-  const menus = useQuery({ queryKey: ["app-menus", appId], queryFn: () => uc.get<MenuInfo[]>(`/apps/${appId}/menus`) });
+  const detail = useQuery({ queryKey: ["role", role.id], queryFn: () => uc.get(`/roles/${role.id}`) });
+  const ops = useQuery({ queryKey: ["app-ops", appId], queryFn: () => uc.get(`/apps/${appId}/operations`) });
+  const menus = useQuery({ queryKey: ["app-menus", appId], queryFn: () => uc.get(`/apps/${appId}/menus`) });
   const [opIds, setOpIds] = useState<string[] | null>(null);
   const [menuIds, setMenuIds] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);

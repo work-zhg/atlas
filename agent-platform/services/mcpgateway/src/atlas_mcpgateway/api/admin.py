@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -63,7 +63,7 @@ from opentelemetry import trace
 from ..access.authorization import Authorization, GrantScope, Operator, ScopeChange
 from ..access.key_access import KeyAccess
 from ..catalog.service import NewTool, ServiceCatalog
-from ..db.models import AnyService, ApiKey
+from ..db.models import AnyService, ApiKey, KeyStatus, KeyType
 from ..errors import Conflict, Forbidden, Invalid, NotFound, Unavailable
 from ..invocation.rejection import Rejection
 from ..keys.service import ApiKeys
@@ -99,6 +99,7 @@ from .schemas import (
     OwnerOut,
     PersonOut,
     RediscoverIn,
+    RpcErrorOut,
     ServerGrantsOut,
     ServiceDetailOut,
     ServiceIn,
@@ -130,8 +131,8 @@ from .views import (
 router = APIRouter(prefix="/api/v1", tags=["admin"], dependencies=[Depends(verified_tenant)])
 _tracer = trace.get_tracer("atlas_mcpgateway")
 
-KeyTypeQuery = Annotated[Literal["user", "client"] | None, Query()]
-KeyStatusQuery = Annotated[Literal["active", "blocked"] | None, Query()]
+KeyTypeQuery = Annotated[KeyType | None, Query()]
+KeyStatusQuery = Annotated[KeyStatus | None, Query()]
 
 
 def _uid(operator: Operator) -> UUID | None:
@@ -537,7 +538,7 @@ async def try_call(
             caller = await invocation.admit(name, None, user_uid=operator.uid, key=key)
             result = await invocation.execute(caller, tool, body.arguments)
         except Rejection as r:
-            return TryOut(error=r.error(name), trace_id=trace_id)
+            return TryOut(error=RpcErrorOut(**r.error(name)), trace_id=trace_id)
     return TryOut(result=result, trace_id=trace_id)
 
 
@@ -576,7 +577,7 @@ async def set_grant(
     key = await keys.get(key_id)
     await authz.set_scopes(
         str(key.subject_uid),
-        [ScopeChange(svc, GrantScope.parse(body.scope), tuple(body.tools))],
+        [ScopeChange(svc, body.scope, tuple(body.tools))],
         operator=operator.uid,
     )
     await session.commit()
@@ -891,10 +892,7 @@ async def set_key_grants(
     subject = str(key.subject_uid)
     await authz.set_scopes(
         subject,
-        [
-            ScopeChange(services[n], GrantScope.parse(i.scope), tuple(i.tools))
-            for n, i in wanted.items()
-        ],
+        [ScopeChange(services[n], i.scope, tuple(i.tools)) for n, i in wanted.items()],
         operator=operator.uid,
     )
     await session.commit()

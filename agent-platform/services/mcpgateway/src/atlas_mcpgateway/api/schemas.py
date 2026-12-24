@@ -14,11 +14,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from ..access.authorization import GrantedScope, GrantScope
 from ..catalog.definitions import SERVICE_NAME_PATTERN
+from ..db.models import KeyStatus, KeyType, ToolStatus, Visibility
+from ..upstream.credentials import CredentialType
+from ..upstream.kinds import Effect, GrpcStream, ServiceKind
 
-Kind = Literal["mcp", "rest", "grpc"]
-Visibility = Literal["public", "private"]
-Effect = Literal["read", "write", "destructive"]
+#: 当前用户的 Key 能用到什么。public 公开服务 / all 服务级 / tools 工具级 / none 没有授权 /
+#: no_key 还没有用户 Key
+type MyScope = Literal["public", "all", "tools", "none", "no_key"]
 
 # ───────────────────────────── 服务
 
@@ -26,7 +30,7 @@ Effect = Literal["read", "write", "destructive"]
 class CredentialIn(BaseModel):
     """上游凭据。secret 留空 = 沿用原来的（类型没变时）。"""
 
-    type: str = "none"
+    type: CredentialType = "none"
     key: str | None = None
     where: str | None = None
     user: str | None = None
@@ -37,7 +41,7 @@ class CredentialIn(BaseModel):
 
 
 class DiscoverIn(BaseModel):
-    kind: Kind
+    kind: ServiceKind
     connection: dict[str, Any]
     credential: CredentialIn = CredentialIn()
     #: gRPC 上传的描述文件：base64 编码的 FileDescriptorSet
@@ -66,7 +70,7 @@ class ToolSpecIn(BaseModel):
 class ServiceSpecIn(BaseModel):
     """登记文件（deploy/server/mcp-*.yaml 的格式）：服务的字段 + 要挑的工具。"""
 
-    kind: Kind
+    kind: ServiceKind
     name: str = Field(pattern=SERVICE_NAME_PATTERN)
     display_name: str = Field(default="", max_length=100)
     description: str = ""
@@ -112,7 +116,7 @@ class RediscoverIn(BaseModel):
 
 
 class CredentialOut(BaseModel):
-    type: str
+    type: CredentialType
     key: str | None = None
     where: str | None = None
     user: str | None = None
@@ -127,8 +131,7 @@ class MyAccessOut(BaseModel):
     """当前用户在这个服务上：是不是所有者；他的用户 Key 能用到什么。"""
 
     owner: bool = False
-    #: public = 公开服务；all = 服务级；tools = 工具级；none = 没有授权；no_key = 还没有用户 Key
-    scope: str = "none"
+    scope: MyScope = "none"
     tools: list[str] = []
 
 
@@ -136,8 +139,8 @@ class ServiceOut(BaseModel):
     name: str
     display_name: str
     description: str
-    kind: str
-    visibility: str
+    kind: ServiceKind
+    visibility: Visibility
     enabled: bool
     connection: dict[str, Any]
     credential: CredentialOut
@@ -162,11 +165,10 @@ class ToolOut(BaseModel):
     description: str
     input_schema: dict[str, Any]
     annotations: dict[str, Any] | None
-    effect: str
+    effect: Effect
     #: REST / gRPC 的映射；MCP 代理为 None
     mapping: dict[str, Any] | None
-    #: active | disabled
-    status: str
+    status: ToolStatus
     issues: list[str]
     digest: str
     changed_at: datetime | None
@@ -180,8 +182,8 @@ class ToolBriefOut(BaseModel):
 
     name: str
     description: str
-    effect: str
-    status: str
+    effect: Effect
+    status: ToolStatus
 
 
 class ServiceDetailOut(ServiceOut):
@@ -198,12 +200,12 @@ class DiscoveredToolOut(BaseModel):
     key: str
     name: str
     description: str
-    effect: str
+    effect: Effect
     input_schema: dict[str, Any]
     #: REST：「GET /path」；gRPC：「包.服务/方法」；MCP：工具名
     label: str
-    #: gRPC：unary | server | client | bidi
-    stream: str | None = None
+    #: gRPC 才有
+    stream: GrpcStream | None = None
     unsupported: str | None = None
     issues: list[str] = []
     #: 重新导入时：服务里已经有同名的工具
@@ -211,7 +213,7 @@ class DiscoveredToolOut(BaseModel):
 
 
 class DiscoveredOut(BaseModel):
-    kind: str
+    kind: ServiceKind
     tools: list[DiscoveredToolOut]
     #: gRPC：描述里的服务
     services: list[str] = []
@@ -236,11 +238,17 @@ class TryIn(BaseModel):
     arguments: dict[str, Any] = {}
 
 
+class RpcErrorOut(BaseModel):
+    code: int
+    message: str
+    data: dict[str, Any] = {}
+
+
 class TryOut(BaseModel):
     """试调：result 和 error 二选一。"""
 
     result: dict[str, Any] | None = None
-    error: dict[str, Any] | None = None
+    error: RpcErrorOut | None = None
     trace_id: str | None = None
 
 
@@ -254,17 +262,16 @@ class TestOut(BaseModel):
 
 class KeyRefOut(BaseModel):
     id: UUID
-    key_type: str
+    key_type: KeyType
     name: str
-    status: str
+    status: KeyStatus
     subject_uid: UUID
     client_code: str | None = None
 
 
 class KeyGrantOut(BaseModel):
     key: KeyRefOut
-    #: all = 全部工具（含以后新增的）；tools = 只有 tools 里这几个
-    scope: str
+    scope: GrantedScope
     tools: list[str] = []
 
 
@@ -279,8 +286,7 @@ class ServerGrantsOut(BaseModel):
 
 
 class GrantIn(BaseModel):
-    #: all = 服务级；tools = 工具级；none = 收回
-    scope: Literal["all", "tools", "none"]
+    scope: GrantScope
     tools: list[str] = []
 
 
@@ -301,7 +307,7 @@ class KeyGrantsIn(BaseModel):
 class ServiceScopeOut(BaseModel):
     service: str
     display_name: str
-    scope: str
+    scope: GrantedScope
     tools: list[str] = []
 
 
@@ -310,7 +316,7 @@ class ServiceScopeOut(BaseModel):
 
 class KeyOut(BaseModel):
     id: UUID
-    key_type: str
+    key_type: KeyType
     #: 用户 Key 的持有人
     user_uid: UUID | None
     client_type: str | None
@@ -320,7 +326,7 @@ class KeyOut(BaseModel):
     subject_uid: UUID
     #: 掩码。★ 不返回原文
     masked: str
-    status: str
+    status: KeyStatus
     created_by: str
     created_at: datetime
     rotated_at: datetime
@@ -361,12 +367,12 @@ class MetadataToolOut(BaseModel):
     input_schema: dict[str, Any]
     annotations: dict[str, Any] | None
     read_only: bool
-    effect: str
+    effect: Effect
     digest: str
     #: 不能用的原因（含「已停用」）。非空 = Atlas 里不可选、不可调
     issues: list[str]
-    #: ok | invalid（沿用 Atlas 的复核状态取值：没有复核了，只剩能用 / 不能用）
-    status: str
+    #: 沿用 Atlas 的复核状态取值：没有复核了，只剩能用 / 不能用
+    status: Literal["ok", "invalid"]
     changed_at: datetime | None
     previous: dict[str, Any] | None
 
@@ -375,8 +381,8 @@ class MetadataServiceOut(BaseModel):
     name: str
     display_name: str
     description: str
-    kind: str
-    visibility: str
+    kind: ServiceKind
+    visibility: Visibility
     enabled: bool
     #: ★ 没有复核了，恒为 False（Atlas 据此不再按复核结论判断）
     review_required: bool = False
@@ -432,8 +438,7 @@ class InternalClientKeyOut(BaseModel):
     client_type: str
     client_code: str
     name: str
-    #: active | blocked
-    status: str
+    status: KeyStatus
     #: 原文；停用时为 None
     key: str | None = None
     key_uid: UUID

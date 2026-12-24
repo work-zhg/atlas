@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@atlas/api-types": "workspace:*",
     "@atlas/ui": "workspace:*"
   },
   "peerDependencies": {

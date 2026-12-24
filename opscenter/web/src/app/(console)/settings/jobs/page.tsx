@@ -8,7 +8,7 @@ import { PageHead } from "@atlas/ui";
 import { JobsPanel } from "@atlas/jobs-ui";
 import { Tabs } from "antd";
 
-import { sys } from "@/lib/api";
+import { opsEndpoint } from "@/lib/api";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 
 export default function JobsPage() {
@@ -23,7 +23,7 @@ export default function JobsPage() {
           .map((s) => ({
           key: s.code,
           label: s.name,
-          children: <JobsPanel endpoint={`${sys(s.code).endpoint}/jobs`} />,
+          children: <JobsPanel endpoint={`${opsEndpoint(s.code)}/jobs`} />,
         }))}
       />
     </>

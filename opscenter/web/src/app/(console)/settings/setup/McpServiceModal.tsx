@@ -38,28 +38,7 @@ import {
 import { App, Button, Input, Modal, Radio, Segmented, Select } from "antd";
 import { useState } from "react";
 
-export interface McpTool {
-  name: string;
-  description: string;
-  effect: GwEffect;
-  mapping: Record<string, unknown>;
-}
-
-/** MCP 网关登记文件的格式（Atlas ops/setup.py 的 McpServiceSpec） */
-export interface McpService {
-  kind: GwKind;
-  name: string;
-  display_name: string;
-  description: string;
-  visibility: GwVisibility;
-  pass_identity: boolean;
-  connection: Record<string, unknown>;
-  credential: GwCredentialIn;
-  selected: string[];
-  tools: McpTool[];
-  /** 读出来时只给密钥末 4 位 */
-  secret_tail?: string;
-}
+import type { McpService, McpServiceDraft, McpTool } from "@/lib/types";
 
 const NAME = /^[a-z][a-z0-9-]{1,23}$/;
 /** 模型看到的是「服务标识__工具名」：各家模型工具名规则的共同子集（MCP 网关 catalog/definitions.py） */
@@ -83,7 +62,7 @@ export function McpServiceModal({
   taken: string[];
   busy: boolean;
   onCancel: () => void;
-  onSave: (svc: McpService) => void;
+  onSave: (svc: McpServiceDraft) => void;
 }) {
   const { message } = App.useApp();
   const [kind, setKindRaw] = useState<GwKind>(initial?.kind ?? "rest");

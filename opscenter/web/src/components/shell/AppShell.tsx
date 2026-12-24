@@ -18,10 +18,10 @@ import { Icon } from "@atlas/ui";
 import { logout as ucLogout } from "@atlas/web-core";
 
 import { AppIcon, TenantIcon } from "@/components/common";
-import { UC, sys } from "@/lib/api";
+import { uc } from "@/lib/api";
 import { TENANT_MODULE, access, useSystems } from "@/lib/session";
 import { useTenantsInProgress } from "@/lib/tenants";
-import type { AppInfo, Me } from "@/lib/types";
+import type { Me } from "@/lib/types";
 
 import { isLink, platformHome, platformOf, visibleItems, visiblePlatforms, type NavCtx } from "./nav";
 import styles from "./shell.module.css";
@@ -179,7 +179,7 @@ function RunningList({ pathname }: { pathname: string }) {
 
 /** 应用平台的左侧：直接列出全部应用，看几个应用时不用来回返回目录 */
 function AppList({ pathname }: { pathname: string }) {
-  const { data = [] } = useQuery({ queryKey: ["apps"], queryFn: () => sys(UC).get<AppInfo[]>("/apps") });
+  const { data = [] } = useQuery({ queryKey: ["apps"], queryFn: () => uc.get("/apps") });
   if (!data.length) return <div className={styles.spacer} />;
   return (
     <div className={styles.list}>

@@ -25,7 +25,7 @@ from ..access.authorization import Authorization
 from ..access.identity import use_outbound
 from ..catalog.provision import add_service
 from ..catalog.service import ServiceCatalog
-from ..db.models import ApiKey
+from ..db.models import ApiKey, KeyStatus
 from ..errors import Forbidden, Invalid, NotFound
 from ..keys.service import ApiKeys
 from ..settings import get_settings
@@ -67,9 +67,9 @@ async def _view(
         client_code=str(key.client_code),
         name=key.name,
         key_uid=key.subject_uid,
-        status=key.status,
+        status=KeyStatus(key.status),
     )
-    if key.status != "active":
+    if out.status is not KeyStatus.ACTIVE:
         return out
     # ★ 和数据面一样：查 Key 的权限时 X-Auth-Uid = Key 的主体。
     #   用户中心不可用、缓存又过期时抛 Unavailable（503）：Atlas 当作这一轮 MCP 不可用

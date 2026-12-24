@@ -7,15 +7,15 @@ import { Button, Form, Input, Modal, Tag, Tooltip } from "antd";
 import { useState } from "react";
 
 import { AppIcon, ErrorBox, OBSERVER_TIP, OnceBox } from "@/components/common";
-import { UC, sys } from "@/lib/api";
+import { UC, uc } from "@/lib/api";
 import { useAccess } from "@/lib/session";
-import type { AppInfo } from "@/lib/types";
+import type { AppCreate, AppSecretOut } from "@atlas/api-types/usercenter";
 
 export default function AppsPage() {
   // 应用目录属于用户中心模块
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(UC));
-  const q = useQuery({ queryKey: ["apps"], queryFn: () => sys(UC).get<AppInfo[]>("/apps") });
+  const q = useQuery({ queryKey: ["apps"], queryFn: () => uc.get("/apps") });
   const [open, setOpen] = useState(false);
 
   return (
@@ -49,12 +49,12 @@ export default function AppsPage() {
             desc={a.description || "没有说明"}
             foot={
               <>
-                <span>操作码 {a.operations ?? 0}</span>
-                <span>菜单 {a.menus ?? 0}</span>
-                <span>角色 {a.roles ?? 0}</span>
+                <span>操作码 {a.operations}</span>
+                <span>菜单 {a.menus}</span>
+                <span>角色 {a.roles}</span>
               </>
             }
-            actions={<span className="ops-sub">{a.is_builtin ? "所有企业都能用" : `${a.tenants ?? 0} 个企业开通`}</span>}
+            actions={<span className="ops-sub">{a.is_builtin ? "所有企业都能用" : `${a.tenants} 个企业开通`}</span>}
             muted={a.status === "disabled"}
           />
         ))}
@@ -66,16 +66,16 @@ export default function AppsPage() {
 
 function CreateApp({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<AppCreate>();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<{ app: AppInfo; app_secret: string } | null>(null);
+  const [created, setCreated] = useState<AppSecretOut | null>(null);
 
-  async function submit(v: Record<string, string>) {
+  async function submit(v: AppCreate) {
     setBusy(true);
     setError(null);
     try {
-      const out = await sys(UC).post<{ app: AppInfo; app_secret: string }>("/apps", v);
+      const out = await uc.post("/apps", v);
       setCreated(out);
       await qc.invalidateQueries({ queryKey: ["apps"] });
     } catch (e) {

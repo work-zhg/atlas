@@ -28,6 +28,7 @@ export {
   type GwCredential,
   type GwCredentialIn,
   type GwEffect,
+  type GwGrpcMapping,
   type GwKind,
   type GwRestMapping,
   type GwRestParam,

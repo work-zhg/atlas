@@ -7,28 +7,56 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
+from atlas_ucclient import GrantLevel
 from pydantic import BaseModel, Field
+
+from ..accounts import Health
+from ..db.models import (
+    AdoptionSource,
+    CallStatus,
+    KeyStatus,
+    KeyType,
+    MarketStatus,
+    Visibility,
+)
+from ..shared.health import AccountIssue
+from ..shared.kernel import Egress, Entry, ErrorCategory, Format, Interface, ThinkingSupport
+from ..shared.params import ValueType
 
 # ── 共用 ────────────────────────────────────────────────────────────────
 
 
 #: degraded = 首选线路不可用，走备用；unavailable = 没有一条线路能用，调用会报错
-ModelStatus = Literal["available", "degraded", "unavailable", "disabled"]
+type ModelStatus = Literal["available", "degraded", "unavailable", "disabled"]
+
+
+#: own 本企业登记的 / market 从模型市场添加的（能力、价格、上游改不了，没有线路）
+type ModelSource = Literal["own", "market"]
+
+#: 普通用户为什么能选这个模型：公有的 / 授权给了他或他所在的部门
+type ModelAccess = Literal["public", "granted"]
+
+type GrantSubjectType = Literal["user", "dept"]
+
+#: 参数的取值、可选值
+type ParamValue = str | int | float | bool
+
+type EffortCap = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class GrantIn(BaseModel):
-    subject_type: Literal["user", "dept"]
+    subject_type: GrantSubjectType
     subject_id: str = Field(min_length=1, max_length=64)
     include_sub: bool = False
 
 
 class GrantOut(BaseModel):
     id: str
-    subject_type: str
+    subject_type: GrantSubjectType
     subject_id: str
     subject_name: str = ""
     include_sub: bool = False
-    permission: str = "READ"
+    permission: GrantLevel = "READ"
 
 
 class GrantRevokedOut(BaseModel):
@@ -48,7 +76,7 @@ class ProviderOut(BaseModel):
     code: str
     name: str
     #: 提供哪些格式，第一个是推荐的
-    formats: list[str]
+    formats: list[Format]
     #: 各格式的默认地址（空串 = 必须手填）
     endpoints: dict[str, str]
     can_balance: bool
@@ -70,7 +98,7 @@ class AccountIn(BaseModel):
     endpoints: dict[str, str]
     #: 新建时必填（自部署可以空）；修改时不传 = 不改
     secret: str | None = Field(default=None, max_length=4000)
-    egress: Literal["direct", "proxy"] = "direct"
+    egress: Egress = Egress.DIRECT
     first_content_timeout_s: int | None = Field(default=None, ge=10, le=3600)
     balance_alert: Decimal | None = Field(default=None, ge=0)
     remark: str = Field(default="", max_length=1000)
@@ -86,7 +114,7 @@ class AccountTestIn(BaseModel):
 
 
 class IssueOut(BaseModel):
-    kind: str
+    kind: AccountIssue
     since: datetime
     message: str = ""
 
@@ -98,15 +126,14 @@ class AccountOut(BaseModel):
     provider_name: str
     endpoints: dict[str, str]
     secret_masked: str | None
-    egress: str
+    egress: Egress
     first_content_timeout_s: int | None
     balance_alert: Decimal | None
     balance: Decimal | None
     balance_at: datetime | None
     remark: str
     enabled: bool
-    #: ok / cooling / abnormal / disabled
-    status: str
+    status: Health
     issue: IssueOut | None = None
     cooling_routes: int = 0
     low_balance: bool = False
@@ -141,11 +168,11 @@ class ParamSpecIO(BaseModel):
 
     key: str = Field(min_length=1, max_length=64)
     custom: bool = False
-    type: Literal["enum", "int", "float", "bool", "string"] = "string"
-    choices: list[Any] = Field(default_factory=list, max_length=50)
+    type: ValueType = ValueType.STRING
+    choices: list[ParamValue] = Field(default_factory=list, max_length=50)
     minimum: float | None = None
     maximum: float | None = None
-    default: Any = None
+    default: ParamValue | None = None
     label: str = Field(default="", max_length=50)
     description: str = Field(default="", max_length=500)
     field: str = Field(default="", max_length=200)
@@ -157,23 +184,23 @@ class ParamOut(BaseModel):
 
     key: str
     custom: bool = False
-    type: str
+    type: ValueType
     label: str
     description: str = ""
-    choices: list[Any] | None = None
+    choices: list[ParamValue] | None = None
     #: 枚举每个取值给人看的说法（通用参数才有）
     choice_labels: dict[str, str] | None = None
     minimum: float | None = None
     maximum: float | None = None
-    default: Any = None
+    default: ParamValue | None = None
 
 
 class CapsIO(BaseModel):
     #: 支持哪些接口：对话、向量、重排（至少一个）
-    interfaces: list[Literal["chat", "embedding", "rerank"]] = Field(default=["chat"], min_length=1)
+    interfaces: list[Interface] = Field(default=[Interface.CHAT], min_length=1)
     vision: bool = False
     tools: bool = False
-    thinking: Literal["none", "optional", "always_on"] = "none"
+    thinking: ThinkingSupport = ThinkingSupport.NONE
     context_window: int | None = Field(default=None, ge=1)
     max_output: int | None = Field(default=None, ge=1)
     #: 登记的参数：登记了什么，调用方就能传什么（没登记的网关去掉）
@@ -181,7 +208,7 @@ class CapsIO(BaseModel):
     #: 历史里同一个上游模型产生的思考块：keep 带回 / strip 去掉
     history_thinking: Literal["keep", "strip"] = "strip"
     #: 关闭思考时力度最高到多少（再高上游会 400）；空 = 不限
-    off_max_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    off_max_effort: EffortCap | None = None
 
 
 class PriceIO(BaseModel):
@@ -205,7 +232,7 @@ class RouteIn(BaseModel):
 
 class ModelUpdate(BaseModel):
     display_name: str = Field(default="", max_length=100)
-    visibility: Literal["public", "private"] = "private"
+    visibility: Visibility = "private"
     description: str = Field(default="", max_length=2000)
     #: 不传 = 只登记对话接口、不登记参数（新建时）/ 不改（修改时）
     caps: CapsIO | None = None
@@ -228,21 +255,18 @@ class RouteOut(BaseModel):
     priority: int
     weight: int
     param_style: str = "standard"
-    #: ok / cooling / abnormal / disabled
-    status: str
+    status: Health
 
 
 class MarketAdoptionInfo(BaseModel):
     """从模型市场添加的模型在本企业的情况。"""
 
     adoption_id: UUID
-    #: 市场里的状态：listed 上架中 / delisted 已下架（照常用）/ disabled 已停用
-    market_status: str
+    market_status: MarketStatus
     delist_reason: str | None = None
     #: 本企业是否停用了它
     adoption_enabled: bool = True
-    #: OPEN_DEFAULT 开通时 / TENANT 自己添加 / OPS_OFFER 运营提供 / MIGRATED 转来
-    adoption_source: str = "TENANT"
+    adoption_source: AdoptionSource = "TENANT"
     #: 本企业的上限：每分钟几次、同时几个（None = 不限）
     rpm: int | None = None
     concurrency: int | None = None
@@ -252,21 +276,19 @@ class ModelOut(BaseModel):
     id: UUID
     name: str
     display_name: str
-    visibility: str
+    visibility: Visibility
     description: str
     caps: CapsIO
     price: PriceIO
     enabled: bool
-    #: available / degraded（首选不可用，走备用）/ unavailable / disabled
-    status: str
+    status: ModelStatus
     routes: list[RouteOut] = Field(default_factory=list)
-    #: 普通用户看到的：public / granted
-    access: str | None = None
+    #: 只给普通用户
+    access: ModelAccess | None = None
     grants: list[GrantOut] | None = None
     #: 多少把 Key 勾选了它
     keys: int = 0
-    #: own 本企业登记的 / market 从模型市场添加的（能力、价格、上游改不了，没有线路）
-    source: str = "own"
+    source: ModelSource = "own"
     market: MarketAdoptionInfo | None = None
 
 
@@ -277,7 +299,7 @@ class GenericKeyOut(BaseModel):
     """一个通用参数：含义固定的那一套（模型登记时只能在它的范围里收窄）。"""
 
     key: str
-    type: str
+    type: ValueType
     label: str
     description: str
     choices: list[str] | None = None
@@ -349,11 +371,14 @@ class BlockIn(BaseModel):
     reason: str = Field(default="", max_length=200)
 
 
+#: Key 里勾选的模型还能不能用：disabled 模型停用了 / revoked 授权已收回 / missing 模型已删除
+type KeyModelState = Literal["ok", "disabled", "revoked", "missing"]
+
+
 class KeyModelOut(BaseModel):
     name: str
     display_name: str = ""
-    #: ok / disabled（模型停用）/ revoked（授权已收回）/ missing（模型已删除）
-    state: str
+    state: KeyModelState
 
 
 class KeyCapsOut(BaseModel):
@@ -366,7 +391,7 @@ class KeyCapsOut(BaseModel):
 
 class KeyOut(BaseModel):
     id: UUID
-    key_type: str
+    key_type: KeyType
     label: str
     #: 用户 Key 是持有人，客户端 Key 是对象名称
     name: str
@@ -374,7 +399,7 @@ class KeyOut(BaseModel):
     client_type: str | None = None
     client_code: str | None = None
     models: list[KeyModelOut]
-    status: str
+    status: KeyStatus
     block_reason: str = ""
     masked: str | None = None
     monthly_budget: Decimal | None = None
@@ -409,9 +434,9 @@ class CallOut(BaseModel):
     key_id: UUID | None
     key_kind: str
     session: str | None
-    entry_format: str
-    status: str
-    error_category: str | None
+    entry_format: Entry
+    status: CallStatus
+    error_category: ErrorCategory | None
     attempts: list[dict[str, Any]]
     first_content_ms: int | None
     duration_ms: int
@@ -453,8 +478,8 @@ class CallSummaryOut(BaseModel):
 class InternalModelOut(BaseModel):
     name: str
     display_name: str
-    #: 支持哪些接口：chat / embedding / rerank
-    interfaces: list[str] = Field(default_factory=lambda: ["chat"])
+    #: 支持哪些接口
+    interfaces: list[Interface] = Field(default=[Interface.CHAT])
     #: 登记的参数：编辑器按它显示要填的项，调用时只传这些 key
     params: list[ParamOut] = Field(default_factory=list)
     #: 第一条线路的供应商（只作展示）
@@ -463,16 +488,14 @@ class InternalModelOut(BaseModel):
     max_output_tokens: int | None = None
     supports_vision: bool = False
     capabilities: CapsIO = Field(default_factory=CapsIO)
-    #: public 全员可选 / private 授权后可选（应用替企业挑默认模型时只挑全员可选的）
-    visibility: str = "private"
-    #: own 本企业登记的 / market 从模型市场添加的
-    source: str = "own"
-    #: available / degraded（首选不可用，走备用）/ unavailable（没有一条线路能用，调用会报错）
+    #: 应用替企业挑默认模型时只挑全员可选的
+    visibility: Visibility = "private"
+    source: ModelSource = "own"
     status: ModelStatus = "available"
 
 
 #: pending_models = 待分配；blocked = 停用；no_models = 分配的模型都不可用了
-ClientKeyStatus = Literal["pending_models", "active", "blocked", "no_models"]
+type ClientKeyStatus = Literal["pending_models", "active", "blocked", "no_models"]
 
 
 class MeOut(BaseModel):
@@ -488,7 +511,6 @@ class InternalClientKeyOut(BaseModel):
     client_type: str
     client_code: str
     name: str
-    #: pending_models = 待分配；active；blocked = 停用；no_models = 分配的模型都不可用了
     status: ClientKeyStatus
     #: 原文：只有 active 时给
     key: str | None = None

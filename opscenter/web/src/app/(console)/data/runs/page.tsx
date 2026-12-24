@@ -24,8 +24,8 @@ export default function Page() {
 }
 
 function RunsPage() {
-  const [kind, setKind] = useState<BatchKind | "">("");
-  const paging = usePaging(kind);
+  const [kind, setKind] = useState<BatchKind | null>(null);
+  const paging = usePaging(kind ?? "");
   const q = useBatches(kind, paging.page);
   const overview = useOverview();
   const router = useRouter();
@@ -41,9 +41,9 @@ function RunsPage() {
       <ListToolbar>
         <Segmented
           value={kind}
-          onChange={(v) => setKind(v as BatchKind | "")}
+          onChange={setKind}
           options={[
-            { value: "", label: "全部" },
+            { value: null, label: "全部" },
             { value: "daily", label: "每日批次" },
             { value: "backfill", label: "补数据" },
           ]}

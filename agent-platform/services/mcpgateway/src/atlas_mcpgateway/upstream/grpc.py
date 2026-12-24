@@ -49,6 +49,7 @@ from . import (
     tool_result,
     trace_headers,
 )
+from .kinds import Effect, GrpcStream
 from .spec import Discovered, ToolBinding, UpstreamAuth, UpstreamSpec
 
 __all__ = [
@@ -109,7 +110,7 @@ _WELL_KNOWN: dict[str, dict[str, Any]] = {
 }
 
 
-def effect_of_method(method: str) -> str:
+def effect_of_method(method: str) -> Effect:
     if re.match(r"^(Get|List|Search|Query|Find|Export|Watch|Describe|Check)", method):
         return "read"
     if re.match(r"^(Delete|Remove|Purge|Drop)", method):
@@ -129,7 +130,7 @@ class Method:
 
     service: str
     method: str
-    stream: str
+    stream: GrpcStream
     request: str
     response: str
     name: str
@@ -141,7 +142,7 @@ class Method:
         return f"{self.service}/{self.method}"
 
     @property
-    def effect(self) -> str:
+    def effect(self) -> Effect:
         return effect_of_method(self.method)
 
     def mapping(self) -> dict[str, Any]:
@@ -313,7 +314,7 @@ def methods(data: bytes) -> list[Method]:
                 continue
             desc = pool.FindServiceByName(full)
             for m in desc.methods:
-                stream = (
+                stream: GrpcStream = (
                     "bidi"
                     if m.client_streaming and m.server_streaming
                     else "client"

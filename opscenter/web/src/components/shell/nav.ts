@@ -5,6 +5,7 @@
  *   有没有只读以上的级别；没有就不显示。能看但不能改的，按钮置灰、不隐藏（各页面按级别判）。
  * ★ 二级菜单可以分组（系统 › 运行资源 / 配置）：group 是分组名，不是链接；组里没有能看的菜单就不显示组名。
  */
+import type { Capability } from "@atlas/api-types/opscenter";
 import { type IconName } from "@atlas/ui";
 import { TENANT_MODULE, withCapability, type Access } from "@/lib/session";
 import type { SystemInfo } from "@/lib/types";
@@ -38,7 +39,7 @@ export interface Platform {
 const under = (prefix: string) => (p: string) => p === prefix || p.startsWith(`${prefix}/`);
 
 /** 声明了某种能力的系统里，有一个能看就显示 */
-const anySystemWith = (cap: string) => (c: NavCtx) =>
+const anySystemWith = (cap: Capability) => (c: NavCtx) =>
   withCapability(c.systems, cap).some((s) => c.access.read(s.module));
 
 export const PLATFORMS: Platform[] = [

@@ -23,13 +23,13 @@ import { useState } from "react";
 
 import { CopyAll, ErrorBox, Expiry, OBSERVER_TIP, OnceBox, Seats, TenantIcon, TenantTags } from "@/components/common";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
-import { QuotaEditor } from "@/components/quota";
+import { QuotaEditor, quotasBody } from "@/components/quota";
 import { useTenantActions } from "@/components/tenantActions";
-import { UC, api, sys } from "@/lib/api";
-import { GB, SOURCE_LABEL } from "@/lib/format";
+import { api, capacityOps, uc } from "@/lib/api";
+import { SOURCE_LABEL } from "@/lib/format";
 import { TENANT_MODULE, useAccess, useSystems, withCapability } from "@/lib/session";
 import { useTenants } from "@/lib/tenants";
-import type { AppInfo, OpenResult, Quotas, Tenant, TenantState } from "@/lib/types";
+import type { OpenResult, Quota, Tenant, TenantState } from "@/lib/types";
 
 export default function TenantsPage() {
   const router = useRouter();
@@ -143,15 +143,15 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
   const [form] = Form.useForm<OpenForm>();
   const { data: systems } = useSystems();
   const capacity = withCapability(systems, "capacity");
-  const apps = useQuery({ queryKey: ["apps"], queryFn: () => sys(UC).get<AppInfo[]>("/apps") });
+  const apps = useQuery({ queryKey: ["apps"], queryFn: () => uc.get("/apps") });
   const defaults = useQuery({
     queryKey: ["quota-defaults", capacity.map((s) => s.code)],
     enabled: capacity.length > 0,
     queryFn: async () =>
-      Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await sys(s.code).get<Quotas>("/quotas")).default] as const))),
+      Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await capacityOps(s.code).get("/quotas")).default] as const))),
   });
   /** 系统编码 → 单独定的份额（没在里面 = 用默认份额） */
-  const [custom, setCustom] = useState<Record<string, Record<string, number | null>>>({});
+  const [custom, setCustom] = useState<Record<string, Quota>>({});
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<OpenResult | null>(null);
@@ -165,20 +165,14 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
     setBusy(true);
     setError(null);
     try {
-      const quotas = Object.fromEntries(
-        Object.entries(custom).map(([code, q]) => [
-          code,
-          Object.fromEntries(Object.entries(q).map(([k, n]) => [k, n === null || n === undefined ? null : k === "storage_bytes" ? Math.round(n * GB) : n])),
-        ]),
-      );
-      const out = await api.post<OpenResult>("/tenants", {
+      const out = await api.post("/tenants", {
         code: v.code,
         name: v.name,
         admin: { account: v.admin_account, name: v.admin_name, email: v.admin_email },
         max_users: v.max_users || null,
         expires_at: v.expires_on ? new Date(`${v.expires_on}T23:59:59`).toISOString() : null,
         apps: v.apps ?? [],
-        quotas,
+        quotas: quotasBody(custom),
         setup,
       });
       setResult(out);
@@ -191,10 +185,10 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
   }
 
   if (result) {
-    const uc = (apps.data ?? []).find((a) => a.code === "usercenter")?.home_url ?? "/uc-ui";
+    const ucHome = (apps.data ?? []).find((a) => a.code === "usercenter")?.home_url ?? "/uc-ui";
     const rows: [string, string][] = result.tenant
       ? [
-          ["登录地址", `${window.location.origin}${uc.replace(/\/+$/, "")}/login`],
+          ["登录地址", `${window.location.origin}${ucHome.replace(/\/+$/, "")}/login`],
           ["企业代码", result.tenant.code],
           ["管理员账号", result.admin?.account ?? ""],
           ...(result.temp_password ? ([["临时密码", result.temp_password]] as [string, string][]) : []),

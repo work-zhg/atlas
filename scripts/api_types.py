@@ -7,7 +7,7 @@
 
     导出    每个服务 `python -m atlas_<服务> openapi`，不连库、不连 Redis
     检查    每个成功响应都要说清是什么（对象有哪些字段、数组里是什么）；流式、文件接口写
-            response_class（StreamingResponse、FileResponse）
+            response_class（StreamingResponse、FileResponse）。两个结构不能同名
     整理    tidy()：只留前端用得上的
     生成    openapi-typescript（packages/api-types 的开发依赖，要先 pnpm install）
 """
@@ -92,6 +92,11 @@ def undeclared(document: Schema) -> list[str]:
         for path, method, operation in _operations(document)
         if any(_vague(schema) for schema in _answers(operation))
     ]
+
+
+def namesakes(document: Schema) -> list[str]:
+    """同名的结构：框架会把模块路径拼进名字里来区分（atlas_x__api__flow__BindIn），前端没法用。"""
+    return [name for name in document["components"]["schemas"] if name.startswith("atlas_")]
 
 
 def _vague(schema: Schema) -> bool:
@@ -254,6 +259,11 @@ def main(argv: list[str]) -> int:
         f"{service}：没写明返回什么：{route}"
         for service, document in documents.items()
         for route in undeclared(document)
+    ]
+    problems += [
+        f"{service}：有两个结构同名，给其中一个改名：{name}"
+        for service, document in documents.items()
+        for name in namesakes(document)
     ]
     with tempfile.TemporaryDirectory() as tmp:
         files = generate(documents, Path(tmp))

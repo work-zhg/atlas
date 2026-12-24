@@ -37,6 +37,9 @@ LEGACY_SKILLS_ITEM = ("skill", "default_skills")
 
 Selection = dict[str, dict[str, bool]]
 
+#: 一个系统的份额 {哪一项: 多少}，None = 不限；有哪几项由系统自己定
+Quota = dict[str, int | None]
+
 
 class SetupItemOut(TypedDict):
     system: str

@@ -1061,7 +1061,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RevisionOut"][];
+                        "application/json": components["schemas"]["ConfigRevisionOut"][];
                     };
                 };
             };
@@ -1187,6 +1187,14 @@ export interface components {
             updated_by: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ConfigRevisionOut: {
+            version: number;
+            value: unknown | null;
+            note: string;
+            changed_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         DataKeyIn: {
             key: string;
@@ -1343,14 +1351,6 @@ export interface components {
             key: string;
             plaintexts: string[];
         };
-        RevisionOut: {
-            version: number;
-            value: unknown | null;
-            note: string;
-            changed_by: string;
-            /** Format: date-time */
-            created_at: string;
-        };
         RewrapRootOut: {
             rewrapped: number;
             current: string;
@@ -1420,6 +1420,7 @@ export type CallersPut = components['schemas']['CallersPut'];
 export type CiphertextIn = components['schemas']['CiphertextIn'];
 export type CiphertextsIn = components['schemas']['CiphertextsIn'];
 export type ConfigOut = components['schemas']['ConfigOut'];
+export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type DataKeyIn = components['schemas']['DataKeyIn'];
 export type DataKeyOut = components['schemas']['DataKeyOut'];
 export type DayUsage = components['schemas']['DayUsage'];
@@ -1444,7 +1445,6 @@ export type MeOut = components['schemas']['MeOut'];
 export type Operation = components['schemas']['Operation'];
 export type Outcome = components['schemas']['Outcome'];
 export type PlaintextsIn = components['schemas']['PlaintextsIn'];
-export type RevisionOut = components['schemas']['RevisionOut'];
 export type RewrapRootOut = components['schemas']['RewrapRootOut'];
 export type RewrappedOut = components['schemas']['RewrappedOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];

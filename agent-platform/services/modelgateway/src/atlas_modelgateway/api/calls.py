@@ -14,6 +14,7 @@ from fastapi import APIRouter, Query
 
 from ..auth import OperatorDep
 from ..calls import CallFilter
+from ..db.models import CallStatus
 from ..errors import Forbidden
 from ..keys import KeyService
 from .deps import (
@@ -58,7 +59,7 @@ async def list_calls(
     calls: CallsDep,
     scope: Literal["mine", "all"] = "mine",
     model: str | None = None,
-    status: Literal["ok", "error", "interrupted"] | None = None,
+    status: CallStatus | None = None,
     key_id: UUID | None = None,
     since: datetime | None = None,
     until: datetime | None = None,

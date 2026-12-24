@@ -17,7 +17,7 @@ import { App, Button, Empty, Form, Input, Modal, Select, Space, Tag, Tooltip } f
 import { useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP, OWNER_TIP } from "@/components/common";
-import { sys } from "@/lib/api";
+import { modelOps } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import type { ParamCatalog, ParamStyle } from "@/lib/types";
@@ -41,14 +41,14 @@ function coverage(style: ParamStyle): string[] {
 }
 
 function Styles({ code }: { code: string }) {
-  const ops = sys(code);
+  const ops = modelOps(code);
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const owner = acc.owner(acc.moduleOf(code));
   const key = ["param-catalog", code];
-  const q = useQuery({ queryKey: key, queryFn: () => ops.get<ParamCatalog>("/param-catalog") });
+  const q = useQuery({ queryKey: key, queryFn: () => ops.get("/param-catalog") });
   const [editing, setEditing] = useState<{ style?: ParamStyle } | null>(null);
   const styles = q.data?.styles ?? [];
 
@@ -185,7 +185,7 @@ function StyleForm({
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
-  const ops = sys(system);
+  const ops = modelOps(system);
   const [form] = Form.useForm<FormValues>();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -193,9 +193,9 @@ function StyleForm({
   const baseStyle = catalog.styles.find((x) => x.code === base);
 
   async function submit(v: FormValues) {
-    let templates: unknown;
+    let templates: ParamStyle["templates"];
     try {
-      templates = v.templates.trim() ? JSON.parse(v.templates) : {};
+      templates = v.templates.trim() ? (JSON.parse(v.templates) as ParamStyle["templates"]) : {};
     } catch (e) {
       setError(new Error(`模板不是合法的 JSON：${(e as Error).message}`));
       return;

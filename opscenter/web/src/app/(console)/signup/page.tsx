@@ -18,11 +18,11 @@ import { useEffect, useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP } from "@/components/common";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
-import { QuotaEditor } from "@/components/quota";
-import { UC, api, sys } from "@/lib/api";
-import { GB, dateTime } from "@/lib/format";
+import { QuotaEditor, quotasBody, quotasForm } from "@/components/quota";
+import { api, capacityOps, uc } from "@/lib/api";
+import { dateTime } from "@/lib/format";
 import { TENANT_MODULE, useAccess, useSystems, withCapability } from "@/lib/session";
-import type { AppInfo, Quotas, SignupRecord, SignupSettings, SignupStatus } from "@/lib/types";
+import type { Quota, SignupRecord, SignupSettings, SignupStatus } from "@/lib/types";
 
 export default function SignupPage() {
   const [tab, setTab] = useState("settings");
@@ -68,36 +68,23 @@ function toForm(s: SignupSettings): SettingsForm {
   };
 }
 
-/** 份额：接口里存储是字节，界面上按 GB 填 */
-function quotasIn(q: SignupSettings["plan"]["quotas"]): Record<string, Record<string, number | null>> {
-  return Object.fromEntries(
-    Object.entries(q).map(([code, v]) => [code, Object.fromEntries(Object.entries(v).map(([k, n]) => [k, n !== null && k === "storage_bytes" ? n / GB : n]))]),
-  );
-}
-
-function quotasOut(q: Record<string, Record<string, number | null>>): SignupSettings["plan"]["quotas"] {
-  return Object.fromEntries(
-    Object.entries(q).map(([code, v]) => [code, Object.fromEntries(Object.entries(v).map(([k, n]) => [k, n === null || n === undefined ? null : k === "storage_bytes" ? Math.round(n * GB) : n]))]),
-  );
-}
-
 function SettingsTab() {
   const acc = useAccess();
   const admin = acc.write(TENANT_MODULE);
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [form] = Form.useForm<SettingsForm>();
-  const q = useQuery({ queryKey: ["signup-settings"], queryFn: () => api.get<SignupSettings>("/signup/settings") });
+  const q = useQuery({ queryKey: ["signup-settings"], queryFn: () => api.get("/signup/settings") });
   const { data: systems } = useSystems();
   const capacity = withCapability(systems, "capacity");
   // 应用目录归用户中心模块：没有它的级别时只显示方案里的应用编码
-  const apps = useQuery({ queryKey: ["apps"], queryFn: () => sys(UC).get<AppInfo[]>("/apps"), retry: false });
+  const apps = useQuery({ queryKey: ["apps"], queryFn: () => uc.get("/apps"), retry: false });
   const defaults = useQuery({
     queryKey: ["quota-defaults", capacity.map((s) => s.code)],
     enabled: capacity.length > 0,
-    queryFn: async () => Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await sys(s.code).get<Quotas>("/quotas")).default] as const))),
+    queryFn: async () => Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await capacityOps(s.code).get("/quotas")).default] as const))),
   });
-  const [custom, setCustom] = useState<Record<string, Record<string, number | null>>>({});
+  const [custom, setCustom] = useState<Record<string, Quota>>({});
   const setupItems = useSetupItems();
   /** 初始化开关：只存改过默认的项（以后新加的项按它的默认） */
   const [setup, setSetup] = useState<SetupSelection>({});
@@ -108,7 +95,7 @@ function SettingsTab() {
   useEffect(() => {
     if (!s) return;
     form.setFieldsValue(toForm(s));
-    setCustom(quotasIn(s.plan.quotas));
+    setCustom(quotasForm(s.plan.quotas));
     setSetup(s.plan.setup ?? {});
   }, [s, form]);
 
@@ -123,13 +110,13 @@ function SettingsTab() {
     setBusy(true);
     setError(null);
     try {
-      await api.put<SignupSettings>("/signup/settings", {
+      await api.put("/signup/settings", {
         enabled: v.enabled,
         plan: {
           apps: v.apps ?? [],
           max_users: v.max_users ?? null,
           valid_days: v.valid_days ?? null,
-          quotas: quotasOut(custom),
+          quotas: quotasBody(custom),
           setup,
         },
         limits: { checks_per_ip_minute: v.checks_per_ip_minute, submits_per_ip_hour: v.submits_per_ip_hour, signups_per_day: v.signups_per_day },
@@ -276,7 +263,7 @@ function RecordsTab() {
   const q = useInfiniteQuery({
     queryKey: ["signup-records", filter],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => api.get<SignupRecord[]>("/signup/records", { ip: filter || undefined, before: pageParam, limit: PAGE }),
+    queryFn: ({ pageParam }) => api.get("/signup/records", { ip: filter || undefined, before: pageParam, limit: PAGE }),
     getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1]!.created_at : undefined),
   });
   const rows = q.data?.pages.flat() ?? [];

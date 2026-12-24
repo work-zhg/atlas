@@ -12,14 +12,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, InputNumber, Modal, Space, Tag } from "antd";
 import { useState } from "react";
 
+import type { AdoptionSource } from "@atlas/api-types/modelgateway";
 import { INTERFACE_LABEL } from "@atlas/model-params-ui";
 
 import { OBSERVER_TIP } from "@/components/common";
-import { sys } from "@/lib/api";
+import { modelOps } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import type { MarketCaps, MarketLimit, MarketModel, MarketStatus } from "@/lib/types";
 
-export const ADOPTION_SOURCE: Record<string, string> = {
+const ADOPTION_SOURCE: Record<AdoptionSource, string> = {
   OPEN_DEFAULT: "开通时自动添加",
   TENANT: "企业自己添加",
   OPS_OFFER: "运营提供",
@@ -28,7 +29,7 @@ export const ADOPTION_SOURCE: Record<string, string> = {
 
 /** 模型支持的接口（中文） */
 export function interfacesText(caps: Pick<MarketCaps, "interfaces">): string {
-  return caps.interfaces.map((i) => INTERFACE_LABEL[i] ?? i).join("、");
+  return caps.interfaces.map((i) => INTERFACE_LABEL[i]).join("、");
 }
 
 export function limitText(l: MarketLimit): string {
@@ -110,7 +111,7 @@ export function TenantMarket({ system, tenantId, admin }: { system: string; tena
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const key = ["tenant-market", system, tenantId];
-  const q = useQuery({ queryKey: key, queryFn: () => sys(system).get<MarketModel[]>(`/market/tenants/${tenantId}/adoptions`) });
+  const q = useQuery({ queryKey: key, queryFn: () => modelOps(system).get(`/market/tenants/${tenantId}/adoptions`) });
   const [limiting, setLimiting] = useState<MarketModel | null>(null);
 
   async function act(fn: () => Promise<unknown>, ok: string) {
@@ -131,7 +132,7 @@ export function TenantMarket({ system, tenantId, admin }: { system: string; tena
       okText: "撤回",
       okButtonProps: { danger: true },
       content: "这个企业的模型列表里不再有它，分配了它的 Key 里它不再生效（智能体会调用失败）。用于企业滥用、或协商后收回；会记运营审计。",
-      onOk: () => act(() => sys(system).del(`/market/tenants/${tenantId}/adoptions/${m.adoption!.id}`), "已撤回"),
+      onOk: () => act(() => modelOps(system).del(`/market/tenants/${tenantId}/adoptions/${m.adoption!.id}`), "已撤回"),
     });
 
   return (
@@ -160,7 +161,7 @@ export function TenantMarket({ system, tenantId, admin }: { system: string; tena
             title: "怎么添加的",
             render: (_, m) => (
               <div>
-                {ADOPTION_SOURCE[m.adoption!.source] ?? m.adoption!.source}
+                {ADOPTION_SOURCE[m.adoption!.source]}
                 <div className="ops-sub">{dateTime(m.adoption!.created_at)}</div>
               </div>
             ),
@@ -205,9 +206,9 @@ export function TenantMarket({ system, tenantId, admin }: { system: string; tena
           title={`这个企业用 ${limiting.display_name} 的上限`}
           value={limiting.adoption!.limit}
           hint={`默认是 ${limitText(limiting.limit)}。给付费客户、内部团队调高；用得太凶的调低。留空的一项用默认值`}
-          onSave={(v) => act(() => sys(system).patch(`/market/tenants/${tenantId}/adoptions/${limiting.adoption!.id}`, v), "上限已保存")}
+          onSave={(v) => act(() => modelOps(system).patch(`/market/tenants/${tenantId}/adoptions/${limiting.adoption!.id}`, v), "上限已保存")}
           onReset={() =>
-            act(() => sys(system).patch(`/market/tenants/${tenantId}/adoptions/${limiting.adoption!.id}`, { rpm: null, concurrency: null }), "已恢复默认上限")
+            act(() => modelOps(system).patch(`/market/tenants/${tenantId}/adoptions/${limiting.adoption!.id}`, { rpm: null, concurrency: null }), "已恢复默认上限")
           }
           onClose={() => setLimiting(null)}
         />

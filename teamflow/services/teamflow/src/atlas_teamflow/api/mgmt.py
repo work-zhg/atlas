@@ -591,7 +591,7 @@ class ProjectPatch(BaseModel):
     archived: bool | None = None
 
 
-class BindIn(BaseModel):
+class BindTemplateIn(BaseModel):
     template_id: UUID
 
 
@@ -707,7 +707,7 @@ async def update_project(
 
 @router.post("/projects/{project_id}/templates", status_code=201)
 async def bind_template(
-    project_id: UUID, body: BindIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
+    project_id: UUID, body: BindTemplateIn, p: PrincipalDep, access: AccessDep, svc: ServicesDep
 ) -> dict[str, bool]:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)

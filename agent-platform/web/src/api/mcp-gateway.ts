@@ -11,6 +11,7 @@
  * ★ 「被哪些智能体引用」只有 Atlas 知道：仍然走 Atlas 的 /v1/mcp/servers/{名字}（api/catalog.ts）。
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { GrpcStream } from "@atlas/api-types/mcpgateway";
 import type { GwCredential, GwCredentialIn, GwEffect, GwKind, GwRestMapping, GwVisibility } from "@atlas/mcp-forms-ui";
 
 import { mcpGatewayHttp as gw } from "@/lib/http";
@@ -99,8 +100,7 @@ export interface GwDiscoveredTool {
   description: string;
   effect: GwEffect;
   input_schema: Record<string, unknown>;
-  /** gRPC：unary | server | client | bidi */
-  stream?: string | null;
+  stream: GrpcStream | null;
   unsupported?: string | null;
   issues: string[];
   /** 重新导入时：服务里已经有同名的工具 */

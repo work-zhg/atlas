@@ -6,7 +6,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { PAGE_SIZE } from "@atlas/ui";
 
 import { api } from "./api";
-import type { Tenant, TenantPage, TenantState } from "./types";
+import type { TenantState } from "./types";
 
 const ROOT = ["tenants"] as const;
 
@@ -17,16 +17,13 @@ interface Query {
   limit?: number;
 }
 
-function path({ q, state = "all", page = 1, limit = PAGE_SIZE }: Query): string {
-  const p = new URLSearchParams({ state, limit: String(limit), offset: String((page - 1) * limit) });
-  if (q) p.set("q", q);
-  return `/tenants?${p}`;
-}
+const pageOf = ({ q, state = "all", page = 1, limit = PAGE_SIZE }: Query) =>
+  api.get("/tenants", { q, state, limit, offset: (page - 1) * limit });
 
 export function useTenants(query: Query, opts: { refetchInterval?: number; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [...ROOT, "page", query],
-    queryFn: () => api.get<TenantPage>(path(query)),
+    queryFn: () => pageOf(query),
     placeholderData: keepPreviousData,
     ...opts,
   });
@@ -36,7 +33,7 @@ export function useTenants(query: Query, opts: { refetchInterval?: number; enabl
 export function useTenantsInProgress() {
   return useQuery({
     queryKey: [...ROOT, "in-progress"],
-    queryFn: () => api.get<Tenant[]>("/tenants/in-progress"),
+    queryFn: () => api.get("/tenants/in-progress"),
     refetchInterval: 10_000,
   });
 }
@@ -47,9 +44,7 @@ export function useTenantsById(ids: string[]) {
   return useQuery({
     queryKey: [...ROOT, "by-id", wanted],
     queryFn: async () => {
-      const p = new URLSearchParams({ limit: "200" });
-      wanted.forEach((id) => p.append("ids", id));
-      const { data } = await api.get<TenantPage>(`/tenants?${p}`);
+      const { data } = await api.get("/tenants", { ids: wanted, limit: 200 });
       return new Map(data.map((t) => [t.id, t]));
     },
     enabled: wanted.length > 0,
@@ -62,7 +57,7 @@ export function useTenantsById(ids: string[]) {
 export async function allActiveTenantIds(): Promise<string[]> {
   const ids: string[] = [];
   for (let page = 1; ; page++) {
-    const { data, total } = await api.get<TenantPage>(path({ state: "active", page, limit: 200 }));
+    const { data, total } = await pageOf({ state: "active", page, limit: 200 });
     ids.push(...data.map((t) => t.id));
     if (!data.length || ids.length >= total) return ids;
   }

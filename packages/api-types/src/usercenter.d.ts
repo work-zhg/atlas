@@ -5377,7 +5377,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RevisionOut"][];
+                        "application/json": components["schemas"]["ConfigRevisionOut"][];
                     };
                 };
             };
@@ -5667,6 +5667,14 @@ export interface components {
             updated_by: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ConfigRevisionOut: {
+            version: number;
+            value: unknown | null;
+            note: string;
+            changed_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         DataBatchWrite: {
             data_code: string;
@@ -6437,14 +6445,6 @@ export interface components {
         RefreshBody: {
             refresh_token: string;
         };
-        RevisionOut: {
-            version: number;
-            value: unknown | null;
-            note: string;
-            changed_by: string;
-            /** Format: date-time */
-            created_at: string;
-        };
         RoleCreate: {
             name: string;
             code: string;
@@ -6801,6 +6801,7 @@ export type CatalogSource = components['schemas']['CatalogSource'];
 export type CheckBatch = components['schemas']['CheckBatch'];
 export type CheckBody = components['schemas']['CheckBody'];
 export type ConfigOut = components['schemas']['ConfigOut'];
+export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type DataBatchWrite = components['schemas']['DataBatchWrite'];
 export type DataCodes = components['schemas']['DataCodes'];
 export type DataCounts = components['schemas']['DataCounts'];
@@ -6916,7 +6917,6 @@ export type PositionOut = components['schemas']['PositionOut'];
 export type PositionRoleOut = components['schemas']['PositionRoleOut'];
 export type PositionUpdate = components['schemas']['PositionUpdate'];
 export type RefreshBody = components['schemas']['RefreshBody'];
-export type RevisionOut = components['schemas']['RevisionOut'];
 export type RoleCreate = components['schemas']['RoleCreate'];
 export type RoleDetailOut = components['schemas']['RoleDetailOut'];
 export type RoleGrantsOut = components['schemas']['RoleGrantsOut'];

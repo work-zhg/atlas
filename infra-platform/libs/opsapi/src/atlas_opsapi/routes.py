@@ -37,12 +37,12 @@ logger = logging.getLogger(__name__)
 PREFIX = "/ops/v1"
 
 
-class PurgeOut(TypedDict):
+class TenantPurgeOut(TypedDict):
     deleted: dict[str, int]
     remaining: bool
 
 
-def _report_out(report: PurgeReport) -> PurgeOut:
+def _report_out(report: PurgeReport) -> TenantPurgeOut:
     return {"deleted": dict(report.deleted), "remaining": report.remaining}
 
 
@@ -114,7 +114,7 @@ class OpsRoutes:
             raise HTTPException(409, str(exc)) from exc
         return {"tenant_uuid": str(tenant_uuid), "setup": [o.view() for o in outcomes]}
 
-    async def delete(self, tenant_uuid: UUID, request: Request) -> PurgeOut:
+    async def delete(self, tenant_uuid: UUID, request: Request) -> TenantPurgeOut:
         stamp = await self._guard.verify(request)
         logger.info(
             "运营接口：删除租户 %s 的数据（%s，步骤 %s）",

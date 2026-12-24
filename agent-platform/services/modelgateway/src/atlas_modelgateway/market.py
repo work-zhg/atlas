@@ -29,7 +29,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .accounts import AccountInput, AccountService, probe_interface
 from .audit import AuditLog
-from .db.models import GwApiKey, GwMarketAdoption, GwMarketModel
+from .db.models import (
+    AdoptionSource,
+    GwApiKey,
+    GwMarketAdoption,
+    GwMarketModel,
+    MarketStatus,
+    Visibility,
+)
 from .errors import Conflict, Invalid, NotFound
 from .kms import KmsSecret, ModelSecrets
 from .market_repository import MarketRepository
@@ -59,7 +66,11 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-STATUS_TEXT = {"listed": "上架中", "delisted": "已下架", "disabled": "已停用"}
+STATUS_TEXT: dict[MarketStatus, str] = {
+    "listed": "上架中",
+    "delisted": "已下架",
+    "disabled": "已停用",
+}
 
 
 @dataclass(frozen=True)
@@ -108,7 +119,7 @@ class Adoption:
         return self.market.price
 
     @property
-    def visibility(self) -> str:
+    def visibility(self) -> Visibility:
         return self.adoption.visibility
 
     @property
@@ -245,8 +256,8 @@ class MarketService:
         self,
         model_uuid: UUID,
         *,
-        visibility: str = "public",
-        source: str = "TENANT",
+        visibility: Visibility = "public",
+        source: AdoptionSource = "TENANT",
         actor: str,
     ) -> GwMarketAdoption:
         model = await self.model(model_uuid)
@@ -267,7 +278,12 @@ class MarketService:
         return row
 
     async def _add(
-        self, models: Sequence[GwMarketModel], *, visibility: str, source: str, actor: str
+        self,
+        models: Sequence[GwMarketModel],
+        *,
+        visibility: Visibility,
+        source: AdoptionSource,
+        actor: str,
     ) -> list[GwMarketAdoption]:
         """登记本企业添加了这几个，一次写完。能不能加由调用方先判断。"""
         rows = [
@@ -303,7 +319,7 @@ class MarketService:
         self,
         uuid: UUID,
         *,
-        visibility: str | None = None,
+        visibility: Visibility | None = None,
         enabled: bool | None = None,
         actor: str,
     ) -> GwMarketAdoption:
@@ -342,7 +358,7 @@ class MarketService:
         AuditLog.record(self.session, actor=actor, action=action, target=f"model:{model.name}")
         self._changed_in_tenant(model.name)
 
-    async def adopt_defaults(self, *, source: str, actor: str) -> list[GwMarketModel]:
+    async def adopt_defaults(self, *, source: AdoptionSource, actor: str) -> list[GwMarketModel]:
         """添加全部上架中、且「开通时默认添加」的市场模型（已经添加过、和本企业模型重名的跳过）。"""
         done = {a.market_model_uuid for a in await self.adoptions()}
         own = await self.repo.own_names()
@@ -412,7 +428,7 @@ class MarketService:
         return row
 
     async def set_status(
-        self, uuid: UUID, status: str, *, reason: str = "", actor: str
+        self, uuid: UUID, status: MarketStatus, *, reason: str = "", actor: str
     ) -> GwMarketModel:
         row = await self.model(uuid)
         if status not in STATUS_TEXT:

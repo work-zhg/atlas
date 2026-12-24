@@ -8,14 +8,20 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from atlas_ucclient import GrantInfo
+from atlas_ucclient import GrantInfo, SubjectType
 
-from ..accounts import AccountStatus
+from ..accounts import AccountStatus, Health
 from ..db.models import GwAccount, GwApiKey, GwModel, GwModelCall, GwParamStyle, GwRoute
 from ..keys import mask
 from ..provider import ProviderCatalog, ProviderSpec
 from ..shared.health import RouteHealth
-from ..shared.kernel import Interface, ModelCaps, Price, ThinkingSupport
+from ..shared.kernel import (
+    Egress,
+    Entry,
+    ErrorCategory,
+    ModelCaps,
+    Price,
+)
 from ..shared.params import GENERIC_KEYS, ParamSpec, ValueType
 from .schemas import (
     AccountOut,
@@ -23,12 +29,15 @@ from .schemas import (
     CapsIO,
     GenericKeyOut,
     GrantOut,
+    GrantSubjectType,
     InternalModelOut,
     IssueOut,
     KeyCapsOut,
     KeyModelOut,
+    KeyModelState,
     KeyOut,
     MarketAdoptionInfo,
+    ModelAccess,
     ModelOut,
     ModelStatus,
     ParamOut,
@@ -60,7 +69,7 @@ def provider_out(spec: ProviderSpec) -> ProviderOut:
     return ProviderOut(
         code=spec.name,
         name=spec.display_name,
-        formats=[f.value for f in spec.formats],
+        formats=list(spec.formats),
         endpoints={f.value: spec.endpoints.get(f, "") for f in spec.formats},
         can_balance=bool(spec.balance_url),
         can_list_models=spec.list_models,
@@ -77,7 +86,7 @@ def account_out(
 ) -> AccountOut:
     issue = (
         IssueOut(
-            kind=status.issue.issue.value,
+            kind=status.issue.issue,
             since=datetime.fromtimestamp(status.issue.since),
             message=status.issue.message,
         )
@@ -91,7 +100,7 @@ def account_out(
         provider_name=catalog.spec(row.provider).display_name,
         endpoints=dict(row.endpoints or {}),
         secret_masked=f"…{row.secret_tail}" if row.secret_tail else None,
-        egress=row.egress,
+        egress=Egress(row.egress),
         first_content_timeout_s=row.first_content_timeout_s,
         balance_alert=row.balance_alert,
         balance=row.balance,
@@ -112,10 +121,10 @@ def account_out(
 
 def caps_io(caps: ModelCaps) -> CapsIO:
     return CapsIO(
-        interfaces=sorted(i.value for i in caps.interfaces),
+        interfaces=sorted(caps.interfaces),
         vision=caps.vision,
         tools=caps.tools,
-        thinking=caps.thinking.value,
+        thinking=caps.thinking,
         context_window=caps.context_window,
         max_output=caps.max_output,
         params=[ParamSpecIO(**p.to_json()) for p in caps.params],
@@ -127,10 +136,10 @@ def caps_io(caps: ModelCaps) -> CapsIO:
 def caps_from_io(body: CapsIO) -> ModelCaps:
     """接口的能力 → ModelCaps（参数按 ParamSpec.from_json 读：通用参数的类型跟着通用参数走）。"""
     return ModelCaps(
-        interfaces=frozenset(Interface(i) for i in body.interfaces),
+        interfaces=frozenset(body.interfaces),
         vision=body.vision,
         tools=body.tools,
-        thinking=ThinkingSupport(body.thinking),
+        thinking=body.thinking,
         context_window=body.context_window,
         max_output=body.max_output,
         params=tuple(ParamSpec.from_json(p.model_dump()) for p in body.params),
@@ -147,7 +156,7 @@ def generic_keys_out() -> list[GenericKeyOut]:
     return [
         GenericKeyOut(
             key=g.key,
-            type=g.type.value,
+            type=g.type,
             label=g.label,
             description=g.description,
             choices=list(g.choices) if g.type is ValueType.ENUM else None,
@@ -183,13 +192,13 @@ def _price_io(price: Price) -> PriceIO:
 
 async def route_states(
     routes: Sequence[GwRoute], accounts: Mapping[UUID, GwAccount], health: RouteHealth
-) -> dict[UUID, str]:
+) -> dict[UUID, Health]:
     """各线路此刻的状态：disabled（账号停用或已删）/ abnormal（账号异常）/ cooling / ok。"""
     cooling, issues = await health.lookup(
         [r.uuid for r in routes], list({r.account_uuid for r in routes})
     )
     now = datetime.now(UTC).timestamp()
-    out: dict[UUID, str] = {}
+    out: dict[UUID, Health] = {}
     for r in routes:
         account = accounts.get(r.account_uuid)
         if account is None or not account.enabled:
@@ -203,7 +212,7 @@ async def route_states(
     return out
 
 
-async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> dict[UUID, str]:
+async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> dict[UUID, Health]:
     """市场模型只有一条线路，网关按市场模型的 uuid 记冷却和异常（gateway/config.py）。"""
     ids = list(market_uuids)
     cooling, issues = await health.lookup(ids, ids)
@@ -214,7 +223,7 @@ async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> di
     }
 
 
-def model_status(enabled: bool, states: Sequence[str]) -> ModelStatus:
+def model_status(enabled: bool, states: Sequence[Health]) -> ModelStatus:
     """states 按线路优先级排好。没有一条线路是 ok 就是不可用，首选不是 ok 是走备用。"""
     if not enabled:
         return "disabled"
@@ -229,10 +238,10 @@ def model_out(
     row: GwModel,
     routes: list[GwRoute],
     accounts: Mapping[UUID, GwAccount],
-    route_status: Mapping[UUID, str],
+    route_status: Mapping[UUID, Health],
     *,
     admin: bool,
-    access: str | None = None,
+    access: ModelAccess | None = None,
     grants: list[GrantOut] | None = None,
     keys: int = 0,
 ) -> ModelOut:
@@ -276,7 +285,7 @@ def model_out(
 def market_model_out(
     view: Any,
     *,
-    access: str | None = None,
+    access: ModelAccess | None = None,
     grants: list[GrantOut] | None = None,
     keys: int = 0,
 ) -> ModelOut:
@@ -310,12 +319,15 @@ def market_model_out(
     )
 
 
+_SUBJECT: dict[SubjectType, GrantSubjectType] = {"USER": "user", "DEPT": "dept"}
+
+
 def grant_out(raw: GrantInfo) -> GrantOut:
     """用户中心的一条授权 → 授权行。"""
     subject = raw["subject"]
     return GrantOut(
         id=raw["id"],
-        subject_type=subject["type"].lower(),
+        subject_type=_SUBJECT[subject["type"]],
         subject_id=subject["id"],
         subject_name=subject["name"],
         include_sub=raw["include_sub"],
@@ -332,7 +344,7 @@ def key_out(
 ) -> KeyOut:
     effective = set(key.effective_models or [])
 
-    def state(name: str) -> str:
+    def state(name: str) -> KeyModelState:
         row = models.get(name)
         if row is None:
             return "missing"
@@ -382,7 +394,7 @@ def internal_model_out(
     return InternalModelOut(
         name=row.name,
         display_name=row.display_name or row.name,
-        interfaces=sorted(i.value for i in caps.interfaces),
+        interfaces=sorted(caps.interfaces),
         params=params_out(caps),
         provider=provider,
         max_input_tokens=caps.context_window,
@@ -403,9 +415,9 @@ def call_out(row: GwModelCall) -> CallOut:
         key_id=row.key_uuid,
         key_kind=row.key_kind,
         session=row.session_key,
-        entry_format=row.entry_format,
+        entry_format=Entry(row.entry_format),
         status=row.status,
-        error_category=row.error_category,
+        error_category=ErrorCategory(row.error_category) if row.error_category else None,
         attempts=list(row.attempts or []),
         first_content_ms=row.first_content_ms,
         duration_ms=row.duration_ms,

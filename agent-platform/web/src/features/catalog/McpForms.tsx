@@ -103,7 +103,7 @@ export function DiscoveredTable({
             render: (_, t) => (
               <span>
                 <code>{t.label}</code>
-                {t.stream && t.stream !== "unary" && <Tag style={{ marginLeft: 6 }}>{STREAM_LABEL[t.stream] ?? t.stream}</Tag>}
+                {t.stream && t.stream !== "unary" && <Tag style={{ marginLeft: 6 }}>{STREAM_LABEL[t.stream]}</Tag>}
               </span>
             ),
           },

@@ -44,7 +44,7 @@ export default function SystemsPage() {
       onOk: async () => {
         setBusy(code);
         try {
-          const out = await api.post<{ started: number; skipped: string[] }>(`/systems/${code}/backfill`);
+          const out = await api.post(`/systems/${code}/backfill`);
           message.success(
             `已为 ${out.started} 个租户发起补建` + (out.skipped.length ? `；${out.skipped.join("、")} 还有进行中的操作，之后再补一次` : ""),
           );

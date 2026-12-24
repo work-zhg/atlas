@@ -26,7 +26,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .audit import AuditLog
-from .db.models import GwAccount, GwModel, GwRoute
+from .db.models import GwAccount, GwModel, GwRoute, Visibility
 from .errors import Conflict, Invalid, NotFound
 from .notify import ConfigNotifier
 from .perms import Grant, Permissions
@@ -55,7 +55,7 @@ class RouteInput:
 @dataclass(frozen=True)
 class ModelInput:
     display_name: str
-    visibility: str = "private"
+    visibility: Visibility = "private"
     description: str = ""
     #: None = 新建时只登记对话接口、不登记参数；修改时不改
     caps: ModelCaps | None = None

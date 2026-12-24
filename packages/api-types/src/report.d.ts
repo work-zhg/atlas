@@ -1735,7 +1735,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PurgeOut"];
+                        "application/json": components["schemas"]["TenantPurgeOut"];
                     };
                 };
             };
@@ -1901,7 +1901,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RevisionOut"][];
+                        "application/json": components["schemas"]["ConfigRevisionOut"][];
                     };
                 };
             };
@@ -2121,6 +2121,14 @@ export interface components {
             updated_by: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ConfigRevisionOut: {
+            version: number;
+            value: unknown | null;
+            note: string;
+            changed_by: string;
+            /** Format: date-time */
+            created_at: string;
         };
         /** @enum {string} */
         ConnSource: "own" | "provided";
@@ -2557,12 +2565,6 @@ export interface components {
             published: boolean;
             version: number;
         };
-        PurgeOut: {
-            deleted: {
-                [key: string]: number;
-            };
-            remaining: boolean;
-        };
         QueryFailureOut: {
             code: components["schemas"]["FailureCode"];
             message: string;
@@ -2605,14 +2607,6 @@ export interface components {
             metric: string | null;
             data_type: components["schemas"]["DataType"] | null;
         };
-        RevisionOut: {
-            version: number;
-            value: unknown | null;
-            note: string;
-            changed_by: string;
-            /** Format: date-time */
-            created_at: string;
-        };
         RollbackIn: {
             to_version: number;
             expected_version: number;
@@ -2630,9 +2624,11 @@ export interface components {
         };
         SetupOutcomeOut: {
             item: string;
-            status: string;
+            status: components["schemas"]["SetupStatus"];
             note: string;
         };
+        /** @enum {string} */
+        SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
         /** @description 对这张图不起作用的一个筛选器，和原因。 */
         SkippedFilter: {
             filter: string;
@@ -2701,6 +2697,12 @@ export interface components {
         TenantCreatedOut: {
             tenant_uuid: string;
             setup: components["schemas"]["SetupOutcomeOut"][];
+        };
+        TenantPurgeOut: {
+            deleted: {
+                [key: string]: number;
+            };
+            remaining: boolean;
         };
         /** @enum {string} */
         TestFailure: "unsafe_address" | "unreachable" | "auth_failed" | "no_database" | "failed";
@@ -2805,6 +2807,7 @@ export type Compare = components['schemas']['Compare'];
 export type Condition = components['schemas']['Condition'];
 export type ConditionInput = components['schemas']['ConditionInput'];
 export type ConfigOut = components['schemas']['ConfigOut'];
+export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type ConnSource = components['schemas']['ConnSource'];
 export type ConnStatus = components['schemas']['ConnStatus'];
 export type ConnectionDatasets = components['schemas']['ConnectionDatasets'];
@@ -2860,17 +2863,16 @@ export type PreviewIn = components['schemas']['PreviewIn'];
 export type PreviewOut = components['schemas']['PreviewOut'];
 export type ProvidedConnectionIn = components['schemas']['ProvidedConnectionIn'];
 export type PublishIn = components['schemas']['PublishIn'];
-export type PurgeOut = components['schemas']['PurgeOut'];
 export type QueryFailureOut = components['schemas']['QueryFailureOut'];
 export type QueryIn = components['schemas']['QueryIn'];
 export type QueryResult = components['schemas']['QueryResult'];
 export type RegisteredOut = components['schemas']['RegisteredOut'];
 export type ResultColumn = components['schemas']['ResultColumn'];
-export type RevisionOut = components['schemas']['RevisionOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
+export type SetupStatus = components['schemas']['SetupStatus'];
 export type SkippedFilter = components['schemas']['SkippedFilter'];
 export type Sort = components['schemas']['Sort'];
 export type SortInput = components['schemas']['SortInput'];
@@ -2884,6 +2886,7 @@ export type TableColumnsOut = components['schemas']['TableColumnsOut'];
 export type TableDrift = components['schemas']['TableDrift'];
 export type TableRow = components['schemas']['TableRow'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
+export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
 export type TestFailure = components['schemas']['TestFailure'];
 export type TestReportOut = components['schemas']['TestReportOut'];
 export type TimeGrain = components['schemas']['TimeGrain'];

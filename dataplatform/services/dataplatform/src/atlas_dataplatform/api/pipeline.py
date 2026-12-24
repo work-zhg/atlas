@@ -10,17 +10,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import date, datetime
+from datetime import date
 from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
+from atlas_base import iso
 from atlas_opsapi import OperatorStamp
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, StringConstraints
 
-from ..catalog import Layer, TaskGraph
-from ..runs import RunAttempt, TaskRun
-from ..schedule import Backfill, BackfillPlan, Batch, BatchKind
+from ..alerts import AlertKind
+from ..catalog import Layer, SourceStatus, TaskGraph
+from ..release import CheckLevel
+from ..runs import FailureKind, Outcome, RunAttempt, RunStatus, TaskRun
+from ..schedule import Backfill, BackfillPlan, BackfillStatus, Batch, BatchKind, BatchStatus
 from ..wiring import DataPlatform
 
 __all__ = ["PipelineRoutes"]
@@ -39,10 +42,6 @@ class BackfillIn(BaseModel):
     date_to: date
     with_downstream: bool = True
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-
-
-def _at(value: datetime | None) -> str | None:
-    return value.isoformat() if value else None
 
 
 class TopicOut(TypedDict):
@@ -72,18 +71,14 @@ class BatchesOut(TypedDict):
 class BatchOut(TypedDict):
     batch_uuid: UUID
     biz_date: date
-    kind: str
+    kind: BatchKind
     backfill_uuid: UUID | None
-    status: str
-    opened_at: str | None
+    status: BatchStatus
+    opened_at: str
     finished_at: str | None
     total: int
     succeeded: int
     failed: int
-
-
-class PipelineBatchOut(BatchOut):
-    runs: list[dict[str, object]]
 
 
 class RunOut(TypedDict):
@@ -91,22 +86,32 @@ class RunOut(TypedDict):
     batch_uuid: UUID
     task: str | None
     title: str
-    layer: str | None
+    layer: Layer | None
     biz_date: date
-    status: str
+    status: RunStatus
     attempt_no: int
     retry_at: str | None
     started_at: str | None
     finished_at: str | None
     progress_at: str | None
-    failure_kind: str | None
+    failure_kind: FailureKind | None
     error: str | None
+
+
+class BatchRunOut(RunOut):
+    """批次里的一条运行；waits_for：还在等哪几条。"""
+
+    waits_for: list[UUID]
+
+
+class PipelineBatchOut(BatchOut):
+    runs: list[BatchRunOut]
 
 
 class PipelineRunCheck(TypedDict):
     attempt_no: int
     code: str
-    level: str
+    level: CheckLevel
     passed: bool
     message: str
 
@@ -119,8 +124,8 @@ class PipelineRunOut(RunOut):
 class AttemptOut(TypedDict):
     attempt_no: int
     worker: str
-    outcome: str | None
-    started_at: str | None
+    outcome: Outcome | None
+    started_at: str
     finished_at: str | None
     rows_read: int | None
     rows_written: int | None
@@ -132,7 +137,7 @@ class TableRow(TypedDict):
     code: str
     title: str
     description: str
-    layer: str
+    layer: Layer
     published: bool
     latest: date | None
     upstreams: list[str]
@@ -146,7 +151,7 @@ class TablesOut(TypedDict):
 class SourceRow(TypedDict):
     source_uuid: UUID
     code: str
-    status: str
+    status: SourceStatus
     reason: str | None
     checked_at: str | None
 
@@ -158,11 +163,11 @@ class SourcesOut(TypedDict):
 
 class AlertRow(TypedDict):
     alert_uuid: UUID
-    kind: str
+    kind: AlertKind
     message: str
     biz_date: date | None
     batch_uuid: UUID | None
-    created_at: str | None
+    created_at: str
 
 
 class AlertsOut(TypedDict):
@@ -184,8 +189,8 @@ class BackfillOut(TypedDict):
     with_downstream: bool
     reason: str
     operator: str
-    status: str
-    created_at: str | None
+    status: BackfillStatus
+    created_at: str
 
 
 class PipelineRoutes:
@@ -232,7 +237,7 @@ class PipelineRoutes:
                     "title": topic.title,
                     "deadline": f"{topic.deadline:%H:%M}",
                     "biz_date": released.biz_date,
-                    "released_at": _at(released.released_at),
+                    "released_at": iso(released.released_at),
                     "behind": behind,
                     "late": behind and deadline is not None and now >= deadline,
                 }
@@ -257,11 +262,11 @@ class PipelineRoutes:
             {
                 "batch_uuid": b.batch_uuid,
                 "biz_date": b.biz_date,
-                "kind": b.kind,
+                "kind": BatchKind(b.kind),
                 "backfill_uuid": b.backfill_uuid,
-                "status": b.status,
-                "opened_at": _at(b.created_at),
-                "finished_at": _at(b.finished_at),
+                "status": BatchStatus(b.status),
+                "opened_at": b.created_at.isoformat(),
+                "finished_at": iso(b.finished_at),
                 "total": standing[b.batch_uuid].total,
                 "succeeded": standing[b.batch_uuid].succeeded,
                 "failed": standing[b.batch_uuid].failed,
@@ -295,15 +300,15 @@ class PipelineRoutes:
             "batch_uuid": run.batch_uuid,
             "task": task.code if task else None,
             "title": task.table.title if task else "已撤掉的任务",
-            "layer": task.table.layer.value if task else None,
+            "layer": task.table.layer if task else None,
             "biz_date": run.biz_date,
-            "status": run.status,
+            "status": RunStatus(run.status),
             "attempt_no": run.attempt_no,
-            "retry_at": _at(run.not_before) if run.failure_kind and not run.finished_at else None,
-            "started_at": _at(run.started_at),
-            "finished_at": _at(run.finished_at),
-            "progress_at": _at(run.progress_at),
-            "failure_kind": run.failure_kind,
+            "retry_at": iso(run.not_before) if run.failure_kind and not run.finished_at else None,
+            "started_at": iso(run.started_at),
+            "finished_at": iso(run.finished_at),
+            "progress_at": iso(run.progress_at),
+            "failure_kind": FailureKind(run.failure_kind) if run.failure_kind else None,
             "error": run.error,
         }
 
@@ -318,7 +323,7 @@ class PipelineRoutes:
                 {
                     "attempt_no": c.attempt_no,
                     "code": c.code,
-                    "level": c.level,
+                    "level": CheckLevel(c.level),
                     "passed": c.passed,
                     "message": c.message,
                 }
@@ -331,9 +336,9 @@ class PipelineRoutes:
         return {
             "attempt_no": a.attempt_no,
             "worker": a.worker,
-            "outcome": a.outcome,
-            "started_at": _at(a.created_at),
-            "finished_at": _at(a.finished_at),
+            "outcome": Outcome(a.outcome) if a.outcome else None,
+            "started_at": a.created_at.isoformat(),
+            "finished_at": iso(a.finished_at),
             "rows_read": a.rows_read,
             "rows_written": a.rows_written,
             "borrowed_from": a.borrowed_from,
@@ -351,7 +356,7 @@ class PipelineRoutes:
                     "code": t.code,
                     "title": t.table.title,
                     "description": t.table.description,
-                    "layer": t.table.layer.value,
+                    "layer": t.table.layer,
                     "published": t.table.published,
                     "latest": dates.get(t.table.table_uuid),
                     "upstreams": sorted(graph.tasks[u].code for u in t.upstreams),
@@ -369,9 +374,9 @@ class PipelineRoutes:
                 {
                     "source_uuid": r.source_uuid,
                     "code": r.code,
-                    "status": r.status,
+                    "status": SourceStatus(r.status),
                     "reason": r.status_reason,
-                    "checked_at": _at(r.checked_at),
+                    "checked_at": iso(r.checked_at),
                 }
                 for r in rows
             ],
@@ -384,11 +389,11 @@ class PipelineRoutes:
             "data": [
                 {
                     "alert_uuid": a.alert_uuid,
-                    "kind": a.kind,
+                    "kind": AlertKind(a.kind),
                     "message": a.message,
                     "biz_date": a.biz_date,
                     "batch_uuid": a.batch_uuid,
-                    "created_at": _at(a.created_at),
+                    "created_at": a.created_at.isoformat(),
                 }
                 for a in rows
             ],
@@ -411,8 +416,8 @@ class PipelineRoutes:
             "with_downstream": b.with_downstream,
             "reason": b.reason,
             "operator": b.operator,
-            "status": b.status,
-            "created_at": _at(b.created_at),
+            "status": BackfillStatus(b.status),
+            "created_at": b.created_at.isoformat(),
         }
 
     # ───────────────────────────── 做

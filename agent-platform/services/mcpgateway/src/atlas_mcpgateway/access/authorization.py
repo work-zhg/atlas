@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from atlas_ucclient import UserDetail, UserInfo
@@ -41,6 +42,7 @@ __all__ = [
     "MCP_MANAGE",
     "Authorization",
     "GrantScope",
+    "GrantedScope",
     "Operator",
     "ScopeChange",
     "ServerGrants",
@@ -89,12 +91,9 @@ class GrantScope(StrEnum):
     TOOLS = "tools"  # 只有指定的几个工具
     NONE = "none"  # 没有（收回）
 
-    @classmethod
-    def parse(cls, value: str) -> GrantScope:
-        try:
-            return cls(value)
-        except ValueError:
-            raise Invalid("范围只能是 all（全部工具）、tools（指定工具）或 none（收回）") from None
+
+#: 授了的范围
+type GrantedScope = Literal[GrantScope.ALL, GrantScope.TOOLS]
 
 
 @dataclass(frozen=True)
@@ -102,7 +101,7 @@ class SubjectScope:
     """一个主体在一个服务上的范围：all = 服务级；tools = 只有 tools 里这几个。"""
 
     subject: str
-    scope: GrantScope
+    scope: GrantedScope
     tools: tuple[str, ...] = ()
 
 
@@ -194,7 +193,7 @@ class Authorization:
     async def grants_of(self, svc: AnyService) -> ServerGrants:
         """一个服务的所有者，以及授给了哪些主体（服务级、工具级）。"""
         acl = (await self._uc.acl(DATA_SERVER, [svc.name]))[svc.name]
-        scopes: dict[str, tuple[GrantScope, list[str]]] = {
+        scopes: dict[str, tuple[GrantedScope, list[str]]] = {
             e.subject_id: (GrantScope.ALL, []) for e in acl if e.level == "READ"
         }
         tools = [o.data_id for o in await self._objects.tools_of([svc.uuid])]

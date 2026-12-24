@@ -10,7 +10,7 @@ import { Alert, App, Button, Drawer, Empty, Form, Input, Space, Tag, Tooltip } f
 import { useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP } from "@/components/common";
-import { sys } from "@/lib/api";
+import { agentOps } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import type { SandboxTemplate } from "@/lib/types";
@@ -28,7 +28,8 @@ export default function TemplatesPage() {
   return env ? <Templates code={env.code} /> : null;
 }
 
-function VersionTags({ t }: { t: SandboxTemplate }) {
+/** drifted 只有详情给：要去集群里比一遍 */
+function VersionTags({ t }: { t: SandboxTemplate & { drifted?: boolean | null } }) {
   return (
     <>
       {t.published_version === null ? (
@@ -48,11 +49,11 @@ function VersionTags({ t }: { t: SandboxTemplate }) {
 }
 
 function Templates({ code }: { code: string }) {
-  const ops = sys(code);
+  const ops = agentOps(code);
   // 这个系统的运营模块：改要读写
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
-  const q = useQuery({ queryKey: ["templates", code], queryFn: () => ops.get<SandboxTemplate[]>("/sandbox-templates") });
+  const q = useQuery({ queryKey: ["templates", code], queryFn: () => ops.get("/sandbox-templates") });
   const [open, setOpen] = useState<string | "new" | null>(null);
   return (
     <>
@@ -103,14 +104,14 @@ function Templates({ code }: { code: string }) {
 }
 
 function TemplateDrawer({ system, code, admin, onClose }: { system: string; code: string | "new"; admin: boolean; onClose: () => void }) {
-  const ops = sys(system);
+  const ops = agentOps(system);
   const qc = useQueryClient();
   const { message } = App.useApp();
   const isNew = code === "new";
   const q = useQuery({
     queryKey: ["template", system, code],
     enabled: !isNew,
-    queryFn: () => ops.get<SandboxTemplate>(`/sandbox-templates/${code}`),
+    queryFn: () => ops.get(`/sandbox-templates/${code}`),
   });
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);

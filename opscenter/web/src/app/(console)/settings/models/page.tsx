@@ -23,11 +23,11 @@ import { ErrorBox, OBSERVER_TIP } from "@/components/common";
 import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_LABEL, THINKING_OPTIONS } from "@atlas/model-params-ui";
 
 import { LimitModal, MarketStatusTag, interfacesText, limitText } from "@/components/market";
-import { sys } from "@/lib/api";
+import { modelOps } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import { allActiveTenantIds, useTenants } from "@/lib/tenants";
-import type { MarketLimit, OpsMarketModel, ParamCatalog, ProbeResult } from "@/lib/types";
+import type { MarketModelPatch, OpsMarketModel, ProbeResult } from "@/lib/types";
 
 export default function ModelMarketPage() {
   const { data: systems } = useSystems();
@@ -40,55 +40,6 @@ export default function ModelMarketPage() {
       </>
     );
   return market ? <Market code={market.code} /> : null;
-}
-
-interface Provider {
-  code: string;
-  name: string;
-  formats: string[];
-  endpoints: Record<string, string>;
-  key_optional: boolean;
-  overseas: boolean;
-  hint: string;
-  /** 默认的参数写法 */
-  param_style: string;
-}
-
-/** 上架、编辑的请求体（模型平台 MarketModelIn） */
-interface MarketBody {
-  name?: string;
-  display_name: string;
-  description: string;
-  caps: OpsMarketModel["caps"];
-  price: { input: number; cache_hit: number; output: number };
-  provider: string;
-  endpoints: Record<string, string>;
-  upstream_model: string;
-  /** 不传 = 不改；空串 = 清掉 */
-  secret?: string;
-  egress: "direct" | "proxy";
-  first_content_timeout_s: number | null;
-  /** 参数写法；空 = 供应商的默认写法 */
-  param_style: string;
-  default_adopt: boolean;
-  limit: MarketLimit;
-}
-
-function bodyOf(m: OpsMarketModel): MarketBody {
-  return {
-    display_name: m.display_name,
-    description: m.description,
-    caps: m.caps,
-    price: { input: Number(m.price.input ?? 0), cache_hit: Number(m.price.cache_hit ?? 0), output: Number(m.price.output ?? 0) },
-    provider: m.upstream.provider,
-    endpoints: m.upstream.endpoints,
-    upstream_model: m.upstream.upstream_model,
-    egress: m.upstream.egress,
-    first_content_timeout_s: m.upstream.first_content_timeout_s,
-    param_style: m.upstream.param_style,
-    default_adopt: m.default_adopt,
-    limit: m.limit,
-  };
 }
 
 function capText(m: OpsMarketModel): string {
@@ -104,14 +55,14 @@ function capText(m: OpsMarketModel): string {
 }
 
 function Market({ code }: { code: string }) {
-  const ops = sys(code);
+  const ops = modelOps(code);
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const owner = acc.owner(acc.moduleOf(code));
   const key = ["model-market", code];
-  const q = useQuery({ queryKey: key, queryFn: () => ops.get<OpsMarketModel[]>("/market/models") });
+  const q = useQuery({ queryKey: key, queryFn: () => ops.get("/market/models") });
   const [detail, setDetail] = useState<string | null>(null);
   const [form, setForm] = useState<{ model?: OpsMarketModel } | null>(null);
   const [offering, setOffering] = useState<OpsMarketModel | null>(null);
@@ -133,12 +84,12 @@ function Market({ code }: { code: string }) {
     }
   }
 
-  const save = (m: OpsMarketModel, patch: Partial<MarketBody>, ok: string) => act(() => ops.patch(`/market/models/${m.id}`, patch), ok);
+  const save = (m: OpsMarketModel, patch: MarketModelPatch, ok: string) => act(() => ops.patch(`/market/models/${m.id}`, patch), ok);
 
   async function runProbe(m: OpsMarketModel) {
     setProbe({ id: m.id, busy: true });
     try {
-      const result = await ops.post<ProbeResult>(`/market/models/${m.id}/probe`);
+      const result = await ops.post(`/market/models/${m.id}/probe`);
       setProbe({ id: m.id, result, busy: false });
       await qc.invalidateQueries({ queryKey: key });
     } catch (e) {
@@ -461,7 +412,7 @@ function OfferModal({ system, model: m, onClose }: { system: string; model: OpsM
         setBusy(true);
         try {
           const chosen = mode === "all" ? await allActiveTenantIds() : picked.map((p) => p.value);
-          const out = await sys(system).post<{ added: number; skipped: number }>(`/market/models/${m.id}/offer`, { tenants: chosen });
+          const out = await modelOps(system).post(`/market/models/${m.id}/offer`, { tenants: chosen });
           message.success(`添加到 ${out.added} 个企业${out.skipped ? `（${out.skipped} 个已经有了）` : ""}`);
           onClose();
         } catch (e) {
@@ -511,7 +462,7 @@ interface FormValues {
   thinking: OpsMarketModel["caps"]["thinking"];
   params: OpsMarketModel["caps"]["params"];
   history_thinking: OpsMarketModel["caps"]["history_thinking"];
-  off_max_effort: string | null;
+  off_max_effort: OpsMarketModel["caps"]["off_max_effort"];
   param_style: string | undefined;
   price_input: number;
   price_output: number;
@@ -528,10 +479,10 @@ interface FormValues {
 }
 
 function MarketForm({ system, model: m, onClose, onSaved }: { system: string; model?: OpsMarketModel; onClose: () => void; onSaved: () => Promise<unknown> }) {
-  const ops = sys(system);
+  const ops = modelOps(system);
   const [form] = Form.useForm<FormValues>();
-  const providers = useQuery({ queryKey: ["market-providers", system], queryFn: () => ops.get<Provider[]>("/market/providers"), staleTime: 600_000 });
-  const catalog = useQuery({ queryKey: ["param-catalog", system], queryFn: () => ops.get<ParamCatalog>("/param-catalog"), staleTime: 60_000 });
+  const providers = useQuery({ queryKey: ["market-providers", system], queryFn: () => ops.get("/market/providers"), staleTime: 600_000 });
+  const catalog = useQuery({ queryKey: ["param-catalog", system], queryFn: () => ops.get("/param-catalog"), staleTime: 60_000 });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -586,7 +537,7 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
         default_adopt: false,
       };
 
-  function body(v: FormValues): MarketBody {
+  function body(v: FormValues) {
     return {
       ...(m ? {} : { name: v.name.trim() }),
       display_name: v.display_name.trim(),
@@ -635,7 +586,7 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
     try {
       const v = await form.validateFields();
       setProbing(true);
-      setProbe(await ops.post<ProbeResult>("/market/models/probe", { ...body(v), name: v.name?.trim() || m?.name || "probe" }));
+      setProbe(await ops.post("/market/models/probe", { ...body(v), name: v.name?.trim() || m?.name || "probe" }));
     } catch (e) {
       if (e instanceof Error) setError(e);
     } finally {

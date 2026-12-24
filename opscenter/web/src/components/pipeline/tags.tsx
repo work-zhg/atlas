@@ -3,7 +3,7 @@
 /** 数据平台各页共用的状态标签和小格式 */
 import { Tag } from "antd";
 
-import type { BatchStatus, Run, RunStatus } from "@/lib/pipeline";
+import type { BatchStatus, FailureKind, Run, RunStatus } from "@/lib/pipeline";
 
 const RUN: Record<RunStatus, [string, string]> = {
   waiting: ["等上游", "default"],
@@ -23,7 +23,7 @@ const BATCH: Record<BatchStatus, [string, string]> = {
 };
 
 /** 失败的种类：说清楚会不会自己好、该谁处理 */
-export const FAILURE: Record<string, string> = {
+export const FAILURE: Record<FailureKind, string> = {
   transient: "临时故障，会自动重试",
   stalled: "一直没有进展，会自动重试",
   config: "配置或账号不对，要改好再重跑",

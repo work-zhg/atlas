@@ -7,8 +7,7 @@ import { Alert, Button, Tag, Typography } from "antd";
 import { useState, type ReactNode } from "react";
 
 import { KIND_LABEL, bytes, limit } from "@/lib/format";
-import type { Tenant } from "@/lib/types";
-
+import type { Quota, Tenant } from "@/lib/types";
 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
@@ -132,11 +131,13 @@ export function Seats({ tenant }: { tenant: Tenant }) {
   );
 }
 
-export const QUOTA_LABEL: Record<string, string> = { running_runs: "同时运行的对话", sandboxes: "沙箱", storage_bytes: "存储" };
-export const quotaText = (field: string, v: number | null | undefined) => (field === "storage_bytes" ? bytes(v) : limit(v));
+export const QUOTA_LABEL: Record<keyof Quota, string> = { running_runs: "同时运行的对话", sandboxes: "沙箱", storage_bytes: "存储" };
+/** 这个系统的份额有哪几项 */
+export const quotaFields = (quota: Quota) => Object.keys(quota) as (keyof Quota)[];
+export const quotaText = (field: keyof Quota, v: number | null | undefined) => (field === "storage_bytes" ? bytes(v) : limit(v));
 
 /** 用量 / 份额：一行文字 + 进度条 */
-export function UsageBar({ label, field, used, cap }: { label: ReactNode; field: string; used: number; cap: number | null | undefined }) {
+export function UsageBar({ label, field, used, cap }: { label: ReactNode; field: keyof Quota; used: number; cap: number | null | undefined }) {
   const p = cap ? Math.min(100, Math.round((used * 100) / cap)) : 0;
   return (
     <div className="ops-ubar">

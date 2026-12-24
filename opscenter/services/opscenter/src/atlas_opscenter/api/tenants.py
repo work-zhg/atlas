@@ -17,7 +17,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from ..gateway_api import TenantAdminPassword, TenantInfo
-from ..setup import parse_selection
+from ..setup import Quota, parse_selection
 from ..tenants import (
     BusyTenantOut,
     OpenRequest,
@@ -48,7 +48,7 @@ class OpenIn(BaseModel):
     #: 各系统的创建参数 {系统编码: 参数}；quotas 是控制台的便捷写法，开通时并进来
     params: dict[str, dict[str, Any]] = {}
     #: {系统编码: 份额}，如 {"atlas": {"running_runs": 20, "sandboxes": 30, "storage_bytes": …}}
-    quotas: dict[str, dict[str, Any]] = {}
+    quotas: dict[str, Quota] = {}
     #: 初始化开关 {系统编码: {初始化项: 开 / 关}}；没给的项按各项的默认值
     setup: dict[str, dict[str, bool]] = {}
 
@@ -67,13 +67,17 @@ class CloseIn(BaseModel):
     confirm_code: str
 
 
+#: 列表的筛选。到期 = 启用着、30 天内到期或已经过期
+type TenantState = Literal["all", "active", "expiring", "suspended", "closed"]
+
+
 @router.get("/tenants")
 async def list_tenants(
     p: TenantReadDep,
     session: SessionDep,
     client: ClientDep,
     q: Annotated[str, Query(max_length=100)] = "",
-    state: Literal["all", "active", "expiring", "suspended", "closed"] = "all",
+    state: TenantState = "all",
     ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,

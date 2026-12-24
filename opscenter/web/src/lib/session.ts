@@ -1,20 +1,22 @@
 import { atLeast } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
+import type { Capability } from "@atlas/api-types/opscenter";
+
 import { api } from "./api";
 import type { Level, Me, SystemInfo } from "./types";
 
 /** 当前运营人员（网关写的身份 + 用户中心里的授权）。401 = 没登录；403 NOT_OPERATOR = 不是系统租户的人。 */
 export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me"), retry: false, staleTime: 30_000 });
+  return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
 }
 
 export function useSystems() {
-  return useQuery({ queryKey: ["systems"], queryFn: () => api.get<SystemInfo[]>("/systems"), staleTime: 300_000 });
+  return useQuery({ queryKey: ["systems"], queryFn: () => api.get("/systems"), staleTime: 300_000 });
 }
 
 /** 声明了某种能力的系统（按登记顺序）。 */
-export function withCapability(systems: SystemInfo[] | undefined, cap: string): SystemInfo[] {
+export function withCapability(systems: SystemInfo[] | undefined, cap: Capability): SystemInfo[] {
   return (systems ?? []).filter((s) => s.capabilities.includes(cap));
 }
 

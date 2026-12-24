@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
 from atlas_opsapi import OperatorStamp
@@ -32,7 +32,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..accounts import AccountService, ProbeResult
 from ..auth import ManagerDep, OperatorDep
-from ..db.models import GwMarketAdoption, GwMarketModel
+from ..db.models import (
+    AdoptionSource,
+    GwMarketAdoption,
+    GwMarketModel,
+    MarketStatus,
+    Visibility,
+)
 from ..db.session import get_session
 from ..keys import KeyService
 from ..market import (
@@ -44,7 +50,7 @@ from ..market import (
     keys_to_refresh,
 )
 from ..registry import ModelRegistry
-from ..shared.kernel import ModelCaps, Price
+from ..shared.kernel import Egress, ModelCaps, Price
 from .deps import KeysDep, PermsDep, SessionDep
 from .schemas import CapsIO, PriceIO, ProbeOut, ProbeStepOut, ProviderOut
 from .views import caps_from_io, caps_io, provider_out
@@ -64,9 +70,9 @@ class LimitIO(BaseModel):
 
 class AdoptionOut(BaseModel):
     id: UUID
-    visibility: str
+    visibility: Visibility
     enabled: bool
-    source: str
+    source: AdoptionSource
     created_at: datetime
     #: 本企业生效的上限（运营人员单独调过就是调过的）
     limit: LimitIO
@@ -82,8 +88,7 @@ class MarketModelOut(BaseModel):
     description: str
     caps: CapsIO
     price: PriceIO
-    #: listed 上架中 / delisted 已下架 / disabled 已停用
-    status: str
+    status: MarketStatus
     status_text: str
     delist_reason: str | None = None
     #: 每个企业的默认上限
@@ -96,7 +101,7 @@ class UpstreamOut(BaseModel):
     provider: str
     endpoints: dict[str, str]
     upstream_model: str
-    egress: str
+    egress: Egress
     first_content_timeout_s: int | None = None
     #: 参数写法（gw_param_style.code）
     param_style: str = "standard"
@@ -159,7 +164,7 @@ def _ops_out(m: GwMarketModel) -> OpsMarketModelOut:
             provider=m.provider,
             endpoints=dict(m.endpoints or {}),
             upstream_model=m.upstream_model,
-            egress=m.egress,
+            egress=Egress(m.egress),
             first_content_timeout_s=m.first_content_timeout_s,
             param_style=m.param_style,
             secret_masked=f"…{m.secret_tail}" if m.secret_tail else None,
@@ -176,11 +181,11 @@ def _ops_out(m: GwMarketModel) -> OpsMarketModelOut:
 
 class AdoptIn(BaseModel):
     market_model_id: UUID
-    visibility: Literal["public", "private"] = "public"
+    visibility: Visibility = "public"
 
 
 class AdoptionPatch(BaseModel):
-    visibility: Literal["public", "private"] | None = None
+    visibility: Visibility | None = None
     enabled: bool | None = None
 
 
@@ -253,7 +258,7 @@ class MarketModelIn(BaseModel):
     upstream_model: str = Field(min_length=1, max_length=200)
     #: 不传 = 不改；空串 = 清掉（自部署可以没有密钥）
     secret: str | None = None
-    egress: Literal["direct", "proxy"] = "direct"
+    egress: Egress = Egress.DIRECT
     first_content_timeout_s: int | None = Field(default=None, ge=1, le=600)
     #: 参数写法（编码）；不填 = 供应商的默认写法
     param_style: str = Field(default="", max_length=64)
@@ -272,7 +277,7 @@ class MarketModelPatch(BaseModel):
     endpoints: dict[str, str] | None = None
     upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
     secret: str | None = None
-    egress: Literal["direct", "proxy"] | None = None
+    egress: Egress | None = None
     #: 传 null = 用默认的超时
     first_content_timeout_s: int | None = Field(default=None, ge=1, le=600)
     param_style: str | None = Field(default=None, max_length=64)
@@ -309,6 +314,13 @@ class DelistIn(BaseModel):
 
 class OfferIn(BaseModel):
     tenants: list[UUID] = Field(min_length=1, max_length=1000)
+
+
+class OfferedOut(TypedDict):
+    """提供给了几个企业；skipped：已经添加过的。"""
+
+    added: int
+    skipped: int
 
 
 def _input(body: MarketModelIn) -> MarketInput:
@@ -428,7 +440,7 @@ class MarketOpsRoutes:
 
         async def _status(
             model_id: UUID,
-            status: str,
+            status: MarketStatus,
             stamp: Any,
             request: Request,
             session: AsyncSession,
@@ -466,7 +478,7 @@ class MarketOpsRoutes:
         @r.post("/models/{model_id}/offer")
         async def offer(
             model_id: UUID, body: OfferIn, stamp: Stamp, request: Request, session: PlatformSession
-        ) -> dict[str, int]:
+        ) -> OfferedOut:
             added = await _service(request, session).offer(model_id, body.tenants, actor=stamp.who)
             return {"added": added, "skipped": len(set(body.tenants)) - added}
 

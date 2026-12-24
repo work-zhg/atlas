@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .audit import AuditLog
 from .crypto import CipherError
-from .db.models import GwApiKey
+from .db.models import GwApiKey, KeyType
 from .errors import Forbidden, Invalid, NotFound, Unavailable
 from .kms import ModelSecrets
 from .notify import ConfigNotifier
@@ -234,7 +234,7 @@ class KeyService:
     # ── 能选什么、此刻能用什么 ─────────────────────────────────────────
 
     async def allowed(
-        self, key_type: str, user: UUID | None, *, fresh: bool = False
+        self, key_type: KeyType, user: UUID | None, *, fresh: bool = False
     ) -> dict[str, Any]:
         """能分配给这把 Key 的模型（停用的也算：网关会报「模型已停用」，不是「没分配」）。
         包括从模型市场添加的（可见范围按添加时选的）。"""
@@ -586,7 +586,7 @@ def _check_limits(limits: KeyLimits) -> None:
         raise Invalid("每分钟请求数至少是 1")
 
 
-def _allows(model: Any, usable: SubjectModels | None, key_type: str) -> bool:
+def _allows(model: Any, usable: SubjectModels | None, key_type: KeyType) -> bool:
     """这把 Key 能不能用这个模型。客户端 Key 由管理员分配，不看授权；usable 为空 = 持有人已离职。"""
     if key_type == "client":
         return True

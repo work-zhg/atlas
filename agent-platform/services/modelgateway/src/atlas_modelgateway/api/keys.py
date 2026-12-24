@@ -28,14 +28,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, Field
 
 from ..auth import ClientAppDep, ManagerDep, OperatorDep
-from ..db.models import GwApiKey
+from ..db.models import GwApiKey, KeyStatus, KeyType
 from ..errors import Forbidden, Invalid, NotFound
 from ..keys import KeyLimits, KeyService
 from ..shared.health import RouteHealth
@@ -187,9 +187,9 @@ async def list_keys(
     _: ManagerDep,
     keys: KeysDep,
     calls: CallsDep,
-    key_type: Literal["user", "client"] | None = None,
+    key_type: KeyType | None = None,
     client_type: str | None = None,
-    status: str | None = Query(default=None, pattern="^(pending|active|blocked)$"),
+    status: KeyStatus | None = None,
     q: str | None = None,
     limit: int = Query(default=20, ge=1, le=200),
     offset: int = Query(default=0, ge=0),

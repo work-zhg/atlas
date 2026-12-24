@@ -10,7 +10,7 @@ import { App, Button, Empty, Form, Input, Modal, Switch, Tag, Tooltip } from "an
 import { useState } from "react";
 
 import { OBSERVER_TIP } from "@/components/common";
-import { sys } from "@/lib/api";
+import { memoryOps } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useAccess, useSystems, withCapability } from "@/lib/session";
 import type { MemoryScope } from "@/lib/types";
@@ -29,18 +29,18 @@ export default function ScopesPage() {
 }
 
 function Scopes({ code }: { code: string }) {
-  const ops = sys(code);
+  const ops = memoryOps(code);
   const qc = useQueryClient();
   const { message } = App.useApp();
   // 这个系统的运营模块：改要读写
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const key = ["scopes", code];
-  const q = useQuery({ queryKey: key, queryFn: () => ops.get<{ data: MemoryScope[] }>("/scopes") });
+  const q = useQuery({ queryKey: key, queryFn: () => ops.get("/scopes") });
   const [edit, setEdit] = useState<MemoryScope | "new" | null>(null);
   const [form] = Form.useForm();
 
-  async function submit(v: { code?: string; description?: string; key_fields?: string; check_permission?: boolean; data_code?: string }) {
+  async function submit(v: { code: string; description?: string; key_fields?: string; check_permission?: boolean; data_code?: string }) {
     try {
       if (edit === "new") {
         await ops.post("/scopes", {

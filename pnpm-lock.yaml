@@ -22,6 +22,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/appconfig-ui':
         specifier: workspace:*
         version: link:../../packages/appconfig-ui
@@ -199,6 +202,9 @@ importers:
       '@ant-design/v5-patch-for-react-19':
         specifier: ^1.0.3
         version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../../packages/api-types
       '@atlas/appconfig-ui':
         specifier: workspace:*
         version: link:../../packages/appconfig-ui
@@ -260,6 +266,9 @@ importers:
 
   packages/appconfig-ui:
     dependencies:
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../api-types
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
@@ -334,6 +343,9 @@ importers:
 
   packages/jobs-ui:
     dependencies:
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../api-types
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
@@ -362,6 +374,9 @@ importers:
 
   packages/mcp-forms-ui:
     dependencies:
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../api-types
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
@@ -381,6 +396,9 @@ importers:
 
   packages/model-params-ui:
     dependencies:
+      '@atlas/api-types':
+        specifier: workspace:*
+        version: link:../api-types
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
