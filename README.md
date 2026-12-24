@@ -148,7 +148,6 @@ agent-platform/            Agent 平台（Atlas）
 ├── pod/bridge/            会话 Pod 里的 bridge（atlas_bridge）
 ├── web/                   控制台
 ├── bench/                 评测（atlas_bench）
-├── demo/                  技术验证的小例子（审批、沙箱、SSE、子智能体、挂起恢复……）
 ├── doc/                   设计文档与原型（design/、prototype/、principles/）
 └── tests/                 Agent 服务、engine、bridge 的测试
 usercenter/                用户中心：services/usercenter（atlas_usercenter）、web/

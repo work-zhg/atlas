@@ -28,6 +28,7 @@ import yaml
 from atlas_appconfig import (
     AppSettings,
     ConfigFileError,
+    TypeMismatch,
     deploy_fields,
     local_only_default,
     params_of,
@@ -406,8 +407,6 @@ def _check_pod(
     cls = settings_class(name)
     fields = deploy_fields(cls)
     params = {s.field: s.name for s in params_of(cls)}
-    unknown = sorted(set(json.loads(values["params"] or "{}")) - set(params.values()))
-    problems += [f"deploy/local/params/{name}.json：没有 {n} 这个系统参数" for n in unknown]
     with tempfile.TemporaryDirectory() as tmp:
         for path in set(paths) - secrets:
             (Path(tmp) / path).write_text(values["config"][path], encoding="utf-8")
@@ -428,9 +427,27 @@ def _check_pod(
         if is_secret(field, info) and field in settings:
             problems.append(f"{where}：{field} 是机密，不能写在配置文件里")
     try:
-        cls.model_validate({k: v for k, v in _by_alias(cls, settings).items()})
+        checked = cls.model_validate(_by_alias(cls, settings))
     except ValueError as exc:
-        problems.append(f"{where}：{exc}")
+        return [*problems, f"{where}：{exc}"]
+    return problems + _check_params(name, checked, json.loads(values["params"] or "{}"))
+
+
+def _check_params(name: str, settings: AppSettings, seeds: dict[str, Any]) -> list[str]:
+    """系统参数的初始值：和部署时写进库的那条命令用同一份登记、同一套校验。"""
+    if not seeds:
+        return []
+    service = importlib.import_module(f"atlas_{name}.__main__").service
+    keys = {key.name: key for key in service.keys(settings)}
+    problems = []
+    for key, value in seeds.items():
+        if key not in keys:
+            problems.append(f"deploy/local/params/{name}.json：没有 {key} 这个系统参数")
+            continue
+        try:
+            keys[key].check_value(value)
+        except TypeMismatch as exc:
+            problems.append(f"deploy/local/params/{name}.json 的 {key}：{exc}")
     return problems
 
 

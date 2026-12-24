@@ -259,7 +259,7 @@ class SegmentLoader:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """续跑交回图的挂起现场：(还在等的调用, 已经有的结果)。
 
-        ★ 两份依据必须一起交回（demo/suspend-resume 要点 1）：消息里只看得出某个调用
+        ★ 两份依据必须一起交回：消息里只看得出某个调用
           还没结果，看不出它在等什么。漏了 waiting_on，图入口的 Patch 会把「在等」当成
           「被放弃」补一句 cancelled，模型照着回答，被批准的工具永远不执行。
 

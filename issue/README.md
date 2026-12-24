@@ -4,7 +4,7 @@
 
 ## 结论
 
-整体水平较高：生产代码没有引用 `demo/`，没有发现假数据或占位实现，多数循环调用和不分页列表都写了理由。共 20 条问题：P1 4 条、P2 10 条、P3 6 条，另有 1 条待确认。
+整体水平较高：生产代码没有引用 `demo/`，没有发现假数据或占位实现，多数循环调用和不分页列表都写了理由。共 20 条问题：P1 4 条、P2 10 条、P3 6 条。
 
 问题集中在四类：
 
@@ -52,10 +52,6 @@
 | [18](18-company-server-default.md) | P3 | `agent-platform/mobile/src/lib/session.tsx:30` | 手机端默认服务器写死为公司线上地址 |
 | [19](19-string-guessing.md) | P3 | `report/services/report/src/atlas_report/datasets/service.py:446` | 几处靠字符串内容推断含义 |
 | [20](20-model-options-copy.md) | P3 | `agent-platform/web/src/features/models/ModelForms.tsx:83` | 模型规格选项在控制台和运营中心各写一份 |
-
-## 待确认
-
-- **`agent-platform/demo/` 是否还要保留**：6 个技术验证例子，共约 5000 行，最后改动在 10 月到 11 月。生产代码只在注释里引用其中的结论。需要平台负责人决定：保留就注明「仅供参考、不维护」，否则把结论移到设计文档后删除。
 
 ## 怎么查的
 

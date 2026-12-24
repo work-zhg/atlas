@@ -33,7 +33,7 @@ service = Service(
     "opscenter",
     settings=get_settings,
     schema=SCHEMA,
-    keys=lambda: CONFIG_KEYS,
+    keys=lambda _: CONFIG_KEYS,
 )
 migrate = service.migrate
 

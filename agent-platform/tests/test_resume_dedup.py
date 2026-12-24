@@ -115,7 +115,7 @@ async def test_second_resume_drops_waits_that_already_have_a_result(approvals: A
 
 async def test_only_settled_approvals_go_into_decisions(approvals: Any) -> None:
     """★ pending 不进 decisions：放进去的话 before_model 放行、审批中间件又登记一次，
-    两边来回跳到 GraphRecursionError（demo/suspend-resume 实验 3′）。
+    两边来回跳到 GraphRecursionError。
 
     行丢了按 failed（门禁故障）：关卡已判它结清，图里却拿不到决策的话，图跳出、关卡放行，死循环。
     """

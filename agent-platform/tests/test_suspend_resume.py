@@ -416,7 +416,7 @@ async def test_the_stored_history_is_an_ordinary_tool_call(client_factory) -> No
     """★ 挂起不在消息表里留任何痕迹：一个 tool_use，恰好一条结果（子智能体的结论）。
 
     挂起时那个调用只是悬空（在等的事记在 run.waiting_on 里），续跑时结论作为它的结果
-    落库 —— 对模型和用户而言，这就是一次普通的工具调用（demo/suspend-resume §5）。
+    落库 —— 对模型和用户而言，这就是一次普通的工具调用。
     """
     client, _ = await client_factory(
         _delegating_parent(), TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])

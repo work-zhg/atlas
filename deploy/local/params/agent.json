@@ -1,7 +1,10 @@
 {
   "run.max_concurrent": 256,
+  "capacity.default_running_runs": 20,
+  "capacity.default_sandboxes": 8,
   "sse.max_connections": 600,
   "sandbox.enabled": true,
+  "sandbox.idle_ttl_s": 900,
   "sandbox.cpu_request": "100m",
   "cli.cpu_request": "100m",
   "sandbox.server_url": "http://opensandbox-sbx.opensandbox-system.svc.cluster.local",

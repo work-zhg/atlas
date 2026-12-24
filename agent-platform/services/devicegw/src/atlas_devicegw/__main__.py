@@ -19,7 +19,7 @@ from .settings import GatewaySettings, get_settings
 #: 设备网关没有自己的表，库里只有应用配置（系统参数）
 SCHEMA = ServiceSchema(None, embedded=(atlas_appconfig.SCHEMA,))
 
-service = Service("devicegw", settings=get_settings, schema=SCHEMA, keys=lambda: CONFIG_KEYS)
+service = Service("devicegw", settings=get_settings, schema=SCHEMA, keys=lambda _: CONFIG_KEYS)
 migrate = service.migrate
 
 

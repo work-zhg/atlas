@@ -9,8 +9,7 @@
   要先把它跑掉；SubAgent 挂起时子 run 已经起了，续跑时把结论填进去即可。
   这条差异由各自的中间件处理，SuspensionMiddleware 只认识「有东西在等」。
 
-★ 「在等什么」只记在 state 的 `waiting_on` 里，消息里没有任何占位
-  （doc/detail/suspension.html 修正 13；demo/suspend-resume）：
+★ 「在等什么」只记在 state 的 `waiting_on` 里，消息里没有任何占位：
 
     waiting_on   tool_call_id → Wait。能力方（审批 / SubAgent 中间件）拦下调用时
                  登记，有了结果时删掉。挂起时 server 从图的最终 state 里取出来、

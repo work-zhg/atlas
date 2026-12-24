@@ -1,6 +1,6 @@
 """一个服务的命令行：每个服务都有的命令只写一次，自己的命令登记进来。
 
-    service = Service("report", settings=get_settings, schema=SCHEMA, keys=lambda: CONFIG_KEYS)
+    service = Service("report", settings=get_settings, schema=SCHEMA, keys=lambda _: CONFIG_KEYS)
 
     @service.server()                                    # python -m atlas_report serve
     def serve() -> Any:
@@ -73,17 +73,17 @@ class Service[S: ServiceSettings]:
         *,
         settings: Callable[[], S],
         schema: ServiceSchema,
-        keys: Callable[[], Iterable[ConfigKey[Any]]],
+        keys: Callable[[S], Iterable[ConfigKey[Any]]],
         log_fields: LogFields | None = None,
         after_migrate: Callable[[AsyncEngine], Awaitable[None]] | None = None,
     ) -> None:
-        """keys：登记进应用配置库的全部 key。
+        """keys：登记进应用配置库的全部 key（默认值可以取自设置）。
         log_fields：每行日志另外带上的字段（如现在是哪个企业）。
         after_migrate：库升级完、锁还没放时再做的事（把代码里定的内容同步进库），用给它的连接做。"""
         self.name = name
         self.schema = schema
         self._settings = settings
-        self._keys = keys
+        self.keys = keys
         self._log_fields = log_fields
         self._after_migrate = after_migrate
         self._commands: dict[str, _Command] = {}
@@ -243,7 +243,7 @@ class Service[S: ServiceSettings]:
             args.action,
             settings_cls=type(settings),
             database_url=settings.database_dsn(),
-            keys=self._keys(),
+            keys=self.keys(settings),
             file=args.file,
         )
 

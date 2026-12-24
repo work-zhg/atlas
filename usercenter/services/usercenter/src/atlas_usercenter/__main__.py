@@ -46,7 +46,7 @@ service = Service(
     "usercenter",
     settings=get_settings,
     schema=SCHEMA,
-    keys=lambda: CONFIG_KEYS,
+    keys=lambda _: CONFIG_KEYS,
     after_migrate=_sync_builtin,
 )
 migrate = service.migrate

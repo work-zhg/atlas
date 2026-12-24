@@ -78,7 +78,7 @@ service = Service(
     "modelgateway",
     settings=get_settings,
     schema=SCHEMA,
-    keys=lambda: CONFIG_KEYS,
+    keys=lambda _: CONFIG_KEYS,
     log_fields=tenant_log_fields,
 )
 migrate = service.migrate

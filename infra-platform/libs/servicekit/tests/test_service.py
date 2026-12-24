@@ -277,7 +277,7 @@ def _service(settings: Any = DemoSettings) -> tuple[Service[DemoSettings], _Sche
         "demo",
         settings=settings,
         schema=schema,  # type: ignore[arg-type]
-        keys=lambda: param_keys(DemoSettings),
+        keys=lambda _: param_keys(DemoSettings),
     )
     return service, schema
 

@@ -467,7 +467,7 @@ def spec_for_subagent(parent: AgentSpec, name: str) -> AgentSpec:
     ★ native SubAgent 带着**同一份名录**：它也装 `task`，可以继续派 SubAgent，
       层数不设上限 —— 每一层都是「起子 run → 挂起 → 被叫醒 → 填结论」同一件事。
       名录只有根 agent 版本快照里这一份：孙 run 的 spec 也是从根快照按名字派生，
-      所以每一层看到的是同一张表（demo/subagent）。跑飞的递归由整棵树的累计上限
+      所以每一层看到的是同一张表。跑飞的递归由整棵树的累计上限
       兜住（SubAgentService._check_admission），不靠深度。
       acp SubAgent 不带：它的工具面由 CLI 自带，task 装不进去（AgentSpec.validate）。
 

@@ -38,7 +38,7 @@ from atlas_appconfig import ConfigKey
 from atlas_servicekit import Service
 from atlas_tenancy import tenant_log_fields
 
-from .config import get_settings
+from .config import Settings, get_settings
 from .db.schema import SCHEMA, carry_over_params
 from .db.session import get_engine, get_sessionmaker
 
@@ -47,10 +47,10 @@ from .db.session import get_engine, get_sessionmaker
 DRAIN_S = 70
 
 
-def _keys() -> Iterable[ConfigKey[Any]]:
+def _keys(settings: Settings) -> Iterable[ConfigKey[Any]]:
     from .runtime_config import RuntimeConfig
 
-    return RuntimeConfig(get_settings(), None).config.keys.values()  # type: ignore[arg-type]
+    return RuntimeConfig(settings, None).config.keys.values()  # type: ignore[arg-type]
 
 
 service = Service(

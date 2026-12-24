@@ -6,7 +6,7 @@
     有一项的 token 已在 decisions 里    → jump_to "tools"（去执行 / 填结论）
     都还没有结果                        → jump_to "end"（本段到此为止）
 
-★ 被拦下的调用在消息里**悬空**，不写任何占位（demo/suspend-resume 同一套做法）。
+★ 被拦下的调用在消息里**悬空**，不写任何占位。
   原先的做法是哨兵 / 放行占位 ToolMessage，续跑时 server 改写历史、before_model 再删
   占位 —— 为了躲开 PatchToolCallsMiddleware 才绕了这一圈（doc/detail/suspension.html
   修正 10、13）。现在 Patch 认 waiting_on，绕路随之消失。
@@ -252,7 +252,7 @@ async def test_resume_starts_at_tools_without_a_checkpointer() -> None:
 async def test_resume_without_waiting_on_is_patched_as_cancelled() -> None:
     """只交消息、漏了 waiting_on：「在等」被当成「被放弃」，工具永远不执行。
 
-    这正是两份依据必须一起交回的理由（demo/suspend-resume 实验 4）——
+    这正是两份依据必须一起交回的理由——
     这里钉住的是失败形态，提醒 server 侧的 _resume_state 不能省。
     """
     executed: list[str] = []
