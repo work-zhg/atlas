@@ -36,6 +36,7 @@ slice_read_response）也在列：它们是读窗口分页语义的参考实现�
 
 from .approval import ApprovalGate, ApprovalState, Decision
 from .errors import (
+    CONTEXT_TOO_LONG,
     MODEL_BUSY,
     MODEL_QUOTA,
     REFUSAL_STOP_REASONS,
@@ -51,6 +52,8 @@ from .errors import (
     ModelUnavailable,
     UnsupportedProvider,
     classify,
+    error_category,
+    is_context_overflow,
 )
 from .filesystem import (
     EDIT_MAX_BYTES,
@@ -91,6 +94,7 @@ from .suspension import SuspensionReason, Wait, WaitingOn, merge_waits
 
 __all__ = [
     "APPROVAL_MODES",
+    "CONTEXT_TOO_LONG",
     "DEFAULT_WORKDIR",
     "EDIT_MAX_BYTES",
     "MODEL_BUSY",
@@ -137,7 +141,9 @@ __all__ = [
     "WriteResult",
     "classify",
     "create_file_data",
+    "error_category",
     "file_data_to_string",
+    "is_context_overflow",
     "merge_waits",
     "normalize_read_bounds",
     "slice_read_response",

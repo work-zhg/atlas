@@ -240,6 +240,47 @@ async def test_bad_request_is_not_retried_and_passes_upstream_body(
     assert len(upstream.seen) == 1
 
 
+async def test_context_overflow_has_its_own_category(gw, upstream: FakeUpstream) -> None:
+    """★ 各家的错误体不一样，出了网关只有一种：Atlas 看 category，Claude Code 认开头那句英文，
+    认出来才会先压缩对话再重试。换线路没用，不换。"""
+    client, runtime = gw
+    s = await seed(
+        TENANT_A,
+        routes=[
+            RouteSpec("a.test", fmt="openai", provider="custom_openai"),
+            RouteSpec("b.test", fmt="openai", provider="custom_openai"),
+        ],
+    )
+    reason = "request (37455 tokens) exceeds the available context size (32768 tokens)"
+    llama = {"error": {"code": 400, "type": "exceed_context_size_error", "message": reason}}
+    upstream.on("a.test", error(400, llama))
+    upstream.on("b.test", error(400, llama))
+    r = await client.post("/universal/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
+    assert r.status_code == 400
+    got = r.json()["error"]
+    assert (got["type"], got["category"]) == ("invalid_request_error", "context_length_exceeded")
+    assert got["message"].startswith("prompt is too long") and reason in got["message"]
+    assert len(upstream.seen) == 1
+    [rec] = await _records(runtime)
+    assert rec.error_category == "context_length_exceeded"
+
+
+async def test_obviously_too_long_input_is_stopped_at_the_gateway(
+    gw, upstream: FakeUpstream
+) -> None:
+    client, _ = gw
+    s = await seed(
+        TENANT_A,
+        routes=[RouteSpec("a.test")],
+        caps={"tools": True, "vision": True, "context_window": 1000},
+    )
+    long = _msg(messages=[{"role": "user", "content": "汉" * 3000}])
+    r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=long)
+    assert r.status_code == 400
+    assert r.json()["error"]["category"] == "context_length_exceeded"
+    assert upstream.seen == []
+
+
 async def test_no_routes_left_when_accounts_abnormal(gw, upstream: FakeUpstream) -> None:
     client, _ = gw
     s = await seed(

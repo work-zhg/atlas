@@ -6,20 +6,22 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from atlas_engine.contracts import ContextOverflow, ReadResult, is_context_overflow
 from atlas_engine.kernel.context import SUMMARY_PREFIX, ContextBudget, ContextMiddleware, Reminders
 from atlas_engine.kernel.context.budget import TokenMeter
 from atlas_engine.kernel.context.clearing import clear_plan
 from atlas_engine.kernel.context.compactor import working_set
 from atlas_engine.kernel.context.offload import batch_overflow
-from atlas_engine.kernel.context.recovery import is_context_overflow
+from atlas_engine.kernel.middleware.filesystem import _truncate_paginated_read
 from atlas_engine.kernel.middleware.todo import todo_reminder
+from atlas_engine.kernel.tokens import chars_for, estimate_text
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from tests.graphs import context_pipeline
 
-BULK = "数据" * 4000  # ≈ 3200 tokens
+BULK = "数据" * 4000  # ≈ 6400 tokens
 
 
 def _turn(i: int, tool: str = "read_file", path: str | None = None, body: str = BULK) -> list[Any]:
@@ -70,6 +72,43 @@ def test_meter_uses_last_usage_as_baseline() -> None:
     assert basis == "usage" and tokens == 5100 + 100
     tokens2, basis2 = TokenMeter(overhead_tokens=50).measure(msgs[:1])
     assert basis2 == "estimate" and tokens2 == 400 + 50
+
+
+def test_chinese_is_not_estimated_like_english() -> None:
+    """★ 统一按 2.5 个字符一个 token 算，中文少算将近一半：32K 的模型上已经超长了还不压缩。
+
+    实测（qwen，2026-12-20）：8200 个汉字约 6800 token。
+    """
+    assert estimate_text("a" * 1000) == 400
+    assert 6500 <= estimate_text("汉" * 8200) <= 7000
+    assert estimate_text("汉" * 1000 + "a" * 1000) == 800 + 400
+    # 窗口 32K、最多输出 8K：两万七千个汉字已经接近窗口，必须到压缩档
+    budget = ContextBudget(context_window=32_768, max_output_tokens=8_192, compact_ratio=0.8)
+    assert budget.tokens([HumanMessage(content="汉" * 27_000)]) > budget.compact_at
+
+
+def test_truncation_follows_the_language_of_the_text() -> None:
+    """按 token 上限截断时，中文留下的字符要比英文少，留下的部分估出来才不超过上限。"""
+    assert chars_for("a" * 9000, 1000) == 2500
+    kept = chars_for("汉" * 9000, 1000)
+    assert estimate_text("汉" * kept) <= 1000 < estimate_text("汉" * (kept + 10))
+    assert chars_for("", 1000) == 2500
+
+
+@pytest.mark.parametrize(("char", "at_least", "at_most"), [("a", 70, 85), ("汉", 20, 30)])
+def test_one_page_of_a_file_stays_within_its_token_limit(
+    char: str, at_least: int, at_most: int
+) -> None:
+    """read_file 的结果不外置：一页中文要是照英文的字符数放，一次就能把 32K 的窗口塞满。
+
+    一行 90 个字：英文按 4 个字符一个 token 约 25 token，中文约 74 token；一页上限 2000 token。
+    """
+    lines = [f"{i:>6}  {char * 90}" for i in range(1, 1001)]
+    page = ReadResult(total_lines=1000, start_line=1, end_line=1000)
+    out = _truncate_paginated_read("\n".join(lines), "/a.md", page, 2000)
+    shown = out.count(char * 90)
+    assert at_least <= shown <= at_most
+    assert f"remaining from offset {shown}." in out  # 从没显示的第一行接着读，不跳行
 
 
 def test_clear_plan_keeps_recent_and_last_batch() -> None:
@@ -125,18 +164,42 @@ def test_working_set_follows_the_callers_layout() -> None:
     assert files == ["/data/r/workspace/a.py"] and skills == ["/data/skills/pdf/3/SKILL.md"]
 
 
-def test_overflow_detection() -> None:
-    class E(Exception):
-        status_code = 400
+def _refusal(text: str = "", *, status: int = 400, category: str | None = None) -> Exception:
+    """模型调用被拒。category：模型网关写在错误体里的类别；直接连供应商时没有。"""
+    exc = type("Refused", (Exception,), {})(text)
+    exc.status_code = status  # type: ignore[attr-defined]
+    if category is not None:
+        error = {"type": "invalid_request_error", "message": text, "category": category}
+        exc.body = {"type": "error", "error": error}  # type: ignore[attr-defined]
+    return exc
 
-    assert is_context_overflow(E("prompt is too long: 210000 tokens > 200000 maximum"))
-    assert is_context_overflow(E("This model's maximum context length is 65536 tokens"))
-    assert not is_context_overflow(E("invalid api key"))
 
-    class E5(Exception):
-        status_code = 500
+def test_overflow_is_read_from_the_gateway_category() -> None:
+    """网关写明了类别就只看类别：说明文字怎么写都不影响。流式中途的错误 HTTP 已经回了 200。"""
+    category = "context_length_exceeded"
+    assert is_context_overflow(_refusal("输入太长", category=category))
+    assert is_context_overflow(_refusal("输入太长", status=200, category=category))
+    assert not is_context_overflow(_refusal("no such context window", category="bad_request"))
 
-    assert not is_context_overflow(E5("context length"))
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "prompt is too long: 210000 tokens > 200000 maximum",
+        "This model's maximum context length is 65536 tokens",
+        # llama.cpp（自己部署的 qwen）
+        "request (37455 tokens) exceeds the available context size (32768 tokens)",
+    ],
+)
+def test_overflow_is_recognized_without_a_gateway(text: str) -> None:
+    assert is_context_overflow(_refusal(text))
+    assert not is_context_overflow(_refusal(text, status=500))
+
+
+def test_other_refusals_are_not_overflow() -> None:
+    assert not is_context_overflow(_refusal("invalid api key"))
+    # 每分钟的 token 数到了上限：是限流，不是这次的输入太长
+    assert not is_context_overflow(_refusal("Too many tokens per minute", status=429))
 
 
 # ─────────────────────────────────────────────── before_model
@@ -239,11 +302,7 @@ async def test_overflow_triggers_forced_compaction_and_retry() -> None:
     async def handler(req: ModelRequest) -> ModelResponse:
         seen.append(len(req.messages))
         if len(seen) == 1:
-
-            class E(Exception):
-                status_code = 400
-
-            raise E("prompt is too long")
+            raise _refusal("输入太长", category="context_length_exceeded")
         return ModelResponse(result=[AIMessage(content="ok")])
 
     mw = _mw()
@@ -256,6 +315,27 @@ async def test_overflow_triggers_forced_compaction_and_retry() -> None:
     out = await mw.abefore_model({"messages": later})
     assert out["messages"][0].id == REMOVE_ALL_MESSAGES
     assert out["messages"][1].content.startswith(SUMMARY_PREFIX) and out["messages"][-1].id == "new"
+
+
+async def test_one_long_message_is_sent_before_it_is_called_too_long() -> None:
+    """★ 到了压缩档但没有早期消息可压：档位是粗估的，先照常调用；模型真说超长才报给用户。
+
+    只有一条长消息时原先直接报错，而它多半装得下。
+    """
+    mw = _mw(context_window=10_000)
+    history = [HumanMessage(content=BULK * 2, id="h")]
+    assert await mw.abefore_model({"messages": history}) is None
+
+    async def fits(_req: ModelRequest) -> ModelResponse:
+        return ModelResponse(result=[AIMessage(content="ok")])
+
+    assert (await mw.awrap_model_call(_req(history), fits)).result[0].content == "ok"
+
+    async def too_long(_req: ModelRequest) -> ModelResponse:
+        raise _refusal("输入太长", category="context_length_exceeded")
+
+    with pytest.raises(ContextOverflow, match="换一个上下文更长的模型"):
+        await mw.awrap_model_call(_req(history), too_long)
 
 
 async def test_truncated_output_retries_with_higher_limit() -> None:

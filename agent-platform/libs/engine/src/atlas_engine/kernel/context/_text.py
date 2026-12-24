@@ -12,10 +12,9 @@ from typing import Any
 
 from langchain_core.messages import BaseMessage
 
-logger = logging.getLogger(__name__)
+from atlas_engine.kernel.tokens import weigh
 
-#: 粗略 token 估算的字符除数（中文约 1 字 1 token、英文约 4 字符 1 token，取偏保守的 2.5）
-CHARS_PER_TOKEN = 2.5
+logger = logging.getLogger(__name__)
 
 #: 摘要回填时的前缀。重建历史（server）和构成统计都靠它认出摘要消息
 SUMMARY_PREFIX = "【以下是早期对话的摘要】\n"
@@ -51,18 +50,14 @@ def plain_text(message: BaseMessage) -> str:
     )
 
 
-def estimate_text(text: str) -> int:
-    return int(len(text) / CHARS_PER_TOKEN)
-
-
 def estimate_tokens(messages: Sequence[BaseMessage]) -> int:
     """粗估一批消息的 tokens。tool_use 的入参也算进来（往往是大头）。"""
-    total = 0
+    total = 0.0
     for m in messages:
-        total += len(text_of(m))
+        total += weigh(text_of(m))
         for call in getattr(m, "tool_calls", None) or []:
-            total += len(json.dumps(call.get("args") or {}, ensure_ascii=False, default=str))
-    return int(total / CHARS_PER_TOKEN)
+            total += weigh(json.dumps(call.get("args") or {}, ensure_ascii=False, default=str))
+    return int(total)
 
 
 def emit(payload: dict[str, Any]) -> None:

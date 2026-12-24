@@ -5,7 +5,7 @@ ContextMiddleware 只做接线（槽位 ④），每个阶段一个策略：预�
 失败恢复（CallRecovery）。策略都只认标量和回调，不认识 AgentSpec —— 由 server 按智能体配置构造。
 """
 
-from atlas_engine.kernel.context._text import SUMMARY_PREFIX, estimate_text, estimate_tokens
+from atlas_engine.kernel.context._text import SUMMARY_PREFIX, estimate_tokens
 from atlas_engine.kernel.context.budget import ContextBudget, Level
 from atlas_engine.kernel.context.clearing import DEFAULT_CLEARABLE_TOOLS, ResultClearing
 from atlas_engine.kernel.context.compactor import DEGRADED_SUMMARY, Compactor, Summarizer
@@ -30,6 +30,5 @@ __all__ = [
     "ResultClearing",
     "ResultOffloader",
     "Summarizer",
-    "estimate_text",
     "estimate_tokens",
 ]

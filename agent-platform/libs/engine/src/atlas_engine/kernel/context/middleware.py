@@ -36,7 +36,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage, BaseMessage, RemoveMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from atlas_engine.kernel.context._text import emit, estimate_text, estimate_tokens, plain_text
+from atlas_engine.kernel.context._text import emit, estimate_tokens, plain_text
 from atlas_engine.kernel.context.budget import ContextBudget, Level, composition
 from atlas_engine.kernel.context.clearing import ResultClearing
 from atlas_engine.kernel.context.compactor import Compactor
@@ -44,6 +44,7 @@ from atlas_engine.kernel.context.images import ImageLimit
 from atlas_engine.kernel.context.offload import ResultOffloader
 from atlas_engine.kernel.context.recovery import CallRecovery
 from atlas_engine.kernel.context.reminders import Reminders
+from atlas_engine.kernel.tokens import estimate_text
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,9 @@ class ContextMiddleware(AgentMiddleware):
                 self._compactor is not None
                 and not self._compactor.circuit_open
                 and self._budget.reached(Level.COMPACT, tokens)
+                # ★ 切不动（只有最近几轮、一条长消息）就照常调用：档位按粗估算、离窗口还有余量，
+                #   多半装得下；真装不下时模型会回超长，由失败恢复那一步报给用户
+                and self._compactor.can_split(messages)
             ):
                 messages = await self._compactor.compact(
                     messages, tokens=tokens, reason="threshold", measure=self._tokens

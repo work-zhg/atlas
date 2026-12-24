@@ -44,6 +44,7 @@ from atlas_engine.kernel.middleware._fs_utils import (
     validate_path,
 )
 from atlas_engine.kernel.middleware._utils import append_to_system_message
+from atlas_engine.kernel.tokens import chars_for
 
 # `ChatOpenAI`, `AzureChatOpenAI`, and `ChatGoogleGenerativeAI` accept non-PDF
 # `file` blocks such as `.docx` and `.pptx`. `ModelProfile` only encodes PDF
@@ -568,6 +569,15 @@ READ_FILE_TRUNCATION_MSG = (
 NUM_CHARS_PER_TOKEN = 4
 
 
+def _page_chars(content: str, token_limit: int) -> int:
+    """How many characters of this content one `read_file` page may hold.
+
+    4 chars per token only holds for ASCII. CJK text runs at roughly one token per
+    character, so a flat ratio would let a page carry about three times its limit.
+    """
+    return chars_for(content, token_limit, ascii_chars=NUM_CHARS_PER_TOKEN)
+
+
 def _truncate_paginated_read(
     content: str,
     file_path: str,
@@ -591,7 +601,7 @@ def _truncate_paginated_read(
         file_path: Path used to format the truncation message.
         read_result: Filesystem read result carrying the window metadata; the
             adjusted `next_offset` is derived from its 1-indexed line range.
-        token_limit: Char budget is `NUM_CHARS_PER_TOKEN * token_limit`; when
+        token_limit: Char budget is `_page_chars(content, token_limit)`; when
             falsy, content is returned with its notice untouched.
 
     Returns:
@@ -608,11 +618,11 @@ def _truncate_paginated_read(
         reports line 13 as the last displayed line and resumes from offset 13.
     """
     notice = _remaining_lines_notice(read_result)
-    if not token_limit or len(content) + len(notice) < NUM_CHARS_PER_TOKEN * token_limit:
+    threshold = _page_chars(content, token_limit) if token_limit else None
+    if threshold is None or len(content) + len(notice) < threshold:
         return content + notice
 
     truncation_msg = READ_FILE_TRUNCATION_MSG.format(file_path=file_path)
-    threshold = NUM_CHARS_PER_TOKEN * token_limit
     if read_result.start_line is not None and read_result.end_line is not None:
         # Build the safe places where the content can be truncated. A long source
         # line may span rendered rows numbered `12`, `12.1`, and so on, so cutting
@@ -988,9 +998,9 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                 if len(lines) > line_limit:
                     content = "".join(lines[:line_limit])
 
-            if token_limit and len(content) >= NUM_CHARS_PER_TOKEN * token_limit:
+            if token_limit and len(content) >= (page := _page_chars(content, token_limit)):
                 truncation_msg = READ_FILE_TRUNCATION_MSG.format(file_path=file_path)
-                max_content_length = NUM_CHARS_PER_TOKEN * token_limit - len(truncation_msg)
+                max_content_length = page - len(truncation_msg)
                 content = content[:max_content_length] + truncation_msg
 
             return content

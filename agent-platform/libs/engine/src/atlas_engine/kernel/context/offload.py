@@ -25,11 +25,12 @@ from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.types import Command
 
 from atlas_engine.contracts import FilesystemProtocol
-from atlas_engine.kernel.context._text import CHARS_PER_TOKEN, estimate_text, plain_text, text_of
+from atlas_engine.kernel.context._text import plain_text, text_of
 from atlas_engine.kernel.middleware._fs_utils import (
     format_content_with_line_numbers,
     sanitize_tool_call_id,
 )
+from atlas_engine.kernel.tokens import chars_for, estimate_text
 
 logger = logging.getLogger(__name__)
 
@@ -196,7 +197,7 @@ class ResultOffloader:
             f"{self._offload_dir}/{sanitize_tool_call_id(str(message.tool_call_id))}", text
         )
         return self._replace(message, text, path=path, subject="工具结果过大",
-                             clip=int(self._single_limit * CHARS_PER_TOKEN))  # fmt: skip
+                             clip=chars_for(text, self._single_limit))  # fmt: skip
 
     async def _write(self, path: str, text: str) -> str | None:
         """写进存储 → 路径；没有存储或写失败 → None（调用方改为截断）。"""

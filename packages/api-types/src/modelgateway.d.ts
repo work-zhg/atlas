@@ -3016,7 +3016,7 @@ export interface components {
          * @description 网关统一的错误类别（设计稿第 9 节）。
          * @enum {string}
          */
-        ErrorCategory: "key_invalid" | "model_forbidden" | "beyond_capability" | "format_unsupported" | "bad_request" | "key_limit" | "model_busy" | "no_route" | "upstream_error" | "upstream_timeout" | "interrupted";
+        ErrorCategory: "key_invalid" | "model_forbidden" | "beyond_capability" | "format_unsupported" | "bad_request" | "context_length_exceeded" | "key_limit" | "model_busy" | "no_route" | "upstream_error" | "upstream_timeout" | "interrupted";
         /**
          * @description 请求和回答的格式（协议）。
          * @enum {string}

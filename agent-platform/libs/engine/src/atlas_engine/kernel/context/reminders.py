@@ -12,7 +12,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage
 
-from atlas_engine.kernel.context._text import estimate_text
+from atlas_engine.kernel.tokens import chars_for, estimate_text
 
 __all__ = ["ReminderSource", "Reminders"]
 
@@ -47,7 +47,7 @@ class Reminders:
         for name, text in out:
             cost = estimate_text(text)
             if cost > budget:
-                text = text[: int(budget * 2.5)] + "\n…（附件超出预算已截断）"
+                text = text[: chars_for(text, budget)] + "\n…（附件超出预算已截断）"
                 cost = budget
             if cost <= 0:
                 break

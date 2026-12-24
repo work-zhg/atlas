@@ -41,15 +41,14 @@ class CapabilityCheck:
             found.append(f"{model} 不能读取文档")
         if summary.has_tools and not caps.tools:
             found.append(f"{model} 不能调用工具")
-        if (
-            caps.context_window
-            and summary.approx_input_tokens > caps.context_window * CONTEXT_SLACK
-        ):
-            found.append(
-                f"输入大约 {summary.approx_input_tokens} token，超过 {model} 的上下文 "
-                f"{caps.context_window}"
-            )
         return found
+
+    @staticmethod
+    def too_long(caps: ModelCaps, summary: RequestSummary) -> bool:
+        """估算的输入明显超过了上下文。没登记上下文长度的不判，交给上游。"""
+        if not caps.context_window:
+            return False
+        return summary.approx_input_tokens > caps.context_window * CONTEXT_SLACK
 
 
 class ThinkingProvenance:
@@ -98,6 +97,10 @@ class CapabilityGate:
         found = CapabilityCheck.violations(model, caps, summary)
         if found:
             raise GatewayError(ErrorCategory.BEYOND_CAPABILITY, "；".join(found))
+        if CapabilityCheck.too_long(caps, summary):
+            raise GatewayError.context_length_exceeded(
+                f"大约 {summary.approx_input_tokens} token，{model} 最多 {caps.context_window}"
+            )
 
     def plan(self, caps: ModelCaps, route: Route, summary: RequestSummary) -> ParamPlan:
         """选好线路之后：按模型登记的参数和这条线路的写法，算出参数怎么发。"""

@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "CapabilityGate",
       "stereotype": "应用服务",
-      "responsibility": "能力检查与参数规划入口：纯函数、不做 IO；check 不通过抛 400 BEYOND_CAPABILITY；plan 只出 ParamPlan，不碰请求，改请求是格式读写器的事。",
+      "responsibility": "能力检查与参数规划入口：纯函数、不做 IO；check 不通过抛 400 BEYOND_CAPABILITY，输入太长单独抛 CONTEXT_LENGTH_EXCEEDED（调用方据此先压缩对话再重试）；plan 只出 ParamPlan，不碰请求，改请求是格式读写器的事。",
       "methods": [
         [
           "+",
@@ -82,7 +82,7 @@
       "methods": [
         [
           "+",
-          "violations(model, caps, summary) -> list[str]"
+          "violations(model, caps, summary) -> list[str] · too_long(caps, summary) -> bool"
         ]
       ],
       "at": [
@@ -268,7 +268,7 @@
       "name": "前置能力检查",
       "entry": "CapabilityGate.check",
       "callers": "调用编排（扣 RPM 与选路之前）",
-      "description": "拦截没登记的接口、看图、文档、工具、超长上下文等模型做不到的请求，返回 400 BEYOND_CAPABILITY"
+      "description": "拦截没登记的接口、看图、文档、工具、超长上下文等模型做不到的请求，返回 400 BEYOND_CAPABILITY；超长的返回 CONTEXT_LENGTH_EXCEEDED"
     },
     {
       "name": "按登记的参数和线路写法规划参数",

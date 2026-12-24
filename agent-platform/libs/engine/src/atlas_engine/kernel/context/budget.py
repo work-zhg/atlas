@@ -14,12 +14,8 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
-from atlas_engine.kernel.context._text import (
-    SUMMARY_PREFIX,
-    estimate_text,
-    estimate_tokens,
-    text_of,
-)
+from atlas_engine.kernel.context._text import SUMMARY_PREFIX, estimate_tokens, text_of
+from atlas_engine.kernel.tokens import estimate_text
 
 __all__ = ["Composition", "ContextBudget", "Level", "TokenMeter", "composition", "effective_window"]
 

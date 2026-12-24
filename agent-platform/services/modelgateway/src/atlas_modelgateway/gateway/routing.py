@@ -51,7 +51,7 @@ class FailurePolicy:
     @staticmethod
     def verdict(failure: UpstreamFailure) -> Verdict:
         match failure.kind:
-            case FailureKind.BAD_REQUEST:
+            case FailureKind.BAD_REQUEST | FailureKind.CONTEXT_LENGTH_EXCEEDED:
                 return Verdict(switch=False)
             case FailureKind.RATE_LIMITED:
                 wait = failure.retry_after_s if failure.retry_after_s else DEFAULT_COOL_S

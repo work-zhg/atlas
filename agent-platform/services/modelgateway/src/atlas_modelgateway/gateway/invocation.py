@@ -218,8 +218,13 @@ class ErrorMapper:
         )
 
     @staticmethod
-    def bad_request(failure: UpstreamFailure) -> GatewayError:
+    def rejected(failure: UpstreamFailure) -> GatewayError:
+        """上游说这个请求不行（换线路也没用）：太长的单独一类，其余原样返回上游的错误体。"""
         _, message = _upstream_message(failure)
+        if failure.kind is FailureKind.CONTEXT_LENGTH_EXCEEDED:
+            return GatewayError.context_length_exceeded(
+                message or failure.message, detail=failure.message
+            )
         return GatewayError(
             ErrorCategory.BAD_REQUEST,
             message or "请求有误（上游拒绝）",
@@ -448,7 +453,7 @@ class Invocation:
                 except (UpstreamError, TimeoutError) as exc:
                     failure = _failure_of(exc)
                     if not await self._failed(attempt, failure):
-                        raise ErrorMapper.bad_request(failure) from None
+                        raise ErrorMapper.rejected(failure) from None
                     continue
                 finally:
                     if upstream is not None:
@@ -517,7 +522,7 @@ class Invocation:
                 except UpstreamError as exc:
                     if await self._failed(attempt, exc.failure):
                         continue
-                    error = ErrorMapper.bad_request(exc.failure)
+                    error = ErrorMapper.rejected(exc.failure)
                     break
 
                 # ── 提交点之前：压住不含内容的段，等第一段内容；定期发保活注释
@@ -531,7 +536,7 @@ class Invocation:
                     upstream = None
                     if await self._failed(attempt, pump.failure):
                         continue
-                    error = ErrorMapper.bad_request(pump.failure)
+                    error = ErrorMapper.rejected(pump.failure)
                     break
 
                 # ── 提交：压着的连同第一段一起写出，之后读一段写一段（长间隔期间持续发保活注释）

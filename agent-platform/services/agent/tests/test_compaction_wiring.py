@@ -14,7 +14,6 @@ from uuid import UUID
 
 import pytest
 from atlas_agent.settings import Settings
-from atlas_engine.contracts import ContextOverflow
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, CompactionSpec, LimitSpec, ModelSpec
 from atlas_engine.kernel.context import SUMMARY_PREFIX, ContextMiddleware, estimate_tokens
@@ -480,16 +479,20 @@ def test_assembly_treats_read_only_tools_as_regenerable(monkeypatch: pytest.Monk
     assert seen["regenerable"] == {"serpapi__google_search", "wiki__read"}
 
 
-async def test_overflow_when_recent_turns_alone_exceed_window() -> None:
-    """§7.6：保留区本身就装不下 → 报错而不是无限压缩。"""
+async def test_nothing_to_compact_when_recent_turns_alone_exceed_window() -> None:
+    """§7.6：保留区本身就装不下 → 不压缩（也不无限压缩），照常调用。
+
+    模型真说超长时才报错，见 test_one_long_message_is_sent_before_it_is_called_too_long。
+    """
+    summarizer = RecordingSummarizer()
     middleware = context_pipeline(
         context_window=200,  # 比任何一个回合都小
         trigger_ratio=0.75,
         keep_recent_turns=3,
-        summarizer=RecordingSummarizer(),
+        summarizer=summarizer,
     )
-    with pytest.raises(ContextOverflow):
-        await middleware.abefore_model({"messages": build_history(2)})
+    assert await middleware.abefore_model({"messages": build_history(2)}) is None
+    assert summarizer.calls == []
 
 
 # ---------------------------------------------------------------- 估算

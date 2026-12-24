@@ -1,7 +1,7 @@
 """模型调用失败时的补救（c4-model/agent/native-runtime/code-native-runtime-context.html）。
 
-各只重试一次：上下文过长（按各家网关的措辞识别，只认 4xx）→ 强制压缩后重试；回复被输出上限
-截断 → 调高输出上限重试。只试一次，避免在同一个错误上反复重试。
+各只重试一次：上下文过长（contracts.is_context_overflow）→ 强制压缩后重试；回复被输出上限截断 →
+调高输出上限重试。只试一次，避免在同一个错误上反复重试。
 """
 
 from __future__ import annotations
@@ -11,29 +11,10 @@ from typing import Any
 
 from langchain_core.messages import BaseMessage
 
+from atlas_engine.contracts import is_context_overflow
 from atlas_engine.kernel.context.compactor import Compactor
 
-__all__ = ["CallRecovery", "is_context_overflow", "is_output_truncated"]
-
-_OVERFLOW_HINTS = (
-    "prompt is too long",
-    "maximum context length",
-    "context length",
-    "context_length_exceeded",
-    "context window",
-    "too many tokens",
-    "input is too long",
-    "reduce the length",
-)
-
-
-def is_context_overflow(exc: BaseException) -> bool:
-    """模型网关返回「上下文过长」—— 各家措辞不同，按关键词认。只认 4xx。"""
-    status = getattr(exc, "status_code", None)
-    if status is not None and not (isinstance(status, int) and 400 <= status < 500):
-        return False
-    text = str(exc).lower()
-    return any(h in text for h in _OVERFLOW_HINTS)
+__all__ = ["CallRecovery", "is_output_truncated"]
 
 
 def is_output_truncated(message: BaseMessage) -> bool:

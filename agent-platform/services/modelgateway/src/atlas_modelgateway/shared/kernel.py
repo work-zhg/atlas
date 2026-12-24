@@ -340,6 +340,8 @@ class FailureKind(StrEnum):
     """上游失败的种类：供应商方言按各家的写法归类，线路只看种类、不看状态码。"""
 
     BAD_REQUEST = "bad_request"
+    #: 输入超过了上游模型的上下文长度
+    CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
     RATE_LIMITED = "rate_limited"
     #: 过载、服务出错、连不上、等不到第一段内容
     OVERLOADED = "overloaded"
@@ -371,6 +373,9 @@ class ErrorCategory(StrEnum):
     #: 不转换的入口，模型却没有这种格式的线路
     FORMAT_UNSUPPORTED = "format_unsupported"
     BAD_REQUEST = "bad_request"
+    #: 输入超过了模型的上下文长度。单独一类：调用方据此先压缩对话再重试，不用去认各家供应商的措辞。
+    #: 名字和 OpenAI 的错误码一致，用 OpenAI 格式的调用方照标准的写法就认得
+    CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
     KEY_LIMIT = "key_limit"
     MODEL_BUSY = "model_busy"
     NO_ROUTE = "no_route"
@@ -390,6 +395,7 @@ _LABELS = {
     ErrorCategory.BEYOND_CAPABILITY: "超出模型能力",
     ErrorCategory.FORMAT_UNSUPPORTED: "模型不支持这种格式",
     ErrorCategory.BAD_REQUEST: "请求有误",
+    ErrorCategory.CONTEXT_LENGTH_EXCEEDED: "超过上下文长度",
     ErrorCategory.KEY_LIMIT: "Key 用到上限",
     ErrorCategory.MODEL_BUSY: "模型正忙（限流）",
     ErrorCategory.NO_ROUTE: "没有可用线路",
@@ -404,6 +410,7 @@ _STATUS = {
     ErrorCategory.BEYOND_CAPABILITY: 400,
     ErrorCategory.FORMAT_UNSUPPORTED: 400,
     ErrorCategory.BAD_REQUEST: 400,
+    ErrorCategory.CONTEXT_LENGTH_EXCEEDED: 400,
     ErrorCategory.KEY_LIMIT: 429,
     ErrorCategory.MODEL_BUSY: 429,
     ErrorCategory.NO_ROUTE: 503,
@@ -440,3 +447,12 @@ class GatewayError(Exception):
         self.upstream_body = upstream_body
         #: 只给管理员看的原因（进调用记录，不给调用方）
         self.detail = detail
+
+    @classmethod
+    def context_length_exceeded(cls, reason: str, *, detail: str = "") -> GatewayError:
+        """★ 开头这句英文不能改：Claude Code 这类现成的客户端认的是它，认出来才会压缩后重试。"""
+        return cls(
+            ErrorCategory.CONTEXT_LENGTH_EXCEEDED,
+            f"prompt is too long（输入超过了模型的上下文长度）：{reason}",
+            detail=detail,
+        )

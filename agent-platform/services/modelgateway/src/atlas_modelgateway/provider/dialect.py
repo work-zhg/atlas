@@ -107,6 +107,27 @@ def error_fields(body: bytes | Mapping[str, Any] | None) -> tuple[str, str, str]
     return kind, code, message[:300]
 
 
+#: 各家说「输入超过上下文长度」的错误类型、错误码：OpenAI 及兼容它的、llama.cpp
+_CONTEXT_CODES = frozenset({"context_length_exceeded", "exceed_context_size_error"})
+#: 没有专门的错误码、只写在说明里的：Anthropic、vLLM / DeepSeek、MiniMax、Google、Moonshot
+_CONTEXT_PHRASES = (
+    "prompt is too long",
+    "maximum context length",
+    "context window",
+    "exceeds the maximum number of tokens",
+    "exceeded model token limit",
+)
+
+
+def _context_exceeded(kind: str, code: str, message: str) -> bool:
+    """★ 供应商的错误体没有统一的字段，有错误码的按错误码，其余只能认措辞。只在这里认一次：
+    出了网关就是 error.category，调用方不用再猜。"""
+    if _CONTEXT_CODES & {kind.lower(), code.lower()}:
+        return True
+    text = message.lower()
+    return any(phrase in text for phrase in _CONTEXT_PHRASES)
+
+
 def _retry_after(headers: Mapping[str, str]) -> float | None:
     lower = {k.lower(): v for k, v in headers.items()}
     if raw := lower.get("retry-after-ms"):
@@ -224,12 +245,15 @@ class StandardDialect:
         kind, code, message = error_fields(body)
         text = f"{status or ''} {kind or code}: {message}".strip(" :")
         failure = self._kind(status, kind.lower(), code.lower())
+        if failure is FailureKind.BAD_REQUEST and _context_exceeded(kind, code, message):
+            failure = FailureKind.CONTEXT_LENGTH_EXCEEDED
+        rejected = failure in (FailureKind.BAD_REQUEST, FailureKind.CONTEXT_LENGTH_EXCEEDED)
         return UpstreamFailure(
             kind=failure,
             message=text or "上游出错",
             status=status,
             retry_after_s=_retry_after(headers),
-            body=body if failure is FailureKind.BAD_REQUEST and isinstance(body, bytes) else None,
+            body=body if rejected and isinstance(body, bytes) else None,
         )
 
     def _kind(self, status: int | None, kind: str, code: str) -> FailureKind:

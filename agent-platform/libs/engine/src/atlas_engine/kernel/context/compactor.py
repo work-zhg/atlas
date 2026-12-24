@@ -16,15 +16,16 @@ from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from atlas_engine.contracts import ContextOverflow
+from atlas_engine.contracts import CONTEXT_TOO_LONG, ContextOverflow
 from atlas_engine.kernel.context._split import (
     MessageFacts,
     drop_thinking,
     plan_split,
     plan_split_within_turn,
 )
-from atlas_engine.kernel.context._text import SUMMARY_PREFIX, emit, estimate_text, estimate_tokens
+from atlas_engine.kernel.context._text import SUMMARY_PREFIX, emit, estimate_tokens
 from atlas_engine.kernel.context.offload import OFFLOAD_DIR
+from atlas_engine.kernel.tokens import chars_for, estimate_text
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,18 @@ class Compactor:
         """连续失败到了上限：不再自动压缩（反应式的强制压缩不受影响）。"""
         return self._failures >= self._max_failures
 
+    def can_split(self, messages: Sequence[BaseMessage]) -> bool:
+        """有没有能压缩掉的早期消息：连最近几轮工具调用之前都没有东西，就切不动。"""
+        return self._split(facts_from(messages))[0] > 0
+
+    def _split(self, facts: list[MessageFacts]) -> tuple[int, bool]:
+        """→ (从第几条开始保留, 是不是切在一轮的内部)。切不动时第一项不大于 0。"""
+        split = plan_split(facts, keep_recent_turns=self._keep_recent_turns)
+        if split > 0:
+            return split, False
+        # 回合数不够（典型：单轮长任务）→ 退到回合内按工具轮次切
+        return plan_split_within_turn(facts, keep_recent_rounds=_KEEP_RECENT_ROUNDS), True
+
     async def compact(
         self,
         messages: list[BaseMessage],
@@ -178,18 +191,15 @@ class Compactor:
         reason：threshold（到了压缩档）| overflow（模型说上下文过长）。measure 量压缩后的占用。
         """
         facts = facts_from(messages)
-        split = plan_split(facts, keep_recent_turns=self._keep_recent_turns)
-        intra_turn = False
-        if split <= 0:
-            # 回合数不够（典型：单轮长任务）→ 退到回合内按工具轮次切
-            split = plan_split_within_turn(facts, keep_recent_rounds=_KEEP_RECENT_ROUNDS)
-            intra_turn = True
+        split, intra_turn = self._split(facts)
         if split <= 0:
             # 连最近几轮工具调用都装不下：报错而不是无限压缩
-            raise ContextOverflow(
-                f"上下文 {tokens} tokens 需要压缩，"
-                f"但最近 {_KEEP_RECENT_ROUNDS} 轮工具调用本身就装不下"
+            logger.warning(
+                "上下文 %s tokens 需要压缩，但最近 %s 轮工具调用本身就装不下",
+                tokens,
+                _KEEP_RECENT_ROUNDS,
             )
+            raise ContextOverflow(CONTEXT_TOO_LONG)
         dropped = set(drop_thinking(facts, split))
         head = messages[:split]
         to_summarize = [m for i, m in enumerate(head) if i not in dropped]
@@ -265,7 +275,7 @@ class Compactor:
             content = data.get("content") if isinstance(data, dict) else None
             if not isinstance(content, str) or not content:
                 continue
-            chars = int(cap * 2.5)
+            chars = chars_for(content, cap)
             body = content if len(content) <= chars else content[:chars] + "\n…（已截断）"
             parts.append(f"\n--- {path} ---\n{body}")
             used = estimate_text(body)

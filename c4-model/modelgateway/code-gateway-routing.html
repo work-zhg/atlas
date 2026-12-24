@@ -107,7 +107,7 @@
         1.5,
         2.05
       ],
-      "responsibility": "只看方言归类后的 FailureKind 决策：BAD_REQUEST 不切换；RATE_LIMITED 按 Retry-After（默认 60s）冷却线路并切换；OVERLOADED / SERVER_ERROR / TIMEOUT / NETWORK 冷却 60s 并切换；AUTH_FAILED / NO_BALANCE 将整个账号标异常并切换。",
+      "responsibility": "只看方言归类后的 FailureKind 决策：BAD_REQUEST、CONTEXT_LENGTH_EXCEEDED 不切换；RATE_LIMITED 按 Retry-After（默认 60s）冷却线路并切换；OVERLOADED / SERVER_ERROR / TIMEOUT / NETWORK 冷却 60s 并切换；AUTH_FAILED / NO_BALANCE 将整个账号标异常并切换。",
       "methods": [
         [
           "+",
@@ -183,7 +183,7 @@
       "attributes": [
         [
           "+",
-          "FailureKind: BAD_REQUEST · RATE_LIMITED · OVERLOADED · AUTH_FAILED · NO_BALANCE"
+          "FailureKind: BAD_REQUEST · CONTEXT_LENGTH_EXCEEDED · RATE_LIMITED · OVERLOADED · AUTH_FAILED · NO_BALANCE"
         ]
       ],
       "at": [

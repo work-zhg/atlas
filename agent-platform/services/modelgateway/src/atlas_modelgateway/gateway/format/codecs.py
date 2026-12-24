@@ -42,8 +42,10 @@ __all__ = [
 SESSION_HEADER = "x-session-id"
 #: 思考块签名与加密思考块前的来源标记：atlas1:<来源>:<原文>
 STAMP_PREFIX = "atlas1:"
-#: 估算 token：按字符数 / 3（中文偏少估、英文偏多估，宁可放过不误拒）
-_CHARS_PER_TOKEN = 3
+#: 估算 token：几个字符算一个。★ 英文和中文分开：统一按 3 个字符算，中文会少算一半以上，用估算值决定
+#: 何时压缩的调用方（count_tokens）就压得太晚。取中间值：上下文检查靠它拦截，宁可放过不误拒
+_ASCII_CHARS_PER_TOKEN = 3
+_WIDE_CHARS_PER_TOKEN = 1.5
 
 
 def wrap_signature(stamp: str, original: str) -> str:
@@ -106,20 +108,23 @@ def _is_binary_document(block: Mapping[str, Any]) -> bool:
     return not (isinstance(source, Mapping) and source.get("type") == "text")
 
 
-def _text_len(value: Any) -> int:
-    """估算长度时只数文字，跳过图片、二进制文件的 base64（纯文本 document 块照数）。"""
+def _text_tokens(value: Any) -> float:
+    """估算 token：只数文字，跳过图片、二进制文件的 base64（纯文本 document 块照数）。"""
     if isinstance(value, str):
-        return len(value)
+        narrow = len(value) if value.isascii() else len(value.encode("ascii", "ignore"))
+        return narrow / _ASCII_CHARS_PER_TOKEN + (len(value) - narrow) / _WIDE_CHARS_PER_TOKEN
     if isinstance(value, list):
-        return sum(_text_len(v) for v in value)
+        return sum(_text_tokens(v) for v in value)
     if isinstance(value, Mapping):
         if value.get("type") == "text" and isinstance(value.get("data"), str):
-            return len(value["data"])
+            return _text_tokens(value["data"])
         if value.get("type") in ("base64", "redacted_thinking") or (
             "data" in value and value.get("type") == "base64"
         ):
             return 0
-        return sum(_text_len(v) for k, v in value.items() if k not in ("data", "url", "image_url"))
+        return sum(
+            _text_tokens(v) for k, v in value.items() if k not in ("data", "url", "image_url")
+        )
     return 0
 
 
@@ -152,6 +157,7 @@ _ANTHROPIC_ERROR_TYPE = {
     ErrorCategory.BEYOND_CAPABILITY: "invalid_request_error",
     ErrorCategory.FORMAT_UNSUPPORTED: "invalid_request_error",
     ErrorCategory.BAD_REQUEST: "invalid_request_error",
+    ErrorCategory.CONTEXT_LENGTH_EXCEEDED: "invalid_request_error",
     ErrorCategory.KEY_LIMIT: "rate_limit_error",
     ErrorCategory.MODEL_BUSY: "rate_limit_error",
     ErrorCategory.NO_ROUTE: "overloaded_error",
@@ -218,10 +224,10 @@ class AnthropicCodec:
                     stamp, _ = unwrap_signature(str(block.get("data") or ""))
                     if stamp:
                         stamps.add(stamp)
-        text = (
-            _text_len(body.get("system"))
-            + _text_len(body.get("messages"))
-            + _text_len(body.get("tools"))
+        tokens = (
+            _text_tokens(body.get("system"))
+            + _text_tokens(body.get("messages"))
+            + _text_tokens(body.get("tools"))
         )
         return RequestSummary(
             model=str(body.get("model") or ""),
@@ -233,7 +239,7 @@ class AnthropicCodec:
             has_images=has_images,
             has_documents=has_documents,
             has_tools=bool(body.get("tools")),
-            approx_input_tokens=text // _CHARS_PER_TOKEN,
+            approx_input_tokens=int(tokens),
             thinking_stamps=frozenset(stamps),
         )
 
@@ -393,6 +399,7 @@ _OPENAI_ERROR_TYPE = {
     ErrorCategory.BEYOND_CAPABILITY: "invalid_request_error",
     ErrorCategory.FORMAT_UNSUPPORTED: "invalid_request_error",
     ErrorCategory.BAD_REQUEST: "invalid_request_error",
+    ErrorCategory.CONTEXT_LENGTH_EXCEEDED: "invalid_request_error",
     ErrorCategory.KEY_LIMIT: "rate_limit_error",
     ErrorCategory.MODEL_BUSY: "rate_limit_error",
     ErrorCategory.NO_ROUTE: "service_unavailable",
@@ -423,10 +430,10 @@ class OpenAICodec:
                         has_images = True
                     elif p.get("type") == "file":
                         has_documents = True
-        text = (
-            _text_len(body.get("messages"))
-            + _text_len(body.get("tools"))
-            + _text_len(body.get("input"))
+        tokens = (
+            _text_tokens(body.get("messages"))
+            + _text_tokens(body.get("tools"))
+            + _text_tokens(body.get("input"))
         )
         # reasoning_effort 的 none / minimal 是「不思考」，别的是力度
         no_thinking = effort in ("none", "minimal")
@@ -450,7 +457,7 @@ class OpenAICodec:
             has_images=has_images,
             has_documents=has_documents,
             has_tools=bool(body.get("tools") or body.get("functions")),
-            approx_input_tokens=text // _CHARS_PER_TOKEN,
+            approx_input_tokens=int(tokens),
         )
 
     def strip(self, body: Mapping[str, Any]) -> dict[str, Any]:

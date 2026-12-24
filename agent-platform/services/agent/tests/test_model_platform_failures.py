@@ -51,6 +51,7 @@ def _gateway_refusal(
 
 
 _ANTHROPIC_TYPE = {
+    400: "invalid_request_error",
     401: "authentication_error",
     403: "permission_error",
     429: "rate_limit_error",
@@ -89,6 +90,17 @@ async def test_key_blocked_or_reset_mid_run_tells_the_user_to_resend() -> None:
     data = await _failed(exc)
     assert data["error_kind"] == "model_unavailable"
     assert "重发" in data["message"]
+
+
+async def test_input_beyond_the_context_window_tells_the_user_what_to_do() -> None:
+    """压缩以后仍然超长：用户自己能处理（缩短、新开对话、换模型），不能说成「系统忙」。"""
+    exc = _gateway_refusal(
+        anthropic.BadRequestError, 400, "context_length_exceeded", "prompt is too long"
+    )
+    data = await _failed(exc)
+    assert data["error_kind"] == "context_overflow"
+    assert data["retryable"] is False
+    assert "新开一个对话" in data["message"]
 
 
 def test_key_limit_is_refused() -> None:

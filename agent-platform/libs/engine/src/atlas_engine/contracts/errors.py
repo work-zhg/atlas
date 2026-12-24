@@ -18,6 +18,11 @@ SYSTEM_BUSY = "系统忙不过来了，请稍后再试"
 MODEL_QUOTA = "当前模型的额度用完了（或请求太频繁），可以换一个模型，或稍后再试"
 #: 模型网关的线路都在限流冷却里（model_busy）：一般过一会儿就好，不是额度用完
 MODEL_BUSY = "当前模型正忙（请求太多），请稍等一会儿再试，或者换一个模型"
+#: 压缩过仍然装不下（多半是一条消息、一次工具结果本身就太长）：用户能自己处理，说清楚怎么办
+CONTEXT_TOO_LONG = (
+    "对话内容超过了当前模型能处理的长度，"
+    "请缩短这次发送的内容、新开一个对话，或换一个上下文更长的模型"
+)
 
 
 class EngineError(Exception):
@@ -115,18 +120,64 @@ def _status_of(exc: BaseException) -> int | None:
     return None
 
 
+def error_category(exc: BaseException) -> str | None:
+    """模型网关在错误体里写明的错误类别（error.category）；不是网关给的错误没有。
+
+    Anthropic SDK 的 body 是整个错误体（流式中途出错时是 error 事件的数据），OpenAI SDK 已经取出了
+    error 这一层。
+    """
+    body = getattr(exc, "body", None)
+    error = body.get("error", body) if isinstance(body, Mapping) else None
+    category = error.get("category") if isinstance(error, Mapping) else None
+    return str(category) if category else None
+
+
+#: 模型网关给「输入超过上下文长度」的错误类别
+_CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
+
+#: 不经模型网关、直接连供应商时没有类别，只能认各家的措辞（llama.cpp 的是最后一条）
+_OVERFLOW_HINTS = (
+    "prompt is too long",
+    "maximum context length",
+    "context length",
+    "context_length_exceeded",
+    "context window",
+    "too many tokens",
+    "input is too long",
+    "reduce the length",
+    "available context size",
+)
+
+
+def is_context_overflow(exc: BaseException) -> bool:
+    """模型说输入超过了它的上下文长度。先看网关给的类别；没有类别时按措辞认，只认 4xx。
+
+    ★ 429 不算：限流的说明里也会写「too many tokens」（每分钟的 token 数），压缩了没用。
+    """
+    if category := error_category(exc):
+        return category == _CONTEXT_LENGTH_EXCEEDED
+    status = _status_of(exc)
+    if status is not None and (status == 429 or not 400 <= status < 500):
+        return False
+    text = str(exc).lower()
+    return any(hint in text for hint in _OVERFLOW_HINTS)
+
+
 def classify(exc: BaseException) -> EngineError:
     """把上游异常映射到 §13.1 的分类。
 
     ★ 依据是状态码（实测 anthropic SDK 的异常都带它）与协议里的 error.type，
       不是类名匹配 —— 类名会随 SDK 版本变，这两样是协议的一部分。
 
-    ★ 给用户的只有两种说法：额度用完 / 太频繁（429）可以换模型或稍后再试；其余
-      （5xx、4xx、超时、连不上）用户都处理不了，一律 SYSTEM_BUSY。原文由调用方记日志。
+    ★ 给用户的说法只分用户能做什么：额度用完 / 太频繁（429）可以换模型或稍后再试；内容太长可以
+      缩短、新开对话；其余（5xx、4xx、超时、连不上）用户都处理不了，一律 SYSTEM_BUSY。
+      原文由调用方记日志。
     """
     if isinstance(exc, EngineError):
         return exc
     status = _status_of(exc)
+    if is_context_overflow(exc):
+        return ContextOverflow(CONTEXT_TOO_LONG, status_code=status)
     if status == 429:
         return ModelRateLimited(MODEL_QUOTA, status_code=429)
     if status is not None:

@@ -156,11 +156,15 @@
         4.65,
         2.25
       ],
-      "responsibility": "将耗尽所有可用线路后的失败集合映射为标准 GatewayError：全冷却或半开探测受阻归为 429 MODEL_BUSY（附精确 Retry-After 秒数），账号全异常归为 503 NO_ROUTE，并打上 no_retry 禁止客户端 SDK 二次风暴重试。",
+      "responsibility": "将耗尽所有可用线路后的失败集合映射为标准 GatewayError：全冷却或半开探测受阻归为 429 MODEL_BUSY（附精确 Retry-After 秒数），账号全异常归为 503 NO_ROUTE，并打上 no_retry 禁止客户端 SDK 二次风暴重试。上游说请求不行的（换线路也没用）：输入太长归为 CONTEXT_LENGTH_EXCEEDED，其余原样返回上游的错误体。",
       "methods": [
         [
           "+",
           "from_failures(call, *, routes_exist, cooling_retry_after_s) -> GatewayError"
+        ],
+        [
+          "+",
+          "rejected(failure) -> GatewayError"
         ],
         [
           "+",

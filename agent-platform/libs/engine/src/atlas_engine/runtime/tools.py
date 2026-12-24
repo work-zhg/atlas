@@ -58,7 +58,7 @@ def estimate_tokens(spec: ToolSpec) -> int:
     """
     from langchain_core.utils.function_calling import convert_to_openai_tool
 
-    from atlas_engine.kernel.context import estimate_text
+    from atlas_engine.kernel.tokens import estimate_text
 
     try:
         shape = convert_to_openai_tool(to_langchain(spec))

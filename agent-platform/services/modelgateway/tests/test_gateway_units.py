@@ -99,6 +99,25 @@ def test_url_keeps_query_and_fills_model() -> None:
             {"type": "error", "error": {"type": "invalid_request_error"}},
             FailureKind.BAD_REQUEST,
         ),
+        # 输入超过上下文长度：有错误码的按错误码（llama.cpp、OpenAI），没有的按说明里的措辞
+        (
+            "custom_openai",
+            400,
+            {"error": {"code": 400, "type": "exceed_context_size_error", "message": "request (3)"}},
+            FailureKind.CONTEXT_LENGTH_EXCEEDED,
+        ),
+        (
+            "openai",
+            400,
+            {"error": {"type": "invalid_request_error", "code": "context_length_exceeded"}},
+            FailureKind.CONTEXT_LENGTH_EXCEEDED,
+        ),
+        (
+            "anthropic",
+            400,
+            {"error": {"type": "invalid_request_error", "message": "prompt is too long: 3 > 2"}},
+            FailureKind.CONTEXT_LENGTH_EXCEEDED,
+        ),
         (
             "anthropic",
             None,
@@ -115,7 +134,8 @@ def test_classify(provider: str, status: int | None, body: dict, kind: FailureKi
     assert failure.kind is kind
     if status:
         assert failure.retry_after_s == 7
-    assert (failure.body is not None) is (kind is FailureKind.BAD_REQUEST)
+    rejected = kind in (FailureKind.BAD_REQUEST, FailureKind.CONTEXT_LENGTH_EXCEEDED)
+    assert (failure.body is not None) is rejected
 
 
 def test_deepseek_usage_reads_its_own_cache_fields() -> None:
@@ -356,6 +376,7 @@ async def test_pick_skips_cooling_and_abnormal_then_falls_back() -> None:
 def test_failure_policy() -> None:
     f = lambda kind, **kw: UpstreamFailure(kind, "x", **kw)  # noqa: E731
     assert not FailurePolicy.verdict(f(FailureKind.BAD_REQUEST)).switch
+    assert not FailurePolicy.verdict(f(FailureKind.CONTEXT_LENGTH_EXCEEDED)).switch
     assert FailurePolicy.verdict(f(FailureKind.RATE_LIMITED, retry_after_s=5)).cool_route_s == 5
     assert FailurePolicy.verdict(f(FailureKind.NO_BALANCE)).account_issue is AccountIssue.NO_BALANCE
 
@@ -407,6 +428,17 @@ def test_anthropic_summarize() -> None:
     assert thinking == {"thinking": "budget", "thinking_budget": 9, "thinking_display": "omitted"}
     assert s.thinking_stamps == {"abc"}
     assert s.approx_input_tokens < 50  # base64 不算
+
+
+def test_chinese_is_not_estimated_like_english() -> None:
+    """count_tokens 估算时用：中文按英文的比例算会少一半以上，调用方就压缩得太晚。"""
+
+    def tokens(text: str) -> int:
+        body = {"model": "m", "messages": [{"role": "user", "content": text}]}
+        return CODEC.summarize(body, {}, Interface.CHAT).approx_input_tokens
+
+    assert tokens("a" * 3000) == pytest.approx(1000, abs=5)
+    assert tokens("汉" * 3000) == pytest.approx(2000, abs=5)
 
 
 def test_anthropic_apply_history_by_stamp() -> None:
