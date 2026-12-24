@@ -7,10 +7,10 @@
                                                      用它的运营密钥签名、带上运营人员
 
 ★ 路径里不能有 /ops/ 段：API 网关对含 /ops/ 段的路径一律 404（各系统的运营接口不对外）。
-★ 只转发白名单里的接口（gateway.proxy_allowed）：应用目录、容量、系统参数、系统任务、运行环境、
+★ 只转发白名单里的接口（gateway.proxy_rule）：应用目录、容量、系统参数、系统任务、运行环境、
   技能市场、记忆作用域。建租户、创建、删除、挡住入口只能经租户操作，不能从这里绕过去。
-★ 按模块判级别（access.py）：模块是这个系统的（用户中心的 /tenants/… 属于租户模块）；GET 要只读，
-  其余要读写，轮换凭据、删目录里的东西要 Owner。
+★ 按模块判级别（access.py）：属于哪个模块写在放行它的规则上（管租户的归租户模块）。
+  GET 要只读，其余要读写，轮换凭据、删目录里的东西要 Owner。
 ★ 写请求记一条审计（参数摘要；密钥、临时密码不进审计）。
 """
 
@@ -25,7 +25,7 @@ from fastapi import APIRouter, Request, Response
 from ..access import AccessPolicy, required_level
 from ..audit import AuditLog
 from ..errors import Forbidden, Invalid, NotFound, Upstream
-from ..gateway import CallFailed, proxy_allowed, sent_as_is, stamp_of
+from ..gateway import CallFailed, proxy_rule, sent_as_is, stamp_of
 from ..tenants import TenantOps
 from .deps import CatalogDep, ClientDep, PrincipalDep, SessionDep, SettingsDep, TenantWriteDep
 
@@ -71,9 +71,10 @@ async def proxy(
     sub = "/" + path.lstrip("/")
     if not sent_as_is(sub):
         raise Invalid("BAD_PATH", "路径里不能有点段、? 或 #")
-    if not proxy_allowed(entry, method, sub):
+    rule = proxy_rule(entry, method, sub)
+    if rule is None:
         raise Forbidden("NOT_ALLOWED", f"{entry.name} 的 {method} {sub} 不能从这里调")
-    module = catalog.for_proxy(entry, sub)
+    module = catalog.for_proxy(entry, rule)
     AccessPolicy.require(p, module, required_level(entry, method, sub))
     write = method != "GET"
     body = await request.body()

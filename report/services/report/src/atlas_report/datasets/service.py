@@ -170,7 +170,7 @@ class DatasetService:
             description=(req.description or "").strip() or None,
             visibility=req.visibility.value,
             time_field=time_field,
-            time_grain=((req.time_grain or _guess_grain(req.table)).value if time_field else None),
+            time_grain=_grain(time_field, req.time_grain),
             schema_snapshot=SchemaSnapshot.of(columns).columns,
             schema_missing=[],
             schema_added=[],
@@ -211,7 +211,7 @@ class DatasetService:
         ds.name = name
         ds.description = (patch.description or "").strip() or None
         ds.time_field = patch.time_field
-        ds.time_grain = (patch.time_grain or TimeGrain.MONTH).value if patch.time_field else None
+        ds.time_grain = _grain(patch.time_field, patch.time_grain)
         self._check_metrics(ds)
         ds.touch()
         await self.repo.save()
@@ -438,9 +438,13 @@ class DatasetService:
             raise Conflict("NAME_TAKEN", f"已经有叫「{name}」的数据集了")
 
 
-def _guess_grain(table: str) -> TimeGrain:
-    """表名以 _d 结尾的多是日汇总；其余按月。建好后能改。"""
-    return TimeGrain.DAY if table.lower().endswith(("_d", "_day", "_daily")) else TimeGrain.MONTH
+def _grain(time_field: str | None, chosen: TimeGrain | None) -> str | None:
+    """有时间字段就要说清一行是一天还是一个月：猜错了图表按错误的粒度聚合，看不出来。"""
+    if time_field is None:
+        return None
+    if chosen is None:
+        raise Invalid("TIME_GRAIN_REQUIRED", "要选时间粒度：这张表是按日还是按月的")
+    return chosen.value
 
 
 def _unique_metric_names(names: list[str]) -> None:

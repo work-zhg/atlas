@@ -48,10 +48,10 @@
 | [14](14-feedback-reason-text.md) | P2 | `packages/chat-ui/src/chat/MessageActions.tsx:17` | 反馈原因直接存中文文案（已修）|
 | [15](15-rules-in-two-languages.md) | P3 | `teamflow/web/src/lib/structure.ts:2` | 同一套业务规则在前后端各实现一遍 |
 | [16](16-db-types-copies.md) | P3 | `agent-platform/services/mcpgateway/src/atlas_mcpgateway/db/types.py:1` | 数据库列类型和 UUIDv7 在各服务重复实现（已修）|
-| [17](17-kms-default-url.md) | P3 | `coderepo/services/coderepo/src/atlas_coderepo/settings.py:93` | 同一个 KMS 地址参数，各服务的默认值不同 |
+| [17](17-kms-default-url.md) | P3 | `coderepo/services/coderepo/src/atlas_coderepo/settings.py:93` | 同一个 KMS 地址参数，各服务的默认值不同（已修）|
 | [18](18-company-server-default.md) | P3 | `agent-platform/mobile/src/lib/session.tsx:30` | 手机端默认服务器写死为公司线上地址（已修）|
-| [19](19-string-guessing.md) | P3 | `report/services/report/src/atlas_report/datasets/service.py:446` | 几处靠字符串内容推断含义 |
-| [20](20-model-options-copy.md) | P3 | `agent-platform/web/src/features/models/ModelForms.tsx:83` | 模型规格选项在控制台和运营中心各写一份 |
+| [19](19-string-guessing.md) | P3 | `report/services/report/src/atlas_report/datasets/service.py:446` | 几处靠字符串内容推断含义（已修）|
+| [20](20-model-options-copy.md) | P3 | `agent-platform/web/src/features/models/ModelForms.tsx:83` | 模型规格选项在控制台和运营中心各写一份（已修）|
 
 ## 怎么查的
 

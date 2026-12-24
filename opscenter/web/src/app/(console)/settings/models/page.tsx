@@ -21,7 +21,7 @@ import { type ReactNode, useState } from "react";
 
 import { ErrorBox, OBSERVER_TIP } from "@/components/common";
 import { Icon } from "@/components/Icon";
-import { INTERFACE_LABEL, ParamSpecsEditor } from "@atlas/model-params-ui";
+import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_LABEL, THINKING_OPTIONS } from "@atlas/model-params-ui";
 
 import { LimitModal, MarketStatusTag, interfacesText, limitText } from "@/components/market";
 import { sys } from "@/lib/api";
@@ -92,19 +92,13 @@ function bodyOf(m: OpsMarketModel): MarketBody {
   };
 }
 
-const THINKING = [
-  { value: "none", label: "不支持" },
-  { value: "optional", label: "可开关" },
-  { value: "always_on", label: "总是思考" },
-];
-
 function capText(m: OpsMarketModel): string {
   const c = m.caps;
   const chat = c.interfaces.includes("chat");
   const parts = [interfacesText(c)];
   if (c.vision) parts.push("看图");
   if (chat && c.tools) parts.push("工具");
-  if (chat && c.thinking !== "none") parts.push(c.thinking === "always_on" ? "总是思考" : "思考可开关");
+  if (chat && c.thinking !== "none") parts.push(`思考${THINKING_LABEL[c.thinking]}`);
   if (chat) parts.push(c.params.length ? `${c.params.length} 个参数` : "没登记参数");
   if (c.context_window) parts.push(`上下文 ${Math.round(c.context_window / 1000)}k`);
   return parts.join(" · ");
@@ -700,7 +694,7 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
           </Form.Item>
           <span className="ops-sub">思考</span>
           <Form.Item name="thinking" noStyle>
-            <Select style={{ width: 140 }} options={THINKING} />
+            <Select style={{ width: 140 }} options={THINKING_OPTIONS} />
           </Form.Item>
         </div>
         <div className="ops-sub" style={{ marginBottom: 12 }}>
@@ -725,7 +719,7 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
                 />
               </Form.Item>
               <Form.Item name="off_max_effort" label="关闭思考时力度最高">
-                <Select allowClear placeholder="不限" options={["low", "medium", "high", "xhigh", "max"].map((e) => ({ value: e, label: e }))} />
+                <Select allowClear placeholder="不限" options={effortOptions(catalog.data?.generic)} />
               </Form.Item>
             </div>
           </>

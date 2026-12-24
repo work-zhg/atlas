@@ -9,6 +9,7 @@
  */
 import { CountFilter, DataTable, errorText, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Drawer, Segmented, Skeleton, Tabs, Tag } from "antd";
+import { THINKING_LABEL } from "@atlas/model-params-ui";
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 
@@ -437,8 +438,6 @@ function AccessTab({ model: m, manage }: { model: MgModel; manage: boolean }) {
   );
 }
 
-const THINKING: Record<MgModel["caps"]["thinking"], string> = { none: "不支持", optional: "可开可关", always_on: "一直开着" };
-
 function SpecTab({ model: m }: { model: MgModel }) {
   const c = m.caps;
   const chat = c.interfaces.includes("chat");
@@ -451,7 +450,7 @@ function SpecTab({ model: m }: { model: MgModel }) {
         <>
           <Kv k="看图" v={c.vision ? "支持（开了浏览器的智能体还能用 computer use）" : "不支持"} />
           <Kv k="工具调用" v={c.tools ? "支持" : "不支持"} />
-          <Kv k="思考" v={THINKING[c.thinking]} />
+          <Kv k="思考" v={THINKING_LABEL[c.thinking]} />
           <Kv
             k="登记的参数"
             v={

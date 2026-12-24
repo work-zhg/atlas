@@ -3,7 +3,7 @@
     SystemRegistry   有哪些系统、声明了哪几组能力（代码里定，systems.py）、地址（系统参数）
     OpsClient        一个系统的运营接口客户端：每次调用带上运营人员和幂等键，用这个系统的
                      运营密钥签名，统一超时；失败归成可以重做（连不上、超时、5xx）和被拒绝
-    proxy_allowed    运营控制台经「系统代理」直接调的接口白名单（应用目录、容量、系统参数、
+    proxy_rule       运营控制台经「系统代理」直接调的接口白名单（应用目录、容量、系统参数、
                      系统任务、运行环境、技能市场、记忆作用域、数据平台的批次）。建租户、创建、删除、挡住入口
                      这些不在里面：只能经租户操作（tenants.py）按顺序做
 
@@ -32,11 +32,12 @@ __all__ = [
     "Capability",
     "OpsClient",
     "OpsReply",
+    "ProxyRule",
     "RequestSigner",
     "SystemEntry",
     "SystemRegistry",
     "owner_only",
-    "proxy_allowed",
+    "proxy_rule",
     "stamp_of",
 ]
 
@@ -304,39 +305,57 @@ _ANY = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 _READ = frozenset({"GET"})
 _UUID = r"[0-9a-fA-F-]{36}"
 
-#: 能力 → [(方法, 路径正则)]，路径是 /ops/v1 之后的部分
-_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
+
+@dataclass(frozen=True)
+class ProxyRule:
+    """放行一类请求。路径是 /ops/v1 之后的部分。"""
+
+    methods: frozenset[str]
+    path: re.Pattern[str]
+    #: 管租户的事（改名额、到期，开通应用）：属于租户模块；其余属于这个系统自己的模块
+    tenant_module: bool = False
+
+    def covers(self, method: str, path: str) -> bool:
+        return method in self.methods and self.path.match(path) is not None
+
+
+def _rule(methods: frozenset[str], pattern: str, *, tenant_module: bool = False) -> ProxyRule:
+    return ProxyRule(methods, re.compile(pattern), tenant_module)
+
+
+#: 能力 → 放行哪些
+_RULES: dict[Capability, list[ProxyRule]] = {
     Capability.USER_CENTER: [
         # 租户目录：只读，外加改名字 / 名额 / 到期、给租户开通应用。
         # 建、挡住、删、补发密码只经租户操作
-        (_READ, re.compile(rf"^/tenants(/expired|/{_UUID}(/apps)?)?$")),
-        (frozenset({"PATCH"}), re.compile(rf"^/tenants/{_UUID}$")),
-        (frozenset({"PUT"}), re.compile(rf"^/tenants/{_UUID}/apps/{_UUID}$")),
+        _rule(_READ, rf"^/tenants(/expired|/{_UUID}(/apps)?)?$", tenant_module=True),
+        _rule(frozenset({"PATCH"}), rf"^/tenants/{_UUID}$", tenant_module=True),
+        _rule(frozenset({"PUT"}), rf"^/tenants/{_UUID}/apps/{_UUID}$", tenant_module=True),
         # 应用目录：应用、凭据、操作码、菜单、数据编码、应用内置角色
-        (_ANY, re.compile(r"^/(apps|operations|menus|data-types|roles)(/.*)?$")),
+        _rule(_ANY, r"^/(apps|operations|menus|data-types|roles)(/.*)?$"),
     ],
     Capability.CAPACITY: [
-        (_READ, re.compile(rf"^/(capacity|quotas|usage/{_UUID})$")),
-        (frozenset({"PUT"}), re.compile(rf"^/quotas/(default|{_UUID})$")),
+        _rule(_READ, rf"^/(capacity|quotas|usage/{_UUID})$"),
+        _rule(frozenset({"PUT"}), rf"^/quotas/(default|{_UUID})$"),
     ],
-    Capability.SETTINGS: [(_ANY, re.compile(r"^/configs(/.*)?$"))],
-    Capability.JOBS: [(_ANY, re.compile(r"^/jobs(/.*)?$"))],
-    Capability.RUNTIME_ENV: [(_ANY, re.compile(r"^/sandbox-templates(/.*)?$"))],
-    Capability.SKILL_MARKET: [(_ANY, re.compile(r"^/market(/.*)?$"))],
+    Capability.SETTINGS: [_rule(_ANY, r"^/configs(/.*)?$")],
+    Capability.JOBS: [_rule(_ANY, r"^/jobs(/.*)?$")],
+    Capability.RUNTIME_ENV: [_rule(_ANY, r"^/sandbox-templates(/.*)?$")],
+    Capability.SKILL_MARKET: [_rule(_ANY, r"^/market(/.*)?$")],
     # 模型市场，加上平台级的参数写法（通用参数写成各家厂商的哪个字段，模型平台 shared/params.py）
     Capability.MODEL_MARKET: [
-        (_ANY, re.compile(r"^/market(/.*)?$")),
-        (_READ, re.compile(r"^/param-catalog$")),
-        (_ANY, re.compile(r"^/param-styles(/[a-z0-9_-]+)?$")),
+        _rule(_ANY, r"^/market(/.*)?$"),
+        _rule(_READ, r"^/param-catalog$"),
+        _rule(_ANY, r"^/param-styles(/[a-z0-9_-]+)?$"),
     ],
     # 初始化项的清单（只读），以及各系统自己的初始化内容（如 Atlas 通用助手的配置）
     Capability.LIFECYCLE: [
-        (_READ, re.compile(r"^/tenant-setup$")),
-        (frozenset({"GET", "PUT"}), re.compile(r"^/tenant-setup/[a-z0-9-]+$")),
+        _rule(_READ, r"^/tenant-setup$"),
+        _rule(frozenset({"GET", "PUT"}), r"^/tenant-setup/[a-z0-9-]+$"),
     ],
-    Capability.MEMORY_SCOPES: [(_ANY, re.compile(r"^/scopes(/.*)?$"))],
+    Capability.MEMORY_SCOPES: [_rule(_ANY, r"^/scopes(/.*)?$")],
     # 只有运行情况（行数、耗时、报错），没有业务数据；写操作是重跑、补数据、停掉补数据
-    Capability.DATA_PIPELINE: [(frozenset({"GET", "POST"}), re.compile(r"^/pipeline(/.*)?$"))],
+    Capability.DATA_PIPELINE: [_rule(frozenset({"GET", "POST"}), r"^/pipeline(/.*)?$")],
 }
 
 
@@ -380,13 +399,12 @@ def sent_as_is(path: str) -> bool:
     return url.path == path and not url.query and not url.fragment
 
 
-def proxy_allowed(entry: SystemEntry, method: str, path: str) -> bool:
-    """★ 会被改写的路径一律不放行（见 sent_as_is）：白名单只对原样发出的路径有意义。"""
+def proxy_rule(entry: SystemEntry, method: str, path: str) -> ProxyRule | None:
+    """放行它的那条规则；None = 不放行。
+
+    ★ 会被改写的路径一律不放行（见 sent_as_is）：白名单只对原样发出的路径有意义。
+    """
     if not sent_as_is(path):
-        return False
-    method = method.upper()
-    for cap in entry.capabilities:
-        for methods, pattern in _RULES.get(cap, []):
-            if method in methods and pattern.match(path):
-                return True
-    return False
+        return None
+    rules = (r for cap in entry.capabilities for r in _RULES.get(cap, []))
+    return next((r for r in rules if r.covers(method.upper(), path)), None)

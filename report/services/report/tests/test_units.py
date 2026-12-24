@@ -24,8 +24,11 @@ from atlas_report.datasets import (
     FieldDef,
     MetricDef,
     MetricExpr,
+    TimeGrain,
     suggest_type,
 )
+from atlas_report.datasets.service import _grain
+from atlas_report.errors import Invalid
 from atlas_report.query import (
     Compare,
     ComparePeriod,
@@ -53,6 +56,17 @@ FIELDS = [
     F("gross_profit", "毛利", "number"),
     F("cost", "成本", "number"),
 ]
+
+
+# ── 时间粒度
+
+
+def test_a_time_field_needs_a_chosen_grain() -> None:
+    """不从表名猜：猜错了图表按错误的粒度汇总，看不出来。"""
+    assert _grain("stat_day", TimeGrain.DAY) == "day"
+    assert _grain(None, TimeGrain.DAY) is None
+    with pytest.raises(Invalid, match="时间粒度"):
+        _grain("stat_day", None)
 
 
 # ── 指标表达式

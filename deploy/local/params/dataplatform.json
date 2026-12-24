@@ -1,0 +1,5 @@
+{
+  "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8110",
+  "report.base_url": "http://atlas-report.atlas-system.svc.cluster.local:8130",
+  "warehouse.host": "atlas-starrocks-fe.atlas-warehouse.svc.cluster.local"
+}

@@ -37,6 +37,29 @@ export interface ParamSpec {
 /** 模型支持的接口 */
 export type ModelInterface = "chat" | "embedding" | "rerank";
 
+/** 模型的思考能力 */
+export type ThinkingAbility = "none" | "optional" | "always_on";
+
+/** 企业的模型页和运营中心的模型市场用同一套叫法 */
+export const THINKING_LABEL: Record<ThinkingAbility, string> = {
+  none: "不支持",
+  optional: "可开可关",
+  always_on: "一直开着",
+};
+export const THINKING_OPTIONS = (Object.keys(THINKING_LABEL) as ThinkingAbility[]).map((value) => ({
+  value,
+  label: THINKING_LABEL[value],
+}));
+
+/** 思考力度有哪几档：模型平台的通用参数清单（param-catalog 的 generic）给，加一档不用改前端 */
+export function effortOptions(generic: GenericKey[] | undefined): { value: string; label: string }[] {
+  const effort = generic?.find((g) => g.key === "effort");
+  return (effort?.choices ?? []).map((v) => ({
+    value: v,
+    label: effort?.choice_labels?.[v] ? `${effort.choice_labels[v]}（${v}）` : v,
+  }));
+}
+
 export const INTERFACE_LABEL: Record<ModelInterface, string> = {
   chat: "对话",
   embedding: "向量",

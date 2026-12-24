@@ -16,6 +16,15 @@ import type { ColumnInfo, Dataset, Visibility } from "@/lib/types";
 
 import { FieldType } from "./common";
 
+type Grain = "month" | "day";
+
+/** 从表名看粒度，只用来预选 */
+function grainHint(table: string): Grain | undefined {
+  if (/_(d|day|daily)$/i.test(table)) return "day";
+  if (/_(m|month|monthly)$/i.test(table)) return "month";
+  return undefined;
+}
+
 export function NewDatasetWizard({
   open,
   onClose,
@@ -37,7 +46,7 @@ export function NewDatasetWizard({
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [vis, setVis] = useState<Visibility>("private");
-  const [grain, setGrain] = useState<"month" | "day">("month");
+  const [grain, setGrain] = useState<Grain>();
   const [saving, setSaving] = useState(false);
   const { message } = App.useApp();
   const qc = useQueryClient();
@@ -64,17 +73,19 @@ export function NewDatasetWizard({
   useEffect(() => {
     if (!conn && conns[0]) setConn(conns[0].conn_uuid);
   }, [conns, conn]);
+  // 换了表：按表名预选，看不出来的不选，让人自己定
+  useEffect(() => setGrain(table ? grainHint(table) : undefined), [table]);
 
   const needle = q.trim().toLowerCase();
   const info = tables?.find((t) => t.name === table);
   useEffect(() => {
     if (step === 2 && !name && info) setName(info.comment.replace(/[（(].*?[）)]/g, "").trim() || info.name);
-    if (step === 1 && table) setGrain(/(_d|_day|_daily)$/i.test(table) ? "day" : "month");
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const numeric = (cols?.columns ?? []).filter((c) => c.kind === "number").map((c) => c.name);
   const chosen = metricCols ?? numeric;
   const hasTime = (cols?.columns ?? []).some((c) => c.kind === "time");
+  const needGrain = hasTime && !grain;
 
   const create = async () => {
     setSaving(true);
@@ -110,7 +121,7 @@ export function NewDatasetWizard({
     ) : step === 1 ? (
       <>
         <Button onClick={() => setStep(0)}>上一步</Button>
-        <Button type="primary" disabled={!cols} onClick={() => setStep(2)}>
+        <Button type="primary" disabled={!cols || needGrain} onClick={() => setStep(2)}>
           下一步
         </Button>
       </>
@@ -219,11 +230,12 @@ export function NewDatasetWizard({
           )}
           {cols && hasTime && (
             <div className="rp-row" style={{ marginTop: 12 }}>
-              <span className="rp-sm">时间粒度</span>
+              <span className="rp-sm">这张表是</span>
               <Radio.Group value={grain} onChange={(e) => setGrain(e.target.value)}>
-                <Radio value="month">按月</Radio>
-                <Radio value="day">按日</Radio>
+                <Radio value="month">按月的</Radio>
+                <Radio value="day">按日的</Radio>
               </Radio.Group>
+              {needGrain && <span className="rp-xs rp-muted">从表名看不出来，选一个再下一步：选错了图表会按错的粒度汇总</span>}
             </div>
           )}
         </>

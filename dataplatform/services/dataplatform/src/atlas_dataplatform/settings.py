@@ -65,13 +65,13 @@ class PlatformSettings(ServiceSettings):
     # ══════════════════════════════════════════ 系统参数（应用配置）
 
     kms_url: str = param(
-        "http://atlas-kms.atlas-system.svc.cluster.local:8110",
+        "http://127.0.0.1:8110",
         name="kms.url",
         restart=True,
         description="KMS 的地址（只在集群内）",
     )
     report_url: str = param(
-        "http://atlas-report.atlas-system.svc.cluster.local:8130",
+        "http://127.0.0.1:8130",
         name="report.base_url",
         restart=True,
         description="报表平台的地址：企业开通时把发布库的只读连接登记过去",
@@ -79,7 +79,7 @@ class PlatformSettings(ServiceSettings):
 
     # ── 分析库
     warehouse_host: str = param(
-        "atlas-starrocks-fe.atlas-warehouse.svc.cluster.local",
+        "127.0.0.1",
         name="warehouse.host",
         restart=True,
         description="StarRocks 入口节点的地址；也是登记给报表平台的地址",

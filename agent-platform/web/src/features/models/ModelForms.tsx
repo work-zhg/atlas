@@ -29,7 +29,7 @@ import {
   Tag,
   TreeSelect,
 } from "antd";
-import { INTERFACE_LABEL, ParamSpecsEditor } from "@atlas/model-params-ui";
+import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_OPTIONS } from "@atlas/model-params-ui";
 import { useMemo, useState } from "react";
 
 import {
@@ -80,7 +80,6 @@ const EMPTY_CAPS: MgCaps = {
   history_thinking: "strip",
   off_max_effort: null,
 };
-const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel; models: MgModel[]; onClose: () => void }) {
   const { message } = AntdApp.useApp();
@@ -313,7 +312,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                 </Radio.Group>
               </Form.Item>
               <Form.Item name={["caps", "off_max_effort"]} label="关闭思考时力度最高" style={{ flex: 1 }}>
-                <Select allowClear placeholder="不限" options={EFFORTS.map((e) => ({ value: e, label: e }))} />
+                <Select allowClear placeholder="不限" options={effortOptions(catalogQ.data?.generic)} />
               </Form.Item>
             </Space.Compact>
           </>
@@ -337,11 +336,7 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
               <Checkbox>工具调用</Checkbox>
             </Form.Item>
             <Form.Item name={["caps", "thinking"]} label="思考" style={{ marginBottom: 0 }}>
-              <Radio.Group size="small">
-                <Radio.Button value="none">不支持</Radio.Button>
-                <Radio.Button value="optional">可开可关</Radio.Button>
-                <Radio.Button value="always_on">一直开着</Radio.Button>
-              </Radio.Group>
+              <Radio.Group size="small" optionType="button" options={THINKING_OPTIONS} />
             </Form.Item>
           </Space>
         )}

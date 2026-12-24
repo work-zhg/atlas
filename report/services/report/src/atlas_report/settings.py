@@ -96,7 +96,7 @@ class ReportSettings(ServiceSettings):
 
     # ── KMS：分析库的密码只以密文存
     kms_url: str = param(
-        "http://atlas-kms.atlas-system.svc.cluster.local:8110",
+        "http://127.0.0.1:8110",
         name="kms.url",
         restart=True,
         description="KMS 的地址（只在集群内）",

@@ -430,16 +430,21 @@ def _check_pod(
         checked = cls.model_validate(_by_alias(cls, settings))
     except ValueError as exc:
         return [*problems, f"{where}：{exc}"]
+    if not params:  # 一次性的命令，没有系统参数
+        return problems
     return problems + _check_params(name, checked, json.loads(values["params"] or "{}"))
 
 
 def _check_params(name: str, settings: AppSettings, seeds: dict[str, Any]) -> list[str]:
     """系统参数的初始值：和部署时写进库的那条命令用同一份登记、同一套校验。"""
-    if not seeds:
-        return []
     service = importlib.import_module(f"atlas_{name}.__main__").service
     keys = {key.name: key for key in service.keys(settings)}
-    problems = []
+    # 默认值给本机开发用；写成集群里的域名，单独起一个服务时连不上，换个命名空间又会漏配
+    problems = [
+        f"{name} 的系统参数 {key.name}：默认值是集群里的地址，写到 deploy/local/params/{name}.json"
+        for key in keys.values()
+        if ".svc.cluster.local" in str(key.default)
+    ]
     for key, value in seeds.items():
         if key not in keys:
             problems.append(f"deploy/local/params/{name}.json：没有 {key} 这个系统参数")

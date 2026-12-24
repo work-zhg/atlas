@@ -36,7 +36,14 @@ from atlas_ucclient import (
 
 from .audit import Who
 from .errors import Forbidden, Unauthorized, Upstream
-from .gateway import CallFailed, Capability, OpsClient, SystemEntry, SystemRegistry, stamp_of
+from .gateway import (
+    CallFailed,
+    OpsClient,
+    ProxyRule,
+    SystemEntry,
+    SystemRegistry,
+    stamp_of,
+)
 from .gateway_api import OpsGateway
 
 __all__ = [
@@ -95,12 +102,9 @@ class ModuleCatalog:
     def of_system(self, code: str) -> OpsModule:
         return self._systems[code]
 
-    def for_proxy(self, entry: SystemEntry, path: str) -> OpsModule:
-        """系统代理的请求属于哪个模块：一般是那个系统的；用户中心的 /tenants/… 是租户模块
-        （改租户的名额、到期，给租户开通应用 —— 管租户的人做的事）。"""
-        if entry.has(Capability.USER_CENTER) and path.startswith("/tenants"):
-            return self._tenant
-        return self.of_system(entry.code)
+    def for_proxy(self, entry: SystemEntry, rule: ProxyRule) -> OpsModule:
+        """系统代理的请求属于哪个模块：放行它的那条规则上写明了（gateway.ProxyRule）。"""
+        return self._tenant if rule.tenant_module else self.of_system(entry.code)
 
 
 def required_level(entry: SystemEntry, method: str, path: str) -> Level:

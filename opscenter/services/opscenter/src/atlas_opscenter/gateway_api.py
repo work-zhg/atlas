@@ -5,7 +5,7 @@
     TenantLifecycleApi    每个存租户数据的系统都实现：创建、列初始化项、删除
 
 ★ 份额、系统参数、系统任务、沙箱模板这些契约没有对应的类：运营中心自己不用，是控制台的页面经系统
-  代理（api/systems.py，白名单 proxy_allowed）直接读写的。
+  代理（api/systems.py，白名单 proxy_rule）直接读写的。
 失败一律抛 CallFailed，由调用方决定重试还是转述给人。
 """
 

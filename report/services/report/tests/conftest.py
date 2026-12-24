@@ -275,7 +275,7 @@ class Env:
     ) -> dict[str, Any]:
         r = await self.http.post(
             "/v1/datasets",
-            json={"conn_uuid": conn, "table": table, **over},
+            json={"conn_uuid": conn, "table": table, "time_grain": "month", **over},
             headers=self.as_(person or self.lina),
         )
         assert r.status_code == 201, r.text

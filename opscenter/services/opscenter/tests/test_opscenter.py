@@ -666,7 +666,7 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
 
 def test_model_market_proxy_lets_param_styles_through() -> None:
     """参数写法（模型平台的 /ops/v1/param-styles）跟模型市场同一个能力：能看、能改，删要 Owner。"""
-    from atlas_opscenter.gateway import Capability, SystemEntry, owner_only, proxy_allowed
+    from atlas_opscenter.gateway import Capability, SystemEntry, owner_only, proxy_rule
 
     entry = SystemEntry(
         code="modelgateway",
@@ -675,18 +675,18 @@ def test_model_market_proxy_lets_param_styles_through() -> None:
         module_code="OpsModel",
         address=lambda: "http://mg.invalid",
     )
-    assert proxy_allowed(entry, "GET", "/param-catalog")
-    assert not proxy_allowed(entry, "POST", "/param-catalog")
-    assert proxy_allowed(entry, "POST", "/param-styles")
-    assert proxy_allowed(entry, "PUT", "/param-styles/kimi")
-    assert not proxy_allowed(entry, "PUT", "/param-styles/../market")
+    assert proxy_rule(entry, "GET", "/param-catalog")
+    assert not proxy_rule(entry, "POST", "/param-catalog")
+    assert proxy_rule(entry, "POST", "/param-styles")
+    assert proxy_rule(entry, "PUT", "/param-styles/kimi")
+    assert not proxy_rule(entry, "PUT", "/param-styles/../market")
     assert owner_only(entry, "DELETE", "/param-styles/kimi")
 
 
 def test_data_platform_is_registered_after_report() -> None:
     """数据平台：开通企业时排在报表平台后面、关闭时在它前面；页面能看批次、重跑、补数据，
     删不了东西，也碰不到别的运营接口。"""
-    from atlas_opscenter.gateway import Capability, proxy_allowed
+    from atlas_opscenter.gateway import Capability, proxy_rule
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import system_registry
     from conftest import OPS_URL
@@ -701,12 +701,12 @@ def test_data_platform_is_registered_after_report() -> None:
     codes = [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
     assert codes.index("dataplatform") > codes.index("report")
     assert entry.after == ("report",)
-    assert proxy_allowed(entry, "GET", "/pipeline/overview")
-    assert proxy_allowed(entry, "POST", "/pipeline/runs/x/rerun")
-    assert not proxy_allowed(entry, "DELETE", "/pipeline/batches/x")
-    assert not proxy_allowed(entry, "GET", "/pipelines")
+    assert proxy_rule(entry, "GET", "/pipeline/overview")
+    assert proxy_rule(entry, "POST", "/pipeline/runs/x/rerun")
+    assert not proxy_rule(entry, "DELETE", "/pipeline/batches/x")
+    assert not proxy_rule(entry, "GET", "/pipelines")
     report = registry.get("report")
-    assert report is not None and not proxy_allowed(report, "GET", "/pipeline/overview")
+    assert report is not None and not proxy_rule(report, "GET", "/pipeline/overview")
     # 只有可选的系统认「地址留空」：别的当配错，照样要调（调不通会说）
     settings.report_url = ""
     assert "report" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
@@ -746,3 +746,30 @@ async def test_own_params_api_takes_only_own_key(world: World) -> None:
         assert mine.status_code == 200, mine.text
         other = await c.get(path, headers=sign(KEYS["alpha"].encode(), "GET", path))
         assert other.status_code == 401
+
+
+def test_the_rule_says_which_module_a_proxied_request_belongs_to() -> None:
+    """改租户的名额、开通应用是租户模块的事；同一个系统的别的接口是它自己的模块。"""
+    from atlas_opscenter.access import ModuleCatalog
+    from atlas_opscenter.gateway import proxy_rule
+    from atlas_opscenter.settings import OpsSettings
+    from atlas_opscenter.systems import system_registry
+    from conftest import OPS_URL
+
+    registry = system_registry(OpsSettings(database_url=OPS_URL))
+    catalog = ModuleCatalog(registry)
+    uc = registry.get("usercenter")
+    assert uc is not None
+    tenant = "0197c1a0-0000-7000-8000-000000000001"
+
+    def module(method: str, path: str) -> str:
+        rule = proxy_rule(uc, method, path)
+        assert rule is not None, path
+        return catalog.for_proxy(uc, rule).code
+
+    own = catalog.of_system("usercenter").code
+    assert module("GET", "/tenants") == catalog.tenant().code
+    assert module("PATCH", f"/tenants/{tenant}") == catalog.tenant().code
+    assert module("PUT", f"/tenants/{tenant}/apps/{tenant}") == catalog.tenant().code
+    assert module("GET", "/apps") == own != catalog.tenant().code
+    assert module("DELETE", "/roles/x") == own

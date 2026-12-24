@@ -72,8 +72,21 @@ ROLES: list[tuple[str, str, str, list[str], list[str]]] = [
         "UC_USER_ADMIN",
         "用户管理员",
         "维护组织、用户与岗位，可为用户和组织授权",
-        [c for c in _ALL_OPS if c.split(":")[0] in ("org", "user", "grant", "position")]
-        + ["role:view"],
+        # 逐个写明：加了操作码不会自动进来，要不要给这个角色由加的人决定
+        [
+            "org:view",
+            "org:manage",
+            "user:view",
+            "user:create",
+            "user:edit",
+            "user:disable",
+            "user:reset_pwd",
+            "grant:view",
+            "grant:manage",
+            "position:view",
+            "position:manage",
+            "role:view",
+        ],
         ["org", "users"],
     ),
     (
