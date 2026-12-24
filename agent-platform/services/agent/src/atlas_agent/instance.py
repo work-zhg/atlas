@@ -13,7 +13,7 @@ import secrets
 import socket
 from functools import lru_cache
 
-from .config import get_settings
+from .settings import get_settings
 
 
 @lru_cache

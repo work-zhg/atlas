@@ -32,7 +32,7 @@ from atlas_lifecycle import ServiceSchema
 from atlas_servicekit import Service
 from atlas_tenancy import tenant_log_fields
 
-from .ops.capacity import CONFIG_KEYS
+from .params import CONFIG_KEYS
 from .settings import get_settings
 
 logger = logging.getLogger("atlas_knowledge")

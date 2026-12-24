@@ -20,8 +20,8 @@ from ..providers.mcp.toolset import Notice
 if TYPE_CHECKING:
     from atlas_redis import RedisClient
 
-    from ..config import Settings
     from ..executor.segment_data import Segment
+    from ..settings import Settings
 
 __all__ = ["CliToolHandoff"]
 

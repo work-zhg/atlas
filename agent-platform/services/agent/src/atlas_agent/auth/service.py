@@ -22,11 +22,11 @@ from atlas_ucclient import AuthzSnapshot, BatchCache, UserDetail
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings
 from ..db.models import AppUser
 from ..db.session import fetch_one, get_sessionmaker
 from ..errors import Forbidden, Unauthorized
 from ..outbound import current_identity
+from ..settings import Settings
 from .principal import Principal
 from .uc import UCClient, UCError
 

@@ -36,7 +36,7 @@ from ..repositories.service_model import (
 )
 
 if TYPE_CHECKING:
-    from ..config import Settings
+    from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 

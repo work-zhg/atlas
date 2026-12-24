@@ -1,6 +1,6 @@
 [project]
 name = "atlas-connect"
-version = "1.0.0"
+version = "1.1.0"
 description = "Atlas connector — runs on the user's computer, keeps one outbound link to the device gateway, starts a bridge per session, serves read-only file requests."
 requires-python = ">=3.13"
 

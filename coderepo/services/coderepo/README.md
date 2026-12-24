@@ -13,6 +13,36 @@
 | 管理界面 coderepo-ui（Next.js，basePath `/coderepo-ui`） | `coderepo/web/` |
 | 部署 | `deploy/services/coderepo.yaml`、页面在 `deploy/services/pages.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
+## 在本机跑
+
+```bash
+make up                                    # PostgreSQL
+uv run python -m atlas_coderepo migrate
+uv run python -m atlas_coderepo serve      # http://localhost:8120
+```
+
+接入实例要 KMS 和用户中心在跑，还要一台能连上的 GitLab、Gitea 或 GitHub 组织。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
+|---|---|
+| 启动配置（库的地址、端口） | 本机 `config/coderepo.yaml`，照 `config/coderepo.example.yaml` 写；集群里 `deploy/local/config/coderepo.yaml` |
+| 系统参数（KMS、用户中心的地址，调实例的超时） | 本机 `python -m atlas_coderepo params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/coderepo-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/coderepo.json` |
+| 机密 | 数据库账号、运营接口的签名密钥：`deploy/services/coderepo.yaml` 的 `secrets`。实例的令牌在页面里填，交 KMS 加密存库 |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| `INSTANCE_UNREACHABLE` | 从 Pod 里能不能连上那台实例；证书有没有过期 |
+| `INSTANCE_UNAUTHORIZED` | 令牌过期或被吊销，在实例的设置里换一个；要的权限见「接入实例要的令牌」 |
+| `INSTANCE_RATE_LIMITED` | 实例限流了，过一会儿再试 |
+| 页面慢 | 每次都从实例现取，实例慢它就慢：看指标 `http_client_duration_seconds` |
+| 少了人或项目 | 以实例上的为准。GitLab 上看令牌的持有人是不是管理员 |
+
 ## 接口
 
 **管理接口**（经 API 网关 `/coderepo/v1/…`，网关写 `X-Uid`、`X-Tenant-Id`）：实例、项目成员、成员账号、公钥、

@@ -135,7 +135,7 @@ uv run python -m atlas_bench agent run agent-platform/bench/experiments/cli-chao
   `reclaim_scope`（thread / subagents / image）、`title_within_s`（自动标题）；动作多了 `kill_cli`，`delete_sandbox` 可 `graceful`。
 - 会话 Pod 在 `atlas-cli` 命名空间，按人共用：回收看「这个会话的 bridge 停了」（`kubectl exec` 查 `/tmp/atlas-bridge/<会话>.pid`）。
 - 新智能体只分配 deepseek-v4-pro：`cap-no-key` 配的是 deepseek-flash，就是要它「没有分配这个模型」。
-- L1：`agent-platform/tests/test_cli_known_defects.py`（CD3、CD4、CD6、CD10，xfail strict）。
+- L1：`agent-platform/services/agent/tests/test_cli_known_defects.py`（CD3、CD4、CD6、CD10，xfail strict）。
 
 ## 本包自己的测试
 

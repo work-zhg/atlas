@@ -5,7 +5,7 @@ description = "Atlas agent 服务 — FastAPI, Postgres, Redis."
 requires-python = ">=3.13"
 dependencies = [
   "atlas-acp",
-  # 运行期可改的业务参数（配额、镜像白名单）：runtime_config.py
+  # 运行期可改的业务参数（配额、镜像白名单）：params.py
   "atlas-base",
   "atlas-servicekit",
   "atlas-lifecycle",

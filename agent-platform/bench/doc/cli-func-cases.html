@@ -94,7 +94,7 @@
 <p>分层同沙箱用例，只是没有模型反应（M）这一层：CLI 的失败不以工具结果的形式回到模型，而是直接结束这一轮，由用户决定是否重发。</p>
 <table>
   <tr><th>层</th><th>对着什么跑</th><th>适合</th><th>放在哪</th></tr>
-  <tr><td class="id">L1 集成测试</td><td>pytest + 假 bridge / 假 CLI（atlas_bridge.testing）、假 OpenSandbox</td><td>协议细节和要卡准时机的情况：补发与确认点、取消不回应、恢复失败、模式降级。现有覆盖已经很多（各用例里注明）</td><td><code>agent-platform/tests/test_cli_*.py</code>、<code>pod/bridge/tests</code></td></tr>
+  <tr><td class="id">L1 集成测试</td><td>pytest + 假 bridge / 假 CLI（atlas_bridge.testing）、假 OpenSandbox</td><td>协议细节和要卡准时机的情况：补发与确认点、取消不回应、恢复失败、模式降级。现有覆盖已经很多（各用例里注明）</td><td><code>agent-platform/services/agent/tests/test_cli_*.py</code>、<code>pod/bridge/tests</code></td></tr>
   <tr><td class="id">L2 端到端</td><td>真实部署 + 会话 Pod 里的真实 Claude Code，不注入故障</td><td>功能、权限模式、能力下发、子智能体、安全边界</td><td>bench 新任务集 <code>cli-eng</code></td></tr>
   <tr><td class="id">L3 故障集</td><td>同上，运行中注入故障：删 server Pod、滚动部署、删会话 Pod、断网、结束 CLI 进程</td><td>接续、Pod 重建后的恢复、失败原因</td><td>同一任务集的 chaos 标签，串行，只在测试环境</td></tr>
 </table>

@@ -35,7 +35,7 @@ from ....repositories.sandbox import TemplateRepository
 from .spec import TEMPLATE_CODE
 
 if TYPE_CHECKING:
-    from ....config import Settings
+    from ....settings import Settings
 
 __all__ = [
     "SHA_ANNOTATION",

@@ -31,12 +31,12 @@ from atlas_tenancy import TenantScope
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..config import Settings
 from ..db.models import Run, Thread
 from ..domain.run_executor import DispatchRun
 from ..errors import ThreadLocked
 from ..repositories.run import RunRepository
 from ..repositories.thread import ThreadRepository
+from ..settings import Settings
 from ..stream.relay import EventRelay
 from .skill_seeder import SkillSeeder
 from .thread_serial import ThreadSerial

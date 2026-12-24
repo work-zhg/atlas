@@ -23,12 +23,12 @@ from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
 
 from ..approval import RunApprovalGate
-from ..config import Settings
 from ..db.models import Thread
 from ..domain.model_builder import ModelBuilder
 from ..domain.run_executor import DispatchRun
 from ..repositories.run import RunRepository
 from ..services.model_access import ModelResolver
+from ..settings import Settings
 from ..stream.relay import EventRelay
 
 if TYPE_CHECKING:

@@ -12,7 +12,42 @@
 | 各业务系统的导出声明 | 各服务包里的 `exports.py`（模型网关、用户中心、Agent 服务） |
 | 同步镜像（精简的 SeaTunnel） | `docker/seatunnel/` |
 | 页面 | 数据平台运营 `/dataplatform-ops-ui`：`dataplatform/ops-web/` |
-| 部署 | `deploy/local/{60-starrocks,62-dataplatform}.yaml`、`warehouse.sh`；`.env` 写 `ATLAS_DATAPLATFORM=on` 才装 |
+| 部署 | `deploy/services/dataplatform.yaml`，页面在 `pages.yaml`；分析库 `deploy/local/60-starrocks.yaml`、`warehouse.sh`；`.env` 写 `ATLAS_DATAPLATFORM=on` 才装 |
+
+## 在本机跑
+
+```bash
+make up                                        # PostgreSQL
+uv run python -m atlas_dataplatform migrate
+uv run python -m atlas_dataplatform serve      # http://localhost:8140
+uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
+```
+
+这样只能看接口。真的跑一天的数据要 StarRocks 和 K8s（同步任务是 Pod）：`.env` 写 `ATLAS_DATAPLATFORM=on`，再跑 `deploy/local/apply.sh`。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
+|---|---|
+| 启动配置（库的地址、端口） | 本机 `config/dataplatform.yaml`，照 `config/dataplatform.example.yaml` 写；集群里 `deploy/local/config/dataplatform.yaml` |
+| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_dataplatform params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/dataplatform-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/dataplatform.json` |
+| 机密 | 数据库账号、往报表平台登记连接的签名密钥：`deploy/services/dataplatform.yaml` 的 `secrets`。业务库、分析库的密码交 KMS 加密存库 |
+
+业务库的地址和只读账号用 `sources register` 登记，`warehouse.sh init` 会做。
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 报表里没有昨天的数据 | 数据平台运营的「批次」：昨天的开了没有、停在哪个任务 |
+| 批次没开 | 定时任务 `dataplatform.schedule`；系统参数 `schedule.open_at` |
+| 任务失败 | 任务详情里有原因和同步 Pod 的日志。修好以后点「重跑」，跑多少次结果都一样 |
+| 任务被判「卡住」停掉 | 一直没有新写入的行。业务库慢就把 `worker.stall_after_s` 调大 |
+| 检查没通过 | 详情里写了是哪条；这时报表看到的还是上一版，数不会错，只是旧 |
+| 任务都在排队 | 执行器在不在：`kubectl -n atlas-system get pods -l app=atlas-dataplatform-worker` |
+| 新开的企业没有平台数据 | 「接入的系统」里对数据平台做一次「补建」；`REPORT_REFUSED` 是报表平台不接受登记，看两边的签名密钥 |
 
 ## 一天的数据怎么走
 

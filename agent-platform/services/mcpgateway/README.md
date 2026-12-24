@@ -1,6 +1,37 @@
-# atlas-mcpgateway
+# MCP 网关（mcpgateway）
 
-MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用。
+MCP 网关：MCP 服务的唯一入口——连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用。设计见 `agent-platform/doc/design/mcp-design.html`，C4 图见 `c4-model/mcpgateway/`。
+
+## 在本机跑
+
+```bash
+make up               # PostgreSQL
+make mcpgw-migrate
+make mcpgw-serve      # http://localhost:8070
+```
+
+管理接口要自己带 `X-Uid`、`X-Tenant-Id`；调工具的 `/mcp` 用 API Key。存上游凭据要 KMS 在跑，判断权限要用户中心在跑。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
+|---|---|
+| 启动配置（库的地址、端口） | 本机 `config/mcpgateway.yaml`，照 `config/mcpgateway.example.yaml` 写；集群里 `deploy/local/config/mcpgateway.yaml` |
+| 系统参数（KMS、用户中心的地址，连上游的超时，多久重拉一次工具） | 本机 `python -m atlas_mcpgateway params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/mcpgateway-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/mcpgateway.json` |
+| 机密 | 数据库账号、运营接口的签名密钥、验「替谁调用」的密钥：`deploy/services/mcpgateway.yaml` 的 `secrets`。上游的凭据不在这里：在页面里填，交 KMS 加密存库 |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 智能体说工具用不了 | 用同一个编号查日志：有「上游不可用」就是 MCP Server 那边的问题；一条都没有，说明请求没到网关 |
+| 401、403 | Key 停用或过期了；Key 没有这个服务或工具的授权。改了授权最多 30 秒生效 |
+| 工具列表是旧的 | 定时任务 `mcpgateway.tool_refresh` 会定期重拉；马上要就跑 `service refresh` |
+| `KMS_*` | KMS 不可用，或密钥 `mcp.upstream` 没给这个调用方授权 |
+| `UPSTREAM_ADDRESS` | 上游地址落在不许连的网段。内网的上游要在启动配置 `upstream_allow_cidrs` 里放行 |
+| `DISCOVERY_FAILED` | 连上了但拉不到工具：上游的凭据，或地址少了路径 |
 
 ## 用户中心登记
 
@@ -56,3 +87,17 @@ MCP 管理员要给不是自己的服务授权，还要在租户的用户中心�
 - 迁移期间新列为空才读旧列（明文的 `credential_secret`、`mcp_api_key.secret`）；
   `python -m atlas_mcpgateway kms-migrate` 把旧列搬到新列（apply.sh 每次部署都跑，搬完一次以后都是 0 条）。
   下个版本删旧列。
+
+## 运维命令（`kubectl -n atlas-system exec deploy/atlas-mcpgateway -- …`）
+
+```bash
+python -m atlas_mcpgateway migrate          # 部署时自动跑
+python -m atlas_mcpgateway service --help   # 登记、列出、刷新 MCP 服务
+python -m atlas_mcpgateway kms-migrate      # 旧列的凭据搬到 KMS；部署时自动跑
+```
+
+## 测试
+
+```bash
+uv run pytest agent-platform/services/mcpgateway/tests    # 数据库在内存里，假用户中心、假上游、LocalKms
+```

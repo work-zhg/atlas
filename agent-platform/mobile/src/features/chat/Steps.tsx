@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ToolCall } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { stepDuration, stepsTitle, stepView } from "@atlas/chat-ui/src/lib/steps";
-import { Button, Icon, Sheet, Spin, type IconName } from "@/components/ui";
+import { Button, Icon, iconOf, Sheet, Spin } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
 import { useChat } from "./context";
 
@@ -69,7 +69,7 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
   return (
     <Pressable style={({ pressed }) => [s.step, pressed && { backgroundColor: C.hover }]} onPress={() => openStep(call)}>
       <Icon
-        name={call.status === "error" && !denied ? "x" : (v.icon as IconName)}
+        name={call.status === "error" && !denied ? "x" : iconOf(v.icon)}
         size={16}
         color={call.status === "error" ? (denied ? C.warning : C.danger) : C.ink3}
       />

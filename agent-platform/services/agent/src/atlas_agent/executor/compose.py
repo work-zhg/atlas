@@ -14,10 +14,10 @@ from atlas_jobs import JobScheduler
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..capacity import CapacityService
-from ..config import Settings
 from ..domain.model_builder import ModelBuilder
 from ..instance import instance_id
-from ..runtime_config import RuntimeConfig
+from ..params import RuntimeConfig
+from ..settings import Settings
 from .assembly import CapabilityAssembly
 from .continuation import Continuation
 from .run_models import default_model_builder

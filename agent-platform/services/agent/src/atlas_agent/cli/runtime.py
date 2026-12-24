@@ -58,9 +58,9 @@ if TYPE_CHECKING:
     from atlas_redis import RedisClient
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from ..config import Settings
     from ..executor.segment_data import Segment
     from ..sandbox.session_pod import PodProvider
+    from ..settings import Settings
     from ..stream.relay import EventRelay
 
 __all__ = ["CliRuntime"]

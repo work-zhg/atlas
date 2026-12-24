@@ -11,10 +11,10 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
-from ..config import Settings
 from ..db.models import Thread
 from ..providers.filesystem import make_workspace
 from ..providers.filesystem.skill_copy import SkillResolver, seed_session_skills
+from ..settings import Settings
 from ..skills import skill_directory
 
 __all__ = ["SkillSeeder"]

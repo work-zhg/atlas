@@ -1,19 +1,39 @@
-# atlas-usercenter
+# 用户中心（usercenter）
 
 用户中心的后端：用户、组织、租户、应用目录与权限，统一登录。设计见 `c4-model/usercenter/`。
 
 它不认识别的业务包：atlas 其它包不 import 它，它也不 import 它们（根 pyproject 的 import-linter 守着），只共用 `infra-platform/libs` 里的公共库。
 
-## 命令
+## 在本机跑
 
-| 命令 | 说明 |
+```bash
+make up                # PostgreSQL
+make uc-migrate
+make uc-bootstrap COMPANY=星海科技 ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com   # 只有第一次；临时密码只显示这一次
+make uc-dev            # 后端 http://localhost:8030 和前端一起起
+```
+
+没配签名私钥时每次启动临时生成一把：重启以后要重新登录，本机够用。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
 |---|---|
-| `python -m atlas_usercenter serve` | 起 HTTP 服务（默认 :8030） |
-| `python -m atlas_usercenter migrate` | 升级用户中心库，同步内置应用（用户中心自己的操作、菜单、内置角色） |
-| `python -m atlas_usercenter bootstrap --company 星海科技 --account admin --name 管理员 --email …` | 第一次部署：建根部门和首个超级管理员，临时密码只输出这一次 |
-| `python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 --account admin --name … --email …` | 建系统租户（平台方自己的企业，只能有一个；运营中心只开给它） |
-| `python -m atlas_usercenter jwt-keygen` | 生成一把访问令牌的签名私钥，放进部署 Secret |
-| `python -m atlas_usercenter params \| config \| openapi` | 应用参数、启动配置、接口说明，见 `atlas_servicekit` |
+| 启动配置（库的地址、端口） | 本机 `config/usercenter.yaml`，照 `config/usercenter.example.yaml` 写；集群里 `deploy/local/config/usercenter.yaml` |
+| 系统参数（登录有效期、密码规则、输错几次锁定） | 本机 `python -m atlas_usercenter params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/usercenter-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/usercenter.json` |
+| 机密 | 数据库账号、签发登录令牌的私钥：`deploy/services/usercenter.yaml` 的 `secrets` |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 所有系统一起 401 | 签名私钥和 API 网关拿到的公钥对不上：`/uc/api/v1/auth/jwks` 有没有正在用的那把 |
+| 所有系统一起 502、503，提示用户中心不可用 | 本服务的 Pod；它不可用时别的系统判不了权限，会一起报错 |
+| 某个人登录不了 | 人员详情的「登录记录」：密码错、被锁定、账号停用；企业停用或到期时全企业都登录不了 |
+| 刚授了权不生效 | 各系统缓存 30 秒 |
+| 某个系统说「编码不存在」 | 它的操作码、数据编码没录全，照那个服务 README 的「用户中心登记」补 |
 
 ## 接口
 
@@ -51,6 +71,17 @@ api → access、provisioning → assembly → auth、authz、dataperm → catal
 ## 还没有实现
 
 授权变更主动通知应用（Webhook；现在应用靠 30 秒缓存过期感知）、安全策略和审计日志的页面、接外部身份源（Keycloak）。
+
+## 运维命令
+
+| 命令 | 说明 |
+|---|---|
+| `python -m atlas_usercenter serve` | 起 HTTP 服务（默认 :8030） |
+| `python -m atlas_usercenter migrate` | 升级用户中心库，同步内置应用（用户中心自己的操作、菜单、内置角色） |
+| `python -m atlas_usercenter bootstrap --company 星海科技 --account admin --name 管理员 --email …` | 第一次部署：建根部门和首个超级管理员，临时密码只输出这一次 |
+| `python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 --account admin --name … --email …` | 建系统租户（平台方自己的企业，只能有一个；运营中心只开给它） |
+| `python -m atlas_usercenter jwt-keygen` | 生成一把访问令牌的签名私钥，放进部署 Secret |
+| `python -m atlas_usercenter params \| config \| openapi` | 应用参数、启动配置、接口说明，见 `atlas_servicekit` |
 
 ## 测试
 

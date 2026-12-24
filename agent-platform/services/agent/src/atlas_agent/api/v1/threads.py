@@ -15,7 +15,6 @@ from ...app_workspaces import AppWorkspaces, SpaceReleased
 from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep, ensure_thread_owner
 from ...auth.dependency import uc_client
-from ...config import Settings
 from ...db.models import Agent, MessageFeedback, Thread
 from ...deps import (
     AgentServiceDep,
@@ -57,6 +56,7 @@ from ...schemas.workspace import WorkspacePathOut
 from ...services.context import CompactedOut, ContextPanel, ThreadContextOut
 from ...services.preview import PreviewTokens
 from ...services.workspace import WorkspaceService
+from ...settings import Settings
 from ...stream.relay import EventRelay
 from .workspace import capacity, read_upload, workspace_limits
 

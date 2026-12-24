@@ -12,6 +12,7 @@ from pathlib import Path
 from atlas_agent.api.v1.previews import SANDBOX
 from atlas_agent.credentials.kinds.rules import guess_secret
 from atlas_engine.contracts.tool_names import CHART_TOOL
+from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
 from atlas_usercenter.catalog.codes import HOME_URL_RE
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -48,3 +49,12 @@ def test_app_entry_address() -> None:
 def test_chart_tool_name() -> None:
     web = _ts("agent-platform/web/src/features/editor/spec-defaults.ts", r'CHART_TOOL = "(\w+)"')
     assert web == CHART_TOOL
+
+
+def test_step_icons_exist_on_both_clients() -> None:
+    """工具的图标名由后端给，网页和手机 App 各有一套图标：漏了一个，那一步就没有图标。"""
+    used = {v.icon for v in TOOL_REGISTRY.step_views().values()}
+    web = _ts("packages/ui/src/icon.tsx", r"(?s)const PATHS = \{(.+?)\n\} as const")
+    app = _ts("agent-platform/mobile/src/components/ui.tsx", r"(?s)const I = \{(.+?)\n\} as const")
+    for client in (web, app):
+        assert used - set(re.findall(r"(?m)^  (\w+):", client)) == set()

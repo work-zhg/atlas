@@ -21,9 +21,13 @@
 
 ## 登录
 
-和网页同一套：调用户中心 `POST /uc/api/v1/auth/login`，会话在 Cookie 里（系统的 CookieManager 管，之后的请求自动带上）；
-写请求带 `X-UC-CSRF`，值是登录时 `Set-Cookie` 里的 `uc_csrf`，存在 SecureStore。后端不用为 App 改东西。
+和网页用同一套令牌，只是不放 Cookie：调用户中心 `POST /uc/api/v1/auth/token`，拿到访问令牌（15 分钟，只在内存里）和刷新令牌
+（14 天，存在 SecureStore）。请求带 `Authorization: Bearer`，过期了自动刷新一次再重发。后端不用为 App 改东西。
 服务器地址在登录页可以改。默认值打包时用 `EXPO_PUBLIC_DEFAULT_SERVER=https://…` 给，**打正式包没给会直接失败**：代码里不带任何一家的地址，免得发给别家的包把账号密码提交到不该去的地方。开发时没给就在登录页里填。只支持 HTTPS（`app.json` 里关了明文 HTTP），没写协议时补 `https://`。
+
+## 发新版
+
+版本号怎么改、每一版变了什么：[CHANGELOG.md](CHANGELOG.md)。
 
 ## 目录
 
@@ -55,5 +59,5 @@ pnpm typecheck
 
 ## 已知限制
 
-- 用户中心的会话 12 小时过期，手机上过期后要重新登录。
+- 刷新令牌到期（默认 14 天）、账号或企业停用以后要重新登录。
 - 没有推送：一轮停下来等你确认时收不到通知（待定）。

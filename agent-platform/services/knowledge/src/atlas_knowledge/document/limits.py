@@ -1,5 +1,5 @@
 """入库的上限（系统参数，应用配置库）：运营应用「系统参数」里改，每次用到时读库，不用改环境变量再部署
-（Demo 式代码排查 2026-12-17 #10）。登记在 ops/capacity.py 的 CONFIG_KEYS。
+（Demo 式代码排查 2026-12-17 #10）。登记在 params.py 的 CONFIG_KEYS。
 
     ingest.upload_max_mb               单个文件多大（MB）
     ingest.max_documents_per_dataset   单个知识库最多几份文档（入库第 ③ 步配额检查）

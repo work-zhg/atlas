@@ -33,8 +33,8 @@ if TYPE_CHECKING:
     from atlas_redis import RedisClient
 
     from ..auth.principal import Principal
-    from ..config import Settings
     from ..db.models import Agent
+    from ..settings import Settings
 
 __all__ = [
     "KnowledgeScope",

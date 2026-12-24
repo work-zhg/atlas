@@ -10,6 +10,39 @@
 | 管理界面 kms-ui（Next.js，basePath `/kms-ui`） | `kms/web/` |
 | 部署 | `deploy/services/kms.yaml`、页面在 `deploy/services/pages.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
+## 在本机跑
+
+```bash
+make up                                       # PostgreSQL
+uv run python -m atlas_kms root new r1 > ~/.atlas-kms-root   # 本机的根密钥，放在仓库外面
+echo "root_keys_file: $HOME/.atlas-kms-root" >> config/kms.yaml
+uv run python -m atlas_kms migrate
+uv run python -m atlas_kms bootstrap deploy/local/kms-keys.json   # 建各应用要用的密钥
+uv run python -m atlas_kms serve              # http://localhost:8110
+```
+
+根密钥文件换了，之前加密的都解不开。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
+|---|---|
+| 启动配置（库的地址、端口） | 本机 `config/kms.yaml`，照 `config/kms.example.yaml` 写；集群里 `deploy/local/config/kms.yaml` |
+| 系统参数（轮换周期、审计留多久、用户中心的地址） | 本机 `python -m atlas_kms params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/kms-ui` 的「系统参数」改。初始值 `deploy/local/params/kms.json` |
+| 机密 | 数据库账号：`deploy/services/kms.yaml`；根密钥是 Secret `atlas-kms-root`，见下面的「根密钥」 |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 起不来，提示读不到根密钥 | Secret `atlas-kms-root` 在不在、格式对不对 |
+| `ROOT_KEY_MISSING` | 包着这份材料的那把根密钥被从 Secret 里拿掉了，加回去；`root status` 看缺哪一把 |
+| `NOT_GRANTED` | 调用方编码写错，或密钥上没给它这项操作：kms-ui 里看这把密钥的调用方 |
+| `AUDIT_FAILED` | 审计写不进库，这次就不加解密。看数据库 |
+| 别的系统一起报 `KMS_*` | 本服务的 Pod；解过的内容各系统会再用 5 分钟 |
+
 ## 接口
 
 **加解密**（只在集群内，网关不登记）：`http://atlas-kms.atlas-system.svc.cluster.local:8110`，
@@ -56,25 +89,6 @@ KMS 只按编码判断，不往用户中心写应用目录。下面这些由运�
 ★ 在 kms-ui 里建密钥时，KMS 会把这把密钥登记成用户中心的数据对象、建的人是它的 Owner（用户中心规定
 数据的第一条授权必须有 Owner），之后才能按单把密钥授权。运维命令 bootstrap 建的密钥不登记，只能靠「全部」的级别管。
 
-## 运维命令（`kubectl -n atlas-system exec -i deploy/atlas-kms -- …`）
-
-```bash
-python -m atlas_kms migrate                 # Pod 的 initContainer 也会跑
-python -m atlas_kms bootstrap - < keys.json # 按清单建密钥并写上调用方（幂等、只加不减）
-python -m atlas_kms root status             # 根密钥：文件里有哪几把、各包着几份材料
-python -m atlas_kms root new r2             # 生成一行新根密钥（运维加到 Secret 最前面）
-python -m atlas_kms root rewrap             # 换根第 3 步（kms-ui「根密钥」页也能点）
-```
-
-清单：
-
-```json
-[
-  {"code": "model.account", "purpose": "供应商账号的 API Key",
-   "callers": {"model-gateway": ["encrypt", "decrypt", "rewrap"], "llm": ["decrypt"]}}
-]
-```
-
 ## 根密钥
 
 Secret `atlas-kms-root` 的 `root_keys`，以只读文件挂在 `/var/run/kms/root-keys`，一行一把 `编号=32 字节的 base64`，
@@ -99,6 +113,25 @@ kms = KmsClient(LocalKms())  # 测试：不连 KMS
 
 先在 kms-ui 建密钥、写上调用方（= 应用出站写的 `X-Caller-App`），KMS 不用改。只需要校验、不需要取回原文的
 （密码、平台发出去只用来比对的 Key）不进 KMS，存哈希。
+
+## 运维命令（`kubectl -n atlas-system exec -i deploy/atlas-kms -- …`）
+
+```bash
+python -m atlas_kms migrate                 # Pod 的 initContainer 也会跑
+python -m atlas_kms bootstrap - < keys.json # 按清单建密钥并写上调用方（幂等、只加不减）
+python -m atlas_kms root status             # 根密钥：文件里有哪几把、各包着几份材料
+python -m atlas_kms root new r2             # 生成一行新根密钥（运维加到 Secret 最前面）
+python -m atlas_kms root rewrap             # 换根第 3 步（kms-ui「根密钥」页也能点）
+```
+
+清单：
+
+```json
+[
+  {"code": "model.account", "purpose": "供应商账号的 API Key",
+   "callers": {"model-gateway": ["encrypt", "decrypt", "rewrap"], "llm": ["decrypt"]}}
+]
+```
 
 ## 测试
 

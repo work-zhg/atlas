@@ -14,14 +14,14 @@
 
 ```
 demo/services/demo/
-├── README.md                 做什么、接口、登记、系统参数、运维命令、测试
+├── README.md                 章节固定，见下面的「说明文件」
 ├── pyproject.toml
 ├── src/atlas_demo/
 │   ├── __main__.py           声明 Service，登记命令
 │   ├── settings.py           DemoSettings：部署配置 + param 字段
 │   ├── params.py             CONFIG_KEYS：登记进应用配置的全部 key
 │   ├── errors.py             本服务的错误，继承 AppError
-│   ├── wiring.py             组合根：把各领域装起来，外部依赖从这里注入
+│   ├── wiring.py             组合根：把各领域装起来，外部依赖从这里注入（领域少时直接写在 app.py）
 │   ├── api/                  只做 HTTP：取参数、调领域、拼响应；app.py、deps.py
 │   ├── access/               认人、查权限（用 atlas_ucclient 问用户中心）
 │   ├── <领域>/               一个领域一个包：model.py、repository.py、service.py
@@ -30,6 +30,20 @@ demo/services/demo/
 │   └── migrations/           env.py、versions/
 └── tests/
 ```
+
+## 说明文件
+
+每个服务的 `README.md` 章节都一样，换一个服务看不用重新找。〔查：[test_service_layout.py](../../scripts/tests/test_service_layout.py)，文件位置也查〕
+
+| 顺序 | 章节 | 写什么 |
+|---|---|---|
+| 1 | 开头 | 一两句说清它干什么，链到设计和 C4 图；东西分在几处的列个表 |
+| 2 | 在本机跑 | 能直接复制执行的命令，还要哪些服务在跑 |
+| 3 | 配置在哪 | 启动配置、系统参数、机密分别在哪改 |
+| 4 | 出事先看哪里 | 先链到[通用的几步](troubleshooting.md)，再列它特有的现象和先看什么 |
+| 5 | 自己的章节 | 接口、用户中心登记、KMS 登记、系统参数…… |
+| 6 | 运维命令 | `python -m atlas_demo` 的命令，注明哪些部署时自动跑 |
+| 7 | 测试 | 怎么跑、哪些是假的 |
 
 ## 最少要写的代码
 
@@ -105,6 +119,6 @@ class DemoSettings(ServiceSettings):
 - [ ] 每个接口都写明了返回类型
 - [ ] 测试里有「甲企业看不到乙企业的数据」「删企业只删自己的」两条
 - [ ] `make check`、`make migrations-check` 通过，`deploy/local/apply.sh plan` 里能看到它
-- [ ] README 写了接口、用户中心登记、系统参数、运维命令、测试
+- [ ] README 按上面的「说明文件」写全了
 - [ ] C4 图放在 `c4-model/demo/`，每张表都画了，`make c4` 通过
 - [ ] 根 [README.md](../../README.md) 和 [CLAUDE.md](../../CLAUDE.md) 的产品表加一行

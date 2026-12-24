@@ -37,7 +37,6 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..approval import ApprovalService
-from ..config import Settings
 from ..db.models import AgentVersion, Message, Run, Thread
 from ..outbound import CallIdentity, use_identity
 from ..redisx import shared_events_redis, shared_redis
@@ -52,6 +51,7 @@ from ..repositories.thread_context import ThreadContextRepository
 from ..schemas.agent import AgentSpecIn
 from ..services.subagent import SubAgentResult
 from ..services.title import fallback_title
+from ..settings import Settings
 from ..stream.relay import EventRelay
 from ..telemetry.run_trace import RunTrace
 from .continuation import Continuation, Recovery

@@ -63,8 +63,6 @@ def changed(tags: dict[str, str], tmp_path: Path) -> Callable[[str, str], set[st
             "infra-platform/libs/servicekit/src/atlas_servicekit/__init__.py",
             SERVICES - {"accounts"},
         ),
-        # 源码包以外、运行时也要的
-        ("agent-platform/services/agent/alembic.ini", {"agent"}),
         # 一个站点的页面、大家共用的组件
         ("report/web/src/app/layout.tsx", {"report-web"}),
         ("packages/ui/src/index.ts", SITES),

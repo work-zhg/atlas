@@ -28,7 +28,7 @@ def default_model_builder(
 
     未启用遥测时观察者照常挂着，但它拿到的是 no-op span —— 不写 if 分支。
     """
-    from ..config import get_settings
+    from ..settings import get_settings
 
     return build_chat_model(
         model_spec,

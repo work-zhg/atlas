@@ -17,9 +17,9 @@ from typing import Any
 from atlas_engine.contracts.spec import ModelSpec
 from atlas_engine.runtime.models import complete
 
-from ..config import Settings
 from ..domain.model_builder import ModelBuilder
 from ..services.model_access import ModelResolver
+from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 

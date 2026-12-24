@@ -37,7 +37,7 @@ from ..sandbox.component import SandboxComponent
 
 if TYPE_CHECKING:
     from ..capacity import CapacityService
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["ATLAS_PURGE_ORDER", "AtlasTenantLifecycle"]
 

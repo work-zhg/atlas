@@ -20,13 +20,13 @@ from uuid import UUID
 
 import httpx
 from atlas_agent.cli.client import HostClient
-from atlas_agent.config import get_settings
 from atlas_agent.credentials.delivery import TurnCredentials
 from atlas_agent.ids import uuid7
 from atlas_agent.redisx import make_redis
 from atlas_agent.sandbox.base.execution.values import CommandSpec, SandboxEnv
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.provisioning.model import BizRef, BizType
+from atlas_agent.settings import get_settings
 from atlas_engine.contracts.spec import CliSpec
 from pydantic import SecretStr
 

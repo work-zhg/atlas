@@ -17,13 +17,13 @@ from pydantic import SkipValidation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings
 from ..db.models import Agent, AgentVersion, RunEvent, Thread
 from ..db.session import fetch_one
 from ..errors import Conflict, NotFound, ThreadLocked
 from ..repositories.run import RunRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..services.model_access import ModelResolver
+from ..settings import Settings
 from ..stream.relay import EventRelay
 from .compaction import thread_summarizer
 from .thread_serial import ThreadSerial

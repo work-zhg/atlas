@@ -12,7 +12,7 @@ from ..schemas.agent import AgentIdentityOut, AgentSpecIn, DigitalEmployeeOut, K
 
 if TYPE_CHECKING:
     from ..auth.uc import UCClient
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["IdentityView"]
 

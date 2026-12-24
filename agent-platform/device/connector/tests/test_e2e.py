@@ -26,7 +26,7 @@ from atlas_connect.credentials import DeviceCredential
 from atlas_connect.files import FileDesk
 from atlas_connect.link import Backoff, Connector, ReportBuilder
 from atlas_connect.session import SessionHost
-from atlas_devicegw.app import create_app
+from atlas_devicegw.api.app import create_app
 from atlas_devicegw.settings import GatewaySettings
 from cn_kit import fake_agent
 

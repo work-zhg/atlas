@@ -106,7 +106,7 @@ async def _refresh_params() -> None:
             from atlas_servicekit import ServiceParams
 
             from ..db.session import get_sessionmaker
-            from ..ops.capacity import CONFIG_KEYS
+            from ..params import CONFIG_KEYS
 
             live = ServiceParams(
                 get_settings(), AppConfig(get_sessionmaker(), CONFIG_KEYS), poll_s=0

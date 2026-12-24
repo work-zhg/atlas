@@ -31,7 +31,7 @@ from ..redisx import shared_redis
 from .client import SkillClient, SkillServiceUnavailable
 
 if TYPE_CHECKING:
-    from ..config import Settings
+    from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 

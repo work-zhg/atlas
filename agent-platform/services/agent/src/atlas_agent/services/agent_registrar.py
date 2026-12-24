@@ -30,7 +30,7 @@ from .model_access import ModelManagement
 
 if TYPE_CHECKING:
     from ..auth.uc import UCClient
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["AgentRegistrar"]
 

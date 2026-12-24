@@ -10,6 +10,37 @@
 | 界面 report-ui（Next.js，basePath `/report-ui`） | `report/web/` |
 | 部署 | `deploy/services/report.yaml`、页面在 `deploy/services/pages.yaml`；网关 `infra-platform/gateway/routes.yaml` |
 
+## 在本机跑
+
+```bash
+make up                                  # PostgreSQL、Redis
+uv run python -m atlas_report migrate
+uv run python -m atlas_report serve      # http://localhost:8130
+```
+
+添加分析库要 KMS 和用户中心在跑。用本机的 PostgreSQL 当分析库时，要把它的地址加进系统参数 `conn.allowed_networks`：默认不许连本机。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
+|---|---|
+| 启动配置（库的地址、端口） | 本机 `config/report.yaml`，照 `config/report.example.yaml` 写；集群里 `deploy/local/config/report.yaml` |
+| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_report params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/report-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/report.json` |
+| 机密 | 数据库、Redis 的账号，给平台系统登记连接用的签名密钥：`deploy/services/report.yaml` 的 `secrets`。分析库的密码在页面里填，交 KMS 加密存库 |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 一张图取不到数 | 图上写了原因，对应下面「接口」里的取数失败码。这种不算接口报错，日志里没有 `ERROR` |
+| `TIMEOUT` | 分析库自己跑得慢：去那台分析库的慢查询里找；等多久放弃是 `query.default_timeout_s` |
+| `BUSY`（排队中） | 这个分析库同时查询的数满了：`query.default_concurrency`，或分析库自己单独设的 |
+| `CONNECTION_UNREACHABLE` | 从 Pod 里能不能连上分析库；地址是不是落在不许连的网段 |
+| 数不对 | 先看是不是缓存（`query.cache_ttl_s`），再看指标的口径；平台数据去看数据平台那天的批次 |
+| 提示字段变了 | 分析库的表结构改了，由 `report.schema_check` 发现：到数据集里处理 |
+
 ## 接口
 
 经 API 网关 `/report/v1/…`（网关验登录，写 `X-Uid`、`X-Tenant-Id`）。各文件顶部有完整列表：
@@ -27,7 +58,7 @@
 `DATASET_DELETED`、`CONNECTION_DELETED`、`CONNECTION_REVOKED`（平台停用了它提供的连接）、`TIMEOUT`、`UNREACHABLE`、`BUSY`、`BAD_QUERY`。
 
 **平台提供的连接**（`/ops/v1/tenants/{企业}/provided-connections`，`api/provided.py`，网关不登记）：平台里别的系统替企业登记的分析库，现在只有
-数据平台。每个提供方一把签名密钥（环境变量 `ATLAS_REPORT_PROVIDER_KEYS`，JSON `{编码: 密钥}`），只能动自己名下的。企业能用
+数据平台。每个提供方一把签名密钥（机密 `provider_keys`，JSON `{编码: 密钥}`），只能动自己名下的。企业能用
 它建数据集，不能改、不能删，也看不到地址和账号；地址不经「不许连平台网段」的检查，因为它不是企业填的。
 
 **运营接口**（`/ops/v1`，运营中心签名，网关不登记）：租户创建（什么都不用准备）、删除（按表删本租户的数据，
@@ -77,8 +108,8 @@
 | `conn.allowed_networks` | 空 | 例外：落在拒绝网段里、但可以作为分析库的地址（如集群里专门放的演示库） |
 | `schema_check.due_minutes` | 60 | 一个数据集多久核对一次表结构 |
 
-★ 平台自己的网段（集群 Pod / Service 网段、各节点和宿主地址）由部署注入（环境变量
-`ATLAS_REPORT_PLATFORM_NETWORKS`，`deploy/local/apply.sh` 从集群探测，`PLATFORM_CIDRS="a,b"` 可手动指定），
+★ 平台自己的网段（集群 Pod / Service 网段、各节点和宿主地址）由部署写进启动配置
+`platform_networks`（`deploy/local/apply.sh` 从集群探测，`PLATFORM_CIDRS="a,b"` 可手动指定），
 一律拒绝，不用写进 `conn.denied_networks`。探测不到的（同一 VPC 里别的平台主机、宿主机的 docker0 网桥）
 仍要加进 `conn.denied_networks`。地址检查在共享库 `atlas_netguard`（MCP 网关、模型平台、Atlas 也用它）。
 
@@ -96,6 +127,5 @@ python -m atlas_report migrate   # Pod 的 initContainer 也会跑
 ## 测试
 
 ```bash
-uv run pytest -q report/services/report/tests
-# 都是单元测试：数据库、Redis 是内存里的假的，分析库是 tests/fake_dw.py；假用户中心、LocalKms
+uv run pytest -q report/services/report/tests   # 分析库是 tests/fake_dw.py
 ```

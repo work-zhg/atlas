@@ -24,7 +24,7 @@ from . import setup as tenant_setup
 from .lifecycle import AtlasTenantLifecycle
 
 if TYPE_CHECKING:
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["mount_ops"]
 

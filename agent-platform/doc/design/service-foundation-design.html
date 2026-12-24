@@ -38,6 +38,7 @@
   tr.hl td { background: var(--ok-bg); }
   tr.miss td { background: var(--bad-bg); }
   .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok); }
   .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
   .toc { columns: 2; padding-left: 18px; }
   .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
@@ -66,7 +67,7 @@
 </defs></svg>
 <main>
 <h1>服务底座方案设计</h1>
-<p class="sub">日期：2026-12-23 · 范围：14 个后端服务怎么配置、怎么起停、怎么被看见、怎么出错、用什么账号、怎么发布 · 配套：<a href="../../../c4-model/infra-platform/design-service-foundation.html" target="_blank" rel="noopener">C4 总入口</a>、<a href="horizontal-scaling-design.html" target="_blank" rel="noopener">横向扩展方案</a> · 状态：<span class="tag warn">概要设计，待评审</span></p>
+<p class="sub">日期：2026-12-23 · 范围：14 个后端服务怎么配置、怎么起停、怎么被看见、怎么出错、用什么账号、怎么发布 · 配套：<a href="../../../c4-model/infra-platform/design-service-foundation.html" target="_blank" rel="noopener">C4 总入口</a>、<a href="horizontal-scaling-design.html" target="_blank" rel="noopener">横向扩展方案</a> · 状态：<span class="tag ok">已实现</span>，监控告警平台除外（见<a href="observability-design.html" target="_blank" rel="noopener">监控告警方案</a>）</p>
 
 <ol class="toc" start="0">
   <li><a href="#s0">方案概览</a></li>

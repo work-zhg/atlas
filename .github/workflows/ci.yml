@@ -128,6 +128,16 @@ jobs:
       - name: Unit tests
         run: pnpm -r --if-present test
 
+      # 手机 App 不在 workspace 里、依赖单独装。共用的代码改了，网页没事它可能就编译不过：类型查一遍，再真的打一次 JS 包
+      - name: Mobile app
+        working-directory: agent-platform/mobile
+        env:
+          EXPO_PUBLIC_DEFAULT_SERVER: https://atlas.example.com
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/mobile"
+
   # 都过了、又是 main，才构建镜像；内容没变的不重新构建
   images:
     needs: [check, web]

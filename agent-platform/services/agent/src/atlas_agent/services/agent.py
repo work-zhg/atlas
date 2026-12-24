@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.agent_access import AgentAccess, Visibility, can_see
 from ..browser.plan import check_browser
-from ..config import get_settings
 from ..credentials.repo import RepoAccounts, make_client
 from ..credentials.store.service import CredentialService
 from ..credentials.store.values import CredentialOwner
@@ -53,6 +52,7 @@ from ..schemas.agent import (
     AgentVersionOut,
     SubAgentBriefOut,
 )
+from ..settings import get_settings
 from .agent_events import AgentArchived, AgentArchivedListener
 from .agent_identity import IdentityView
 from .agent_registrar import AgentRegistrar
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
     from ..auth.principal import Principal
     from ..auth.uc import UCClient
-    from ..config import Settings
+    from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 

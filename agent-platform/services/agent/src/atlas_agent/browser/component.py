@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..db.session import get_sessionmaker
-from ..runtime_config import RuntimeConfig
+from ..params import RuntimeConfig
 from .daemon import DaemonClient, ViewKey
 from .host import BrowserAddon, BrowserHosts, CliBrowserHost, HostRegistry, NativeBrowserHost
 from .login import KeyRing, LoginVault, StateCipher
@@ -25,9 +25,9 @@ from .login import KeyRing, LoginVault, StateCipher
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from ..config import Settings
     from ..db.models import Thread
     from ..sandbox.component import SandboxComponent
+    from ..settings import Settings
 
 __all__ = ["BrowserComponent", "browser_configured", "refresh_in_background"]
 

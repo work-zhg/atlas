@@ -39,7 +39,7 @@ from .review import ReviewIndex
 if TYPE_CHECKING:
     from atlas_redis import RedisClient
 
-    from ...config import Settings
+    from ...settings import Settings
 
 logger = logging.getLogger(__name__)
 

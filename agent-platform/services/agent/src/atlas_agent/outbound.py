@@ -35,7 +35,7 @@ def caller_app() -> str:
 
     ★ 从配置读，不写死：请求头的**名字**不带应用名，应用编码只出现在 X-Caller-App 的值里。
     """
-    from .config import get_settings
+    from .settings import get_settings
 
     return get_settings().uc_app_code
 

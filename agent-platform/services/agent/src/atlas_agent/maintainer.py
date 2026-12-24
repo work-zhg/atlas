@@ -53,8 +53,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from .config import Settings
     from .memory import Backfiller
+    from .settings import Settings
 
 logger = logging.getLogger(__name__)
 

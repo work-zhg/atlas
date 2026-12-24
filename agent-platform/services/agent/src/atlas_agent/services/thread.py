@@ -16,7 +16,6 @@ from ..auth.principal import Principal
 from ..auth.subject import AuthSubjectPolicy
 from ..auth.uc import UCClient
 from ..browser.component import BrowserComponent
-from ..config import Settings
 from ..db.models import Agent, AgentVersion, Device, Thread
 from ..db.session import fetch_one, get_sessionmaker
 from ..device.gateway import DeviceGateway, GatewayUnavailable
@@ -48,6 +47,7 @@ from ..schemas.thread import (
     ThreadRunState,
     ThreadUpdate,
 )
+from ..settings import Settings
 from .agent_events import AgentArchived
 from .skill_seeder import SkillSeeder
 from .transcript import TranscriptView

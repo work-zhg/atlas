@@ -24,12 +24,12 @@ from uuid import UUID
 
 from atlas_redis import RedisClient
 
-from ..config import Settings
 from ..db.models import Thread
 from ..device.files import DeviceTarget
 from ..errors import NotFound
 from ..providers.filesystem import WorkspaceListing, make_workspace
 from ..repositories.thread import ThreadRepository
+from ..settings import Settings
 
 _KEY = "atlas:preview:{}"
 

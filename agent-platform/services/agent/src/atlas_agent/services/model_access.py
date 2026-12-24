@@ -28,7 +28,7 @@ from ..repositories.service_model import cached_binding
 from .service_models import PURPOSES, binding_problem
 
 if TYPE_CHECKING:
-    from ..config import Settings
+    from ..settings import Settings
 
 __all__ = ["ModelChoices", "ModelManagement", "ModelResolver", "ResolvedModel"]
 

@@ -29,7 +29,7 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 
 1. **框架与业务隔离干净，机械化契约守卫落地扎实**
    - `atlas_engine` 严格分层为 `contracts`（纯 Protocol/契约）← `kernel`（LangGraph 中间件）← `runtime`（装配与驱动），服务端 `atlas_agent` **全仓零直接 import `langchain`/`langgraph`/`atlas_engine.kernel`**。
-   - [pyproject.toml](../pyproject.toml#L82-L620) 定义 38 条 `import-linter` 契约且全绿，配合子进程级纯净度测试 [test_engine_purity.py](../agent-platform/tests/test_engine_purity.py#L20-L31) 与 [test_acp_boundary.py](../agent-platform/libs/acp/tests/test_acp_boundary.py#L26-L38)，确保 Pod 叶子包 `atlas_acp` / `atlas_bridge` 零重依赖。
+   - [pyproject.toml](../pyproject.toml#L82-L620) 定义 38 条 `import-linter` 契约且全绿，配合子进程级纯净度测试 [test_engine_purity.py](../agent-platform/services/agent/tests/test_engine_purity.py#L20-L31) 与 [test_acp_boundary.py](../agent-platform/libs/acp/tests/test_acp_boundary.py#L26-L38)，确保 Pod 叶子包 `atlas_acp` / `atlas_bridge` 零重依赖。
 
 2. **无 Checkpointer 的“单一事实源”分段执行与挂起模型**
    - 刻意不接入 LangGraph Checkpointer，将历史消息、压缩摘要、挂起现场（`WaitingOn`）、审批决策、待办快照统一收口在业务表，审批/提问/浏览器接管/子智能体委派全走同一套 [SuspensionMiddleware](../agent-platform/libs/engine/src/atlas_engine/kernel/middleware/suspension.py#L66-L198)，消除双状态源不一致与反序列化升级难题。
@@ -40,7 +40,7 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
    - `atlas_host` 不懂 ACP 语义，服务端仅由纯函数 `cli.translate` 翻译为与 Native 同形的 `TraceEvent`；[devicegw/capability.py](../agent-platform/services/devicegw/src/atlas_devicegw/capability.py#L98-L186) 做到真实模型/MCP 凭据不出集群。
 
 4. **面向横向扩展与优雅停机的分布式执行器与网关设计**
-   - `POST /runs` 异步化 + Redis Stream + `thread_seq` 游标续传 + 终态先落库再发事件；`FOR UPDATE SKIP LOCKED` 抢单 + `owner` 租约围栏；[main.py](../agent-platform/services/agent/src/atlas_agent/main.py#L49-L68) 捕获 `SIGTERM` 主动关闭 SSE 并执行安全点交接。
+   - `POST /runs` 异步化 + Redis Stream + `thread_seq` 游标续传 + 终态先落库再发事件；`FOR UPDATE SKIP LOCKED` 抢单 + `owner` 租约围栏；[app.py](../agent-platform/services/agent/src/atlas_agent/api/app.py#L49-L68) 捕获 `SIGTERM` 主动关闭 SSE 并执行安全点交接。
    - [redisx.py](../agent-platform/services/agent/src/atlas_agent/redisx.py#L47-L91) 拆分为 `commands` 与 `streams` 两个 `BlockingConnectionPool`，有效隔离 SSE 长阻塞读与短命令池。
    - [modelgateway](../agent-platform/services/modelgateway/src/atlas_modelgateway/gateway/app.py#L153-L205) 控制面与数据面物理分离，具备 `MultiFernet` 信封加密（[crypto.py](../agent-platform/services/modelgateway/src/atlas_modelgateway/crypto.py#L25-L61)）、热路径零查库快照与 `LazyStream` 首块提交前透明切线。
 
@@ -56,7 +56,7 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 ### 已彻底修复（✅）
 
 1. **知识库 RRF 分数写回 `Hit`**：[pipeline.py](../agent-platform/services/knowledge/src/atlas_knowledge/retrieval/pipeline.py#L803-L806) 已覆盖 `RetrievedSegment | Hit` 且不污染前置漏斗数据，配套单测见 [test_retrieval_enterprise.py](../agent-platform/services/knowledge/tests/test_retrieval_enterprise.py#L113-L123)。
-2. **`agent-platform/tests/conftest.py` 误清开发库防护**：[conftest.py](../agent-platform/tests/conftest.py#L50-L65) 新增 session autouse 校验，库名不以 `_test` 结尾直接 `pytest.exit(..., 2)`。
+2. **`agent-platform/services/agent/tests/conftest.py` 误清开发库防护**：[conftest.py](../agent-platform/services/agent/tests/conftest.py#L50-L65) 新增 session autouse 校验，库名不以 `_test` 结尾直接 `pytest.exit(..., 2)`。
 3. **Ruff Lint/Format 清零 & 漏掉的 5 个测试目录补齐**：[pyproject.toml](../pyproject.toml#L487-L489) 排除 `.linux-deps`，[testpaths](../pyproject.toml#L532) 补全全部 23 个目录。
 4. **`atlas_skill` 失效的 `import-linter` 契约**：[pyproject.toml](../pyproject.toml#L212-L218) 改为整包禁止 + 仅放行 `atlas_skill.schemas`，补齐 `atlas_devicelink` / `atlas_connect` / `atlas_devicegw` 隔离契约。
 5. **Agent 流式热路径每帧查取消位**：[runner.py](../agent-platform/libs/engine/src/atlas_engine/runtime/runner.py#L403-L415) 改为 0.25s 节流 + `_CancelWatch`。
@@ -65,9 +65,9 @@ Atlas 是一套企业级多产品智能体平台 Monorepo，规模约 **19.8 万
 
 #### 1. 【P0 · 新引入 CI 必挂】CI 改用 `POSTGRES_DB: atlas_test`，但 11 处测试硬编码连 `/atlas` 建库
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml#L20) 将 Postgres 初始化库改为 `atlas_test`，CI 容器内**不存在 `atlas` 数据库**。
-- 全部 8 个微服务 `conftest.py` 及 `agent-platform/tests` 中 3 处跨服务测试（共 11 处）仍硬编码 `_ADMIN_URL = ".../atlas"` 建库：
+- 全部 8 个微服务 `conftest.py` 及 `agent-platform/services/agent/tests` 中 3 处跨服务测试（共 11 处）仍硬编码 `_ADMIN_URL = ".../atlas"` 建库：
   - [knowledge/tests/conftest.py](../agent-platform/services/knowledge/tests/conftest.py#L29)、[mcpgateway/tests/conftest.py](../agent-platform/services/mcpgateway/tests/conftest.py#L27)、[skill/tests/conftest.py](../agent-platform/services/skill/tests/conftest.py#L25)、[memory/tests/conftest.py](../agent-platform/services/memory/tests/conftest.py#L22)、[modelgateway/tests/conftest.py](../agent-platform/services/modelgateway/tests/conftest.py#L23)、[opscenter/tests/conftest.py](../opscenter/services/opscenter/tests/conftest.py#L28)、[teamflow/tests/conftest.py](../teamflow/services/teamflow/tests/conftest.py#L21)、[usercenter/tests/conftest.py](../usercenter/services/usercenter/tests/conftest.py#L23)
-  - [gateway_env.py](../agent-platform/tests/gateway_env.py#L77)、[test_memory.py](../agent-platform/tests/test_memory.py#L40)、[test_skill_mcp_runtime.py](../agent-platform/tests/test_skill_mcp_runtime.py#L280)
+  - [gateway_env.py](../agent-platform/services/agent/tests/gateway_env.py#L77)、[test_memory.py](../agent-platform/services/agent/tests/test_memory.py#L40)、[test_skill_mcp_runtime.py](../agent-platform/services/agent/tests/test_skill_mcp_runtime.py#L280)
 - **后果**：CI 运行 `scripts/test-all.sh` 时这 9 个目录会全部因 `database "atlas" does not exist` 崩毁。此外，`.linux-deps/` 虽已写入 `.gitignore`，但 **git 索引中仍有 218 个文件未 `git rm -r --cached` 移出跟踪**；且仍有 4 个服务测试目录残留 `from conftest import ...`（直接跑 `uv run pytest` 仍报 21 errors）。
 
 #### 2. 【P0 · 高危安全绕过】`opscenter` 与 `devicegw` 路径穿越校验仍可绕过，且存在验签 401

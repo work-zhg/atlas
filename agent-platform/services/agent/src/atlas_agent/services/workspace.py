@@ -20,12 +20,11 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..capacity import CapacityService
-from ..config import Settings
 from ..errors import AppError, Conflict, DependencyUnavailable, NotFound
+from ..params import WorkspaceLimits
 from ..providers.filesystem import PathEscape, UserFiles, WorkspaceRouting, make_user_files
 from ..redisx import shared_redis
 from ..repositories.thread import ThreadRepository
-from ..runtime_config import WorkspaceLimits
 from ..sandbox.component import SandboxComponent
 from ..sandbox.native import WorkspaceRef
 from ..schemas.workspace import (
@@ -35,6 +34,7 @@ from ..schemas.workspace import (
     WorkspaceRefThread,
     WorkspaceSearchOut,
 )
+from ..settings import Settings
 
 __all__ = ["UploadTooLarge", "WorkspaceInUse", "WorkspaceService"]
 

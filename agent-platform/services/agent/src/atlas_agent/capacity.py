@@ -33,7 +33,7 @@ from .db.models import TenantCapacityRow
 from .repositories.capacity import CapacityRepository, UsageMeter
 
 if TYPE_CHECKING:
-    from .runtime_config import RuntimeConfig
+    from .params import RuntimeConfig
 
 __all__ = ["Admission", "CapacityService", "Limits", "Quota", "ResourceKind", "TenantUsage", "Used"]
 

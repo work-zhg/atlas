@@ -36,10 +36,10 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..capacity import CapacityService
-from ..config import Settings
 from ..redisx import shared_events_redis
 from ..repositories.run import LeaseLost
 from ..repositories.run_queue import RunQueue
+from ..settings import Settings
 from ..stream.relay import EventRelay
 from .continuation import Continuation
 from .segment import SegmentExecution, SegmentOutcome
