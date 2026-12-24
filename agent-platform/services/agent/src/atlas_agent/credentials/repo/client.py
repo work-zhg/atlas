@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
@@ -54,13 +54,17 @@ class CodeRepoRejected(AppError):
         self.status_code = 400 if status == 422 else status
 
 
+#: 代码仓库账号：能用；邀请已发、等他接受
+type RepoAccountState = Literal["linked", "invited"]
+
+
 @dataclass(frozen=True)
 class RepoAccount:
     account_uuid: str
     instance_id: str
     instance_name: str
     username: str
-    state: str
+    state: RepoAccountState
     created_by_platform: bool
     external: bool | None
 
@@ -78,7 +82,7 @@ def _account(a: dict[str, Any]) -> RepoAccount:
         instance_id=str(a["instance_id"]),
         instance_name=str(a.get("instance_name") or ""),
         username=str(a.get("username") or ""),
-        state=str(a.get("state") or ""),
+        state=a["state"],
         created_by_platform=bool(a.get("created_by_platform")),
         external=a.get("external"),
     )

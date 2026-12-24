@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import Annotated, Any, TypedDict, cast
 from uuid import UUID
 
+from atlas_engine.contracts.events import ContextUsage
 from atlas_engine.contracts.spec import resolve_summarizer_model
+from pydantic import SkipValidation
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

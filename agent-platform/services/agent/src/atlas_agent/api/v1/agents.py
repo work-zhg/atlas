@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
-from atlas_ucclient import GrantInfo
+from atlas_ucclient import GrantInfo, Level, LevelName
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from ...auth.agent_access import edit_level

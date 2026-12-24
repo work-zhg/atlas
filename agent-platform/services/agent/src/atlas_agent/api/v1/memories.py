@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from atlas_base import utcnow
@@ -49,9 +49,11 @@ from ...schemas.memory import (
     EntryListOut,
     EntryOut,
     EntryRestoreIn,
+    EntryStatus,
     EntryUpdate,
     MemorySettingsIn,
     MemorySettingsOut,
+    MemorySource,
     MoveIn,
     PurgeOut,
     RevisionListOut,
@@ -124,9 +126,9 @@ def _entry_out(e: MemoryEntry) -> EntryOut:
         content=e.content,
         topic=e.topic,
         occurred_at=e.occurred_at,
-        source=e.source,
+        source=cast(MemorySource, e.source) if e.source else None,
         origin=e.origin,
-        status=e.status,
+        status=cast(EntryStatus, e.status),
         superseded_by=e.superseded_by,
         retired_at=e.retired_at,
         created_at=e.created_at,

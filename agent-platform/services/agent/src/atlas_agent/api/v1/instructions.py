@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from ...auth.authz import require
 from ...auth.principal import Principal
-from ...db.models import Instruction
+from ...db.models import Instruction, InstructionScope
 from ...deps import CurrentUserDep, SessionDep
 from ...services.instruction import MAX_CHARS, TENANT, USER, InstructionService, owner_of
 
@@ -33,14 +33,14 @@ class InstructionIn(BaseModel):
 
 class InstructionOut(BaseModel):
     #: 整个企业的，或我自己的
-    scope: Literal[tenant, user]
+    scope: InstructionScope
     content: str
     updated_at: datetime | None = None
     updated_by: UUID | None = None
     max_chars: int = MAX_CHARS
 
 
-def _out(scope: str, row: Instruction | None) -> InstructionOut:
+def _out(scope: InstructionScope, row: Instruction | None) -> InstructionOut:
     if row is None:
         return InstructionOut(scope=scope, content="")
     return InstructionOut(
@@ -48,7 +48,9 @@ def _out(scope: str, row: Instruction | None) -> InstructionOut:
     )
 
 
-async def _put(session: SessionDep, scope: str, uid: UUID, content: str) -> InstructionOut:
+async def _put(
+    session: SessionDep, scope: InstructionScope, uid: UUID, content: str
+) -> InstructionOut:
     row = await InstructionService(session).put(
         scope, owner_of(scope, uid), content.strip(), actor=uid
     )

@@ -23,7 +23,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 import httpx
@@ -96,8 +96,7 @@ class AgentAccess:
     servers: Mapping[str, frozenset[str]] = field(default_factory=dict)
     #: 原文；停用时为 None
     key: str | None = None
-    #: active | blocked
-    key_status: str = "active"
+    key_status: Literal["active", "blocked"] = "active"
 
     def allows(self, service: str) -> bool:
         return service in self.servers
@@ -113,7 +112,7 @@ class AgentAccess:
                 str(s["name"]): frozenset(s.get("tools") or ()) for s in body.get("servers") or ()
             },
             key=body.get("key"),
-            key_status=str(body.get("status") or "active"),
+            key_status=body.get("status") or "active",
         )
 
 

@@ -34,6 +34,7 @@ __all__ = [
 
 #: 谁写的：用户亲自、Agent、会话后补记
 type MemorySource = Literal["user", "agent", "backfill"]
+type EntryStatus = Literal["active", "deleted"]
 
 
 class TopicOut(BaseModel):
@@ -60,10 +61,11 @@ class EntryOut(BaseModel):
     topic: str | None
     #: 信息成立的时间
     occurred_at: str
-    source: MemorySource
+    #: 没记的为空
+    source: MemorySource | None
     #: 出处，例如 {"thread": 会话 id, "run": run id}
     origin: dict[str, Any] | None = None
-    status: Literal["active", "deleted"]
+    status: EntryStatus
     superseded_by: int | None = None
     retired_at: str | None = None
     created_at: str | None = None

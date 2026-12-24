@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from urllib.parse import quote
 from uuid import UUID
 
@@ -63,12 +63,15 @@ class ModelPlatformUnavailable(CapabilityUnavailable):
 # ───────────────────────────── 平台给的数据
 
 
+type ParamType = Literal["enum", "int", "float", "bool", "string"]
+
+
 @dataclass(frozen=True)
 class PlatformParam:
     """模型平台上这个模型登记的一个参数（编辑器按它显示表单；调用时只传登记了的 key）。"""
 
     key: str
-    type: str
+    type: ParamType
     label: str
     description: str = ""
     #: 厂商私有的能力（只有这个模型认）：换了模型就不带
@@ -84,7 +87,7 @@ class PlatformParam:
     def parse(cls, raw: Mapping[str, Any]) -> PlatformParam:
         return cls(
             key=str(raw["key"]),
-            type=str(raw.get("type") or "string"),
+            type=raw.get("type") or "string",
             label=str(raw.get("label") or raw["key"]),
             description=str(raw.get("description") or ""),
             custom=bool(raw.get("custom", False)),

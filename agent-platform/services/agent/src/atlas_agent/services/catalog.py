@@ -25,9 +25,12 @@ from ..providers.mcp.catalog import McpToolDef, ServerSnapshot
 from ..providers.mcp.config import McpServerConfig
 from ..repositories.skill_usage import SkillUsageRepository
 from ..schemas.catalog import (
+    McpReferenceOut,
     McpServerDetailOut,
     McpServerListOut,
+    McpServerState,
     McpServerSummary,
+    McpToolChange,
     McpToolOut,
     SkillListItem,
     SkillListOut,
@@ -156,16 +159,16 @@ class CatalogService:
         references: int,
     ) -> McpServerSummary:
         statuses = [review_status(config, t, reviews) for t in snap.tools] if snap else []
+        status: McpServerState = "ok"
+        error: str | None = None
         if not config.enabled:
-            status, error = "disabled", None
+            status = "disabled"
         elif snap is None:
             status, error = "error", "还没有成功发现过工具 —— 点刷新试一次"
         elif snap.error:
             status, error = "stale", snap.error
         elif snap.changed_at and time.time() - snap.changed_at < _CHANGED_WINDOW_S:
-            status, error = "changed", None
-        else:
-            status, error = "ok", None
+            status = "changed"
         return McpServerSummary(
             name=config.name,
             url=config.url,
@@ -194,7 +197,7 @@ class CatalogService:
         previous: dict[str, McpToolDef],
         reviews: Any,
     ) -> McpToolOut:
-        change = None
+        change: McpToolChange | None = None
         before = previous.get(tool.name)
         if previous and before is None:
             change = "added"

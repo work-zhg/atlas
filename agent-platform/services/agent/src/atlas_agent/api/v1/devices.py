@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
@@ -27,9 +27,11 @@ from ...device.gateway import DeviceGateway, DeviceStatus
 from ...device.registry import DeviceService
 from ...device.sessions import DeviceSessions
 from ...schemas.device import (
+    DeviceBrowser,
     DeviceChoiceOut,
     DeviceListOut,
     DeviceOut,
+    DevicePolicy,
     DeviceRenameIn,
     PairingCodeOut,
 )
@@ -54,8 +56,8 @@ def _out(device: Device, status_: DeviceStatus | None) -> DeviceOut:
         paired_at=device.paired_at,
         last_seen_at=device.last_seen_at,
         clis=status_.clis if status_ is not None else {},
-        policy=policy if isinstance(policy, dict) else {},
-        browser=status_.browser if status_ is not None else {},
+        policy=cast(DevicePolicy, policy) if isinstance(policy, dict) else {},
+        browser=cast(DeviceBrowser, status_.browser) if status_ is not None else {},
     )
 
 

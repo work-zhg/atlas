@@ -11,6 +11,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..credentials.repo.client import RepoAccountState
+from ..db.models import RegistrationState
+
 __all__ = [
     "AgentRepoAccountIn",
     "AgentRepoAccountOut",
@@ -41,10 +44,6 @@ type SiteSourceName = Literal["builtin", "coderepo", "custom"]
 type KeyOrigin = Literal["import", "generate"]
 #: 令牌怎么带
 type TokenHow = Literal["bearer", "basic", "header"]
-#: 公钥登记：登记好了、没登记上、要删还没删掉（代码仓库连不上，维护任务会再删）
-type RegistrationState = Literal["registered", "failed", "delete_pending"]
-#: 代码仓库账号：能用；邀请已发、等他接受
-type RepoAccountState = Literal["linked", "invited"]
 
 
 class SiteRefIn(BaseModel):

@@ -17,6 +17,7 @@ from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
+from atlas_ucclient import Level, LevelName
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +51,7 @@ from ..schemas.agent import (
     AgentVersionDetailOut,
     AgentVersionListOut,
     AgentVersionOut,
+    SubAgentBriefOut,
 )
 from .agent_events import AgentArchived, AgentArchivedListener
 from .agent_identity import IdentityView

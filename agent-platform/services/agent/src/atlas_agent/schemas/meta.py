@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from ..providers.llm.model_platform import ParamType
 from ..providers.mcp.review import ReviewStatus
 
 
@@ -12,7 +13,7 @@ class ModelParamInfo(BaseModel):
     """模型平台上这个模型登记的一个参数：编辑器按它显示要填的项（登记了什么才能填什么）。"""
 
     key: str
-    type: Literal["enum", "int", "float", "bool", "string"]
+    type: ParamType
     label: str
     description: str = ""
     #: 厂商私有的能力：只有这个模型认，换了模型就不带

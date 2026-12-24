@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 
 from ..providers.mcp.review import ReviewStatus
 
+#: 工具的定义和上一版比，变了哪里
+type McpToolChange = Literal["added", "description", "schema"]
+#: 服务现在怎样；stale = 最近一次刷新失败，用的是上次的结果
+type McpServerState = Literal["ok", "changed", "stale", "error", "disabled"]
+
 
 class SkillReference(BaseModel):
     agent_id: UUID
@@ -68,7 +73,7 @@ class McpToolOut(BaseModel):
     issues: list[str] = Field(default_factory=list)
     review_status: ReviewStatus
     #: 与上一版定义相比：None = 没变
-    change: Literal["added", "description", "schema"] | None = None
+    change: McpToolChange | None = None
     previous_description: str | None = None
 
 
@@ -82,8 +87,7 @@ class McpServerSummary(BaseModel):
     call_timeout_s: float | None
     enabled: bool
     review_required: bool
-    #: stale = 最近一次刷新失败，用的是上次的结果
-    status: Literal["ok", "changed", "stale", "error", "disabled"]
+    status: McpServerState
     error: str | None = None
     tools_count: int = 0
     invalid_tools: int = 0

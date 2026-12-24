@@ -2754,9 +2754,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            [key: string]: number;
-                        };
+                        "application/json": components["schemas"]["BackfillSeenOut"];
                     };
                 };
             };
@@ -6184,14 +6182,13 @@ export interface components {
             model: string;
             tool_count: number;
             subagent_count: number;
-            kind: string;
-            placement: string | null;
+            /** @enum {string} */
+            kind: "native" | "cli";
+            placement: ("pod" | "device") | null;
             builtin_tool_count: number;
             skill_count: number;
             mcp_servers: string[];
-            subagents: {
-                [key: string]: unknown;
-            }[];
+            subagents: components["schemas"]["SubAgentBriefOut"][];
             /** @enum {string} */
             auth_subject: "user" | "agent";
             digital_employee_uid: string | null;
@@ -6199,7 +6196,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            my_level: string | null;
+            my_level: components["schemas"]["LevelName"] | null;
             mine: boolean;
             owner_name: string | null;
             last_used_at: string | null;
@@ -6229,14 +6226,13 @@ export interface components {
             model: string;
             tool_count: number;
             subagent_count: number;
-            kind: string;
-            placement: string | null;
+            /** @enum {string} */
+            kind: "native" | "cli";
+            placement: ("pod" | "device") | null;
             builtin_tool_count: number;
             skill_count: number;
             mcp_servers: string[];
-            subagents: {
-                [key: string]: unknown;
-            }[];
+            subagents: components["schemas"]["SubAgentBriefOut"][];
             /** @enum {string} */
             auth_subject: "user" | "agent";
             digital_employee_uid: string | null;
@@ -6244,7 +6240,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            my_level: string | null;
+            my_level: components["schemas"]["LevelName"] | null;
             mine: boolean;
             owner_name: string | null;
             last_used_at: string | null;
@@ -6278,18 +6274,17 @@ export interface components {
             editors: components["schemas"]["AgentEditorOut"][];
         };
         AgentGrantCreate: {
-            /** @enum {string} */
-            level: "READ" | "WRITE" | "OWNER";
+            level: components["schemas"]["GrantLevel"];
             subjects: components["schemas"]["GrantSubjectInput"][];
             include_sub?: boolean;
         };
         AgentGrantPatch: {
-            level?: ("READ" | "WRITE" | "OWNER") | null;
+            level?: components["schemas"]["GrantLevel"] | null;
             include_sub?: boolean | null;
         };
         AgentGrantsOut: {
             data: components["schemas"]["GrantInfo"][];
-            my_level: string;
+            my_level: components["schemas"]["LevelName"];
         };
         /** @description 「身份」页签（数字员工设计 §6.1）：数字员工、权限类型、有效权限摘要。 */
         AgentIdentityOut: {
@@ -6316,14 +6311,13 @@ export interface components {
             model: string;
             tool_count: number;
             subagent_count: number;
-            kind: string;
-            placement: string | null;
+            /** @enum {string} */
+            kind: "native" | "cli";
+            placement: ("pod" | "device") | null;
             builtin_tool_count: number;
             skill_count: number;
             mcp_servers: string[];
-            subagents: {
-                [key: string]: unknown;
-            }[];
+            subagents: components["schemas"]["SubAgentBriefOut"][];
             /** @enum {string} */
             auth_subject: "user" | "agent";
             digital_employee_uid: string | null;
@@ -6331,7 +6325,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            my_level: string | null;
+            my_level: components["schemas"]["LevelName"] | null;
             mine: boolean;
             owner_name: string | null;
             last_used_at: string | null;
@@ -6481,7 +6475,8 @@ export interface components {
             space_uuid: string;
             app_code: string;
             title: string;
-            status: string;
+            /** @enum {string} */
+            status: "active" | "released";
             created_at: string;
         };
         /** @description 一次释放几个：要逐个删目录，多的由调用方分批。 */
@@ -6508,7 +6503,8 @@ export interface components {
             approval_id: string;
             /** Format: uuid */
             run_id: string;
-            decision: string;
+            /** @enum {string} */
+            decision: "approved" | "rejected" | "expired";
         };
         /**
          * @description 审批模式的默认值与允许范围（doc/native-approval-mode-design.html）。
@@ -6544,15 +6540,29 @@ export interface components {
             thread_id: string;
             created_at: string;
             seen_at: string | null;
-            written: {
-                [key: string]: unknown;
-            }[];
-            split: {
-                [key: string]: unknown;
-            }[];
+            written: components["schemas"]["BackfillWritten"][];
+            split: components["schemas"]["BackfillSplit"][];
         };
         BackfillSeenIn: {
             ids?: string[] | null;
+        };
+        BackfillSeenOut: {
+            updated: number;
+        };
+        /** @description 补记把一个写满的主题拆成了哪几个。 */
+        BackfillSplit: {
+            scope: string;
+            topic: string;
+            into: string[];
+        };
+        /** @description 补记写进去的一条。 */
+        BackfillWritten: {
+            scope: string;
+            topic: string;
+            number: number | null;
+            content: string;
+            removed: number[];
+            revision: string | null;
         };
         /** @description 浏览器所在虚拟屏幕的剪贴板：人在画面里粘贴（写）、复制（读）。 */
         BrowserClipboard: {
@@ -6602,7 +6612,7 @@ export interface components {
         /** @description 一条改动。删除的（D）只有路径，不能预览。 */
         ChangeEntry: {
             path: string;
-            status: string;
+            status: components["schemas"]["ChangeStatus"];
             size: number | null;
             modified_at: number | null;
             version: string | null;
@@ -6612,6 +6622,8 @@ export interface components {
             is_repo: boolean;
             entries: components["schemas"]["ChangeEntry"][];
         };
+        /** @enum {string} */
+        ChangeStatus: "A" | "M" | "D" | "R";
         /** @description acp agent 的 CLI 形态。快照纪律：除 cli_type 外都要有默认值。 */
         CliSpecIn: {
             cli_type: string;
@@ -6697,11 +6709,26 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description 上下文里各部分占多少 token（估算）。 */
+        ContextComposition: {
+            system: number;
+            tools: number;
+            summary: number;
+            conversation: number;
+            tool_results: number;
+            attachments: number;
+        };
         ContextSummaryOut: {
             present: boolean;
             chars: number;
             upto: string | null;
             compact_count: number;
+        };
+        /** @description 到多少 token 清旧的工具结果、压缩、提醒模型。空 = 这一档没开。 */
+        ContextThresholds: {
+            clear: number | null;
+            compact: number;
+            warn: number | null;
         };
         /**
          * @description 添加一条。按类型填：
@@ -6724,7 +6751,7 @@ export interface components {
             passphrase?: string | null;
             generate?: boolean;
             username?: string | null;
-            how?: ("bearer" | "basic" | "header") | null;
+            how?: components["schemas"]["TokenHow"] | null;
             header?: string | null;
             secret_flag?: boolean | null;
             note?: string | null;
@@ -6747,10 +6774,10 @@ export interface components {
             key_type: string | null;
             fingerprint: string | null;
             public_key: string | null;
-            source: string | null;
+            source: components["schemas"]["KeyOrigin"] | null;
             repo: boolean;
             tail: string | null;
-            how: string | null;
+            how: components["schemas"]["TokenHow"] | null;
             username: string | null;
             header: string | null;
             secret: boolean | null;
@@ -6790,7 +6817,7 @@ export interface components {
             sites?: components["schemas"]["SiteRefIn"][] | null;
             secret?: string | null;
             username?: string | null;
-            how?: ("bearer" | "basic" | "header") | null;
+            how?: components["schemas"]["TokenHow"] | null;
             header?: string | null;
             secret_flag?: boolean | null;
             note?: string | null;
@@ -6803,7 +6830,7 @@ export interface components {
             instance_name: string;
             username: string;
             version: number;
-            state: string;
+            state: components["schemas"]["RegistrationState"];
             error: string | null;
         };
         /**
@@ -6812,7 +6839,7 @@ export interface components {
          *     (source, ref) 是它的标识，原样交回 sites 就是选它。
          */
         CredentialSiteOut: {
-            source: string;
+            source: components["schemas"]["SiteSourceName"];
             ref: string;
             name: string;
             ssh: string | null;
@@ -6859,7 +6886,8 @@ export interface components {
             id: string;
             name: string;
             is_default: boolean;
-            status: string;
+            /** @enum {string} */
+            status: "online" | "offline";
             os: string | null;
             connector_version: string | null;
             /** Format: date-time */
@@ -6868,22 +6896,34 @@ export interface components {
             clis: {
                 [key: string]: string;
             };
+            /** @description 电脑上定的策略（只能在电脑上改）。旧连接器报告的项少一些。 */
             policy: {
-                [key: string]: unknown;
+                allowed_roots: string[];
+                max_mode: string;
+                max_sessions: number;
+                remote_files: boolean;
+                deny: string[];
             };
+            /** @description 电脑上的浏览器能力。 */
             browser: {
-                [key: string]: unknown;
+                installed: boolean;
+                version: string | null;
+                missing: string[];
+                running: boolean;
+                remote_view: boolean;
             };
         };
         DeviceRenameIn: {
             name: string;
         };
+        /** @enum {string} */
+        DeviceState: "online" | "offline" | "revoked" | "unknown";
         DigitalEmployeeOut: {
             /** Format: uuid */
             id: string;
             account: string | null;
             name: string | null;
-            status: string | null;
+            status: components["schemas"]["UserStatus"] | null;
             owner_id: string | null;
         };
         /** @description 目录里的一项；目录没有大小和版本。 */
@@ -6909,7 +6949,7 @@ export interface components {
             name: string;
             account: string;
             dept_id: string | null;
-            user_type: string;
+            user_type: components["schemas"]["UserType"];
         };
         EntryCreate: {
             topic: string;
@@ -6930,11 +6970,11 @@ export interface components {
             content: string;
             topic: string | null;
             occurred_at: string;
-            source: string;
+            source: components["schemas"]["MemorySource"] | null;
             origin: {
                 [key: string]: unknown;
             } | null;
-            status: string;
+            status: components["schemas"]["EntryStatus"];
             superseded_by: number | null;
             retired_at: string | null;
             created_at: string | null;
@@ -6942,6 +6982,8 @@ export interface components {
         EntryRestoreIn: {
             topic?: string | null;
         };
+        /** @enum {string} */
+        EntryStatus: "active" | "deleted";
         /** @description 更正：用新内容取代这一条（来源记为用户亲自，补记不会改动它）。 */
         EntryUpdate: {
             content: string;
@@ -7093,12 +7135,14 @@ export interface components {
             content?: string;
         };
         InstructionOut: {
-            scope: string;
+            scope: components["schemas"]["InstructionScope"];
             content: string;
             updated_at: string | null;
             updated_by: string | null;
             max_chars: number;
         };
+        /** @enum {string} */
+        InstructionScope: "tenant" | "user";
         JobsOut: {
             /** @description 回应这个请求的实例 */
             instance: string;
@@ -7107,6 +7151,8 @@ export interface components {
             /** @description 全部实例，含回应这个请求的 */
             instances: components["schemas"]["InstanceOut"][];
         };
+        /** @enum {string} */
+        KeyOrigin: "import" | "generate";
         /** @description 选定的一个知识集。 */
         KnowledgeAccessOut: {
             id: string;
@@ -7169,6 +7215,8 @@ export interface components {
             uid: string | null;
             notes: string[];
         };
+        /** @enum {string} */
+        LevelName: "NONE" | "READ" | "WRITE" | "OWNER";
         LimitSpecIn: {
             max_steps: number;
             timeout_s: number;
@@ -7221,6 +7269,16 @@ export interface components {
             sealed?: string | null;
             tail?: string | null;
         };
+        /** @description 哪个智能体（或它的哪个子智能体）用了这个服务的哪些工具。 */
+        McpReferenceOut: {
+            /** Format: uuid */
+            agent_id: string;
+            agent_slug: string;
+            agent_name: string;
+            agent_version: number;
+            subagent: string | null;
+            tools: string[];
+        };
         McpServerDetailOut: {
             name: string;
             url: string;
@@ -7232,7 +7290,7 @@ export interface components {
             call_timeout_s: number | null;
             enabled: boolean;
             review_required: boolean;
-            status: string;
+            status: components["schemas"]["McpServerState"];
             error: string | null;
             tools_count: number;
             invalid_tools: number;
@@ -7243,14 +7301,14 @@ export interface components {
             references: number;
             tools: components["schemas"]["McpToolOut"][];
             removed_tools: string[];
-            referenced_by: {
-                [key: string]: unknown;
-            }[];
+            referenced_by: components["schemas"]["McpReferenceOut"][];
         };
         McpServerListOut: {
             registry: string;
             data: components["schemas"]["McpServerSummary"][];
         };
+        /** @enum {string} */
+        McpServerState: "ok" | "changed" | "stale" | "error" | "disabled";
         McpServerSummary: {
             name: string;
             url: string;
@@ -7262,7 +7320,7 @@ export interface components {
             call_timeout_s: number | null;
             enabled: boolean;
             review_required: boolean;
-            status: string;
+            status: components["schemas"]["McpServerState"];
             error: string | null;
             tools_count: number;
             invalid_tools: number;
@@ -7323,10 +7381,13 @@ export interface components {
             /** @enum {string} */
             kind: "user" | "agent";
             uid: string | null;
-            key_status: string;
+            /** @enum {string} */
+            key_status: "active" | "blocked" | "none";
             hidden_servers: number;
             notes: string[];
         };
+        /** @enum {string} */
+        McpToolChange: "added" | "description" | "schema";
         McpToolOut: {
             name: string;
             id: string;
@@ -7334,8 +7395,9 @@ export interface components {
             description: string;
             digest: string;
             issues: string[];
-            review_status: string;
-            change: string | null;
+            /** @enum {string} */
+            review_status: "ok" | "invalid" | "pending_review" | "rejected";
+            change: components["schemas"]["McpToolChange"] | null;
             previous_description: string | null;
         };
         McpToolSpec: {
@@ -7374,6 +7436,8 @@ export interface components {
             paused: boolean;
             enabled: boolean;
         };
+        /** @enum {string} */
+        MemorySource: "user" | "agent" | "backfill";
         /** @description 倒序分页：最新的在前，前端向上滚动加载更旧的。 */
         MessageListOut: {
             data: components["schemas"]["MessageOut"][];
@@ -7429,7 +7493,7 @@ export interface components {
         /** @description 模型平台上这个模型登记的一个参数：编辑器按它显示要填的项（登记了什么才能填什么）。 */
         ModelParamInfo: {
             key: string;
-            type: string;
+            type: components["schemas"]["ParamType"];
             label: string;
             description: string;
             custom: boolean;
@@ -7480,6 +7544,8 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        /** @enum {string} */
+        ParamType: "enum" | "int" | "float" | "bool" | "string";
         /** @description 挂起中的确认。刷新页面后前端靠它把弹窗恢复出来。 */
         PendingApproval: {
             /** Format: uuid */
@@ -7488,9 +7554,10 @@ export interface components {
             args: {
                 [key: string]: unknown;
             };
-            kind: string;
+            /** @enum {string} */
+            kind: "tool" | "plan" | "question" | "takeover";
             reason: string | null;
-            execution_modes: string[] | null;
+            execution_modes: ("plan" | "manual" | "auto")[] | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -7552,14 +7619,18 @@ export interface components {
         RegisterIn: {
             instance_id: string;
         };
+        /** @enum {string} */
+        RegistrationState: "registered" | "failed" | "delete_pending";
         RepoAccountOut: {
             instance_id: string;
             instance_name: string;
             username: string;
-            state: string;
+            state: components["schemas"]["RepoAccountState"];
             created_by_platform: boolean;
             external: boolean | null;
         };
+        /** @enum {string} */
+        RepoAccountState: "linked" | "invited";
         /** @description coderepo 接入的一个实例。 */
         RepoInstanceOut: {
             id: string;
@@ -7588,12 +7659,13 @@ export interface components {
         };
         RevisionOut: {
             id: string;
-            kind: string;
+            /** @enum {string} */
+            kind: "write" | "undo" | "restore" | "move" | "split";
             topic: string | null;
             removed: number[];
             added: number[];
             occurred_at: string;
-            source: string | null;
+            source: components["schemas"]["MemorySource"] | null;
             origin: {
                 [key: string]: unknown;
             } | null;
@@ -7736,10 +7808,10 @@ export interface components {
             key_type: string | null;
             fingerprint: string | null;
             public_key: string | null;
-            source: string | null;
+            source: components["schemas"]["KeyOrigin"] | null;
             repo: boolean;
             tail: string | null;
-            how: string | null;
+            how: components["schemas"]["TokenHow"] | null;
             username: string | null;
             header: string | null;
             secret: boolean | null;
@@ -7762,13 +7834,15 @@ export interface components {
         };
         /** @description 凭据用于哪个网站：来源 + 来源里的编号（常见站点的名字 / coderepo 实例 id / 主机[:端口]）。 */
         SiteRefIn: {
-            /** @enum {string} */
-            source: "builtin" | "coderepo" | "custom";
+            source: components["schemas"]["SiteSourceName"];
             ref: string;
         };
+        /** @enum {string} */
+        SiteSourceName: "builtin" | "coderepo" | "custom";
         SkillListItem: {
             slug: string;
-            source: string;
+            /** @enum {string} */
+            source: "builtin" | "tenant" | "imported" | "market";
             latest: number | null;
             description: string | null;
             has_scripts: boolean | null;
@@ -7854,6 +7928,14 @@ export interface components {
             fingerprint: string;
             comment: string;
             public_key: string;
+        };
+        /** @description 委派给谁：卡片上显示「→ claude-code · Auto」。 */
+        SubAgentBriefOut: {
+            name: string;
+            /** @enum {string} */
+            kind: "native" | "cli";
+            permission_mode: ("manual" | "accept_edits" | "auto" | "plan") | null;
+            placement: ("pod" | "device") | null;
         };
         SubAgentSpecIn: {
             name: string;
@@ -7992,9 +8074,11 @@ export interface components {
         };
         /** @description 审批模式（doc/native-approval-mode-design.html）：输入框旁的选择器据此渲染。 */
         ThreadApprovalOut: {
-            mode: string;
-            default_mode: string;
-            allowed_modes: string[];
+            /** @enum {string} */
+            mode: "plan" | "manual" | "auto";
+            /** @enum {string} */
+            default_mode: "plan" | "manual" | "auto";
+            allowed_modes: ("plan" | "manual" | "auto")[];
         };
         ThreadBatchIn: {
             ids: string[];
@@ -8011,7 +8095,17 @@ export interface components {
         };
         ThreadContextOut: {
             usage: {
-                [key: string]: unknown;
+                tokens: number;
+                basis: components["schemas"]["UsageBasis"];
+                context_window: number;
+                effective_window: number;
+                window_assumed?: boolean;
+                input_tokens?: number;
+                output_tokens?: number;
+                thresholds?: components["schemas"]["ContextThresholds"];
+                composition?: components["schemas"]["ContextComposition"];
+                attachments?: string[];
+                compaction_disabled?: boolean;
             } | null;
             usage_at: string | null;
             summary: components["schemas"]["ContextSummaryOut"];
@@ -8034,7 +8128,7 @@ export interface components {
             id: string;
             name: string;
             project_dir: string;
-            status: string;
+            status: components["schemas"]["DeviceState"];
         };
         ThreadListOut: {
             data: components["schemas"]["ThreadOut"][];
@@ -8061,8 +8155,9 @@ export interface components {
             status: "active" | "archived" | "ephemeral" | "preview";
             parent_thread_id: string | null;
             subagent_name: string | null;
-            memory: string;
-            approval_mode: string | null;
+            /** @enum {string} */
+            memory: "on" | "off";
+            approval_mode: ("plan" | "manual" | "auto") | null;
             approval: components["schemas"]["ThreadApprovalOut"] | null;
             model: string | null;
             model_choice: components["schemas"]["ThreadModelOut"] | null;
@@ -8086,8 +8181,9 @@ export interface components {
         ThreadRunState: {
             /** Format: uuid */
             id: string;
-            status: string;
-            waiting: string[];
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "suspended";
+            waiting: ("subagent" | "approval" | "replay")[];
             needs_approval: boolean;
         };
         /** @description 重命名会把 title_source 置为 manual —— 之后永不被自动生成覆盖（决策 5）。 */
@@ -8095,9 +8191,12 @@ export interface components {
             title?: string | null;
             status?: ("active" | "archived") | null;
         };
+        /** @enum {string} */
+        TokenHow: "bearer" | "basic" | "header";
         ToolInfo: {
             name: string;
-            kind: string;
+            /** @enum {string} */
+            kind: "builtin" | "mcp";
             display_name: string;
             description: string;
             available: boolean;
@@ -8106,7 +8205,7 @@ export interface components {
             model_tool_names: string[];
             server: string | null;
             digest: string | null;
-            review_status: string | null;
+            review_status: ("ok" | "invalid" | "pending_review" | "rejected") | null;
         };
         ToolListResponse: {
             data: components["schemas"]["ToolInfo"][];
@@ -8162,6 +8261,8 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @enum {string} */
+        UsageBasis: "usage" | "estimate" | "cli";
         UsageOut: {
             running_runs: number;
             sandboxes: number;
@@ -8307,6 +8408,9 @@ export type AuthSubjectUpdate = components['schemas']['AuthSubjectUpdate'];
 export type BackfillListOut = components['schemas']['BackfillListOut'];
 export type BackfillOut = components['schemas']['BackfillOut'];
 export type BackfillSeenIn = components['schemas']['BackfillSeenIn'];
+export type BackfillSeenOut = components['schemas']['BackfillSeenOut'];
+export type BackfillSplit = components['schemas']['BackfillSplit'];
+export type BackfillWritten = components['schemas']['BackfillWritten'];
 export type BrowserClipboard = components['schemas']['BrowserClipboard'];
 export type BrowserLoginList = components['schemas']['BrowserLoginList'];
 export type BrowserLoginOut = components['schemas']['BrowserLoginOut'];
@@ -8318,6 +8422,7 @@ export type CatalogPreviewOut = components['schemas']['CatalogPreviewOut'];
 export type CatalogPreviewSet = components['schemas']['CatalogPreviewSet'];
 export type ChangeEntry = components['schemas']['ChangeEntry'];
 export type ChangeList = components['schemas']['ChangeList'];
+export type ChangeStatus = components['schemas']['ChangeStatus'];
 export type CliSpecIn = components['schemas']['CliSpecIn'];
 export type CliSpecInInput = components['schemas']['CliSpecInInput'];
 export type CompactIn = components['schemas']['CompactIn'];
@@ -8326,7 +8431,9 @@ export type CompactionSpecIn = components['schemas']['CompactionSpecIn'];
 export type CompactionSpecInInput = components['schemas']['CompactionSpecInInput'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
+export type ContextComposition = components['schemas']['ContextComposition'];
 export type ContextSummaryOut = components['schemas']['ContextSummaryOut'];
+export type ContextThresholds = components['schemas']['ContextThresholds'];
 export type CredentialIn = components['schemas']['CredentialIn'];
 export type CredentialListOut = components['schemas']['CredentialListOut'];
 export type CredentialOut = components['schemas']['CredentialOut'];
@@ -8342,6 +8449,7 @@ export type DeviceChoiceOut = components['schemas']['DeviceChoiceOut'];
 export type DeviceListOut = components['schemas']['DeviceListOut'];
 export type DeviceOut = components['schemas']['DeviceOut'];
 export type DeviceRenameIn = components['schemas']['DeviceRenameIn'];
+export type DeviceState = components['schemas']['DeviceState'];
 export type DigitalEmployeeOut = components['schemas']['DigitalEmployeeOut'];
 export type DirEntry = components['schemas']['DirEntry'];
 export type DirPage = components['schemas']['DirPage'];
@@ -8352,6 +8460,7 @@ export type EntryDetailOut = components['schemas']['EntryDetailOut'];
 export type EntryListOut = components['schemas']['EntryListOut'];
 export type EntryOut = components['schemas']['EntryOut'];
 export type EntryRestoreIn = components['schemas']['EntryRestoreIn'];
+export type EntryStatus = components['schemas']['EntryStatus'];
 export type EntryUpdate = components['schemas']['EntryUpdate'];
 export type EventType = components['schemas']['EventType'];
 export type FeedbackIn = components['schemas']['FeedbackIn'];
@@ -8372,7 +8481,9 @@ export type InstanceJobOut = components['schemas']['InstanceJobOut'];
 export type InstanceOut = components['schemas']['InstanceOut'];
 export type InstructionIn = components['schemas']['InstructionIn'];
 export type InstructionOut = components['schemas']['InstructionOut'];
+export type InstructionScope = components['schemas']['InstructionScope'];
 export type JobsOut = components['schemas']['JobsOut'];
+export type KeyOrigin = components['schemas']['KeyOrigin'];
 export type KnowledgeAccessOut = components['schemas']['KnowledgeAccessOut'];
 export type KnowledgeBaseBrief = components['schemas']['KnowledgeBaseBrief'];
 export type KnowledgeListResponse = components['schemas']['KnowledgeListResponse'];
@@ -8380,24 +8491,29 @@ export type KnowledgeSetInfo = components['schemas']['KnowledgeSetInfo'];
 export type KnowledgeSpecIn = components['schemas']['KnowledgeSpecIn'];
 export type KnowledgeSpecInInput = components['schemas']['KnowledgeSpecInInput'];
 export type KnowledgeSubjectOut = components['schemas']['KnowledgeSubjectOut'];
+export type LevelName = components['schemas']['LevelName'];
 export type LimitSpecIn = components['schemas']['LimitSpecIn'];
 export type LimitSpecInInput = components['schemas']['LimitSpecInInput'];
 export type McpCredential = components['schemas']['McpCredential'];
 export type McpCredentialInput = components['schemas']['McpCredentialInput'];
+export type McpReferenceOut = components['schemas']['McpReferenceOut'];
 export type McpServerDetailOut = components['schemas']['McpServerDetailOut'];
 export type McpServerListOut = components['schemas']['McpServerListOut'];
+export type McpServerState = components['schemas']['McpServerState'];
 export type McpServerSummary = components['schemas']['McpServerSummary'];
 export type McpServiceSpec = components['schemas']['McpServiceSpec'];
 export type McpServiceView = components['schemas']['McpServiceView'];
 export type McpServicesIn = components['schemas']['McpServicesIn'];
 export type McpServicesOut = components['schemas']['McpServicesOut'];
 export type McpSubjectOut = components['schemas']['McpSubjectOut'];
+export type McpToolChange = components['schemas']['McpToolChange'];
 export type McpToolOut = components['schemas']['McpToolOut'];
 export type McpToolSpec = components['schemas']['McpToolSpec'];
 export type McpToolSpecInput = components['schemas']['McpToolSpecInput'];
 export type MeOut = components['schemas']['MeOut'];
 export type MemorySettingsIn = components['schemas']['MemorySettingsIn'];
 export type MemorySettingsOut = components['schemas']['MemorySettingsOut'];
+export type MemorySource = components['schemas']['MemorySource'];
 export type MessageListOut = components['schemas']['MessageListOut'];
 export type MessageOut = components['schemas']['MessageOut'];
 export type ModelInfo = components['schemas']['ModelInfo'];
@@ -8410,6 +8526,7 @@ export type MoveIn = components['schemas']['MoveIn'];
 export type OwnQuotaOut = components['schemas']['OwnQuotaOut'];
 export type OwnerSettingIn = components['schemas']['OwnerSettingIn'];
 export type PairingCodeOut = components['schemas']['PairingCodeOut'];
+export type ParamType = components['schemas']['ParamType'];
 export type PendingApproval = components['schemas']['PendingApproval'];
 export type PendingApprovalList = components['schemas']['PendingApprovalList'];
 export type PerPersonOut = components['schemas']['PerPersonOut'];
@@ -8423,7 +8540,9 @@ export type QuotaIn = components['schemas']['QuotaIn'];
 export type QuotaOut = components['schemas']['QuotaOut'];
 export type QuotasOut = components['schemas']['QuotasOut'];
 export type RegisterIn = components['schemas']['RegisterIn'];
+export type RegistrationState = components['schemas']['RegistrationState'];
 export type RepoAccountOut = components['schemas']['RepoAccountOut'];
+export type RepoAccountState = components['schemas']['RepoAccountState'];
 export type RepoInstanceOut = components['schemas']['RepoInstanceOut'];
 export type RepoOverviewOut = components['schemas']['RepoOverviewOut'];
 export type RevisionIn = components['schemas']['RevisionIn'];
@@ -8450,6 +8569,7 @@ export type SetupStatus = components['schemas']['SetupStatus'];
 export type SharedCredentialOut = components['schemas']['SharedCredentialOut'];
 export type SiteListOut = components['schemas']['SiteListOut'];
 export type SiteRefIn = components['schemas']['SiteRefIn'];
+export type SiteSourceName = components['schemas']['SiteSourceName'];
 export type SkillListItem = components['schemas']['SkillListItem'];
 export type SkillListOut = components['schemas']['SkillListOut'];
 export type SkillRefIn = components['schemas']['SkillRefIn'];
@@ -8462,6 +8582,7 @@ export type SkillVersionBrief = components['schemas']['SkillVersionBrief'];
 export type SpecLimitsOut = components['schemas']['SpecLimitsOut'];
 export type SshInspectIn = components['schemas']['SshInspectIn'];
 export type SshInspectOut = components['schemas']['SshInspectOut'];
+export type SubAgentBriefOut = components['schemas']['SubAgentBriefOut'];
 export type SubAgentSpecIn = components['schemas']['SubAgentSpecIn'];
 export type SubAgentSpecInInput = components['schemas']['SubAgentSpecInInput'];
 export type SubjectType = components['schemas']['SubjectType'];
@@ -8489,6 +8610,7 @@ export type ThreadModelOut = components['schemas']['ThreadModelOut'];
 export type ThreadOut = components['schemas']['ThreadOut'];
 export type ThreadRunState = components['schemas']['ThreadRunState'];
 export type ThreadUpdate = components['schemas']['ThreadUpdate'];
+export type TokenHow = components['schemas']['TokenHow'];
 export type ToolInfo = components['schemas']['ToolInfo'];
 export type ToolListResponse = components['schemas']['ToolListResponse'];
 export type ToolStepOut = components['schemas']['ToolStepOut'];
@@ -8498,6 +8620,7 @@ export type TopicListOut = components['schemas']['TopicListOut'];
 export type TopicOut = components['schemas']['TopicOut'];
 export type TopicPatch = components['schemas']['TopicPatch'];
 export type TraceEvent = components['schemas']['TraceEvent'];
+export type UsageBasis = components['schemas']['UsageBasis'];
 export type UsageOut = components['schemas']['UsageOut'];
 export type UserStatus = components['schemas']['UserStatus'];
 export type UserType = components['schemas']['UserType'];
