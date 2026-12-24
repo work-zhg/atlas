@@ -107,7 +107,7 @@ class WaitBarrier:
 
         ★ 等待项是 {tool_call_id: {reason, token}}（contracts/suspension.py）。没有等待项
           的挂起（旧格式的数组）一律不续跑，用户可以取消它。CLI 在线等权限不是挂起，
-          它是 running + awaiting_user，根本走不到这里。
+          它是 running + awaiting_user；等得久了才挂起，挂起后和原生的审批走同一条路。
         """
         waits = run.waiting_on if isinstance(run.waiting_on, dict) else {}
         if not waits:

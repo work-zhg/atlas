@@ -565,8 +565,8 @@ class Run(TenantOwned, Base):
     #:   而审批挂起时**没有子 run** —— barrier 立刻满足，于是续跑、又挂起、
     #:   再续跑，死循环。两种 reason 的等待条件不同，必须显式记下来。
     waiting_on: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
-    #: CLI 智能体在线等权限（迁移 0030）：run 仍是 running —— CLI 和 bridge 都在等，不能挂起、
-    #: 也不能被当成可续跑的挂起态 —— 界面据此显示「需要你处理」。原生智能体等人是 suspended
+    #: CLI 智能体在线等权限（迁移 0030）：run 仍是 running —— CLI 和 bridge 都在等，不能
+    #: 被当成可续跑的挂起态 —— 界面据此显示「需要你处理」。等得久了和原生一样挂起（suspended）
     awaiting_user: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )

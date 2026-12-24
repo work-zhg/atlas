@@ -311,8 +311,10 @@ class StopMapping:
 class AnswerBuffer(Answer):
     """这一轮的回答正文累积，以及本轮失败了哪些工具：用来判断「工具被挡下、CLI 一个字没说」。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, spoke: bool = False) -> None:
+        """spoke：这一轮挂起过，前面几段说过话。"""
         super().__init__()
+        self._spoke = spoke
         #: call_id → 工具名
         self.failed_tools: dict[str, str] = {}
 
@@ -333,7 +335,7 @@ class AnswerBuffer(Answer):
     @property
     def silenced(self) -> bool:
         """工具被挡下且一个字没说：CLI 报 end_turn 只表示它讲完了，不表示做成了。"""
-        return not self.text.strip() and bool(self.failed_tools)
+        return not self._spoke and not self.text.strip() and bool(self.failed_tools)
 
     def silent_message(self) -> str:
         """「工具被挡下且一个字没说」的错误文本。只列有名字的，不编占位符。"""
@@ -355,8 +357,9 @@ class CliUpdateTranslator:
         redact: Callable[[str], str] | None = None,
         platform: PlatformToolResults | None = None,
         clock: Callable[[], datetime] = utcnow,
+        spoke: bool = False,
     ) -> None:
-        self.answer = AnswerBuffer()
+        self.answer = AnswerBuffer(spoke=spoke)
         #: 思考按次分块、带用时（与 native 同形：delta 带 block，结束给 thinking.completed）
         self.thinking = Thinking()
         self._clock = clock
@@ -418,6 +421,17 @@ class CliUpdateTranslator:
             if kind is EventType.RUN_FINISHED
             else (kind, data)
             for kind, data in StopMapping.map(stop_reason, usage)
+        ]
+
+    def park(self, waits: list[dict[str, str]]) -> list[EventIntent]:
+        """等人太久，这一段先到这里（和原生挂起时一样的事件）：说过的话落库，写明在等什么。"""
+        return [
+            *self.finish_thinking(),
+            (EventType.MESSAGE_COMPLETED, {"content": self.answer.content()}),
+            (
+                EventType.RUN_SUSPENDED,
+                {"waiting_on": waits, "partial_text_len": len(self.answer.text)},
+            ),
         ]
 
     def crash(self, detail: str = "") -> list[EventIntent]:

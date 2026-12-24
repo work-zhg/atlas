@@ -6,6 +6,7 @@
       已发布版本永不修改。将来有人想给它加 TTL，要先推翻那条契约。
   可变状态（status、下架清单、latest）      TTL（默认 60s）；拉取失败继续用上一次结果
       下架要在一分钟内生效；技能应用短暂不可用不能让运行时停摆。
+      上一次的结果在 Redis 里也存一份：刚重启的实例没有「上一次」，不能因此把下架的技能放出来。
 
 技能应用不可用时：用过的版本照常装配；只有首次用到的版本会失败。
 
@@ -17,13 +18,16 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from atlas_skill.schemas import VERSION_BATCH_MAX, SkillCatalogItem, SkillVersionOut
 from atlas_tenancy import TenantScope
+from pydantic import BaseModel
 
+from ..redisx import shared_redis
 from .client import SkillClient, SkillServiceUnavailable
 
 if TYPE_CHECKING:
@@ -140,47 +144,122 @@ class VersionCache:
             logger.warning("写技能缓存失败（不影响本次使用）：%s", path, exc_info=True)
 
 
+class CatalogSnapshot(BaseModel):
+    """某一刻从技能应用拉到的目录。"""
+
+    items: list[SkillCatalogItem]
+    #: 什么时候拉到的（unix 秒）
+    fetched_at: float
+
+
+class SnapshotStore(Protocol):
+    """各租户最近一次拉到的目录，各实例共用。"""
+
+    async def load(self, tenant: str) -> CatalogSnapshot | None: ...
+    async def save(self, tenant: str, snapshot: CatalogSnapshot) -> None: ...
+
+
+class RedisSnapshots:
+    """★ 只是兜底：Redis 出错时读当没有、写就算了，不影响从技能应用拉。"""
+
+    #: 技能应用坏得比这还久、期间又全部重启过，才会没有上一次的结果
+    KEEP_S = 7 * 86_400
+
+    def __init__(self, redis: Callable[[], Any]) -> None:
+        self._redis = redis
+
+    async def load(self, tenant: str) -> CatalogSnapshot | None:
+        try:
+            raw = await self._redis().get(self._key(tenant))
+            return CatalogSnapshot.model_validate_json(raw) if raw else None
+        except Exception:
+            logger.warning("读不到 Redis 里的技能目录", exc_info=True)
+            return None
+
+    async def save(self, tenant: str, snapshot: CatalogSnapshot) -> None:
+        try:
+            await self._redis().set(self._key(tenant), snapshot.model_dump_json(), ex=self.KEEP_S)
+        except Exception:
+            logger.warning("技能目录没能存进 Redis", exc_info=True)
+
+    @staticmethod
+    def _key(tenant: str) -> str:
+        return f"atlas:skill:catalog:{tenant}"
+
+
+@dataclass
+class _Held:
+    snapshot: CatalogSnapshot
+    #: 上次去拉的时刻（单调时钟；拉没拉到都算）
+    checked_at: float
+
+
 class StatusCache:
     """可变状态（状态、下架清单、最新版）：按租户各一份目录，过了 TTL 重新拉。"""
 
-    def __init__(self, client: SkillClient, ttl_s: float) -> None:
+    #: 用的结果旧过这个就按错误记日志：这段时间里新下架的技能还在被使用
+    STALE_ALARM_S = 600.0
+
+    def __init__(self, client: SkillClient, ttl_s: float, snapshots: SnapshotStore) -> None:
         self._client = client
         self._ttl = ttl_s
-        #: 租户 → (目录, 拉到的时刻)
-        self._catalogs: dict[str, tuple[list[SkillCatalogItem], float]] = {}
+        self._snapshots = snapshots
+        #: 租户 → 手里的目录
+        self._held: dict[str, _Held] = {}
 
     async def catalog(self) -> list[SkillCatalogItem]:
         tenant = _tenant()
-        cached = self._catalogs.get(tenant)
-        if cached is not None and time.monotonic() - cached[1] < self._ttl:
-            return cached[0]
+        held = self._held.get(tenant)
+        if held is not None and time.monotonic() - held.checked_at < self._ttl:
+            return held.snapshot.items
         try:
             raw = await self._client.get("/internal/skills/catalog")
         except SkillServiceUnavailable:
-            if cached is None:
-                raise
             # ★ 可变状态拉不到时用上一次的：下架晚生效一会儿，好过整个运行时停摆
-            logger.warning(
-                "技能目录刷新失败，继续使用 %.0fs 前的结果", time.monotonic() - cached[1]
-            )
-            # 一个 TTL 后再试，不要每次调用都去撞
-            self._catalogs[tenant] = (cached[0], time.monotonic())
-            return cached[0]
-        catalog = [SkillCatalogItem.model_validate(item) for item in raw]
-        self._catalogs[tenant] = (catalog, time.monotonic())
-        return catalog
+            snapshot = await self._last(tenant)
+            if snapshot is None:
+                raise
+        else:
+            items = [SkillCatalogItem.model_validate(item) for item in raw]
+            snapshot = CatalogSnapshot(items=items, fetched_at=time.time())
+            await self._snapshots.save(tenant, snapshot)
+        # 没拉到的也记下：一个 TTL 后再试，不要每次调用都去撞
+        self._held[tenant] = _Held(snapshot, time.monotonic())
+        return snapshot.items
+
+    async def _last(self, tenant: str) -> CatalogSnapshot | None:
+        """上一次的结果：自己手里的和 Redis 里的（可能是别的实例拉的）取新的那份。"""
+        held = self._held.get(tenant)
+        known = [s for s in (held and held.snapshot, await self._snapshots.load(tenant)) if s]
+        if not known:
+            return None
+        latest = max(known, key=lambda s: s.fetched_at)
+        age = time.time() - latest.fetched_at
+        logger.log(
+            logging.ERROR if age > self.STALE_ALARM_S else logging.WARNING,
+            "拉不到技能目录，用的是 %.0f 秒前的结果；这之后下架的技能还没有生效",
+            age,
+        )
+        return latest
 
     def forget(self) -> None:
-        self._catalogs.pop(_tenant(), None)
+        self._held.pop(_tenant(), None)
 
 
 class HttpSkillDirectory(_SingleReads):
     configured = True
 
-    def __init__(self, client: SkillClient, *, cache_dir: Path | None, status_ttl_s: float) -> None:
+    def __init__(
+        self,
+        client: SkillClient,
+        *,
+        cache_dir: Path | None,
+        status_ttl_s: float,
+        snapshots: SnapshotStore,
+    ) -> None:
         self._client = client
         self._versions = VersionCache(cache_dir)
-        self._status = StatusCache(client, status_ttl_s)
+        self._status = StatusCache(client, status_ttl_s, snapshots)
 
     async def catalog(self) -> list[SkillCatalogItem]:
         return await self._status.catalog()
@@ -376,5 +455,6 @@ def skill_directory(settings: Settings) -> SkillDirectory:
             SkillClient(settings.skill_base_url),
             cache_dir=settings.skill_cache_dir,
             status_ttl_s=settings.skill_status_ttl_s,
+            snapshots=RedisSnapshots(shared_redis),
         )
     return _instances[key]

@@ -9,7 +9,8 @@ CLI 实际看到的能力。两个实现：
 
     HostRouter      按运行位置（CliSpec.placement）选一个
 
-★ 连上之后的事（上游协议、序号确认、断线补发、审批）两种运行位置完全一样，CLI 运行时不区分。
+★ 连上之后的事（上游协议、序号确认、断线补发、审批）两种运行位置完全一样，CLI 运行时不区分；
+  只有「等人太久时能不能先断开」不同，由 HostAccess.outlives_link 说明。
 """
 
 from __future__ import annotations
@@ -38,6 +39,9 @@ class HostAccess(NamedTuple):
     token: str
     #: CLI 看到的能力：本机 CLI 的 MCP 地址换成了设备网关上的、凭证换成了会话令牌
     caps: CliCapabilities
+    #: 平台这边断开后，CLI 会一直等在那里，过多久接回去都行。
+    #: 电脑上的连接器会停掉太久没人接的 bridge，所以本机 CLI 不行
+    outlives_link: bool = False
 
 
 class HostUnavailable(RuntimeError):
@@ -74,7 +78,7 @@ class PodHost:
         endpoint = await self._pods.ensure(
             thread, cli, model=caps.model, credentials=caps.credentials, **extra
         )
-        return HostAccess(endpoint.url, endpoint.token, caps)
+        return HostAccess(endpoint.url, endpoint.token, caps, outlives_link=True)
 
 
 class HostRouter:

@@ -137,6 +137,8 @@ class RunRecordRepository:
                 status="suspended",
                 last_seq=last_seq,
                 waiting_on=waiting_on or None,
+                # 「在线等人」只说进程还在跑的；挂起之后在等什么看 waiting_on
+                awaiting_user=False,
                 **_usage_increments(usage),
                 # 挂起 = 没有进程在跑：租约一并清掉，它不该被续租，也不该被当成过期接管
                 owner=None,

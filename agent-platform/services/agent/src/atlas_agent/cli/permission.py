@@ -14,6 +14,7 @@ server 收到撤回就把审批行标为 expired，前端的弹窗随之消失�
 
 等决定靠审批组件（收到「审批有结果」的通知马上回库看，平时低频看一眼）—— 原先每秒查一次库，
 等一天就是八万多次查询。等待期间 run 标 awaiting_user（状态仍是 running：CLI 和 bridge 都在等）。
+等得久了由运行时把这一轮挂起（waits 给出在等什么），有结果后换一段接回来，bridge 补发同一个询问。
 """
 
 from __future__ import annotations
@@ -75,8 +76,11 @@ class ApprovalPort(Protocol):
 @dataclass
 class _Pending:
     approval_id: str
+    call_id: str | None
     withdrawn: asyncio.Event = field(default_factory=asyncio.Event)
     reason: str = ""
+    #: 已经登记、正在等人
+    waiting: bool = False
 
 
 @dataclass(frozen=True)
@@ -218,6 +222,19 @@ class PermissionDesk:
         self._approval_ids: dict[Any, str] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
 
+    def waits(self) -> list[dict[str, str]]:
+        """正在等人决定的事，写成 run.suspended 的 waiting_on；现在还不能挂起就返回空。
+
+        没有调用 id 的不能挂起：审批 id 是现生成的，换一段接回来就对不上了。
+        """
+        pending = list(self._pending.values())
+        if not all(p.waiting and p.call_id for p in pending):
+            return []
+        return [
+            {"tool_call_id": p.call_id or "", "reason": "approval", "token": p.approval_id}
+            for p in pending
+        ]
+
     async def ask(self, ask: PermissionAsk) -> dict[str, Any]:
         """处理一个 permission.ask，返回 PermissionAnswer 的线上形态。"""
         ask_id = current_request_id()
@@ -226,7 +243,7 @@ class PermissionDesk:
             return OptionPolicy.pick("approved", ask)
         resent = ask_id in self._approval_ids
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
-        pending = _Pending(approval_id)
+        pending = _Pending(approval_id, call_id)
         self._pending[ask_id] = pending
         try:
             state = await self._approvals.check(
@@ -245,7 +262,9 @@ class PermissionDesk:
                     },
                 )
             if state == "pending":
+                pending.waiting = True
                 state = await self._waiter.wait(approval_id, pending.withdrawn)
+                pending.waiting = False
                 await self._sync_awaiting()
         finally:
             self._pending.pop(ask_id, None)
@@ -279,7 +298,7 @@ class PermissionDesk:
         call_id = str(params.get("callId") or "") or None
         resent = ask_id in self._approval_ids
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
-        pending = _Pending(approval_id)
+        pending = _Pending(approval_id, call_id)
         self._pending[ask_id] = pending
         args = ask.model_dump()
         try:
@@ -309,7 +328,9 @@ class PermissionDesk:
                     },
                 )
             if state == "pending":
+                pending.waiting = True
                 state = await self._waiter.wait(approval_id, pending.withdrawn)
+                pending.waiting = False
                 await self._sync_awaiting()
         finally:
             self._pending.pop(ask_id, None)

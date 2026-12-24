@@ -145,6 +145,16 @@ def _version(slug: str = "demo", version: int = 1, **kw: Any) -> SkillVersionOut
     )
 
 
+class NoSnapshots:
+    """不存上一次的结果：那部分在 test_skill_snapshots.py。"""
+
+    async def load(self, tenant: str) -> None:
+        return None
+
+    async def save(self, tenant: str, snapshot: Any) -> None:
+        return None
+
+
 class _Server:
     """技能应用的替身：可以随时「宕机」，并记下被请求了什么。"""
 
@@ -178,7 +188,9 @@ class _Server:
 
     def directory(self, cache_dir: Path | None, ttl: float = 60) -> HttpSkillDirectory:
         client = SkillClient("http://skill", transport=httpx.MockTransport(self.handler))
-        return HttpSkillDirectory(client, cache_dir=cache_dir, status_ttl_s=ttl)
+        return HttpSkillDirectory(
+            client, cache_dir=cache_dir, status_ttl_s=ttl, snapshots=NoSnapshots()
+        )
 
 
 async def test_version_content_is_cached_forever_on_disk(tmp_path: Path) -> None:
@@ -355,7 +367,10 @@ async def test_contract_against_real_skill_app(real_skill_app: Any) -> None:
         assert ok.status_code == 200, ok.text
 
     directory = HttpSkillDirectory(
-        SkillClient("http://skill", transport=transport), cache_dir=None, status_ttl_s=60
+        SkillClient("http://skill", transport=transport),
+        cache_dir=None,
+        status_ttl_s=60,
+        snapshots=NoSnapshots(),
     )
     latest = await directory.latest("demo")
     assert latest is not None

@@ -17,6 +17,8 @@
 ★ 一轮没有时间上限，审批没有等待上限，断线重连没有窗口：CLI 在干活就不中断，审批只由人决定，
   断线只是通道断了（这一轮在 Pod 里照常进行）。一轮只在这几种情况下结束：CLI 自己结束或报错、
   CLI 进程死了、静默检测判定卡死、用户取消、bridge 重启或 Pod 没了。
+★ 等人不占地方：审批两分钟没人处理，这一轮就挂起（和原生一样），让出执行槽和并发份额；CLI 在 Pod
+  里照常等着。有结果后换一段 attach 回去，bridge 补发同一个询问，直接拿到结果接着跑。
 ★ 换实例接管：接手的实例从 cli_session 读出 bridge 实例和确认点 attach 回去、从确认点之后补发 ——
   那一轮在 Pod 里一直在跑，接管只是把事件流接回来，工具不会重复执行。
 """
@@ -67,6 +69,8 @@ logger = logging.getLogger(__name__)
 
 #: 取消信号的轮询间隔（等的是远端的一轮，要主动问）
 _POLL_S = 0.5
+#: 在等人、而且 CLI 这么久没有别的动静，就把这一轮挂起。太短的话，每次弹窗都要断开、重新排队
+_PARK_AFTER_S = 120.0
 
 
 class ApprovalFactory(Protocol):
@@ -105,8 +109,10 @@ class CliRuntime:
         approvals: ApprovalFactory | None = None,
         sessions: CliSessionStore | None = None,
         clock: Callable[[], datetime] | None = None,
+        park_after_s: float = _PARK_AFTER_S,
     ) -> None:
         """pods：会话 Pod；devices：使用者自己的电脑（DeviceSessions，没部署设备网关时为 None）。"""
+        self._park_after_s = park_after_s
         self._sessionmaker = sessionmaker
         self._settings = settings
         self._hosts = HostRouter(PodHost(pods), devices)
@@ -234,16 +240,18 @@ class CliRuntime:
             on_request=on_request,
             connect_timeout_s=self._settings.cli_ws_connect_timeout_s,
         )
+        parked = False
         try:
             async for event in self._drive(
-                link, queue, segment, caps, access, events, relay, run_id, platform
+                link, queue, segment, caps, access, events, relay, run_id, platform, desk
             ):
+                parked = event.type is EventType.RUN_SUSPENDED
                 yield event
         finally:
             await link.close()
             if missed := platform.unclaimed():
                 logger.warning("run %s 有图表没对上 CLI 的调用，界面不出图：%s", run_id, missed)
-            if caps.browser is not None:
+            if caps.browser is not None and not parked:
                 # 轮末异步刷新这个人存过的站点的登录态（不拖慢这一轮）
                 refresh_in_background(self._settings, segment.thread)
 
@@ -260,6 +268,7 @@ class CliRuntime:
         relay: EventRelay,
         run_id: UUID,
         platform: PlatformToolResults,
+        desk: PermissionDesk,
     ) -> AsyncIterator[TraceEvent]:
         """resolved：平台这边解析出的能力（重连时交给 CliHost）；access.caps：CLI 看到的。"""
         assert segment.spec.cli is not None
@@ -268,21 +277,24 @@ class CliRuntime:
         turn_id = str(run_id)
         #: 只用于解读结果的措辞：一轮不设截止，bridge 不会因时间结束它
         timeout = float(segment.spec.limits.timeout_s)
+        #: 上一段等人时挂起了：这一轮还在 Pod 里，接回去就行，不能再开一次
+        parked = bool(segment.waiting_on)
         try:
             for kind, data in await link.join(
                 mcp_servers=caps.mcp_servers,
                 limits=caps.limits,
-                takeover=segment.takeover is not None,
+                takeover=parked or segment.takeover is not None,
                 system_prompt_append=caps.system_prompt_append,
                 platform_tools=caps.platform_tools,
             ):
                 yield events.make(kind, data)
             await link.save_progress()
-            await link.start_turn(
-                turn_id,
-                _text_of(segment.input_content),
-                ModeMapping.to_cli(cli, segment.approval_mode),
-            )
+            if not parked:
+                await link.start_turn(
+                    turn_id,
+                    _text_of(segment.input_content),
+                    ModeMapping.to_cli(cli, segment.approval_mode),
+                )
         except TurnAbort as abort:
             yield events.make(*abort.intent)
             return
@@ -293,6 +305,7 @@ class CliRuntime:
             redact=resolved.credentials.redactor() if resolved.credentials is not None else None,
             platform=platform,
             clock=self._clock,
+            spoke=segment.resume,
         )
         # CLI 读了 /skills/<slug>/SKILL.md → skill.loaded（与 native 同一份规则）
         skills = SkillLoadTracker(segment.spec.skills)
@@ -306,9 +319,12 @@ class CliRuntime:
         async def cancelled() -> bool:
             return await relay.is_cancelled(run_id)
 
+        loop = asyncio.get_running_loop()
+        active_at = loop.time()
         while True:
             try:
                 item = await asyncio.wait_for(queue.get(), _POLL_S)
+                active_at = loop.time()
             except TimeoutError:
                 item = None
 
@@ -357,6 +373,16 @@ class CliRuntime:
             if not cancel_sent and await relay.is_cancelled(run_id):
                 cancel_sent = True
                 await link.cancel_turn(turn_id)
+            if (
+                access.outlives_link
+                and not cancel_sent
+                and loop.time() - active_at >= self._park_after_s
+                and (waits := desk.waits())
+            ):
+                await link.acknowledge(force=True)
+                for kind, data in translator.park(waits):
+                    yield events.make(kind, data)
+                return
 
     def _chart_context(self, segment: Segment, run_id: UUID) -> ChartContext | None:
         """勾了图表：这一轮的出图环境。

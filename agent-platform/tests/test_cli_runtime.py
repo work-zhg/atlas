@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from atlas_agent.cli import runtime as cli_runtime_mod
+from atlas_agent.cli.host import HostAccess
 from atlas_agent.cli.runtime import CliRuntime
 from atlas_agent.sandbox.session_pod import PodEndpoint
 from atlas_bridge.app import BridgeApp
@@ -41,6 +42,17 @@ class Pods:
         if self.fail is not None:
             raise self.fail
         return PodEndpoint(url=self.url, token=TOKEN)
+
+
+class OwnComputer:
+    """使用者自己的电脑：地址一样连得上，但断开太久连接器会停掉 bridge。"""
+
+    def __init__(self, pods: Pods) -> None:
+        self._pods = pods
+
+    async def ensure(self, thread: Any, cli: CliSpec, caps: Any) -> HostAccess:
+        endpoint = await self._pods.ensure(thread, cli)
+        return HostAccess(endpoint.url, endpoint.token, caps)
 
 
 class Approvals:
@@ -105,6 +117,7 @@ def prepared(
     cli_session_id: str | None = None,
     cli_bridge_instance: str | None = None,
     cli_acked_seq: int = 0,
+    waiting_on: dict[str, Any] | None = None,
 ) -> Any:
     cli = CliSpec(
         cli_type="claude-code",
@@ -131,6 +144,9 @@ def prepared(
         start_seq=0,
         base_depth=0,
         takeover=None,
+        # 上一段等人时挂起了：在等什么；说过的话已经在历史里
+        waiting_on=waiting_on or {},
+        resume=bool(waiting_on),
         # 会话的接续信息（cli_session）：CLI 的会话 id、bridge 实例、确认点
         cli_session_id=cli_session_id,
         cli_bridge_instance=cli_bridge_instance,
@@ -173,7 +189,7 @@ class Env:
             sessions=self.sessions,
         )
 
-    async def run(self, **kw: Any) -> list[TraceEvent]:
+    async def run(self, *, run_id: UUID | None = None, **kw: Any) -> list[TraceEvent]:
         out: list[TraceEvent] = []
         stored = {
             "cli_session_id": self.cli_session_id,
@@ -182,7 +198,7 @@ class Env:
         }
         gen = self.runtime.run_turn(
             prepared(self.thread, **{**stored, **kw}),
-            run_id=uuid4(),
+            run_id=run_id or uuid4(),
             redis=None,
             relay=self.relay,  # type: ignore[arg-type]
         )
@@ -325,6 +341,64 @@ async def test_an_ask_waits_for_the_human_without_expiry(env: Any) -> None:
     await helper
     assert e.approvals.expired == []
     assert "tool.completed" in types(events) and "tool.failed" not in types(events)
+    assert last(events).type is EventType.RUN_FINISHED
+
+
+async def test_waiting_long_for_a_person_parks_the_run_and_resumes(env: Any) -> None:
+    """★ 等人不占地方：没人处理就挂起，批准后换一段接回去，CLI 从停下的地方接着做，不重做。"""
+    e = await env(Script(ask_permission=True))
+    e.runtime._park_after_s = 0.5
+    e.approvals.after_polls = 10_000  # 先没人答复
+    run_id = uuid4()
+    first = await e.run(run_id=run_id)
+    assert last(first).type is EventType.RUN_SUSPENDED
+    [wait] = last(first).data["waiting_on"]
+    assert wait["reason"] == "approval" and list(e.approvals.polls) == [wait["token"]]
+    assert e.approvals.expired == [], "人还没决定，不能替他作废"
+    assert e.app.host.session.turn is not None, "CLI 还在 Pod 里等着"
+
+    e.approvals.after_polls = 0  # 第二天批准了
+    waiting = {wait["tool_call_id"]: {"reason": "approval", "token": wait["token"]}}
+    second = await e.run(run_id=run_id, waiting_on=waiting, text="")
+    kinds = types(second)
+    assert "tool.completed" in kinds and "tool.failed" not in kinds
+    assert "approval.required" not in kinds, "不重复弹窗"
+    assert "tool.started" not in kinds, "已经交代过的不再说一遍"
+    assert last(second).type is EventType.RUN_FINISHED
+    assert list(e.approvals.polls) == [wait["token"]], "还是同一条审批"
+
+
+async def test_rejected_after_parking_is_not_called_silent(env: Any) -> None:
+    """挂起前说过话的，拒绝之后 CLI 不再说话也算正常结束。"""
+    e = await env(Script(ask_permission=True, updates_per_turn=0))
+    e.runtime._park_after_s = 0.5
+    e.approvals.after_polls = 10_000
+    run_id = uuid4()
+    [wait] = last(await e.run(run_id=run_id)).data["waiting_on"]
+    e.approvals.decision, e.approvals.after_polls = "rejected", 0
+    waiting = {wait["tool_call_id"]: {"reason": "approval", "token": wait["token"]}}
+    second = await e.run(run_id=run_id, waiting_on=waiting, text="")
+    assert "tool.failed" in types(second)
+    assert last(second).type is EventType.RUN_FINISHED
+
+
+async def test_a_cli_on_someones_own_computer_is_not_parked(env: Any) -> None:
+    """电脑上的连接器会停掉太久没人接的 bridge：挂起了就接不回来，所以一直连着。"""
+    e = await env(Script(ask_permission=True))
+    e.runtime._park_after_s = 0.3
+    e.approvals.after_polls = 10_000
+    e.runtime._hosts = OwnComputer(e.pods)
+
+    async def approve_later() -> None:
+        while not e.approvals.polls:
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(1.5)
+        e.approvals.after_polls = 0
+
+    helper = asyncio.create_task(approve_later())
+    events = await e.run()
+    await helper
+    assert "run.suspended" not in types(events)
     assert last(events).type is EventType.RUN_FINISHED
 
 
