@@ -12,14 +12,14 @@
 
 ## 合并前
 
-`make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。CI（[ci.yml](../../.github/workflows/ci.yml)）查同样的内容，外加覆盖率和对全部历史的密钥扫描。
+`make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。CI（[ci.yml](../../.github/workflows/ci.yml)）查同样的内容，外加覆盖率和对全部历史的密钥扫描。**CI 不会自动跑**，提交、推送、提 PR 都不触发，所以上面这些推送之前要自己跑过。
 
 覆盖率由 [scripts/ratchet.py](../../scripts/ratchet.py) 管，比记下的低就不过。
 
 ## 从合并到上线
 
 1. **合并到 `main`** 并推送。部署只认 `main`，不在特性分支上部署。
-2. **CI 构建镜像**：检查都过了，只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（清单 [deploy/images.yaml](../../deploy/images.yaml)）。
+2. **手动跑一次 CI**：GitHub 的 Actions 页面选 CI → Run workflow，分支选 `main`。检查都过了才构建镜像：只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（清单 [deploy/images.yaml](../../deploy/images.yaml)）。
 3. **看要更新什么**：`deploy/server/deploy.sh plan`。
 4. **部署**：`deploy/server/deploy.sh app`。只更新变了的，迁移也在里面；没起来的自动退回上一版。
 5. **验证**：`make smoke`（会真实调用模型），再把这次改的功能实际走一遍。

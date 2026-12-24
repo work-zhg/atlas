@@ -1,9 +1,9 @@
+# 只手动跑：提交、推送、提 PR 都不触发。在 GitHub 的 Actions 页面选 CI → Run workflow，分支选 main。
+# ★ 部署之前要跑一次：服务和页面的镜像在最后一步构建，没有镜像部署命令会停下。
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -141,6 +141,6 @@ jobs:
   # 都过了、又是 main，才构建镜像；内容没变的不重新构建
   images:
     needs: [check, web]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     permissions: {contents: read, packages: write, id-token: write}
     uses: ./.github/workflows/images.yml

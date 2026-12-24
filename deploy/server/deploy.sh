@@ -8,7 +8,7 @@
 #   deploy/server/deploy.sh app report kms   只更新这几个
 #   deploy/server/deploy.sh plan     只看要更新哪些、为什么，不动集群
 #
-# 应用的镜像在 GitHub Actions 上构建、扫描、签名（main 的流水线跑完才有）；这里按代码算出该用哪个，核对签名后部署。
+# 应用的镜像在 GitHub Actions 上构建、扫描、签名（对 main 手动跑一次 CI 才有）；这里按代码算出该用哪个，核对签名后部署。
 # 只更新变了的；没起来的自动退回上一版。手动退回：uv run --script scripts/release.py rollback <服务>
 #
 # 前置（都在本机；第 0 步逐项检查，缺什么一次列全，在改动任何东西之前退出）：

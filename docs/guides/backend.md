@@ -1,6 +1,6 @@
 # 后端代码规范
 
-标了「查」的由 CI 检查，其余靠写的人和审查的人。新建服务的步骤见 [new-service.md](new-service.md)。
+标了「查」的由 `make check` 和后面写的命令检查，推送之前自己跑；其余靠写的人和审查的人。新建服务的步骤见 [new-service.md](new-service.md)。
 
 ## 分层
 

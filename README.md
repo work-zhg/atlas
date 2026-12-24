@@ -148,7 +148,7 @@ flowchart LR
   MCP 只经 MCP 网关（上游凭据只在网关里）；技能、知识库、记忆各是一个服务。
 - **隔离执行**：Shell 沙箱和会话 Pod 都由 [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) 创建。工作空间在对象存储里，按人（或数字员工）隔离，
   经 S3 CSI 挂进 Pod 的 `/data`；业务应用（如 TeamFlow）给的目录挂在 `/space`。令牌、账号密码在出口处注入，沙箱里看不到；SSH 私钥、文件写进 HOME，随 Pod 消失。
-- **依赖方向由 CI 守**（import-linter，`make arch`）：`atlas_engine` 是纯库；bridge 只认 ACP、不认识 Agent 服务；`atlas_acp` 是叶子；
+- **依赖方向由 import-linter 守**（`make arch`）：`atlas_engine` 是纯库；bridge 只认 ACP、不认识 Agent 服务；`atlas_acp` 是叶子；
   Agent 服务只能用技能应用的 `schemas`；各产品之间只经接口调用，互不 import。
 - **可观测性**：各服务只把 OTLP 发给 OTel Collector，由它分流：Jaeger 看调用链路，Langfuse 看模型调用。
 

@@ -350,7 +350,7 @@ class Cluster:
         if missing:
             where = "镜像仓库" if self.source == "registry" else "本机"
             hint = (
-                "main 的流水线还没构建完，或者没过；"
+                "在 GitHub 的 Actions 页面对 main 手动跑一次 CI，跑完才有；"
                 "工作区有没提交的改动时标签也对不上（git status）"
                 if self.source == "registry"
                 else "先跑 uv run --script scripts/images.py build"
