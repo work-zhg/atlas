@@ -89,8 +89,14 @@ export const I = {
   server: Icons.Server,
   more: Icons.Ellipsis,
   chart: Icons.ChartColumn,
+  bot: Icons.Bot,
 } as const;
 export type IconName = keyof typeof I;
+
+/** 后端给的图标名 → 这一版 App 有的图标。★ App 可能比后端旧，没有的用扳手，不能直接拿去画：会崩 */
+export function iconOf(name: string): IconName {
+  return name in I ? (name as IconName) : "wrench";
+}
 
 export function Icon({
   name,

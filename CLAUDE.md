@@ -15,6 +15,7 @@
 | 写方案设计、原理说明、原型 | [docs/guides/design-docs.md](docs/guides/design-docs.md) |
 | 画 C4 图（架构、类图、时序图、部署图） | [skills/c4-model/SKILL.md](skills/c4-model/SKILL.md) |
 | 提交、合并、部署 | [docs/guides/release.md](docs/guides/release.md) |
+| 线上报错、服务起不来 | [docs/guides/troubleshooting.md](docs/guides/troubleshooting.md)，再看那个服务的 README |
 | 改启动配置 | [deploy/local/config/README.md](deploy/local/config/README.md) |
 | 改系统参数的初始值 | [deploy/local/params/README.md](deploy/local/params/README.md) |
 | 改数据库、Redis、对象存储的账号和权限 | [infra-platform/accounts/README.md](infra-platform/accounts/README.md) |

@@ -6,11 +6,11 @@
  *   的工具名本来就是 CLI 给的标题，如「Write hello.py」）原样显示，不去猜它们是什么动作。
  */
 import type { ToolStepsResponse } from "@atlas/api-types/agent";
-import { type IconName } from "@atlas/ui";
 import type { ToolCall } from "./run-reducer";
 
 export interface StepView {
-  icon: IconName;
+  /** 图标名。网页和手机 App 各有一套图标，不一定都有它：显示的地方自己转 */
+  icon: string;
   /** 动作：阅读、运行命令…… */
   label: string;
   /** 动作的对象：文件、命令、关键词 */
@@ -48,8 +48,7 @@ export function stepView(call: ToolCall, vocab: StepVocab): StepView {
   if (known) {
     const fields = known.target;
     return {
-      // 后端给的是图标名：两端的图标集同步维护，对不上时页面上就是空白图标，不影响内容
-      icon: known.icon as IconName,
+      icon: known.icon,
       label: known.label,
       target: oneLine(pick(call.args, fields) || (fields.length ? call.argsPreview ?? "" : "")),
     };

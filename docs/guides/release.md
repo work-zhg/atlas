@@ -29,6 +29,10 @@
 
 退回上一版：`uv run --script scripts/release.py rollback <服务>`。数据库不往回退，所以迁移必须先加后删（[backend.md](backend.md) 的「表」）。
 
+## 装到使用者那边的
+
+后端和页面只有一个线上版本，版本号是「日期 + 提交号」，自动生成。手机 App 和本机连接器装在使用者那边，新旧同时在用，所以用「大.中.小」版本号，每一版写变更记录，怎么改写在文件开头：[手机 App](../../agent-platform/mobile/CHANGELOG.md)、[连接器](../../agent-platform/device/connector/CHANGELOG.md)。〔查：[test_changelogs.py](../../scripts/tests/test_changelogs.py)〕
+
 ## 部署的规矩
 
 - 服务一律跑在 Pod 里，不在宿主机上起常驻进程，本机也一样。唯一的例外是 API 网关。

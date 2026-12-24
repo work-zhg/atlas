@@ -1,15 +1,38 @@
-# atlas-teamflow
+# AI TeamFlow（teamflow）
 
-AI TeamFlow：面向团队协作的 AI 工作流平台。团队把「先做什么、再做什么、谁来把关」写成流程模板，项目给模板角色配成员和数字员工；每个节点是一个 Agent 平台的数字员工会话，人在准出、准入时评审。设计见 `c4-model/teamflow/design-teamflow.html`。
+面向团队协作的 AI 工作流平台。团队把「先做什么、再做什么、谁来把关」写成流程模板，项目给模板角色配成员和数字员工；每个节点是一个 Agent 平台的数字员工会话，人在准出、准入时评审。设计见 `c4-model/teamflow/design-teamflow.html`。
 
 人员与权限只走用户中心开放接口，智能体、会话、流程空间只走 Agent 平台的 HTTP 接口；和 atlas 其它业务包互不 import（根 pyproject 的 import-linter 守着）。
 
-## 命令
+## 在本机跑
 
-| 命令 | 说明 |
+```bash
+make up            # PostgreSQL、Redis
+make tf-migrate
+make tf-dev        # 后端 http://localhost:8040 和前端一起起
+```
+
+登录、权限要用户中心在跑；节点要真的跑起来，还要 Agent 服务。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
 |---|---|
-| `python -m atlas_teamflow migrate` | 升级 TeamFlow 库（本服务的表 + 运营接口库的表） |
-| `python -m atlas_teamflow serve` | 起 HTTP 服务（默认 :8040）；进程内跑投递器（开 run、取消 run）和通知器 |
+| 启动配置（库的地址、端口） | 本机 `config/teamflow.yaml`，照 `config/teamflow.example.yaml` 写；集群里 `deploy/local/config/teamflow.yaml` |
+| 系统参数（用户中心、Agent 平台的地址，通知多久发一次） | 本机 `python -m atlas_teamflow params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/teamflow-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/teamflow.json` |
+| 机密 | 数据库、Redis 的账号，运营接口的签名密钥：`deploy/services/teamflow.yaml` 的 `secrets` |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 节点在「进行中」，数字员工却一直没动静 | 投递器 `teamflow.dispatch_sweep`：指令发给 Agent 平台没有、对方回了什么（表 `tf_node_instruction`） |
+| `ATLAS_ERROR`、`ATLAS_UNAVAILABLE` | Agent 平台的问题：用同一个编号查 `server` 的日志 |
+| 数字员工说不能改表单 | 它的智能体有没有挂 MCP 服务 `teamflow`；节点是不是在评审中、被接管了 |
+| 通知没收到 | 定时任务 `teamflow.notify` 上次有没有报错；团队有没有配通知渠道 |
+| 页面不自动更新，刷新才变 | Redis：几个实例靠它互相通知 |
 
 ## 用户中心登记
 
@@ -73,6 +96,13 @@ AI TeamFlow：面向团队协作的 AI 工作流平台。团队把「先做什�
 - 网关转来的请求 `X-Auth-Uid` 是数字员工、`X-Uid` 是使用者、带 `X-Thread-Id`：TeamFlow 按会话号找节点，核对是这个节点锁定的数字员工，再按这个阶段的表单规则查。数字员工的用户 id 取自 `GET /v1/agents/{id}` 的 `digital_employee_uid`（接入、同步数字员工时记下）。
 
 节点页的对话组件直连 Agent 平台（看对话、回答、浏览器接管、停止），不经 TeamFlow；只有开新 run 经 TeamFlow（`POST /api/v1/processes/{流程}/nodes/{节点}/messages`）。
+
+## 运维命令
+
+| 命令 | 说明 |
+|---|---|
+| `python -m atlas_teamflow migrate` | 升级 TeamFlow 库（本服务的表 + 运营接口库的表） |
+| `python -m atlas_teamflow serve` | 起 HTTP 服务（默认 :8040）；进程内跑投递器（开 run、取消 run）和通知器 |
 
 ## 测试
 
