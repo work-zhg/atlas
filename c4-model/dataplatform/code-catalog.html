@@ -541,7 +541,7 @@
       "reason": "首个主题用不到：调用记录写完就不改，其余都是小表。清单里写了这种读法的，任务直接报「还不支持」，不会悄悄按别的读法跑。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。每张表还有 created_at、updated_at（timestamptz，存世界标准时间），下面不重复列。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
   "tables": [
     {
       "name": "dp_source",
@@ -611,6 +611,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "最近一次读到清单的时间"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -629,7 +640,7 @@
       "description": "分析库里的表（聚合根 WarehouseTable）。",
       "at": [
         1.15,
-        1.8
+        2.43
       ],
       "columns": [
         {
@@ -694,9 +705,20 @@
         },
         {
           "name": "thin_after_days",
-          "type": "int",
+          "type": "integer",
           "nullable": true,
           "description": "多少天以前的快照每月只留最后一天"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -715,7 +737,7 @@
       "description": "表的列和说明。",
       "at": [
         2.3,
-        1.8
+        2.43
       ],
       "columns": [
         {
@@ -757,6 +779,17 @@
           "name": "position",
           "type": "integer",
           "description": "顺序"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -807,6 +840,17 @@
           "type": "time",
           "default": "'07:00'",
           "description": "最晚几点发布，按平台时区"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -898,6 +942,17 @@
           "type": "boolean",
           "default": "true",
           "description": "清单或仓库里撤掉的置为 false"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -916,7 +971,7 @@
       "description": "上下游。",
       "at": [
         0,
-        1.8
+        2.43
       ],
       "columns": [
         {
@@ -937,6 +992,17 @@
           "name": "upstream_task_uuid",
           "type": "uuid",
           "description": "上游的 task_uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

@@ -479,7 +479,7 @@
       "reason": "几个节点共用一个模板角色时，配一次就够、换人只改一处；分配是项目里的数据（项目 × 模板 × 角色 → 成员 + 数字员工），不写进用户中心。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束，ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。人员字段存用户中心的用户 id（uuid）。业务表都归企业，按当前企业自动过滤。",
   "tables": [
     {
       "name": "tf_project",
@@ -503,6 +503,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "team_uuid",
           "type": "uuid",
           "description": "团队领域 tf_team.uuid"
@@ -522,6 +527,34 @@
           "type": "varchar(16)",
           "default": "'active'",
           "description": "active / archived"
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "description": "乐观锁：保存时比对，对不上说明别人先改了"
+        },
+        {
+          "name": "updated_by",
+          "type": "uuid",
+          "nullable": true,
+          "description": "最近一次改它的人"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "nullable": true,
+          "description": "建它的人"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -557,6 +590,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "project_uuid",
           "type": "uuid",
           "key": "FK",
@@ -566,6 +604,11 @@
           "name": "template_uuid",
           "type": "uuid",
           "description": "流程模板领域 tf_flow_template.uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -599,6 +642,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "binding_uuid",

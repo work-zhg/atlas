@@ -406,40 +406,40 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "grant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
           "name": "key_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "哪把密钥（kms_key 的逻辑引用）"
         },
         {
           "name": "caller_code",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "授给谁：X-Caller-App 的值，例如 atlas、llm；不能是 gateway"
         },
         {
           "name": "operation",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "encrypt / decrypt / rewrap / data_key"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],

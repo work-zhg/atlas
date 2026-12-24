@@ -363,7 +363,7 @@
       "reason": "共用 shared.upstream 确保测试连接和实际调用执行完全一致的公网 IP 绑定与代理内网拦截。"
     }
   ],
-  "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件；每张表均含 created_at、updated_at（UTC timestamptz）。",
+  "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件。",
   "tables": [
     {
       "name": "gw_account",
@@ -375,112 +375,129 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户"
         },
         {
           "name": "name",
-          "type": "String(100)",
+          "type": "varchar(100)",
           "description": "账号名称（租户内唯一）"
         },
         {
           "name": "provider",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "供应商标识"
         },
         {
           "name": "endpoints",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "按格式登记的入口地址 {format: url}"
         },
         {
           "name": "secret_cipher",
-          "type": "Text",
+          "type": "text",
           "nullable": true,
           "description": "SecretCipher 加密后的密钥密文"
         },
         {
           "name": "secret_tail",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "description": "密钥末 4 位（仅展示）"
         },
         {
           "name": "egress",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'direct'",
           "description": "direct / proxy"
         },
         {
           "name": "first_content_timeout_s",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "首字超时秒数（空用默认）"
         },
         {
           "name": "balance_alert",
-          "type": "Numeric(18,4)",
+          "type": "numeric(18,4)",
           "nullable": true,
           "description": "余额告警阈值"
         },
         {
           "name": "enabled",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "true",
           "description": "是否启用"
         },
         {
           "name": "balance",
-          "type": "Numeric(18,4)",
+          "type": "numeric(18,4)",
           "nullable": true,
           "description": "最近查到的余额"
         },
         {
           "name": "balance_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "查余额时间"
         },
         {
           "name": "checked_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近探测时间"
         },
         {
           "name": "check_error",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "探测失败原因（成功为空）"
         },
         {
           "name": "remark",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "备注"
         },
         {
+          "name": "secret_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "上游密钥的 KMS 密文；自部署可以没有"
+        },
+        {
           "name": "created_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "创建人"
         },
         {
           "name": "updated_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "最后修改人"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

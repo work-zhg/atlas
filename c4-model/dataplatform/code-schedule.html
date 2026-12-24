@@ -452,7 +452,7 @@
       "reason": "它要去业务库数行，业务库慢的时候会等。混在一起，已经开了的批次也跟着停住。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。每张表还有 created_at、updated_at（timestamptz，存世界标准时间），下面不重复列。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
   "tables": [
     {
       "name": "dp_batch",
@@ -514,6 +514,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "跑完的时间"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -583,6 +594,17 @@
           "name": "status",
           "type": "text",
           "description": "running / done / cancelled"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -612,6 +634,17 @@
           "name": "task_uuid",
           "type": "uuid",
           "description": "任务（目录领域）"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -674,6 +707,17 @@
           "type": "text",
           "key": "UK",
           "description": "同一件事只记一次：几个副本同时发现也只有一条"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     }

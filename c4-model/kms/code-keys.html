@@ -435,59 +435,59 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "key_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键，管理接口用它"
         },
         {
           "name": "code",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "key": "UK",
           "description": "名字，建好不能改；加解密接口和密文里用它"
         },
         {
           "name": "purpose",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "description": "用途说明，例如「供应商账号的 API Key」"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'enabled'",
           "description": "enabled / disabled"
         },
         {
           "name": "primary_version",
-          "type": "Integer",
+          "type": "integer",
           "description": "当前主版本号"
         },
         {
           "name": "row_version",
-          "type": "Integer",
+          "type": "integer",
           "default": "1",
           "description": "乐观锁：每次保存 +1"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "建它的人；运维命令建的为空"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ]
@@ -502,58 +502,58 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "version_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
           "name": "key_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "kms_key.key_uuid",
           "description": "所属密钥"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "description": "从 1 起，每次轮换 +1"
         },
         {
           "name": "state",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "primary / enabled / disabled / pending_destroy / destroyed"
         },
         {
           "name": "destroy_after",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "待销毁时：到这个时间由定时任务销毁"
         },
         {
           "name": "state_changed_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "最近一次改状态的人"
         },
         {
           "name": "state_changed_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "destroyed_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
         }
       ],

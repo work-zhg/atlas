@@ -471,70 +471,75 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "device_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "owner_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "description": "设备主人（用户中心的用户）"
         },
         {
           "name": "name",
-          "type": "String(64)",
+          "type": "varchar(128)",
           "description": "显示名，默认取电脑名"
         },
         {
           "name": "token_hash",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "key": "UK",
           "description": "设备令牌的 sha256；原文不存"
         },
         {
           "name": "is_default",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "false",
           "description": "是不是这个人的默认设备"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "ACTIVE | REVOKED"
         },
         {
           "name": "os",
-          "type": "String(32)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "最近一次报告的系统"
         },
         {
           "name": "connector_version",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "nullable": true,
           "description": "最近一次报告的连接器版本"
         },
         {
           "name": "paired_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "description": "配对时间"
         },
         {
           "name": "last_seen_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次建立控制连接的时间"
         },
         {
           "name": "revoked_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "吊销时间"
         }
@@ -551,8 +556,7 @@
         {
           "name": "ix_device_owner",
           "columns": [
-            "owner_uuid",
-            "status"
+            "owner_uuid"
           ],
           "description": "我的设备列表"
         }

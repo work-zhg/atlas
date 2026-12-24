@@ -273,126 +273,126 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内自增（与 started_at 组成复合分区主键）"
         },
         {
           "name": "started_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "key": "PK",
           "description": "请求开始时间（月度 RANGE 分区键）"
         },
         {
           "name": "call_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "单次调用逻辑标识（与 Trace 关联）"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户"
         },
         {
           "name": "key_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "调用使用的 API Key UUID"
         },
         {
           "name": "key_kind",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "user / client"
         },
         {
           "name": "model",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "description": "调用方传入的模型名"
         },
         {
           "name": "session_key",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "nullable": true,
           "description": "X-Session-Id 会话标识"
         },
         {
           "name": "entry_format",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "universal / anthropic / openai"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "ok / error / interrupted"
         },
         {
           "name": "error_category",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "nullable": true,
           "description": "失败时的统一错误类别"
         },
         {
           "name": "attempts",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "每次线路尝试的账号、上游模型、模式、耗时与结果"
         },
         {
           "name": "first_content_ms",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "首段内容延迟（毫秒）"
         },
         {
           "name": "duration_ms",
-          "type": "Integer",
+          "type": "integer",
           "description": "端到端总耗时（毫秒）"
         },
         {
           "name": "input_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0",
           "description": "未命中缓存的输入 token"
         },
         {
           "name": "cache_write_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0",
           "description": "缓存写入 token"
         },
         {
           "name": "cache_hit_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0",
           "description": "缓存命中 token"
         },
         {
           "name": "output_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0",
           "description": "输出 token（含思考）"
         },
         {
           "name": "estimated",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "false",
           "description": "用量是否为中断估算"
         },
         {
           "name": "price",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "调用当时的单价快照 Price"
         },
         {
           "name": "cost",
-          "type": "Numeric(18,6)",
+          "type": "numeric(18,6)",
           "default": "0",
           "description": "本次调用费用（元）"
         },
         {
           "name": "notes",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "参数改写与跨格式转换丢弃字段说明"
         }
       ],

@@ -551,7 +551,7 @@
       "reason": "转发画面的请求可能落在任何一个实例上；派生出来就不用存、不用同步，沙箱重建后自然换一个。模型在沙箱里能读到它也无妨：浏览器本来就归模型操作。"
     }
   ],
-  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键，关联和接口一律用 uuid；不建外键约束，引用别的领域的表只写列说明。类型写 SQLAlchemy 类型；每张表还有 created_at、updated_at（UTC），下面不重复列出。",
+  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键，关联和接口一律用 uuid；不建外键约束，引用别的领域的表只写列说明。",
   "tables": [
     {
       "name": "browser_host",
@@ -563,43 +563,59 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "host_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "sandbox_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "key": "UK",
           "description": "宿主沙箱（通用供给的 user_sandbox.sandbox_uuid）"
         },
         {
           "name": "user_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "description": "沙箱的主人，也是登录态的主人"
         },
         {
           "name": "kind",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "description": "native | cli"
         },
         {
           "name": "started_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "description": "守护拉起的时间"
         },
         {
           "name": "exported_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次导出登录态的时间"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

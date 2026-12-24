@@ -311,7 +311,7 @@
       "reason": "释放由应用决定（TeamFlow 删租户、清孤儿）；会话还在也照删，之后读写明确报错，不悄悄回落到别的目录。"
     }
   ],
-  "schemaNote": "主键约定：id 自增，只在库内使用；space_uuid 是逻辑主键（应用给的编号），引用和 API 都用它。不建外键约束。每张表还有 created_at、updated_at（UTC），下面不重复列出。表带 tenant_uuid（按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 自增，只在库内使用；space_uuid 是逻辑主键（应用给的编号），引用和 API 都用它。不建外键约束。",
   "tables": [
     {
       "name": "app_workspace",
@@ -323,47 +323,63 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "space_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "应用给的编号，即逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "app_code",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "登记它的应用（X-Caller-App），如 teamflow"
         },
         {
           "name": "title",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "description": "应用给的显示名，如流程标题"
         },
         {
           "name": "prefix",
-          "type": "String(255)",
+          "type": "varchar(255)",
           "description": "{应用}/{编号}/，建时定、不变"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'active'",
           "description": "active / released"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "申请时请求头里的用户"
         },
         {
           "name": "released_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

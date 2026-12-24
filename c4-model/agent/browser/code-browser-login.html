@@ -392,7 +392,7 @@
       "reason": "段末刷新是异步的，可能晚于交还时的保存才落库；带条件写入保证旧的不会盖掉新的，不用加锁。"
     }
   ],
-  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键，关联和接口一律用 uuid；不建外键约束，引用别的领域的表只写列说明。类型写 SQLAlchemy 类型；每张表还有 created_at、updated_at（UTC），下面不重复列出。 登录态内容只有密文，明文不落库。",
+  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键，关联和接口一律用 uuid；不建外键约束，引用别的领域的表只写列说明。登录态内容只有密文，明文不落库。",
   "tables": [
     {
       "name": "browser_login",
@@ -404,53 +404,69 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "login_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "user_uuid",
-          "type": "UUID",
+          "type": "uuid",
           "description": "登录态的主人：沙箱主体的 uid（人，或以数字员工为权限时的数字员工）"
         },
         {
           "name": "site",
-          "type": "String(253)",
+          "type": "varchar(253)",
           "description": "可注册域名，如 taobao.com"
         },
         {
           "name": "sealed",
-          "type": "LargeBinary",
+          "type": "bytea",
           "description": "密文：这个站点的 cookie 和本地存储（AES-256-GCM，含随机数）"
         },
         {
           "name": "key_version",
-          "type": "SmallInteger",
+          "type": "smallint",
           "description": "加密用的密钥版本"
         },
         {
           "name": "captured_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "description": "从浏览器里导出的时间；只用更新的覆盖"
         },
         {
           "name": "captured_from",
-          "type": "UUID",
+          "type": "uuid",
           "nullable": true,
           "description": "导出时所在的会话（thread_uuid），排查用"
         },
         {
           "name": "expires_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "cookie 里最晚的过期时间；会话 cookie 没有过期时间时为空"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

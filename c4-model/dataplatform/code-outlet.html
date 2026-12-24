@@ -494,7 +494,7 @@
       "reason": "用甲的账号去读乙的发布库、读总表，必须全部被拒绝。整套隔离都靠它，不能只靠「应该没问题」。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。每张表还有 created_at、updated_at（timestamptz，存世界标准时间），下面不重复列。本服务只有 dp_outlet 按企业分；目录、批次、运行都是平台的，不带企业。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。本服务只有 dp_outlet 按企业分；目录、批次、运行都是平台的，不带企业。",
   "tables": [
     {
       "name": "dp_outlet",
@@ -540,7 +540,7 @@
         },
         {
           "name": "views_version",
-          "type": "integer",
+          "type": "text",
           "default": "0",
           "description": "视图是目录的哪一版"
         },
@@ -555,6 +555,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "最近一次登记成功"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -600,6 +611,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "隔天又清过一遍的时间：关闭那一刻正在跑的任务可能又写进来几行"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     }

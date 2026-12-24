@@ -490,7 +490,7 @@
       "reason": "生成发生在一轮收尾之前（之后事件流就送不出去了），写库由执行器在收尾时和别的收尾一起做；标题生成失败只是标题难看一点，不该影响这一轮。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "thread",
@@ -502,127 +502,143 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "agent_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属智能体（智能体配置的表，逻辑引用）"
         },
         {
           "name": "parent_thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "派出它的那一层会话（本表，自引用）；用户会话为空"
         },
         {
           "name": "root_thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "会话树的根（本表，自引用），工作区和事件流归它；自己是根时为空"
         },
         {
           "name": "subagent_name",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "子智能体名"
         },
         {
           "name": "title",
-          "type": "Text",
+          "type": "text",
           "default": "''"
         },
         {
           "name": "title_source",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'pending'",
           "description": "pending / generated / fallback / manual"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'active'",
           "description": "active / archived / ephemeral（一次性子会话）"
         },
         {
           "name": "approval_mode",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "nullable": true,
           "description": "会话记住的审批模式；空 = 用智能体默认"
         },
         {
           "name": "memory",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "default": "'on'",
           "description": "on / off"
         },
         {
           "name": "source_app",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "nullable": true,
           "description": "建会话的业务应用（X-Caller-App）；子会话继承。这个会话开新 run 只认它"
         },
         {
           "name": "device_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "本机 CLI：会话跑在哪台设备（设备组件的 device 表，逻辑引用）；建时定、不改"
         },
         {
           "name": "device_project_dir",
-          "type": "String(1024)",
+          "type": "varchar(1024)",
           "nullable": true,
           "description": "本机 CLI：电脑上的项目目录，可含 ~（在电脑上展开）；建时定、不改"
         },
         {
           "name": "message_count",
-          "type": "Integer",
+          "type": "integer",
           "default": "0"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "创建人"
         },
         {
           "name": "owner_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "文件主体：以人为权限是创建人，以数字员工为权限是数字员工；建时定、不改，子会话照搬根会话的。工作区路径按它分"
         },
         {
           "name": "owner_kind",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "default": "'user'",
           "description": "文件主体的种类 user / agent：agent 一棵会话树一个沙箱，对这个数字员工有使用权的人都能看、能答、能停；建时定、不改"
         },
         {
           "name": "workspace_dir",
-          "type": "String(512)",
+          "type": "varchar(512)",
           "description": "工作目录，相对主体的 files/；用应用工作空间时不用（存默认值）"
         },
         {
           "name": "app_workspace_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "用的应用工作空间（工作区 · 应用工作空间的 app_workspace.space_uuid）；和 workspace_dir 二选一"
         },
         {
+          "name": "latest_state",
+          "type": "jsonb",
+          "description": "给页面看的快照，可以从事件流重建"
+        },
+        {
+          "name": "model",
+          "type": "varchar(128)",
+          "nullable": true,
+          "description": "用户在会话里选的主模型；为空 = 跟随智能体的配置"
+        },
+        {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],
@@ -630,7 +646,6 @@
         {
           "name": "ix_thread_list",
           "columns": [
-            "created_by_uuid",
             "status",
             "updated_at"
           ],
@@ -644,6 +659,14 @@
           ],
           "unique": true,
           "description": "持久子智能体的查找键；只约束 status = active 的行，一次性子会话不占"
+        },
+        {
+          "name": "ix_thread_workspace_dir",
+          "columns": [
+            "owner_uuid",
+            "workspace_dir"
+          ],
+          "description": "一个工作目录被哪些会话用着"
         }
       ]
     },
@@ -657,48 +680,53 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "message_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "thread.thread_uuid",
           "description": "所属会话"
         },
         {
           "name": "run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "哪一轮写的（Run 执行器的表，逻辑引用）"
         },
         {
           "name": "role",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "user / assistant"
         },
         {
           "name": "kind",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'chat'",
           "description": "chat / tool_result；工具结果的 role 也是 user，靠它区分"
         },
         {
           "name": "content",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "原始 content blocks"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "description": "Python 侧逐行生成、微秒精度：排序靠它，同一事务里也互不相同"
         }
       ],
@@ -710,6 +738,103 @@
             "created_at"
           ],
           "description": "按会话翻页、重建历史"
+        }
+      ]
+    },
+    {
+      "name": "message_feedback",
+      "description": "对一条回答的反馈。一个人对一条回答只有一条，再点就是改。",
+      "at": [
+        4.8,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "feedback_uuid",
+          "type": "uuid",
+          "key": "UK",
+          "default": "uuid7()",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
+          "name": "message_uuid",
+          "type": "uuid",
+          "references": "message.message_uuid",
+          "description": "哪条回答"
+        },
+        {
+          "name": "thread_uuid",
+          "type": "uuid",
+          "description": "所在会话；删会话时一起删"
+        },
+        {
+          "name": "run_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "这条回答出自哪个 run"
+        },
+        {
+          "name": "user_uuid",
+          "type": "uuid",
+          "description": "反馈的人"
+        },
+        {
+          "name": "rating",
+          "type": "varchar(8)",
+          "description": "up（有帮助）/ down（没帮助）"
+        },
+        {
+          "name": "reasons",
+          "type": "jsonb",
+          "default": "[]",
+          "description": "没帮助的原因编码，可以多选"
+        },
+        {
+          "name": "comment",
+          "type": "text",
+          "default": "''",
+          "description": "补充说明"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ix_message_feedback_thread",
+          "columns": [
+            "thread_uuid"
+          ],
+          "description": "按会话取自己的反馈"
+        },
+        {
+          "name": "uk_message_feedback_user",
+          "columns": [
+            "message_uuid",
+            "user_uuid"
+          ],
+          "unique": true,
+          "description": "一个人对一条回答只有一条"
         }
       ]
     }

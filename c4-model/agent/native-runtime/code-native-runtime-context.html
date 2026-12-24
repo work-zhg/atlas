@@ -530,7 +530,7 @@
       "reason": "压缩本身要调模型，摘要器出错时每次模型调用前都重压一遍，只会持续烧钱；熔断后照常对话，直到下次手动压缩成功清零。失败恢复只试一次，避免在同一个错误上反复重试。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "thread_context",
@@ -542,49 +542,54 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "所属会话（会话管理 · 会话领域的表，逻辑引用）"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "summary",
-          "type": "Text",
+          "type": "text",
           "nullable": true,
           "description": "当前摘要；没压缩过为空"
         },
         {
           "name": "summary_upto",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "摘要覆盖到这个时刻之前的消息；重建历史时这之前的消息由摘要代替"
         },
         {
           "name": "compact_count",
-          "type": "Integer",
+          "type": "integer",
           "default": "0",
           "description": "压缩过几次"
         },
         {
           "name": "failure_count",
-          "type": "Integer",
+          "type": "integer",
           "default": "0",
           "description": "自动压缩连续失败几次，到上限就熔断；成功时清零"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],

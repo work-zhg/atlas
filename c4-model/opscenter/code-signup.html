@@ -631,52 +631,58 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "enabled",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "false",
           "description": "入口开关，默认关"
         },
         {
           "name": "plan",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "SignupPlan：应用、是否全员可用、名额、有效期、各系统参数"
         },
         {
           "name": "limits",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "SignupLimits"
         },
         {
           "name": "reserved_codes",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "运营人员加的保留企业代码（内置的写在代码里）"
         },
         {
           "name": "terms_url",
-          "type": "String(512)",
+          "type": "varchar(512)",
           "nullable": true
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "default": "1",
           "description": "保存时 CAS"
         },
         {
+          "name": "updated_by_name",
+          "type": "varchar(32)",
+          "nullable": true,
+          "description": "改的人的名字快照"
+        },
+        {
           "name": "updated_by",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "最后改的运营人员"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ]
@@ -691,56 +697,56 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "signup_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "开通时运营中心先生成的租户 uuid"
         },
         {
           "name": "tenant_code",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "企业代码快照"
         },
         {
           "name": "tenant_name",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "企业名快照"
         },
         {
           "name": "admin_account",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "首个管理员的账号"
         },
         {
           "name": "operation_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "这次开通的操作（租户领域）；状态按它算"
         },
         {
           "name": "ip",
-          "type": "String(45)",
+          "type": "varchar(45)",
           "description": "来源 IP（网关写的 X-Forwarded-For 第一段）"
         },
         {
           "name": "receipt_hash",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "key": "UK",
           "description": "回执的 SHA-256"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],
@@ -772,28 +778,28 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "ip",
-          "type": "String(45)"
+          "type": "varchar(45)"
         },
         {
           "name": "kind",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "CHECK_CODE | SUBMIT"
         },
         {
           "name": "window_start",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "description": "时间窗起点：查代码按分钟，提交按小时"
         },
         {
           "name": "hits",
-          "type": "Integer",
+          "type": "integer",
           "default": "0"
         }
       ],

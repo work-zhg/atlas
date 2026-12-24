@@ -369,45 +369,45 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "material_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
           "name": "key_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "哪把密钥（kms_key_version 的逻辑引用）"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "description": "哪个版本"
         },
         {
           "name": "root_id",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "包它的根密钥编号"
         },
         {
           "name": "wrapped",
-          "type": "LargeBinary",
+          "type": "bytea",
           "description": "随机数 | 密文 | 校验码"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "rewrapped_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次换根重新包的时间"
         }

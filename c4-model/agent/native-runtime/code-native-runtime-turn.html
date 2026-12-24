@@ -519,7 +519,7 @@
       "reason": "MCP 会话在段内复用，段结束（完成、挂起、取消、被接管、装配失败）一律关掉；下一段可能在别的实例上跑，留着也接不上。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "run_state",
@@ -531,29 +531,34 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属 run（Run 执行器的表，逻辑引用）"
         },
         {
           "name": "key",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "图 state 里的字段名，原样作为图的输入交回，如 todos"
         },
         {
           "name": "value",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "字段的值"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "段末写回时刷新"
         }

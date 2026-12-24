@@ -488,45 +488,45 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户（TenantOwned）"
         },
         {
           "name": "purpose",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "title / memory_backfill / approval_judge"
         },
         {
           "name": "client_type",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "模型平台上的客户端类型（如 Service）"
         },
         {
           "name": "client_code",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "description": "本租户客户端编码"
         },
         {
           "name": "model",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "description": "选用该 Key 下的哪个模型名"
         },
         {
           "name": "updated_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "最后配置人"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "更新时间"
         }
@@ -553,42 +553,52 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "model",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "key": "UK",
           "description": "模型标识"
         },
         {
           "name": "provider",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "供应商"
         },
         {
           "name": "display_name",
-          "type": "Text",
+          "type": "text",
           "description": "显示名称"
         },
         {
           "name": "context_window",
-          "type": "Integer",
+          "type": "integer",
           "description": "兜底上下文窗口（平台已填时以平台为准）"
         },
         {
           "name": "max_output_tokens",
-          "type": "Integer",
+          "type": "integer",
           "description": "兜底最大输出"
         },
         {
           "name": "is_available",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "true",
           "description": "本地直连模式下是否可用"
+        },
+        {
+          "name": "supports_cache",
+          "type": "boolean",
+          "description": "支不支持 prompt 缓存"
+        },
+        {
+          "name": "min_cacheable_tokens",
+          "type": "integer",
+          "description": "前缀至少多少 token 才能缓存"
         }
       ]
     }

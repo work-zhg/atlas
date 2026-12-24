@@ -244,7 +244,6 @@ async def _reset_db_singletons() -> AsyncIterator[None]:
 _TEST_DATA_TABLES = (
     "run_event",
     "run_state",
-    "run_file",
     "approval",
     "message",
     "run",

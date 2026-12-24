@@ -605,7 +605,7 @@
       "reason": "修订历史要反过来改条目和主题（撤销、恢复、彻底删除），两个领域互相引用就成了环。依赖倒置后只有修订历史 → 主题与条目；幂等重放也走它，网络重试不会写出两条。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），API 用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），API 用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "mem_topic",
@@ -627,6 +627,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键（UUIDv7）"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "instance_uuid",
@@ -679,6 +684,17 @@
           "type": "jsonb",
           "nullable": true,
           "description": "拆成了哪些主题编码（status = split 时）"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -713,6 +729,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键（UUIDv7）"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "instance_uuid",
@@ -780,6 +801,17 @@
           "type": "bigint",
           "nullable": true,
           "description": "取代它的条目编号（同实例的 number）；删除了但为空 = 被遗忘"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

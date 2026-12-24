@@ -615,7 +615,7 @@
       "reason": "启动配置改了要重新发布，由写代码的人评审；系统参数在运行中改、几秒生效，由运营的人决定。合在一起，就分不清一个值该去哪改、改了什么时候算数。判断的办法：连上库之前就要用的归启动配置，其余都归这里。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束（与本仓各服务一致），「引用」列和 ER 图里的连线都是逻辑引用。类型写的是 SQLAlchemy 通用类型，以及库里自带的 UUIDType、UTCDateTime、JSONType（PostgreSQL 上是 JSONB），不绑定数据库厂商。两张表建在宿主的库里，表名带 app_config 前缀，以免和宿主的表重名。app_config 里一个 key 有一行系统值（登记时建），再加改过它的每个租户各一行；唯一约束 (key, tenant_uuid) 把空值当成相同的值（PostgreSQL 用 NULLS NOT DISTINCT）。修订表不用改：每一行配置（不论是系统值还是租户的值）有自己的 config_uuid，修订挂在它上面。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束（与本仓各服务一致），「引用」列和 ER 图里的连线都是逻辑引用。两张表建在宿主的库里，表名带 app_config 前缀，以免和宿主的表重名。app_config 里一个 key 有一行系统值（登记时建），再加改过它的每个租户各一行；唯一约束 (key, tenant_uuid) 把空值当成相同的值（PostgreSQL 用 NULLS NOT DISTINCT）。修订表不用改：每一行配置（不论是系统值还是租户的值）有自己的 config_uuid，修订挂在它上面。",
   "tables": [
     {
       "name": "app_config",
@@ -627,76 +627,75 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键，不对外、不做关联"
         },
         {
           "name": "config_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键"
         },
         {
           "name": "key",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "description": "配置名，即 ConfigKey.name；和 tenant_uuid 一起唯一"
         },
         {
           "name": "scope",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "SYSTEM | TENANT，登记时按代码写入，之后不能改"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
-          "nullable": true,
+          "type": "uuid",
           "description": "空 = 系统值；否则是这个租户的值（只有 TENANT 的 key 才有）"
         },
         {
           "name": "value_kind",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "ValueKind：string / int / float / bool / list / map"
         },
         {
           "name": "element_kind",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "nullable": true,
           "description": "list / map 的元素类型（基本类型），其余为空"
         },
         {
           "name": "value",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "当前值；为空表示用代码里的默认值"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "default": "1",
           "description": "当前版本，每次写入加一，写入时用它做 CAS"
         },
         {
           "name": "description",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "说明，登记时按代码刷新"
         },
         {
           "name": "updated_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "最后修改人（用户 uuid 或运营人员；登记时是 system）"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "每次写入时刷新"
         }
@@ -730,49 +729,49 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "revision_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键"
         },
         {
           "name": "config_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "app_config.config_uuid",
           "description": "属于哪个配置"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "description": "这一版的版本号"
         },
         {
           "name": "value",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "这一版的值；为空表示恢复默认值"
         },
         {
           "name": "note",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "修改说明；回滚时自动写上从哪个版本回滚"
         },
         {
           "name": "changed_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "操作人（用户 uuid，登记时是 system）"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],

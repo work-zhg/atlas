@@ -524,7 +524,7 @@
       "reason": "新的一次尝试先丢掉别的临时块：重复的行在哪一块里、该换哪一块，永远只有一个答案。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。每张表还有 created_at、updated_at（timestamptz，存世界标准时间），下面不重复列。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
   "tables": [
     {
       "name": "dp_release",
@@ -577,6 +577,17 @@
           "name": "released_at",
           "type": "timestamptz",
           "description": "换上的时间"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -653,6 +664,17 @@
           "type": "numeric",
           "nullable": true,
           "description": "实际是多少"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

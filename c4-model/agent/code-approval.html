@@ -388,7 +388,7 @@
       "reason": "以数字员工为权限的会话没有「主人」，业务应用里一起参与的人都要能答，谁先答算谁的（条件更新只成功一次）；以人为权限的是个人的对话。判断在鉴权组件，审批只记下是谁做的决定。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "approval",
@@ -400,87 +400,93 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "approval_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键，由 (run_uuid, tool_call_id) 派生（uuid5），重放、续跑时是同一个"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "哪个 run 在等（Run 执行器的表，逻辑引用）"
         },
         {
           "name": "tool_call_id",
-          "type": "String(128)",
+          "type": "varchar(128)",
+          "nullable": true,
           "description": "触发它的工具调用"
         },
         {
           "name": "kind",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "default": "'tool'",
           "description": "tool（工具确认）/ plan（计划审批）/ question（提问）"
         },
         {
           "name": "tool_name",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "description": "工具名"
         },
         {
           "name": "args",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "调用参数；提问时是题目和选项"
         },
         {
           "name": "source",
-          "type": "String(24)",
+          "type": "varchar(24)",
           "nullable": true,
           "description": "为什么问：manual_mode / plan_mode / auto_uncertain / judge_failed / cli"
         },
         {
           "name": "reason",
-          "type": "Text",
+          "type": "text",
           "nullable": true,
           "description": "给用户看的一句话"
         },
         {
           "name": "execution_modes",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "计划审批：登记时允许的执行模式"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'pending'",
           "description": "pending / approved / rejected / expired"
         },
         {
           "name": "outcome",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "决定带回的信息：计划选的执行模式、拒绝原因、提问的答案"
         },
         {
           "name": "decided_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "做决定的人"
         },
         {
           "name": "decided_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],

@@ -57,9 +57,9 @@
 | [D10](D10-memory-scope-admin.md) | 中 | 文档过期 | 记忆服务的作用域管理已移到运营接口，图上还是旧接口和旧命令 |
 | [D11](D11-tenant-settings-and-capacity.md) | 中 | 两边都有 | 租户设置和容量的图与代码对不上（**部分处理**） |
 | [D12](D12-target-models-look-current.md) | 中 | 文档规范 | 代码图大多是「目标模型」，和代码的差距没有标出来 |
-| [D13](D13-missing-diagrams.md) | 中 | 文档缺失 | 用户中心没有 C4 图，还有 12 张业务表没有画 |
+| [D13](D13-missing-diagrams.md) | 中 | 文档缺失 | 用户中心没有 C4 图，还有 12 张业务表没有画（已修）|
 | [D14](D14-deployment-112-stale.md) | 低 | 文档过期 | 112 环境的部署图停在 11 月初 |
-| [D15](D15-column-level-drift.md) | 低 | 文档过期 | 其他表的列有零散出入 |
+| [D15](D15-column-level-drift.md) | 低 | 文档过期 | 其他表的列有零散出入（已修）|
 | [D16](D16-design-doc-status.md) | 低 | 文档过期 | 设计稿的「状态」没有更新 |
 | [D17](D17-kms-caller-trust.md) | 高 | 设计不合理 | KMS 只凭请求头认调用方，接受这个风险的前提不成立 |
 | [D18](D18-cli-approval-holds-quota.md) | 中 | 设计不合理 | CLI 任务等人审批时一直占着并发份额，而且没有期限 |

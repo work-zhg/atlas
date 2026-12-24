@@ -493,6 +493,95 @@
       "decision": "配置变更记审计",
       "reason": "建团队、改成员级别、发布模板、改项目配置、维护市场都记一条审计（共享内核，和业务写在同一个事务里），图中未画；流程里的事记在流程事件里。"
     }
+  ],
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和接口都用它。表间不建外键约束，引用由代码维护。各领域自己的表画在各自的图里，这里只画共用的审计。",
+  "tables": [
+    {
+      "name": "tf_audit_event",
+      "description": "配置变更的审计：只追加，和业务写入同一个事务。流程里的事记在流程事件里，不在这里。",
+      "at": [
+        0,
+        0
+      ],
+      "columns": [
+        {
+          "name": "occurred_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "发生时间"
+        },
+        {
+          "name": "actor",
+          "type": "uuid",
+          "nullable": true,
+          "description": "操作人（用户中心 uid）；系统自动做的为空"
+        },
+        {
+          "name": "action",
+          "type": "varchar(64)",
+          "description": "动作，如 team.archive、template.publish"
+        },
+        {
+          "name": "target_type",
+          "type": "varchar(32)",
+          "description": "对象种类：团队、模板、项目等"
+        },
+        {
+          "name": "target_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "哪个对象"
+        },
+        {
+          "name": "target_name",
+          "type": "varchar(200)",
+          "nullable": true,
+          "description": "对象当时的名字，删了、改名了也看得懂"
+        },
+        {
+          "name": "detail",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "改了什么"
+        },
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "key": "UK",
+          "default": "uuid7()",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ix_tf_audit_event_time",
+          "columns": [
+            "occurred_at DESC"
+          ],
+          "description": "按时间倒着看"
+        },
+        {
+          "name": "ix_tf_audit_event_target",
+          "columns": [
+            "target_type",
+            "target_uuid"
+          ],
+          "description": "看一个对象的变更"
+        }
+      ]
+    }
   ]
 }
 </script>

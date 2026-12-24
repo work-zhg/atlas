@@ -477,7 +477,7 @@
       "reason": "撤销、恢复、彻底删除都要改条目和主题，本领域本来就依赖主题与条目；记修订这一侧反过来用接口，两个领域之间只剩单向依赖。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），API 用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），API 用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "mem_revision",
@@ -499,6 +499,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键（UUIDv7）"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "instance_uuid",
@@ -574,6 +579,17 @@
           "type": "varchar(128)",
           "nullable": true,
           "description": "客户端给的幂等键"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

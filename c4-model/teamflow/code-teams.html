@@ -469,7 +469,7 @@
       "reason": "数字员工调表单工具时，MCP 网关转来的请求只带用户 id（X-Auth-Uid），不带智能体编号；记下它，流程运行才核对得了「调用的就是这个节点锁定的数字员工」。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束，ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。人员字段存用户中心的用户 id（uuid）。业务表都归企业，按当前企业自动过滤。",
   "tables": [
     {
       "name": "tf_team",
@@ -493,6 +493,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "name",
           "type": "varchar(64)",
           "description": "租户内唯一"
@@ -507,6 +512,34 @@
           "type": "varchar(16)",
           "default": "'active'",
           "description": "active / archived"
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "description": "乐观锁：保存时比对，对不上说明别人先改了"
+        },
+        {
+          "name": "updated_by",
+          "type": "uuid",
+          "nullable": true,
+          "description": "最近一次改它的人"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "nullable": true,
+          "description": "建它的人"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -542,6 +575,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "team_uuid",
           "type": "uuid",
           "key": "FK",
@@ -555,6 +593,7 @@
         {
           "name": "agent_uid",
           "type": "uuid",
+          "nullable": true,
           "description": "数字员工在用户中心的用户 id，接入时从 Atlas 读"
         },
         {
@@ -565,6 +604,7 @@
         {
           "name": "kind",
           "type": "varchar(16)",
+          "nullable": true,
           "description": "native / cli，快照"
         },
         {
@@ -586,6 +626,17 @@
           "name": "added_by",
           "type": "uuid",
           "description": "接入人（数字员工的 Owner），授使用权时的操作人"
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "nullable": true,
+          "description": "快照：智能体的说明"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [

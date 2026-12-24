@@ -164,7 +164,7 @@
       "attributes": [
         [
           "+",
-          "scope: tenant | user · owner_uuid"
+          "scope: tenant | user · owner_id"
         ],
         [
           "+",
@@ -416,7 +416,7 @@
       "reason": "它本来就是「这次调用用哪把 Key、哪个模型」，和智能体取 Key 是同一件事；模型属于租户，所以绑定也按租户。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护。instruction 继承 TenantOwned（租户隔离库），按租户自动过滤。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。默认智能体、每人上限存在应用配置库的 app_config 里（租户行），不在这里画。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护。instruction 继承 TenantOwned（租户隔离库），按租户自动过滤。默认智能体、每人上限存在应用配置库的 app_config 里（租户行），不在这里画。",
   "tables": [
     {
       "name": "instruction",
@@ -428,68 +428,52 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
-          "name": "instruction_uuid",
-          "type": "UUIDType",
-          "key": "UK",
-          "description": "逻辑主键"
-        },
-        {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "租户（TenantOwned）"
         },
         {
           "name": "scope",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "tenant / user"
         },
         {
-          "name": "owner_uuid",
-          "type": "UUIDType",
-          "nullable": true,
-          "description": "个人指令的用户；租户指令为空"
-        },
-        {
           "name": "content",
-          "type": "Text",
+          "type": "text",
           "description": "≤ 10,000 字"
         },
         {
           "name": "updated_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true
         },
         {
+          "name": "owner_id",
+          "type": "varchar(64)",
+          "description": "个人指令是用户 uid；租户指令是空串"
+        },
+        {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],
       "indexes": [
         {
-          "name": "ux_instruction_user",
+          "name": "uk_instruction_owner",
           "columns": [
             "tenant_uuid",
             "scope",
-            "owner_uuid"
+            "owner_id"
           ],
           "unique": true,
-          "description": "个人指令一人一份"
-        },
-        {
-          "name": "ux_instruction_tenant",
-          "columns": [
-            "tenant_uuid",
-            "scope"
-          ],
-          "unique": true,
-          "description": "只约束 scope = tenant 的行：租户指令每个租户一份"
+          "description": "一层一份：企业一份，每个人一份"
         }
       ]
     }

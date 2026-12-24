@@ -406,7 +406,7 @@
       "reason": "知识库是租户里大家共用的，文件归库不归人；三层份额里知识库只有租户这一层。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键。",
   "tables": [
     {
       "name": "kb_tenant_capacity",
@@ -445,6 +445,17 @@
           "name": "updated_by",
           "type": "varchar(64)",
           "description": "运营人员"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     }

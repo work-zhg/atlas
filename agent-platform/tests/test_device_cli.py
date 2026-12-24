@@ -137,6 +137,8 @@ class Env:
             browser=False,
         )
         segment = SimpleNamespace(
+            waiting_on={},
+            resume=False,
             spec=spec,
             input_content="hi",
             thread=thread,

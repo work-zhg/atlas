@@ -376,7 +376,7 @@
       "reason": "拷贝而不是引用：装进来以后审计、停用都在租户里，市场后来改了不会悄悄改变租户正在用的内容；运行时也只认租户里的技能，不跨租户读。版本号与市场一致，系统参数里写的 browser@3 在每个装了 v3 的租户里都指同一份内容。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），表间引用的列叫 xxx_uuid。对外（接口、智能体配置、对象存储路径）仍用 slug + 版本号：它们不能改，是现成的业务标识。表间不建外键约束，连线是逻辑引用，由代码维护。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。人员字段存用户中心用户 id 的字符串。每张表还有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），表间引用的列叫 xxx_uuid。对外（接口、智能体配置、对象存储路径）仍用 slug + 版本号：它们不能改，是现成的业务标识。表间不建外键约束，连线是逻辑引用，由代码维护。人员字段存用户中心用户 id 的字符串。",
   "tables": [
     {
       "name": "skill_audit",
@@ -398,6 +398,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "actor",
@@ -424,6 +429,17 @@
           "type": "jsonb",
           "default": "'{}'",
           "description": "上传 id、版本、内容哈希、原因、审查意见"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

@@ -684,7 +684,7 @@
       "reason": "能不能调改表单、怎么调由 MCP 定义（网关的工具授权、工具登记）；改哪些字段按它所在阶段的规则，和人一样。会话号是调用方带来的，CLI 沙箱里的程序能伪造，所以核对节点锁定的数字员工用户 id = X-Auth-Uid，伪造了也只能动同一个数字员工的节点。确认交给 Agent 平台的审批卡片，TeamFlow 不另做「待采纳」。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束，ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。人员字段存用户中心的用户 id（uuid）。业务表都归企业，按当前企业自动过滤。",
   "tables": [
     {
       "name": "tf_process",
@@ -706,6 +706,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "no",
@@ -757,6 +762,21 @@
           "type": "integer",
           "default": "0",
           "description": "流程内事件序号"
+        },
+        {
+          "name": "team_uuid",
+          "type": "uuid",
+          "description": "所属团队"
+        },
+        {
+          "name": "template_uuid",
+          "type": "uuid",
+          "description": "从哪个流程模板开出来的"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -790,6 +810,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "process_uuid",
@@ -876,6 +901,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "node_uuid",
           "type": "uuid",
           "key": "FK",
@@ -893,6 +923,11 @@
         {
           "name": "submitted_by",
           "type": "uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -927,6 +962,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "node_uuid",
@@ -971,6 +1011,11 @@
           "name": "closed_at",
           "type": "timestamptz",
           "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ]
     },
@@ -994,6 +1039,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "review_uuid",
@@ -1021,6 +1071,11 @@
           "type": "varchar(32)",
           "nullable": true,
           "description": "打回到哪个祖先节点"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -1056,6 +1111,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "process_uuid",
           "type": "uuid",
           "key": "FK",
@@ -1086,6 +1146,11 @@
           "name": "data",
           "type": "jsonb",
           "description": "摘要和 to（该告诉谁）；form.updated 记每个字段的名称、改前、改后"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [

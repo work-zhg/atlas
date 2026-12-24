@@ -556,7 +556,7 @@
       "reason": "知识库这类平台自己的服务，每个租户都要用、地址在集群内网、连接由部署决定。要是按租户各登记一份，每开一个租户都要补登记，租户管理员还能把连接改到别的内网地址上。平台服务不属于任何租户：单独存在 mcp_platform_service、mcp_platform_tool 两张表（列和租户的一样，不归租户，在哪个租户里都查得到）——租户隔离库要求租户表的 tenant_uuid 非空、查询都按租户过滤，所以不在租户表里留空租户。只能由运维命令行登记，只能是 REST、gRPC 转换（工具在登记时定好，不从上游拉）；都是公开的，不在用户中心登记数据对象；名字全平台保留，租户不能再建同名服务。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。每张表还有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤，没进入租户就查不到任何租户的数据），下面不重复列出；mcp_service、mcp_tool 的 tenant_uuid 为空 = 平台服务。人员字段存用户中心用户 id 的字符串。 平台服务的 mcp_platform_service、mcp_platform_tool 和下面两张表列一样，只是没有 tenant_uuid，服务名全平台唯一。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。平台服务单独两张表，不归任何企业；按名字找服务时先找本企业的，再找平台的。",
   "tables": [
     {
       "name": "mcp_service",
@@ -578,6 +578,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "name",
@@ -640,6 +645,17 @@
           "description": "enabled / disabled"
         },
         {
+          "name": "credential_secret_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "上游凭据的 KMS 密文"
+        },
+        {
+          "name": "credential_tail",
+          "type": "varchar(8)",
+          "description": "上游凭据末 4 位，给页面显示"
+        },
+        {
           "name": "created_by",
           "type": "varchar(64)"
         },
@@ -675,6 +691,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "刷新租约：多副本只让一个去拉"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -709,6 +736,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "service_uuid",
@@ -781,6 +813,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "MCP 代理：上游最近一次完整拉取里没有它"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -791,6 +834,255 @@
             "name"
           ],
           "unique": true
+        }
+      ]
+    },
+    {
+      "name": "mcp_platform_service",
+      "description": "平台服务（如知识库）：登记一次，所有企业都能用；都是公开的，不在用户中心登记数据对象。列和 mcp_service 一样，没有所属企业。",
+      "at": [
+        2.5,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "key": "UK",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "name",
+          "type": "varchar(24)",
+          "description": "服务名：全平台唯一，企业的服务不能用平台服务的名字",
+          "key": "UK"
+        },
+        {
+          "name": "display_name",
+          "type": "varchar(100)",
+          "default": "''"
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "default": "''"
+        },
+        {
+          "name": "kind",
+          "type": "varchar(8)",
+          "description": "mcp / rest / grpc"
+        },
+        {
+          "name": "visibility",
+          "type": "varchar(8)",
+          "default": "'private'",
+          "description": "public：任何有效的 Key 都能用全部工具；private：按授权"
+        },
+        {
+          "name": "connection",
+          "type": "jsonb",
+          "description": "不含凭据。mcp：url、transport；rest：base_url、spec_url；grpc：address、tls、discovery、services"
+        },
+        {
+          "name": "credential",
+          "type": "jsonb",
+          "description": "上游凭据里不保密的部分：type、key、where、user、token_url、scope、cert"
+        },
+        {
+          "name": "credential_secret",
+          "type": "text",
+          "nullable": true,
+          "description": "上游凭据里保密的值；不回显，接口只给末 4 位"
+        },
+        {
+          "name": "descriptor",
+          "type": "bytea",
+          "nullable": true,
+          "description": "gRPC 的 FileDescriptorSet，调用时据此构造消息"
+        },
+        {
+          "name": "pass_identity",
+          "type": "boolean",
+          "default": "true",
+          "description": "向上游传 X-Auth-Uid、X-Uid 和审计头"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)",
+          "default": "'enabled'",
+          "description": "enabled / disabled"
+        },
+        {
+          "name": "credential_secret_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "上游凭据的 KMS 密文"
+        },
+        {
+          "name": "credential_tail",
+          "type": "varchar(8)",
+          "description": "上游凭据末 4 位，给页面显示"
+        },
+        {
+          "name": "created_by",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "updated_by",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "MCP 代理最近一次拉取，成败都推进"
+        },
+        {
+          "name": "fetch_error",
+          "type": "text",
+          "nullable": true,
+          "description": "拉取失败的原因；失败时保留旧定义"
+        },
+        {
+          "name": "content_hash",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "在册工具指纹的汇总哈希"
+        },
+        {
+          "name": "changed_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "refresh_claimed_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "刷新租约：多副本只让一个去拉"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
+        }
+      ]
+    },
+    {
+      "name": "mcp_platform_tool",
+      "description": "平台服务的工具。列和 mcp_tool 一样，没有所属企业。",
+      "at": [
+        3.75,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "key": "UK",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "service_uuid",
+          "type": "uuid",
+          "references": "mcp_platform_service.uuid"
+        },
+        {
+          "name": "name",
+          "type": "varchar(128)",
+          "description": "发给上游的名字，服务内唯一；不能改"
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "default": "''"
+        },
+        {
+          "name": "input_schema",
+          "type": "jsonb",
+          "description": "MCP 线上格式的参数定义；REST、gRPC 由映射算出"
+        },
+        {
+          "name": "annotations",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "MCP 注解；REST、gRPC 由副作用算出"
+        },
+        {
+          "name": "effect",
+          "type": "varchar(16)",
+          "default": "'write'",
+          "description": "read / write / destructive"
+        },
+        {
+          "name": "mapping",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "rest：method、path、params、pick、limit_kb；grpc：method、stream、request、response"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)",
+          "default": "'active'",
+          "description": "active / disabled（管理员停用）"
+        },
+        {
+          "name": "digest",
+          "type": "varchar(64)",
+          "description": "定义指纹，Atlas 据此提示定义变化"
+        },
+        {
+          "name": "issues",
+          "type": "jsonb",
+          "default": "'[]'",
+          "description": "不合规的原因，非空 = 不可用"
+        },
+        {
+          "name": "previous",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "变化前的一版：description、input_schema、annotations、digest"
+        },
+        {
+          "name": "changed_at",
+          "type": "timestamptz",
+          "nullable": true
+        },
+        {
+          "name": "removed_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "MCP 代理：上游最近一次完整拉取里没有它"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     }

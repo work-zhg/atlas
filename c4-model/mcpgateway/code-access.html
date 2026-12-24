@@ -543,7 +543,7 @@
       "reason": "操作码快照要是单独发请求、单独缓存，数据权限和数字员工又在另一处，身份透传和错误映射就各有一份、口径很难一致。收在一处后，身份透传、错误映射、不可用即拒绝的口径只有一份。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。每张表还有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤，没进入租户就查不到任何租户的数据），下面不重复列出。人员字段存用户中心用户 id 的字符串。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它，引用列叫 xxx_uuid。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",
   "tables": [
     {
       "name": "mcp_data_object",
@@ -567,6 +567,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "data_code",
           "type": "varchar(16)",
           "description": "McpServer / McpTool"
@@ -580,6 +585,17 @@
           "name": "service_uuid",
           "type": "uuid",
           "description": "所属服务（服务目录的 mcp_service.uuid）"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

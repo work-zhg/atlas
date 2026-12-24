@@ -612,69 +612,72 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "audit_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键；也随 OperatorStamp 带给业务系统"
         },
         {
           "name": "at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "operator_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "用户中心里的用户（系统租户的人）；后台任务自动发起时为空"
         },
         {
           "name": "operator_name",
-          "type": "String(64)",
+          "type": "varchar(32)",
           "nullable": true,
           "description": "写入时的名字快照"
         },
         {
           "name": "module",
-          "type": "String(32)",
+          "type": "varchar(32)",
+          "nullable": true,
           "description": "模块的数据编码，如 OpsTenant、OpsMcp"
         },
         {
           "name": "action",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "如 tenant.close、system.put、app.rotate_secret"
         },
         {
           "name": "target",
-          "type": "String(128)",
+          "type": "varchar(200)",
+          "nullable": true,
           "description": "对象：系统编码、模板编码、应用编码等"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "涉及的租户"
         },
         {
           "name": "detail",
-          "type": "JSONType",
+          "type": "jsonb",
+          "nullable": true,
           "description": "参数摘要，不含任何秘密"
         },
         {
           "name": "result",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "nullable": true,
           "description": "OK | FAILED；跨系统的操作结束后补记"
         },
         {
           "name": "finished_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
         }
       ],

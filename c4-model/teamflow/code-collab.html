@@ -449,7 +449,7 @@
       "reason": "会话在 Atlas 里要有建立人：用流程发起人；人发的消息以作者身份开 run。谁能看、能答由 Atlas 按数字员工的数据权限判（流程里的人在发起时授了使用权），不看会话归谁。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束，ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。人员字段存用户中心的用户 id（uuid）。业务表都归企业，按当前企业自动过滤。",
   "tables": [
     {
       "name": "tf_node_session",
@@ -473,6 +473,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "node_uuid",
           "type": "uuid",
           "key": "UK",
@@ -486,7 +491,8 @@
         },
         {
           "name": "atlas_agent_id",
-          "type": "varchar(64)"
+          "type": "varchar(64)",
+          "nullable": true
         },
         {
           "name": "last_run_id",
@@ -510,6 +516,16 @@
           "name": "taken_by",
           "type": "uuid",
           "nullable": true
+        },
+        {
+          "name": "process_uuid",
+          "type": "uuid",
+          "description": "所属流程"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -543,6 +559,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "session_uuid",
@@ -585,6 +606,23 @@
           "name": "sent_at",
           "type": "timestamptz",
           "nullable": true
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "nullable": true,
+          "description": "人写的那句话，如退回意见；页面只给人看它"
+        },
+        {
+          "name": "last_error",
+          "type": "varchar(300)",
+          "nullable": true,
+          "description": "最近一次投递失败的原因"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [

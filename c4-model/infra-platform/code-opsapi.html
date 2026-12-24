@@ -590,42 +590,47 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
-          "description": "库内主键",
+          "type": "bigint",
           "key": "PK",
-          "default": "自增"
+          "default": "自增",
+          "description": "库内主键"
         },
         {
           "name": "record_uuid",
-          "type": "UUID",
-          "description": "逻辑主键",
-          "key": "UK"
+          "type": "uuid",
+          "key": "UK",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "item",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "初始化项编码，如 general_agent"
         },
         {
           "name": "ref",
-          "type": "String(200)",
-          "description": "做出了什么，如通用助手的智能体 uuid；没有就空",
-          "nullable": true
+          "type": "varchar(200)",
+          "nullable": true,
+          "description": "做出了什么，如通用助手的智能体 uuid；没有就空"
         },
         {
           "name": "note",
-          "type": "String(500)",
+          "type": "varchar(500)",
           "description": "给运营人员看的一句话，如「Qwen4 35B-A3B」"
         },
         {
           "name": "operation_uuid",
-          "type": "UUID",
-          "description": "运营中心哪次操作做的",
-          "nullable": true
+          "type": "uuid",
+          "nullable": true,
+          "description": "运营中心哪次操作做的"
         },
         {
           "name": "done_at",
-          "type": "DateTime"
+          "type": "timestamptz"
         }
       ],
       "indexes": [
@@ -648,26 +653,33 @@
       ],
       "columns": [
         {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
           "name": "instance",
-          "type": "String(200)",
+          "type": "varchar(255)",
           "key": "PK",
           "description": "实例名：主机名:进程号，Atlas 用它的 instance_id"
         },
         {
           "name": "jobs",
-          "type": "JSON",
+          "type": "jsonb",
           "description": "这个实例全部实例任务的指标"
         },
         {
           "name": "reported_at",
-          "type": "DateTime",
+          "type": "timestamptz",
           "description": "上次上报，取数据库的钟；60 秒没报就不再显示"
         }
       ],
       "indexes": []
     }
   ],
-  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键；不建外键约束。类型写 SQLAlchemy 类型；表还有 tenant_uuid（按租户自动过滤）、created_at、updated_at（UTC），下面不重复列出。表由本库的迁移链建在宿主的库里。app_job_report 例外：实例名就是主键，没有租户列。"
+  "schemaNote": "按平台约定：自增 id 作库内主键，xxx_uuid 作逻辑主键；不建外键约束。表由本库的迁移链建在宿主的库里。app_job_report 例外：实例名就是主键，没有租户列。"
 }
 </script>
 

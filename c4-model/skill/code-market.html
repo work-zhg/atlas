@@ -317,7 +317,7 @@
       "reason": "运营中心开通租户的第三步调运营接口装全部默认安装的；系统参数指向的版本租户没装会让运行失败，所以开通时就装好。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），表间引用的列叫 xxx_uuid。对外（接口、智能体配置、对象存储路径）仍用 slug + 版本号：它们不能改，是现成的业务标识。表间不建外键约束，连线是逻辑引用，由代码维护。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。人员字段存用户中心用户 id 的字符串。市场的两张表不归租户（没有 tenant_uuid）。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），表间引用的列叫 xxx_uuid。对外（接口、智能体配置、对象存储路径）仍用 slug + 版本号：它们不能改，是现成的业务标识。表间不建外键约束，连线是逻辑引用，由代码维护。人员字段存用户中心用户 id 的字符串。市场的两张表不归租户（没有 tenant_uuid）。",
   "tables": [
     {
       "name": "market_skill",
@@ -347,14 +347,19 @@
           "description": "全局唯一"
         },
         {
-          "name": "install_by_default",
-          "type": "boolean",
-          "default": "false",
-          "description": "开通租户时默认装"
-        },
-        {
           "name": "created_by",
           "type": "varchar(255)"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -447,6 +452,17 @@
         {
           "name": "published_at",
           "type": "timestamptz"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

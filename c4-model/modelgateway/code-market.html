@@ -560,7 +560,7 @@
       "reason": "调用照常记在企业名下（对账、排查用），市场只管有什么、谁添加了；添加数、调用量这类统计不进这个领域，也不在市场页面展示。"
     }
   ],
-  "schemaNote": "主键约定：id 自增，只在库内使用；uuid 是逻辑主键，引用和接口都用它（Python 侧生成 UUIDv7）。不建外键约束，引用由领域服务维护。gw_market_model 是平台级的表，不带 tenant_uuid，在跨租户范围里读写；gw_market_adoption 继承 TenantOwned，按当前租户自动过滤。每张表都有 created_at、updated_at（UTC）。",
+  "schemaNote": "主键约定：id 自增，只在库内使用；uuid 是逻辑主键，引用和接口都用它（Python 侧生成 UUIDv7）。不建外键约束，引用由领域服务维护。gw_market_model 是平台级的表，不带 tenant_uuid，在跨租户范围里读写；gw_market_adoption 继承 TenantOwned，按当前租户自动过滤。",
   "tables": [
     {
       "name": "gw_market_model",
@@ -572,122 +572,146 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "name",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "key": "UK",
           "description": "模型名：调用时传的名字，全平台唯一，上架后不能改"
         },
         {
           "name": "display_name",
-          "type": "String(100)"
+          "type": "varchar(100)"
         },
         {
           "name": "description",
-          "type": "Text"
+          "type": "text"
         },
         {
           "name": "caps",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "对企业承诺的能力（同 gw_model.caps，含支持的接口 interfaces）"
         },
         {
           "name": "price",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "对内统一价；空 = 不计费"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "listed",
           "description": "listed / delisted / disabled"
         },
         {
           "name": "delist_reason",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "nullable": true,
           "description": "下架原因，企业在模型详情里看得到"
         },
         {
           "name": "default_adopt",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "false",
           "description": "开通时默认添加"
         },
         {
           "name": "rpm",
-          "type": "Integer",
+          "type": "integer",
+          "nullable": true,
           "description": "每个企业每分钟最多几次（默认上限）"
         },
         {
           "name": "concurrency",
-          "type": "Integer",
+          "type": "integer",
+          "nullable": true,
           "description": "每个企业同时最多几个请求（默认上限）"
         },
         {
           "name": "provider",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "上游供应商（决定接口格式与方言）"
         },
         {
           "name": "endpoints",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "按格式登记的上游地址"
         },
         {
           "name": "upstream_model",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "description": "上游那边真实的模型名"
         },
         {
           "name": "secret_kms",
-          "type": "Text",
+          "type": "text",
           "nullable": true,
           "description": "上游密钥的 KMS 密文；自部署可以没有"
         },
         {
           "name": "secret_tail",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "default": "''",
           "description": "密钥末 4 位"
         },
         {
           "name": "egress",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "direct",
           "description": "direct / proxy"
         },
         {
           "name": "checked_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次测试连接或巡检"
         },
         {
           "name": "check_error",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "失败原因，成功为空"
         },
         {
+          "name": "param_style",
+          "type": "varchar(64)",
+          "description": "参数写法 gw_param_style.code"
+        },
+        {
+          "name": "first_content_timeout_s",
+          "type": "integer",
+          "nullable": true,
+          "description": "多久没等到第一段内容就换线路；为空 = 用默认值"
+        },
+        {
           "name": "created_by",
-          "type": "String(64)"
+          "type": "varchar(64)"
         },
         {
           "name": "updated_by",
-          "type": "String(64)"
+          "type": "varchar(64)"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -701,60 +725,71 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "企业"
         },
         {
           "name": "market_model_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "添加的市场模型（gw_market_model.uuid）"
         },
         {
           "name": "visibility",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "public",
           "description": "public 全员可选 / private 授权后可选"
         },
         {
           "name": "enabled",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "true",
           "description": "本企业停用时为 false"
         },
         {
           "name": "source",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "OPEN_DEFAULT 开通时 / TENANT 企业自己 / OPS_OFFER 运营提供 / MIGRATED 转来"
         },
         {
           "name": "rpm_override",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "运营人员单独调的每分钟上限；空 = 用模型的默认"
         },
         {
           "name": "concurrency_override",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "运营人员单独调的并发上限"
         },
         {
           "name": "created_by",
-          "type": "String(64)"
+          "type": "varchar(64)"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

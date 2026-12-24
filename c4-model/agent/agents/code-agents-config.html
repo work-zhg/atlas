@@ -469,7 +469,7 @@
       "reason": "数字员工、数据对象、两把 Key 都是智能体在平台外的存在，和配置版本无关；放在一起，AgentService 的 create、update 只剩配置本身的流程。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "agent",
@@ -481,87 +481,116 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "agent_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "slug",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "key": "UK",
           "description": "标识，界面和接口里引用它"
         },
         {
           "name": "name",
-          "type": "Text"
+          "type": "text"
         },
         {
           "name": "description",
-          "type": "Text",
+          "type": "text",
           "default": "''"
         },
         {
           "name": "avatar_key",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "default": "'general'"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'draft'",
           "description": "draft / enabled / archived"
         },
         {
           "name": "current_version_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "references": "agent_version.agent_version_uuid",
           "description": "当前版本；保存配置即切换"
         },
         {
           "name": "auth_subject",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "default": "'user'",
           "description": "user（以人为权限）/ agent（以 Agent 为权限）"
         },
         {
           "name": "digital_employee_uid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "用户中心里的数字员工；身份与共享登记后回写"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "创建者（数据对象的 OWNER）"
         },
         {
+          "name": "draft_spec",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "编辑器自动保存的草稿；为空 = 没有未发布的修改"
+        },
+        {
+          "name": "draft_updated_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "草稿最近一次保存的时间"
+        },
+        {
+          "name": "draft_rev",
+          "type": "integer",
+          "description": "编辑版本：草稿或当前版本每变一次加一，保存时比对，对不上说明别人先改了"
+        },
+        {
+          "name": "draft_updated_by_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "最近一次存草稿、放弃修改或发布的人"
+        },
+        {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "列表按它排序；只改元信息也刷新"
         }
       ],
       "indexes": [
         {
-          "name": "ix_agent_list",
+          "name": "uq_agent_tenant_slug",
           "columns": [
-            "status",
-            "updated_at"
+            "tenant_uuid",
+            "slug"
           ],
-          "description": "列表"
+          "unique": true,
+          "description": "标识在企业内唯一"
         }
       ]
     },
@@ -575,41 +604,56 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "agent_version_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键；run 记的是它"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "agent_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "agent.agent_uuid",
           "description": "所属智能体"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "description": "智能体内从 1 递增"
         },
         {
           "name": "spec",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "配置快照：技能写明版本，MCP 工具记下定义指纹"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "保存的人"
         },
         {
+          "name": "kind",
+          "type": "varchar(16)",
+          "description": "release（发布的版本）/ preview（调试预览按草稿拍的快照，不进版本历史）"
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "description": "发布时写的「这次改了什么」"
+        },
+        {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],

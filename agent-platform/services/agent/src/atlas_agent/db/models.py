@@ -687,30 +687,6 @@ class RunState(TenantOwned, Base):
     __table_args__ = (UniqueConstraint("run_uuid", "key", name="uk_run_state_key"),)
 
 
-class RunFile(TenantOwned, Base):
-    """虚拟文件系统产物。MVP 直接入库；>1MB 时改对象存储（风险 R9）。"""
-
-    __tablename__ = "run_file"
-
-    id: Mapped[int] = _pk()
-    run_file_uuid: Mapped[UUID] = _logical_key()
-    thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    run_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    # 同理：它是 ix_run_file_thread 的一部分
-    path: Mapped[str] = mapped_column(String(512), nullable=False)
-    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
-    digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        UTCDateTime, server_default=func.now(), nullable=False
-    )
-
-    __table_args__ = (
-        UniqueConstraint("run_file_uuid", name="uk_run_file_uuid"),
-        Index("ix_run_file_thread", "thread_uuid", "path", text("created_at DESC")),
-    )
-
-
 class Approval(TenantOwned, Base):
     """人工确认（文档 §12.2）。拒绝不终止 run，作为工具结果回给 agent。"""
 

@@ -378,7 +378,7 @@
       "reason": "存成一份，管理员设的月预算本人能调高或清空，管理员以为管住了，其实没有。网关只看本人那份：它永远不超过上限，每次调用不用多比一次。"
     }
   ],
-  "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件；每张表均含 created_at、updated_at（UTC timestamptz）。",
+  "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件。",
   "tables": [
     {
       "name": "gw_api_key",
@@ -390,154 +390,171 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户"
         },
         {
           "name": "key_type",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "user / client"
         },
         {
           "name": "user_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "个人 Key 持有人 uid"
         },
         {
           "name": "client_type",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "客户端类型（Agent / Service）"
         },
         {
           "name": "client_code",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "nullable": true,
           "description": "客户端编码（如智能体 id）"
         },
         {
           "name": "name",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "default": "''",
           "description": "持有人或客户端对象名称"
         },
         {
           "name": "label",
-          "type": "String(100)",
+          "type": "varchar(100)",
           "default": "''",
           "description": "用途标签（如 Claude Code）"
         },
         {
           "name": "models",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "勾选的模型名列表"
         },
         {
           "name": "effective_models",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "当前生效可调用的模型名列表（网关唯一依据）"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "pending / active / blocked"
         },
         {
           "name": "secret",
-          "type": "Text",
+          "type": "text",
           "nullable": true,
           "description": "客户端 Key 加密密文（个人 Key 为空）"
         },
         {
           "name": "secret_digest",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "SHA-256 十六进制摘要"
         },
         {
           "name": "secret_tail",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "description": "原文末 4 位"
         },
         {
           "name": "prev_digest",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "重置宽限期内的上一把摘要"
         },
         {
           "name": "prev_until",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "宽限期截止时间"
         },
         {
           "name": "monthly_budget",
-          "type": "Numeric(18,4)",
+          "type": "numeric(18,4)",
           "nullable": true,
           "description": "自然月费用软上限（元）"
         },
         {
           "name": "rpm",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "每分钟请求上限"
         },
         {
           "name": "expires_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "过期时间"
         },
         {
           "name": "cap_monthly_budget",
-          "type": "Numeric(18,4)",
+          "type": "numeric(18,4)",
           "nullable": true,
           "description": "管理员给个人 Key 定的月预算上限"
         },
         {
           "name": "cap_rpm",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "管理员定的每分钟请求上限"
         },
         {
           "name": "cap_expires_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "管理员定的最晚过期时间"
         },
         {
           "name": "block_reason",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "default": "''",
           "description": "停用说明"
         },
         {
+          "name": "secret_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "客户端 Key 原文的 KMS 密文；用户 Key 只存摘要，这里为空"
+        },
+        {
           "name": "created_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "创建人"
         },
         {
           "name": "rotated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近生成密钥时间"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -571,42 +588,53 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户"
         },
         {
           "name": "actor",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "操作人 uid 或应用标识"
         },
         {
           "name": "action",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "动作编码（如 key.create、model.update）"
         },
         {
           "name": "target",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "description": "操作对象标识"
         },
         {
           "name": "detail",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "脱敏后的变更详情"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

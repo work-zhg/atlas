@@ -480,7 +480,7 @@
       "reason": "浏览器里已经按导出人的权限和筛选取好了数、画好了图，服务端不用再起一个渲染浏览器；导出数据要每张图完整的行，才在服务端逐张取。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC）和 tenant_uuid（uuid，所属企业；atlas_tenancy 按当前企业自动过滤），下面不重复列出。整个看板在一个事务里存，版本号只在 rp_dashboard 上。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。整个看板在一个事务里存，版本号只在 rp_dashboard 上。",
   "tables": [
     {
       "name": "rp_dashboard",
@@ -502,6 +502,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "name",
@@ -553,6 +558,17 @@
           "type": "integer",
           "default": "1",
           "description": "乐观锁"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -587,6 +603,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "dashboard_uuid",
@@ -634,6 +655,17 @@
           "type": "jsonb",
           "nullable": true,
           "description": "覆盖看板样式：背景、标题字号颜色、是否显示标题"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -666,6 +698,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "dashboard_uuid",
@@ -704,6 +741,17 @@
           "name": "position",
           "type": "integer",
           "description": "顺序"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -723,6 +771,11 @@
           "description": "库内主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "dashboard_uuid",
           "type": "uuid",
           "references": "rp_dashboard.dashboard_uuid",
@@ -732,6 +785,17 @@
           "name": "uid",
           "type": "text",
           "description": "收藏的人"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

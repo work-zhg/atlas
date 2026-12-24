@@ -806,74 +806,93 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "operation_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "用户中心的租户 uuid（开通时由运营中心先生成）"
         },
         {
           "name": "tenant_code",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "企业代码快照，租户删了以后记录里还看得懂"
         },
         {
           "name": "kind",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "OPEN | SUSPEND | RESUME | CLOSE | BACKFILL"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "RUNNING | DONE | VOID（自助注册的第一步确认没建成）"
         },
         {
           "name": "initiator",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "OPERATOR",
           "description": "OPERATOR（运营人员）| SIGNUP（自助注册）"
         },
         {
           "name": "reason",
-          "type": "Text",
+          "type": "varchar(200)",
+          "nullable": true,
           "description": "停用原因（人工填写或「到期」）"
         },
         {
           "name": "params",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "开通参数（建租户的内容、各系统的创建参数）；不含任何密码"
         },
         {
           "name": "requested_by",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "发起的运营人员；自助注册时为空"
         },
         {
-          "name": "version",
-          "type": "Integer",
-          "default": "0",
-          "description": "聚合版本号，保存时 CAS"
+          "name": "requested_by_name",
+          "type": "varchar(32)",
+          "nullable": true,
+          "description": "发起人的名字快照"
+        },
+        {
+          "name": "audit_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "「发起」那条审计；操作结束时补记结果"
+        },
+        {
+          "name": "lease_owner",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "正在推进它的实例"
+        },
+        {
+          "name": "lease_until",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "租约到期时间；过了别的实例可以接手"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "finished_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
         }
       ],
@@ -892,14 +911,6 @@
           ],
           "unique": true,
           "description": "部分唯一：status = RUNNING，同一租户只有一个进行中的操作"
-        },
-        {
-          "name": "ix_ops_tenant_operation_tenant",
-          "columns": [
-            "tenant_uuid",
-            "created_at"
-          ],
-          "description": "按租户看操作历史"
         }
       ]
     },
@@ -913,69 +924,73 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "step_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键，也是调对方的幂等键"
         },
         {
           "name": "operation_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "ops_tenant_operation.operation_uuid",
           "description": "所属操作"
         },
         {
           "name": "seq",
-          "type": "Integer",
+          "type": "integer",
           "description": "顺序，从 1 开始"
         },
         {
           "name": "system",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "系统登记里的系统编码"
         },
         {
           "name": "action",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "StepAction"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "PENDING | DONE | FAILED"
         },
         {
           "name": "attempts",
-          "type": "Integer",
+          "type": "integer",
           "default": "0"
         },
         {
           "name": "next_attempt_at",
-          "type": "UTCDateTime",
-          "nullable": true,
+          "type": "timestamptz",
           "description": "FAILED 时下次重做的时间"
         },
         {
           "name": "last_error",
-          "type": "Text",
+          "type": "text",
           "nullable": true
         },
         {
           "name": "result",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "对方返回的摘要，如删了多少条（不含任何租户内容）"
         },
         {
           "name": "finished_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
+        },
+        {
+          "name": "rejected",
+          "type": "boolean",
+          "description": "对方明确拒绝（前置条件不满足），重做也没用"
         }
       ],
       "indexes": [
@@ -983,14 +998,6 @@
           "name": "uk_ops_operation_step_uuid",
           "columns": [
             "step_uuid"
-          ],
-          "unique": true
-        },
-        {
-          "name": "uk_ops_operation_step_seq",
-          "columns": [
-            "operation_uuid",
-            "seq"
           ],
           "unique": true
         },

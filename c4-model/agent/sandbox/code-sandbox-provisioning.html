@@ -764,37 +764,36 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键，不对外、不做关联"
         },
         {
           "name": "user_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "主体：人或数字员工的用户中心 uid（列名沿用），即账户的逻辑主键"
         },
         {
-          "name": "subject",
-          "type": "String(16)",
-          "default": "'person'",
-          "description": "person / digital_employee：配额上限按它取"
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "default": "0",
           "description": "聚合的版本号，每次保存加一，保存时按它做 CAS"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "每次保存时刷新"
         }
@@ -820,61 +819,66 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "sandbox_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键。由供给生成，交给基座按它建，与基座 sandbox_instance.sandbox_uuid 是同一个值"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "user_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "sandbox_account.user_uuid",
           "description": "归属的主体"
         },
         {
           "name": "template_code",
-          "type": "String(63)",
+          "type": "varchar(63)",
           "description": "建它用的模板 code（CreateSpec.template），建好后不变"
         },
         {
           "name": "image",
-          "type": "String(255)",
+          "type": "varchar(255)",
           "description": "建它用的镜像，建好后不变"
         },
         {
           "name": "share_key",
-          "type": "String(255)",
+          "type": "varchar(512)",
           "nullable": true,
           "description": "共享键，建时定、不变；空 = 不共享（数字员工、评测档）"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'creating'",
           "description": "creating / ready / retiring"
         },
         {
           "name": "ready_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "标为 READY 的时间"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "登记时间"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],
@@ -905,43 +909,47 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "binding_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "sandbox_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "user_sandbox.sandbox_uuid",
           "description": "绑定的沙箱"
         },
         {
           "name": "biz_type",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "description": "业务类型：native / cli_agent"
         },
         {
           "name": "biz_id",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "业务 id：原生是工作区所属根会话的 uuid，CLI Agent 是 CLI Agent 会话的 uuid"
         },
         {
           "name": "slot",
-          "type": "Integer",
-          "nullable": true,
+          "type": "integer",
           "description": "会话 Pod 里的槽位（bridge 端口 8900 + 槽位）；原生为空"
         },
         {
           "name": "bound_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "绑定时间。绑定只增删、不修改，所以不另设 created_at / updated_at"
         }

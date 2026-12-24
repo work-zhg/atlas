@@ -459,7 +459,7 @@
       "reason": "平台的主密钥还管着会话文件、知识库文件。分析库只要一个桶，就只给一个桶的权限。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键。每张表还有 created_at、updated_at（timestamptz，存世界标准时间），下面不重复列。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键。",
   "tables": [
     {
       "name": "dp_warehouse_account",
@@ -497,6 +497,17 @@
           "name": "password_kms",
           "type": "text",
           "description": "密码，KMS 密文"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     }

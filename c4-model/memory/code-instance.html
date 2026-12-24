@@ -460,7 +460,7 @@
       "reason": "访问控制校验权限时实例行已经读进会话，那时的计数器可能已被别的事务推进；不重读就会分配出重复的版本号和编号。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），API 用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（UUIDv7，Python 侧生成），API 用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。",
   "tables": [
     {
       "name": "mem_scope",
@@ -516,6 +516,17 @@
           "type": "varchar(64)",
           "default": "''",
           "description": "建它的管理员 uid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     },
@@ -539,6 +550,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键（UUIDv7）"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "scope_uuid",
@@ -579,17 +595,29 @@
           "type": "varchar(64)",
           "nullable": true,
           "description": "第一次登记时给出的 Owner，只做追溯"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
         {
-          "name": "uq_mem_instance_scope_uuid_key_text",
+          "name": "uq_mem_instance_tenant_uuid_scope_uuid_key_text",
           "columns": [
+            "tenant_uuid",
             "scope_uuid",
             "key_text"
           ],
           "unique": true,
-          "description": "一个作用域里一个关联主键只有一个实例"
+          "description": "一个企业的一个作用域里，一个关联主键只有一个实例"
         },
         {
           "name": "ix_mem_instance_key",

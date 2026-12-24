@@ -344,7 +344,7 @@
       "reason": "Price.cache_write 未填时默认等于 input，填了（如 Anthropic 1.25 倍写入价）则精确按实计费。"
     }
   ],
-  "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件；每张表均含 created_at、updated_at（UTC timestamptz）。 gw_route.account_uuid 逻辑引用同租户的 gw_account.uuid（表结构见 code-accounts.html）。",
+  "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件；gw_route.account_uuid 逻辑引用同租户的 gw_account.uuid（表结构见 code-accounts.html）。",
   "tables": [
     {
       "name": "gw_model",
@@ -356,71 +356,82 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户"
         },
         {
           "name": "name",
-          "type": "String(128)",
+          "type": "varchar(128)",
           "description": "调用时传的模型名（租户内唯一，不可改）"
         },
         {
           "name": "display_name",
-          "type": "String(100)",
+          "type": "varchar(100)",
           "default": "''",
           "description": "界面展示名称"
         },
         {
           "name": "enabled",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "true",
           "description": "是否启用"
         },
         {
           "name": "caps",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "承诺能力 ModelCaps；其中 interfaces 是支持的接口（对话 / 向量 / 重排），没有单独的类型列"
         },
         {
           "name": "price",
-          "type": "JSONType",
+          "type": "jsonb",
           "description": "单价 Price：input、cache_write?、cache_hit、output（元/百万 token）"
         },
         {
           "name": "visibility",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'private'",
           "description": "public / private"
         },
         {
           "name": "description",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "模型说明"
         },
         {
           "name": "created_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "创建人"
         },
         {
           "name": "updated_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "最后修改人"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -445,50 +456,66 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7",
           "description": "逻辑主键"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属租户"
         },
         {
           "name": "model_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "gw_model.uuid",
           "description": "所属模型"
         },
         {
           "name": "account_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "指向本租户的供应商账号 gw_account.uuid"
         },
         {
           "name": "upstream_model",
-          "type": "String(200)",
+          "type": "varchar(200)",
           "description": "供应商侧真实模型名"
         },
         {
           "name": "priority",
-          "type": "Integer",
+          "type": "integer",
           "default": "1",
           "description": "优先级（越小越先选）"
         },
         {
           "name": "weight",
-          "type": "Integer",
+          "type": "integer",
           "default": "1",
           "description": "同优先级分流权重（>0）"
+        },
+        {
+          "name": "param_style",
+          "type": "varchar(64)",
+          "description": "参数写法 gw_param_style.code：通用参数按它写成这条线路上游的字段"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -501,6 +528,88 @@
           ],
           "unique": true,
           "description": "同一模型不重复挂同一账号的同一上游模型"
+        }
+      ]
+    },
+    {
+      "name": "gw_param_style",
+      "description": "参数写法：把通用参数（思考、力度、温度等）写成某种上游认识的字段。平台级，不属于任何企业，运营中心维护。",
+      "at": [
+        2,
+        0
+      ],
+      "columns": [
+        {
+          "name": "code",
+          "type": "varchar(64)",
+          "key": "UK",
+          "description": "写法编码，线路和市场模型按它引用；被引用的不能删"
+        },
+        {
+          "name": "name",
+          "type": "varchar(100)",
+          "description": "显示名"
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "default": "''",
+          "description": "说明"
+        },
+        {
+          "name": "base",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "在哪个写法的基础上改：没写的参数用它的"
+        },
+        {
+          "name": "templates",
+          "type": "jsonb",
+          "default": "{}",
+          "description": "格式 → 通用参数 → 取值对应的 JSON 片段，请求时并进上游的请求体"
+        },
+        {
+          "name": "builtin",
+          "type": "boolean",
+          "default": "false",
+          "description": "产品自带的，能改不能删"
+        },
+        {
+          "name": "created_by",
+          "type": "varchar(64)",
+          "default": "''",
+          "description": "建它的人"
+        },
+        {
+          "name": "updated_by",
+          "type": "varchar(64)",
+          "default": "''",
+          "description": "最近一次改它的人"
+        },
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "uuid",
+          "type": "uuid",
+          "key": "UK",
+          "default": "uuid7()",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ]
     }

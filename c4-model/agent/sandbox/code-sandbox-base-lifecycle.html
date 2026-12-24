@@ -895,7 +895,7 @@
       "reason": "只追加的表会一直变大。保留期可配置，维护任务按 occurred_at 清理；按时间建了索引，清理不扫全表。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束（Atlas 从迁移 0013 起的约定），引用完整性由代码维护：「引用」列和 ER 图里的连线都是逻辑引用。类型写的是 db/types.py 和 SQLAlchemy 的通用类型，不绑定数据库厂商。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束（Atlas 从迁移 0013 起的约定），引用完整性由代码维护：「引用」列和 ER 图里的连线都是逻辑引用。",
   "tables": [
     {
       "name": "sandbox_template",
@@ -907,78 +907,78 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键，不对外、不做关联"
         },
         {
           "name": "template_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键"
         },
         {
           "name": "code",
-          "type": "String(63)",
+          "type": "varchar(63)",
           "key": "UK",
           "description": "模板 code，CreateSpec.template 填它；只含小写字母、数字和 -"
         },
         {
           "name": "description",
-          "type": "Text",
+          "type": "text",
           "default": "''",
           "description": "说明"
         },
         {
           "name": "server",
-          "type": "String(63)",
+          "type": "varchar(63)",
           "key": "UK",
           "description": "绑定的 lifecycle server 名，一个 server 只绑一个模板。地址和 API Key 来自部署配置，不进库"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "default": "1",
           "description": "最新修订的版本号，每次修订加一"
         },
         {
           "name": "yaml",
-          "type": "Text",
+          "type": "text",
           "description": "最新修订的 BatchSandbox 模板"
         },
         {
           "name": "published_version",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "server 上正在生效的版本；从未发布时为空"
         },
         {
           "name": "published_sha",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "生效内容的 sha256。旧内容不留，和 server 上的 ConfigMap 比对漂移只能靠它"
         },
         {
           "name": "published_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次发布完成的时间"
         },
         {
           "name": "updated_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "最后修改人（用户 uuid）。模板改的是 Pod 的安全形态，要能追到人"
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "每次写入时刷新"
         }
@@ -1018,68 +1018,86 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键，不对外、不做关联"
         },
         {
           "name": "sandbox_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "对外的沙箱 id。先登记后创建，也写进标签 atlas.sandbox"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "external_id",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "key": "UK",
           "nullable": true,
           "description": "OpenSandbox 的沙箱 id；建好回填之前为空"
         },
         {
           "name": "template_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "FK",
           "references": "sandbox_template.template_uuid",
           "description": "建它的模板"
         },
         {
           "name": "template_version",
-          "type": "Integer",
+          "type": "integer",
           "description": "建它时模板的 published_version"
         },
         {
           "name": "state",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "default": "'Pending'",
           "description": "最近一次观测到的 OpenSandbox 状态，只作展示和粗筛；要据此判断时先向 OpenSandbox 刷新"
         },
         {
           "name": "observed_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次观测的时间"
         },
         {
           "name": "access_token",
-          "type": "Text",
+          "type": "text",
+          "nullable": true,
           "description": "execd 令牌，不出基座。现在明文存，加密随平台的统一方案"
         },
         {
           "name": "service_token",
-          "type": "Text",
+          "type": "text",
           "nullable": true,
           "description": "bridge 这类服务的令牌；建时声明了 service_token_env 才有"
         },
         {
+          "name": "access_token_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "execd 令牌的 KMS 密文，不出基座"
+        },
+        {
+          "name": "service_token_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "bridge 这类服务的令牌的 KMS 密文；建时声明了才有"
+        },
+        {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "每次写入时刷新"
         }
@@ -1114,63 +1132,69 @@
       "description": "沙箱生命周期日志（领域事件 SandboxEvent）。只追加、不修改；实例删了也保留，按保留期清理。",
       "at": [
         1.05,
-        1.55
+        2.17
       ],
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键，不对外、不做关联"
         },
         {
           "name": "event_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "sandbox_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "FK",
+          "nullable": true,
           "references": "sandbox_instance.sandbox_uuid",
           "referenceOptional": true,
           "description": "哪个沙箱。逻辑引用：实例删了，日志还在"
         },
         {
           "name": "external_id",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "当时的 OpenSandbox 沙箱 id（建好之后的事件才有）。实例删了也能按它反查 K8s 和 OpenSandbox 的日志"
         },
         {
           "name": "event_type",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "description": "registered（登记）、created（建好）、launch_failed（建失败）、state_changed（状态变化）、paused、resumed、destroyed（删除）、reconciled（对账处理）"
         },
         {
           "name": "state",
-          "type": "String(16)",
+          "type": "varchar(16)",
           "nullable": true,
           "description": "这件事之后观测到的 OpenSandbox 状态"
         },
         {
           "name": "reason",
-          "type": "String(32)",
+          "type": "varchar(32)",
           "nullable": true,
           "description": "删除原因：idle、release、orphan、manual、broken、launch_failed、reconcile"
         },
         {
           "name": "detail",
-          "type": "JSONType",
+          "type": "jsonb",
           "default": "{}",
           "description": "补充信息，只展示不查询：registered 记模板 code、版本和标签快照，失败记错误信息"
         },
         {
           "name": "occurred_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "发生时间"
         }

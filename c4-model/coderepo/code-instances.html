@@ -520,7 +520,7 @@
       "reason": "401、403 重试没用；标成「令牌失效」后每页顶部提示，管理员换好令牌就恢复。本系统不存实例数据，所以这期间这台实例的页面看不到内容。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC）和 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。人员字段（主体、操作人）存用户中心用户 id 的字符串，人和数字员工一样。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段（主体、操作人）存用户中心用户 id 的字符串，人和数字员工一样。",
   "tables": [
     {
       "name": "cr_instance",
@@ -533,15 +533,20 @@
         {
           "name": "id",
           "type": "bigint",
-          "description": "库内主键",
           "key": "PK",
-          "default": "自增"
+          "default": "自增",
+          "description": "库内主键"
         },
         {
           "name": "instance_uuid",
           "type": "uuid",
-          "description": "逻辑主键",
-          "key": "UK"
+          "key": "UK",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "kind",
@@ -561,8 +566,8 @@
         {
           "name": "ssh_endpoint",
           "type": "text",
-          "description": "主机:端口，接入时从实例识别",
-          "nullable": true
+          "nullable": true,
+          "description": "主机:端口，接入时从实例识别"
         },
         {
           "name": "credential_kms",
@@ -577,32 +582,32 @@
         {
           "name": "credential_expires_at",
           "type": "timestamptz",
-          "description": "令牌到期日；快到期时提醒",
-          "nullable": true
+          "nullable": true,
+          "description": "令牌到期日；快到期时提醒"
         },
         {
           "name": "github_app_id",
           "type": "bigint",
-          "description": "GitHub：App id",
-          "nullable": true
+          "nullable": true,
+          "description": "GitHub：App id"
         },
         {
           "name": "github_installation_id",
           "type": "bigint",
-          "description": "GitHub：在组织上的安装号",
-          "nullable": true
+          "nullable": true,
+          "description": "GitHub：在组织上的安装号"
         },
         {
           "name": "human_username_rule",
           "type": "text",
-          "description": "same_as_account / email_prefix",
-          "default": "'same_as_account'"
+          "default": "'same_as_account'",
+          "description": "same_as_account / email_prefix"
         },
         {
           "name": "agent_prefix",
           "type": "text",
-          "description": "数字员工用户名前缀",
-          "default": "'atlas-'"
+          "default": "'atlas-'",
+          "description": "数字员工用户名前缀"
         },
         {
           "name": "agent_mail_domain",
@@ -612,31 +617,42 @@
         {
           "name": "health",
           "type": "text",
-          "description": "ok / unauthorized / unreachable",
-          "default": "'ok'"
+          "default": "'ok'",
+          "description": "ok / unauthorized / unreachable"
         },
         {
           "name": "health_reason",
           "type": "text",
-          "description": "最近一次失败的原因",
-          "nullable": true
+          "nullable": true,
+          "description": "最近一次失败的原因"
         },
         {
           "name": "health_since",
           "type": "timestamptz",
-          "description": "从什么时候开始不正常",
-          "nullable": true
+          "nullable": true,
+          "description": "从什么时候开始不正常"
         },
         {
           "name": "row_version",
           "type": "integer",
-          "description": "乐观锁：每次保存 +1",
-          "default": "1"
+          "default": "1",
+          "description": "乐观锁：每次保存 +1"
         },
         {
           "name": "created_by",
           "type": "text",
           "description": "接入的人"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

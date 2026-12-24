@@ -503,7 +503,7 @@
       "reason": "run 行还在、会话被删了或版本没了时，不判失败的话它会被兜底任务一遍遍抢到、一遍遍跳过。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。run 表的 parent_run_uuid、root_run_uuid 引用的是 run 表自己的 run_uuid（逻辑引用，ER 图里不画自连线）。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用，不对外、不做关联；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用和 API 都用它。表间不建外键约束，引用由代码维护；引用会话、run 这些别的领域的表时只写列说明，不画连线。run 表的 parent_run_uuid、root_run_uuid 引用的是 run 表自己的 run_uuid（逻辑引用，ER 图里不画自连线）。",
   "tables": [
     {
       "name": "run",
@@ -515,179 +515,184 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键；会话串行锁的 owner 也是它"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "所属会话（会话管理 · 会话领域的表）"
         },
         {
           "name": "agent_version_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "这一轮用的智能体版本"
         },
         {
           "name": "parent_run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "派出它的 run；用户直接发起的为空"
         },
         {
           "name": "root_run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "run 树的根；子智能体准入按整棵树累计"
         },
         {
           "name": "depth",
-          "type": "SmallInteger",
+          "type": "integer",
           "default": "0",
           "description": "在 run 树里的深度"
         },
         {
           "name": "created_by_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "发起人"
         },
         {
           "name": "auth_uid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "按谁的权限执行（以人为权限 = 发起人；以 Agent 为权限 = 数字员工）"
         },
         {
           "name": "auth_subject",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "nullable": true,
           "description": "建 run 时的权限类型 user / agent"
         },
         {
           "name": "status",
-          "type": "String(16)",
+          "type": "varchar(24)",
           "default": "'queued'",
           "description": "queued / running / suspended / succeeded / failed / cancelled / interrupted"
         },
         {
           "name": "awaiting_user",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "false",
           "description": "CLI 运行时在线等用户的权限响应（进程在跑）"
         },
         {
           "name": "waiting_on",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "挂起现场：tool_call_id → (原因, 凭据)；与消息同一个事务落库，run 结束才清"
         },
         {
           "name": "approval_mode",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "nullable": true,
           "description": "当前审批模式 plan / manual / auto；计划获批时更新"
         },
         {
           "name": "error_kind",
-          "type": "String(48)",
+          "type": "varchar(48)",
           "nullable": true
         },
         {
           "name": "error_message",
-          "type": "Text",
+          "type": "text",
           "nullable": true
         },
         {
           "name": "last_seq",
-          "type": "Integer",
+          "type": "integer",
           "default": "0",
           "description": "run 内已落库的最大序号，检查点推进"
         },
         {
           "name": "step_count",
-          "type": "Integer",
+          "type": "integer",
           "default": "0",
           "description": "模型调用次数"
         },
         {
           "name": "input_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0"
         },
         {
           "name": "output_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0"
         },
         {
           "name": "cache_read_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0"
         },
         {
           "name": "thinking_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0"
         },
         {
           "name": "total_tokens",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0"
         },
         {
           "name": "owner",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "租约持有者（实例 id），即这个 run 的锁；为空且 running = 被交接，等别的实例的兜底任务抢走"
         },
         {
           "name": "lease_until",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "租约到期时刻；挂起和终态时清掉"
         },
         {
           "name": "queued_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "进入排队的时刻：建 run、续跑放回排队时写，被抢到时清掉。兜底任务只碰排队超过 5 秒的，免得和请求那条路抢"
         },
         {
           "name": "claimed_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "最近一次被接手的时刻"
         },
         {
           "name": "takeovers",
-          "type": "Integer",
+          "type": "integer",
           "default": "0",
           "description": "被接管的次数"
         },
         {
           "name": "started_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true,
           "description": "第一次开始运行"
         },
         {
           "name": "finished_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "nullable": true
         },
         {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],
@@ -748,57 +753,62 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "event_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "default": "uuid7()",
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "thread_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "description": "事件流归属的会话 = 根会话；子 run 的事件也写父会话"
         },
         {
           "name": "thread_seq",
-          "type": "Integer",
+          "type": "integer",
           "description": "会话内单调递增，由事件中继分配；回放的游标"
         },
         {
           "name": "run_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "run.run_uuid",
           "description": "哪个 run 产生的"
         },
         {
           "name": "seq",
-          "type": "Integer",
+          "type": "integer",
           "description": "run 内单调递增"
         },
         {
           "name": "ts",
-          "type": "UTCDateTime"
+          "type": "timestamptz"
         },
         {
           "name": "type",
-          "type": "String(48)",
+          "type": "varchar(48)",
           "description": "事件类型"
         },
         {
           "name": "depth",
-          "type": "SmallInteger",
+          "type": "smallint",
           "default": "0",
           "description": "run 树深度，前端据此把子 run 渲染进子智能体卡片"
         },
         {
           "name": "data",
-          "type": "JSONType"
+          "type": "jsonb"
         }
       ],
       "indexes": [

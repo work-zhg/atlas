@@ -620,7 +620,7 @@
       "reason": "先查「没人用」再删，中间有人建了数据集就会留下指向已删连接的数据集；两边用同一行锁互斥。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC）和 tenant_uuid（uuid，所属企业；atlas_tenancy 按当前企业自动过滤），下面不重复列出。人员字段存用户中心用户 id 的字符串。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",
   "tables": [
     {
       "name": "rp_connection",
@@ -644,6 +644,11 @@
           "description": "逻辑主键"
         },
         {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
           "name": "name",
           "type": "text",
           "description": "显示名，如「经营分析库」"
@@ -656,13 +661,13 @@
         },
         {
           "name": "source",
-          "type": "text",
+          "type": "varchar(16)",
           "default": "'own'",
           "description": "own：企业自己添加 / provided：平台提供"
         },
         {
           "name": "provider",
-          "type": "text",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "平台提供的才有，是谁登记的，如 dataplatform"
         },
@@ -706,8 +711,8 @@
         {
           "name": "password_kms",
           "type": "text",
-          "description": "KMS 密文；不回显。撤销后清空",
-          "nullable": true
+          "nullable": true,
+          "description": "KMS 密文；不回显。撤销后清空"
         },
         {
           "name": "timeout_s",
@@ -759,6 +764,17 @@
           "name": "created_by",
           "type": "text",
           "description": "添加的人；平台提供的写登记它的系统"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

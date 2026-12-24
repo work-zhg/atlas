@@ -372,7 +372,7 @@
       "reason": "两个批次都要写同一张表时（补数据遇上重跑）挨个来：它们可能写同一天，谁后换上去谁算数，分不清该信谁。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。每张表还有 created_at、updated_at（timestamptz，存世界标准时间），下面不重复列。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
   "tables": [
     {
       "name": "dp_run",
@@ -434,7 +434,7 @@
         },
         {
           "name": "retries",
-          "type": "int",
+          "type": "integer",
           "description": "自动重试了几次。人工重跑从 0 开始数；尝试号不清零，它是接手用的"
         },
         {
@@ -484,6 +484,17 @@
           "type": "text",
           "nullable": true,
           "description": "报错原文"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -534,6 +545,17 @@
           "name": "upstream_run_uuid",
           "type": "uuid",
           "description": "上游的 run_uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [
@@ -633,6 +655,17 @@
           "type": "timestamptz",
           "nullable": true,
           "description": "结束时间"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

@@ -548,7 +548,7 @@
       "reason": "读配置要另借一个数据库连接：持有事务连接时再借，同时准入的一多，整个连接池会被「拿着一个、等第二个」占满，一起等到超时（2026-11-26 日本服务器并发压测：24 个同时开跑就卡死 30 秒）。代价：配置在开事务前读，和锁份额行之间有极短的时间差，期间改了配置这一次按旧值判"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；引用和 API 都用 uuid。两张表都继承 TenantOwned（租户隔离库），按租户自动过滤；运营接口在系统范围里读写全部租户。不建外键约束。类型写的是 db/types.py 和 SQLAlchemy 的通用类型。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；引用和 API 都用 uuid。两张表都继承 TenantOwned（租户隔离库），按租户自动过滤；运营接口在系统范围里读写全部租户。不建外键约束。",
   "tables": [
     {
       "name": "tenant_capacity",
@@ -560,52 +560,52 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "租户；准入时按它锁这一行"
         },
         {
           "name": "running_runs",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "同时运行的 run，空 = 不限"
         },
         {
           "name": "sandboxes",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true,
           "description": "同时存在的沙箱和会话 Pod"
         },
         {
           "name": "storage_bytes",
-          "type": "BigInteger",
+          "type": "bigint",
           "nullable": true
         },
         {
           "name": "is_default",
-          "type": "Boolean",
+          "type": "boolean",
           "default": "true",
           "description": "还在用默认份额（运营中心改默认份额时一起变）"
         },
         {
           "name": "updated_by",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "description": "运营人员；第一次准入自动建行时是 system"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "default": "0"
         },
         {
           "name": "updated_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         }
       ],
@@ -629,28 +629,28 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "references": "tenant_capacity.tenant_uuid",
           "referenceOptional": true
         },
         {
           "name": "user_uuid",
-          "type": "UUIDType"
+          "type": "uuid"
         },
         {
           "name": "bytes",
-          "type": "BigInteger",
+          "type": "bigint",
           "default": "0"
         },
         {
           "name": "measured_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()",
           "description": "最近一次按实际大小现算的时间"
         }

@@ -592,7 +592,7 @@
       "reason": "文档上传、入库完成就参与检索，要不要用由上传的人负责；不想被检索到就停用或归档。审核要一套状态、权限（谁能审哪些库）和待办入口，只做一半时文档在检索里悄悄消失，用户找不到原因。代价：发错的文档在被停用前能被检索到。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），API 和向量库的主键用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。类型写的是 PostgreSQL 类型；每张表还有 created_at、updated_at（timestamptz，UTC），下面不重复列出。除向量缓存外每张表还有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤，没进入租户就查不到任何租户的数据），下面不重复列出。人员字段存用户中心用户 id 的字符串。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成），API 和向量库的主键用它，表间引用的列叫 xxx_uuid。表间不建外键约束，引用由代码维护；引用别的领域的表时只写列说明，不画连线。人员字段存用户中心用户 id 的字符串。",
   "tables": [
     {
       "name": "kb_document",
@@ -614,6 +614,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "dataset_uuid",
@@ -761,8 +766,24 @@
           "nullable": true
         },
         {
+          "name": "file_size",
+          "type": "bigint",
+          "description": "原文件的字节数，算企业的存储用量"
+        },
+        {
           "name": "created_by",
           "type": "varchar(64)"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
         }
       ],
       "indexes": [

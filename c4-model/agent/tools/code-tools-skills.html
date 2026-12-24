@@ -344,7 +344,77 @@
       "decision": "只读消费，方向只有 Atlas → 技能应用",
       "reason": "技能的上传、审查、发布在技能应用；运行时只需要知道有哪些版本、什么状态、描述是什么。反向调用会让两个服务互相依赖、一起发版。"
     }
-  ]
+  ],
+  "tables": [
+    {
+      "name": "skill_usage_daily",
+      "description": "技能每天用了多少，run 结束时汇总一次；跨几段的 run 也只算一次。归运行时：技能应用不知道谁在用哪个技能。",
+      "at": [
+        0,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
+          "name": "day",
+          "type": "date",
+          "description": "哪一天"
+        },
+        {
+          "name": "slug",
+          "type": "varchar(63)",
+          "description": "技能标识"
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "description": "技能版本"
+        },
+        {
+          "name": "agent_uuid",
+          "type": "uuid",
+          "description": "哪个智能体在用"
+        },
+        {
+          "name": "loads",
+          "type": "integer",
+          "default": "0",
+          "description": "有几个 run 加载过它，同一个 run 加载几次只算一次"
+        },
+        {
+          "name": "completed_runs",
+          "type": "integer",
+          "default": "0",
+          "description": "其中正常结束的"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uk_skill_usage_daily_key",
+          "columns": [
+            "day",
+            "slug",
+            "version",
+            "agent_uuid"
+          ],
+          "unique": true,
+          "description": "一天一个技能版本一个智能体一行"
+        }
+      ]
+    }
+  ],
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用。技能本身的表在技能应用里，见 ../../skill/code-versions.html。"
 }
 </script>
 

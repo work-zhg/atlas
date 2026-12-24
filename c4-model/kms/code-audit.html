@@ -381,91 +381,97 @@
       "columns": [
         {
           "name": "id",
-          "type": "BigInteger",
+          "type": "bigint",
           "key": "PK",
           "default": "自增",
           "description": "库内主键"
         },
         {
           "name": "event_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "key": "UK",
           "description": "逻辑主键"
         },
         {
+          "name": "actor_name",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "人的名字快照"
+        },
+        {
           "name": "created_at",
-          "type": "UTCDateTime",
+          "type": "timestamptz",
           "default": "now()"
         },
         {
           "name": "category",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "description": "crypto / admin"
         },
         {
           "name": "action",
-          "type": "String(24)",
+          "type": "varchar(24)",
           "description": "encrypt、decrypt、key_rotate、grant……"
         },
         {
           "name": "key_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true
         },
         {
           "name": "key_code",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "冗余一份，便于阅读"
         },
         {
           "name": "version",
-          "type": "Integer",
+          "type": "integer",
           "nullable": true
         },
         {
           "name": "caller_code",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "请求里的 X-Caller-App（不在任何密钥上的也照记）"
         },
         {
           "name": "actor_uid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "人：管理操作必有；加解密时请求里有 X-Uid 就记"
         },
         {
           "name": "tenant_uuid",
-          "type": "UUIDType",
+          "type": "uuid",
           "nullable": true,
           "description": "请求头 X-Tenant-Id，有就记"
         },
         {
           "name": "params",
-          "type": "JSONType",
+          "type": "jsonb",
           "nullable": true,
           "description": "管理操作的参数摘要；加解密不记"
         },
         {
           "name": "outcome",
-          "type": "String(8)",
+          "type": "varchar(8)",
           "description": "ok / denied / failed"
         },
         {
           "name": "reason",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "被拒、失败的内部原因，例如 version_pending_destroy、not_granted"
         },
         {
           "name": "request_id",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true
         },
         {
           "name": "instance",
-          "type": "String(64)",
+          "type": "varchar(64)",
           "nullable": true,
           "description": "哪个副本处理的"
         }

@@ -394,7 +394,7 @@
       "reason": "并行的节点各有沙箱、同时挂着这个空间，人上传又是直连对象存储；开工指令约定产出写在「节点名/」下、不改上游的文件，就不会互相覆盖。别的沙箱看到新文件有几秒延迟，提交前查文件在不在走的是对象存储，不受影响。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。业务表都有 tenant_uuid（uuid，所属租户；atlas_tenancy 按当前租户自动过滤），下面不重复列出。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束，ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。人员字段存用户中心的用户 id（uuid）。业务表都归企业，按当前企业自动过滤。",
   "tables": [
     {
       "name": "tf_flow_space",
@@ -416,6 +416,11 @@
           "type": "uuid",
           "key": "UK",
           "description": "逻辑主键，也是空间编号：Atlas 应用工作空间的编号和幂等键，目录 teamflow/{编号}/"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
         },
         {
           "name": "applied_at",
@@ -455,6 +460,11 @@
           "type": "varchar(16)",
           "nullable": true,
           "description": "tenant（删租户）"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ]
     }

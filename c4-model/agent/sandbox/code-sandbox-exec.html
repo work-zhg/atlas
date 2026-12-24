@@ -108,7 +108,7 @@
       "kind": "class",
       "name": "ExecutionLedger",
       "stereotype": "仓储",
-      "responsibility": "(run, tool_call) → (sandbox_uuid, cmd_id)，存在 Redis，24 小时过期（和 execd 保留输出的时长一致）。另记每个工作区上次执行用的沙箱，用来提示环境已重建。",
+      "responsibility": "哪一次工具调用对应沙箱里哪条命令：(run, tool_call) → (sandbox_uuid, cmd_id)，存在 sandbox_execution 表。先记后提交：提交之前落一行，拿到命令 id 再补上；实例死在两者之间，接手的实例看到「提交中」就不再提交，告诉模型结果未知——宁可多查一次，也不能跑两遍。随会话删除。另记每个工作区上次执行用的沙箱，用来提示环境已重建。",
       "methods": [
         [
           "+",
@@ -436,7 +436,82 @@
       "decision": "凭据在这一轮第一次用沙箱时写，和建工作目录放在一起",
       "reason": "原生沙箱用到才建（第一次执行命令时），写早了沙箱可能还没有；每条命令前都写又多余。凭据由工具面在这一轮开始时交进来（凭据组件的下发领域排好）：私密文件写 HOME、环境变量写命令环境文件、令牌整份覆盖 Credential Vault；Shell 沙箱不认识凭据的类型，只负责写。"
     }
-  ]
+  ],
+  "tables": [
+    {
+      "name": "sandbox_execution",
+      "description": "执行账本（ExecutionLedger）：一次工具调用一行。",
+      "at": [
+        0,
+        0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "execution_uuid",
+          "type": "uuid",
+          "key": "UK",
+          "default": "uuid7()",
+          "description": "逻辑主键"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业；写入时自动填当前企业，查询自动按它过滤"
+        },
+        {
+          "name": "run_uuid",
+          "type": "uuid",
+          "description": "哪个 run"
+        },
+        {
+          "name": "tool_call_id",
+          "type": "varchar(128)",
+          "description": "哪次工具调用"
+        },
+        {
+          "name": "sandbox_uuid",
+          "type": "uuid",
+          "description": "在哪个沙箱执行"
+        },
+        {
+          "name": "cmd_id",
+          "type": "varchar(128)",
+          "nullable": true,
+          "description": "execd 的命令 id；为空 = 提交中，命令可能已经开跑"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uk_sandbox_execution_call",
+          "columns": [
+            "run_uuid",
+            "tool_call_id"
+          ],
+          "unique": true,
+          "description": "一次工具调用只有一行，重放时靠它认出来"
+        }
+      ]
+    }
+  ],
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（UUIDv7，Python 侧生成），表间引用都用它。表间不建外键约束，引用由代码维护。"
 }
 </script>
 

@@ -48,7 +48,6 @@ logger = logging.getLogger(__name__)
 ATLAS_PURGE_ORDER: tuple[type[Any], ...] = (
     m.RunEvent,
     m.RunState,
-    m.RunFile,
     m.Approval,
     m.MessageFeedback,
     m.Message,

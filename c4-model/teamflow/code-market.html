@@ -366,7 +366,7 @@
       "reason": "市场模板只有运营管理员改，人少、改得少；一列草稿就够，不像团队模板那样单独建草稿表加乐观锁。"
     }
   ],
-  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束（TeamFlow 现有做法），ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。类型写的是 PostgreSQL 类型；每张表还有 created_at（timestamptz，UTC），可改的表还有 updated_at、updated_by 和乐观锁 version，下面不重复列出。人员字段存用户中心的用户 id（uuid）。流程市场的三张表不带租户（不经 atlas_tenancy 过滤）；tf_market_copy 的 tenant_uuid 是普通列，记拷到了哪个租户。",
+  "schemaNote": "主键约定：id 是自增主键，只在库内使用；uuid 是逻辑主键（Python 侧生成 uuid7），表间引用的列叫 xxx_uuid，对外（接口、链接）一律用 uuid。同一领域的表之间建外键约束，ER 图的连线就是外键；引用别的领域、别的系统的列只是逻辑引用，不建外键，也不画线。人员字段存用户中心的用户 id（uuid）。流程市场的三张表不带租户（不经 atlas_tenancy 过滤）；tf_market_copy 的 tenant_uuid 是普通列，记拷到了哪个租户。",
   "tables": [
     {
       "name": "tf_market_template",
@@ -436,6 +436,34 @@
           "type": "integer",
           "default": "0",
           "description": "0 = 还没发布过"
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "description": "乐观锁：保存时比对，对不上说明别人先改了"
+        },
+        {
+          "name": "updated_by",
+          "type": "uuid",
+          "nullable": true,
+          "description": "最近一次改它的人"
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "nullable": true,
+          "description": "建它的人"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "default": "now()",
+          "description": "每次保存时刷新"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ]
     },
@@ -481,6 +509,17 @@
         {
           "name": "published_at",
           "type": "timestamptz"
+        },
+        {
+          "name": "note",
+          "type": "varchar(500)",
+          "nullable": true,
+          "description": "这一版改了什么"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
@@ -499,7 +538,7 @@
       "description": "对应实体 MarketCopy；只追加",
       "at": [
         1.25,
-        0.65
+        0.91
       ],
       "columns": [
         {
@@ -538,6 +577,11 @@
         {
           "name": "copied_by",
           "type": "uuid"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "default": "now()"
         }
       ],
       "indexes": [
