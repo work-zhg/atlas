@@ -22,7 +22,7 @@
 {
   "title": "部署图：平台 - 单台服务器（目标）",
   "environment": "单台服务器（目标）",
-  "description": "目标部署：服务底座上线、镜像改由云上构建以后的样子，不是现在线上的样子（现在的见 ../agent/deployment-jp.html）。以报表平台为例，其余 13 个后端服务的画法完全一样，不重复画；沙箱、OpenSandbox、Traefik 以外的组件没画。单台机器用精简档：不装追踪库。整体设计见 design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "目标部署：服务底座上线、镜像改由云上构建以后的样子，不是现在线上的样子（现在的见 ../agent/deployment-jp.html）。以报表平台为例，其余 13 个后端服务的画法完全一样，不重复画；沙箱、OpenSandbox、Traefik 以外的组件没画。单台机器用精简档：不常开追踪；外部探测没画。整体设计见 design-service-foundation.html，方案见 service-foundation-design.html",
   "nodes": [
     {
       "id": "gh",
@@ -80,7 +80,7 @@
       "id": "obs",
       "kind": "node",
       "name": "atlas-observability",
-      "technology": "命名空间 · 合计上限 1.5 GB 内存、5 GB 磁盘",
+      "technology": "命名空间 · 合计上限 1.7 GB 内存、5.5 GB 数据",
       "in": "k8s"
     },
     {
@@ -205,20 +205,20 @@
         3.75,
         0.35
       ],
-      "description": "15 天。磁盘到 75% 就告警，赶在 85% 自动删镜像之前。",
+      "description": "15 天，或者满 2 GB 先到为准。磁盘到 75% 提醒、80% 马上处理，赶在 85% 自动删镜像之前。",
       "in": "obs"
     },
     {
-      "id": "loki",
+      "id": "logs",
       "kind": "container",
       "shape": "database",
       "name": "日志库",
-      "technology": "Loki",
+      "technology": "VictoriaLogs",
       "at": [
         3.75,
         1.3
       ],
-      "description": "7 天，或者满 3 GB 先到为准。",
+      "description": "7 天，或者满 3 GB 先到为准。磁盘用到 82% 停收。",
       "in": "obs"
     },
     {
@@ -231,7 +231,7 @@
         4.8,
         1.3
       ],
-      "description": "经 API 网关的运维站点打开。",
+      "description": "单独一个域名，经 API 网关打开，用自己的账号登录。",
       "in": "obs"
     },
     {
@@ -315,19 +315,19 @@
     {
       "from": "prom",
       "to": "rep",
-      "description": "每 15 秒取指标",
+      "description": "每 30 秒取指标",
       "technology": "HTTP（指标端口）",
       "labelAt": 0.6
     },
     {
       "from": "coll",
-      "to": "loki",
+      "to": "logs",
       "description": "送日志",
       "technology": "OTLP/HTTP"
     },
     {
       "from": "graf",
-      "to": "loki",
+      "to": "logs",
       "description": "查日志",
       "technology": "HTTP"
     },

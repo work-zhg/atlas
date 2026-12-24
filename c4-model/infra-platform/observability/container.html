@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：可观测性平台",
-  "description": "目标模型。收日志、指标、追踪三样东西，出问题时先告诉人，再让人查得到。按环境分三档：不装 / 精简（没有 Jaeger，追踪只传编号、不留存）/ 完整。只在集群内，Grafana 经 API 网关的运维站点打开。整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "目标模型。收日志、指标、追踪三样东西，出问题时先告诉人，再让人查得到。按环境分三档：不装 / 精简（不常开追踪，要查时临时打开）/ 完整。都在集群内，看板经 API 网关打开。机器外面还有一个外部探测，只和 API 网关打交道，没画。方案见 observability-design.html，整体设计见 ../design-service-foundation.html",
   "system": "可观测性平台",
   "elements": [
     {
@@ -44,7 +44,7 @@
         -1.6,
         1.3
       ],
-      "description": "都用服务底座：日志一行一个 JSON 写到标准输出；指标在单独的端口上；追踪往外发。"
+      "description": "都用服务底座：日志一行一个 JSON 写到标准输出；指标在单独的端口上；追踪开关打开时往外发。"
     },
     {
       "id": "gw",
@@ -53,31 +53,31 @@
       "color": "#bf101d",
       "at": [
         -1.6,
-        0.0
+        -1.2
       ],
-      "description": "宿主机上的 OpenResty。生成请求号，访问日志一行一个 JSON，另开一个只读的指标口，只听节点内网地址。"
+      "description": "宿主机上的 OpenResty。生成请求号，访问日志一行一个 JSON；另开一个只读的指标口，只听节点内网地址；记下告警最后一次报平安的时间，机器外面的探测来问，只回正常或不正常。"
     },
     {
       "id": "kube",
       "kind": "system",
-      "name": "K8s 与节点",
+      "name": "K8s、节点和数据组件",
       "color": "#8411bd",
       "at": [
         1.5,
         -1.35
       ],
-      "description": "每个 Pod 用了多少内存、重启几次，节点的磁盘、CPU；数据库、Redis、对象存储自己的指标。"
+      "description": "每个 Pod 用了多少内存、重启几次，节点的磁盘、CPU；数据库、Redis、对象存储、向量库自己的指标。"
     },
     {
       "id": "chan",
       "kind": "system",
-      "name": "通知渠道",
+      "name": "群机器人",
       "color": "#5b6770",
       "at": [
         4.45,
         0.0
       ],
-      "description": "群机器人或邮件。用哪个待定。"
+      "description": "平台运维的群。告警直接按机器人要的格式发，不经转发程序。"
     },
     {
       "id": "langfuse",
@@ -100,7 +100,7 @@
         0.0,
         1.3
       ],
-      "description": "读本节点所有容器的日志和网关的访问日志，收服务发来的追踪；补上 Pod、命名空间，去掉不该留的字段，成批往后送。后面的库慢了就先攒在本地，不拖累服务。"
+      "description": "读本节点平台容器的日志和网关的访问日志，不读用户的沙箱；收服务发来的追踪；补上 Pod、命名空间，去掉不该留的字段，成批往后送。后面的库停了就先攒在本地磁盘，不拖累服务。"
     },
     {
       "id": "prom",
@@ -112,19 +112,19 @@
         1.5,
         0.0
       ],
-      "description": "每 15 秒去每个副本的指标端口取一次；取不到就是这个副本有问题。按规则算告警。"
+      "description": "每 30 秒去每个副本的指标端口取一次；取不到就是这个副本有问题。每 30 秒按规则算一遍告警。按天数和总量两个上限清理。"
     },
     {
-      "id": "loki",
+      "id": "logs",
       "kind": "container",
       "shape": "database",
       "name": "日志库",
-      "technology": "Loki",
+      "technology": "VictoriaLogs",
       "at": [
         1.5,
         1.3
       ],
-      "description": "按服务、级别建索引，正文压缩存；凭请求号搜出一次请求在所有服务里的日志。按天数和总量两个上限清理。"
+      "description": "一天一个目录，正文压缩存；凭请求号搜出一次请求在所有服务里的日志。按天数和总量两个上限清理；磁盘快满时停收。"
     },
     {
       "id": "jaeger",
@@ -136,7 +136,7 @@
         1.5,
         2.6
       ],
-      "description": "一次请求经过哪些服务、每一段多久。出错的、慢的全留，正常的留一部分。"
+      "description": "一次请求经过哪些服务、每一段多久。出错的、慢的全留，正常的留一部分。单台机器上只在要查时临时开，数据放内存；多台机器时常开。"
     },
     {
       "id": "graf",
@@ -148,7 +148,7 @@
         3.0,
         1.3
       ],
-      "description": "唯一的入口：每个服务一张同样布局的看板；从指标点到日志、从日志点到追踪。看板和告警规则都写在代码仓库里。"
+      "description": "唯一的入口：总览、服务、智能体与模型、机器与数据四张看板；从指标点到日志、从日志点到追踪。看板和告警规则都写在代码仓库里。"
     },
     {
       "id": "alert",
@@ -160,7 +160,7 @@
         3.0,
         0.0
       ],
-      "description": "合并同一件事的多条告警，按轻重分发，不重复打扰；维护时可以静音。"
+      "description": "合并同一件事的多条告警，压住连带的，按轻重分发，不重复打扰；维护时可以静音。每分钟向网关报一次平安。"
     }
   ],
   "relationships": [
@@ -198,7 +198,7 @@
     },
     {
       "from": "coll",
-      "to": "loki",
+      "to": "logs",
       "description": "送日志",
       "technology": "OTLP/HTTP"
     },
@@ -240,9 +240,9 @@
     },
     {
       "from": "graf",
-      "to": "loki",
+      "to": "logs",
       "description": "查日志",
-      "technology": "LogQL/HTTP"
+      "technology": "LogsQL/HTTP"
     },
     {
       "from": "graf",
@@ -254,6 +254,13 @@
       "from": "ops",
       "to": "graf",
       "description": "看状态、查原因"
+    },
+    {
+      "from": "alert",
+      "to": "gw",
+      "description": "报平安",
+      "technology": "HTTP（节点内网地址）",
+      "labelAt": 0.3
     }
   ]
 }

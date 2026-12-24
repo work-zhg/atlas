@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：交付流水线 - 一次改动从合并到上线",
-  "description": "目标模型。开发者只改了报表平台的一个接口。云上只构建报表一个镜像，服务器上也只重启报表。标签、时间是举例。整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "目标模型。开发者只改了报表平台的一个接口。云上只构建报表一个镜像，服务器上也只重启报表。标签、时间是举例。整体设计见 ../design-service-foundation.html，方案见 service-foundation-design.html、observability-design.html",
   "boundaries": [
     {
       "id": "cd",
@@ -96,6 +96,12 @@
       "kind": "system",
       "name": "K8s 集群",
       "color": "#8411bd"
+    },
+    {
+      "id": "obs",
+      "kind": "system",
+      "name": "可观测性平台",
+      "color": "#5b6770"
     }
   ],
   "messages": [
@@ -220,6 +226,15 @@
     },
     {
       "from": "deploy",
+      "to": "obs",
+      "description": "给要更新的服务静音",
+      "technology": "HTTP",
+      "details": {
+        "note": "重启那一会儿不叫人，由部署命令自己盯着。"
+      }
+    },
+    {
+      "from": "deploy",
       "to": "k8s",
       "description": "先跑账号管理，再更新报表",
       "technology": "K8s API（Helm）",
@@ -252,8 +267,17 @@
     },
     {
       "from": "deploy",
+      "to": "obs",
+      "description": "盯 10 分钟：每 30 秒问一次新版本的失败率",
+      "technology": "PromQL/HTTP",
+      "details": {
+        "note": "失败超过 2%、是发布前 1 小时的 3 倍以上、失败不少于 5 次，三条都满足就退回这次一起更新的全部服务，并发一条通知。请求太少就自己跑一组只读的检查。问不到，就报「没盯成」，不说成功。"
+      }
+    },
+    {
+      "from": "deploy",
       "to": "dev",
-      "description": "报表已更新到 a91c…，其余 13 个没动",
+      "description": "报表已更新到 a91c…，盯了 10 分钟没变坏；其余 13 个没动",
       "technology": "终端输出"
     }
   ]

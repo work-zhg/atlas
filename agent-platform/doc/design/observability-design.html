@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>监控告警方案设计</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --head: #f6f8fa;
+    --accent: #0969da; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
+    --bad: #cf222e; --bad-bg: #ffebe9; --code-bg: #f6f8fa;
+    --b1: #ddf4ff; --b1d: #54aeff; --b2: #fbefff; --b2d: #c297ff; --b3: #dafbe1; --b3d: #4ac26b;
+    --b4: #fff8c5; --b4d: #d4a72c; --b5: #ffebe9; --b5d: #ff8182;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d; --head: #151b23;
+      --accent: #4493f8; --ok: #3fb950; --ok-bg: #12261e; --warn: #d29922; --warn-bg: #2b2111;
+      --bad: #f85149; --bad-bg: #2d1214; --code-bg: #151b23;
+      --b1: #12263f; --b1d: #1f6feb; --b2: #271a36; --b2d: #8957e5; --b3: #12261e; --b3d: #2ea043;
+      --b4: #2b2111; --b4d: #9e6a03; --b5: #2d1214; --b5d: #da3633;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: var(--bg); color: var(--fg);
+         font: 14px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; }
+  th, td { border: 1px solid var(--border); padding: 7px 10px; vertical-align: top; text-align: left; }
+  th { background: var(--head); white-space: nowrap; }
+  td.c { text-align: center; }
+  tr.hl td { background: var(--ok-bg); }
+  tr.miss td { background: var(--bad-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn); }
+  .toc { columns: 2; padding-left: 18px; }
+  .fig { border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; margin: 10px 0 6px; }
+  .cap { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; text-align: center; }
+  svg text { fill: var(--fg); font-size: 12px; font-family: -apple-system, "PingFang SC", sans-serif; }
+  svg .s { font-size: 11px; fill: var(--muted); }
+  svg .b { font-weight: 600; }
+  svg .c1 { fill: var(--b1); stroke: var(--b1d); } svg .c2 { fill: var(--b2); stroke: var(--b2d); }
+  svg .c3 { fill: var(--b3); stroke: var(--b3d); } svg .c4 { fill: var(--b4); stroke: var(--b4d); }
+  svg .c5 { fill: var(--b5); stroke: var(--b5d); }
+  svg .inner { fill: var(--bg); stroke: var(--border); }
+  svg .ln { stroke: var(--fg); stroke-width: 1.3; fill: none; }
+  svg .no { stroke: var(--bad); stroke-width: 1.3; fill: none; stroke-dasharray: 5 4; }
+  svg .life { stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+  svg .dash { stroke-dasharray: 5 4; }
+  svg .frame { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; }
+  svg .arw { fill: var(--fg); }
+  svg .bad { fill: var(--bad); }
+  svg .ok { fill: var(--ok); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arw" d="M0,0 L8,4 L0,8 z"/></marker>
+</defs></svg>
+<main>
+<h1>监控告警方案设计</h1>
+<p class="sub">日期：2026-12-24 · 范围：指标、日志、告警、看板、追踪、发布后自动退回 · 配套：<a href="../../../c4-model/infra-platform/observability/container.html" target="_blank" rel="noopener">容器图</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">一次发布</a>、<a href="service-foundation-design.html" target="_blank" rel="noopener">服务底座方案</a> · 状态：<span class="tag warn">概要设计，待评审</span></p>
+<ol class="toc" start="0">
+  <li><a href="#s0">方案概览</a></li>
+  <li><a href="#s1">现状与目标</a></li>
+  <li><a href="#s2">先认识几个词</a></li>
+  <li><a href="#s3">全貌：谁记、谁收、谁看</a></li>
+  <li><a href="#s4">指标：从一个数到一条通知</a></li>
+  <li><a href="#s5">告警：什么时候叫人</a></li>
+  <li><a href="#s6">谁看着看门的</a></li>
+  <li><a href="#s7">日志：贴一个编号就搜出来</a></li>
+  <li><a href="#s8">看板：一个入口，四张图</a></li>
+  <li><a href="#s9">追踪：慢在哪一段</a></li>
+  <li><a href="#s10">发布后看十分钟，不对就退</a></li>
+  <li><a href="#s11">这台机器装不装得下</a></li>
+  <li><a href="#s12">规则也是代码：怎么改、怎么验</a></li>
+  <li><a href="#s13">涉及的系统与分期</a></li>
+</ol>
+
+<h2 id="s0">0. 方案概览</h2>
+<p>一句话：<b>在服务器里装一套收指标、收日志、算告警的东西，再从机器外面找一个人每分钟敲一次门。平台坏了，几分钟内手机会响，消息里写明影响谁、先看哪里；用户报一个编号，能马上搜出这一次请求在所有服务里的日志；新版本上线后出错变多，自己退回去。</b></p>
+<p>打个比方：一栋楼里有电表和水表（指标），有监控录像（日志），有烟感和警铃（告警），值班室有一面屏幕（看板）。但楼要是整个停电，警铃自己也响不了，所以街对面还得有个人，看到楼黑了就打电话（外部探测）。</p>
+<table>
+<tr><th>要解决的</th><th>怎么做</th><th>在哪一节</th></tr>
+<tr><td>平台坏了，第一个知道的是用户</td><td>17 条告警，分「马上处理」和「今天处理」两级；每条都写明先做什么</td><td>5</td></tr>
+<tr><td>整台机器没了，机器里的告警也没了</td><td>机器外面的探测，每分钟打开一次平台</td><td>6</td></tr>
+<tr><td>出了错查不到是哪一次</td><td>日志集中存，贴编号就能搜</td><td>7</td></tr>
+<tr><td>新版本有问题，要等人发现</td><td>发布后盯 10 分钟，和发布前比，不对就退</td><td>10</td></tr>
+<tr><td>机器小，装不下一整套</td><td>每样东西都有内存和磁盘上限，满了删最旧的；业务优先</td><td>11</td></tr>
+</table>
+
+<h2 id="s1">1. 现状与目标</h2>
+<p>服务这一头已经准备好了：14 个后端服务和 API 网关都在统计请求数、出错数、耗时，每行日志都带请求号。但是<b>没有人来取、没有人在看</b>：指标过了就没了，日志只在容器里，重启几次就翻篇。</p>
+<p>下面是真出过的事，右边一列是这套方案装上以后会怎样，也是它做得对不对的检验标准：</p>
+<table>
+<tr><th>日期</th><th>出了什么事</th><th>当时怎么知道的</th><th>装上以后</th></tr>
+<tr><td><span style="white-space:nowrap">11-26</span></td><td>构建把磁盘冲过 85%，K8s 自动删掉没在用的镜像，沙箱等一批镜像没了</td><td>部署后发现东西起不来</td><td>75% 提醒，80% 马上处理，都在 85% 之前</td></tr>
+<tr><td><span style="white-space:nowrap">11-26</span></td><td>64 个对话同时发消息，智能体的数据库连接互相等，一半以上失败</td><td>压测时发现</td><td>这种情况持续几分钟，「请求出错多」「连接池快用完」就会响</td></tr>
+<tr><td><span style="white-space:nowrap">12-14</span></td><td>模型供应商的余额用完，所有对话都失败</td><td>跑测试时发现</td><td>第 10 次失败以后几分钟内：「某家模型供应商用不了」，写明是余额不足</td></tr>
+<tr><td><span style="white-space:nowrap">12-17</span></td><td>换了向量模型，向量库的内存顶到上限</td><td>有人上去看才发现</td><td>内存那条不会响，也不该响：顶满的大多是随时能收回的缓存（见第 5 节）。真把检索拖慢了，「变慢」会响</td></tr>
+<tr><td><span style="white-space:nowrap">12-23</span></td><td>整台服务器连不上</td><td>准备部署时才发现</td><td>外部探测，约 3 分钟</td></tr>
+</table>
+<h3>目标</h3>
+<ul>
+<li>服务或整台机器不可用，<b>约 3 分钟</b>有人收到；出错变多、变慢，<b>10 分钟左右</b>。</li>
+<li>用户报一个编号，<b>1 分钟内</b>看到这一次请求经过了哪些服务、错在哪。</li>
+<li>收到的每一条告警都有事可做。一周里没人处理也没关系的，改规则或者删掉。</li>
+<li>监控全停了，业务不受影响；业务忙起来，监控先让路。</li>
+</ul>
+<h3>不做什么</h3>
+<ul>
+<li>不按企业、按人统计用量，那是数据平台和报表平台的事。</li>
+<li>不看模型说了什么、答得好不好，那是 Langfuse 的事。</li>
+<li>不给企业管理员看。这里能看到所有企业的日志，只给平台运维。</li>
+</ul>
+
+<h2 id="s2">2. 先认识几个词</h2>
+<table>
+<tr><th>词</th><th>是什么</th><th>例子</th></tr>
+<tr><td>指标</td><td>一个会变的数，带几个分类</td><td>报表平台、「打开看板」这个接口、返回 500 的次数：37</td></tr>
+<tr><td>日志</td><td>一件事一行，记下当时的细节</td><td>10:02:13 报表 连不上分析库，编号 7f3c…91be</td></tr>
+<tr><td>追踪</td><td>一次请求从头到尾，每一段用了多久</td><td>网关 2,310 毫秒，其中查分析库 2,050 毫秒</td></tr>
+<tr><td>取一次</td><td>指标库主动来问「现在是多少」，不是服务往外推</td><td>每 30 秒一次。问不到，本身就说明这个副本有问题</td></tr>
+<tr><td>告警规则</td><td>一个条件，加上「持续多久才算数」</td><td>5 分钟内失败超过 5%，持续 3 分钟</td></tr>
+<tr><td>静音</td><td>一段时间里先别响</td><td>今晚 10 点到 11 点升级数据库</td></tr>
+<tr><td>连带告警</td><td>别人坏了，害得我也报错</td><td>用户中心挂了，14 个服务里一半在报错</td></tr>
+</table>
+
+<h2 id="s3">3. 全貌：谁记、谁收、谁看</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 452" width="100%" role="img" aria-label="全貌">
+<rect x="14" y="14" width="1052" height="70" rx="8" class="frame"/>
+<text x="28" y="34" text-anchor="start" class="s">机器外面</text>
+<rect x="110" y="26" width="300" height="46" rx="8" class="c4"/>
+<text x="260.0" y="45.0" text-anchor="middle" class="b">外部探测</text>
+<text x="260.0" y="63.0" text-anchor="middle" class="s">每分钟从几个国家各打开一次</text>
+<rect x="660" y="26" width="300" height="46" rx="8" class="c5"/>
+<text x="810.0" y="45.0" text-anchor="middle" class="b">平台运维的手机</text>
+<text x="810.0" y="63.0" text-anchor="middle" class="s">群消息（里面发的）、邮件（外面发的）</text>
+<path class="ln" d="M410 49H656" marker-end="url(#ar)"/>
+<text x="533" y="42" text-anchor="middle" class="s">平台打不开、监控没声音了</text>
+<rect x="14" y="104" width="1052" height="334" rx="8" class="frame"/>
+<text x="28" y="124" text-anchor="start" class="s">服务器里面</text>
+<rect x="34" y="136" width="220" height="56" rx="8" class="c1"/>
+<text x="144.0" y="160.0" text-anchor="middle" class="b">API 网关</text>
+<text x="144.0" y="178.0" text-anchor="middle" class="s">访问日志；请求数、耗时</text>
+<rect x="34" y="206" width="220" height="74" rx="8" class="c1"/>
+<text x="144.0" y="230.0" text-anchor="middle" class="b">14 个后端服务</text>
+<text x="144.0" y="248.0" text-anchor="middle" class="s">日志：写标准输出</text>
+<text x="144.0" y="266.0" text-anchor="middle" class="s">指标：单独一个端口，等人来取</text>
+<rect x="34" y="294" width="220" height="56" rx="8" class="c1"/>
+<text x="144.0" y="318.0" text-anchor="middle" class="b">数据库、Redis、对象存储、向量库</text>
+<text x="144.0" y="336.0" text-anchor="middle" class="s">连接数、内存、在不在</text>
+<rect x="34" y="364" width="220" height="56" rx="8" class="c1"/>
+<text x="144.0" y="388.0" text-anchor="middle" class="b">机器和 K8s</text>
+<text x="144.0" y="406.0" text-anchor="middle" class="s">磁盘、内存、重启次数</text>
+<path class="ln" d="M182 72V132" marker-end="url(#ar)"/>
+<rect x="370" y="136" width="220" height="84" rx="8" class="c3"/>
+<text x="480.0" y="165.0" text-anchor="middle" class="b">采集器</text>
+<text x="480.0" y="183.0" text-anchor="middle" class="s">读每个容器的日志</text>
+<text x="480.0" y="201.0" text-anchor="middle" class="s">库停了先攒在本地磁盘</text>
+<rect x="370" y="264" width="220" height="120" rx="8" class="c3"/>
+<text x="480.0" y="302.0" text-anchor="middle" class="b">指标库 Prometheus</text>
+<text x="480.0" y="320.0" text-anchor="middle" class="s">每 30 秒挨个取一次数</text>
+<text x="480.0" y="338.0" text-anchor="middle" class="s">每 30 秒算一遍告警规则</text>
+<text x="480.0" y="356.0" text-anchor="middle" class="s">留 15 天，最多 2 GB</text>
+<path class="ln" d="M254 164H366" marker-end="url(#ar)"/>
+<path class="ln" d="M254 226H310V196H366" marker-end="url(#ar)"/>
+<path class="ln" d="M370 292H310V258H258" marker-end="url(#ar)"/>
+<path class="ln" d="M370 322H258" marker-end="url(#ar)"/>
+<path class="ln" d="M370 352H310V392H258" marker-end="url(#ar)"/>
+<rect x="670" y="136" width="180" height="84" rx="8" class="c3"/>
+<text x="760.0" y="165.0" text-anchor="middle" class="b">日志库 VictoriaLogs</text>
+<text x="760.0" y="183.0" text-anchor="middle" class="s">留 7 天，最多 3 GB</text>
+<text x="760.0" y="201.0" text-anchor="middle" class="s">按编号查</text>
+<rect x="670" y="298" width="180" height="86" rx="8" class="c3"/>
+<text x="760.0" y="328.0" text-anchor="middle" class="b">告警 Alertmanager</text>
+<text x="760.0" y="346.0" text-anchor="middle" class="s">合并、压住连带的</text>
+<text x="760.0" y="364.0" text-anchor="middle" class="s">分轻重、静音</text>
+<path class="ln" d="M590 178H666" marker-end="url(#ar)"/>
+<path class="ln" d="M590 340H666" marker-end="url(#ar)"/>
+<rect x="916" y="136" width="136" height="248" rx="8" class="c3"/>
+<text x="984.0" y="229.0" text-anchor="middle" class="b">看板 Grafana</text>
+<text x="984.0" y="247.0" text-anchor="middle" class="s">唯一的入口</text>
+<text x="984.0" y="265.0" text-anchor="middle" class="s">看曲线</text>
+<text x="984.0" y="283.0" text-anchor="middle" class="s">搜日志</text>
+<text x="984.0" y="301.0" text-anchor="middle" class="s">看现在有几条告警</text>
+<path class="ln" d="M850 178H912" marker-end="url(#ar)"/>
+<path class="ln" d="M480 384V400H984V388" marker-end="url(#ar)"/>
+<path class="ln" d="M850 340H912" marker-end="url(#ar)"/>
+<path class="ln" d="M760 298V240H880V76" marker-end="url(#ar)"/>
+<text x="660" y="424" text-anchor="middle" class="s">监控全停了，业务照常跑：服务不等它，也不知道它在不在</text>
+</svg>
+</div>
+<p class="cap">图 1　绿色的是要新装的；外面那个看门的不在这台机器上</p>
+<table>
+<tr><th>用什么</th><th>干什么</th><th>为什么是它</th></tr>
+<tr><td>Prometheus</td><td>存指标、算告警规则</td><td>业界事实标准；数据库、Redis、K8s 都有现成的接法；自带「存多少天」和「最多占多少磁盘」两个上限</td></tr>
+<tr><td>Alertmanager</td><td>合并、压住、分发告警</td><td>和 Prometheus 配套；能直接发成群机器人要的格式，不用另写转发程序</td></tr>
+<tr><td>OpenTelemetry Collector</td><td>收日志、收追踪</td><td>厂商中立，换后面的库不用动它前面的任何东西</td></tr>
+<tr><td>VictoriaLogs</td><td>存日志</td><td>见下面的比较</td></tr>
+<tr><td>Grafana</td><td>看板，唯一的入口</td><td>一个界面看指标、日志、告警、追踪</td></tr>
+<tr><td>Jaeger</td><td>存追踪，多台机器时才装</td><td>OpenTelemetry 的标准搭档</td></tr>
+<tr><td>云厂商的外部探测</td><td>从机器外面敲门</td><td>服务器在 Google Cloud 上，它自带这个功能，每月 100 万次以内免费</td></tr>
+</table>
+<h3>日志库为什么不用 Loki</h3>
+<p>Loki 更常见，先考虑的也是它。但在这台小机器上有一条过不去：<b>它只能按天数清理，不能按占用的磁盘清理</b>。出事的时候日志往往暴涨，正是最容易把磁盘写满的时候。拿同一份日志（100 万行、484 MB，格式和我们的一样，内容是造的）在本机各跑一遍，都限 400 MB 内存：</p>
+<table>
+<tr><th></th><th>Loki</th><th>VictoriaLogs</th></tr>
+<tr><td>按磁盘占用清理</td><td>没有，只能按天数</td><td>有，满了删最早的一天</td></tr>
+<tr><td>存下来占多少</td><td>72 MB，另有 515 MB 预写日志</td><td>28 MB</td></tr>
+<tr><td>内存</td><td>约 340 MB</td><td>约 110 MB</td></tr>
+<tr><td>按编号搜一次</td><td>1.2 秒</td><td>0.003 秒</td></tr>
+<tr><td>一口气灌进来</td><td>内存超限被杀</td><td>正常</td></tr>
+</table>
+<p>两个都是开源的，都收 OpenTelemetry 标准格式，都能接进 Grafana。以后机器多了想换，改采集器的一个地址，服务不用动。</p>
+
+<h2 id="s4">4. 指标：从一个数到一条通知</h2>
+<p>服务不知道什么叫「出错多」，它只会数数。把数变成判断，是指标库的事：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 270" width="100%" role="img" aria-label="从一个数到一条通知">
+<path class="ln" d="M40 92H1050" marker-end="url(#ar)"/>
+<circle cx="90" cy="92" r="5" class="bad"/>
+<circle cx="330" cy="92" r="5" class="arw"/>
+<circle cx="610" cy="92" r="5" class="arw"/>
+<circle cx="850" cy="92" r="5" class="arw"/>
+<circle cx="1000" cy="92" r="5" class="ok"/>
+<text x="90" y="72" text-anchor="middle" class="b">10:00</text>
+<text x="330" y="72" text-anchor="middle" class="b">10:02</text>
+<text x="610" y="72" text-anchor="middle" class="b">10:05</text>
+<text x="850" y="72" text-anchor="middle" class="b">10:06</text>
+<text x="1000" y="72" text-anchor="middle" class="b">10:20</text>
+<text x="90" y="40" text-anchor="middle" class="b">开始出错</text>
+<text x="330" y="40" text-anchor="middle" class="b">够条件了</text>
+<text x="610" y="40" text-anchor="middle" class="b">持续了 3 分钟</text>
+<text x="850" y="40" text-anchor="middle" class="b">手机响</text>
+<text x="1000" y="40" text-anchor="middle" class="b">恢复</text>
+<rect x="20" y="116" width="190" height="128" rx="8" class="inner"/>
+<text x="115.0" y="149.0" text-anchor="middle" class="b">服务只管数数</text>
+<text x="115.0" y="167.0" text-anchor="middle" class="s">收到 12,040 个请求</text>
+<text x="115.0" y="185.0" text-anchor="middle" class="s">其中 5xx：37 个</text>
+<text x="115.0" y="203.0" text-anchor="middle" class="s">两个数只增不减</text>
+<text x="115.0" y="221.0" text-anchor="middle" class="s">每 30 秒被取走一次</text>
+<rect x="228" y="116" width="220" height="128" rx="8" class="c2"/>
+<text x="338.0" y="149.0" text-anchor="middle" class="b">规则做减法、做除法</text>
+<text x="338.0" y="167.0" text-anchor="middle" class="s">5 分钟前是 11,800 和 22</text>
+<text x="338.0" y="185.0" text-anchor="middle" class="s">240 个请求里失败 15 个</text>
+<text x="338.0" y="203.0" text-anchor="middle" class="s">15 ÷ 240 = 6.3%，超过 5%</text>
+<text x="338.0" y="221.0" text-anchor="middle" class="s">失败 15 次，不少于 10 次</text>
+<rect x="466" y="116" width="250" height="128" rx="8" class="c4"/>
+<text x="591.0" y="149.0" text-anchor="middle" class="b">先等一等</text>
+<text x="591.0" y="167.0" text-anchor="middle" class="s">一闪而过的不叫人</text>
+<text x="591.0" y="185.0" text-anchor="middle" class="s">每 30 秒再算一次</text>
+<text x="591.0" y="203.0" text-anchor="middle" class="s">中间有一次不够条件</text>
+<text x="591.0" y="221.0" text-anchor="middle" class="s">就从头计时</text>
+<rect x="734" y="116" width="200" height="128" rx="8" class="c5"/>
+<text x="834.0" y="158.0" text-anchor="middle" class="b">告警</text>
+<text x="834.0" y="176.0" text-anchor="middle" class="s">等 30 秒，看有没有</text>
+<text x="834.0" y="194.0" text-anchor="middle" class="s">同一个起因的，合成一条</text>
+<text x="834.0" y="212.0" text-anchor="middle" class="s">写明影响谁、先看哪里</text>
+<rect x="952" y="116" width="114" height="128" rx="8" class="c3"/>
+<text x="1009.0" y="167.0" text-anchor="middle" class="b">再发一条</text>
+<text x="1009.0" y="185.0" text-anchor="middle" class="s">已恢复</text>
+<text x="1009.0" y="203.0" text-anchor="middle" class="s">共 20 分钟</text>
+</svg>
+</div>
+<p class="cap">图 2　报表平台开始连不上数据库：从第一个失败到手机响，约 6 分钟</p>
+<h3>数从哪来</h3>
+<table>
+<tr><th>看谁</th><th>看什么</th><th>怎么取</th></tr>
+<tr><td>14 个后端服务</td><td>请求数、出错数、耗时；调别人的次数和失败；连接池用了几个；后台任务上次成功是什么时候</td><td>已经有了，直接取</td></tr>
+<tr><td>智能体</td><td><b>任务</b>完成几个、失败几个、什么原因；排队等了多久；执行位用了几个</td><td>要新加</td></tr>
+<tr><td>模型网关</td><td>调每家供应商的次数和结果：成功、限流、密钥失效、余额不足、连不上</td><td>要新加</td></tr>
+<tr><td>知识库</td><td>排队等着入库的有几份，最早的一份等了多久；失败几份</td><td>要新加</td></tr>
+<tr><td>API 网关</td><td>请求数、耗时；转给谁失败了</td><td>已经有了。它跑在机器上而不是 K8s 里，要多开一个只读的口给指标库，只在内网</td></tr>
+<tr><td>数据库、Redis</td><td>连接数、内存、慢不慢</td><td>各配一个小程序翻译成标准格式；用只能看状态、看不到数据的账号</td></tr>
+<tr><td>对象存储、向量库、集群内入口</td><td>在不在、请求多少、占多少</td><td>自带，直接取。向量库要带口令</td></tr>
+<tr><td>K8s 和机器</td><td>每个容器用了多少内存、重启几次、为什么；磁盘、CPU</td><td>标准的两个小程序</td></tr>
+</table>
+<p><b>为什么要单独数「任务」</b>：智能体回答问题是一段一段往外送的，接口一开始就回了 200。后面模型挂了、任务失败了，这个 200 不会变。只看接口，会得到「一切正常」；用户看到的却是「系统忙不过来了」。</p>
+<p><b>分类只用有限的几种</b>：接口、状态码、哪家供应商、什么原因。企业、用户、编号不放进来：每多一个取值就多一条线，1,000 个企业就是 1,000 倍。要按企业看，去日志里搜。</p>
+<h3>要占多少</h3>
+<p>所有服务加起来约 2 万条线。每 30 秒记一个点，每条线一天 2,880 个点，15 天就是 20,000 × 2,880 × 15 ≈ 8.6 亿个点。一个点压缩后 1～2 字节，合 <b>0.9～1.7 GB</b>，在 2 GB 的上限里。如果改成 15 秒一次，要翻一倍，15 天就放不下了；而告警最短也要看 1～2 分钟，30 秒一个点已经够用。</p>
+
+<h2 id="s5">5. 告警：什么时候叫人</h2>
+<p>原则只有一条：<b>每一条告警都要有人去做点什么。</b>天天响、又不用管的告警，会让人学会不看。所以只有两级，再加上「不叫人，看板上能看到」：</p>
+<table>
+<tr><th>级别</th><th>什么意思</th><th>怎么发</th></tr>
+<tr><td><b>马上处理</b></td><td>用户现在就受影响，或者再过一会儿就会</td><td>任何时间都发；没恢复，每小时再发一次；恢复了也发一条</td></tr>
+<tr><td><b>今天处理</b></td><td>现在还没事，不管会变成上一级</td><td>只在 9 点到 21 点发，一天提醒一次</td></tr>
+</table>
+<h3>马上处理</h3>
+<table>
+<tr><th>情况</th><th>什么条件</th><th>多久算数</th><th>先做什么</th></tr>
+<tr><td>平台从外面打不开</td><td>两个以上的地区都连不上</td><td>约 2 分钟</td><td>机器开着吗；地址变了没有</td></tr>
+<tr><td>监控没声音了</td><td>5 分钟没报平安（第 6 节）</td><td>—</td><td>看指标库和告警在不在跑</td></tr>
+<tr><td>服务不见了</td><td>一个服务的全部副本都取不到</td><td>2 分钟</td><td>看它最近一次重启的原因</td></tr>
+<tr><td>数据库、Redis、对象存储、向量库不见了</td><td>取不到</td><td>1 分钟</td><td>看它的日志和磁盘</td></tr>
+<tr><td>请求出错多</td><td>5 分钟内服务端错误超过 5%，且不少于 10 次</td><td>3 分钟</td><td>按编号看日志</td></tr>
+<tr><td>智能体任务失败多</td><td>15 分钟内结束的不少于 5 个，失败超过三成。用户取消的、额度用完的不算</td><td>马上</td><td>看失败原因：模型、沙箱还是别的</td></tr>
+<tr><td>某家模型供应商用不了</td><td>10 分钟内调用不少于 10 次，失败过半</td><td>马上</td><td>余额不足就充值；密钥失效就换；限流就换线路</td></tr>
+<tr><td>反复重启</td><td>15 分钟内 3 次</td><td>马上</td><td>内存超限，还是启动就报错</td></tr>
+<tr><td>磁盘快满</td><td>用到 80%</td><td>马上</td><td>清旧镜像和旧备份。85% 时 K8s 会自己删镜像</td></tr>
+<tr><td>证书要过期</td><td>3 天内到期</td><td>马上</td><td>手动续期</td></tr>
+</table>
+<h3>今天处理</h3>
+<table>
+<tr><th>情况</th><th>什么条件</th><th>多久算数</th><th>先做什么</th></tr>
+<tr><td>变慢</td><td>最慢的那 5% 请求超过 2 秒，且 10 分钟内不少于 50 个请求。长回答、事件流不算</td><td>10 分钟</td><td>看对外调用和连接池</td></tr>
+<tr><td>内存快满</td><td><b>收不回来的</b>内存到上限的 90%</td><td>10 分钟</td><td>是漏了，还是该调高</td></tr>
+<tr><td>连接池快用完</td><td>在用的到上限的 90%；或数据库总连接到 80%</td><td>5 分钟</td><td>谁占着不放</td></tr>
+<tr><td>后台任务不干活</td><td>连着失败 3 次，或 3 个周期没成功过</td><td>马上</td><td>看任务的日志</td></tr>
+<tr><td>文档入库堵住了</td><td>最早的一份排了 30 分钟还没开始</td><td>马上</td><td>入库的进程在不在</td></tr>
+<tr><td>磁盘偏满</td><td>用到 75%</td><td>马上</td><td>清旧镜像和旧备份</td></tr>
+<tr><td>证书没续上</td><td>14 天内到期</td><td>马上</td><td>自动续期在到期前 30 天就该成功，看它为什么没成</td></tr>
+</table>
+<h3>三个容易算错的地方</h3>
+<ul>
+<li><b>人少的时候别看比例</b>：凌晨 5 分钟里 3 个请求失败 2 个，是 67%，但多半是一个人连点了两次。所以还要「不少于 10 次」。这两次在日志里照样查得到。</li>
+<li><b>内存只看收不回来的</b>：系统会把读过的文件留在内存里当缓存，要用时随时收回。向量库上限 2 GB，看上去用了 2,036 MB，其中自己真占着的只有 390 MB。按总数算是 99%，天天响；按收不回来的算是 19%，不用管。</li>
+<li><b>用户自己造成的不算</b>：填错了、没权限、额度用完、自己点了取消，都不是平台出错。</li>
+</ul>
+<h3>一个起因只响一次</h3>
+<p>一个服务倒了，靠它的服务都会报错。谁靠谁不用手写：每个服务本来就在数「调了谁、失败几次」。失败的调用里一大半是打给谁的，起因就写谁；起因和已经在响的告警对得上，就压住。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 214" width="100%" role="img" aria-label="压住连带告警">
+<rect x="20" y="24" width="210" height="60" rx="8" class="c5"/>
+<text x="125.0" y="50.0" text-anchor="middle" class="b">用户中心不见了</text>
+<text x="125.0" y="68.0" text-anchor="middle" class="s">全部副本都取不到</text>
+<rect x="20" y="130" width="210" height="60" rx="8" class="inner"/>
+<text x="125.0" y="156.0" text-anchor="middle" class="b">这一条发出去</text>
+<text x="125.0" y="174.0" text-anchor="middle" class="s">影响：报表、技能应用</text>
+<path class="ln" d="M125 84V126" marker-end="url(#ar)"/>
+<rect x="420" y="14" width="250" height="54" rx="8" class="c4"/>
+<text x="545.0" y="37.0" text-anchor="middle" class="b">报表出错多</text>
+<text x="545.0" y="55.0" text-anchor="middle" class="s">失败的调用里 9 成是打给用户中心的</text>
+<rect x="420" y="80" width="250" height="54" rx="8" class="c4"/>
+<text x="545.0" y="103.0" text-anchor="middle" class="b">技能应用出错多</text>
+<text x="545.0" y="121.0" text-anchor="middle" class="s">失败的调用全是打给用户中心的</text>
+<rect x="420" y="146" width="250" height="54" rx="8" class="c4"/>
+<text x="545.0" y="169.0" text-anchor="middle" class="b">知识库出错多</text>
+<text x="545.0" y="187.0" text-anchor="middle" class="s">失败的调用是打给向量库的</text>
+<path class="ln dash" d="M420 41H330V48H234" marker-end="url(#ar)"/>
+<path class="ln dash" d="M420 107H300V62H234" marker-end="url(#ar)"/>
+<text x="326" y="92" text-anchor="middle" class="s">起因相同</text>
+<text x="790" y="46" text-anchor="start" class="s">压住，写进左边那条的「影响」里</text>
+<text x="790" y="112" text-anchor="start" class="s">压住，写进左边那条的「影响」里</text>
+<text x="790" y="178" text-anchor="start" class="b">起因不同，另发一条</text>
+<path class="ln dash" d="M670 41H782" marker-end="url(#ar)"/>
+<path class="ln dash" d="M670 107H782" marker-end="url(#ar)"/>
+<path class="ln" d="M670 173H782" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 3　三个服务都在报错，只响一次</p>
+<h3>收到的样子</h3>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="通知长什么样">
+<rect x="14" y="14" width="420" height="234" rx="10" class="inner"/>
+<rect x="14" y="14" width="6" height="234" rx="3" class="bad"/>
+<text x="36" y="42" text-anchor="start" class="b">【马上处理】用户中心不可用</text>
+<text x="36" y="70" text-anchor="start">从 03:14 起，2 个副本都取不到指标</text>
+<text x="36" y="94" text-anchor="start">影响：报表、技能应用也在报错</text>
+<text x="36" y="118" text-anchor="start">先做：看它最近一次重启的原因</text>
+<text x="36" y="138" text-anchor="start" class="s">　　　内存超限 → 调高上限；配置没过 → 退回上一版</text>
+<text x="36" y="170" text-anchor="start" class="s">最近一次发布：3 小时前（2026.12.24-5bee7f1）</text>
+<text x="36" y="202" text-anchor="start">看板　·　这段时间的日志　·　处理办法　·　静音</text>
+<text x="36" y="232" text-anchor="start" class="s">一小时内没恢复会再发一次；恢复了也发一条</text>
+<rect x="460" y="14" width="606" height="234" rx="10" class="inner"/>
+<text x="478" y="38" text-anchor="start" class="b">总览</text>
+<rect x="474" y="50" width="108" height="58" rx="8" class="c5"/>
+<text x="528.0" y="75.0" text-anchor="middle" class="b">1 条</text>
+<text x="528.0" y="93.0" text-anchor="middle" class="s">现在的告警</text>
+<rect x="592" y="50" width="108" height="58" rx="8" class="c5"/>
+<text x="646.0" y="75.0" text-anchor="middle" class="b">13 / 14</text>
+<text x="646.0" y="93.0" text-anchor="middle" class="s">在线的服务</text>
+<rect x="710" y="50" width="108" height="58" rx="8" class="c4"/>
+<text x="764.0" y="75.0" text-anchor="middle" class="b">1.8%</text>
+<text x="764.0" y="93.0" text-anchor="middle" class="s">请求失败</text>
+<rect x="828" y="50" width="108" height="58" rx="8" class="c3"/>
+<text x="882.0" y="75.0" text-anchor="middle" class="b">96%</text>
+<text x="882.0" y="93.0" text-anchor="middle" class="s">智能体任务成功</text>
+<rect x="946" y="50" width="108" height="58" rx="8" class="c3"/>
+<text x="1000.0" y="75.0" text-anchor="middle" class="b">61%</text>
+<text x="1000.0" y="93.0" text-anchor="middle" class="s">磁盘</text>
+<rect x="474" y="122" width="76" height="26" rx="5" class="c3"/><text x="512" y="139" text-anchor="middle" class="s">智能体</text>
+<rect x="557" y="122" width="76" height="26" rx="5" class="c3"/><text x="595" y="139" text-anchor="middle" class="s">设备网关</text>
+<rect x="640" y="122" width="76" height="26" rx="5" class="c3"/><text x="678" y="139" text-anchor="middle" class="s">知识库</text>
+<rect x="723" y="122" width="76" height="26" rx="5" class="c3"/><text x="761" y="139" text-anchor="middle" class="s">MCP 网关</text>
+<rect x="806" y="122" width="76" height="26" rx="5" class="c3"/><text x="844" y="139" text-anchor="middle" class="s">记忆</text>
+<rect x="889" y="122" width="76" height="26" rx="5" class="c3"/><text x="927" y="139" text-anchor="middle" class="s">模型平台</text>
+<rect x="972" y="122" width="76" height="26" rx="5" class="c4"/><text x="1010" y="139" text-anchor="middle" class="s">技能应用</text>
+<rect x="474" y="156" width="76" height="26" rx="5" class="c3"/><text x="512" y="173" text-anchor="middle" class="s">代码仓库</text>
+<rect x="557" y="156" width="76" height="26" rx="5" class="c3"/><text x="595" y="173" text-anchor="middle" class="s">数据平台</text>
+<rect x="640" y="156" width="76" height="26" rx="5" class="c3"/><text x="678" y="173" text-anchor="middle" class="s">KMS</text>
+<rect x="723" y="156" width="76" height="26" rx="5" class="c3"/><text x="761" y="173" text-anchor="middle" class="s">运营中心</text>
+<rect x="806" y="156" width="76" height="26" rx="5" class="c4"/><text x="844" y="173" text-anchor="middle" class="s">报表</text>
+<rect x="889" y="156" width="76" height="26" rx="5" class="c3"/><text x="927" y="173" text-anchor="middle" class="s">TeamFlow</text>
+<rect x="972" y="156" width="76" height="26" rx="5" class="c5"/><text x="1010" y="173" text-anchor="middle" class="s">用户中心</text>
+<text x="478" y="216" text-anchor="start" class="s">点一个服务 → 它的看板：请求量、错误率、耗时 → 对外调用 → 连接池、内存、重启</text>
+<text x="478" y="236" text-anchor="start" class="s">→ 在曲线上圈一段 → 这段时间的日志</text>
+</svg>
+</div>
+<p class="cap">图 4　左：群里收到的消息。右：点开看到的总览（数字是举例）</p>
+<p>从响到找到原因的完整过程，见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">用户中心挂了</a>。</p>
+<p><b>计划内的停机先静音</b>：在看板上选范围和时长。发布时自动静音正在更新的那几个服务，由发布命令自己盯着（第 10 节）。关机前，外部探测那边也要按一下暂停。</p>
+
+<h2 id="s6">6. 谁看着看门的</h2>
+<p>机器里的告警有一个天生的盲区：机器没了，它也没了。12-23 那次就是这样。所以要有一个在机器外面的人，只看两件事：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 214" width="100%" role="img" aria-label="谁看着看门的">
+<rect x="20" y="26" width="180" height="70" rx="8" class="c3"/>
+<text x="110.0" y="57.0" text-anchor="middle" class="b">指标库</text>
+<text x="110.0" y="75.0" text-anchor="middle" class="s">一条规则永远成立</text>
+<rect x="256" y="26" width="180" height="70" rx="8" class="c3"/>
+<text x="346.0" y="57.0" text-anchor="middle" class="b">告警</text>
+<text x="346.0" y="75.0" text-anchor="middle" class="s">每分钟报一次平安</text>
+<rect x="492" y="26" width="220" height="70" rx="8" class="c1"/>
+<text x="602.0" y="57.0" text-anchor="middle" class="b">API 网关</text>
+<text x="602.0" y="75.0" text-anchor="middle" class="s">记下最后一次报平安的时间</text>
+<path class="ln" d="M200 61H252" marker-end="url(#ar)"/>
+<path class="ln" d="M436 61H488" marker-end="url(#ar)"/>
+<rect x="20" y="130" width="416" height="60" rx="8" class="inner"/>
+<text x="228.0" y="156.0" text-anchor="middle" class="b">这条链上任何一环断了，平安就报不出来</text>
+<text x="228.0" y="174.0" text-anchor="middle" class="s">指标库停了、规则没在算、告警停了，都一样</text>
+<rect x="830" y="26" width="236" height="70" rx="8" class="c4"/>
+<text x="948.0" y="57.0" text-anchor="middle" class="b">外部探测</text>
+<text x="948.0" y="75.0" text-anchor="middle" class="s">① 首页打得开吗　② 5 分钟内报过平安吗</text>
+<path class="ln" d="M830 50H716" marker-end="url(#ar)"/>
+<path class="ln" d="M830 74H716" marker-end="url(#ar)"/>
+<rect x="492" y="130" width="220" height="60" rx="8" class="inner"/>
+<text x="602.0" y="156.0" text-anchor="middle" class="b">只回「正常」或「不正常」</text>
+<text x="602.0" y="174.0" text-anchor="middle" class="s">不透露里面有什么</text>
+<rect x="830" y="130" width="236" height="60" rx="8" class="c5"/>
+<text x="948.0" y="156.0" text-anchor="middle" class="b">邮件 → 手机</text>
+<text x="948.0" y="174.0" text-anchor="middle" class="s">不走群机器人：两条路不会一起断</text>
+<path class="ln" d="M948 96V126" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 5　两个地址都由机器外面的人来敲门</p>
+<p><b>为什么要「报平安」</b>：告警一声不响，可能是一切正常，也可能是它自己坏了，光看是看不出来的。反过来就好办：让它每分钟说一声「我在」，哪天不说了，就是坏了。</p>
+<p><b>够不够免费</b>：两个地址 × 每分钟一次 × 3 个地区 × 30 天 = 259,200 次，每月 100 万次以内不收钱。发通知的规则现在也不收钱，2027 年 9 月以后每条每月 0.35 美元，两条不到 1 美元。</p>
+<p>外面打开的是真实地址，所以域名没跟上新地址、证书过期、网关没起来，它都能发现。</p>
+
+<h2 id="s7">7. 日志：贴一个编号就搜出来</h2>
+<div class="fig">
+<svg viewBox="0 0 1080 290" width="100%" role="img" aria-label="一行日志怎么走">
+<rect x="14" y="20" width="196" height="92" rx="8" class="c1"/>
+<text x="112.0" y="53.0" text-anchor="middle" class="b">服务</text>
+<text x="112.0" y="71.0" text-anchor="middle" class="s">写一行到标准输出</text>
+<text x="112.0" y="89.0" text-anchor="middle" class="s">写完就走，不等谁</text>
+<rect x="242" y="20" width="196" height="92" rx="8" class="inner"/>
+<text x="340.0" y="53.0" text-anchor="middle" class="b">K8s</text>
+<text x="340.0" y="71.0" text-anchor="middle" class="s">存成机器上的文件</text>
+<text x="340.0" y="89.0" text-anchor="middle" class="s">每个容器最多 50 MB</text>
+<rect x="470" y="20" width="240" height="92" rx="8" class="c3"/>
+<text x="590.0" y="44.0" text-anchor="middle" class="b">采集器</text>
+<text x="590.0" y="62.0" text-anchor="middle" class="s">读新增的行，记住读到哪</text>
+<text x="590.0" y="80.0" text-anchor="middle" class="s">补上哪个 Pod；删掉不该留的</text>
+<text x="590.0" y="98.0" text-anchor="middle" class="s">每 2 秒送一批</text>
+<rect x="742" y="20" width="150" height="92" rx="8" class="c3"/>
+<text x="817.0" y="53.0" text-anchor="middle" class="b">日志库</text>
+<text x="817.0" y="71.0" text-anchor="middle" class="s">一天一个目录</text>
+<text x="817.0" y="89.0" text-anchor="middle" class="s">满 3 GB 删最早一天</text>
+<rect x="924" y="20" width="142" height="92" rx="8" class="c3"/>
+<text x="995.0" y="53.0" text-anchor="middle" class="b">看板</text>
+<text x="995.0" y="71.0" text-anchor="middle" class="s">贴一个编号</text>
+<text x="995.0" y="89.0" text-anchor="middle" class="s">搜出来</text>
+<path class="ln" d="M210 66H238" marker-end="url(#ar)"/>
+<path class="ln" d="M438 66H466" marker-end="url(#ar)"/>
+<path class="ln" d="M710 66H738" marker-end="url(#ar)"/>
+<path class="ln" d="M924 66H896" marker-end="url(#ar)"/>
+<rect x="14" y="136" width="1052" height="142" rx="8" class="inner"/>
+<text x="40" y="162" text-anchor="start" class="b">贴上用户给的编号 7f3c…91be：这一次请求在每个服务里的日志，按时间排好</text>
+<text x="40" y="190" text-anchor="start">10:02:11.221</text>
+<text x="150" y="190" text-anchor="start">用户中心</text>
+<text x="230" y="190" text-anchor="start">GET /api/v1/me/permissions　　200　　12 毫秒</text>
+<text x="40" y="214" text-anchor="start" class="bad">10:02:13.498</text>
+<text x="150" y="214" text-anchor="start" class="bad">报表</text>
+<text x="230" y="214" text-anchor="start" class="bad">连不上分析库：等连接等了 2,000 毫秒　← 错在这里</text>
+<text x="40" y="238" text-anchor="start">10:02:13.511</text>
+<text x="150" y="238" text-anchor="start">报表</text>
+<text x="230" y="238" text-anchor="start">GET /v1/boards/{board}　　500　　2,304 毫秒</text>
+<text x="40" y="262" text-anchor="start">10:02:13.514</text>
+<text x="150" y="262" text-anchor="start">网关</text>
+<text x="230" y="262" text-anchor="start">GET /report/v1/boards/{board}　　500　　2,310 毫秒</text>
+</svg>
+</div>
+<p class="cap">图 6　一行日志从写出来到能搜到，约 5 秒</p>
+<h3>收什么，不收什么</h3>
+<table>
+<tr><th></th><th>来源</th><th>说明</th></tr>
+<tr><td>收</td><td>14 个后端服务、API 网关的访问日志</td><td>自己的日志，格式统一，能按字段查</td></tr>
+<tr><td>收</td><td>七个前端、数据库、Redis、对象存储、向量库、集群内入口、沙箱的管理程序</td><td>别人的格式，原样存整行</td></tr>
+<tr class="miss"><td><b>不收</b></td><td><b>用户的沙箱和命令行会话</b></td><td>里面是用户自己的代码和数据，不该进运维的库</td></tr>
+<tr class="miss"><td><b>不存</b></td><td>口令、令牌、请求正文、对话内容</td><td>服务本来就不写；采集器再按字段名删一遍，防漏</td></tr>
+</table>
+<h3>坏了会不会丢</h3>
+<p>日志库停了，采集器把日志攒在机器的磁盘上，最多 500 MB，恢复后接着送。实测边送边停库 12 秒，100 万行一行没少。攒满了就丢最旧的，不会反过来拖慢服务。</p>
+<h3>会不会把磁盘写满</h3>
+<ul>
+<li>平时：7 天或 3 GB，哪个先到就删最早的一天。</li>
+<li>日志突然暴涨：日志库至少留最近两天，所以一天之内猛写，可能超过 3 GB。因此再加一道：<b>整个磁盘只剩 14 GB（用到 82%）时，日志库停收</b>。宁可少几行日志，也要赶在 85% 之前停下，不让 K8s 删镜像。</li>
+<li>80% 时「马上处理」已经响了，人在它停收之前就知道。</li>
+</ul>
+
+<h2 id="s8">8. 看板：一个入口，四张图</h2>
+<table>
+<tr><th>哪张</th><th>回答什么</th><th>上面有什么</th></tr>
+<tr><td>总览</td><td>现在好不好</td><td>有几条告警、哪些服务在线、出错率、任务成功率、磁盘</td></tr>
+<tr><td>服务</td><td>这个服务怎么了</td><td>14 个服务共用一张，上面选是哪个：请求量、出错率、耗时；调别人的情况；连接池、内存、重启；发布的时刻画一条竖线</td></tr>
+<tr><td>智能体与模型</td><td>任务为什么失败</td><td>完成和失败、失败原因；排队多久；每家供应商的成功率</td></tr>
+<tr><td>机器与数据</td><td>还能撑多久</td><td>磁盘、内存、CPU；数据库连接、Redis 内存、向量库；入库排队</td></tr>
+</table>
+<p>搜日志用 Grafana 自带的页面，不另做。看板写在代码仓库里，在界面上改了不会保存，免得改乱了没人知道原来是什么样。</p>
+<p><b>谁能打开</b>：单独一个域名，经 API 网关进来，用 Grafana 自己的账号登录，和现在的代码仓库站点一样。只发给平台运维；管理员的口令放机密里。指标库、日志库、告警自己没有登录功能，所以不对外开，只能从 Grafana 进。等统一登录支持标准协议了，再接过去。</p>
+
+<h2 id="s9">9. 追踪：慢在哪一段</h2>
+<p>指标说「变慢了」，日志说「这一次用了 2.3 秒」，追踪说「2.3 秒里有 2 秒在等第二条 SQL」。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 262" width="100%" role="img" aria-label="追踪瀑布">
+<text x="20" y="30" text-anchor="start" class="s">谁</text>
+<text x="250" y="30" text-anchor="middle" class="s">0</text>
+<text x="650" y="30" text-anchor="middle" class="s">1 秒</text>
+<text x="1040" y="30" text-anchor="middle" class="s">2 秒多</text>
+<text x="20" y="58" text-anchor="start">网关</text><rect x="250" y="44" width="790" height="20" rx="4" class="c1"/><text x="645" y="59" text-anchor="middle" class="s">2,310 毫秒</text>
+<text x="34" y="90" text-anchor="start">报表：打开看板</text><rect x="252" y="76" width="786" height="20" rx="4" class="c1"/><text x="645" y="91" text-anchor="middle" class="s">2,304 毫秒</text>
+<text x="48" y="122" text-anchor="start">调用户中心：查权限</text><rect x="256" y="108" width="8" height="20" rx="4" class="c3"/><text x="272" y="123" text-anchor="start" class="s">12 毫秒</text>
+<text x="48" y="154" text-anchor="start">查分析库：第一条</text><rect x="270" y="140" width="30" height="20" rx="4" class="c3"/><text x="308" y="155" text-anchor="start" class="s">80 毫秒</text>
+<text x="48" y="186" text-anchor="start">查分析库：第二条</text><rect x="304" y="172" width="700" height="20" rx="4" class="c5"/><text x="654" y="187" text-anchor="middle" class="s">2,050 毫秒 ← 慢在这里</text>
+<text x="48" y="218" text-anchor="start">拼结果</text><rect x="1006" y="204" width="30" height="20" rx="4" class="c3"/><text x="998" y="219" text-anchor="end" class="s">90 毫秒</text>
+<text x="540" y="250" text-anchor="middle" class="s">每一条横杠叫一段：从什么时候开始、用了多久、是谁引起的。缩进表示谁调的谁</text>
+</svg>
+</div>
+<p class="cap">图 7　另一次请求，成功了但用了 2.3 秒：慢在查分析库的第二条 SQL</p>
+<ul>
+<li>追踪号就是请求号，不用对照。从日志点一下就到这张图。</li>
+<li>接口、调别人、查数据库、查 Redis 自动成段；业务只补几段有意义的。段里不放 SQL 的参数、不放提示词。</li>
+<li>不可能每次都存。先让一次请求走完再决定：出错的、超过 2 秒的全留，其余 100 次留 1 次。</li>
+<li>外面带进来的追踪头不认，由网关重写。</li>
+</ul>
+<p><b>这台机器上平时不开</b>，省下内存。不开的时候，靠图 6 那样的日志已经能看出慢在哪个服务。要再往里看，就<b>临时开一阵</b>：在运营中心打开开关，几秒生效，不用重启；数据只放内存，最多 300 MB，关掉就没了。多台机器时再常开，存到磁盘，留 3 天。</p>
+
+<h2 id="s10">10. 发布后看十分钟，不对就退</h2>
+<p>现在的部署命令只看新版本起没起来。起来了、但是一用就报错的，要等人发现。装上指标以后，多盯 10 分钟：</p>
+<div class="fig">
+<svg viewBox="0 0 1080 226" width="100%" role="img" aria-label="发布后看十分钟">
+<rect x="14" y="20" width="190" height="92" rx="8" class="c1"/>
+<text x="109.0" y="53.0" text-anchor="middle" class="b">① 更新</text>
+<text x="109.0" y="71.0" text-anchor="middle" class="s">换上新镜像</text>
+<text x="109.0" y="89.0" text-anchor="middle" class="s">新副本起来了，就绪了</text>
+<rect x="232" y="20" width="250" height="92" rx="8" class="c2"/>
+<text x="357.0" y="53.0" text-anchor="middle" class="b">② 看 10 分钟</text>
+<text x="357.0" y="71.0" text-anchor="middle" class="s">每 30 秒算一次新版本的失败率</text>
+<text x="357.0" y="89.0" text-anchor="middle" class="s">和发布前 1 小时比</text>
+<rect x="510" y="20" width="270" height="92" rx="8" class="c4"/>
+<text x="645.0" y="53.0" text-anchor="middle" class="b">③ 三条都满足就退</text>
+<text x="645.0" y="71.0" text-anchor="middle" class="s">失败超过 2%；是发布前的 3 倍以上</text>
+<text x="645.0" y="89.0" text-anchor="middle" class="s">失败不少于 5 次</text>
+<rect x="808" y="20" width="258" height="92" rx="8" class="c5"/>
+<text x="937.0" y="53.0" text-anchor="middle" class="b">④ 退回上一版</text>
+<text x="937.0" y="71.0" text-anchor="middle" class="s">这次一起更新的全部退回</text>
+<text x="937.0" y="89.0" text-anchor="middle" class="s">发一条通知，附两个数和编号</text>
+<path class="ln" d="M204 66H228" marker-end="url(#ar)"/>
+<path class="ln" d="M482 66H506" marker-end="url(#ar)"/>
+<path class="ln" d="M780 66H804" marker-end="url(#ar)"/>
+<rect x="14" y="134" width="468" height="72" rx="8" class="inner"/>
+<text x="248.0" y="166.0" text-anchor="middle" class="b">例：发布前 1 小时，3,000 个请求失败 6 个 = 0.2%</text>
+<text x="248.0" y="184.0" text-anchor="middle" class="s">发布后 4 分钟，180 个请求失败 9 个 = 5%</text>
+<rect x="510" y="134" width="270" height="72" rx="8" class="inner"/>
+<text x="645.0" y="166.0" text-anchor="middle" class="b">5% > 2%；5 ÷ 0.2 = 25 倍；9 次 ≥ 5</text>
+<text x="645.0" y="184.0" text-anchor="middle" class="s">三条都满足</text>
+<rect x="808" y="134" width="258" height="72" rx="8" class="inner"/>
+<text x="937.0" y="166.0" text-anchor="middle" class="b">从发布到退回：约 5 分钟</text>
+<text x="937.0" y="184.0" text-anchor="middle" class="s">现在要等人发现、手动退</text>
+<path class="ln" d="M482 170H506" marker-end="url(#ar)"/>
+<path class="ln" d="M780 170H804" marker-end="url(#ar)"/>
+</svg>
+</div>
+<p class="cap">图 8　更新报表平台：起来了，但是出错变多，自动退回</p>
+<ul>
+<li><b>一起更新的一起退</b>。这几个版本是一起测过的，只退一个，剩下的配不上。</li>
+<li><b>没什么人用的时候</b>：10 分钟里不到 30 个请求，比不出来。命令自己把一组只读的检查跑几遍：登录页、每个服务取一次数据。检查不过也退；过了就写明「请求太少，只跑了检查」，不说成「没问题」。</li>
+<li><b>库结构不退</b>。新版本加的表和列留着，旧版本认不得也照常启动。所以改库要分两次发布：先加，等旧版本不会再用了，再删。</li>
+<li><b>指标库这时取不到</b>：不退，也不说成功，报「没盯成」，让人自己看。</li>
+</ul>
+
+<h2 id="s11">11. 这台机器装不装得下</h2>
+<p>线上是一台 4 核、16 GB 内存、79 GB 磁盘的机器，业务用掉以后，内存还剩约 6.7 GB。下面的「平时」是在本机按 2 万条指标、100 万行日志实测的，标 * 的没有实测，是估的：</p>
+<table>
+<tr><th>东西</th><th>平时用多少内存</th><th>内存上限</th><th>数据上限</th><th>镜像</th></tr>
+<tr><td>采集器</td><td>110～170 MB</td><td>250 MB</td><td>500 MB（攒着的）</td><td>0.5 GB</td></tr>
+<tr><td>指标库</td><td>95～140 MB</td><td>400 MB</td><td>2 GB</td><td>0.4 GB</td></tr>
+<tr><td>日志库</td><td>80～140 MB</td><td>300 MB</td><td>3 GB</td><td>0.05 GB</td></tr>
+<tr><td>告警</td><td>30～40 MB</td><td>64 MB</td><td>很少</td><td>0.1 GB</td></tr>
+<tr><td>看板</td><td>230～350 MB</td><td>450 MB</td><td>很少</td><td>1.1 GB</td></tr>
+<tr><td>四个取数的小程序（机器、K8s*、数据库、Redis）</td><td>约 85 MB</td><td>190 MB</td><td>—</td><td>0.2 GB</td></tr>
+<tr><td><b>合计</b></td><td><b>约 0.6～0.9 GB</b></td><td><b>约 1.7 GB</b></td><td><b>5.5 GB</b></td><td><b>约 2.4 GB</b></td></tr>
+</table>
+<ul>
+<li><b>内存</b>：就算全部顶到上限，6.7 − 1.7 = 5 GB，业务还够。机器真的不够了，K8s 先停监控，不停业务。</li>
+<li><b>磁盘</b>：最多 5.5 + 2.4 = 7.9 GB，占 10%。最近一次看磁盘是 69%，直接装会到 79%，一装上就告警。所以<b>先清掉旧的构建缓存和镜像，降到 60% 以下再装</b>。镜像已经改在云上构建，清掉以后不会再涨回来。</li>
+<li><b>看板的镜像自己打一个</b>：官方的完整版 1.9 GB，带了很多用不到的插件；瘦身版 1.1 GB，补上需要的两个。和别的镜像一样在云上构建、扫描、签名。</li>
+</ul>
+<h3>三档</h3>
+<table>
+<tr><th></th><th>不装</th><th>精简（现在这台）</th><th>完整（多台机器）</th></tr>
+<tr><td>用在</td><td>本机开发、演示</td><td>单台机器</td><td>三台以上</td></tr>
+<tr><td>有什么</td><td>日志用 K8s 自带的看</td><td>指标、日志、看板、告警、外部探测、发布后自动退回</td><td>再加常开的追踪</td></tr>
+<tr><td>留多久</td><td>—</td><td>指标 15 天，日志 7 天</td><td>指标 90 天，日志 30 天，追踪 3 天</td></tr>
+<tr><td>坏一台</td><td>—</td><td>监控跟着停，外部探测会响</td><td>指标库、告警各两份，日志有备份</td></tr>
+</table>
+<p>三档之间换，改一个部署选项。服务的代码和镜像完全一样，它不知道自己在哪一档。</p>
+
+<h2 id="s12">12. 规则也是代码：怎么改、怎么验</h2>
+<p>规则和看板都是代码仓库里的文件，跟着部署走。改一个数要说清为什么、有人看过、能退回去。唯一不在仓库里的是群机器人的地址：谁拿到都能往群里发消息，所以按机密放。</p>
+<h3>合并前自动查</h3>
+<ul>
+<li>每条规则都写了级别、影响谁、先做什么，并且有一页处理办法。缺一样，合不进去。</li>
+<li>每条规则配两份假数据：一份该响，一份不该响。例如「5 分钟 240 个请求失败 15 个」要响，「3 个失败 2 个」不能响。</li>
+<li>规则和看板里用到的指标，服务里真的有。防止改了名字，告警从此再也不响。</li>
+</ul>
+<h3>装上以后演练一遍</h3>
+<p>没响过的告警不能算有。装好当天逐条试，以后每季度挑几条再试：</p>
+<table>
+<tr><th>故意做什么</th><th>应该看到</th></tr>
+<tr><td>停掉报表平台</td><td>3 分钟左右收到「报表平台不见了」；重新启动后收到「已恢复」</td></tr>
+<tr><td>停掉用户中心</td><td>只收到一条，写着影响了谁，不是一串</td></tr>
+<tr><td>停掉指标库</td><td>约 5 分钟后，邮件里收到「监控没声音了」</td></tr>
+<tr><td>停掉 API 网关</td><td>约 3 分钟后，邮件里收到「平台打不开」</td></tr>
+<tr><td>发布一个会报错的版本</td><td>5 分钟左右自动退回，收到一条通知</td></tr>
+<tr><td>停掉日志库 1 分钟再启动</td><td>这 1 分钟的日志都在</td></tr>
+<tr><td>拿用户看到的一个编号去搜</td><td>网关和每个服务的日志都出来了</td></tr>
+</table>
+
+<h2 id="s13">13. 涉及的系统与分期</h2>
+<table>
+<tr><th>谁</th><th>要做什么</th></tr>
+<tr><td>可观测性平台（新）</td><td>指标库、日志库、告警、看板、采集器、取数的小程序；规则、看板、处理办法</td></tr>
+<tr><td>服务底座</td><td>后台任务的指标多一个「多久跑一次」；追踪的埋点和开关</td></tr>
+<tr><td>智能体、模型网关、知识库</td><td>补任务、供应商、入库排队的指标</td></tr>
+<tr><td>API 网关</td><td>给指标库开一个只读的内网口；记下「报平安」的时间，对外回一个正常或不正常；看板的域名</td></tr>
+<tr><td>建账号的任务</td><td>多两个只能看状态的账号：数据库、Redis</td></tr>
+<tr><td>部署命令</td><td>更新时自动静音；发布后盯 10 分钟；不对就退</td></tr>
+<tr><td>Langfuse</td><td>不动。只收模型调用的内容，和这里各管各的</td></tr>
+<tr><td>云厂商控制台</td><td>建两个外部探测，填收邮件的人</td></tr>
+</table>
+<h3>分四期，每一期装完就有用</h3>
+<table>
+<tr><th>期</th><th>做什么</th><th>做完以后</th></tr>
+<tr><td>一：先知道</td><td>外部探测；指标库、告警、总览和服务两张看板；17 条规则；补上三个服务的指标</td><td>坏了手机会响</td></tr>
+<tr><td>二：查得到</td><td>采集器、日志库；另外两张看板</td><td>贴编号搜出全部日志</td></tr>
+<tr><td>三：自己退</td><td>发布后盯 10 分钟</td><td>坏版本自己下线</td></tr>
+<tr><td>四：看得细</td><td>追踪的埋点和临时开关；多台机器时常开</td><td>慢在哪一条 SQL</td></tr>
+</table>
+<p>跑满一周以后，按每个服务实际用到的最高值，重新定内存上限（见 <a href="service-foundation-design.html#s9" target="_blank" rel="noopener">服务底座方案第 9 节</a>）。</p>
+</main>
+</body>
+</html>
