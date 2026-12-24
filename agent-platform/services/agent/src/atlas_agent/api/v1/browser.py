@@ -67,7 +67,7 @@ ws_router = APIRouter(tags=["browser"])
 
 
 class BrowserDisabled(Conflict):
-    kind = "browser_disabled"
+    code = "BROWSER_DISABLED"
 
 
 async def get_browser(settings: SettingsDep, redis: RedisDep) -> BrowserComponent | None:
@@ -199,7 +199,7 @@ async def browser_status(
 
 
 class BrowserNotRunning(Conflict):
-    kind = "browser_not_running"
+    code = "BROWSER_NOT_RUNNING"
 
 
 def _operates(thread: Thread, principal: Principal) -> bool:

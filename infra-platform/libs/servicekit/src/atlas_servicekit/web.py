@@ -2,7 +2,7 @@
 
 app = FastAPI(...)
 ... 各服务自己的中间件、路由 ...
-install(app)      # ★ 放在 create_app 的最后：它要在最外层
+install(app, catalog=CATALOG)      # ★ 放在 create_app 的最后：它要在最外层
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from atlas_base import (
 from atlas_lifecycle import PROBE_PATHS
 from fastapi import FastAPI
 
-from .errors import ErrorBody, ErrorTranslator
+from .errors import ErrorBody, ErrorCatalog, ErrorTranslator
 from .metrics import IN_PROGRESS, REQUEST_SECONDS, REQUESTS
 
 __all__ = ["RequestTelemetry", "install"]
@@ -38,11 +38,14 @@ _CLIENT_GONE = 499
 def install(
     app: FastAPI,
     *,
+    catalog: ErrorCatalog | None = None,
     unavailable: tuple[type[Exception], ...] = (),
     protocol: Callable[[ErrorBody], dict[str, Any]] = ErrorBody.json,
 ) -> ErrorTranslator:
-    """参数见 ErrorTranslator。"""
-    errors = ErrorTranslator(unavailable=unavailable, protocol=protocol)
+    """参数见 ErrorTranslator。catalog 是服务的 errors.CATALOG；没有自己的错误码的应用不用给。"""
+    errors = ErrorTranslator(
+        catalog=catalog or ErrorCatalog(), unavailable=unavailable, protocol=protocol
+    )
     errors.install(app)
     app.add_middleware(RequestTelemetry, errors=errors)
     return errors

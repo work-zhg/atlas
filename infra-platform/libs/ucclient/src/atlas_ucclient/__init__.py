@@ -10,11 +10,12 @@
 
 from .cache import BatchCache
 from .client import UserCenterClient, identity_headers
-from .faults import Fault, UserCenterFault
+from .faults import FORWARDED_CODES, Fault, UserCenterFault
 from .models import Accessible, AuthzSnapshot, Grant, Level
 from .snapshots import Snapshots
 
 __all__ = [
+    "FORWARDED_CODES",
     "Accessible",
     "AuthzSnapshot",
     "BatchCache",

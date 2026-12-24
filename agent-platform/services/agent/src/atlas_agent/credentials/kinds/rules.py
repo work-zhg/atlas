@@ -36,7 +36,7 @@ class InvalidCredential(AppError):
     """填的内容不合格。message 直接给用户看。"""
 
     status_code = 400
-    kind = "invalid_credential"
+    code = "INVALID_CREDENTIAL"
 
 
 class KindRule(Protocol):

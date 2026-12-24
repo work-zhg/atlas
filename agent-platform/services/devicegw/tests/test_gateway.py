@@ -362,7 +362,7 @@ async def test_browser_relay_asks_the_connector_and_passes_rejections(gateway: G
             )
             assert refused.status_code == 403
             # 连接器有自己的错误写法（已经装在别人电脑上的改不了），网关翻成平台统一的
-            assert refused.json()["code"] == "REMOTE_VIEW_OFF"
+            assert refused.json()["code"] == "DEVICE_REFUSED"
             assert refused.json()["message"] == "电脑主人关闭了远程查看画面"
             bad = await client.post(f"/internal/browser/{DEVICE}", json={"op": "exec"})
             assert bad.status_code == 422

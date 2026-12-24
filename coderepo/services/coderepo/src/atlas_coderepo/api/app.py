@@ -20,6 +20,7 @@ from atlas_tenancy import TenantIsolation
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from ..errors import CATALOG
 from ..params import coderepo_config
 from ..settings import CodeRepoSettings, get_settings
 from ..wiring import CodeRepo
@@ -74,7 +75,7 @@ def create_app(
     app.include_router(internal.router)
     mount_ops(app)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有租户」开始，由操作人依赖进入
     app.add_middleware(TenantIsolation)
     return app

@@ -63,6 +63,10 @@ jobs:
       - name: Conventions
         run: uv run python scripts/check_conventions.py
 
+      # 错误码：抛的、各服务 CATALOG 里登记的、前端判断的，三边一致
+      - name: Error codes
+        run: uv run python scripts/check_errors.py
+
       # c4-model/ 里画的表和代码里的模型一致：列、类型、能不能为空、索引；代码里有的表都要画
       - name: C4 tables match code
         run: uv run python scripts/check_c4.py

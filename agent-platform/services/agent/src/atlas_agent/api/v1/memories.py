@@ -68,7 +68,7 @@ _ORIGIN = {"via": "manage"}
 
 class MemoryNotEnabled(AppError):
     status_code = 503
-    kind = "memory_not_enabled"
+    code = "MEMORY_NOT_ENABLED"
 
 
 def _runtime(request: Request) -> MemoryRuntime:

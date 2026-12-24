@@ -39,7 +39,7 @@ SANDBOX_EXEC_FILES_MAX = 10 * 1024 * 1024
 
 
 class SandboxNotRunningError(Conflict):
-    kind = "sandbox_not_running"
+    code = "SANDBOX_NOT_RUNNING"
 
 
 class ThreadFiles:

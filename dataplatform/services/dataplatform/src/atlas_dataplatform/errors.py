@@ -6,8 +6,9 @@
 from __future__ import annotations
 
 from atlas_base import AppError
+from atlas_servicekit import ErrorCatalog
 
-__all__ = ["Conflict", "Invalid", "NotFound", "PlatformError", "Unavailable"]
+__all__ = ["CATALOG", "Conflict", "Invalid", "NotFound", "PlatformError", "Unavailable"]
 
 
 class PlatformError(AppError):
@@ -34,3 +35,27 @@ class Unavailable(PlatformError):
 
     status_code = 503
     public = True
+
+
+#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
+CATALOG = ErrorCatalog(
+    {
+        "BACKFILL_NOT_FOUND": (404, "这次补数据不存在"),
+        "BACKFILL_OVER": (409, "这次补数据已经结束了"),
+        "BATCH_NOT_FOUND": (404, "这个批次不存在"),
+        "DATE_RANGE": (422, "补数据的日期范围不对，或一次补得太多"),
+        "KMS_UNAVAILABLE": (503, "密钥管理暂时不可用，请稍后再登记"),
+        "MANIFEST_EMPTY": (422, "导出清单是空的"),
+        "READER_KEY_MISSING": (503, "没有配置往报表平台登记连接的密钥"),
+        "REPORT_REFUSED": (503, "报表平台没有接受连接的登记"),
+        "REPORT_UNREACHABLE": (503, "报表平台连不上"),
+        "RUN_ACTIVE": (409, "它或它的下游正在跑，等跑完再重跑"),
+        "RUN_NOT_FOUND": (404, "这次运行不存在"),
+        "SOURCE_NOT_FOUND": (404, "业务库不存在"),
+        "SOURCE_UNREADABLE": (422, "读不到业务库的导出清单"),
+        "TASK_UNKNOWN": (422, "没有这些任务"),
+        "TENANT_CLOSED": (409, "这个企业已经关闭，不能再开通"),
+        "TENANT_NOT_CLOSED": (409, "先关闭，再清数据"),
+        "UPSTREAM_MISSING": (422, "上游这几天还没有数据，要一起补"),
+    }
+)

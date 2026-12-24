@@ -55,7 +55,7 @@ def _by(op: OperatorStamp) -> UUID:
 
 class InvalidTemplate(AppError):
     status_code = 422
-    kind = "invalid_template"
+    code = "INVALID_TEMPLATE"
 
 
 class TemplateIn(BaseModel):

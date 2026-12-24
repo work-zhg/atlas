@@ -40,13 +40,13 @@ class PrivateKeyRejected(AppError):
     """不是一把能用的私钥。message 直接给用户看。"""
 
     status_code = 400
-    kind = "invalid_private_key"
+    code = "INVALID_PRIVATE_KEY"
 
 
 class PassphraseRequired(PrivateKeyRejected):
     """设了口令、没给口令：页面据此让用户输一次。"""
 
-    kind = "private_key_passphrase_required"
+    code = "PRIVATE_KEY_PASSPHRASE_REQUIRED"
 
 
 _PUBLIC_PREFIXES = ("ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-")

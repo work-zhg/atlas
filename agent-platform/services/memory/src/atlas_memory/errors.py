@@ -1,7 +1,6 @@
-"""领域错误。API 层统一翻译成 HTTP 响应：{"detail": 说明, "code": 错误码, "context": {...}}。
+"""领域错误。怎么翻译成响应见 atlas_servicekit.errors；会回哪些错误码登记在最后的 CATALOG。
 
-★ 带机器可读的 code：客户端按它分支（例如目标主题已被拆分时按 context.catalog 重新选主题），
-  不去匹配说明文字。
+★ 客户端按 code 分支（例如目标主题已被拆分时按 details.catalog 重新选主题），不去匹配说明文字。
 """
 
 from __future__ import annotations
@@ -9,8 +8,11 @@ from __future__ import annotations
 from typing import Any
 
 from atlas_base import AppError
+from atlas_servicekit import ErrorCatalog
+from atlas_ucclient import FORWARDED_CODES
 
 __all__ = [
+    "CATALOG",
     "Conflict",
     "Forbidden",
     "Invalid",
@@ -58,7 +60,7 @@ class Conflict(MemoryServiceError):
 
 
 class TopicGone(Conflict):
-    """写入的目标主题已被拆分（或删除）：context 里带当前主题目录，客户端据此重新选择（§3.6）。"""
+    """写入的目标主题已被拆分（或删除）：details 里带当前主题目录，客户端据此重新选择（§3.6）。"""
 
     default_code = "TOPIC_GONE"
 
@@ -74,3 +76,35 @@ class Unavailable(MemoryServiceError):
 
     status_code = 503
     default_code = "UNAVAILABLE"
+
+
+#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
+CATALOG = ErrorCatalog(
+    {
+        **FORWARDED_CODES,
+        "ALREADY_UNDONE": (409, "这次写入已经撤销过了"),
+        "BAD_KEY": (400, "实例的关联主键写得不对"),
+        "CONFLICT": (409, "和现在的状态或已有的内容冲突，见 message"),
+        "ENTRY_ACTIVE": (409, "条目本来就是有效的，不用恢复"),
+        "ENTRY_NOT_ACTIVE": (409, "条目已删除，不能移动"),
+        "ENTRY_NOT_FOUND": (404, "条目不存在"),
+        "IDEMPOTENCY_GONE": (409, "这个幂等键对应的写入已被彻底删除"),
+        "INVALID": (400, "填的内容不对，见 message"),
+        "NOT_REGISTERED": (403, "实例还没有登记归属，不能访问"),
+        "NO_PERMISSION": (403, "没有访问该实例的权限"),
+        "REVISION_NOT_FOUND": (404, "修订不存在"),
+        "SCOPE_EXISTS": (409, "作用域已存在"),
+        "SCOPE_NOT_FOUND": (404, "作用域不存在"),
+        "SPLIT_COVERAGE": (400, "分组没有正好覆盖原主题的全部有效条目"),
+        "TOPIC_EXISTS": (409, "主题已存在"),
+        "TOPIC_GONE": (409, "主题已被拆分或删除；details 里是现在的主题目录"),
+        "TOPIC_NOT_FOUND": (404, "主题不存在"),
+        "TOPIC_REQUIRED": (
+            409,
+            "原来的主题没了，要指定恢复到哪个；details.catalog 是现有的",
+        ),
+        "UNAVAILABLE": (503, "依赖的服务暂时不可用"),
+        "UNDO_STALE": (409, "这次写入之后又有新的改动，不能直接撤销；details.entries 是哪几条"),
+        "VERSION_MISMATCH": (409, "分组期间主题有新的写入，要重新分组"),
+    }
+)

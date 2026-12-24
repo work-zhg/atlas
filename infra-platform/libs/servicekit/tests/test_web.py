@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from atlas_base import SYSTEM_BUSY, AppError, current_context
-from atlas_servicekit import ErrorBody, install, internal_client
+from atlas_servicekit import ErrorBody, ErrorCatalog, install, internal_client
 from atlas_servicekit.http import observed_transport
 from fastapi import APIRouter, FastAPI, HTTPException, WebSocket
 from fastapi.responses import StreamingResponse
@@ -44,6 +44,15 @@ class Queueing(AppError):
         super().__init__("QUERY_QUEUED", "这个库正忙，几秒后再试")
 
 
+CATALOG = ErrorCatalog(
+    {
+        "NAME_TAKEN": (409, "已经有同名的"),
+        "QUERY_QUEUED": (503, "库正忙，要排队"),
+        "UPSTREAM": ((502, 504), "上游出错"),
+    }
+)
+
+
 class Body(BaseModel):
     count: int
 
@@ -75,6 +84,7 @@ def build(**options: Any) -> TestClient:
             "http": lambda: HTTPException(404, "没有这个连接"),
             "http-dict": lambda: HTTPException(409, {"reason": "locked"}),
             "http-502": lambda: HTTPException(502, "connect to 10.0.0.1 failed"),
+            "http-422": lambda: HTTPException(422, "名字不能带空格"),
         }[what]()
 
     @app.get("/stream")
@@ -97,7 +107,7 @@ def build(**options: Any) -> TestClient:
         await socket.send_text(here.request_id if here else "")
         await socket.close()
 
-    install(app, **options)
+    install(app, **{"catalog": CATALOG, **options})
     return TestClient(app)
 
 
@@ -161,17 +171,48 @@ def test_plain_http_exceptions_use_the_same_format() -> None:
     client = build()
     body = client.get("/raise/http").json()
     assert (body["code"], body["message"]) == ("NOT_FOUND", "没有这个连接")
-    assert client.get("/raise/http-dict").json()["details"] == {"reason": "locked"}
+    locked = client.get("/raise/http-dict").json()
+    assert (locked["code"], locked["details"]) == ("CONFLICT", {"reason": "locked"})
+    rejected = client.get("/raise/http-422").json()
+    assert (rejected["code"], rejected["message"]) == ("VALIDATION_FAILED", "名字不能带空格")
     unknown = client.get("/nowhere")
     assert unknown.json()["message"] == "没有这个地址"
     for r in (client.get("/raise/taken"), client.get("/raise/upstream"), unknown):
         assert set(r.json()) == {"code", "message", "details", "request_id"}
 
 
+def test_an_unregistered_code_or_status_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(ErrorCatalog, "report", said.append)
+    # 照常回给调用方，只是让人知道漏登记了
+    unknown = build(catalog=ErrorCatalog()).get("/raise/taken")
+    assert unknown.status_code == 409 and unknown.json()["code"] == "NAME_TAKEN"
+    build(catalog=ErrorCatalog({"NAME_TAKEN": (400, "已经有同名的")})).get("/raise/taken")
+    assert said == [
+        "GET /raise/taken：错误码 NAME_TAKEN 没有登记在 CATALOG 里",
+        "GET /raise/taken：错误码 NAME_TAKEN 登记的状态码是 (400,)，回的是 409",
+    ]
+
+
+def test_the_api_description_lists_what_can_go_wrong() -> None:
+    document = build().get("/openapi.json").json()
+    schemas = document["components"]["schemas"]
+    codes = schemas["ErrorCode"]
+    assert {"NAME_TAKEN", "UPSTREAM", "VALIDATION_FAILED", "INTERNAL"} <= set(codes["enum"])
+    assert "UPSTREAM（502、504）：上游出错" in codes["description"]
+    assert set(schemas["ErrorBody"]["required"]) == {"code", "message", "details", "request_id"}
+    created = document["paths"]["/v1/boards"]["post"]["responses"]
+    failed = created["default"]["content"]["application/json"]["schema"]
+    assert failed == {"$ref": "#/components/schemas/ErrorBody"}
+    # 框架默认写的那种 422 不是实际回的格式
+    assert "422" not in created and "HTTPValidationError" not in schemas
+
+
 def test_an_app_speaking_another_protocol_writes_errors_its_own_way() -> None:
     client = build(protocol=lambda body: {"error": {"message": body.message}})
     assert client.get("/raise/bug").json() == {"error": {"message": SYSTEM_BUSY}}
     assert client.get("/nowhere").json() == {"error": {"message": "没有这个地址"}}
+    assert "ErrorBody" not in client.get("/openapi.json").text
 
 
 def test_callers_read_back_what_the_other_service_said() -> None:

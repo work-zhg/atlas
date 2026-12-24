@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from atlas_base import AppError
+from atlas_servicekit import ErrorCatalog
 
 __all__ = [
+    "CATALOG",
     "Conflict",
     "Forbidden",
     "Invalid",
@@ -59,3 +61,13 @@ class ModelUnavailable(Unavailable):
     """
 
     public = True
+
+
+#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
+CATALOG = ErrorCatalog(
+    {
+        "CONFLICT": (409, "和现在的状态或已有的内容冲突，见 message"),
+        "INVALID": (400, "填的内容不对，见 message"),
+        "UNAVAILABLE": (503, "依赖的服务暂时不可用"),
+    }
+)

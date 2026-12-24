@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from ..access.control import AccessControl
 from ..access.usercenter import UserCenterGateway
+from ..errors import CATALOG
 from ..params import skill_config
 from ..settings import get_settings
 from . import admin, internal
@@ -71,7 +72,7 @@ def create_app(
     # 运营接口：技能市场，租户的停用、恢复、删除
     mount_ops(app)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有租户」开始，由 deps.verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

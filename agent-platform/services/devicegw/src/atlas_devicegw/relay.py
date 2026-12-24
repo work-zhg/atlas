@@ -349,8 +349,9 @@ def _refused(status: int, answer: Any) -> Response:
     """
     error = answer.get("error") if isinstance(answer, dict) else None
     said = error if isinstance(error, dict) else {}
-    code = str(said.get("kind") or "device_error").upper()
-    return ErrorBody.new(code, str(said.get("message") or "电脑没有说明原因")).response(status)
+    message = str(said.get("message") or "电脑没有说明原因")
+    details = {"kind": str(said["kind"])} if said.get("kind") else {}
+    return ErrorBody.new("DEVICE_REFUSED", message, details).response(status)
 
 
 def _bearer(ws: WebSocket) -> str | None:

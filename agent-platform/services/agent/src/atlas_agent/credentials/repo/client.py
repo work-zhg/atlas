@@ -40,19 +40,18 @@ logger = logging.getLogger(__name__)
 
 
 class CodeRepoUnavailable(DependencyUnavailable):
-    kind = "coderepo_unavailable"
+    code = "CODEREPO_UNAVAILABLE"
 
 
 class CodeRepoRejected(AppError):
-    """coderepo 拒绝了（4xx）：状态码和原因原样带回。"""
+    """coderepo 拒绝了（4xx）：状态码和原因原样带回，它的错误码在 details.code。"""
 
-    kind = "coderepo_rejected"
+    code = "CODEREPO_REJECTED"
 
     def __init__(self, status: int, code: str, message: str) -> None:
         super().__init__(message, code=code)
         # 422 是请求内容不对，对 Atlas 的调用方来说是 400
         self.status_code = 400 if status == 422 else status
-        self.code = code
 
 
 @dataclass(frozen=True)

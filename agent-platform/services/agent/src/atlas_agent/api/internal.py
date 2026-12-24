@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from ..deps import RedisDep, SessionDep, SettingsDep
 from ..device.registry import DeviceService
+from ..errors import InvalidPairingCode, Unauthorized
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
 
@@ -39,9 +40,7 @@ async def redeem_pairing_code(
     service = DeviceService(session, redis=redis, pairing_ttl_s=settings.device_pairing_ttl_s)
     issued = await service.redeem(body.code, body.report)
     if issued is None:
-        return JSONResponse(
-            {"error": {"kind": "invalid_code", "message": "配对码无效或已过期"}}, status_code=400
-        )
+        raise InvalidPairingCode("配对码无效或已过期")
     return JSONResponse(issued.to_json())
 
 
@@ -56,8 +55,5 @@ async def authenticate_device(
     """
     identity = await DeviceService(session).authenticate(body.token, body.report)
     if identity is None:
-        return JSONResponse(
-            {"error": {"kind": "unauthorized", "message": "设备令牌无效或设备已吊销"}},
-            status_code=401,
-        )
+        raise Unauthorized("设备令牌无效或设备已吊销")
     return JSONResponse(identity.to_json())

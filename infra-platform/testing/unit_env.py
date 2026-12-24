@@ -5,6 +5,8 @@
     其他地址     只许连本进程自己起的端口；连别的一律「连不上」
 
 每个用例开始前，数据库回到种子数据、Redis 清空。
+
+另外：接口回了没登记的错误码（或状态码和登记的不一样），用例失败。
 """
 
 from __future__ import annotations
@@ -22,6 +24,11 @@ __all__ = ["DATABASE_URL", "REDIS_URL"]
 
 DATABASE_URL = mock_pg.URL
 REDIS_URL = "redis://unit-test.invalid:6379/0"
+
+# 开发机配了代理：连本进程自己起的端口也会先绕去代理
+for _name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+    os.environ.pop(_name, None)
+    os.environ.pop(_name.lower(), None)
 
 # 配置从环境变量取地址的服务：不读开发机 .env 里的
 os.environ["DATABASE_URL"] = DATABASE_URL
@@ -94,3 +101,21 @@ def _fresh_backends() -> Iterator[None]:
     mock_pg.reset()
     _servers.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _errors_are_registered() -> Iterator[None]:
+    """每个服务会回哪些错误码写在它的 CATALOG 里（atlas_servicekit.ErrorCatalog）。
+
+    ★ 不用 monkeypatch：这里先用上它，用例自己改的环境变量就会晚于其他 fixture 收尾才还原。
+    """
+    try:
+        from atlas_servicekit import ErrorCatalog
+    except ImportError:  # 不提供接口的包
+        yield
+        return
+    unknown: list[str] = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ErrorCatalog, "report", unknown.append)
+        yield
+    assert not unknown, "\n".join(unknown)

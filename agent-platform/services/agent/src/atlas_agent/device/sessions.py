@@ -80,7 +80,7 @@ class InvalidPlacement(AppError):
     """建会话时选的设备、目录不对（接口层 400）。"""
 
     status_code = 400
-    kind = "invalid_placement"
+    code = "INVALID_PLACEMENT"
 
 
 # ═══════════════════════════════════ 运行位置 ═══════════════════════════════════
@@ -398,10 +398,10 @@ class DeviceSessions:
             raise NotFound(f"设备 {device_uuid} 不存在", device_id=str(device_uuid))
         status = await self.gateway.presence(str(device_uuid))
         if status is None:
-            raise DeviceFileError(str(DeviceOffline(device.name)), kind="device_offline")
+            raise DeviceFileError(str(DeviceOffline(device.name)), code="DEVICE_OFFLINE")
         resp = await self.gateway.files(status, "roots")
         if resp.status != 200 or not isinstance(resp.body, dict):
-            raise DeviceFileError(message_of(resp.body), status=502, kind="device_error")
+            raise DeviceFileError(message_of(resp.body), status=502)
         return ProjectList.model_validate(resp.body)
 
     # ------------------------------------------------------------------ 释放、吊销

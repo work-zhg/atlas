@@ -11,6 +11,7 @@ from atlas_lifecycle import Drain
 from atlas_servicekit import ServiceParams, install, watch_jobs
 from fastapi import FastAPI
 
+from ..errors import CATALOG
 from ..settings import PlatformSettings, get_settings
 from ..wiring import DataPlatform
 
@@ -57,5 +58,5 @@ def create_worker_app(
     app = FastAPI(title="Atlas Data Platform Worker", version="0.1.0", lifespan=lifespan)
     app.state.platform = dp
     drain.mount(app)
-    install(app)
+    install(app, catalog=CATALOG)
     return app

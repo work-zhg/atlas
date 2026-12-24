@@ -69,7 +69,7 @@ class AuthService:
 
     def _uc(self) -> UCClient:
         if self.uc is None:
-            raise UCError("uc_not_configured", "未接入用户中心", 503)
+            raise UCError("UC_NOT_CONFIGURED", "未接入用户中心", 503)
         return self.uc
 
     # ───────────────────────────── 用户投影

@@ -28,7 +28,7 @@ from ..agentplatform import AgentPlatform
 from ..collab.atlas import AtlasSessions
 from ..collab.dispatcher import InstructionDispatcher
 from ..db.session import get_sessionmaker
-from ..errors import Forbidden
+from ..errors import CATALOG, Forbidden
 from ..inbox.channels import NotifyChannel
 from ..inbox.notifier import Notifier
 from ..jobs import DispatchSweep, Notify
@@ -140,7 +140,7 @@ def create_app(
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     mount_ops(app, key, jobs)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有租户」开始
     app.add_middleware(TenantIsolation)
     return app

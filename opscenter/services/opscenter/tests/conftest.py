@@ -21,7 +21,7 @@ import pytest
 from argon2 import PasswordHasher
 from atlas_base import AppError
 from atlas_opsapi import OpsGuard
-from atlas_servicekit import install
+from atlas_servicekit import ErrorCatalog, install
 from fastapi import FastAPI, HTTPException, Request
 
 KEYS = {"usercenter": "key-uc", "alpha": "key-alpha", "beta": "key-beta", "opscenter": "key-ops"}
@@ -173,7 +173,7 @@ class FakeSystem:
             await guard.verify(request)
             return {"rest": rest, "query": dict(request.query_params)}
 
-        install(app)
+        install(app, catalog=ErrorCatalog({"DOWN": (503, "暂时不可用")}))
         return app
 
 

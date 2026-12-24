@@ -33,6 +33,7 @@ from ..db.models import (
     GwRoute,
 )
 from ..db.session import get_sessionmaker
+from ..errors import CATALOG
 from ..jobs import AccountCheck, CallRetentionJob, KeyRefresh, KmsRewrap
 from ..kms import ModelSecrets
 from ..market import DefaultAdoption
@@ -169,7 +170,7 @@ def create_app(
     app.include_router(market.MarketRouter)
     _mount_ops(app, jobs)
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     # 每个请求从「没有租户」开始：管理接口、内部接口由 verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

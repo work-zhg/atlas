@@ -26,9 +26,9 @@ class UCError(AppError):
 
     status_code = 502
 
-    def __init__(self, kind: str, message: str, status_code: int = 502) -> None:
+    def __init__(self, code: str, message: str, status_code: int = 502) -> None:
         super().__init__(message)
-        self.kind, self.code = kind, kind.upper()
+        self.code = code
         self.status_code = status_code
 
 
@@ -44,8 +44,8 @@ _STATUS = {
 
 
 def _error(fault: UserCenterFault) -> Exception:
-    code = "uc_unavailable" if fault.kind is Fault.UNAVAILABLE else fault.code or "uc_error"
-    return UCError(code.lower(), fault.message, _STATUS[fault.kind])
+    code = "UC_UNAVAILABLE" if fault.kind is Fault.UNAVAILABLE else fault.code or "UC_ERROR"
+    return UCError(code, fault.message, _STATUS[fault.kind])
 
 
 class UCClient:

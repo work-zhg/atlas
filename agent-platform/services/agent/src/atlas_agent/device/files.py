@@ -51,13 +51,13 @@ class DeviceFileError(AppError):
     """
 
     status_code = 409
-    kind = "device_files_unavailable"
+    code = "DEVICE_FILES_ERROR"
 
-    def __init__(self, message: str, *, status: int = 409, kind: str | None = None) -> None:
+    def __init__(self, message: str, *, status: int = 409, code: str | None = None) -> None:
         super().__init__(message)
         self.status_code = status
-        if kind is not None:
-            self.kind = kind
+        if code is not None:
+            self.code = code
 
 
 class FileTooLarge(DeviceFileError):
@@ -65,7 +65,7 @@ class FileTooLarge(DeviceFileError):
         super().__init__(
             f"文件有 {size / _MB:.1f} MB，超过{what}上限 {limit_mb} MB：请到电脑上直接打开",
             status=413,
-            kind="file_too_large",
+            code="FILE_TOO_LARGE",
         )
 
 
@@ -101,12 +101,12 @@ class FileAccessPolicy:
         if requester is not None and requester != thread.created_by_uuid:
             raise NotFound("会话不存在")
         if device is None or device.owner_uuid != thread.created_by_uuid:
-            raise DeviceFileError("这个会话绑定的电脑不是你的", status=403, kind="device_forbidden")
+            raise DeviceFileError("这个会话绑定的电脑不是你的", status=403, code="DEVICE_FORBIDDEN")
         if device.status != "active":
             raise DeviceFileError(
                 f"电脑「{device.name}」已被吊销，这个会话的文件看不到了，只剩对话记录",
                 status=410,
-                kind="device_revoked",
+                code="DEVICE_REVOKED",
             )
         return device
 
@@ -206,7 +206,7 @@ class DeviceFiles:
         assert self._devices is not None, "核对归属要数据库会话"
         if thread.device_uuid is None or not thread.device_project_dir:
             raise DeviceFileError(
-                "这个会话还没开始跑，电脑上还没有项目目录", status=404, kind="no_device_dir"
+                "这个会话还没开始跑，电脑上还没有项目目录", status=404, code="NO_DEVICE_DIR"
             )
         device = FileAccessPolicy.check(
             requester, thread, await self._devices.get(thread.device_uuid)
@@ -264,10 +264,10 @@ class DeviceFiles:
         if status is None:
             raise DeviceFileError(
                 f"你的电脑「{target.name}」不在线，文件暂时看不到；启动连接器后自动恢复",
-                kind="device_offline",
+                code="DEVICE_OFFLINE",
             )
         if status.owner != str(target.owner_uuid):
-            raise DeviceFileError("这台电脑不是你的", status=403, kind="device_forbidden")
+            raise DeviceFileError("这台电脑不是你的", status=403, code="DEVICE_FORBIDDEN")
         return status
 
     async def _json(self, status: DeviceStatus, op: str, **params: Any) -> dict[str, Any]:
@@ -281,10 +281,9 @@ def _error_of(resp: FileResponse, status: DeviceStatus) -> DeviceFileError:
     if resp.status == 503:
         return DeviceFileError(
             f"你的电脑「{status.name}」不在线，文件暂时看不到；启动连接器后自动恢复",
-            kind="device_offline",
+            code="DEVICE_OFFLINE",
         )
     return DeviceFileError(
         message_of(resp.body),
         status=resp.status if 400 <= resp.status < 500 else 502,
-        kind="device_files_error",
     )

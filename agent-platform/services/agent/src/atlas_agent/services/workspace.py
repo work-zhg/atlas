@@ -43,13 +43,13 @@ class UploadTooLarge(AppError):
     """单个文件超过上限，或者超出存储配额。"""
 
     status_code = 413
-    kind = "upload_too_large"
+    code = "UPLOAD_TOO_LARGE"
 
 
 class WorkspaceInUse(Conflict):
     """目录是会话的工作目录（或含有），这次操作不允许。"""
 
-    kind = "workspace_in_use"
+    code = "WORKSPACE_IN_USE"
 
 
 class WorkspaceService:

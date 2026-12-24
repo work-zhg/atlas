@@ -278,17 +278,17 @@ def _digest(receipt: str) -> str:
 
 def _rejected(exc: OpsError) -> OpsError:
     """用户中心拒绝建企业：把它的原话转给注册页，能对上表单的字段就标出来。"""
-    upstream = exc.details.get("upstream_code") or "SIGNUP_REJECTED"
+    upstream = exc.details.get("upstream_code")
     reason = exc.details.get("reason") or "注册没有成功，请检查填写的内容"
     up_field = exc.details.get("field")
     if upstream == "TENANT_CODE_EXISTS":
-        return Conflict(upstream, "企业代码已被占用，换一个", field="code")
+        return Conflict("TENANT_CODE_EXISTS", "企业代码已被占用，换一个", field="code")
     if upstream == "PASSWORD_POLICY":
-        return Invalid(upstream, reason, field="password")
+        return Invalid("PASSWORD_POLICY", reason, field="password")
     form_field = {"code": "code", "account": "account"}.get(up_field or "")
     if form_field is None and up_field == "name":
         form_field = "admin_name"
-    return Invalid(upstream, reason, field=form_field)
+    return Invalid("SIGNUP_REJECTED", reason, field=form_field, upstream_code=upstream)
 
 
 class SignupService:

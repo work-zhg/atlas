@@ -38,7 +38,7 @@ class SpaceReleased(Conflict):
     """
 
     status_code = 410
-    kind = "space_released"
+    code = "SPACE_RELEASED"
 
 
 class AttachPolicy:

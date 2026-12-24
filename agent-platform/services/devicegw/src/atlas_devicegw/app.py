@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from .binding import Upstream
 from .capability import CapabilityProxy, SessionRegistry
+from .errors import CATALOG
 from .link import AuthUnavailable, DeviceAuth, LinkServer
 from .params import gateway_config, params_engine
 from .relay import BrowserRelay, FileRelay, FileRequest, HostRelay, ViewRelay
@@ -215,7 +216,7 @@ def create_app(
         """上一版 Agent 服务还在用（滚动发布时新旧同时在跑）：下一版删。"""
         found = await request.app.state.links.presence([device])
         if device not in found:
-            return ErrorBody.new("OFFLINE", "设备不在线").response(404)
+            return ErrorBody.new("DEVICE_OFFLINE", "设备不在线").response(404)
         return JSONResponse(found[device].to_json())
 
     @app.post("/internal/devices/{device}/disconnect", dependencies=internal)
@@ -269,5 +270,5 @@ def create_app(
     )
 
     # 请求号、访问日志、指标、错误翻译
-    install(app)
+    install(app, catalog=CATALOG)
     return app
