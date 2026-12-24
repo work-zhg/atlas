@@ -209,6 +209,11 @@ body {
   font-weight: 600;
 }
 
+/* 部门名长的时候折行，不撑出卡片 */
+.uc-stat .v .ant-tag {
+  white-space: normal;
+}
+
 /* 方形图标（应用、部门、数字员工） */
 .uc-sq {
   display: inline-grid;

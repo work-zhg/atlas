@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { Icon } from "@atlas/ui";
+import { ErrorBox, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 
 import { AuthCard, AuthError, ruleList } from "@/components/auth/AuthCard";
@@ -202,7 +202,15 @@ export default function SignupPage() {
       </AuthCard>
     );
 
-  if (!status.data?.enabled)
+  if (!status.data)
+    return (
+      <AuthCard>
+        <h1 className={styles.title}>注册新企业</h1>
+        <ErrorBox error={status.error} onRetry={() => void status.refetch()} />
+      </AuthCard>
+    );
+
+  if (!status.data.enabled)
     return (
       <AuthCard>
         <h1 className={styles.title}>注册新企业</h1>

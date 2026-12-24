@@ -5,7 +5,7 @@
  * 产品自带的应用：目录随版本发布，这里只能查看（可以加内置角色）。企业自定义的角色不在这里，也看不到。
  * 企业管理员角色：内置角色里登记一个，给企业开通这个应用时授给企业的首个管理员（运营开通、自助注册一样）。
  */
-import { colorOf, DataTable, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
+import { colorOf, DataTable, ErrorBox, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -29,7 +29,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import type { AppUpdate, CatalogSource, DataTypeCreate, MenuCreate, OpCreate, RoleCreate } from "@atlas/api-types/usercenter";
 
-import { AppIcon, type AppInfo, dateTime, ErrorBox, OBSERVER_TIP, OneTimeSecret, OWNER_TIP, SquareIcon, uc, UC, useAccess } from "@atlas/ops-ui";
+import { AppIcon, type AppInfo, dateTime, OBSERVER_TIP, OneTimeSecret, OWNER_TIP, SquareIcon, uc, UC, useAccess } from "@atlas/ops-ui";
 
 import type { DataTypeInfo, MenuInfo, OpInfo, RoleInfo } from "@/lib/types";
 

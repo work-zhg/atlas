@@ -50,9 +50,9 @@ export function PersonCell({ name, account, digital, extra }: { name: string; ac
   return (
     <div className="uc-row" style={{ gap: 10 }}>
       <PersonAvatar name={name} digital={digital} />
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: "6em" }}>
         <div className="uc-row" style={{ gap: 6 }}>
-          <b className="uc-nw">{name}</b>
+          <b>{name}</b>
           {extra}
         </div>
         <div className="uc-sub">{account}</div>

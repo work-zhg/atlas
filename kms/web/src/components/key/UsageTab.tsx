@@ -1,7 +1,7 @@
 "use client";
 
 /** 密钥详情 · 用量：近 14 天每天解密次数；按调用方、按版本的近 24 小时。都从审计记录现算，不另存计数。 */
-import { DataTable } from "@atlas/ui";
+import { DataTable, ErrorBox } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "antd";
 
@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { date, fmtN } from "@/lib/format";
 import type { CallerStat, KeyDetail, VersionRow } from "@/lib/types";
 
-import { ErrorBox, VersionTag } from "../common";
+import { VersionTag } from "../common";
 
 export function UsageTab({ k }: { k: KeyDetail }) {
   const usage = useQuery({

@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  DataTable,
-  errorText,
-  Icon,
-  PAGE_SIZE,
-  PageHead,
-  PersonAvatar,
-  RowActions,
-  useDebounced,
-  usePaging,
-} from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, PageHead, PersonAvatar, RowActions, useDebounced, usePaging } from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Dropdown, Empty, Form, Input, Modal, Select, Space, Switch, Tag, Tree, TreeSelect } from "antd";
 import { useRouter } from "next/navigation";
@@ -118,6 +108,7 @@ export default function OrgPage() {
   }
 
   const d = detail.data;
+  const failed = tree.error ?? detail.error;
   const deptName = new Map((tree.data ?? []).map((x) => [x.id, x.name]));
   return (
     <>
@@ -129,7 +120,9 @@ export default function OrgPage() {
             {can("org:manage") && d && <Button type="text" title={`在「${d.name}」下新建部门`} icon={<Icon name="plus" />} onClick={() => setForm("new")} />}
           </div>
           <div className="uc-panel-body">
-            {treeData.length > 0 ? (
+            {tree.isLoadingError ? (
+              <ErrorBox error={tree.error} onRetry={() => void tree.refetch()} />
+            ) : treeData.length > 0 ? (
               <Tree
                 key={expanded ? "search" : "all"}
                 blockNode
@@ -145,7 +138,8 @@ export default function OrgPage() {
           </div>
         </div>
         <Space direction="vertical" size={14} style={{ width: "100%", minWidth: 0 }}>
-          <Card loading={!d}>
+          <Card loading={!d && !failed}>
+            {!d && <ErrorBox error={failed} onRetry={() => void refresh()} />}
             {d && (
               <>
                 <div className="uc-sub">{d.path.join(" / ")}</div>
@@ -251,15 +245,15 @@ export default function OrgPage() {
               inset
               rowKey="id"
               loading={members.isLoading}
-              error={members.error}
-              onRetry={() => void members.refetch()}
+              error={members.error ?? tree.error}
+              onRetry={() => void refresh()}
               pagination={pagination(members.data?.total)}
               dataSource={members.data?.items ?? []}
               empty="这个部门还没有成员：「调入成员」把已有的人调进来，或者新建用户"
               onOpen={(u) => router.push(`/users/${u.id}`)}
               columns={[
                 { title: "成员", render: (_, u) => <PersonCell name={u.name} account={u.account} extra={u.is_leader && <Tag color="purple">负责人</Tag>} /> },
-                ...(includeSub ? [{ title: "部门", render: (_: unknown, u: DeptMember) => <span className="uc-nw">{deptName.get(u.dept_id ?? "")}</span> }] : []),
+                ...(includeSub ? [{ title: "部门", render: (_: unknown, u: DeptMember) => deptName.get(u.dept_id ?? "") }] : []),
                 { title: "岗位", render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
                 { title: "状态", render: (_, u) => <StatusTag status={u.status} /> },
                 {

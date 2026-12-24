@@ -11,7 +11,7 @@
  *   「新建对话」也带它进来）。建对话时定下、之后不能换。
  * ★ 本机 CLI 智能体：输入框里选电脑和项目目录（DevicePickers），建对话时定下、之后不能换。
  */
-import { errorText } from "@atlas/ui";
+import { ErrorBox, errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Result, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -126,6 +126,15 @@ export function HomePage() {
     return (
       <div className={styles.hero}>
         <Skeleton active style={{ maxWidth: 640 }} />
+      </div>
+    );
+  }
+
+  const failedQ = [defaultQ, agentsQ].find((q) => q.isLoadingError);
+  if (!agentId && failedQ) {
+    return (
+      <div className={styles.hero}>
+        <ErrorBox error={failedQ.error} onRetry={() => void Promise.all([defaultQ.refetch(), agentsQ.refetch()])} />
       </div>
     );
   }

@@ -5,17 +5,7 @@
  *
  * ★ 公开服务谁都能用；私有服务要有人给你的 Key 授权（可以细到工具）。管理员能接入新服务。
  */
-import {
-  CardGrid,
-  CountFilter,
-  EmptyState,
-  errorText,
-  Icon,
-  ItemCard,
-  ListToolbar,
-  PageHead,
-  SearchInput,
-} from "@atlas/ui";
+import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, Icon, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Radio, Segmented, Skeleton, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState } from "react";
@@ -141,10 +131,10 @@ function ServicesList({ me }: { me: GwMe }) {
         </>
       }
     >
-      {servicesQ.error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(servicesQ.error)} />}
+      <ErrorBox error={servicesQ.error} onRetry={() => void servicesQ.refetch()} />
       {servicesQ.isPending ? (
         <Skeleton active paragraph={{ rows: 6 }} />
-      ) : rows.length === 0 ? (
+      ) : servicesQ.isLoadingError ? null : rows.length === 0 ? (
         <EmptyState>
           {q ? "没有找到，换个关键词试试" : scope === "mine" ? "你还没有管理的服务" : "还没有你能用的服务"}
         </EmptyState>

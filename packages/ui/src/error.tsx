@@ -7,6 +7,7 @@
  * 服务端出的错（5xx）用户处理不了，只说「系统忙不过来了」，后面跟一个编号：点一下复制，发给运维
  * 就能搜到这次请求在所有服务里的日志。用户自己能处理的（4xx）说明已经写清楚了，不带编号。
  */
+import { Alert, Button } from "antd";
 import type { MouseEvent, ReactNode } from "react";
 import { useState } from "react";
 
@@ -30,8 +31,12 @@ export function reportId(error: unknown): string {
   return status >= 500 ? requestId : "";
 }
 
+/** 抓到的错误：异常，或者类型未知的（catch 里拿到的 unknown，判过空以后是 {}）。别的对象（比如校验查出的
+ * 问题）传进来是写错了，会显示成 [object Object]，所以让它编译不过。 */
+type Caught<T> = {} extends T ? T : T extends Error | null | undefined ? T : never;
+
 /** 给人看的一句话。lead 是前半句，如「没有保存成功：」。 */
-export function errorText(error: unknown, lead = ""): ReactNode {
+export function errorText<T>(error: T & Caught<T>, lead = ""): ReactNode {
   const text = lead + (error instanceof Error ? error.message : String(error));
   const id = reportId(error);
   return id ? (
@@ -41,6 +46,30 @@ export function errorText(error: unknown, lead = ""): ReactNode {
     </>
   ) : (
     text
+  );
+}
+
+/**
+ * 取数失败时占住内容的位置：写明原因，给「重试」。没有错误时什么都不显示。
+ *
+ * ★ 还没取到过数据就失败了，只显示它，不要同时说「还没有 xx」「没有权限」：用户会以为东西丢了。
+ */
+export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  if (!error) return null;
+  return (
+    <Alert
+      type="error"
+      showIcon
+      message={errorText(error)}
+      action={
+        onRetry && (
+          <Button size="small" onClick={onRetry}>
+            重试
+          </Button>
+        )
+      }
+      style={{ marginBottom: 16 }}
+    />
   );
 }
 

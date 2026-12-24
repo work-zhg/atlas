@@ -162,7 +162,12 @@ export function ThreadHistory() {
       )}
 
       {threadsQ.isPending && <div className={styles.histGroup}>加载中…</div>}
-      {!threadsQ.isPending && visible.length === 0 && (
+      {threadsQ.isLoadingError && (
+        <div className={styles.histGroup} role="alert">
+          没有取到对话：{errorText(threadsQ.error)} <a onClick={() => void threadsQ.refetch()}>重试</a>
+        </div>
+      )}
+      {threadsQ.isSuccess && visible.length === 0 && (
         <div className={styles.histGroup}>{query ? "没有找到" : "还没有对话"}</div>
       )}
 

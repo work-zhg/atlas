@@ -5,12 +5,12 @@
  * 只有第 3 步（重新包材料）在页面上点（「全部密钥」Owner），其余是运维在 Secret 和部署上做。
  * 旧根密钥包着 0 份时提示「可以从 Secret 里去掉」；库里有材料、文件里却没有那把根密钥时标红。
  */
-import { DataTable, Icon, PageHead } from "@atlas/ui";
+import { DataTable, ErrorBox, Icon, PageHead } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Modal, Tag } from "antd";
 import { useState } from "react";
 
-import { ErrorBox, Mono, TipButton } from "@/components/common";
+import { Mono, TipButton } from "@/components/common";
 import { api } from "@/lib/api";
 import type { RootStatus } from "@/lib/types";
 

@@ -1,19 +1,13 @@
 "use client";
 
-/** kms-ui 各页共用的小件：错误、方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
+/** kms-ui 各页共用的小件：方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
  *  样子对着原型 agent-platform/doc/prototype/kms.html。 */
-import { errorText, Icon, type IconName } from "@atlas/ui";
-import { Alert, Input, Tag, Tooltip } from "antd";
+import { Icon, type IconName } from "@atlas/ui";
+import { Input, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
 import { OP_ORDER, OP_TEXT, VSTATE } from "@/lib/format";
 import type { Op, VersionState } from "@/lib/types";
-
-
-export function ErrorBox({ error }: { error: unknown }) {
-  if (!error) return null;
-  return <Alert type="error" showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
-}
 
 /** 方形图标（密钥、指标卡） */
 export function Sq({ icon, color = "#0f766e", size = 36 }: { icon: IconName; color?: string; size?: number }) {

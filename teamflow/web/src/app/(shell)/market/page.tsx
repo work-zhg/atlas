@@ -11,7 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
-import { Empty, Icon, Loading, Page } from "@/components/ui";
+import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
 import { MARKET_STATUS } from "@/lib/format";
 import { useMarket, useTemplates } from "@/lib/queries";
@@ -58,6 +58,8 @@ export default function MarketPage() {
       />
       {market.isPending ? (
         <Loading />
+      ) : market.isLoadingError ? (
+        <LoadError error={market.error} onRetry={() => void market.refetch()} />
       ) : !market.data?.items.length ? (
         <div className="card">
           <Empty icon="grid" title="这个分类还没有模板" />

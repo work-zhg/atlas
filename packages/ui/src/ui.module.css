@@ -82,6 +82,14 @@
 }
 
 /* ---------- 表格 ---------- */
+.table :global(.ant-table-content) {
+  overflow-x: auto;
+}
+
+.table :global(.ant-table-thead > tr > th) {
+  white-space: nowrap;
+}
+
 .frame {
   background: var(--bg-1);
   border: 1px solid var(--line);

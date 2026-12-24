@@ -7,7 +7,7 @@
  *   接口地址与身份头由外层 <AtlasClientProvider> 注入；嵌入方差异只经 props 表达
  *   （只读、头部右侧的按钮、流状态回调），不在这里写任何嵌入方的业务。
  */
-import { errorText } from "@atlas/ui";
+import { ErrorBox, errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Tag } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -283,11 +283,20 @@ export function ThreadConversation({
               )}
             </>
           ) : (
-            <span style={{ color: "var(--fg-3)", fontSize: 13 }}>加载会话…</span>
+            <span style={{ color: "var(--fg-3)", fontSize: 13 }}>{threadQ.isLoadingError ? "对话" : "加载会话…"}</span>
           )}
         </div>
         {headerExtra && <div style={{ marginLeft: "auto" }}>{headerExtra}</div>}
       </header>
+      )}
+
+      {(threadQ.isLoadingError || messagesQ.isLoadingError) && (
+        <div style={{ maxWidth: 820, margin: "var(--s-5) auto 0", padding: "0 var(--s-6)", width: "100%" }}>
+          <ErrorBox
+            error={threadQ.error ?? messagesQ.error}
+            onRetry={() => void Promise.all([threadQ.refetch(), messagesQ.refetch()])}
+          />
+        </div>
       )}
 
       <MessageStream

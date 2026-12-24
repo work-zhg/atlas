@@ -3,12 +3,12 @@
 /**
  * 数据平台 · 批次：每个主题的数据到哪天了，每天的批次成没成。点一个批次看里面的任务。
  */
-import { DataTable, ListToolbar, PageHead, usePaging } from "@atlas/ui";
+import { DataTable, ErrorBox, ListToolbar, PageHead, usePaging } from "@atlas/ui";
 import { Segmented, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
-import { dateTime, ErrorBox } from "@atlas/ops-ui";
+import { dateTime } from "@atlas/ops-ui";
 import { BatchDrawer } from "@/components/BatchDrawer";
 import { BatchTag, elapsed } from "@/components/tags";
 import { useBatches, useOverview, type Batch, type BatchKind, type Overview } from "@/lib/pipeline";

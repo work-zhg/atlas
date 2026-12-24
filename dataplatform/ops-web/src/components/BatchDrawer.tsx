@@ -4,11 +4,11 @@
  * 一个批次：这一天的每个任务跑到哪了。展开一行看每次尝试（读了多少、写了多少、为什么失败）和检查结果；
  * 失败的、要重算的可以重跑，默认连同它的下游。
  */
-import { DataTable, errorText, RowActions } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, RowActions } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Checkbox, Drawer, Spin, Tag } from "antd";
 
-import { dateTime, ErrorBox } from "@atlas/ops-ui";
+import { dateTime } from "@atlas/ops-ui";
 import { LAYER, useBatch, usePipeline, useRun, type Run } from "@/lib/pipeline";
 
 import { BatchTag, FAILURE, RunTag, count, elapsed } from "./tags";

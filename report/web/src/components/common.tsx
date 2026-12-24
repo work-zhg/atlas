@@ -1,17 +1,11 @@
 "use client";
 
-/** 各页共用的小件：错误、头像、字段类型标、取不到数的说明。 */
-import { errorText, Icon, type IconName } from "@atlas/ui";
-import { Alert, Tooltip } from "antd";
+/** 各页共用的小件：头像、字段类型标、取不到数的说明。 */
+import { Icon, type IconName } from "@atlas/ui";
+import { Tooltip } from "antd";
 import type { ReactNode } from "react";
 
 import type { Failure, FieldKind } from "@/lib/types";
-
-
-export function ErrorBox({ error }: { error: unknown }) {
-  if (!error) return null;
-  return <Alert type="error" showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
-}
 
 const KIND_MARK: Record<FieldKind | "metric", [string, string]> = {
   time: ["日", "时间"],

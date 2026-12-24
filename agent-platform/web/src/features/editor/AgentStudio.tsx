@@ -7,7 +7,7 @@
  * ★ 名称、描述、头像点头像改，立即生效（不是配置，不走版本）；共享、历史版本、发布在右上角。
  * ★ 页面只讲能做什么，不讲实现：工具英文名、执行形态这类概念不出现在这里。
  */
-import { errorText, Icon, type IconName, LoadMore } from "@atlas/ui";
+import { ErrorBox, errorText, Icon, type IconName, LoadMore } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -634,21 +634,25 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const models = modelsQ.data?.data ?? [];
   const modelInfo = useMemo(() => models.find((m) => m.model === spec?.model.model), [models, spec?.model.model]);
 
-  if (detailQ.isPending || !spec) {
+  if (detailQ.isLoadingError) {
+    const hidden = detailQ.error instanceof ApiError && detailQ.error.status < 500;
+    return (
+      <div className={styles.studio} style={{ padding: 32 }}>
+        {hidden ? (
+          <Alert type="error" showIcon message="智能体不存在，或你没有权限查看" />
+        ) : (
+          <ErrorBox error={detailQ.error} onRetry={() => void detailQ.refetch()} />
+        )}
+      </div>
+    );
+  }
+  if (!detail || !spec) {
     return (
       <div className={styles.studio} style={{ padding: 32 }}>
         <Skeleton active paragraph={{ rows: 10 }} />
       </div>
     );
   }
-  if (!detail) {
-    return (
-      <div className={styles.studio} style={{ padding: 32 }}>
-        <Alert type="error" showIcon message="智能体不存在，或你没有权限查看" />
-      </div>
-    );
-  }
-
   const isOwner = detail.my_level === "OWNER";
   const canEdit = isOwner || (detail.my_level === "WRITE" && detail.auth_subject === "user");
   const readOnly = !canEdit;

@@ -4,7 +4,7 @@
  * 知识集列表（doc/design/knowledge-set-design.html）。智能体按知识集用知识：建智能体时选知识集，
  * 看到的介绍由知识集的维护人写。知识库都建在知识集里。
  */
-import { Alert, App, Button, Form, Input, Modal, Select, Skeleton, Tag, Typography } from "antd";
+import { App, Button, Form, Input, Modal, Select, Skeleton, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -17,6 +17,7 @@ import {
   CountFilter,
   DataTable,
   EmptyState,
+  ErrorBox,
   errorText,
   Icon,
   ItemCard,
@@ -45,7 +46,7 @@ export function KnowledgeListPage() {
   const [sort, setSort] = useState<Sort>("updated");
   const [creating, setCreating] = useState(false);
   const [uploadPick, setUploadPick] = useState(false);
-  const { data, isPending, error } = useKnowledgeSets();
+  const { data, isPending, isLoadingError, error, refetch } = useKnowledgeSets();
   // 同一个搜索框也按文件名找文档（跨库，后端查）：知识集只是目录，要找的往往是那份文件
   const query = useDebounced(keyword.trim(), 300);
   const found = useDocumentSearch(query);
@@ -115,10 +116,10 @@ export function KnowledgeListPage() {
       }
     >
       {uploadPick && <UploadTargetModal sets={data?.data ?? []} onClose={() => setUploadPick(false)} />}
-      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={errorText(error)} />}
+      <ErrorBox error={error} onRetry={() => void refetch()} />
       {isPending ? (
         <Skeleton active />
-      ) : list.length === 0 && docs.length === 0 ? (
+      ) : isLoadingError && docs.length === 0 ? null : list.length === 0 && docs.length === 0 ? (
         <EmptyState
           action={
             !keyword && (

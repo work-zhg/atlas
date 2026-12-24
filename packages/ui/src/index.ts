@@ -8,7 +8,7 @@
 export { avatarText, colorOf, PersonAvatar } from "./avatar";
 export { copyText } from "./clipboard";
 export { CardGrid, EmptyState, ItemCard, type ItemCardProps } from "./card";
-export { errorText, reportId } from "./error";
+export { ErrorBox, errorText, reportId } from "./error";
 export { CountFilter, ListToolbar, PageHead, type PageHeadProps, SearchInput } from "./head";
 export { LOCAL_PAGING, PAGE_SIZE, useDebounced, usePaging } from "./hooks";
 export { Icon, type IconName, type IconProps } from "./icon";

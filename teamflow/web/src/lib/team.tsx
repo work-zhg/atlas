@@ -16,8 +16,11 @@ import type { Team } from "./types";
 const KEY = "teamflow.team";
 
 interface TeamState {
-  /** 没有 = 我不在任何团队里（loading 结束之后） */
+  /** 没有 = 我不在任何团队里（loading 结束之后，且没有 error） */
   team: Team | undefined;
+  /** 团队没取到：不能当成「不在任何团队里」 */
+  error: unknown;
+  retry: () => void;
   setTeam: (id: string) => void;
   loading: boolean;
 }
@@ -36,7 +39,10 @@ export function TeamProvider({ children }: { children: ReactNode }) {
   const usable = chosen.data?.status === "active" ? chosen.data : undefined;
   const loading = first.isPending || (!!picked && chosen.isPending);
   const team = loading ? undefined : (usable ?? first.data?.data[0]);
-  const value = useMemo(() => ({ team, setTeam, loading }), [team, setTeam, loading]);
+  const error = team ? null : first.error;
+  const { refetch } = first;
+  const retry = useCallback(() => void refetch(), [refetch]);
+  const value = useMemo(() => ({ team, setTeam, loading, error, retry }), [team, setTeam, loading, error, retry]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

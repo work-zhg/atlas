@@ -9,14 +9,14 @@
  * ★ 归租户模块：看要只读，改要读写。按版本号保存：别人先改过，要刷新后再改。
  * ★ 注册出来的企业和运营开通的一样：停用、延期、关闭都在租户页做；自助注册的不补发临时密码。
  */
-import { DataTable, ListToolbar, PageHead, SearchInput, useDebounced } from "@atlas/ui";
+import { DataTable, ErrorBox, ListToolbar, PageHead, SearchInput, useDebounced } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Switch, Tabs, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { api, capacityOps, dateTime, ErrorBox, OBSERVER_TIP, type Quota, QuotaEditor, quotasBody, quotasForm, TENANT_MODULE, uc, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
+import { api, capacityOps, dateTime, OBSERVER_TIP, type Quota, QuotaEditor, quotasBody, quotasForm, TENANT_MODULE, uc, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
 
 import type { SignupRecord, SignupSettings, SignupStatus } from "@/lib/types";
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";

@@ -1,19 +1,13 @@
 "use client";
 
-/** coderepo-ui 各页共用的小件：错误、头像、成员单元格、实例标志、提示。样子对着原型
+/** coderepo-ui 各页共用的小件：头像、成员单元格、实例标志、提示。样子对着原型
  *  agent-platform/doc/prototype/coderepo.html。 */
-import { errorText, Icon, type IconName, PersonAvatar } from "@atlas/ui";
-import { Alert, Tag, Tooltip } from "antd";
+import { Icon, type IconName, PersonAvatar } from "@atlas/ui";
+import { Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
 
 import { KIND_LOOK } from "@/lib/format";
 import type { HostKind, Subject } from "@/lib/types";
-
-
-export function ErrorBox({ error }: { error: unknown }) {
-  if (!error) return null;
-  return <Alert type="error" showIcon message={errorText(error)} style={{ marginBottom: 16 }} />;
-}
 
 /** 成员单元格：头像、名字、数字员工 / 已离职标签，下面一行写所有者或邮箱 */
 export function Who({ s, size = 28, sub }: { s: Subject; size?: number; sub?: ReactNode }) {

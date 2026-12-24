@@ -14,12 +14,12 @@
  * ★ 参数要登记：登记了什么，企业的调用方就能传什么；上游是哪家厂商、用哪种写法写成它的字段，
  *   在「上游」里选参数写法（写法本身在「参数写法」页维护）。
  */
-import { DataTable, errorText, Icon, PageHead, useDebounced } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText, Icon, PageHead, useDebounced } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Drawer, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Tag, Tooltip } from "antd";
 import { type ReactNode, useState } from "react";
 
-import { allActiveTenantIds, dateTime, ErrorBox, OBSERVER_TIP, useAccess, useSystems, useTenants, withCapability } from "@atlas/ops-ui";
+import { allActiveTenantIds, dateTime, OBSERVER_TIP, useAccess, useSystems, useTenants, withCapability } from "@atlas/ops-ui";
 
 import type { MarketModelPatch, OpsMarketModel, ProbeResult } from "@/lib/types";
 import { effortOptions, INTERFACE_LABEL, ParamSpecsEditor, THINKING_LABEL, THINKING_OPTIONS } from "@atlas/model-params-ui";

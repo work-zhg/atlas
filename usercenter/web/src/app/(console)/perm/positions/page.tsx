@@ -51,7 +51,7 @@ export default function PositionsPage() {
             title: "岗位",
             render: (_, p) => (
               <>
-                <b className="uc-nw">{p.name}</b>
+                <b>{p.name}</b>
                 <div className="uc-sub uc-mono">{p.code}</div>
               </>
             ),
@@ -73,6 +73,7 @@ export default function PositionsPage() {
           },
           {
             title: "授予给",
+            minWidth: 200,
             render: (_, p) =>
               p.grants.length ? (
                 <span>

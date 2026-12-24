@@ -4,7 +4,7 @@
  * 确认邮箱匹配：打开时现取实例的全部账号，和用户中心的成员按邮箱比，列出没对应、没被否认过的。
  * ★ 邮箱一致只是候选：邮箱可能被复用（离职员工的邮箱分给了新人），一定要人确认。点「不是」也记下来。
  */
-import { DataTable, errorText } from "@atlas/ui";
+import { DataTable, ErrorBox, errorText } from "@atlas/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, App, Button, Modal } from "antd";
 import { useState } from "react";
@@ -13,7 +13,7 @@ import { api } from "@/lib/api";
 import { guard } from "@/lib/session";
 import type { Candidate, Instance } from "@/lib/types";
 
-import { ErrorBox, Tip, Who } from "./common";
+import { Tip, Who } from "./common";
 
 export function CandidatesModal({
   open,

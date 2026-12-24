@@ -6,7 +6,7 @@
  * ★ 已归档的不混在列表里，从「已归档」进；类型不做筛选维度（Claude Code 驱动的只在卡片上打个标签）。
  * ★ 创建是弹窗：名称 + 从哪个模板开始，建好直接进编辑页。
  */
-import { CardGrid, CountFilter, EmptyState, errorText, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Select, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
@@ -74,6 +74,7 @@ function CreateModal({ onClose }: { onClose: () => void }) {
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：合同审阅助手" maxLength={64} autoFocus />
       <div style={{ fontWeight: 600, margin: "16px 0 6px" }}>从哪里开始</div>
       {templatesQ.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
+      <ErrorBox error={templatesQ.error} onRetry={() => void templatesQ.refetch()} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         {templates.map((t) => (
           <div
@@ -201,7 +202,7 @@ function AgentsPage() {
   }, [listQ.data, archivedQ.data, archivedView, keyword, sort, defaultId, scope]);
 
   const archivedCount = (archivedQ.data?.data ?? []).filter((a) => a.status === "archived").length;
-  const loading = archivedView ? archivedQ.isPending : listQ.isPending;
+  const shownQ = archivedView ? archivedQ : listQ;
 
   return (
     <PageFrame
@@ -257,8 +258,10 @@ function AgentsPage() {
         )
       }
     >
-      {loading ? (
+      {shownQ.isPending ? (
         <Skeleton active paragraph={{ rows: 6 }} />
+      ) : shownQ.isLoadingError ? (
+        <ErrorBox error={shownQ.error} onRetry={() => void shownQ.refetch()} />
       ) : agents.length === 0 ? (
         <EmptyState
           action={

@@ -225,7 +225,7 @@ function ProjectList({ current }: { current: string | undefined }) {
 
 /** 换当前团队。团队多（超过一页）时出搜索框，按名字找 */
 function TeamSwitch() {
-  const { team, loading, setTeam } = useCurrentTeam();
+  const { team, loading, setTeam, error } = useCurrentTeam();
   const [keyword, setKeyword] = useState("");
   const q = useDebounced(keyword.trim(), 300);
   const teams = useTeams(q);
@@ -240,7 +240,7 @@ function TeamSwitch() {
       <Dropdown
         trigger={["click"]}
         onOpenChange={(open) => !open && setKeyword("")}
-        dropdownRender={(menu) => (
+        popupRender={(menu) => (
           <div className={styles.teamMenu}>
             {searchable && (
               <Input
@@ -282,7 +282,7 @@ function TeamSwitch() {
       >
         <button type="button" className="row" style={{ border: "1px solid var(--line)", background: "var(--bg-1)", borderRadius: 8, height: 30, padding: "0 10px", cursor: "pointer", fontWeight: 550 }}>
           <Icon name="users" size={14} />
-          {team?.name ?? (loading ? "…" : "还没有团队")}
+          {team?.name ?? (loading ? "…" : error ? "没有取到团队" : "还没有团队")}
           <Icon name="down" size={14} />
         </button>
       </Dropdown>
