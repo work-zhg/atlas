@@ -21,14 +21,14 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：数据平台",
-  "description": "第一期。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；运维页面做成运营中心的一个模块，所以它没有自己的前端。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "第一期。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；它只有给运维用的运营应用（和其他系统的一样，接口经运营中心转发）。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "elements": [
     {
       "id": "operator",
       "kind": "person",
       "name": "平台数据运维",
       "color": "#297e06",
-      "description": "系统租户里的人，在运营中心的「数据平台」模块里看批次、失败原因，重跑、补数据。只看得到行数和状态，看不到数据本身。",
+      "description": "系统租户里的人，在数据平台的运营应用里看批次、失败原因，重跑、补数据。只看得到行数和状态，看不到数据本身。",
       "at": [
         1.35,
         -0.15

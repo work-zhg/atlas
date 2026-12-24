@@ -9,19 +9,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ant-design/icons": "^6.0.0",
-    "@ant-design/nextjs-registry": "^1.0.2",
-    "@ant-design/v5-patch-for-react-19": "^1.0.3",
     "@atlas/api-types": "workspace:*",
-    "@atlas/appconfig-ui": "workspace:*",
-    "@atlas/jobs-ui": "workspace:*",
-    "@atlas/mcp-forms-ui": "workspace:*",
-    "@atlas/model-params-ui": "workspace:*",
+    "@atlas/ops-ui": "workspace:*",
     "@atlas/ui": "workspace:*",
     "@atlas/web-core": "workspace:*",
     "@tanstack/react-query": "^5.62.0",
     "antd": "^5.22.0",
-    "dayjs": "^1.11.13",
     "next": "^15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

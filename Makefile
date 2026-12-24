@@ -1,6 +1,6 @@
 .PHONY: up down sync hooks config config-check lint types api-types api-types-check coverage secrets arch conventions errors c4 migrations-check test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
-        ops-migrate ops-serve ops-web-dev \
+        ops-migrate ops-serve ops-web-dev ops-ui-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
         tf-migrate tf-serve tf-web-install tf-web-dev tf-dev \
         web-install web-dev web-build web-check dev
@@ -67,6 +67,8 @@ modelgw-gateway: ; uv run python -m atlas_modelgateway gateway
 ops-migrate:   ; uv run python -m atlas_opscenter migrate
 ops-serve:     ; uv run python -m atlas_opscenter serve
 ops-web-dev:   ; pnpm --filter atlas-opscenter-web dev
+# 某个系统的运营应用：make ops-ui-dev SYS=knowledge（端口见它的 package.json，接口也走 :8100）
+ops-ui-dev:    ; pnpm --filter atlas-$(SYS)-ops-web dev
 # 用户中心（设计见 c4-model/usercenter/）。库是同一 PG 上的 atlas_usercenter（make up 会建）。
 #   首次：make uc-migrate && make uc-bootstrap ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com COMPANY=星海科技
 uc-migrate:   ; uv run python -m atlas_usercenter migrate

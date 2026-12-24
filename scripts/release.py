@@ -127,7 +127,8 @@ class Deployment:
     ) -> None:
         self.root = root
         self.replacements = replacements
-        self.without = without
+        #: 没装的服务，连同它的运营页面
+        self.without = without | {f"{name}-ops-web" for name in without}
         #: 部署配置所在的目录（测试换成改过的一份）
         self.manifests = manifests or root / "deploy"
         self.images = Images(root)

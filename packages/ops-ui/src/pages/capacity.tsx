@@ -1,0 +1,172 @@
+"use client";
+
+/**
+ * 份额与容量：总量 → 企业份额 → 每人上限（每人上限由企业管理员在份额内自己定，不在这里）。
+ * 各系统各管自己的共用设施（Atlas：同时运行的对话、沙箱、工作空间存储；知识库：知识库文件），只有数字。
+ * 份额可以多分：总量占满时所有企业按先来后到排队。
+ */
+import { DataTable, errorText, Icon, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Button, Card, Tooltip } from "antd";
+import { useState } from "react";
+
+import { capacityOps } from "../api";
+import { ErrorBox, OBSERVER_TIP, QUOTA_LABEL, quotaFields, quotaText, SystemIcon } from "../common";
+import { dateTime } from "../format";
+import { OPSCENTER, opsUrl } from "../links";
+import { QuotaModal } from "../quota";
+import { useAccess, useSystems } from "../session";
+import { useTenantsById } from "../tenants";
+import type { Quota, SystemInfo, TenantQuota, Usage } from "../types";
+
+export function CapacityPage({ system: code }: { system: string }) {
+  const { data: systems } = useSystems();
+  const system = systems?.find((s) => s.code === code);
+  return (
+    <>
+      <PageHead title="份额与容量" sub="份额管的是每个企业最多能占多少共用资源。没单独定的企业用默认份额；企业里每个人的上限由企业管理员在份额内自己定" />
+      {system && <SystemCapacity system={system} />}
+    </>
+  );
+}
+
+function SystemCapacity({ system }: { system: SystemInfo }) {
+  // 份额存在各系统里：改这个系统的份额，要这个系统的模块读写
+  const acc = useAccess();
+  const admin = acc.write(system.module);
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const ops = capacityOps(system.code);
+  const total = useQuery({ queryKey: ["capacity", system.code], queryFn: () => ops.get("/capacity") });
+  const { page, pagination } = usePaging();
+  const quotas = useQuery({
+    queryKey: ["quotas", system.code, page],
+    queryFn: () => ops.get("/quotas", { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  const [editing, setEditing] = useState<"default" | TenantQuota | null>(null);
+  const defaults: Quota = quotas.data?.default ?? {};
+  const fields = quotaFields(defaults);
+  const own: TenantQuota[] = quotas.data?.tenants ?? [];
+  const names = useTenantsById(own.map((r) => r.tenant_uuid));
+  const tenantOf = (id: string) => names.data?.get(id);
+
+  async function save(put: () => Promise<unknown>, ok: string) {
+    try {
+      await put();
+      await qc.invalidateQueries({ queryKey: ["quotas", system.code] });
+      await qc.invalidateQueries({ queryKey: ["usage", system.code] });
+      message.success(ok);
+    } catch (e) {
+      message.error(errorText(e));
+      throw e;
+    }
+  }
+
+  const used: Usage = total.data?.usage ?? {};
+  const stats: [string, string][] = quotaFields(used).map((k) => [`当前用量 · ${QUOTA_LABEL[k]}`, quotaText(k, used[k])]);
+  // 知识库没有「每个实例跑几个对话」这回事
+  if (total.data && "runs_per_instance" in total.data) stats.unshift(["每个实例的并发槽位", String(total.data.runs_per_instance)]);
+
+  return (
+    <Card
+      title={
+        <div className="ops-row">
+          <SystemIcon code={system.code} size={26} />
+          {system.name}
+        </div>
+      }
+    >
+      <ErrorBox error={total.error ?? quotas.error} />
+      <div className="ops-stats" style={{ gridTemplateColumns: `repeat(${Math.max(stats.length, 1)}, minmax(0, 1fr))`, marginTop: 0 }}>
+        {stats.map(([k, v]) => (
+          <div key={k} className="ops-stat">
+            <div className="k">{k}</div>
+            <div className="v">{v}</div>
+          </div>
+        ))}
+      </div>
+      <div className="ops-def-row">
+        <b>默认份额</b>
+        {fields.map((k) => (
+          <span key={k} className="ops-chip">
+            {QUOTA_LABEL[k]} <b>{quotaText(k, defaults[k])}</b>
+          </span>
+        ))}
+        <span className="ops-grow" />
+        <Tooltip title={admin ? undefined : OBSERVER_TIP}>
+          <Button icon={<Icon name="pencil" size={14} />} disabled={!admin || !quotas.data} onClick={() => setEditing("default")}>
+            改默认份额
+          </Button>
+        </Tooltip>
+      </div>
+      <div className="ops-subhead">单独定了份额的企业 {quotas.data?.total ?? 0}</div>
+      <DataTable<TenantQuota>
+        inset
+        rowKey="tenant_uuid"
+        pagination={pagination(quotas.data?.total)}
+        loading={quotas.isLoading}
+        dataSource={own}
+        empty="没有企业单独定份额，都用默认份额"
+        columns={[
+          {
+            title: "企业",
+            render: (_, r) => {
+              const t = tenantOf(r.tenant_uuid);
+              return (
+                <a href={opsUrl(OPSCENTER, `/tenants/${r.tenant_uuid}`)}>
+                  {t ? t.name : r.tenant_uuid} {t && <span className="ops-sub ops-mono">{t.code}</span>}
+                </a>
+              );
+            },
+          },
+          ...fields.map((k) => ({
+            title: QUOTA_LABEL[k],
+            render: (_: unknown, r: TenantQuota) => (
+              <span className="ops-nw">
+                {quotaText(k, (r.usage as Usage)[k])} <span className="ops-muted">/ {quotaText(k, (r as Quota)[k])}</span>
+              </span>
+            ),
+          })),
+          { title: "改的人 · 时间", render: (_, r) => <span className="ops-muted">{r.updated_by} · {dateTime(r.updated_at)}</span> },
+          {
+            title: "",
+            align: "right",
+            render: (_, r) => (
+              <RowActions
+                items={[
+                  { key: "edit", label: "修改", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEditing(r) },
+                  {
+                    key: "default",
+                    label: "改回默认份额",
+                    disabled: !admin,
+                    hint: admin ? undefined : OBSERVER_TIP,
+                    onClick: () => void save(() => ops.put(`/quotas/${r.tenant_uuid}`, { use_default: true }), "已改回默认份额").catch(() => undefined),
+                  },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
+      {editing === "default" && quotas.data && (
+        <QuotaModal
+          title={`${system.name} · 默认份额`}
+          quota={defaults}
+          hint="留空 = 不限。改默认份额是改系统参数，有修订历史；单独定了份额的企业不受影响"
+          onSave={(body) => save(() => ops.put("/quotas/default", body), "默认份额已保存（没单独定份额的企业都跟着变）")}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing && editing !== "default" && (
+        <QuotaModal
+          title={`${system.name} · ${tenantOf(editing.tenant_uuid)?.name ?? "企业"}的份额`}
+          quota={Object.fromEntries(fields.map((k) => [k, (editing as Quota)[k] ?? null]))}
+          hint="留空 = 不限；只对这个企业生效"
+          onSave={(body) => save(() => ops.put(`/quotas/${editing.tenant_uuid}`, body), "份额已保存")}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </Card>
+  );
+}

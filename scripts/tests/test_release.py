@@ -67,7 +67,7 @@ def test_one_version_is_put_everywhere(objects: dict[str, list[dict[str, Any]]])
 
 def test_a_service_that_is_not_installed_is_left_out_everywhere() -> None:
     small = Deployment(SAMPLES, without=frozenset({"dataplatform"}))
-    assert "dataplatform" not in small.services
+    assert not {"dataplatform", "dataplatform-ops-web"} & set(small.services)
     everything = Deployment(SAMPLES)
     params = {
         d: json.loads(d.values(d.services["opscenter"])["params"]) for d in (small, everything)

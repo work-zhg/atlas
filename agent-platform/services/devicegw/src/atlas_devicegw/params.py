@@ -1,4 +1,4 @@
-"""系统参数（应用配置库 atlas_appconfig）：settings.py 里 param() 声明的字段。运营中心「系统参数」改
+"""系统参数（应用配置库 atlas_appconfig）：settings.py 里 param() 声明的字段。运营应用「系统参数」改
 （运营接口 /ops/v1/configs），ServiceParams 跟着刷新。
 
 ★ 本服务的库里只有应用配置的表：在线表、会话登记仍在 Redis（多个实例共享、带过期）。

@@ -1,0 +1,397 @@
+"use client";
+
+/**
+ * 新企业初始化（c4-model/opscenter/design-tenant-setup.html）：开通企业时 Atlas 给它准备什么 ——
+ * 要装的技能、要登记的 MCP 服务、通用助手。各系统的初始化项总览、逐项勾选在运营中心。
+ *
+ * ★ 通用助手的配置全平台一份（系统参数 setup.general_agent）：改了只影响以后建的；
+ *   已经建好的是企业自己的，不跟着变。企业引导里的「一键创建通用助手」也用这一份。
+ * ★ 开通时 Atlas 按配置装技能、在 MCP 网关替企业登记服务，再建通用助手带上它们；装不上、登记不上的
+ *   写进初始化结果，不卡住开通。
+ */
+import { KindTag } from "@atlas/mcp-forms-ui";
+import { ErrorBox, OBSERVER_TIP, SystemIcon, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
+import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, App, Button, Card, Checkbox, Form, Input, Select, Space, Switch, Tag, Tooltip } from "antd";
+import { useEffect, useState } from "react";
+
+import { agentOps, skillOps } from "@/lib/api";
+import type { GeneralAgentTemplate, McpService, McpServiceDraft } from "@/lib/types";
+import { app } from "@/ops";
+
+import { McpServiceModal } from "./McpServiceModal";
+
+export default function SetupPage() {
+  return (
+    <>
+      <PageHead title="新企业初始化" sub="开通企业时给它准备的技能、MCP 服务和通用助手。只影响以后开通的企业；做不了的跳过，不卡住开通" />
+      <SkillsCard system={app.system} />
+      <McpServicesCard system={app.system} />
+      <GeneralAgentCard system={app.system} />
+    </>
+  );
+}
+
+const APPROVAL = [
+  { value: "auto", label: "自动（危险操作才问）" },
+  { value: "manual", label: "手动（每步都问）" },
+  { value: "plan", label: "先规划" },
+];
+
+function GeneralAgentCard({ system }: { system: string }) {
+  const acc = useAccess();
+  const admin = acc.write(acc.moduleOf(system));
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const [form] = Form.useForm<GeneralAgentTemplate>();
+  const key = ["general-agent-template", system];
+  const q = useQuery({ queryKey: key, queryFn: () => agentOps(system).get("/tenant-setup/general-agent") });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  // 技能、MCP 工具从上面两块配置里选：新企业里只有它们
+  const skillsCfg = useSetupSkills(system);
+  const mcpCfg = useSetupMcp(system);
+  const installed = (skillsCfg.data?.skills ?? []).map((r) => r.split("@")[0]);
+  const chosen: string[] = Form.useWatch("skills", form) ?? [];
+  const notInstalled = skillsCfg.data ? chosen.filter((slug) => !installed.includes(slug)) : [];
+  const mcpOptions = (mcpCfg.data?.services ?? []).flatMap((svc) =>
+    svc.tools.map((t) => ({ value: `mcp:${svc.name}:${t.name}`, label: `${svc.display_name || svc.name} · ${t.name}` })),
+  );
+
+  useEffect(() => {
+    if (q.data) form.setFieldsValue(q.data.template);
+  }, [q.data, form]);
+
+  async function save(template: GeneralAgentTemplate | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await agentOps(system).put("/tenant-setup/general-agent", { template });
+      qc.setQueryData(key, out);
+      form.setFieldsValue(out.template);
+      message.success(template ? "已保存：只影响以后建的通用助手" : "已恢复内置配置");
+    } catch (e) {
+      setError(e);
+      message.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title={
+        <div className="ops-row" style={{ gap: 6 }}>
+          <SystemIcon code={system} size={20} />
+          通用助手 {q.data && (q.data.customized ? <Tag color="processing">改过</Tag> : <Tag>内置配置</Tag>)}
+        </div>
+      }
+      extra={<span className="ops-sub">全平台一份；企业引导里的「一键创建通用助手」也用这份</span>}
+    >
+      <ErrorBox error={q.error ?? error} />
+      <Form<GeneralAgentTemplate> form={form} layout="vertical" requiredMark={false} disabled={!admin} onFinish={(v) => void save({ ...q.data!.template, ...v })}>
+        <div className="ops-cols-2">
+          <Form.Item name="name" label="名称" rules={[{ required: true, message: "请输入名称" }]}>
+            <Input maxLength={128} />
+          </Form.Item>
+          <Form.Item name="description" label="说明">
+            <Input maxLength={2048} />
+          </Form.Item>
+        </div>
+        <Form.Item name="system_prompt" label="系统提示词">
+          <Input.TextArea autoSize={{ minRows: 5, maxRows: 16 }} />
+        </Form.Item>
+        <Form.Item name="tool_names" label="工具">
+          <Checkbox.Group options={(q.data?.tools ?? []).map((t) => ({ value: t.name, label: t.display_name, title: t.description }))} />
+        </Form.Item>
+        <Form.Item
+          name="skills"
+          label="技能"
+          extra={
+            notInstalled.length
+              ? `${notInstalled.join("、")} 不在「新企业的技能」里：新企业里没有，带不上`
+              : "从「新企业的技能」里选；建的时候用企业里装的最新版本，没装上的跳过。浏览器技能不用选，打开下面的「浏览器」就自动带"
+          }
+          validateStatus={notInstalled.length ? "warning" : undefined}
+        >
+          <Select
+            mode="multiple"
+            loading={skillsCfg.isLoading}
+            placeholder="从新企业的技能里选"
+            options={installed.map((slug) => ({ value: slug, label: slug }))}
+          />
+        </Form.Item>
+        <div className="ops-cols-2">
+          <Form.Item
+            name="mcp_tools"
+            label="MCP 工具"
+            extra="从「新企业的 MCP 服务」的工具里选（也可以写 mcp:服务名:工具名）；只带得上公开的服务，带不上的跳过"
+          >
+            <Select mode="tags" placeholder="如 mcp:serpapi:google_search" options={mcpOptions} tokenSeparators={[",", " "]} />
+          </Form.Item>
+          <Form.Item
+            name="browser"
+            label="浏览器"
+            valuePropName="checked"
+            extra="开了换浏览器沙箱、自动带浏览器技能（系统参数 browser.skill）；要勾 Shell，部署没开浏览器存不进去"
+          >
+            <Switch checkedChildren="开" unCheckedChildren="关" />
+          </Form.Item>
+        </div>
+        <div className="ops-cols-2">
+          <Form.Item name="knowledge_all_readable" label="知识库" valuePropName="checked" extra="开 = 能查使用者有权限的全部知识库">
+            <Switch checkedChildren="使用者能读的全部" unCheckedChildren="不查" />
+          </Form.Item>
+          <Form.Item name="approval_mode" label="审批模式">
+            <Select options={APPROVAL} />
+          </Form.Item>
+        </div>
+        <Form.Item
+          name="suggested_questions"
+          label="推荐问题"
+          extra="首页输入框下面的快捷问题，点一下填进输入框；写不依赖企业资料、装好就能做的事。每写完一条按回车"
+        >
+          <Select mode="tags" open={false} suffixIcon={null} placeholder="如 整理本周的工作周报" />
+        </Form.Item>
+        <Form.Item
+          name="model_preference"
+          label="模型偏好"
+          extra="按顺序取企业里第一个可用的全员可选对话模型；偏好的都没有，取任意一个全员可选的；一个都没有就跳过。不核对存在：各企业的模型不一样"
+        >
+          <Select mode="tags" placeholder="如 qwen4-35b-a3b" tokenSeparators={[",", " "]} />
+        </Form.Item>
+        <Space>
+          <Tooltip title={admin ? undefined : OBSERVER_TIP}>
+            <Button type="primary" htmlType="submit" loading={busy} disabled={!admin || !q.data}>
+              保存
+            </Button>
+          </Tooltip>
+          {q.data?.customized && (
+            <Button disabled={!admin || busy} onClick={() => void save(null)}>
+              恢复内置配置
+            </Button>
+          )}
+        </Space>
+      </Form>
+    </Card>
+  );
+}
+
+// ───────────────────────────── 新企业的技能、MCP 服务（Atlas 的配置）
+
+function useSetupSkills(system: string) {
+  return useQuery({
+    queryKey: ["setup-skills", system],
+    queryFn: () => agentOps(system).get("/tenant-setup/skills"),
+  });
+}
+
+function useSetupMcp(system: string) {
+  return useQuery({
+    queryKey: ["setup-mcp-services", system],
+    queryFn: () => agentOps(system).get("/tenant-setup/mcp-services"),
+  });
+}
+
+function SkillsCard({ system }: { system: string }) {
+  const acc = useAccess();
+  const admin = acc.write(acc.moduleOf(system));
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const q = useSetupSkills(system);
+  const [value, setValue] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  // 从技能市场选（和「技能市场」页同一份缓存）；也可以写 slug@版本 钉版本
+  const { data: systems } = useSystems();
+  const marketCode = withCapability(systems, "skill_market")[0]?.code;
+  const market = useQuery({
+    queryKey: ["market", marketCode],
+    queryFn: () => skillOps(marketCode!).get("/market/skills"),
+    enabled: !!marketCode,
+  });
+  const notInMarket = market.data ? value.filter((r) => !market.data.some((m) => m.slug === r.split("@")[0] && m.latest)) : [];
+
+  useEffect(() => {
+    if (q.data) setValue(q.data.skills);
+  }, [q.data]);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await agentOps(system).put("/tenant-setup/skills", { skills: value });
+      qc.setQueryData(["setup-skills", system], out);
+      message.success("已保存：只影响以后开通的企业");
+    } catch (e) {
+      setError(e);
+      message.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title={
+        <div className="ops-row" style={{ gap: 6 }}>
+          <SystemIcon code={system} size={20} />
+          新企业的技能
+        </div>
+      }
+      extra={<span className="ops-sub">开通时从技能市场装进新企业；装进去以后是企业自己的</span>}
+      style={{ marginBottom: 16 }}
+    >
+      <ErrorBox error={q.error ?? error} />
+      {notInMarket.length > 0 && (
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message={`技能市场里没有（或都已下架）：${notInMarket.join("、")}，开通时装不上`} />
+      )}
+      <Space.Compact style={{ width: "100%" }}>
+        <Select
+          mode="tags"
+          style={{ width: "100%" }}
+          value={value}
+          onChange={setValue}
+          disabled={!admin}
+          loading={q.isLoading || market.isLoading}
+          placeholder="从技能市场选；写 slug@版本 可以钉版本"
+          options={(market.data ?? []).filter((m) => m.latest).map((m) => ({ value: m.slug, label: `${m.slug}（v${m.latest}）` }))}
+          tokenSeparators={[",", " "]}
+        />
+        <Tooltip title={admin ? undefined : OBSERVER_TIP}>
+          <Button type="primary" loading={busy} disabled={!admin || !q.data} onClick={() => void save()}>
+            保存
+          </Button>
+        </Tooltip>
+      </Space.Compact>
+    </Card>
+  );
+}
+
+function McpServicesCard({ system }: { system: string }) {
+  const acc = useAccess();
+  const admin = acc.write(acc.moduleOf(system));
+  const qc = useQueryClient();
+  const { message, modal } = App.useApp();
+  const q = useSetupMcp(system);
+  const services = q.data?.services ?? [];
+  // 编辑中的：下标（-1 = 新加）
+  const [editing, setEditing] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function save(next: (McpService | McpServiceDraft)[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      // 读出来的只有密钥末 4 位：不传 secret = 沿用原来的
+      const body = next.map((svc) => ({ ...svc, secret_tail: undefined }));
+      const out = await agentOps(system).put("/tenant-setup/mcp-services", { services: body });
+      qc.setQueryData(["setup-mcp-services", system], out);
+      message.success("已保存：只影响以后开通的企业");
+      return true;
+    } catch (e) {
+      setError(e);
+      message.error(errorText(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit(svc: McpServiceDraft) {
+    if (editing === null) return;
+    const next = editing < 0 ? [...services, svc] : services.map((s, i) => (i === editing ? svc : s));
+    if (await save(next)) setEditing(null);
+  }
+
+  return (
+    <Card
+      title={
+        <div className="ops-row" style={{ gap: 6 }}>
+          <SystemIcon code={system} size={20} />
+          新企业的 MCP 服务
+        </div>
+      }
+      extra={
+        <Space>
+          <span className="ops-sub">开通时在 MCP 网关替新企业登记，首个管理员是所有者；上游密钥加密保存，这里只显示末 4 位</span>
+          <Tooltip title={admin ? undefined : OBSERVER_TIP}>
+            <Button size="small" disabled={!admin || !q.data} onClick={() => setEditing(-1)}>
+              添加服务
+            </Button>
+          </Tooltip>
+        </Space>
+      }
+      style={{ marginBottom: 16 }}
+    >
+      <ErrorBox error={q.error ?? error} />
+      <DataTable<McpService>
+        rowKey="name"
+        inset
+        loading={q.isLoading}
+        dataSource={services}
+        empty="没有配置：新企业的 MCP 网关里是空的"
+        columns={[
+          {
+            title: "服务",
+            render: (_, s) => (
+              <div>
+                <b>{s.display_name || s.name}</b> <span className="ops-sub ops-mono">{s.name}</span>
+                {s.description && <div className="ops-sub">{s.description}</div>}
+              </div>
+            ),
+          },
+          { title: "接入", width: 120, render: (_, s) => <KindTag kind={s.kind} /> },
+          { title: "可见性", width: 90, render: (_, s) => (s.visibility === "public" ? <Tag color="success">公开</Tag> : <Tag>私有</Tag>) },
+          {
+            title: "工具",
+            render: (_, s) =>
+              s.kind === "mcp" ? (
+                <span className="ops-sub">开通时读全部工具</span>
+              ) : (
+                <span className="ops-mono">{(s.tools.length ? s.tools.map((t) => t.name) : s.selected).join("、") || "—"}</span>
+              ),
+          },
+          { title: "密钥", width: 110, render: (_, s) => <span className="ops-mono">{s.secret_tail || "—"}</span> },
+          {
+            title: "",
+            width: 100,
+            align: "right",
+            render: (_, s, i) => (
+              <RowActions
+                items={[
+                  { key: "edit", label: "编辑", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEditing(i) },
+                  {
+                    key: "remove",
+                    label: "删除",
+                    danger: true,
+                    disabled: !admin,
+                    onClick: () =>
+                      modal.confirm({
+                        title: `不再给新企业登记 ${s.name}？`,
+                        content: "已经开通的企业不受影响。",
+                        okText: "删除",
+                        okButtonProps: { danger: true },
+                        onOk: () => save(services.filter((_, j) => j !== i)),
+                      }),
+                  },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
+      {editing !== null && (
+        <McpServiceModal
+          initial={editing < 0 ? null : (services[editing] ?? null)}
+          taken={services.filter((_s, i) => i !== editing).map((s) => s.name)}
+          busy={busy}
+          onCancel={() => setEditing(null)}
+          onSave={(svc) => void submit(svc)}
+        />
+      )}
+    </Card>
+  );
+}

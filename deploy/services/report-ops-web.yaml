@@ -1,0 +1,4 @@
+# 报表平台运营的页面：只给平台运营人员，接口经运营服务（opscenter）
+site: report-ops-web
+port: 3319
+path: /report-ops-ui

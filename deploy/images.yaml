@@ -66,3 +66,41 @@ sites:
   report-web:
     path: report/web
     env: {NEXT_PUBLIC_BASE_PATH: /report-ui, NEXT_PUBLIC_API_BASE: /report}
+  # 各系统的运营应用：代码归各产品，接口都经运营服务（/opscenter）。名字固定是 <系统编码>-ops-web、
+  # 页面 /<系统编码>-ops-ui，运营中心按这个规则跳过去（packages/ops-ui/src/links.ts）
+  usercenter-ops-web:
+    path: usercenter/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /usercenter-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  atlas-ops-web:
+    path: agent-platform/ops-web/atlas
+    env: {NEXT_PUBLIC_BASE_PATH: /atlas-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  knowledge-ops-web:
+    path: agent-platform/ops-web/knowledge
+    env: {NEXT_PUBLIC_BASE_PATH: /knowledge-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  skill-ops-web:
+    path: agent-platform/ops-web/skill
+    env: {NEXT_PUBLIC_BASE_PATH: /skill-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  mcpgateway-ops-web:
+    path: agent-platform/ops-web/mcpgateway
+    env: {NEXT_PUBLIC_BASE_PATH: /mcpgateway-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  modelgateway-ops-web:
+    path: agent-platform/ops-web/modelgateway
+    env: {NEXT_PUBLIC_BASE_PATH: /modelgateway-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  memory-ops-web:
+    path: agent-platform/ops-web/memory
+    env: {NEXT_PUBLIC_BASE_PATH: /memory-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  teamflow-ops-web:
+    path: teamflow/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /teamflow-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  coderepo-ops-web:
+    path: coderepo/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /coderepo-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  report-ops-web:
+    path: report/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /report-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  dataplatform-ops-web:
+    path: dataplatform/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /dataplatform-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  devicegw-ops-web:
+    path: agent-platform/ops-web/devicegw
+    env: {NEXT_PUBLIC_BASE_PATH: /devicegw-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}

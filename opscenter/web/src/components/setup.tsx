@@ -10,8 +10,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Checkbox, Tag } from "antd";
 
-import { SystemIcon } from "@/components/common";
-import { api } from "@/lib/api";
+import { api, SystemIcon } from "@atlas/ops-ui";
+
 import type { SetupItem, SetupOutcome } from "@/lib/types";
 
 /** {系统编码: {初始化项: 开 / 关}} */

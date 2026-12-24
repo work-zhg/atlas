@@ -58,11 +58,11 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 |---|---|---|---|
 | 用户中心 | `usercenter/` · `atlas_usercenter` | 8030，前端 3100 | 用户、组织、租户与权限的唯一数据源，也是统一登录的地方；各应用经开放接口 `/open/v1` 取授权。见 [usercenter/README.md](usercenter/README.md) |
 | AI TeamFlow | `teamflow/` · `atlas_teamflow` | 8040，前端 3200 | 让智能体作为团队成员参与研发流程。见 [teamflow/README.md](teamflow/README.md) |
-| 运营中心 | `opscenter/` · `atlas_opscenter` | 8100，前端 3300 | 平台方用：开通和关闭企业、应用目录、容量、模型市场、技能市场、系统参数和系统任务 |
+| 运营中心 | `opscenter/` · `atlas_opscenter` | 8100，前端 3300 | 平台方用，只管跨系统的事：开通和关闭企业、自助注册、接入的系统、运营审计。每个系统自己的运营页面在各产品的 `ops-web/`，从「接入的系统」进 |
 | 密钥管理 | `kms/` · `atlas_kms` | 8110，前端 3400 | 替各应用加密、解密要取回原文的机密（模型供应商的 Key、智能体的凭据） |
 | 代码仓库 | `coderepo/` · `atlas_coderepo` | 8120，前端 3500 | 统一管理各代码托管实例上的账号、SSH 公钥和项目角色 |
 | 报表平台 | `report/` · `atlas_report` | 8130，前端 3600 | 接企业的分析库，做数据集、图表和看板 |
-| 数据平台 | `dataplatform/` · `atlas_dataplatform` | 8140 | 每天把业务数据搬进分析库、加工成主题表，按企业分开后登记到报表平台；在运营中心里管 |
+| 数据平台 | `dataplatform/` · `atlas_dataplatform` | 8140 | 每天把业务数据搬进分析库、加工成主题表，按企业分开后登记到报表平台；页面是 `dataplatform/ops-web/`，端口 3320 |
 
 ### 公共库
 
@@ -76,6 +76,7 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | `atlas_redis`、`atlas_redislock`、`atlas_notices` | `…/redis`、`…/redislock`、`…/notices` | Redis 客户端、分布式锁、跨副本通知 |
 | `atlas_objectstore`、`atlas_kube`、`atlas_netguard`、`atlas_lifecycle`、`atlas_dataexport` | `…/` | 对象存储、K8s 接口、出站地址守卫、服务起停、给数据平台的导出视图 |
 | `@atlas/web-core`、`@atlas/ui` | `packages/` | 前端请求和登录（所有前端和手机 App 共用）；页面骨架、表格、报错、图标 |
+| `@atlas/ops-ui` | `packages/` | 各运营应用共用的外壳、登录和模块权限、系统参数 / 任务 / 份额页 |
 | `@atlas/chat-ui`、`@atlas/shell-ui` | `packages/` | 对话组件；顶栏的应用切换 |
 | `@atlas/appconfig-ui`、`@atlas/jobs-ui`、`@atlas/mcp-forms-ui`、`@atlas/model-params-ui` | `packages/` | 嵌进各应用的管理界面和表单 |
 
@@ -175,12 +176,13 @@ agent-platform/            Agent 平台（Atlas）
 ├── pod/                   跑在沙箱和会话 Pod 里的：bridge、browserd
 ├── device/connector/      装在用户电脑上的连接器
 ├── web/                   控制台
+├── ops-web/               各服务的运营应用，一个服务一个
 ├── mobile/                手机 App（Expo，依赖单独安装）
 ├── bench/                 评测（atlas_bench）
 ├── doc/                   设计文档与原型（design/、prototype/、principles/）
 └── tests/                 Agent 服务、engine、bridge 的测试
 usercenter/  teamflow/  opscenter/  kms/  coderepo/  report/  dataplatform/
-                           其他产品：services/<名>（后端）、web/（前端；数据平台没有）
+                           其他产品：services/<名>（后端）、web/（前端；数据平台没有）、ops-web/（给平台运营人员的页面）
 infra-platform/
 ├── gateway/               API 网关：路由表、Lua、配置生成器
 ├── accounts/              部署时跑的一次性任务：给每个服务建库、建账号、换口令

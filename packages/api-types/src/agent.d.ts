@@ -7024,7 +7024,7 @@ export interface components {
          * @description 通用助手的配置。没改过用这里的默认值（原来前端模板里「通用助手」那份）。
          *
          *     ★ 不含知识集这类各企业不一样的东西：知识库只有「使用者能读的全部」开或关。
-         *     ★ 技能、MCP 工具默认空：带哪些由运营在「系统 › 新租户初始化」里配，不写在代码里。
+         *     ★ 技能、MCP 工具默认空：带哪些由运营在Atlas 运营的「新企业初始化」里配，不写在代码里。
          */
         GeneralAgentTemplate: {
             name: string;
@@ -7048,7 +7048,7 @@ export interface components {
          * @description 通用助手的配置。没改过用这里的默认值（原来前端模板里「通用助手」那份）。
          *
          *     ★ 不含知识集这类各企业不一样的东西：知识库只有「使用者能读的全部」开或关。
-         *     ★ 技能、MCP 工具默认空：带哪些由运营在「系统 › 新租户初始化」里配，不写在代码里。
+         *     ★ 技能、MCP 工具默认空：带哪些由运营在Atlas 运营的「新企业初始化」里配，不写在代码里。
          */
         GeneralAgentTemplateInput: {
             name?: string;
