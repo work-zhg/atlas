@@ -24,7 +24,7 @@ export function Login() {
   /** 要不要填企业代码；null = 还不知道（连不上时带上次的企业代码提交，由用户中心判断） */
   const [need, setNeed] = useState<TenantRequired | null>(null);
   const [signupOpen, setSignupOpen] = useState(false);
-  const [showServer, setShowServer] = useState(false);
+  const [showServer, setShowServer] = useState(!session.server);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

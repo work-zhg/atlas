@@ -111,12 +111,12 @@ async def test_feedback_upsert_list_and_remove(client: httpx.AsyncClient, clean_
     assert r.status_code == 200, r.text
     # 再点就是改：同一个人对同一条回答只有一条
     r = await client.put(
-        url, json={"rating": "down", "reasons": ["内容不准确"], "comment": "数字错了"}
+        url, json={"rating": "down", "reasons": ["inaccurate"], "comment": "数字错了"}
     )
     assert r.status_code == 200, r.text
     listed = (await client.get(f"/v1/threads/{thread}/feedback")).json()["data"]
     assert listed == [
-        {"message_id": answer, "rating": "down", "reasons": ["内容不准确"], "comment": "数字错了"}
+        {"message_id": answer, "rating": "down", "reasons": ["inaccurate"], "comment": "数字错了"}
     ]
 
     assert (await client.delete(url)).status_code == 204

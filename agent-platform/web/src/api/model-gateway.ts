@@ -274,6 +274,12 @@ export interface MgKeyModel {
   state: "ok" | "disabled" | "revoked" | "missing";
 }
 
+export interface MgKeyCaps {
+  monthly_budget: string | null;
+  rpm: number | null;
+  expires_at: string | null;
+}
+
 export interface MgKey {
   id: string;
   key_type: "user" | "client";
@@ -290,6 +296,8 @@ export interface MgKey {
   monthly_budget: string | null;
   rpm: number | null;
   expires_at: string | null;
+  /** 管理员给个人 Key 定的上限；客户端 Key 没有 */
+  caps: MgKeyCaps | null;
   spent_this_month: string;
   last_used_at: string | null;
   created_at: string;

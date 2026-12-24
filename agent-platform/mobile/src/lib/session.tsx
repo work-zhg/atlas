@@ -24,12 +24,11 @@ const KEY_ACCOUNT = "atlas.account";
 const KEY_TENANT = "atlas.tenant";
 
 /**
- * 默认服务器：打包时用 EXPO_PUBLIC_DEFAULT_SERVER 注入（给别的环境、私有化部署打包不用改代码），
- * 没给就是公司的线上地址。登录页里用户还能自己改。
+ * 默认服务器：打包时用 EXPO_PUBLIC_DEFAULT_SERVER 给，登录页里用户还能自己改。
+ * ★ 代码里没有兜底的地址：打正式包时没给就停下来（metro.config.js）。带着别家的地址发出去，
+ *   用户的账号密码会提交到那里。开发时没给就空着，在登录页里填。
  */
-export const DEFAULT_SERVER = (process.env.EXPO_PUBLIC_DEFAULT_SERVER || "https://atlas.techstz.com").replace(/\/+$/, "");
-/** 0.1.0 的默认地址是 HTTP；App 已不允许明文，装过 0.1.0 的手机里记着它，读出来换成 DEFAULT_SERVER */
-const LEGACY_DEFAULT_SERVER = "http://atlas.techstz.com";
+export const DEFAULT_SERVER = (process.env.EXPO_PUBLIC_DEFAULT_SERVER ?? "").replace(/\/+$/, "");
 
 interface Tokens {
   access_token: string;
@@ -133,7 +132,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         SecureStore.getItemAsync(KEY_TENANT),
       ]);
       void SecureStore.deleteItemAsync(KEY_LEGACY_CSRF);
-      if (s) setServer(s === LEGACY_DEFAULT_SERVER ? DEFAULT_SERVER : s);
+      // App 不允许明文；早期版本的手机里可能记着 http 地址
+      if (s) setServer(s.replace(/^http:/, "https:"));
       if (a) setAccount(a);
       if (t) setTenant(t);
       setRefreshToken(r);

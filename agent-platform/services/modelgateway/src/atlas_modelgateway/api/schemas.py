@@ -341,6 +341,14 @@ class KeyModelOut(BaseModel):
     state: str
 
 
+class KeyCapsOut(BaseModel):
+    """管理员给个人 Key 定的上限；空 = 没定。"""
+
+    monthly_budget: Decimal | None = None
+    rpm: int | None = None
+    expires_at: datetime | None = None
+
+
 class KeyOut(BaseModel):
     id: UUID
     key_type: str
@@ -357,6 +365,8 @@ class KeyOut(BaseModel):
     monthly_budget: Decimal | None = None
     rpm: int | None = None
     expires_at: datetime | None = None
+    #: 个人 Key 才有
+    caps: KeyCapsOut | None = None
     spent_this_month: Decimal = Decimal(0)
     last_used_at: datetime | None = None
     created_at: datetime

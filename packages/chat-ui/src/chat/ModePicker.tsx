@@ -8,15 +8,8 @@ import { Dropdown } from "antd";
 
 import { Icon } from "../components/Icon";
 import type { ApprovalMode } from "../lib/events";
+import { APPROVAL_MODES, approvalMode } from "../lib/labels";
 import styles from "./chat.module.css";
-
-export const MODE_TEXT: Record<ApprovalMode, { label: string; hint: string }> = {
-  auto: { label: "自动", hint: "常规操作直接执行，有风险的先问你" },
-  manual: { label: "手动", hint: "每次动手前都先问你" },
-  plan: { label: "先规划", hint: "先给出计划，你确认后再执行" },
-};
-
-const ORDER: ApprovalMode[] = ["auto", "manual", "plan"];
 
 export function ModePicker({
   value,
@@ -29,9 +22,9 @@ export function ModePicker({
   onChange: (m: ApprovalMode) => void;
   disabled?: boolean;
 }) {
-  const options = ORDER.filter((m) => allowed.includes(m));
+  const options = APPROVAL_MODES.filter((m) => allowed.includes(m.value));
   if (options.length === 0) return null;
-  const current = MODE_TEXT[value] ?? MODE_TEXT.auto;
+  const current = approvalMode(value);
   return (
     <Dropdown
       trigger={["click"]}
@@ -41,11 +34,11 @@ export function ModePicker({
         selectedKeys: [value],
         onClick: ({ key }) => onChange(key as ApprovalMode),
         items: options.map((m) => ({
-          key: m,
+          key: m.value,
           label: (
             <div style={{ padding: "2px 0", maxWidth: 260 }}>
-              <div style={{ fontWeight: 600 }}>{MODE_TEXT[m].label}</div>
-              <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{MODE_TEXT[m].hint}</div>
+              <div style={{ fontWeight: 600 }}>{m.label}</div>
+              <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{m.hint}</div>
             </div>
           ),
         })),

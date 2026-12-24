@@ -12,9 +12,8 @@ import { useState } from "react";
 
 import { useSetFeedback, useThreadFeedback, type Rating } from "../api/feedback";
 import { Icon } from "../components/Icon";
+import { FEEDBACK_REASONS, type FeedbackReason } from "../lib/labels";
 import styles from "./chat.module.css";
-
-const REASONS = ["内容不准确", "没理解我的意思", "太啰嗦", "操作有误", "其他"];
 
 export interface MessageActionsProps {
   threadId: string;
@@ -32,10 +31,10 @@ export function MessageActions({ threadId, messageId, text, feedback, onRegenera
   const setFb = useSetFeedback(threadId);
   const mine = fbQ.data?.[messageId];
   const [askOpen, setAskOpen] = useState(false);
-  const [reasons, setReasons] = useState<string[]>([]);
+  const [reasons, setReasons] = useState<FeedbackReason[]>([]);
   const [comment, setComment] = useState("");
 
-  const rate = (rating: Rating | null, extra?: { reasons: string[]; comment: string }) =>
+  const rate = (rating: Rating | null, extra?: { reasons: FeedbackReason[]; comment: string }) =>
     setFb.mutate(
       { messageId, rating, ...extra },
       { onError: (e) => message.error(errorText(e, "没有提交成功：")) },
@@ -49,7 +48,7 @@ export function MessageActions({ threadId, messageId, text, feedback, onRegenera
   const dislikeForm = (
     <div style={{ width: 300 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {REASONS.map((r) => {
+        {FEEDBACK_REASONS.map(({ value: r, label }) => {
           const on = reasons.includes(r);
           return (
             <Button
@@ -59,7 +58,7 @@ export function MessageActions({ threadId, messageId, text, feedback, onRegenera
               ghost={on}
               onClick={() => setReasons(on ? reasons.filter((x) => x !== r) : [...reasons, r])}
             >
-              {r}
+              {label}
             </Button>
           );
         })}

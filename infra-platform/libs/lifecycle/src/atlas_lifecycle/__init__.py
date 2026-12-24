@@ -12,8 +12,13 @@
         yield
 
     serve(app, host=…, port=…)   # uvicorn 的启动参数（停机等待有上限）
+
+    background = Background()
+    background.spawn(work(), name="累加花费")   # 响应发完还要做的小事
+    await background.settle()                    # 停机时、关数据库和 Redis 之前
 """
 
+from .background import Background
 from .drain import PROBE_PATHS, Drain
 from .schema import EmbeddedSchema, SchemaBehind, ServiceSchema
 from .server import GRACEFUL_S, serve
@@ -21,6 +26,7 @@ from .server import GRACEFUL_S, serve
 __all__ = [
     "GRACEFUL_S",
     "PROBE_PATHS",
+    "Background",
     "Drain",
     "EmbeddedSchema",
     "SchemaBehind",

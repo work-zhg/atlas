@@ -300,12 +300,12 @@
       "kind": "class",
       "name": "AuditLog",
       "stereotype": "应用服务",
-      "responsibility": "运营审计：每个写接口在接口层统一记一条「发起」（谁、哪个模块、做什么、对哪个租户或系统），结果出来后补记。跨系统的操作（如关闭租户）结果要等很久，由租户领域在操作结束时补记。只追加，不改不删。查审计要 ops:audit，看全部模块。",
+      "responsibility": "运营审计：每个写接口在接口层统一记一条「发起」（谁、哪个模块、做什么、对哪个租户或系统），结果出来后补记。跨系统的操作（如关闭租户）结果要等很久，由租户领域在操作结束时补记。只追加，不改不删。查审计要 ops:audit，看全部模块。动作要先登记才记得进去。",
       "attributes": [],
       "methods": [
         [
           "+",
-          "record(by, module, action, target, detail) -> UUID"
+          "record(by, action, module, target, detail) -> AuditEntry"
         ],
         [
           "+",
@@ -399,6 +399,33 @@
         2.5
       ],
       "source": "db/models.py OpsAudit"
+    },
+    {
+      "id": "action",
+      "kind": "class",
+      "name": "Action",
+      "stereotype": "值对象",
+      "responsibility": "审计动作的登记：编码、名字、归哪一类（租户、自助注册、系统与应用目录），没写结果时算成功还是算还在做。审计页的名字、筛选、结果都从这里来；页面自己不维护名称表。",
+      "attributes": [
+        [
+          "+",
+          "label: str"
+        ],
+        [
+          "+",
+          "category: Category"
+        ],
+        [
+          "+",
+          "unsettled: Outcome"
+        ]
+      ],
+      "methods": [],
+      "at": [
+        7.4,
+        2.5
+      ],
+      "source": "audit.py ACTIONS"
     }
   ],
   "relationships": [
@@ -487,6 +514,12 @@
       "type": "association",
       "description": "属于哪个模块",
       "labelAt": 0.72
+    },
+    {
+      "from": "entry",
+      "to": "action",
+      "type": "uses",
+      "description": "action 是它的编码"
     }
   ],
   "capabilities": [

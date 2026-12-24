@@ -7,7 +7,8 @@
                 新智能体的 Key 建时默认分配全部公有模型（那一刻的快照，
                 settings 可改成「等管理员分配」）。
                 原文交 KMS 加密保存（应用要取原文）；重置后旧的再保留 10 分钟（正在跑的会话不断）
-    限额        月预算（元，软上限）、每分钟请求数、有效期，都可以不设
+    限额        月预算（元，软上限）、每分钟请求数、有效期，都可以不设。管理员改个人 Key 的限额，
+                定的是上限：本人只能在上限以内改，不填就跟着上限走
     有效模型    勾选的 ∩ 此刻允许的（用户 Key 还要看用户中心的授权、持有人是否在职）。网关只认它；
                 授权收回、模型删除、改成私有时重算，用户中心那边的变化由定期任务补（jobs.py）
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import secrets as pysecrets
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -67,6 +68,51 @@ class KeyLimits:
     monthly_budget: Decimal | None = None
     rpm: int | None = None
     expires_at: datetime | None = None
+
+    @classmethod
+    def of(cls, key: GwApiKey) -> KeyLimits:
+        return cls(key.monthly_budget, key.rpm, key.expires_at)
+
+    @classmethod
+    def cap_of(cls, key: GwApiKey) -> KeyLimits:
+        """管理员给这把 Key 定的上限；客户端 Key 没有。"""
+        return cls(key.cap_monthly_budget, key.cap_rpm, key.cap_expires_at)
+
+    def within(self, cap: KeyLimits) -> KeyLimits:
+        """本人要的限额：不能超过上限；没填的跟着上限走。"""
+        return KeyLimits(
+            _within(self.monthly_budget, cap.monthly_budget, lambda v: f"月预算最多 {v:f} 元"),
+            _within(self.rpm, cap.rpm, lambda v: f"每分钟最多 {v} 次"),
+            _within(
+                self.expires_at, cap.expires_at, lambda v: f"有效期最晚到 {v:%Y-%m-%d %H:%M}（UTC）"
+            ),
+        )
+
+    def moved(self, old: KeyLimits, new: KeyLimits) -> KeyLimits:
+        """上限从 old 改成 new 以后的限额：本人自己定得更低的不动，其余跟着上限走。"""
+        return KeyLimits(
+            _moved(self.monthly_budget, old.monthly_budget, new.monthly_budget),
+            _moved(self.rpm, old.rpm, new.rpm),
+            _moved(self.expires_at, old.expires_at, new.expires_at),
+        )
+
+
+def _within[T: (Decimal, int, datetime)](
+    value: T | None, cap: T | None, says: Callable[[T], str]
+) -> T | None:
+    if cap is None:
+        return value
+    if value is None:
+        return cap
+    if value > cap:
+        raise Invalid(f"{says(cap)}：这是管理员定的上限，要调高请联系模型管理员")
+    return value
+
+
+def _moved[T: (Decimal, int, datetime)](value: T | None, old: T | None, new: T | None) -> T | None:
+    if value is None or value == old or (new is not None and value > new):
+        return new
+    return value
 
 
 class KeyService:
@@ -395,11 +441,12 @@ class KeyService:
         limits: KeyLimits | None = None,
         actor: str,
     ) -> str | None:
+        """limits：客户端 Key 由管理员定；个人 Key 是本人改，要在管理员定的上限以内。"""
         secret = None
         if label is not None:
             key.label = label.strip()[:100]
         if limits is not None:
-            self._apply_limits(key, limits)
+            self._apply_limits(key, limits.within(KeyLimits.cap_of(key)))
         if models is not None:
             secret = await self.assign(key, models, actor=actor)
         else:
@@ -411,6 +458,33 @@ class KeyService:
                 evict_digests=_digests_of(key),
             )
         return secret
+
+    async def cap(self, key: GwApiKey, cap: KeyLimits, *, actor: str) -> None:
+        """管理员给个人 Key 定上限。本人自己定得更低的不动，其余跟着上限走。"""
+        if key.key_type != "user":
+            raise Invalid("客户端 Key 直接改限额，没有上限")
+        _check_limits(cap)
+        limits = KeyLimits.of(key).moved(KeyLimits.cap_of(key), cap)
+        key.cap_monthly_budget = cap.monthly_budget
+        key.cap_rpm = cap.rpm
+        key.cap_expires_at = cap.expires_at
+        self._apply_limits(key, limits)
+        AuditLog.record(
+            self.session,
+            actor=actor,
+            action="key.cap",
+            target=_target(key),
+            monthly_budget=None if cap.monthly_budget is None else str(cap.monthly_budget),
+            rpm=cap.rpm,
+            expires_at=cap.expires_at.isoformat() if cap.expires_at else None,
+        )
+        ConfigNotifier.mark(
+            self.session,
+            tenant=key.tenant_uuid,
+            tenant_changed=False,
+            keys_changed=True,
+            evict_digests=_digests_of(key),
+        )
 
     async def reset(self, key: GwApiKey, *, actor: str) -> str:
         """生成新原文。客户端 Key 的旧原文再保留 10 分钟；用户 Key 的旧原文立即失效。"""
@@ -499,13 +573,17 @@ class KeyService:
 
     @staticmethod
     def _apply_limits(key: GwApiKey, limits: KeyLimits) -> None:
-        if limits.monthly_budget is not None and limits.monthly_budget < 0:
-            raise Invalid("月预算不能是负数")
-        if limits.rpm is not None and limits.rpm < 1:
-            raise Invalid("每分钟请求数至少是 1")
+        _check_limits(limits)
         key.monthly_budget = limits.monthly_budget
         key.rpm = limits.rpm
         key.expires_at = limits.expires_at
+
+
+def _check_limits(limits: KeyLimits) -> None:
+    if limits.monthly_budget is not None and limits.monthly_budget < 0:
+        raise Invalid("月预算不能是负数")
+    if limits.rpm is not None and limits.rpm < 1:
+        raise Invalid("每分钟请求数至少是 1")
 
 
 def _allows(model: Any, usable: SubjectModels | None, key_type: str) -> bool:

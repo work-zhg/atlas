@@ -23,6 +23,7 @@ from .schemas import (
     GrantOut,
     InternalModelOut,
     IssueOut,
+    KeyCapsOut,
     KeyModelOut,
     KeyOut,
     MarketAdoptionInfo,
@@ -356,6 +357,13 @@ def key_out(
         monthly_budget=key.monthly_budget,
         rpm=key.rpm,
         expires_at=key.expires_at,
+        caps=KeyCapsOut(
+            monthly_budget=key.cap_monthly_budget,
+            rpm=key.cap_rpm,
+            expires_at=key.cap_expires_at,
+        )
+        if key.key_type == "user"
+        else None,
         spent_this_month=spent,
         last_used_at=last_used,
         created_at=key.created_at,

@@ -201,6 +201,10 @@ class GwApiKey(TenantOwned, _Row, Base):
     monthly_budget: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     rpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    #: 管理员给个人 Key 定的上限：本人只能在里面改（keys.py · KeyLimits.within）。客户端 Key 不用
+    cap_monthly_budget: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    cap_rpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cap_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     #: 停用的原因（持有人在「我的 Key」里能看到）
     block_reason: Mapped[str] = mapped_column(String(200), default="", nullable=False)
 

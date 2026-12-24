@@ -6,7 +6,8 @@ import { useState } from "react";
 
 import { useApprovalStillPending, useDecideApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
-import { APPROVAL_MODE_LABEL, type ApprovalMode } from "../lib/events";
+import type { ApprovalMode } from "../lib/events";
+import { APPROVAL_MODE_LABEL } from "../lib/labels";
 import { ApiError } from "../lib/http";
 import { useToolSteps } from "../api/tools";
 import { toolLabel } from "../lib/steps";

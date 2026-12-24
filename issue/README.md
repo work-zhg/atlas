@@ -34,22 +34,22 @@
 |---|---|---|---|
 | [01](01-storage-error-as-missing.md) | P1 | `agent-platform/services/agent/src/atlas_agent/providers/filesystem/user_files.py:100` | 对象存储出错被当成「文件不存在」，移动文件时会覆盖已有文件（已修）|
 | [02](02-usercenter-client-copies.md) | P1 | `agent-platform/services/agent/src/atlas_agent/auth/uc.py:58` | 用户中心客户端有 9 份实现，错误处理已经不一致（已修）|
-| [03](03-cli-mode-labels.md) | P1 | `packages/chat-ui/src/chat/MessageStream.tsx:260` | CLI 权限模式的名称在不同页面不一样 |
-| [04](04-audit-label-missing.md) | P1 | `opscenter/services/opscenter/src/atlas_opscenter/signup.py:529` | 运营审计缺少「自助注册设置」的名称和分类 |
+| [03](03-cli-mode-labels.md) | P1 | `packages/chat-ui/src/chat/MessageStream.tsx:260` | CLI 权限模式的名称在不同页面不一样（已修）|
+| [04](04-audit-label-missing.md) | P1 | `opscenter/services/opscenter/src/atlas_opscenter/signup.py:529` | 运营审计缺少「自助注册设置」的名称和分类（已修）|
 | [05](05-skill-budget-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/config.py:685` | 技能描述总长上限在前端写死，后端却是可在线调整的参数 |
 | [06](06-cli-type-hardcoded.md) | P2 | `agent-platform/services/agent/src/atlas_agent/cli/capabilities.py:260` | CLI 类型看似可配置，实际只支持 Claude Code，其他类型会静默拿不到模型 |
 | [07](07-service-model-codes.md) | P2 | `agent-platform/web/src/features/settings/ServiceModelsCard.tsx:20` | 平台服务用途与客户端 Key 编码的对应关系写在前端 |
 | [08](08-web-foundation-copies.md) | P2 | `coderepo/web/src/lib/api.ts:44` | 各前端应用各有一份请求与登录刷新、图标、级别和配色 |
 | [09](09-prompt-preview-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/providers/knowledge.py:284` | 「智能体看到的提示词」预览是前端另写的一份，与真实内容有出入 |
 | [10](10-home-quick-prompts.md) | P2 | `agent-platform/web/src/features/home/HomePage.tsx:43` | 首页快捷问题写死在代码里，网页和手机各一份 |
-| [11](11-mobile-table-copies.md) | P2 | `agent-platform/mobile/src/features/chat/cards.tsx:668` | 手机端复制了 chat-ui 的文案表 |
+| [11](11-mobile-table-copies.md) | P2 | `agent-platform/mobile/src/features/chat/cards.tsx:668` | 手机端复制了 chat-ui 的文案表（已修）|
 | [12](12-unpaged-lists.md) | P2 | `agent-platform/services/agent/src/atlas_agent/repositories/agent.py:99` | 几个会增长的列表一次返回全部，也没有注明理由 |
-| [13](13-metering-tasks-untracked.md) | P2 | `agent-platform/services/modelgateway/src/atlas_modelgateway/gateway/invocation.py:636` | 模型网关的扣费和释放并发格任务没有保存引用 |
-| [14](14-feedback-reason-text.md) | P2 | `packages/chat-ui/src/chat/MessageActions.tsx:17` | 反馈原因直接存中文文案 |
+| [13](13-metering-tasks-untracked.md) | P2 | `agent-platform/services/modelgateway/src/atlas_modelgateway/gateway/invocation.py:636` | 模型网关的扣费和释放并发格任务没有保存引用（已修）|
+| [14](14-feedback-reason-text.md) | P2 | `packages/chat-ui/src/chat/MessageActions.tsx:17` | 反馈原因直接存中文文案（已修）|
 | [15](15-rules-in-two-languages.md) | P3 | `teamflow/web/src/lib/structure.ts:2` | 同一套业务规则在前后端各实现一遍 |
 | [16](16-db-types-copies.md) | P3 | `agent-platform/services/mcpgateway/src/atlas_mcpgateway/db/types.py:1` | 数据库列类型和 UUIDv7 在各服务重复实现（已修）|
 | [17](17-kms-default-url.md) | P3 | `coderepo/services/coderepo/src/atlas_coderepo/settings.py:93` | 同一个 KMS 地址参数，各服务的默认值不同 |
-| [18](18-company-server-default.md) | P3 | `agent-platform/mobile/src/lib/session.tsx:30` | 手机端默认服务器写死为公司线上地址 |
+| [18](18-company-server-default.md) | P3 | `agent-platform/mobile/src/lib/session.tsx:30` | 手机端默认服务器写死为公司线上地址（已修）|
 | [19](19-string-guessing.md) | P3 | `report/services/report/src/atlas_report/datasets/service.py:446` | 几处靠字符串内容推断含义 |
 | [20](20-model-options-copy.md) | P3 | `agent-platform/web/src/features/models/ModelForms.tsx:83` | 模型规格选项在控制台和运营中心各写一份 |
 

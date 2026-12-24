@@ -10,20 +10,20 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useDeclineTakeover } from "@atlas/chat-ui/src/api/browser";
 import { useApprovalStillPending, useDecideApproval } from "@atlas/chat-ui/src/api/runs";
-import {
-  APPROVAL_MODE_LABEL,
-  type AgentModeData,
-  type ApprovalMode,
-  type AskUserQuestionArgs,
-  type QuestionAnswerData,
-  type QuestionAnsweredData,
-  type QuestionSpec,
-  type TakeoverArgs,
-  type TakeoverSettledData,
-  type Todo,
+import type {
+  AgentModeData,
+  ApprovalMode,
+  AskUserQuestionArgs,
+  QuestionAnswerData,
+  QuestionAnsweredData,
+  QuestionSpec,
+  TakeoverArgs,
+  TakeoverSettledData,
+  Todo,
 } from "@atlas/chat-ui/src/lib/events";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { ApiError } from "@atlas/chat-ui/src/lib/http";
+import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/src/lib/labels";
 import type { CompactionMark, Notice, PendingApproval, RunState, SubagentRun } from "@atlas/chat-ui/src/lib/run-reducer";
 import { useToolSteps } from "@atlas/chat-ui/src/api/tools";
 import { toolLabel } from "@atlas/chat-ui/src/lib/steps";
@@ -665,13 +665,6 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
 
 // ── 一行式提示：技能、MCP、知识库、CLI 权限模式
 
-const DRIFT_TEXT: Record<string, string> = {
-  used: "定义与保存时不一致，已照常使用新定义",
-  blocked: "定义与保存时不一致，本轮未装载",
-  pending_review: "定义尚未复核，本轮未装载",
-  rejected: "定义复核未通过，本轮未装载",
-};
-
 function Line({ icon, children, tone }: { icon: IconName; children: ReactNode; tone?: "warn" }) {
   return (
     <View style={s.line}>
@@ -704,23 +697,20 @@ export function NoticeRow({ notice }: { notice: Notice }) {
     case "mcp.tool_drift":
       return (
         <Line icon="plug" tone={notice.data.action === "used" ? undefined : "warn"}>
-          {`MCP ${notice.data.tool}：${DRIFT_TEXT[notice.data.action] ?? notice.data.action}`}
+          {`MCP ${notice.data.tool}：${mcpDriftText(notice.data.action)}`}
         </Line>
       );
   }
 }
 
-const CLI_MODE: Record<string, string> = { manual: "手动确认", accept_edits: "自动接受编辑", auto: "Auto", plan: "仅规划" };
-const cliMode = (m: string | null) => (m ? CLI_MODE[m] ?? m : "不支持");
-
 export function ModeBadge({ mode }: { mode: AgentModeData }) {
   if (mode.source === "plan_approved") {
     return <Line icon="check">{`计划已批准，以「${APPROVAL_MODE_LABEL[mode.effective as ApprovalMode] ?? mode.effective}」模式执行`}</Line>;
   }
-  if (!mode.degraded) return <Line icon="shield">{`CLI 权限模式：${cliMode(mode.effective)}`}</Line>;
+  if (!mode.degraded) return <Line icon="shield">{`CLI 权限模式：${cliModeLabel(mode.effective)}`}</Line>;
   return (
     <Line icon="warn" tone="warn">
-      {`CLI 权限模式：${cliMode(mode.requested)} → ${cliMode(mode.effective)}，${mode.effective ? "要求的模式未能生效" : "CLI 不支持权限模式"}`}
+      {`CLI 权限模式：${cliModeLabel(mode.requested)} → ${cliModeLabel(mode.effective)}，${mode.effective ? "要求的模式未能生效" : "CLI 不支持权限模式"}`}
     </Line>
   );
 }

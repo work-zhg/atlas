@@ -34,6 +34,7 @@ import {
   MG_KEY_MODEL_STATE,
   MG_KEY_STATUS,
   type MgKey,
+  type MgKeyCaps,
   type MgKeyIn,
   type MgKeyStatus,
   type MgKeyWithSecret,
@@ -156,9 +157,26 @@ function Usage({ k }: { k: MgKey }) {
   );
 }
 
+function capsText(caps: MgKeyCaps | null): string {
+  if (!caps) return "";
+  return [
+    caps.monthly_budget == null ? "" : `每月 ${money(Number(caps.monthly_budget))}`,
+    caps.rpm ? `${caps.rpm} 次/分钟` : "",
+    caps.expires_at ? `到 ${fmtTime(caps.expires_at).slice(0, 10)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function Limits({ k }: { k: MgKey }) {
   const parts = [k.rpm ? `${k.rpm} 次/分钟` : "", k.expires_at ? `${fmtTime(k.expires_at).slice(0, 10)} 到期` : ""].filter(Boolean);
-  return parts.length ? <span>{parts.join(" · ")}</span> : <span className={styles.muted}>不限</span>;
+  const caps = capsText(k.caps);
+  return (
+    <div>
+      {parts.length ? <span>{parts.join(" · ")}</span> : <span className={styles.muted}>不限</span>}
+      {caps && <div className={styles.desc2}>管理员上限：{caps}</div>}
+    </div>
+  );
 }
 
 // ═══════════════════════════════════════════════ 我的 Key
@@ -469,7 +487,7 @@ function AllKeys() {
                 items={[
                   {
                     key: "edit",
-                    label: k.key_type === "client" ? (k.status === "pending" ? "分配模型" : "编辑") : "改限额",
+                    label: k.key_type === "client" ? (k.status === "pending" ? "分配模型" : "编辑") : "定上限",
                     primary: true,
                     onClick: () => setEditing(k),
                   },
@@ -491,12 +509,17 @@ function AllKeys() {
       />
       {editing && (
         <KeyFormModal
-          title={`${editing.key_type === "client" ? "编辑" : "改限额"} · ${title(editing)}`}
+          title={`${editing.key_type === "client" ? "编辑" : "定上限"} · ${title(editing)}`}
           okText="保存"
           current={editing}
           allowed={allowed}
           withModels={editing.key_type === "client"}
-          intro={editing.key_type === "user" ? "个人 Key 的模型由本人选；这里只能改限额。" : undefined}
+          asCaps={editing.key_type === "user"}
+          intro={
+            editing.key_type === "user"
+              ? "本人只能在这个上限以内改限额。上限只管这一把 Key，持有人还可以再建别的。"
+              : undefined
+          }
           empty="还没有模型：先在「模型」里添加。"
           loading={update.isPending}
           onClose={() => setEditing(undefined)}
@@ -666,6 +689,7 @@ function KeyFormModal({
   allowed,
   withLabel,
   withModels,
+  asCaps,
   intro,
   empty,
   loading,
@@ -678,6 +702,8 @@ function KeyFormModal({
   allowed: MgModel[];
   withLabel?: boolean;
   withModels?: boolean;
+  /** 管理员给个人 Key 定上限：填的是上限，不是这把 Key 现在的限额 */
+  asCaps?: boolean;
   intro?: string;
   empty: string;
   loading: boolean;
@@ -689,14 +715,22 @@ function KeyFormModal({
   const assigned = current?.models ?? [];
   // 分配过、但已不在可选范围里的：保存时移除
   const stale = assigned.filter((m) => !names.includes(m.name));
-  const keepExpiry = current?.expires_at ? `keep` : "never";
-  const expiryOptions = current?.expires_at
-    ? [{ value: "keep", label: `不变（${fmtTime(current.expires_at).slice(0, 10)} 到期）` }, ...EXPIRY]
-    : EXPIRY;
+  const now = asCaps ? current?.caps : current;
+  // 本人改自己的 Key 时，管理员定的上限
+  const caps = asCaps ? null : (current?.caps ?? null);
+  const budgetCap = caps?.monthly_budget == null ? undefined : Number(caps.monthly_budget);
+  const capDay = caps?.expires_at ? fmtTime(caps.expires_at).slice(0, 10) : "";
+  const keepExpiry = now?.expires_at ? "keep" : "never";
+  const expiryOptions = [
+    ...(now?.expires_at ? [{ value: "keep", label: `不变（${fmtTime(now.expires_at).slice(0, 10)} 到期）` }] : []),
+    ...EXPIRY.filter((o) => !caps?.expires_at || o.value === "never" || Date.now() + Number(o.value) * DAY <= Date.parse(caps.expires_at)).map((o) =>
+      o.value === "never" && capDay ? { ...o, label: `按管理员定的（${capDay}）` } : o,
+    ),
+  ];
 
   const submit = async () => {
     const v = await form.validateFields();
-    const expires_at = v.expiry === "never" ? null : v.expiry === "keep" ? current?.expires_at ?? null : new Date(Date.now() + Number(v.expiry) * DAY).toISOString();
+    const expires_at = v.expiry === "never" ? null : v.expiry === "keep" ? now?.expires_at ?? null : new Date(Date.now() + Number(v.expiry) * DAY).toISOString();
     const body: Partial<MgKeyIn> = { monthly_budget: v.monthly_budget ?? null, rpm: v.rpm ?? null, expires_at };
     if (withLabel) body.label = v.label?.trim() ?? "";
     if (withModels) body.models = v.models;
@@ -712,8 +746,8 @@ function KeyFormModal({
         initialValues={{
           label: current?.label ?? "",
           models: assigned.map((m) => m.name).filter((n) => names.includes(n)),
-          monthly_budget: current?.monthly_budget == null ? null : Number(current.monthly_budget),
-          rpm: current?.rpm ?? null,
+          monthly_budget: now?.monthly_budget == null ? null : Number(now.monthly_budget),
+          rpm: now?.rpm ?? null,
           expiry: keepExpiry,
         }}
       >
@@ -749,13 +783,23 @@ function KeyFormModal({
             </div>
           ))}
         <Space.Compact block style={{ gap: 12 }}>
-          <Form.Item name="monthly_budget" label="月预算（元）" style={{ flex: 1 }} extra="到了就拒绝调用；不填 = 不限">
-            <InputNumber min={0} style={{ width: "100%" }} />
+          <Form.Item
+            name="monthly_budget"
+            label={asCaps ? "月预算上限（元）" : "月预算（元）"}
+            style={{ flex: 1 }}
+            extra={budgetCap == null ? "到了就拒绝调用；不填 = 不限" : `管理员定的上限 ${money(budgetCap)}；不填 = 用这个上限`}
+          >
+            <InputNumber min={0} max={budgetCap} style={{ width: "100%" }} />
           </Form.Item>
-          <Form.Item name="rpm" label="每分钟最多（次）" style={{ flex: 1 }} extra="不填 = 不限">
-            <InputNumber min={1} style={{ width: "100%" }} />
+          <Form.Item
+            name="rpm"
+            label={asCaps ? "每分钟上限（次）" : "每分钟最多（次）"}
+            style={{ flex: 1 }}
+            extra={caps?.rpm ? `管理员定的上限 ${caps.rpm} 次；不填 = 用这个上限` : "不填 = 不限"}
+          >
+            <InputNumber min={1} max={caps?.rpm ?? undefined} style={{ width: "100%" }} />
           </Form.Item>
-          <Form.Item name="expiry" label="到期" style={{ flex: 1 }}>
+          <Form.Item name="expiry" label={asCaps ? "最晚到期" : "到期"} style={{ flex: 1 }}>
             <Select options={expiryOptions} />
           </Form.Item>
         </Space.Compact>

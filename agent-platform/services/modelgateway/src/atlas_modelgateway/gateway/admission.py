@@ -166,7 +166,7 @@ class QuotaGuard:
             raise GatewayError(
                 ErrorCategory.KEY_LIMIT,
                 f"这把 Key 本月的预算 ¥{key.monthly_budget} 已经用完，下月 1 日恢复；"
-                "急用可以在 Key 里调高预算",
+                "急用可以在「API Key」里调高；到了管理员定的上限，请联系模型管理员",
             )
 
     async def consume_rpm(self, key: KeyEntry) -> None:

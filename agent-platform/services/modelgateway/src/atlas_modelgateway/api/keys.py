@@ -13,7 +13,7 @@ DELETE /api/v1/keys/me/{id}
 GET    /api/v1/keys?key_type&client_type&status&q
 GET    /api/v1/client-types
 POST   /api/v1/client-keys                 新建客户端 Key（平台服务这类事先配好的）
-PUT    /api/v1/keys/{id}                   客户端 Key：分配模型、限额；个人 Key：只能改限额
+PUT    /api/v1/keys/{id}                   客户端 Key：分配模型、限额；个人 Key：定限额的上限
 POST   /api/v1/keys/{id}/reset             只有客户端 Key（个人 Key 重置会把原文交到管理员手上）
 POST   /api/v1/keys/{id}/block|unblock     停用要填原因，持有人能看到
 DELETE /api/v1/keys/{id}
@@ -80,7 +80,7 @@ async def me(operator: OperatorDep, settings: SettingsDep) -> dict[str, Any]:
     }
 
 
-def _limits(body: KeyIn | KeyUpdate, current: GwApiKey | None = None) -> KeyLimits:
+def _limits(body: KeyIn | KeyUpdate, current: KeyLimits | None = None) -> KeyLimits:
     """KeyUpdate 只改传了的字段；KeyIn 全部按传的。"""
     fields = (
         body.model_fields_set
@@ -136,7 +136,11 @@ async def update_my_key(
 ) -> KeyOut:
     key = await keys.user_key(UUID(operator.uid), key_id)
     await keys.update(
-        key, label=body.label, models=body.models, limits=_limits(body, key), actor=operator.uid
+        key,
+        label=body.label,
+        models=body.models,
+        limits=_limits(body, KeyLimits.of(key)),
+        actor=operator.uid,
     )
     return (await _keys_out(keys, calls, [key]))[0]
 
@@ -233,11 +237,18 @@ async def update_key(
     key_id: UUID, body: KeyUpdate, operator: ManagerDep, keys: KeysDep, calls: CallsDep
 ) -> KeyOut:
     key = await keys.get(key_id)
-    if key.key_type == "user" and body.models is not None:
-        raise Forbidden("个人 Key 的模型由本人选，管理员只能停用、删除或改限额")
-    await keys.update(
-        key, label=body.label, models=body.models, limits=_limits(body, key), actor=operator.uid
-    )
+    if key.key_type == "user":
+        if body.models is not None or body.label is not None:
+            raise Forbidden("个人 Key 的用途和模型由本人定，管理员只能停用、删除或定限额的上限")
+        await keys.cap(key, _limits(body, KeyLimits.cap_of(key)), actor=operator.uid)
+    else:
+        await keys.update(
+            key,
+            label=body.label,
+            models=body.models,
+            limits=_limits(body, KeyLimits.of(key)),
+            actor=operator.uid,
+        )
     return (await _keys_out(keys, calls, [key]))[0]
 
 

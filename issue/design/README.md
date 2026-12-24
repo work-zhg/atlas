@@ -63,7 +63,7 @@
 | [D16](D16-design-doc-status.md) | 低 | 文档过期 | 设计稿的「状态」没有更新 |
 | [D17](D17-kms-caller-trust.md) | 高 | 设计不合理 | KMS 只凭请求头认调用方，接受这个风险的前提不成立 |
 | [D18](D18-cli-approval-holds-quota.md) | 中 | 设计不合理 | CLI 任务等人审批时一直占着并发份额，而且没有期限 |
-| [D19](D19-personal-key-budget.md) | 中 | 设计不合理 | 管理员给个人 Key 设的月预算，员工自己就能改掉 |
+| [D19](D19-personal-key-budget.md) | 中 | 设计不合理 | 管理员给个人 Key 设的月预算，员工自己就能改掉（已修）|
 | [D20](D20-skill-revoke-fail-open.md) | 低 | 设计不合理 | 拿不到技能下架清单时直接放行，也没有补救 |
 | [D21](D21-cluster-jobs-missing.md) | 中 | 目标未实现 | 定时任务库只做了「实例任务」，「集群任务」没有实现（**以后做**） |
 | [D22](D22-teamflow-notify-channels.md) | 中 | 目标未实现 | TeamFlow 的企业微信、钉钉、邮件汇总只有扩展点，没有实现（**以后做**） |

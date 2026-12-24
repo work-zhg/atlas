@@ -274,12 +274,6 @@ export interface AgentModeData {
 /** native 智能体的审批模式（doc/native-approval-mode-design.html） */
 export type ApprovalMode = "plan" | "manual" | "auto";
 
-export const APPROVAL_MODE_LABEL: Record<ApprovalMode, string> = {
-  plan: "规划",
-  manual: "手动",
-  auto: "自动",
-};
-
 export interface FileWrittenData {
   path: string;
   size_bytes?: number;

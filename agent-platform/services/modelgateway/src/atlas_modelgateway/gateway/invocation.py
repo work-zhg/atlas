@@ -27,6 +27,7 @@ from typing import Any
 from uuid import UUID
 
 from atlas_base import uuid7
+from atlas_lifecycle import Background
 from atlas_tenancy import TenantScope
 
 from ..shared.kernel import (
@@ -363,14 +364,17 @@ class Invocation:
         fmt: FormatGateway,
         metering: Metering,
         timeouts: Timeouts | Callable[[], Timeouts] | None = None,
+        background: Background | None = None,
     ) -> None:
-        """timeouts 给函数时每次调用都取一次：超时是系统参数，运营中心改了下一次调用就用新的。"""
+        """timeouts 给函数时每次调用都取一次：超时是系统参数，运营中心改了下一次调用就用新的。
+        background：记花费、释放并发格在这里面做，停机时等它们做完。"""
         self.admission = admission
         self.capability = capability
         self.routing = routing
         self.fmt = fmt
         self.metering = metering
         self._timeouts = timeouts or Timeouts()
+        self._background = background or Background()
 
     @property
     def t(self) -> Timeouts:
@@ -655,10 +659,10 @@ class Invocation:
             return  # 没认出是谁（Key 无效）：没有租户可记
         if grant.market_lease is not None:
             with TenantScope.isolated():
-                asyncio.get_running_loop().create_task(self.admission.release(grant))
+                self._background.spawn(self.admission.release(grant), name="释放市场模型的并发格")
         if cost:
             with TenantScope.isolated():
-                asyncio.get_running_loop().create_task(self.admission.settle(grant, cost))
+                self._background.spawn(self.admission.settle(grant, cost), name="累加花费")
         self.metering.record(
             CallRecord(
                 call_uuid=call.call_uuid,

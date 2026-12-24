@@ -54,7 +54,7 @@ import { CredentialSummaryLine } from "@/features/credentials/CredentialSummaryL
 import { can, useMe } from "@/lib/session";
 import { useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import { Composer } from "@atlas/chat-ui/src/chat/Composer";
-import { MODE_TEXT } from "@atlas/chat-ui/src/chat/ModePicker";
+import { APPROVAL_MODES, CLI_MODES } from "@atlas/chat-ui/src/lib/labels";
 import { ThreadConversation } from "@atlas/chat-ui/src/chat/ThreadConversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
@@ -69,16 +69,6 @@ import { coEditorsText, useCoEditors } from "./useCoEditors";
 
 const SUBAGENT_TOOL = "task";
 const SAVE_DELAY_MS = 800;
-
-
-const CLI_MODES: [string, string, string][] = [
-  ["auto", "自动", "常规操作直接做，有风险的会拒绝"],
-  ["accept_edits", "接受编辑", "改文件不用问，运行命令前先问你"],
-  ["manual", "手动", "每次操作前都先问你"],
-  ["plan", "仅规划", "只分析和出方案，不改任何东西"],
-];
-
-const MODE_ORDER: ApprovalMode[] = ["auto", "manual", "plan"];
 
 /**
  * 浏览器能力（c4-model/agent/browser/design-browser.html）：智能体在沙箱里用浏览器操作网页，遇到登录请你接管。
@@ -1037,20 +1027,20 @@ export function AgentStudio({ agentId }: { agentId: string }) {
             {cli ? (
               <Group
                 title="操作权限"
-                summary={CLI_MODES.find(([v]) => v === (spec.cli?.permission_mode ?? "auto"))?.[1]}
+                summary={CLI_MODES.find((m) => m.value === (spec.cli?.permission_mode ?? "auto"))?.label}
                 open={open.caps!}
                 onToggle={() => toggle("caps")}
               >
                 <div className={styles.choices}>
-                  {CLI_MODES.map(([v, t, d]) => (
+                  {CLI_MODES.map((m) => (
                     <Choice
-                      key={v}
-                      checked={(spec.cli?.permission_mode ?? "auto") === v}
-                      title={t}
-                      desc={d}
+                      key={m.value}
+                      checked={(spec.cli?.permission_mode ?? "auto") === m.value}
+                      title={m.label}
+                      desc={m.hint}
                       disabled={readOnly}
                       onClick={() =>
-                        spec.cli && patch({ cli: { ...spec.cli, permission_mode: v as "auto" | "accept_edits" | "manual" | "plan" } })
+                        spec.cli && patch({ cli: { ...spec.cli, permission_mode: m.value } })
                       }
                     />
                   ))}
@@ -1216,7 +1206,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                     disabled={readOnly}
                     value={spec.approval.allowed_modes}
                     onChange={(picked) => {
-                      const allowed = MODE_ORDER.filter((m) => (picked as ApprovalMode[]).includes(m));
+                      const allowed = APPROVAL_MODES.map((m) => m.value).filter((m) => (picked as ApprovalMode[]).includes(m));
                       if (!allowed.some((m) => m !== "plan")) return;
                       const current = spec.approval.default_mode;
                       patch({
@@ -1228,10 +1218,10 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                     }}
                     style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}
                   >
-                    {MODE_ORDER.map((m) => (
-                      <Checkbox key={m} value={m}>
-                        <b>{MODE_TEXT[m].label}</b>
-                        <span style={{ marginLeft: 8, fontSize: 12.5, color: "var(--fg-3)" }}>{MODE_TEXT[m].hint}</span>
+                    {APPROVAL_MODES.map((m) => (
+                      <Checkbox key={m.value} value={m.value}>
+                        <b>{m.label}</b>
+                        <span style={{ marginLeft: 8, fontSize: 12.5, color: "var(--fg-3)" }}>{m.hint}</span>
                       </Checkbox>
                     ))}
                   </Checkbox.Group>
@@ -1239,9 +1229,9 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   <Segmented
                     disabled={readOnly}
                     value={spec.approval.default_mode}
-                    options={MODE_ORDER.filter((m) => (spec.approval.allowed_modes ?? []).includes(m)).map((m) => ({
-                      value: m,
-                      label: MODE_TEXT[m].label,
+                    options={APPROVAL_MODES.filter((m) => (spec.approval.allowed_modes ?? []).includes(m.value)).map((m) => ({
+                      value: m.value,
+                      label: m.label,
                     }))}
                     onChange={(v) => patch({ approval: { ...spec.approval, default_mode: v as ApprovalMode } })}
                   />

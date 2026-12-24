@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -32,7 +33,7 @@ class FeedbackRepository:
         *,
         user_id: UUID,
         rating: str,
-        reasons: list[str],
+        reasons: Sequence[str],
         comment: str,
     ) -> MessageFeedback:
         """一个人对一条回答只有一条反馈：有就改，没有就建。"""
@@ -52,7 +53,7 @@ class FeedbackRepository:
                 user_uuid=user_id,
             )
             self._session.add(row)
-        row.rating, row.reasons, row.comment = rating, reasons, comment
+        row.rating, row.reasons, row.comment = rating, list(reasons), comment
         await self._session.flush()
         return row
 

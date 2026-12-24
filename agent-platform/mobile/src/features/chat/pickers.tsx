@@ -10,19 +10,13 @@ import { useSetFeedback, useThreadFeedback, type Rating } from "@atlas/chat-ui/s
 import { selectableModels, useAgentModels } from "@atlas/chat-ui/src/api/models";
 import type { Agent } from "@atlas/chat-ui/src/api/types";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
+import { APPROVAL_MODES, approvalMode, FEEDBACK_REASONS, type FeedbackReason } from "@atlas/chat-ui/src/lib/labels";
 import { useDeviceChoices, useDeviceProjects, type DeviceChoice } from "@/api/queries";
 import { Avatar, Button, IconButton, Sheet, SheetGroup, SheetRow, Tag, useToast } from "@/components/ui";
 import { C, F, MONO, R } from "@/theme";
 import { Pill } from "./Composer";
 
 // ── 执行前确认（审批模式）
-
-export const MODE_TEXT: Record<ApprovalMode, { label: string; hint: string }> = {
-  auto: { label: "自动", hint: "常规操作直接执行，有风险的先问你" },
-  manual: { label: "手动", hint: "每次动手前都先问你" },
-  plan: { label: "先规划", hint: "先给出计划，你确认后再执行" },
-};
-const MODE_ORDER: ApprovalMode[] = ["auto", "manual", "plan"];
 
 export function ModePill({
   value,
@@ -36,21 +30,21 @@ export function ModePill({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const options = MODE_ORDER.filter((m) => allowed.includes(m));
+  const options = APPROVAL_MODES.filter((m) => allowed.includes(m.value));
   return (
     <>
-      <Pill icon={value === "plan" ? "list" : "shield"} label={MODE_TEXT[value].label} onPress={options.length > 1 ? () => setOpen(true) : undefined} disabled={disabled} />
+      <Pill icon={value === "plan" ? "list" : "shield"} label={approvalMode(value).label} onPress={options.length > 1 ? () => setOpen(true) : undefined} disabled={disabled} />
       <Sheet open={open} onClose={() => setOpen(false)} title="执行前确认">
         <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
           {options.map((m) => (
             <SheetRow
-              key={m}
-              icon={m === "plan" ? "list" : "shield"}
-              title={MODE_TEXT[m].label}
-              sub={MODE_TEXT[m].hint}
-              checked={m === value}
+              key={m.value}
+              icon={m.value === "plan" ? "list" : "shield"}
+              title={m.label}
+              sub={m.hint}
+              checked={m.value === value}
               onPress={() => {
-                onChange(m);
+                onChange(m.value);
                 setOpen(false);
               }}
             />
@@ -270,8 +264,6 @@ export function DeviceSheet({
 
 // ── 回答下面的操作
 
-const REASONS = ["内容不准确", "没理解我的意思", "太啰嗦", "操作有误", "其他"];
-
 export function MessageActions({
   threadId,
   messageId,
@@ -288,9 +280,9 @@ export function MessageActions({
   const setFb = useSetFeedback(threadId);
   const mine = fbQ.data?.[messageId];
   const [ask, setAsk] = useState(false);
-  const [reasons, setReasons] = useState<string[]>([]);
+  const [reasons, setReasons] = useState<FeedbackReason[]>([]);
   const [comment, setComment] = useState("");
-  const rate = (rating: Rating | null, extra?: { reasons: string[]; comment: string }) =>
+  const rate = (rating: Rating | null, extra?: { reasons: FeedbackReason[]; comment: string }) =>
     setFb.mutate({ messageId, rating, ...extra }, { onError: (e) => toast(`没有提交成功：${(e as Error).message}`) });
 
   return (
@@ -333,11 +325,11 @@ export function MessageActions({
         }
       >
         <View style={st.chips}>
-          {REASONS.map((r) => {
+          {FEEDBACK_REASONS.map(({ value: r, label }) => {
             const on = reasons.includes(r);
             return (
               <Text key={r} onPress={() => setReasons(on ? reasons.filter((x) => x !== r) : [...reasons, r])} style={[st.chip, on && st.chipOn]}>
-                {r}
+                {label}
               </Text>
             );
           })}

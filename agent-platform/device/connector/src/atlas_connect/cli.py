@@ -274,7 +274,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("pair", help="用网页上的配对码配对这台电脑")
-    p.add_argument("server", nargs="?", default="", help="平台地址，如 https://atlas.techstz.com")
+    p.add_argument("server", nargs="?", default="", help="平台地址，如 https://atlas.example.com")
     p.add_argument("--code")
     p.add_argument("--gateway", help="直接给设备网关的地址（开发用）")
     sub.add_parser("run", help="启动")

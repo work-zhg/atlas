@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAtlasHttp } from "../client";
+import type { FeedbackReason } from "../lib/labels";
 import { qk } from "./keys";
 
 export type Rating = "up" | "down";
@@ -11,7 +12,7 @@ export type Rating = "up" | "down";
 export interface Feedback {
   message_id: string;
   rating: Rating;
-  reasons: string[];
+  reasons: FeedbackReason[];
   comment: string;
 }
 
@@ -31,7 +32,7 @@ export interface SetFeedbackInput {
   messageId: string;
   /** null = 撤回 */
   rating: Rating | null;
-  reasons?: string[];
+  reasons?: FeedbackReason[];
   comment?: string;
 }
 

@@ -502,7 +502,7 @@ class MessageFeedback(TenantOwned, Base):
     user_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     #: up | down
     rating: Mapped[str] = mapped_column(String(8), nullable=False)
-    #: 没帮助的原因（固定选项的文字），可以为空
+    #: 没帮助的原因的编码（schemas/thread.py · FeedbackReason），可以为空
     reasons: Mapped[list] = mapped_column(JSONType, nullable=False, default=list)
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(

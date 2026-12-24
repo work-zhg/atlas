@@ -33,7 +33,7 @@
   "description": "目标模型：API Key 功能组件（内聚统一的 /api/v1/keys* 路由与 KeyService），统一管理个人 Key 与客户端 Key 生命周期；领域总览见 code-domains.html。",
   "component": "API Key",
   "package": "atlas_modelgateway.keys",
-  "overview": "API Key 组件统一管理所有调用模型网关的凭据（gw_api_key）并对外提供 /api/v1/keys* 功能接口，不再把客户端 Key 拆到独立的「内部接口」组件。\n\n同一组 Key 资源接口通过主体鉴权区分操作权限与响应脱敏：员工在 /api/v1/keys/me 管理自己的多把个人 Key（库里仅存 SHA-256 摘要，明文只返回一次）；模型管理员在 /api/v1/keys 管理全租户个人 Key 限额与客户端 Key 的模型分配、配额与启停（响应仅含末 4 位，不暴露明文）；所属受信任应用（携带匹配的 X-Caller-App）在 /api/v1/keys/clients/{type}/{code} 幂等补建、改名、删除并读取解密后的客户端 Key 明文与有效模型（外网网关禁止访问 /credential 并剥离伪造应用头）。\n\n按 Key 配额除自然月预算（monthly_budget，按元计量，按模型对内单价折算）、每分钟请求数（rpm）和有效期。个人 Key 的限额本人和管理员都能改；客户端 Key 的所有限额仅管理员可配。停用、删除、重置或改限额均经 Pub/Sub 零窗口驱逐全部网关副本缓存。",
+  "overview": "API Key 组件统一管理所有调用模型网关的凭据（gw_api_key）并对外提供 /api/v1/keys* 功能接口，不再把客户端 Key 拆到独立的「内部接口」组件。\n\n同一组 Key 资源接口通过主体鉴权区分操作权限与响应脱敏：员工在 /api/v1/keys/me 管理自己的多把个人 Key（库里仅存 SHA-256 摘要，明文只返回一次）；模型管理员在 /api/v1/keys 管理全租户个人 Key 限额与客户端 Key 的模型分配、配额与启停（响应仅含末 4 位，不暴露明文）；所属受信任应用（携带匹配的 X-Caller-App）在 /api/v1/keys/clients/{type}/{code} 幂等补建、改名、删除并读取解密后的客户端 Key 明文与有效模型（外网网关禁止访问 /credential 并剥离伪造应用头）。\n\n按 Key 配额除自然月预算（monthly_budget，按元计量，按模型对内单价折算）、每分钟请求数（rpm）和有效期。个人 Key 上，管理员定的是上限，本人只能在上限以内改自己的限额，不填就跟着上限走；客户端 Key 的所有限额仅管理员可配。停用、删除、重置或改限额均经 Pub/Sub 零窗口驱逐全部网关副本缓存。",
   "elements": [
     {
       "id": "callers",
@@ -99,6 +99,10 @@
         ],
         [
           "+",
+          "cap(key, cap, *, actor)  # 管理员给个人 Key 定上限"
+        ],
+        [
+          "+",
           "refresh_after(keys, *, fresh) -> int · refresh(keys, *, fresh) -> int"
         ]
       ]
@@ -112,7 +116,7 @@
         -0.25,
         2.55
       ],
-      "responsibility": "一把 Key 的费用与速率配额：月度软上限 monthly_budget（元）、每分钟请求数 rpm 与有效期 expires_at。",
+      "responsibility": "一把 Key 的限额：月预算（元，软上限）、每分钟请求数、有效期。个人 Key 有两份：管理员定的上限和本人定的限额。例：上限 50 元，本人填 80 元会被拒绝，填 20 元可以，清空就是 50 元；管理员把上限调到 100 元，本人自己定成 20 元的不动，一直跟着上限走的变成 100 元。",
       "attributes": [
         [
           "+",
@@ -121,6 +125,16 @@
         [
           "+",
           "rpm · expires_at"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "within(cap) -> KeyLimits"
+        ],
+        [
+          "+",
+          "moved(old, new) -> KeyLimits"
         ]
       ]
     },
@@ -341,7 +355,7 @@
       "name": "全租户 Key 分配与限额管控（脱敏）",
       "entry": "/api/v1/keys -> KeyService",
       "callers": "模型管理员",
-      "description": "分配客户端 Key 模型，为任意 Key 设定月预算与 RPM，停用/启用或重置，永不向浏览器返回客户端 Key 明文"
+      "description": "分配客户端 Key 模型，给客户端 Key 定月预算与 RPM、给个人 Key 定上限，停用/启用或重置，永不向浏览器返回客户端 Key 明文"
     },
     {
       "name": "所属应用客户端 Key 补建与读凭据",
@@ -358,6 +372,10 @@
     {
       "decision": "个人 Key 只存摘要，客户端 Key 信封加密 + 10 分钟重置宽限期",
       "reason": "既防止拖库泄露凭据，又保证管理员旋转客户端 Key 时正在运行的对话在 10 分钟宽限期内平滑过渡不断流。"
+    },
+    {
+      "decision": "管理员的上限和本人的限额分开存",
+      "reason": "存成一份，管理员设的月预算本人能调高或清空，管理员以为管住了，其实没有。网关只看本人那份：它永远不超过上限，每次调用不用多比一次。"
     }
   ],
   "schemaNote": "主键与租户约定：id 为库内自增主键；uuid 为对外与表间关联用的逻辑主键（Python 侧生成 UUIDv7），表间不建物理外键约束，由领域服务保证一致性。所有表均继承 TenantOwned（带 tenant_uuid），由 atlas_tenancy 在会话层自动附加当前租户过滤条件；每张表均含 created_at、updated_at（UTC timestamptz）。",
@@ -485,6 +503,24 @@
           "type": "UTCDateTime",
           "nullable": true,
           "description": "过期时间"
+        },
+        {
+          "name": "cap_monthly_budget",
+          "type": "Numeric(18,4)",
+          "nullable": true,
+          "description": "管理员给个人 Key 定的月预算上限"
+        },
+        {
+          "name": "cap_rpm",
+          "type": "Integer",
+          "nullable": true,
+          "description": "管理员定的每分钟请求上限"
+        },
+        {
+          "name": "cap_expires_at",
+          "type": "UTCDateTime",
+          "nullable": true,
+          "description": "管理员定的最晚过期时间"
         },
         {
           "name": "block_reason",

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from .device import ThreadDeviceOut
 
@@ -225,16 +225,30 @@ class MessageListOut(BaseModel):
     next_cursor: str | None = None
 
 
+#: 「没帮助」的原因。存编码，显示成什么字由界面定
+FeedbackReason = Literal["inaccurate", "misunderstood", "verbose", "wrong_action", "other"]
+#: 已经装在手机上的旧 App 提交的还是界面上的字
+_REASON_TEXT = {
+    "内容不准确": "inaccurate",
+    "没理解我的意思": "misunderstood",
+    "太啰嗦": "verbose",
+    "操作有误": "wrong_action",
+    "其他": "other",
+}
+
+
 class FeedbackIn(BaseModel):
     rating: Literal["up", "down"]
-    #: 没帮助的原因（界面上的固定选项）
-    reasons: list[str] = Field(default_factory=list, max_length=10)
+    reasons: list[Annotated[FeedbackReason, BeforeValidator(lambda v: _REASON_TEXT.get(v, v))]] = (
+        Field(default_factory=list, max_length=10)
+    )
     comment: str = Field(default="", max_length=2000)
 
 
 class FeedbackOut(BaseModel):
     message_id: UUID
     rating: Literal["up", "down"]
+    #: 编码（FeedbackReason）；很早以前存的、对不上编码的是原文
     reasons: list[str] = []
     comment: str = ""
 

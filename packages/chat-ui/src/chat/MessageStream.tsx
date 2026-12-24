@@ -10,7 +10,8 @@ import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
 import { planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
-import { APPROVAL_MODE_LABEL, type AgentModeData, type ApprovalMode } from "../lib/events";
+import type { AgentModeData, ApprovalMode } from "../lib/events";
+import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
 import {
   isStreamDone,
   type Notice,
@@ -186,13 +187,6 @@ function LiveItem({
   }
 }
 
-const DRIFT_TEXT: Record<string, string> = {
-  used: "定义与保存时不一致，已照常使用新定义",
-  blocked: "定义与保存时不一致，本轮未装载",
-  pending_review: "定义尚未复核，本轮未装载",
-  rejected: "定义复核未通过，本轮未装载",
-};
-
 /**
  * 技能 / MCP 的一行式提示（技能 / MCP 设计 §12）。
  *
@@ -252,24 +246,16 @@ function NoticeRow({ notice }: { notice: Notice }) {
     <div className={styles.modeBadge}>
       <Icon name="plug" size={13} />
       MCP <Tag color={used ? "warning" : "error"} style={{ marginInlineEnd: 0 }}>{notice.data.tool}</Tag>
-      <span className={styles.modeHint}>{DRIFT_TEXT[notice.data.action] ?? notice.data.action}</span>
+      <span className={styles.modeHint}>{mcpDriftText(notice.data.action)}</span>
     </div>
   );
 }
 
-const MODE_LABEL: Record<string, string> = {
-  manual: "手动确认",
-  accept_edits: "自动接受编辑",
-  auto: "Auto",
-  plan: "仅规划",
-};
-const modeLabel = (m: string | null) => (m ? (MODE_LABEL[m] ?? m) : "不支持");
-
 /**
  * CLI 这一轮实际生效的权限模式。
  *
- * ★ 降级必须显眼：要的是 Auto、实际却是「自动接受编辑」时，命令仍会逐条请示 ——
- *   不说清楚，用户会以为 Auto 坏了。
+ * ★ 降级必须显眼：要的是「自动」、实际却是「接受编辑」时，命令仍会逐条请示 ——
+ *   不说清楚，用户会以为自动模式坏了。
  */
 function ModeBadge({ mode }: { mode: AgentModeData }) {
   // native：计划获批，换成用户选的执行模式（doc/native-approval-mode-design.html §7）
@@ -287,7 +273,7 @@ function ModeBadge({ mode }: { mode: AgentModeData }) {
   if (!mode.degraded) {
     return (
       <div className={styles.modeBadge}>
-        CLI 权限模式：<Tag style={{ marginInlineEnd: 0 }}>{modeLabel(mode.effective)}</Tag>
+        CLI 权限模式：<Tag style={{ marginInlineEnd: 0 }}>{cliModeLabel(mode.effective)}</Tag>
       </div>
     );
   }
@@ -295,7 +281,7 @@ function ModeBadge({ mode }: { mode: AgentModeData }) {
     <div className={styles.modeBadge}>
       CLI 权限模式：
       <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-        {modeLabel(mode.requested)} → {modeLabel(mode.effective)}
+        {cliModeLabel(mode.requested)} → {cliModeLabel(mode.effective)}
       </Tag>
       <span className={styles.modeHint}>
         {mode.effective

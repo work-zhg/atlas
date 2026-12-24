@@ -11,6 +11,7 @@
  * ★ 吊销立即生效：电脑断开、令牌作废，在这台电脑上进行中的对话中断。
  */
 import { CardGrid, EmptyState, errorText, ItemCard, PageHead, RowActions } from "@atlas/ui";
+import { cliModeLabel } from "@atlas/chat-ui/src/lib/labels";
 import { Alert, App as AntdApp, Button, Input, Modal, Skeleton, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 
@@ -26,14 +27,6 @@ import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import pageStyles from "@/features/agents/agents.module.css";
 import { relativeTime } from "@/lib/format";
-
-/** 权限模式上限的中文（连接器报告的是 ACP modeId） */
-const MODE_NAMES: Record<string, string> = {
-  auto: "自动",
-  acceptEdits: "接受编辑",
-  default: "手动",
-  plan: "仅规划",
-};
 
 export function DevicesPage() {
   const { modal, message } = AntdApp.useApp();
@@ -212,7 +205,7 @@ function DeviceCard({
             </dd>
             <dt style={{ color: "var(--fg-3)" }}>本机上限</dt>
             <dd style={{ margin: 0 }}>
-              权限模式最高「{MODE_NAMES[policy.max_mode ?? ""] ?? policy.max_mode ?? "—"}」 · 同时{" "}
+              权限模式最高「{cliModeLabel(policy.max_mode, "—")}」 · 同时{" "}
               {policy.max_sessions ?? "—"} 个对话 · 远程查看文件{policy.remote_files === false ? "已关闭" : "已开启"}
             </dd>
             <dt style={{ color: "var(--fg-3)" }}>浏览器</dt>

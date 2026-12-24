@@ -26,6 +26,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from atlas_lifecycle import Background
 from atlas_notices import CatchUpReason, Notices, Signal
 from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import select
@@ -133,11 +134,13 @@ class ConfigSnapshot:
         *,
         negative_ttl_s: float = 10.0,
         clock: Callable[[], float] = time.monotonic,
+        background: Background | None = None,
     ) -> None:
         self._sm = sessionmaker
         self._secrets = secrets
         self._watch = watch
         self._negative_ttl = negative_ttl_s
+        self._tasks = background or Background()
         self._clock = clock
         self._keys: dict[str, _Cached] = {}
         self._tenants: dict[UUID, _Cached] = {}
@@ -154,7 +157,9 @@ class ConfigSnapshot:
             # 所有企业都要换：不当场全部重新加载，谁下次用到谁加载（版本号已经变了）
             for tenant_uuid in signal.uuids:
                 if tenant_uuid in self._tenants:
-                    self._background(("tenant", tenant_uuid), self._refresh_tenant_now(tenant_uuid))
+                    self._reload_later(
+                        ("tenant", tenant_uuid), self._refresh_tenant_now(tenant_uuid)
+                    )
 
         async def keys_changed(signal: Signal) -> None:
             for digest in signal.ids:
@@ -260,7 +265,9 @@ class ConfigSnapshot:
         hit = self._tenants.get(tenant_uuid)
         if hit is not None:
             if hit.version != version or not self._fresh(hit):
-                self._background(("tenant", tenant_uuid), self._reload_tenant(tenant_uuid, version))
+                self._reload_later(
+                    ("tenant", tenant_uuid), self._reload_tenant(tenant_uuid, version)
+                )
             return hit.value
         return await self._reload_tenant(tenant_uuid, version)
 
@@ -416,7 +423,7 @@ class ConfigSnapshot:
 
     # ── 后台重新加载 ────────────────────────────────────────────────────
 
-    def _background(self, key: Any, coro: Any) -> None:
+    def _reload_later(self, key: Any, coro: Any) -> None:
         if key in self._reloading:
             coro.close()
             return
@@ -432,7 +439,7 @@ class ConfigSnapshot:
 
         # 后台任务不继承请求的租户上下文：加载自己会进入需要的范围
         with TenantScope.isolated():
-            asyncio.get_running_loop().create_task(run())
+            self._tasks.spawn(run(), name="重新加载网关配置")
 
     def forget(self) -> None:
         """测试用：清空缓存并让下一次读取重新拉取版本号。"""

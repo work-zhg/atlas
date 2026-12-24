@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
-from atlas_connect.config import DEFAULT_TOML, LocalPolicy
+from atlas_connect.config import DEFAULT_TOML, MODE_NAMES, PLATFORM_MODE, LocalPolicy
 from atlas_connect.launch import SessionOpen
 from atlas_connect.session import ProjectDir, Rejected
 from cn_kit import policy
@@ -77,3 +78,13 @@ def test_default_dir_is_created_but_chosen_dir_must_exist(tmp_path: Path) -> Non
     assert info.value.reason == "dir_not_found"
     made = ProjectDir.resolve(str(tmp_path / "3f2a"), p, create=True)
     assert made.is_dir()
+
+
+def test_mode_names_are_the_ones_shown_on_the_web() -> None:
+    """连接器单独安装，名称自己有一份：要和网页、手机用的那份一样。"""
+    labels = Path(__file__).parents[4] / "packages/chat-ui/src/lib/labels.ts"
+    block = (
+        labels.read_text(encoding="utf-8").split("export const CLI_MODES", 1)[1].split("];", 1)[0]
+    )
+    shown = dict(re.findall(r'value: "(\w+)", label: "([^"]+)"', block))
+    assert {mode: MODE_NAMES[acp] for mode, acp in PLATFORM_MODE.items()} == shown

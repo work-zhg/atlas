@@ -219,13 +219,22 @@ export interface AuditEntry {
   operator_id: string | null;
   operator: string | null;
   action: string;
+  /** 动作的名字（后端登记） */
+  action_label: string;
   /** 模块的数据编码（OpsTenant、OpsMcp……）；升级前的记录为空 */
   module: string | null;
   target: string | null;
   tenant_id: string | null;
   detail: Record<string, unknown> | null;
-  result: string | null;
+  outcome: "OK" | "FAILED" | "RUNNING";
+  /** 跨系统的操作：做完要一会儿 */
+  settles_later: boolean;
   finished_at: string | null;
+}
+
+export interface AuditCategory {
+  code: string;
+  label: string;
 }
 
 export interface SandboxTemplate {

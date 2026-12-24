@@ -36,7 +36,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from atlas_lifecycle import Drain
+from atlas_lifecycle import Background, Drain
 from atlas_notices import Notices
 from atlas_redis import RedisConfig, RedisRuntime
 from atlas_servicekit import Failure, ServiceParams, install
@@ -85,6 +85,8 @@ class GatewayRuntime:
     redis: Any | None
     upstream: UpstreamClient
     secrets: ModelSecrets
+    #: 响应发完还要做的小事：记花费、释放并发格、重新加载配置
+    background: Background
 
 
 def build_runtime(
@@ -100,6 +102,7 @@ def build_runtime(
         check_s=settings.config_check_interval_s,
         fallback_s=settings.config_fallback_reload_s,
     )
+    background = Background()
     # 账号密钥的 KMS 密文转发时才解；调用方 llm 在 KMS 上只有 model.account 的解密
     secrets = ModelSecrets.connect(settings, caller=settings.kms_gateway_caller)
     config = ConfigSnapshot(
@@ -107,6 +110,7 @@ def build_runtime(
         secrets,
         watch,
         negative_ttl_s=settings.key_negative_ttl_s,
+        background=background,
     )
 
     async def _load_monthly_spend(
@@ -154,6 +158,7 @@ def build_runtime(
             keepalive_s=settings.keepalive_interval_s,
             max_attempts=settings.max_attempts,
         ),
+        background,
     )
     return GatewayRuntime(
         invocation,
@@ -166,6 +171,7 @@ def build_runtime(
         redis,
         upstream,
         secrets,
+        background,
     )
 
 
@@ -303,6 +309,8 @@ def create_gateway_app(
                 yield
         finally:
             keeper.cancel()
+            # 先等最后几笔花费记上，再停写调用记录、关 Redis
+            await rt.background.settle()
             if live is not None:
                 await live.stop()
             await rt.records.stop()
