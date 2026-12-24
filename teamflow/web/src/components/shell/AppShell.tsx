@@ -16,7 +16,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
-import { errorText, PAGE_SIZE, useDebounced } from "@atlas/ui";
+import { errorText, LoadMore, PAGE_SIZE, useDebounced } from "@atlas/ui";
 import { api, ApiError, logoutToUC, ucLoginUrl } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
 import { useMarket, useMe, useNotifications, useProcess, useProjects, useTeams, useTodos } from "@/lib/queries";
@@ -291,7 +291,8 @@ function TeamSwitch() {
 }
 
 function Bell() {
-  const { data } = useNotifications();
+  const notices = useNotifications();
+  const unread = notices.data?.pages[0]?.unread ?? 0;
   const todos = useTodos();
   const qc = useQueryClient();
   const router = useRouter();
@@ -300,7 +301,7 @@ function Bell() {
     await api.post("/notifications/read", {});
     await qc.invalidateQueries({ queryKey: ["notifications"] });
   };
-  const items = data?.items ?? [];
+  const items = notices.data?.pages.flatMap((p) => p.items) ?? [];
   const mine = todos.data ?? [];
   const body = (
     <div style={{ width: 360, maxHeight: 480, overflowY: "auto" }}>
@@ -337,7 +338,7 @@ function Bell() {
       <div className="row" style={{ padding: "2px 4px 8px" }}>
         <b>动态</b>
         <span className="sp" />
-        {!!data?.unread && (
+        {unread > 0 && (
           <a className="xs" onClick={() => void readAll()}>
             全部已读
           </a>
@@ -369,12 +370,13 @@ function Bell() {
           没有新动态
         </div>
       )}
+      <LoadMore query={notices} />
     </div>
   );
   return (
     <Popover content={body} trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen}>
       <button type="button" className={styles.iconBtn} style={{ width: 32, height: 32 }} title="要你处理的事和动态">
-        <Badge count={mine.length || (data?.unread ?? 0)} size="small" offset={[2, -2]} color={mine.length ? undefined : "#94a3b8"}>
+        <Badge count={mine.length || unread} size="small" offset={[2, -2]} color={mine.length ? undefined : "#94a3b8"}>
           <BellOutlined style={{ fontSize: 17 }} />
         </Badge>
       </button>

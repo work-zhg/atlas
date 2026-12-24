@@ -13,7 +13,7 @@
  *   ["names", ids]                  人名
  */
 import { PAGE_SIZE } from "@atlas/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
 import type {
@@ -204,9 +204,12 @@ export function useTodos() {
 }
 
 export function useNotifications() {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ["notifications"],
-    queryFn: () => api.get<{ unread: number; items: Notification[] }>("/notifications"),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api.get<{ unread: number; items: Notification[]; next_cursor: string | null }>("/notifications", { cursor: pageParam }),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchInterval: 30_000,
   });
 }

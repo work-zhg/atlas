@@ -7,7 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { skillHttp } from "@/lib/http";
-import type { AuditEntry, ManagedSkill, ManagedSkillVersion, SkMe } from "./skill-types";
+import type { AuditEntry, ManagedSkill, ManagedSkillVersion, SkillSummary, SkMe } from "./skill-types";
 import { qk } from "./keys";
 
 export function useSkMe() {
@@ -23,9 +23,19 @@ export function useSkMe() {
 export function useSkills() {
   return useQuery({
     queryKey: qk.skillApp.skills,
-    queryFn: () => skillHttp.get<ManagedSkill[]>("/api/v1/skills"),
+    queryFn: () => skillHttp.get<SkillSummary[]>("/api/v1/skills"),
     staleTime: 15_000,
     // 技能应用没起来时不要反复重试刷屏 —— 页面上直接说明
+    retry: 1,
+  });
+}
+
+/** 一个技能的全部版本，带文件清单和检查结果（打开详情时才取）。 */
+export function useSkill(slug: string) {
+  return useQuery({
+    queryKey: qk.skillApp.skill(slug),
+    queryFn: () => skillHttp.get<ManagedSkill>(`/api/v1/skills/${slug}`),
+    staleTime: 15_000,
     retry: 1,
   });
 }

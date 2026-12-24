@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..app_workspaces import AppWorkspaces
@@ -27,7 +28,6 @@ from ..errors import (
     Conflict,
     NotFound,
 )
-from ..pagination import InvalidCursor, decode_cursor, encode_cursor
 from ..redisx import shared_redis
 from ..repositories.agent import AgentRepository
 from ..repositories.device import DeviceRepository

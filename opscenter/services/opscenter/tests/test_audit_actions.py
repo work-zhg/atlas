@@ -1,7 +1,11 @@
-"""审计动作的登记：名字、分类、没写结果时算什么。不连库。"""
+"""审计动作的登记：名字、分类、没写结果时算什么。
+
+不连数据库：目录里建库、清表的夹具在这里换成空的。
+"""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -10,6 +14,16 @@ import pytest
 from atlas_opscenter.api.audit import _describe
 from atlas_opscenter.audit import ACTIONS, AuditLog, Category, Outcome, Who, outcome_of
 from atlas_opscenter.tenants import OperationPlanner
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _databases() -> Iterator[None]:
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean() -> Iterator[None]:
+    yield
 
 
 def _entry(action: str, target: str | None = None, result: str | None = None) -> Any:

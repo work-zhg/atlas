@@ -187,8 +187,8 @@ class HttpHost:
         out: list[Any] = []
         for page in range(1, self.max_pages + 1):
             batch = await self.users(page)  # type: ignore[attr-defined]
-            out.extend(batch)
-            if len(batch) < self.max_per_page:
+            out.extend(batch.items)
+            if not batch.more:
                 break
         return out
 

@@ -37,9 +37,11 @@ from ..schemas import (
     RevokedSkill,
     SkillCatalogItem,
     SkillDetailOut,
+    SkillSummaryOut,
     SkillVersionAdminOut,
     SkillVersionBrief,
     SkillVersionOut,
+    SkillVersionSummary,
 )
 from ..settings import SkillSettings
 from ..store.objects import SkillStorage
@@ -421,7 +423,28 @@ class SkillService:
 
     # ================================================================ 读 · 管理
 
+    async def summaries(self, user: str) -> list[SkillSummaryOut]:
+        """技能列表（页面用）：每个技能的最新一版、待审查的上传，和 user 有没有传过。
+
+        ★ 不分页：技能由管理员审查后发布，一个企业几十个；页面按使用量排、按来源计数、本地搜索，
+          都要整份。所以只取摘要，几条查询取完。
+        """
+        latest = {v.skill_uuid: v for v in await self.repo.latest_released()}
+        pending = {v.skill_uuid: v for v in await self.repo.pending_uploads()}
+        uploaded = await self.repo.skills_uploaded_by(user)
+        return [
+            SkillSummaryOut(
+                slug=s.slug,
+                source=s.source,  # type: ignore[arg-type]
+                latest=_summary_out(latest.get(s.uuid)),
+                pending=_summary_out(pending.get(s.uuid)),
+                mine=s.created_by == user or s.uuid in uploaded,
+            )
+            for s in await self.repo.skills()
+        ]
+
     async def admin_list(self) -> list[SkillDetailOut]:
+        """全部技能的全部版本（运维命令 list 用）。"""
         by_skill = _group(await self.repo.versions())
         return [_detail_out(s, by_skill.get(s.uuid, [])) for s in await self.repo.skills()]
 
@@ -492,6 +515,19 @@ def _runtime_out(row: SkillVersion) -> SkillVersionOut:
 
 def _admin_out(row: SkillVersion) -> SkillVersionAdminOut:
     return SkillVersionAdminOut.model_validate(row, from_attributes=True)
+
+
+def _summary_out(row: SkillVersion | None) -> SkillVersionSummary | None:
+    if row is None:
+        return None
+    return SkillVersionSummary(
+        id=row.uuid,
+        version=row.version,
+        status=row.status,  # type: ignore[arg-type]
+        description=row.description,
+        has_scripts=row.has_scripts,
+        published_at=row.published_at,
+    )
 
 
 def _detail_out(skill: Skill, rows: list[SkillVersion]) -> SkillDetailOut:

@@ -36,6 +36,8 @@ export const qk = {
   skillApp: {
     me: ["skill-app", "me"] as const,
     skills: ["skill-app", "skills"] as const,
+    /** 在 skills 下面：上传、审查、改状态后一起刷新 */
+    skill: (slug: string) => ["skill-app", "skills", slug] as const,
     file: (key: string) => ["skill-app", "file", key] as const,
     audit: (targetId: string) => ["skill-app", "audit", targetId] as const,
   },

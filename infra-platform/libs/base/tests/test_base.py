@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import UTC, datetime
 
+import pytest
 from atlas_base import (
+    InvalidCursor,
     RequestContext,
     background,
     current_context,
+    decode_cursor,
+    encode_cursor,
     entering,
     new_request_id,
     outbound_headers,
@@ -63,3 +68,14 @@ async def test_contexts_do_not_leak_between_tasks():
 
     await asyncio.gather(*(one(c) for c in "abc"))
     assert seen == {c: c * 32 for c in "abc"}
+
+
+def test_a_cursor_comes_back_as_it_went_in() -> None:
+    at, last = datetime(2026, 12, 24, 9, 30, 0, 123456, tzinfo=UTC), uuid7()
+    assert decode_cursor(encode_cursor(at, last)) == (at, last)
+
+
+@pytest.mark.parametrize("bad", ["", "不是游标", "abc", encode_cursor(utcnow(), uuid7())[:-6]])
+def test_a_broken_cursor_is_rejected(bad: str) -> None:
+    with pytest.raises(InvalidCursor):
+        decode_cursor(bad)

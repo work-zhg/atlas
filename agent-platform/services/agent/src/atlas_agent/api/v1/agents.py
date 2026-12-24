@@ -33,6 +33,7 @@ from ...schemas.agent import (
     AgentShareUseOut,
     AgentStatusUpdate,
     AgentUpdate,
+    AgentVersionDetailOut,
     AgentVersionListOut,
     AuthSubjectUpdate,
     DefaultAgentIn,
@@ -282,10 +283,24 @@ async def get_identity(
 
 @router.get("/{agent_id}/versions", response_model=AgentVersionListOut)
 async def list_agent_versions(
-    agent_id: UUID, service: AgentServiceDep, principal: PrincipalDep
+    agent_id: UUID,
+    service: AgentServiceDep,
+    principal: PrincipalDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    cursor: Annotated[int | None, Query(ge=1, description="上一页的 next_cursor")] = None,
 ) -> AgentVersionListOut:
+    """历史版本，新的在前；不带配置（一份可能几十 KB），看某一版用下面那个接口。"""
     await service.access.require(principal, await service.agent(agent_id))
-    return await service.list_versions(agent_id)
+    return await service.list_versions(agent_id, limit=limit, before=cursor)
+
+
+@router.get("/{agent_id}/versions/{version}", response_model=AgentVersionDetailOut)
+async def get_agent_version(
+    agent_id: UUID, version: int, service: AgentServiceDep, principal: PrincipalDep
+) -> AgentVersionDetailOut:
+    """某一版的配置（恢复成草稿、对照改了什么）。"""
+    await service.access.require(principal, await service.agent(agent_id))
+    return await service.get_version(agent_id, version)
 
 
 @router.delete("/{agent_id}")

@@ -479,6 +479,10 @@ class PositionService:
         )
 
     async def list(self) -> list[dict[str, Any]]:
+        """全部岗位，带角色、数据授权和有多少人。
+
+        不分页：岗位是管理员一个个配的，一个企业几十个；给人选岗位、给岗位排序都要整份。
+        """
         positions = list(
             await self.session.scalars(select(Position).order_by(Position.sort, Position.id))
         )

@@ -41,7 +41,7 @@ POST   /v1/members/{uid}/offboard                     离职处理：逐个实�
 from __future__ import annotations
 
 import logging
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
@@ -88,6 +88,7 @@ from .schemas import (
     RoleOut,
     SubjectOut,
     TestIn,
+    UnmatchedPageOut,
     member_row,
     subject_out,
     subjects_out,
@@ -627,14 +628,22 @@ async def reject(
     return Response(status_code=204)
 
 
-@router.get("/instances/{instance_uuid}/unmatched", response_model=list[RemoteUserOut])
+@router.get("/instances/{instance_uuid}/unmatched", response_model=UnmatchedPageOut)
 async def unmatched(
-    instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
-) -> list[RemoteUserOut]:
+    instance_uuid: UUID,
+    actor: AdminActorDep,
+    cr: CodeRepoDep,
+    session: SessionDep,
+    q: Annotated[str | None, Query(max_length=100, description="用户名或邮箱里有这几个字")] = None,
+    cursor: Annotated[int, Query(ge=1, description="上一页的 next_cursor")] = 1,
+) -> UnmatchedPageOut:
     require(actor, instance_uuid, InstanceLevel.READ, what="看对不上的账号")
     accounts = cr.accounts(session)
     inst = await accounts.registry.get(instance_uuid)
-    return [RemoteUserOut.of(u) for u in await accounts.unmatched(inst)]
+    found = await accounts.unmatched(inst, q=(q or "").strip() or None, page=cursor)
+    return UnmatchedPageOut(
+        items=[RemoteUserOut.of(u) for u in found.items], next_cursor=found.next_page
+    )
 
 
 @router.post(

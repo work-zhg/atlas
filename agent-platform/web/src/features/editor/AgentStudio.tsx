@@ -7,7 +7,7 @@
  * ★ 名称、描述、头像点头像改，立即生效（不是配置，不走版本）；共享、历史版本、发布在右上角。
  * ★ 页面只讲能做什么，不讲实现：工具英文名、执行形态这类概念不出现在这里。
  */
-import { errorText } from "@atlas/ui";
+import { errorText, LoadMore } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -34,6 +34,7 @@ import {
   agentDraftApi,
   useAgent,
   useAgents,
+  useAgentVersionDetail,
   useAgentVersions,
   useCreateAgent,
   useDefaultAgent,
@@ -313,11 +314,19 @@ function VersionsDrawer({
   onClose: () => void;
   onRestore: (spec: unknown, version: number) => void;
 }) {
+  const { message } = AntdApp.useApp();
   const versionsQ = useAgentVersions(detail.id);
-  const versions = [...(versionsQ.data?.data ?? [])].sort((a, b) => b.version - a.version);
+  const versions = versionsQ.data?.pages.flatMap((p) => p.data) ?? [];
+  const pick = useAgentVersionDetail(detail.id);
+  const restore = (version: number) =>
+    pick.mutate(version, {
+      onSuccess: (v) => onRestore(v.spec, v.version),
+      onError: (e) => message.error(errorText(e)),
+    });
   return (
     <Drawer open onClose={onClose} title="历史版本" width={460}>
       {versionsQ.isPending && <Skeleton active />}
+      {versionsQ.error && <Alert type="error" showIcon message={errorText(versionsQ.error)} />}
       {hasDraft && (
         <div className={styles.version}>
           <b style={{ width: 52 }}>草稿</b>
@@ -338,12 +347,18 @@ function VersionsDrawer({
           {v.version === detail.version ? (
             <Tag color="success">使用中</Tag>
           ) : (
-            <Button size="small" onClick={() => onRestore(v.spec, v.version)}>
+            <Button
+              size="small"
+              loading={pick.isPending && pick.variables === v.version}
+              disabled={pick.isPending}
+              onClick={() => restore(v.version)}
+            >
               恢复
             </Button>
           )}
         </div>
       ))}
+      <LoadMore query={versionsQ} />
     </Drawer>
   );
 }

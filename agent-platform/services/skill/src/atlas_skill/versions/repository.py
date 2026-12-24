@@ -12,12 +12,25 @@ from uuid import UUID
 
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from ..db.models import RUNTIME_VISIBLE, Skill, SkillVersion
 from ..errors import NotFound
 from ..versions.status import VersionStatus
 
 __all__ = ["SkillRepository"]
+
+#: 列表只要这几列：文件清单和检查结果一个版本就可能几十 KB，误读会直接报错
+_SUMMARY = load_only(
+    SkillVersion.uuid,
+    SkillVersion.skill_uuid,
+    SkillVersion.version,
+    SkillVersion.status,
+    SkillVersion.description,
+    SkillVersion.has_scripts,
+    SkillVersion.published_at,
+    raiseload=True,
+)
 
 
 class SkillRepository:
@@ -116,6 +129,36 @@ class SkillRepository:
         if runtime:
             stmt = stmt.where(SkillVersion.status.in_(RUNTIME_VISIBLE))
         return list(await self.session.scalars(stmt))
+
+    async def latest_released(self) -> list[SkillVersion]:
+        """每个技能版本号最大的一版（不管停没停用），只带列表要显示的几列。"""
+        return list(
+            await self.session.scalars(
+                select(SkillVersion)
+                .options(_SUMMARY)
+                .where(SkillVersion.version.is_not(None))
+                .distinct(SkillVersion.skill_uuid)
+                .order_by(SkillVersion.skill_uuid, SkillVersion.version.desc())
+            )
+        )
+
+    async def pending_uploads(self) -> list[SkillVersion]:
+        """等待审查的上传，一个技能最多一个，只带列表要显示的几列。"""
+        return list(
+            await self.session.scalars(
+                select(SkillVersion)
+                .options(_SUMMARY)
+                .where(SkillVersion.status == VersionStatus.PENDING_REVIEW)
+            )
+        )
+
+    async def skills_uploaded_by(self, user: str) -> set[UUID]:
+        """这个人上传过版本的技能（被拒的也算）。"""
+        return set(
+            await self.session.scalars(
+                select(SkillVersion.skill_uuid).where(SkillVersion.uploaded_by == user).distinct()
+            )
+        )
 
     async def numbers_by_slug(self, *, source: str) -> dict[str, list[int]]:
         """这个来源的技能 → 有哪些版本号（从小到大）；还没有版本号的技能也在，列表为空。"""

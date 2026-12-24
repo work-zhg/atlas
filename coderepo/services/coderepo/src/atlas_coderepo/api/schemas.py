@@ -381,6 +381,12 @@ class DirectoryRowOut(BaseModel):
     account: AccountOut | None = None
 
 
+class UnmatchedPageOut(BaseModel):
+    items: list[RemoteUserOut]
+    #: 还有就给：下一次带上它；空 = 实例上的账号都看过了
+    next_cursor: int | None = None
+
+
 class DirectoryPageOut(BaseModel):
     items: list[DirectoryRowOut]
     total: int

@@ -29,6 +29,7 @@ from ..host import (
     HostProjects,
     HostShare,
     HostUser,
+    HostUserPage,
     ProjectKind,
     ProjectRef,
     UserSpec,
@@ -185,13 +186,13 @@ class GitLabHost(HttpHost):
 
     # ── 账号
 
-    async def users(self, page: int = 1, q: str | None = None) -> list[HostUser]:
+    async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
         rows = await self.page(
             "/users",
             {"search": q or None, "exclude_internal": "true", "without_project_bots": "true"},
             page=page,
         )
-        return [_user(u) for u in rows]
+        return HostUserPage([_user(u) for u in rows], more=len(rows) >= self.max_per_page)
 
     async def user(self, user_id: str) -> HostUser | None:
         r = await self.request("GET", f"/users/{quote(user_id, safe='')}")

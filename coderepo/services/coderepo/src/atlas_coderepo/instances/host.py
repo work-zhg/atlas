@@ -27,6 +27,7 @@ __all__ = [
     "HostProjects",
     "HostShare",
     "HostUser",
+    "HostUserPage",
     "InviteState",
     "ProjectKind",
     "ProjectRef",
@@ -72,6 +73,18 @@ class HostUser:
     email: str | None = None
     blocked: bool = False
     external: bool = False
+
+
+@dataclass(frozen=True)
+class HostUserPage:
+    """实例用户的一页。
+
+    ★ more 看实例给没给满，不看 items 有多少：有的平台不能按名字搜，是取回来再筛的，
+      筛完这一页可能是空的，后面还有。
+    """
+
+    items: list[HostUser]
+    more: bool
 
 
 class InviteState(StrEnum):
@@ -164,8 +177,8 @@ class CodeHost(Protocol):
     async def info(self) -> HostInfo: ...
 
     # ── 账号
-    async def users(self, page: int = 1, q: str | None = None) -> list[HostUser]:
-        """一页实例用户（每页 100）；空列表表示没有了。"""
+    async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
+        """实例用户的第 page 页（一页多少条由平台定）。q：用户名或邮箱里有这几个字的。"""
         ...
 
     async def all_users(self) -> list[HostUser]: ...

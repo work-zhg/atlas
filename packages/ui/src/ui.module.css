@@ -112,6 +112,15 @@
   color: var(--fg-3);
 }
 
+/* ---------- 加载更多 ---------- */
+
+.more {
+  padding: 6px 0;
+  color: var(--fg-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+
 .actions {
   display: inline-flex;
   align-items: center;

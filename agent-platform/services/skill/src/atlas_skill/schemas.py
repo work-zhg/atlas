@@ -30,10 +30,12 @@ __all__ = [
     "SkillDetailOut",
     "SkillFile",
     "SkillStatus",
+    "SkillSummaryOut",
     "SkillVersionAdminOut",
     "SkillVersionBrief",
     "SkillVersionOut",
     "SkillVersionRef",
+    "SkillVersionSummary",
     "SkillVersionsIn",
     "StatusChangeIn",
 ]
@@ -144,6 +146,30 @@ class SkillVersionAdminOut(BaseModel):
     published_by: str | None = None
     published_at: datetime | None = None
     created_at: datetime
+
+
+class SkillVersionSummary(BaseModel):
+    """列表里显示一个版本要用的几项（文件清单、检查结果在详情里）。"""
+
+    id: UUID
+    version: int | None
+    status: SkillStatus
+    description: str
+    has_scripts: bool
+    published_at: datetime | None = None
+
+
+class SkillSummaryOut(BaseModel):
+    """技能列表里的一项。全部版本、文件清单、检查结果用 GET /skills/{slug} 取。"""
+
+    slug: str
+    source: SkillSource
+    #: 发布过的最新一版（可能已停用、下架）；还没发布过是空
+    latest: SkillVersionSummary | None = None
+    #: 等待审查的上传
+    pending: SkillVersionSummary | None = None
+    #: 我建的，或者我上传过它的某一版
+    mine: bool = False
 
 
 class SkillDetailOut(BaseModel):

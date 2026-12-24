@@ -4,10 +4,10 @@
 """
 
 from .model import ACTIVE_STATES, Account, LinkState
-from .policies import AccountNaming, EmailMatcher, Unmatched
+from .policies import AccountNaming, EmailMatcher
 from .provisioner import AccountProvisioner
 from .repository import AccountRepository
-from .service import AccountService, BlockResult
+from .service import AccountService, BlockResult, UnmatchedPage
 
 __all__ = [
     "ACTIVE_STATES",
@@ -19,5 +19,5 @@ __all__ = [
     "BlockResult",
     "EmailMatcher",
     "LinkState",
-    "Unmatched",
+    "UnmatchedPage",
 ]

@@ -17,7 +17,7 @@ from ..errors import Invalid
 from ..instances import AccountRule, HostUser, HumanUsernameRule, UserSpec
 from .model import Account, LinkState
 
-__all__ = ["AccountNaming", "EmailMatcher", "Unmatched"]
+__all__ = ["AccountNaming", "EmailMatcher"]
 
 
 class EmailMatcher:
@@ -43,15 +43,6 @@ class EmailMatcher:
                 continue
             pairs.append((u, m))
         return pairs
-
-
-class Unmatched:
-    """对不上的账号：现取实例上的全部账号，去掉有对应的，剩下的就是。"""
-
-    @staticmethod
-    def of(remote_users: Iterable[HostUser], accounts: Iterable[Account]) -> list[HostUser]:
-        taken = {a.remote_user_id for a in accounts if a.is_active()}
-        return [u for u in remote_users if u.id not in taken]
 
 
 _INVALID = re.compile(r"[^a-z0-9._-]+")

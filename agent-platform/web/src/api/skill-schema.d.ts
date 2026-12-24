@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health_health_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/internal/skills/catalog": {
         parameters: {
             query?: never;
@@ -89,6 +72,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/skills/versions/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Versions Batch
+         * @description 一次取多个技能版本（一个智能体装的技能、它和全部 SubAgent 引用的技能）。
+         *
+         *     没有的不在结果里，不报 404：由调用方决定缺哪个该怎么说。
+         */
+        post: operations["versions_batch_internal_skills_versions_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/market/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Listed
+         * @description 按清单从市场装进当前租户（slug = 最新的已发布版本）：一个装不上不影响别的，逐个说明原因；
+         *     已经装过的版本不再装一遍。
+         */
+        post: operations["install_listed_internal_market_install_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -116,7 +142,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Skills */
+        /**
+         * List Skills
+         * @description 技能列表：每个技能一条摘要。不分页：一个企业几十个，页面要整份排序、计数。
+         */
         get: operations["list_skills_api_v1_skills_get"];
         put?: never;
         /** Upload Skill */
@@ -134,7 +163,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Skill */
+        /**
+         * Get Skill
+         * @description 一个技能的全部版本，带文件清单和检查结果。
+         */
         get: operations["get_skill_api_v1_skills__slug__get"];
         put?: never;
         post?: never;
@@ -289,7 +321,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ops/v1/tenants/{tenant_uuid}/suspend": {
+    "/ops/v1/tenants/{tenant_uuid}": {
         parameters: {
             query?: never;
             header?: never;
@@ -297,60 +329,96 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        /** Tenant Suspend */
-        post: operations["tenant_suspend_ops_v1_tenants__tenant_uuid__suspend_post"];
-        delete?: never;
+        /** Create */
+        put: operations["create_ops_v1_tenants__tenant_uuid__put"];
+        post?: never;
+        /** Delete */
+        delete: operations["delete_ops_v1_tenants__tenant_uuid__delete"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/ops/v1/tenants/{tenant_uuid}/resume": {
+    "/ops/v1/tenant-setup": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** Tenant Resume */
-        post: operations["tenant_resume_ops_v1_tenants__tenant_uuid__resume_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ops/v1/tenants/{tenant_uuid}/purge": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Tenant Purge */
-        post: operations["tenant_purge_ops_v1_tenants__tenant_uuid__purge_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ops/v1/tenant-states": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** States */
-        get: operations["states_ops_v1_tenant_states_get"];
+        /** Setup Items */
+        get: operations["setup_items_ops_v1_tenant_setup_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List */
+        get: operations["list_ops_v1_configs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get */
+        get: operations["get_ops_v1_configs__key__get"];
+        /** Put */
+        put: operations["put_ops_v1_configs__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs/{key}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Revisions */
+        get: operations["revisions_ops_v1_configs__key__revisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/configs/{key}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rollback */
+        post: operations["rollback_ops_v1_configs__key__rollback_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -369,7 +437,7 @@ export interface paths {
         put?: never;
         /**
          * Publish
-         * @description 表单：file（技能包 zip）、install_by_default（可选，true/false）。
+         * @description 表单：file（技能包 zip）。
          *
          *     ★ 表单自己解析，不声明 File/Form 参数：FastAPI 会在依赖之前先把表单读完，验签时就拿不到原始
          *       请求体了（Stream consumed）。验签读过的请求体有缓存，之后再解析表单没问题。
@@ -379,23 +447,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/ops/v1/market/skills/{slug}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Set Default */
-        patch: operations["set_default_ops_v1_market_skills__slug__patch"];
         trace?: never;
     };
     "/ops/v1/market/skills/{slug}/versions/{version}/revoke": {
@@ -409,26 +460,6 @@ export interface paths {
         put?: never;
         /** Revoke */
         post: operations["revoke_ops_v1_market_skills__slug__versions__version__revoke_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ops/v1/tenants/{tenant_uuid}/market-skills": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Install For Tenant
-         * @description 开通租户时运营中心调（幂等）：装进这个租户的，就是这个租户自己的技能了。
-         */
-        post: operations["install_for_tenant_ops_v1_tenants__tenant_uuid__market_skills_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -480,23 +511,69 @@ export interface components {
             /** Origin Url */
             origin_url?: string | null;
         };
-        /** DefaultIn */
-        DefaultIn: {
-            /** Install By Default */
-            install_by_default: boolean;
+        /** ConfigOut */
+        ConfigOut: {
+            /** Key */
+            key: string;
+            /** Type */
+            type: string;
+            /**
+             * Scope
+             * @description system = 系统参数；tenant = 租户设置
+             */
+            scope: string;
+            /** Description */
+            description: string;
+            /** Default */
+            default: unknown;
+            /**
+             * Value
+             * @description 库里覆盖的值；null = 用默认值（租户设置：用系统值）
+             */
+            value: unknown | null;
+            /**
+             * Inherited
+             * @description 租户设置的系统值（看某个租户的值时才有）
+             */
+            inherited?: unknown | null;
+            /** Effective */
+            effective: unknown;
+            /** Overridden */
+            overridden: boolean;
+            /**
+             * Restart
+             * @default false
+             */
+            restart: boolean;
+            /** Version */
+            version: number;
+            /** Updated By */
+            updated_by: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /**
-         * MarketInstallIn
-         * @description 要装的技能，写成 slug 或 slug@版本（缺版本 = 最新的已发布版本）。空 = 装全部默认安装的。
-         */
+        /** MarketInstallIn */
         MarketInstallIn: {
             /** Skills */
-            skills?: string[];
+            skills: string[];
+        };
+        /**
+         * MarketInstallReport
+         * @description 按清单装的结果：装上的（含早就装过的）、装不上的和原因。
+         */
+        MarketInstallReport: {
+            /** Installed */
+            installed?: components["schemas"]["MarketInstalled"][];
+            /** Skipped */
+            skipped?: components["schemas"]["MarketSkipped"][];
         };
         /** MarketInstalled */
         MarketInstalled: {
@@ -511,8 +588,6 @@ export interface components {
         MarketSkillOut: {
             /** Slug */
             slug: string;
-            /** Install By Default */
-            install_by_default: boolean;
             /** Latest */
             latest?: number | null;
             /** Description */
@@ -521,6 +596,13 @@ export interface components {
             versions?: components["schemas"]["MarketVersionOut"][];
             /** Installed */
             installed?: number[];
+        };
+        /** MarketSkipped */
+        MarketSkipped: {
+            /** Ref */
+            ref: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * MarketVersionOut
@@ -567,6 +649,22 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** RevisionOut */
+        RevisionOut: {
+            /** Version */
+            version: number;
+            /** Value */
+            value: unknown | null;
+            /** Note */
+            note: string;
+            /** Changed By */
+            changed_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** RevokeIn */
         RevokeIn: {
             /** Reason */
@@ -582,6 +680,25 @@ export interface components {
             reason?: string | null;
             /** At */
             at?: string | null;
+        };
+        /** RollbackIn */
+        RollbackIn: {
+            /** To Version */
+            to_version: number;
+            /** Expected Version */
+            expected_version: number;
+        };
+        /** SetIn */
+        SetIn: {
+            /** Value */
+            value?: unknown | null;
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /**
          * SkillCatalogItem
@@ -640,6 +757,26 @@ export interface components {
              * @default false
              */
             executable: boolean;
+        };
+        /**
+         * SkillSummaryOut
+         * @description 技能列表里的一项。全部版本、文件清单、检查结果用 GET /skills/{slug} 取。
+         */
+        SkillSummaryOut: {
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "builtin" | "tenant" | "imported" | "market";
+            latest?: components["schemas"]["SkillVersionSummary"] | null;
+            pending?: components["schemas"]["SkillVersionSummary"] | null;
+            /**
+             * Mine
+             * @default false
+             */
+            mine: boolean;
         };
         /**
          * SkillVersionAdminOut
@@ -761,27 +898,46 @@ export interface components {
             /** Storage Key */
             storage_key?: string | null;
         };
+        /** SkillVersionRef */
+        SkillVersionRef: {
+            /** Slug */
+            slug: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * SkillVersionSummary
+         * @description 列表里显示一个版本要用的几项（文件清单、检查结果在详情里）。
+         */
+        SkillVersionSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version */
+            version: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_review" | "rejected" | "published" | "disabled" | "revoked";
+            /** Description */
+            description: string;
+            /** Has Scripts */
+            has_scripts: boolean;
+            /** Published At */
+            published_at?: string | null;
+        };
+        /** SkillVersionsIn */
+        SkillVersionsIn: {
+            /** Refs */
+            refs: components["schemas"]["SkillVersionRef"][];
+        };
         /** StatusChangeIn */
         StatusChangeIn: {
             /** Reason */
             reason?: string | null;
-        };
-        /** TenantStateOut */
-        TenantStateOut: {
-            /**
-             * Tenant Uuid
-             * Format: uuid
-             */
-            tenant_uuid: string;
-            /** Status */
-            status: string;
-            /** Operation Uuid */
-            operation_uuid: string | null;
-            /**
-             * Changed At
-             * Format: date-time
-             */
-            changed_at: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -805,28 +961,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-        };
-    };
     catalog_internal_skills_catalog_get: {
         parameters: {
             query?: never;
@@ -930,6 +1064,74 @@ export interface operations {
             };
         };
     };
+    versions_batch_internal_skills_versions_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillVersionsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillVersionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    install_listed_internal_market_install_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Caller-App"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketInstallIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketInstallReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     me_api_v1_me_get: {
         parameters: {
             query?: never;
@@ -967,7 +1169,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SkillDetailOut"][];
+                    "application/json": components["schemas"]["SkillSummaryOut"][];
                 };
             };
         };
@@ -1294,7 +1496,7 @@ export interface operations {
             };
         };
     };
-    tenant_suspend_ops_v1_tenants__tenant_uuid__suspend_post: {
+    create_ops_v1_tenants__tenant_uuid__put: {
         parameters: {
             query?: never;
             header?: never;
@@ -1327,7 +1529,7 @@ export interface operations {
             };
         };
     };
-    tenant_resume_ops_v1_tenants__tenant_uuid__resume_post: {
+    delete_ops_v1_tenants__tenant_uuid__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -1360,40 +1562,7 @@ export interface operations {
             };
         };
     };
-    tenant_purge_ops_v1_tenants__tenant_uuid__purge_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tenant_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    states_ops_v1_tenant_states_get: {
+    setup_items_ops_v1_tenant_setup_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1408,7 +1577,161 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TenantStateOut"][];
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    list_ops_v1_configs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigOut"][];
+                };
+            };
+        };
+    };
+    get_ops_v1_configs__key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_ops_v1_configs__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revisions_ops_v1_configs__key__revisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_ops_v1_configs__key__rollback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1453,43 +1776,6 @@ export interface operations {
             };
         };
     };
-    set_default_ops_v1_market_skills__slug__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DefaultIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     revoke_ops_v1_market_skills__slug__versions__version__revoke_post: {
         parameters: {
             query?: never;
@@ -1513,41 +1799,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarketVersionOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    install_for_tenant_ops_v1_tenants__tenant_uuid__market_skills_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tenant_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MarketInstallIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MarketInstalled"][];
                 };
             };
             /** @description Validation Error */

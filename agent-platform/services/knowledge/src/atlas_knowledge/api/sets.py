@@ -35,6 +35,8 @@ class SetBody(BaseModel):
 async def list_sets(
     session: SessionDep, rt: RuntimeDep, p: PrincipalDep, keyword: str | None = None
 ) -> dict[str, Any]:
+    """我能看到的知识集。不分页：按主题人工建，几十个；智能体选「使用者能读的全部」时，
+    这份清单会整份写进提示词，本来就不能多。"""
     return {"data": await KnowledgeSetService(session, rt).list(p, keyword=keyword)}
 
 

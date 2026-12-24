@@ -1,8 +1,7 @@
-"""Keyset 游标分页。
+"""游标分页：一直在长、按时间倒序的列表用它（会话、消息、通知）。
 
-不用 OFFSET：会话与消息都是持续增长且按时间倒序的列表，OFFSET 在深翻页时
-既慢又会因并发插入而重复/漏行。游标编码 (时间戳, id) 二元组，
-id 用来打破同一毫秒内的并列。
+不用页码：翻得深时慢，翻页中间有新的插进来，还会重复或漏掉。游标是这一页最后一条的
+（时间，uuid），下一页从它后面接着取；uuid 用来分开同一时刻的几条。
 """
 
 from __future__ import annotations
@@ -12,9 +11,11 @@ import binascii
 from datetime import datetime
 from uuid import UUID
 
+__all__ = ["InvalidCursor", "decode_cursor", "encode_cursor"]
+
 
 class InvalidCursor(ValueError):
-    pass
+    """不是 encode_cursor 给出去的那种。"""
 
 
 def encode_cursor(ts: datetime, id_: UUID) -> str:

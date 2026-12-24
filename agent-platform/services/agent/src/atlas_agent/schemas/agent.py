@@ -489,12 +489,17 @@ def filled_spec(raw: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 class AgentVersionOut(BaseModel):
+    """历史版本列表里的一条：不带配置，看某一版的配置用 AgentVersionDetailOut。"""
+
     id: UUID
     version: int
-    spec: dict[str, Any]
     created_at: datetime
     #: 发布时写的「这次改了什么」
     note: str = ""
+
+
+class AgentVersionDetailOut(AgentVersionOut):
+    spec: dict[str, Any]
 
     _fill = field_validator("spec")(filled_spec)
 
@@ -623,3 +628,4 @@ class AgentShareUseOut(BaseModel):
 
 class AgentVersionListOut(BaseModel):
     data: list[AgentVersionOut]
+    next_cursor: str | None = None

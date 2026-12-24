@@ -31,6 +31,7 @@ from ..host import (
     HostProjects,
     HostShare,
     HostUser,
+    HostUserPage,
     ProjectKind,
     ProjectRef,
     UserSpec,
@@ -121,7 +122,8 @@ class GiteaHost(HttpHost):
 
     # ── 账号
 
-    async def users(self, page: int = 1, q: str | None = None) -> list[HostUser]:
+    async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
+        # 管理员的用户列表不能搜；能搜的 /users/search 只认用户名、不认邮箱：取回来再筛
         rows = await self.page("/admin/users", page=page, per_page=self.max_per_page)
         users = [_user(u) for u in rows]
         if q:
@@ -129,7 +131,7 @@ class GiteaHost(HttpHost):
             users = [
                 u for u in users if want in u.username.lower() or want in (u.email or "").lower()
             ]
-        return users
+        return HostUserPage(users, more=len(rows) >= self.max_per_page)
 
     async def user(self, user_id: str) -> HostUser | None:
         r = await self.request("GET", "/users/search", params={"uid": user_id, "limit": 1})

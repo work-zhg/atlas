@@ -4,7 +4,7 @@
     确保有账号   有对应就返回；没有且实例能建就按规则建、写一条已关联；GitHub 抛「没有账号，先邀请」
     建、关联、邀请
     候选        现取实例全部用户，和成员目录按邮箱比；确认写已关联，否认写已否认
-    对不上的账号 现取实例全部用户，去掉有对应的
+    对不上的账号 一页页现取实例用户，去掉有对应的，凑够一屏就返回
     解除、停用   解除只删对应；停用写到实例（GitLab block、Gitea 禁止登录）；
                 离职按对应关系逐个实例停用
 
@@ -35,13 +35,26 @@ from ..instances import (
     InviteState,
 )
 from .model import Account, LinkState
-from .policies import EmailMatcher, Unmatched
+from .policies import EmailMatcher
 from .provisioner import AccountProvisioner
 from .repository import AccountRepository
 
-__all__ = ["AccountService", "BlockResult"]
+__all__ = ["AccountService", "BlockResult", "UnmatchedPage"]
 
 logger = logging.getLogger(__name__)
+
+
+#: 对不上的账号：一次给到这么多就停
+UNMATCHED_PAGE = 20
+#: 对不上的账号：一次最多翻实例的几页。大多数账号都有对应时一页里剩不下几个，不能一直翻下去
+UNMATCHED_HOST_PAGES = 10
+
+
+@dataclass(frozen=True)
+class UnmatchedPage:
+    items: list[HostUser]
+    #: 下一次从实例的第几页取起；None = 实例上的账号都看过了
+    next_page: int | None
 
 
 @dataclass(frozen=True)
@@ -252,6 +265,7 @@ class AccountService:
     # ── 邮箱候选
 
     async def candidates(self, instance: Instance) -> list[tuple[HostUser, Member]]:
+        """不分页：要拿实例的全部邮箱和成员目录比。管理员点「确认邮箱匹配」时才算一次。"""
         host = await self.registry.host(instance)
         remote = await host.all_users()
         accounts = await self.repo.of_instance(instance.instance_uuid, include_rejected=True)
@@ -315,11 +329,24 @@ class AccountService:
 
     # ── 对不上的账号
 
-    async def unmatched(self, instance: Instance) -> list[HostUser]:
+    async def unmatched(
+        self, instance: Instance, *, q: str | None = None, page: int = 1
+    ) -> UnmatchedPage:
+        """从实例的第 page 页起，凑够一屏没有对应的账号；还有就给下一次从哪一页取。"""
         host = await self.registry.host(instance)
-        return Unmatched.of(
-            await host.all_users(), await self.repo.of_instance(instance.instance_uuid)
-        )
+        found: list[HostUser] = []
+        # 逐个：代码平台一次只给一页，下一页要不要取看这一页剩下几个
+        for n in range(page, page + UNMATCHED_HOST_PAGES):
+            batch = await host.users(n, q)
+            linked = await self.repo.linked_remotes(
+                instance.instance_uuid, [u.id for u in batch.items]
+            )
+            found += [u for u in batch.items if u.id not in linked]
+            if not batch.more:
+                return UnmatchedPage(found, None)
+            if len(found) >= UNMATCHED_PAGE:
+                break
+        return UnmatchedPage(found, n + 1)
 
     # ── 解除、停用、离职
 

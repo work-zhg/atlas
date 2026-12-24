@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
+from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Invalid
@@ -19,7 +20,7 @@ from ..process.service import ProcessService
 from .models import CHANNELS, ChannelBinding, Notification, TeamChannel
 from .repository import InboxRepository
 
-__all__ = ["InboxService", "Todo"]
+__all__ = ["InboxService", "NotificationPage", "Todo"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,13 @@ class Todo:
     node_id: str
     node_name: str
     since: datetime
+
+
+@dataclass(frozen=True)
+class NotificationPage:
+    items: list[Notification]
+    #: 还有就给：下一页带上它
+    next_cursor: str | None
 
 
 class InboxService:
@@ -62,9 +70,19 @@ class InboxService:
     # ───────────────────────────── 站内通知
 
     async def notifications(
-        self, uid: UUID, *, unread_only: bool = False, limit: int = 50
-    ) -> list[Notification]:
-        return await self.repo.notifications(uid, unread_only=unread_only, limit=limit)
+        self, uid: UUID, *, unread_only: bool = False, limit: int = 30, cursor: str | None = None
+    ) -> NotificationPage:
+        try:
+            after = decode_cursor(cursor) if cursor else None
+        except InvalidCursor as exc:
+            raise Invalid("VALIDATION_FAILED", str(exc)) from exc
+        rows = await self.repo.notifications(
+            uid, unread_only=unread_only, limit=limit + 1, after=after
+        )
+        more, rows = len(rows) > limit, rows[:limit]
+        return NotificationPage(
+            rows, encode_cursor(rows[-1].updated_at, rows[-1].uuid) if more else None
+        )
 
     async def unread(self, uid: UUID) -> int:
         return await self.repo.unread(uid)

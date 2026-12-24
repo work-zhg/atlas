@@ -170,7 +170,9 @@ async def list_models(
     who: PrincipalDep, registry: RegistryDep, keys: KeysDep, perms: PermsDep, health: HealthDep
 ) -> list[ModelOut] | list[InternalModelOut]:
     """同一个目录，按调用主体给不同的内容：受信任的应用拿可调用目录（含能力规格和此刻可不可用），
-    管理员拿全部（含线路、冷却状态），普通员工拿自己能选的。"""
+    管理员拿全部（含线路、冷却状态），普通员工拿自己能选的。
+
+    不分页：模型是管理员登记的，加上从市场添加的一共几十个；选择器和编辑器要整份。"""
     if isinstance(who, CallerApp):
         return await callable_catalog(registry, health)
     return await _models_for(who, registry, keys, perms, health)

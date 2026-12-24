@@ -43,7 +43,7 @@
 | [09](09-prompt-preview-copy.md) | P2 | `agent-platform/services/agent/src/atlas_agent/providers/knowledge.py:284` | 「智能体看到的提示词」预览是前端另写的一份，与真实内容有出入（已修）|
 | [10](10-home-quick-prompts.md) | P2 | `agent-platform/web/src/features/home/HomePage.tsx:43` | 首页快捷问题写死在代码里，网页和手机各一份（已修）|
 | [11](11-mobile-table-copies.md) | P2 | `agent-platform/mobile/src/features/chat/cards.tsx:668` | 手机端复制了 chat-ui 的文案表（已修）|
-| [12](12-unpaged-lists.md) | P2 | `agent-platform/services/agent/src/atlas_agent/repositories/agent.py:99` | 几个会增长的列表一次返回全部，也没有注明理由 |
+| [12](12-unpaged-lists.md) | P2 | `agent-platform/services/agent/src/atlas_agent/repositories/agent.py:99` | 几个会增长的列表一次返回全部，也没有注明理由（已修）|
 | [13](13-metering-tasks-untracked.md) | P2 | `agent-platform/services/modelgateway/src/atlas_modelgateway/gateway/invocation.py:636` | 模型网关的扣费和释放并发格任务没有保存引用（已修）|
 | [14](14-feedback-reason-text.md) | P2 | `packages/chat-ui/src/chat/MessageActions.tsx:17` | 反馈原因直接存中文文案（已修）|
 | [15](15-rules-in-two-languages.md) | P3 | `teamflow/web/src/lib/structure.ts:2` | 同一套业务规则在前后端各实现一遍 |

@@ -36,6 +36,7 @@ from ..host import (
     HostProjects,
     HostShare,
     HostUser,
+    HostUserPage,
     InviteState,
     ProjectKind,
     ProjectRef,
@@ -224,12 +225,13 @@ class GitHubHost(HttpHost):
 
     # ── 账号
 
-    async def users(self, page: int = 1, q: str | None = None) -> list[HostUser]:
+    async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
+        # 组织成员没有搜索接口：取回来再筛
         rows = await self.page(f"/orgs/{self.org}/members", page=page)
         users = [_user(u) for u in rows]
         if q:
             users = [u for u in users if q.lower() in u.username.lower()]
-        return users
+        return HostUserPage(users, more=len(rows) >= self.max_per_page)
 
     async def user(self, user_id: str) -> HostUser | None:
         r = await self.request("GET", f"/user/{quote(user_id, safe='')}")

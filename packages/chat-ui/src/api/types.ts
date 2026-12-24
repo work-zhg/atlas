@@ -13,7 +13,10 @@ export type AgentDetail = S["AgentDetailOut"];
 export type AgentCreate = S["AgentCreate"];
 export type AgentUpdate = S["AgentUpdate"];
 export type AgentSpecIn = S["AgentSpecIn"];
-export type AgentVersion = S["AgentVersionOut"];
+/** 历史版本列表里的一条：不带配置 */
+export type AgentVersion = Pick<S["AgentVersionOut"], "id" | "version" | "created_at" | "note">;
+/** 某一版，带配置 */
+export type AgentVersionDetail = AgentVersion & { spec: Record<string, unknown> };
 export type AgentStatus = Agent["status"];
 /** 权限类型（数字员工设计 §7.1）：user = 以人为权限，agent = 以 Agent 为权限 */
 export type AuthSubject = Agent["auth_subject"];

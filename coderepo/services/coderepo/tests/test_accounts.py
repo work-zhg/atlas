@@ -64,7 +64,7 @@ async def test_unmatched_accounts_and_link_from_there(env: Env) -> None:
     await env.link(iid, env.zhou, 101)
     names = {
         u["username"]
-        for u in (await env.http.get(f"/v1/instances/{iid}/unmatched", headers=h)).json()
+        for u in (await env.http.get(f"/v1/instances/{iid}/unmatched", headers=h)).json()["items"]
     }
     assert "zhou.jx" not in names
     assert {"root", "old-contractor", "ci-legacy", "liuyang"} <= names

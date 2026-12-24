@@ -1,10 +1,26 @@
-"""用户中心自带的操作码和内置角色：不连库。"""
+"""用户中心自带的操作码和内置角色。
+
+不连数据库：目录里建库、清表的夹具在这里换成空的。
+"""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
+import pytest
 from atlas_usercenter.builtin import MENUS, OPERATIONS, ROLES
 
 _CODES = {code for _, code, _ in OPERATIONS}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _test_database() -> Iterator[None]:
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean() -> Iterator[None]:
+    yield
 
 
 def _role(code: str) -> set[str]:

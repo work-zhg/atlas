@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from atlas_base import utcnow, uuid7
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,14 +50,28 @@ class InboxRepository:
     # ───────────────────────────── 站内通知
 
     async def notifications(
-        self, uid: UUID, *, unread_only: bool, limit: int
+        self,
+        uid: UUID,
+        *,
+        unread_only: bool,
+        limit: int,
+        after: tuple[datetime, UUID] | None = None,
     ) -> list[Notification]:
+        """最近改过的在前；after：接在这一条（更新时间，uuid）后面取。"""
         stmt = select(Notification).where(Notification.uid == uid)
+        if after is not None:
+            at, last = after
+            stmt = stmt.where(
+                or_(
+                    Notification.updated_at < at,
+                    and_(Notification.updated_at == at, Notification.uuid < last),
+                )
+            )
         if unread_only:
             stmt = stmt.where(Notification.read_at.is_(None))
         return list(
             await self._session.scalars(
-                stmt.order_by(Notification.updated_at.desc(), Notification.id.desc()).limit(limit)
+                stmt.order_by(Notification.updated_at.desc(), Notification.uuid.desc()).limit(limit)
             )
         )
 

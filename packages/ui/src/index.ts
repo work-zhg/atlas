@@ -10,5 +10,6 @@ export { CardGrid, EmptyState, ItemCard, type ItemCardProps } from "./card";
 export { errorText, reportId } from "./error";
 export { CountFilter, ListToolbar, PageHead, type PageHeadProps, SearchInput } from "./head";
 export { LOCAL_PAGING, PAGE_SIZE, useDebounced, usePaging } from "./hooks";
+export { LoadMore, type LoadMoreProps } from "./load-more";
 export { DataTable, type DataTableProps, type RowAction, RowActions } from "./table";
 export { atlasTheme, FONT_STACK, palette } from "./theme/antd";

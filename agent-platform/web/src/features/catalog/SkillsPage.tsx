@@ -26,13 +26,14 @@ import { useSkillCatalog, useSkillReferences, useSkillUsage } from "@/api/catalo
 import {
   type SkillAction,
   useReviewSkill,
+  useSkill,
   useSkMe,
   useSkillAction,
   useSkillFile,
   useSkills,
   useUploadSkill,
 } from "@/api/skill-app";
-import type { ManagedSkill, ManagedSkillVersion } from "@/api/skill-types";
+import type { ManagedSkill, SkillSummary } from "@/api/skill-types";
 import { Icon } from "@/components/Icon";
 import { PageFrame } from "@/components/PageFrame";
 import { relativeTime } from "@/lib/format";
@@ -66,17 +67,11 @@ const VIEW_EMPTY: Record<SkillsView, string> = {
 };
 
 interface Row {
-  skill: ManagedSkill;
-  latest?: ManagedSkillVersion;
-  pending?: ManagedSkillVersion;
+  skill: SkillSummary;
+  latest: SkillSummary["latest"];
+  pending: SkillSummary["pending"];
   references: number;
   loads7d: number;
-}
-
-function latestReleased(skill: ManagedSkill): ManagedSkillVersion | undefined {
-  return [...skill.versions]
-    .filter((v) => v.version != null)
-    .sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
 }
 
 export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
@@ -94,8 +89,8 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
     const runtime = new Map((runtimeQ.data?.data ?? []).map((s) => [s.slug, s]));
     return (skillsQ.data ?? []).map((skill) => ({
       skill,
-      latest: latestReleased(skill),
-      pending: skill.versions.find((v) => v.status === "pending_review"),
+      latest: skill.latest,
+      pending: skill.pending,
       references: runtime.get(skill.slug)?.references ?? 0,
       loads7d: runtime.get(skill.slug)?.loads_7d ?? 0,
     }));
@@ -108,7 +103,7 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
     }
     if (view === "market") return r.latest?.status === "published" && (!source || r.skill.source === source);
     if (view === "review") return !!r.pending;
-    return r.skill.created_by === me?.uid || r.skill.versions.some((v) => v.uploaded_by === me?.uid);
+    return !!r.skill.mine;
   });
   // 广场默认按使用量排：用的智能体越多越靠前
   if (view === "market")
@@ -117,8 +112,6 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
         ? b.references - a.references || b.loads7d - a.loads7d
         : (b.latest?.published_at ?? "").localeCompare(a.latest?.published_at ?? ""),
     );
-
-  const current = rows.find((r) => r.skill.slug === selected);
 
   return (
     <PageFrame
@@ -282,8 +275,8 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           ]}
         />
       )}
-      <Drawer open={!!current} width={520} title={null} onClose={() => setSelected(undefined)} destroyOnClose>
-        {current && <SkillDetail key={current.skill.slug} row={current} />}
+      <Drawer open={!!selected} width={520} title={null} onClose={() => setSelected(undefined)} destroyOnClose>
+        {selected && <SkillDrawer key={selected} slug={selected} />}
       </Drawer>
       <UploadModal open={uploading} onClose={() => setUploading(false)} onDone={(slug) => setSelected(slug)} />
     </PageFrame>
@@ -292,14 +285,23 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
 
 // ═══════════════════════════════════════════════ 详情
 
-function SkillDetail({ row }: { row: Row }) {
-  const { skill } = row;
+function SkillDrawer({ slug }: { slug: string }) {
+  const skillQ = useSkill(slug);
+  if (skillQ.data) return <SkillDetail skill={skillQ.data} />;
+  if (skillQ.error) return <Alert type="error" showIcon message={errorText(skillQ.error)} />;
+  return <Skeleton active paragraph={{ rows: 8 }} />;
+}
+
+function SkillDetail({ skill }: { skill: ManagedSkill }) {
   const { modal, message } = AntdApp.useApp();
   const ordered = [...skill.versions].sort((a, b) =>
     (b.version ?? Number.MAX_SAFE_INTEGER) - (a.version ?? Number.MAX_SAFE_INTEGER) ||
     b.created_at.localeCompare(a.created_at),
   );
-  const [versionId, setVersionId] = useState<string>(row.pending?.id ?? row.latest?.id ?? ordered[0]?.id ?? "");
+  // 先看待审查的上传，没有就看最新发布的一版
+  const [versionId, setVersionId] = useState<string>(
+    (ordered.find((v) => v.status === "pending_review") ?? ordered.find((v) => v.version != null) ?? ordered[0])?.id ?? "",
+  );
   const version = skill.versions.find((v) => v.id === versionId) ?? ordered[0];
   const [path, setPath] = useState<string>("SKILL.md");
   const fileQ = useSkillFile(version, version?.files.some((f) => f.path === path) ? path : undefined);

@@ -7,7 +7,7 @@
  * ★ 解除关联只删本系统的对应，账号照常能用；停用写到实例上，不能再登录、拉代码。两个按钮分开。
  * ★ 他在哪些项目上有权限是跨项目的汇总，这一期不做。
  */
-import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
+import { DataTable, errorText, LoadMore, PageHead, RowActions, useDebounced } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
 import { useParams } from "next/navigation";
@@ -18,7 +18,8 @@ import { Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATE, fmtTime } from "@/lib/format";
 import { atLeast, can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
-import type { Account, BlockResult, Key, MemberDetail, RemoteUser } from "@/lib/types";
+import type { Account, BlockResult, Key, MemberDetail } from "@/lib/types";
+import { useUnmatched } from "@/lib/unmatched";
 
 type Dialog = "create" | "link" | "invite" | "key" | null;
 
@@ -40,11 +41,8 @@ export default function MemberDetailView() {
     queryFn: () => api.get<MemberDetail>(base),
     enabled: !!iid && atLeast(instance?.level, "READ"),
   });
-  const unmatched = useQuery({
-    queryKey: ["unmatched", iid],
-    queryFn: () => api.get<RemoteUser[]>(`/instances/${iid}/unmatched`),
-    enabled: dialog === "link",
-  });
+  const [typed, setTyped] = useState("");
+  const { query: unmatched, users } = useUnmatched(iid, useDebounced(typed.trim(), 300), dialog === "link");
   const reload = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: key }),
@@ -371,9 +369,10 @@ export default function MemberDetailView() {
         confirmLoading={link.isPending}
         onOk={() => link.mutate()}
         onCancel={() => setDialog(null)}
+        afterClose={() => setTyped("")}
         destroyOnHidden
       >
-        <p className="cr-sm cr-muted">只列还没有对应关系的账号（现取实例全部账号）</p>
+        <p className="cr-sm cr-muted">只列还没有对应关系的账号，从实例现取；没看到就输入用户名或邮箱搜</p>
         <Select
           showSearch
           style={{ width: "100%" }}
@@ -381,8 +380,17 @@ export default function MemberDetailView() {
           value={remoteId}
           onChange={setRemoteId}
           placeholder="选一个账号"
-          optionFilterProp="label"
-          options={(unmatched.data ?? []).map((u) => ({
+          // 搜索在后端（代码平台）做：这里只有取回来的几页
+          filterOption={false}
+          onSearch={setTyped}
+          notFoundContent={unmatched.isFetching ? "正在取…" : unmatched.error ? errorText(unmatched.error) : "没有找到"}
+          popupRender={(menu) => (
+            <>
+              {menu}
+              <LoadMore query={unmatched} />
+            </>
+          )}
+          options={users.map((u) => ({
             value: u.id,
             label: `@${u.username}${u.email ? ` · ${u.email}` : ""}${u.blocked ? "（已停用）" : ""}`,
           }))}

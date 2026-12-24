@@ -20,6 +20,8 @@ export type ManagedSkillVersion = C["SkillVersionAdminOut"] & {
 export type ManagedSkill = Omit<C["SkillDetailOut"], "versions"> & {
   versions: ManagedSkillVersion[];
 };
+/** 列表里的一项：最新一版和待审查的上传，只有显示要用的几项 */
+export type SkillSummary = C["SkillSummaryOut"];
 export type AuditEntry = C["AuditOut"];
 
 /** 当前用户在技能应用里能做什么（GET /api/v1/me；只是体验，权限在各接口上） */

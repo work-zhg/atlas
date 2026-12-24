@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, http } from "@/lib/http";
 import { qk } from "./keys";
@@ -12,6 +12,7 @@ import type {
   AgentStatus,
   AgentUpdate,
   AgentVersion,
+  AgentVersionDetail,
   AuthSubject,
   Page,
   Thread,
@@ -73,10 +74,21 @@ export function useAgent(agentId: string | undefined) {
 }
 
 export function useAgentVersions(agentId: string | undefined) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: qk.agents.versions(agentId ?? ""),
-    queryFn: () => http.get<Page<AgentVersion>>(`/v1/agents/${agentId}/versions`),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      http.get<Page<AgentVersion>>(`/v1/agents/${agentId}/versions`, { cursor: pageParam }),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: Boolean(agentId),
+  });
+}
+
+/** 取某一版的配置（恢复成草稿时才取：一份可能几十 KB）。 */
+export function useAgentVersionDetail(agentId: string) {
+  return useMutation({
+    mutationFn: (version: number) =>
+      http.get<AgentVersionDetail>(`/v1/agents/${agentId}/versions/${version}`),
   });
 }
 

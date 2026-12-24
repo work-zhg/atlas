@@ -1,7 +1,11 @@
-"""个人 Key 的限额：管理员定上限，本人只能在里面改。不连库。"""
+"""个人 Key 的限额：管理员定上限，本人只能在里面改。
+
+不连数据库：目录里建库、清表的夹具在这里换成空的。
+"""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock
@@ -14,6 +18,16 @@ from atlas_modelgateway.keys import KeyLimits, KeyService
 
 NONE = KeyLimits()
 JUNE = datetime(2027, 6, 1, tzinfo=UTC)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _environment() -> Iterator[None]:
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean_tables() -> Iterator[None]:
+    yield
 
 
 def _service() -> KeyService:

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, defer
 
 from ..db.models import Agent, AgentVersion, AppUser, Thread
 
@@ -96,14 +96,32 @@ class AgentRepository:
         stmt = stmt.order_by(Agent.updated_at.desc(), Agent.agent_uuid.desc()).limit(limit)
         return [(r[0], r[1]) for r in (await self._session.execute(stmt)).all()]
 
-    async def list_versions(self, agent_id: UUID) -> builtins.list[AgentVersion]:
-        """发布出的版本（调试预览的快照不算）。"""
+    async def list_versions(
+        self, agent_id: UUID, *, limit: int, before: int | None = None
+    ) -> builtins.list[AgentVersion]:
+        """发布出的版本（调试预览的快照不算），新的在前；before：只要比它更早的。
+
+        不带配置（spec 可能几十 KB，列表用不到）：要看某一版的配置用 release()。
+        """
         stmt = (
             select(AgentVersion)
+            .options(defer(AgentVersion.spec, raiseload=True))
             .where(AgentVersion.agent_uuid == agent_id, AgentVersion.kind == "release")
             .order_by(AgentVersion.version.desc())
+            .limit(limit)
         )
+        if before is not None:
+            stmt = stmt.where(AgentVersion.version < before)
         return list((await self._session.execute(stmt)).scalars())
+
+    async def release(self, agent_id: UUID, version: int) -> AgentVersion | None:
+        """发布出的某一版，带配置。"""
+        stmt = select(AgentVersion).where(
+            AgentVersion.agent_uuid == agent_id,
+            AgentVersion.version == version,
+            AgentVersion.kind == "release",
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def owner_names(self, user_ids: builtins.list[UUID]) -> dict[UUID, str]:
         """创建者的姓名（用户中心用户在 Atlas 的投影）。"""

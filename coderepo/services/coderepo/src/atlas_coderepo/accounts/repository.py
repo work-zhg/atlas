@@ -54,6 +54,22 @@ class AccountRepository:
             )
         )
 
+    async def linked_remotes(
+        self, instance_uuid: UUID, remote_user_ids: Collection[str]
+    ) -> set[str]:
+        """这些实例账号里，哪些已经有对应了（已关联、已邀请）。"""
+        if not remote_user_ids:
+            return set()
+        return set(
+            await self.session.scalars(
+                select(Account.remote_user_id).where(
+                    Account.instance_uuid == instance_uuid,
+                    Account.remote_user_id.in_(remote_user_ids),
+                    Account.state.in_(ACTIVE_STATES),
+                )
+            )
+        )
+
     async def rejected(
         self, instance_uuid: UUID, remote_user_id: str, subject_uid: str
     ) -> Account | None:

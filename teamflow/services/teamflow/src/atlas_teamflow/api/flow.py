@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from atlas_lifecycle import Drain
@@ -565,12 +565,19 @@ async def todos(
 
 
 @router.get("/notifications")
-async def notifications(p: PrincipalDep, svc: ServicesDep, unread: bool = False) -> dict[str, Any]:
+async def notifications(
+    p: PrincipalDep,
+    svc: ServicesDep,
+    unread: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    cursor: Annotated[str | None, Query(description="上一页的 next_cursor")] = None,
+) -> dict[str, Any]:
+    """我的通知，最近改过的在前。unread（数字）是全部未读的条数，和翻到第几页无关。"""
+    page = await svc.inbox.notifications(p.uid, unread_only=unread, limit=limit, cursor=cursor)
     return {
         "unread": await svc.inbox.unread(p.uid),
-        "items": [
-            notification_out(n) for n in await svc.inbox.notifications(p.uid, unread_only=unread)
-        ],
+        "items": [notification_out(n) for n in page.items],
+        "next_cursor": page.next_cursor,
     }
 
 

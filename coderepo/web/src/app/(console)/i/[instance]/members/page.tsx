@@ -2,14 +2,14 @@
 
 /**
  * 成员（实例只读以上）：用户中心里的人和数字员工，在当前实例上的账号。列表只查库里的对应关系，不调实例，服务端分页；
- * 「对不上的账号」「确认邮箱匹配」要现取实例的全部账号，点开时才取。
+ * 「对不上的账号」点开时从实例一页页现取；「确认邮箱匹配」要拿全部账号比邮箱，也是点开才取。
  */
 import {
   CountFilter,
   DataTable,
   errorText,
   ListToolbar,
-  LOCAL_PAGING,
+  LoadMore,
   PAGE_SIZE,
   PageHead,
   RowActions,
@@ -30,6 +30,7 @@ import { api } from "@/lib/api";
 import { ACCOUNT_STATE } from "@/lib/format";
 import { atLeast, can, cannotReason, guard, useCurrentInstance } from "@/lib/session";
 import type { DirectoryPage, DirectoryRow, RemoteUser } from "@/lib/types";
+import { useUnmatched } from "@/lib/unmatched";
 
 type Filter = "all" | "human" | "digital" | "gap" | "unmatched";
 
@@ -60,11 +61,7 @@ export default function MembersView() {
     enabled: !!iid && readable && filter !== "unmatched",
     placeholderData: keepPreviousData,
   });
-  const unmatched = useQuery({
-    queryKey: ["unmatched", iid],
-    queryFn: () => api.get<RemoteUser[]>(`/instances/${iid}/unmatched`),
-    enabled: !!iid && readable && filter === "unmatched",
-  });
+  const { query: unmatched, users } = useUnmatched(iid, q, readable && filter === "unmatched");
   const reload = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ["members", iid] }),
@@ -107,7 +104,11 @@ export default function MembersView() {
         }
       />
       <ListToolbar>
-        {filter !== "unmatched" && <SearchInput placeholder="搜索姓名、账号、邮箱" value={typed} onChange={setTyped} />}
+        <SearchInput
+          placeholder={filter === "unmatched" ? "搜索账号、邮箱" : "搜索姓名、账号、邮箱"}
+          value={typed}
+          onChange={setTyped}
+        />
         <CountFilter<Filter>
           value={filter}
           onChange={setFilter}
@@ -126,11 +127,9 @@ export default function MembersView() {
             rowKey="id"
             error={unmatched.error}
             onRetry={() => void unmatched.refetch()}
-            loading={unmatched.isFetching}
-            dataSource={unmatched.data ?? []}
-            // 要拿实例上的全部账号减去有对应的，后端本来就得一次取全
-            pagination={LOCAL_PAGING}
-            empty="没有对不上的账号"
+            loading={unmatched.isFetching && !unmatched.isFetchingNextPage}
+            dataSource={users}
+            empty={unmatched.hasNextPage ? "前面的账号都有对应，后面还有没看过的" : q ? "没有匹配的账号" : "没有对不上的账号"}
             columns={[
               { title: `${instance.kind_title} 账号`, render: (_, u) => <b style={{ fontWeight: 550 }}>@{u.username}</b> },
               {
@@ -170,8 +169,9 @@ export default function MembersView() {
               },
             ]}
           />
+          <LoadMore query={unmatched} />
           <p className="cr-xs cr-muted" style={{ marginTop: 8 }}>
-            打开时从 {instance.kind_title} 现取全部账号，去掉有对应的；离职、外包、手工建的老账号通常在这里
+            从 {instance.kind_title} 现取账号，去掉有对应的；离职、外包、手工建的老账号通常在这里
           </p>
         </>
       ) : (

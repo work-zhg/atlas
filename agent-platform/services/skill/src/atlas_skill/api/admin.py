@@ -26,6 +26,7 @@ from ..schemas import (
     MarketSkillOut,
     ReviewDecisionIn,
     SkillDetailOut,
+    SkillSummaryOut,
     SkillVersionAdminOut,
     StatusChangeIn,
 )
@@ -69,13 +70,15 @@ async def me(principal: SkillReader) -> dict[str, object]:
 # ───────────────────────────────────────────── 技能 · 读
 
 
-@router.get("/skills", response_model=list[SkillDetailOut])
-async def list_skills(service: SkillServiceDep, _: SkillReader) -> list[SkillDetailOut]:
-    return await service.admin_list()
+@router.get("/skills", response_model=list[SkillSummaryOut])
+async def list_skills(service: SkillServiceDep, principal: SkillReader) -> list[SkillSummaryOut]:
+    """技能列表：每个技能一条摘要。不分页：一个企业几十个，页面要整份排序、计数。"""
+    return await service.summaries(principal.user)
 
 
 @router.get("/skills/{slug}", response_model=SkillDetailOut)
 async def get_skill(slug: str, service: SkillServiceDep, _: SkillReader) -> SkillDetailOut:
+    """一个技能的全部版本，带文件清单和检查结果。"""
     return await service.admin_detail(slug)
 
 

@@ -13,6 +13,7 @@ import time
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_base import InvalidCursor, decode_cursor, encode_cursor
 from atlas_engine.contracts import InvalidSpec
 from atlas_engine.contracts.mcp_naming import parse_tool_id
 from atlas_engine.runtime.tool_registry import TOOL_REGISTRY
@@ -35,7 +36,6 @@ from ..errors import (
     NotFound,
     SlugTaken,
 )
-from ..pagination import InvalidCursor, decode_cursor, encode_cursor
 from ..repositories.agent import AgentRepository
 from ..schemas.agent import (
     AgentBriefOut,
@@ -47,6 +47,7 @@ from ..schemas.agent import (
     AgentOut,
     AgentSpecIn,
     AgentUpdate,
+    AgentVersionDetailOut,
     AgentVersionListOut,
     AgentVersionOut,
 )
@@ -259,20 +260,32 @@ class AgentService:
     async def agent(self, agent_id: UUID) -> Agent:
         return (await self._require(agent_id))[0]
 
-    async def list_versions(self, agent_id: UUID) -> AgentVersionListOut:
-        await self._require(agent_id)
-        versions = await self._repo.list_versions(agent_id)
+    async def list_versions(
+        self, agent_id: UUID, *, limit: int, before: int | None = None
+    ) -> AgentVersionListOut:
+        """历史版本，新的在前，一页 limit 个。版本号就是游标：同一个智能体里不重复、只增不改。"""
+        rows = await self._repo.list_versions(agent_id, limit=limit + 1, before=before)
+        more, rows = len(rows) > limit, rows[:limit]
         return AgentVersionListOut(
             data=[
                 AgentVersionOut(
-                    id=v.agent_version_uuid,
-                    version=v.version,
-                    spec=v.spec,
-                    created_at=v.created_at,
-                    note=v.note,
+                    id=v.agent_version_uuid, version=v.version, created_at=v.created_at, note=v.note
                 )
-                for v in versions
-            ]
+                for v in rows
+            ],
+            next_cursor=str(rows[-1].version) if more else None,
+        )
+
+    async def get_version(self, agent_id: UUID, version: int) -> AgentVersionDetailOut:
+        found = await self._repo.release(agent_id, version)
+        if found is None:
+            raise NotFound(f"智能体没有 v{version}", agent_id=str(agent_id))
+        return AgentVersionDetailOut(
+            id=found.agent_version_uuid,
+            version=found.version,
+            created_at=found.created_at,
+            note=found.note,
+            spec=found.spec,
         )
 
     # ------------------------------------------------------------------ 写

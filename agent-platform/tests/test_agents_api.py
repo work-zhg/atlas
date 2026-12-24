@@ -158,7 +158,8 @@ async def test_patch_spec_creates_new_version(client: httpx.AsyncClient, clean_d
     versions = (await client.get(f"/v1/agents/{aid}/versions")).json()["data"]
     assert [v["version"] for v in versions] == [2, 1]
     # 旧版本内容原样保留 —— 历史 run 靠它解释
-    assert versions[1]["spec"]["system_prompt"] == "你是一名资深数据分析师。"
+    old = (await client.get(f"/v1/agents/{aid}/versions/1")).json()
+    assert old["spec"]["system_prompt"] == "你是一名资深数据分析师。"
 
 
 async def test_patch_metadata_only_does_not_bump_version(
