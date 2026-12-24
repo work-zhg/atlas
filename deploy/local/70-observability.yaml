@@ -1,0 +1,20 @@
+# 可观测性：命名空间，和监控告警平台写业务规则的那一份 ConfigMap。ATLAS_ALERTING=on 时 apply.sh 会放下去。
+#
+# ★ Prometheus、Alertmanager、日志库、采集器不在这里：还没有写部署清单（方案见
+#   agent-platform/doc/design/observability-design.html 第 14 节）。它们要用这几个名字，两个服务才连得上：
+#     atlas-prometheus:9090      挂上 atlas-business-rules，文件变了自己重新加载
+#     atlas-alertmanager:9093    标签 origin="business" 的转给 atlas-monitoring 的 /internal/alerts
+#     atlas-victorialogs:9428
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: atlas-observability
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# ★ 故意不写 data：内容由监控告警服务写（business.yaml），这里再 apply 多少次也不会把它清掉
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atlas-business-rules
+  namespace: atlas-observability

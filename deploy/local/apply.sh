@@ -18,6 +18,9 @@
 #   ATLAS_DATAPLATFORM=on 才部署（60-starrocks.yaml、warehouse.sh）；要先构建同步镜像：
 #     docker build -f docker/seatunnel/Dockerfile -t atlas-seatunnel:2.3.13 docker/seatunnel
 #
+# ★ 监控告警平台、日志查询默认不装：要先有 Prometheus、Alertmanager、日志库。ATLAS_ALERTING=on 才部署
+#   （70-observability.yaml）。
+#
 # ★ 每个服务用自己的数据库、Redis 账号（config/accounts.yaml），由账号任务建，不用配。ATLAS_SEAL=on 时，全部服务
 #   起来以后再收回公用账号（accounts.sh seal）：服务器部署打开；本机不打开，测试和 make serve 还要用 atlas/atlas。
 set -euo pipefail
@@ -28,6 +31,8 @@ cd "$(dirname "$0")/../.."
 set -a; . ./.env; set +a
 DATAPLATFORM="${ATLAS_DATAPLATFORM:-off}"
 case "$DATAPLATFORM" in on|off) ;; *) echo "ATLAS_DATAPLATFORM 只能是 on 或 off"; exit 1 ;; esac
+ALERTING="${ATLAS_ALERTING:-off}"
+case "$ALERTING" in on|off) ;; *) echo "ATLAS_ALERTING 只能是 on 或 off"; exit 1 ;; esac
 SEAL="${ATLAS_SEAL:-off}"
 case "$SEAL" in on|off) ;; *) echo "ATLAS_SEAL 只能是 on 或 off"; exit 1 ;; esac
 # 部署命令用 uv 跑；没装就用固定版本的那份
@@ -88,6 +93,7 @@ release() {  # release <plan|apply> [服务…]
     --replace "__PUBLIC_ORIGIN__=${PUBLIC_ORIGIN}" --replace "__PUBLIC_HTTPS__=${PUBLIC_HTTPS}"
     --replace "__PLATFORM_NETWORKS__=${PLATFORM_NETWORKS}")
   [ "$DATAPLATFORM" = on ] || options+=(--without dataplatform)
+  [ "$ALERTING" = on ] || options+=(--without monitoring --without logquery)
   "$UV" run --quiet --script scripts/release.py "$@" "${options[@]}"
 }
 if [ "${1:-}" = plan ]; then release "$@"; exit; fi
@@ -96,6 +102,7 @@ if [ "${1:-}" = plan ]; then release "$@"; exit; fi
 kubectl apply -f deploy/local/00-namespaces.yaml
 sed "s#__POD_CIDRS__#${pod_cidrs}#" deploy/local/08-sandbox-network.yaml | kubectl apply -f -
 deploy/local/secrets.sh
+[ "$ALERTING" = off ] || kubectl apply -f deploy/local/70-observability.yaml
 # 多租户迁移把已有数据归到原平台租户（用户中心里的租户 uuid）。只在 .env 给了时建；
 # 已经迁移过的库不再需要它
 if [ -n "${TENANT_BACKFILL_UUID:-}" ]; then

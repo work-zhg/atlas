@@ -73,6 +73,17 @@ SYSTEMS: tuple[SystemSpec, ...] = (
         optional=True,
     ),
     SystemSpec("devicegw", "设备网关", (C.SETTINGS,), "OpsDevice"),
+    # 这两个里没有企业的数据（没有 LIFECYCLE）。要先有 Prometheus、日志库，可以不装
+    SystemSpec(
+        "monitoring",
+        "监控告警",
+        (C.SETTINGS, C.JOBS, C.ALERTING),
+        "OpsMonitoring",
+        optional=True,
+    ),
+    SystemSpec(
+        "logquery", "日志查询", (C.SETTINGS, C.JOBS, C.LOG_QUERY), "OpsLogQuery", optional=True
+    ),
     SystemSpec(SELF, "运营中心", (C.SETTINGS,), "OpsCenter"),
 )
 

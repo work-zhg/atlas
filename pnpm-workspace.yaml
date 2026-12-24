@@ -16,6 +16,8 @@ packages:
   - coderepo/ops-web
   - report/ops-web
   - dataplatform/ops-web
+  - monitoring/ops-web
+  - logquery/ops-web
   - packages/*
 
 # pnpm 11：未决的原生构建许可是硬错误（ERR_PNPM_IGNORED_BUILDS），必须显式表态。

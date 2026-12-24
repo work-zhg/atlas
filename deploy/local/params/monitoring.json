@@ -1,0 +1,6 @@
+{
+  "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8110",
+  "prometheus.base_url": "http://atlas-prometheus.atlas-observability.svc.cluster.local:9090",
+  "alertmanager.base_url": "http://atlas-alertmanager.atlas-observability.svc.cluster.local:9093",
+  "notify.page_url": "__PUBLIC_ORIGIN__/monitoring-ops-ui"
+}

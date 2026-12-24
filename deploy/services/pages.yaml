@@ -21,6 +21,8 @@ sites:
   report-ops-web: {port: 3319, path: /report-ops-ui}
   dataplatform-ops-web: {port: 3320, path: /dataplatform-ops-ui}
   devicegw-ops-web: {port: 3321, path: /devicegw-ops-ui}
+  monitoring-ops-web: {port: 3322, path: /monitoring-ops-ui}
+  logquery-ops-web: {port: 3323, path: /logquery-ops-ui}
   kms-web: {port: 3400, path: /kms-ui}
   coderepo-web: {port: 3500, path: /coderepo-ui}
   report-web: {port: 3600, path: /report-ui}

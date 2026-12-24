@@ -1,5 +1,5 @@
 # check=skip=InvalidDefaultArgInFrom
-# 一个后端服务的镜像。14 个服务和账号任务共用这一份，不同的地方由 scripts/images.py 按 deploy/images.yaml 传进来。
+# 一个后端服务的镜像。16 个服务和账号任务共用这一份，不同的地方由 scripts/images.py 按 deploy/images.yaml 传进来。
 #
 # ★ 构建目录由 scripts/images.py 备好，不是仓库根：scripts/images.py build report
 #     requirements.txt   基础层里没有的第三方依赖（带校验值）
@@ -43,6 +43,13 @@ RUN --mount=type=bind,from=build,source=/deps,target=/deps \
     HF_HUB_DISABLE_XET=1 PYTHONPATH=/deps/lib/python3.13/site-packages \
     python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-zh-v1.5')" \
     && chmod -R a+rX "$FASTEMBED_CACHE_PATH"
+
+# 监控告警平台发布规则之前用 promtool 检查。
+# ★ 版本要和部署的 Prometheus 一致：新版本才有的函数，旧的 Prometheus 不认识，那样检查过了也加载不了
+FROM prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 AS prometheus
+
+FROM ${BASE} AS with-promtool
+COPY --from=prometheus /bin/promtool /usr/local/bin/promtool
 
 FROM with-${NEEDS}
 USER root

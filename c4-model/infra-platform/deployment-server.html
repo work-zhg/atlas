@@ -22,7 +22,7 @@
 {
   "title": "部署图：平台 - 单台服务器（目标）",
   "environment": "单台服务器（目标）",
-  "description": "目标部署：服务底座上线、镜像改由云上构建以后的样子，不是现在线上的样子（现在的见 ../agent/deployment-jp.html）。以报表平台为例，其余 13 个后端服务的画法完全一样，不重复画；沙箱、OpenSandbox、Traefik 以外的组件没画。单台机器用精简档：不常开追踪；外部探测没画。整体设计见 design-service-foundation.html，方案见 service-foundation-design.html",
+  "description": "目标部署：服务底座、监控告警都上线以后的样子，不是现在线上的样子（现在的见 ../agent/deployment-jp.html）。以报表平台为例，其余后端服务的画法完全一样，不重复画；监控告警平台、日志查询只画服务，页面、迁移容器和库没画。单台机器用精简档：不常开追踪；外部探测、取数的小程序没画。分析库放不进这台机器，要另一台。整体设计见 design-service-foundation.html，方案见 service-foundation-design.html、observability-design.html",
   "nodes": [
     {
       "id": "gh",
@@ -80,7 +80,7 @@
       "id": "obs",
       "kind": "node",
       "name": "atlas-observability",
-      "technology": "命名空间 · 合计上限 1.7 GB 内存、5.5 GB 数据",
+      "technology": "命名空间 · 合计上限 1.2 GB 内存、5.5 GB 数据",
       "in": "k8s"
     },
     {
@@ -103,6 +103,28 @@
       "name": "redis-0",
       "technology": "StatefulSet",
       "in": "infra"
+    },
+    {
+      "id": "pmon",
+      "kind": "node",
+      "name": "监控告警平台 Pod",
+      "technology": "普通用户 · 只读根目录",
+      "in": "sys",
+      "instances": "1"
+    },
+    {
+      "id": "plogq",
+      "kind": "node",
+      "name": "日志查询 Pod",
+      "technology": "普通用户 · 只读根目录",
+      "in": "sys",
+      "instances": "1"
+    },
+    {
+      "id": "vm2",
+      "kind": "node",
+      "name": "另一台机器",
+      "technology": "放分析库 · 内存上限合计 6 GB"
     }
   ],
   "elements": [
@@ -113,7 +135,7 @@
       "color": "#ed8609",
       "at": [
         1.2,
-        -1.75
+        -1.9
       ],
       "description": "访问控制台和报表。",
       "in": "net"
@@ -151,7 +173,7 @@
       "color": "#bf101d",
       "at": [
         1.2,
-        -0.45
+        -0.6
       ],
       "description": "systemd 管的 OpenResty，占 80 / 443。生成请求号；只读指标口听节点内网地址。",
       "in": "vm"
@@ -189,7 +211,7 @@
       "name": "采集器",
       "technology": "OpenTelemetry Collector",
       "at": [
-        2.75,
+        4.2,
         1.3
       ],
       "description": "读节点上所有容器的日志。",
@@ -202,8 +224,8 @@
       "name": "指标库与告警",
       "technology": "Prometheus + Alertmanager",
       "at": [
-        3.75,
-        0.35
+        5.4,
+        0.3
       ],
       "description": "15 天，或者满 2 GB 先到为准。磁盘到 75% 提醒、80% 马上处理，赶在 85% 自动删镜像之前。",
       "in": "obs"
@@ -215,23 +237,10 @@
       "name": "日志库",
       "technology": "VictoriaLogs",
       "at": [
-        3.75,
-        1.3
+        5.4,
+        2.3
       ],
       "description": "7 天，或者满 3 GB 先到为准。磁盘用到 82% 停收。",
-      "in": "obs"
-    },
-    {
-      "id": "graf",
-      "kind": "container",
-      "shape": "browser",
-      "name": "看板",
-      "technology": "Grafana",
-      "at": [
-        4.8,
-        1.3
-      ],
-      "description": "单独一个域名，经 API 网关打开，用自己的账号登录。",
       "in": "obs"
     },
     {
@@ -242,7 +251,7 @@
       "technology": "PostgreSQL 16",
       "at": [
         0.3,
-        3.2
+        3.8
       ],
       "description": "库 atlas_report：属主不能登录；迁移账号能改表；运行账号 a / b 只能读写。别的服务的账号连不进来。",
       "in": "ppg"
@@ -255,10 +264,49 @@
       "technology": "Redis 7",
       "at": [
         1.6,
-        3.2
+        3.8
       ],
       "description": "报表账号只能碰自己的键，不能用危险命令；不带账号的只能问一声「在不在」。",
       "in": "predis"
+    },
+    {
+      "id": "mon",
+      "kind": "container",
+      "shape": "server",
+      "name": "监控告警服务",
+      "technology": "Python / FastAPI",
+      "at": [
+        2.5,
+        0.3
+      ],
+      "description": "跑 SQL、下发业务规则、按路由发通知。停一会儿业务告警先攒着，基础告警照样响。",
+      "in": "pmon"
+    },
+    {
+      "id": "logq",
+      "kind": "container",
+      "shape": "server",
+      "name": "日志查询服务",
+      "technology": "Python / FastAPI",
+      "at": [
+        2.5,
+        2.3
+      ],
+      "description": "唯一能查日志库的程序。",
+      "in": "plogq"
+    },
+    {
+      "id": "sr",
+      "kind": "container",
+      "shape": "database",
+      "name": "分析库",
+      "technology": "StarRocks，存算分离",
+      "at": [
+        2.5,
+        -1.6
+      ],
+      "description": "入口节点上限 2 GB，计算节点 4 GB。告警的查询单独限算力。归数据平台。",
+      "in": "vm2"
     }
   ],
   "relationships": [
@@ -317,7 +365,7 @@
       "to": "rep",
       "description": "每 30 秒取指标",
       "technology": "HTTP（指标端口）",
-      "labelAt": 0.6
+      "labelAt": 0.2
     },
     {
       "from": "coll",
@@ -326,16 +374,38 @@
       "technology": "OTLP/HTTP"
     },
     {
-      "from": "graf",
-      "to": "logs",
-      "description": "查日志",
-      "technology": "HTTP"
+      "from": "rep",
+      "to": "prom",
+      "description": "查曲线",
+      "technology": "PromQL/HTTP",
+      "labelAt": 0.33
     },
     {
-      "from": "graf",
+      "from": "prom",
+      "to": "mon",
+      "description": "取 SQL 的结果；转业务告警",
+      "technology": "HTTP",
+      "labelAt": 0.25
+    },
+    {
+      "from": "mon",
       "to": "prom",
-      "description": "查指标",
-      "technology": "HTTP"
+      "description": "静音、试跑",
+      "technology": "HTTP",
+      "labelAt": 0.25
+    },
+    {
+      "from": "mon",
+      "to": "sr",
+      "description": "只读查询",
+      "technology": "MySQL 协议",
+      "labelAt": 0.6
+    },
+    {
+      "from": "logq",
+      "to": "logs",
+      "description": "搜日志",
+      "technology": "LogsQL/HTTP"
     }
   ]
 }

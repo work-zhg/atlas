@@ -1,0 +1,132 @@
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.side {
+  position: sticky;
+  top: 16px;
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* antd 的输入框自己定了字体 */
+input.code,
+textarea.code {
+  font-family: var(--mono);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lead {
+  width: 34px;
+  color: var(--fg-3);
+}
+
+.label {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.label > span {
+  font-weight: 400;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.row > :global(.ant-input) {
+  flex: 1;
+  min-width: 100px;
+}
+
+.wrong {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+
+.loose {
+  background: var(--warning-soft);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  line-height: 2;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 12px;
+}
+
+.words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.words button {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-side);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.words button:hover {
+  border-color: var(--primary);
+}
+
+.words .column {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.message {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-side);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    position: static;
+  }
+}

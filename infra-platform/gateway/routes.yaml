@@ -113,6 +113,8 @@ services:
   - {name: report-ops-ui, kind: ui}
   - {name: dataplatform-ops-ui, kind: ui}
   - {name: devicegw-ops-ui, kind: ui}
+  - {name: monitoring-ops-ui, kind: ui}
+  - {name: logquery-ops-ui, kind: ui}
 
   # ── 密钥管理 KMS（c4-model/kms/design-kms.html）：只登记管理接口。加解密接口（/v1/encrypt、/v1/decrypt、
   #    /v1/rewrap、/v1/data-keys）只在集群内，这里故意不登记；就算误登记，网关写的 X-Caller-App 是 gateway，

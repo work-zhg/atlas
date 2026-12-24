@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：数据平台",
-  "description": "第一期。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；它只有给运维用的运营应用（和其他系统的一样，接口经运营中心转发）。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "第一期；监控告警平台要的实时同步还没有实现，先画上。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；它只有给运维用的运营应用（和其他系统的一样，接口经运营中心转发）。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "elements": [
     {
       "id": "operator",
@@ -88,6 +88,17 @@
         0,
         2.5
       ]
+    },
+    {
+      "id": "mon",
+      "kind": "system",
+      "name": "监控告警平台",
+      "color": "#0b7285",
+      "at": [
+        1.45,
+        2.5
+      ],
+      "description": "定时用只读账号查当天的业务数，判断要不要叫人。算力单独限量，不拖慢报表。"
     }
   ],
   "relationships": [
@@ -129,6 +140,11 @@
       "from": "dp",
       "to": "kms",
       "description": "加密、解密各库账号的密码"
+    },
+    {
+      "from": "mon",
+      "to": "dp",
+      "description": "查当天的业务数（要等实时同步）"
     }
   ]
 }

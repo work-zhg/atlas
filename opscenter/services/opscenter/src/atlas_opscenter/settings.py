@@ -65,6 +65,8 @@ class OpsSettings(ServiceSettings):
     report_url: str = _address("report", "报表平台", 8130)
     dataplatform_url: str = _address("dataplatform", "数据平台", None)
     devicegw_url: str = _address("devicegw", "设备网关", 8095)
+    monitoring_url: str = _address("monitoring", "监控告警", None)
+    logquery_url: str = _address("logquery", "日志查询", None)
 
     # ══════════════════════════════════════════ 系统参数：其余
 

@@ -66,7 +66,7 @@
 </defs></svg>
 <main>
 <h1>监控告警方案设计</h1>
-<p class="sub">日期：2026-12-24 · 范围：指标、日志、告警、图表、追踪、发布后自动退回，以及管理它们的监控告警平台 · 配套：<a href="../../../c4-model/infra-platform/observability/container.html" target="_blank" rel="noopener">容器图</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">一次发布</a>、<a href="service-foundation-design.html" target="_blank" rel="noopener">服务底座方案</a> · 状态：<span class="tag warn">未实施</span>，待评审（C4 图在评审通过后按本稿更新）</p>
+<p class="sub">日期：2026-12-24 · 范围：指标、日志、告警、图表、追踪、发布后自动退回，以及监控告警平台和日志查询两个系统 · 配套：<a href="../../../c4-model/monitoring/design-monitoring.html" target="_blank" rel="noopener">C4 总入口</a>、<a href="../../../c4-model/infra-platform/observability/container.html" target="_blank" rel="noopener">容器图</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">从出错到找到原因</a>、<a href="../../../c4-model/infra-platform/dynamic/dynamic-release.html" target="_blank" rel="noopener">一次发布</a>、<a href="service-foundation-design.html" target="_blank" rel="noopener">服务底座方案</a> · 状态：<span class="tag warn">部分实施</span>：监控告警平台、日志查询的代码已写完，还没部署；其余未实施</p>
 <ol class="toc" start="0">
   <li><a href="#s0">方案概览</a></li>
   <li><a href="#s1">现状与目标</a></li>
@@ -74,7 +74,7 @@
   <li><a href="#s3">全貌：谁记、谁收、谁看</a></li>
   <li><a href="#s4">指标：从一个数到一条通知</a></li>
   <li><a href="#s5">告警：什么时候叫人</a></li>
-  <li><a href="#s6">监控告警平台：规则、SQL、通知谁</a></li>
+  <li><a href="#s6">监控告警平台：查什么、多少算超、通知谁</a></li>
   <li><a href="#s7">谁看着看门的</a></li>
   <li><a href="#s8">日志：贴一个编号就搜出来</a></li>
   <li><a href="#s9">图表：在报表平台上看</a></li>
@@ -86,14 +86,14 @@
 </ol>
 
 <h2 id="s0">0. 方案概览</h2>
-<p>一句话：<b>在服务器里装一套收指标、收日志、算告警的东西；用一个监控告警平台管规则、写 SQL、决定通知谁；曲线在报表平台上看；再从机器外面找一个人每分钟敲一次门。平台坏了，几分钟内手机会响，消息里写明现在是多少、影响谁；费用这类业务上的数超了，也会通知到该管的人；用户报一个编号，能马上搜出这一次请求在所有服务里的日志；新版本上线后出错变多，自己退回去。</b></p>
+<p>一句话：<b>在服务器里装一套收指标、收日志、算告警的东西；用一个监控告警平台配「查什么数、多少算超、通知谁」；日志在单独的日志查询系统里搜；曲线在报表平台上看；再从机器外面找一个人每分钟敲一次门。平台坏了，几分钟内手机会响，消息里写明现在是多少、影响谁；费用这类业务上的数超了，也会通知到该管的人；用户报一个编号，能马上搜出这一次请求在所有服务里的日志；新版本上线后出错变多，自己退回去。</b></p>
 <p>打个比方：一栋楼里有电表和水表（指标），有监控录像（日志），有烟感和警铃（告警），值班室有一面屏幕（图表），桌上有一本值班手册，写着多少度算着火、哪种警报找谁（监控告警平台）。但楼要是整个停电，警铃自己也响不了，所以街对面还得有个人，看到楼黑了就打电话（外部探测）。</p>
 <table>
 <tr><th>要解决的</th><th>怎么做</th><th>在哪一节</th></tr>
 <tr><td>平台坏了，第一个知道的是用户</td><td>18 条基础告警，分「马上处理」和「今天处理」两级；消息里写明现在是多少、影响谁</td><td>5</td></tr>
-<tr><td>业务上的数超了没人知道，比如一家企业的模型费用</td><td>在监控告警平台上写一段 SQL，定时跑，超了就通知该管的人</td><td>6</td></tr>
+<tr><td>业务上的数超了没人知道，比如一家企业的模型费用</td><td>在监控告警平台上写一段 SQL，定时去分析库里查，超了就通知该管的人。不碰业务库</td><td>6</td></tr>
 <tr><td>整台机器没了，机器里的告警也没了</td><td>机器外面的探测，每分钟打开一次平台</td><td>7</td></tr>
-<tr><td>出了错查不到是哪一次</td><td>日志集中存，贴编号就能搜</td><td>8</td></tr>
+<tr><td>出了错查不到是哪一次</td><td>日志集中存，在日志查询系统里贴编号就能搜</td><td>8</td></tr>
 <tr><td>想看内存、请求量这些曲线</td><td>报表平台直接查指标库，第一期先放内存、CPU、磁盘</td><td>9</td></tr>
 <tr><td>新版本有问题，要等人发现</td><td>发布后盯 10 分钟，和发布前比，不对就退</td><td>11</td></tr>
 <tr><td>机器小，装不下一整套</td><td>每样东西都有内存和磁盘上限，满了删最旧的；业务优先</td><td>12</td></tr>
@@ -113,16 +113,16 @@
 <h3>目标</h3>
 <ul>
 <li>服务或整台机器不可用，<b>约 3 分钟</b>有人收到；出错变多、变慢，<b>10 分钟左右</b>。</li>
-<li>业务上的数超了，比如一家企业本月的模型费用，<b>7 分钟内</b>有人收到。加一条这样的告警，不改代码、不用重新部署。</li>
+<li>业务上的数超了，比如一家企业本月的模型费用，<b>8 分钟内</b>有人收到。加一条这样的告警，不改代码、不用重新部署。</li>
 <li>用户报一个编号，<b>1 分钟内</b>看到这一次请求经过了哪些服务、错在哪。</li>
 <li>收到的每一条告警都有事可做。一周里没人处理也没关系的，改规则或者删掉。</li>
-<li>监控全停了，业务不受影响；业务忙起来，监控先让路。</li>
+<li>监控全停了，业务不受影响；业务忙起来，监控先让路。告警的查询写得再差，也拖不慢业务。</li>
 </ul>
 <h3>不做什么</h3>
 <ul>
 <li>不做用量统计，那是数据平台的事。这里只在数超了的时候叫人。</li>
 <li>不看模型说了什么、答得好不好，那是 Langfuse 的事。</li>
-<li>不给企业管理员看。这里能看到所有企业的日志和数，只给平台运维。企业管理员只会<b>收到</b>和自己企业有关的通知。</li>
+<li>不给企业看。这里能看到所有企业的日志和数，只给平台运维。也不会自动去找每家企业的管理员：通知只发到登记好的群和邮箱。</li>
 </ul>
 
 <h2 id="s2">2. 先认识几个词</h2>
@@ -135,14 +135,16 @@
 <tr><td>告警规则</td><td>一个条件，加上「持续多久才算数」</td><td>5 分钟内失败超过 5%，持续 3 分钟</td></tr>
 <tr><td>PromQL</td><td>指标库的查询语言，和数据库的 SQL 一个作用</td><td>「报表平台每个副本现在用多少内存」就是一句 PromQL</td></tr>
 <tr><td>SQL 指标</td><td>定时跑一段 SQL，把查出来的数当指标用</td><td>每 5 分钟算一次每家企业本月花了多少模型费用</td></tr>
-<tr><td>通知路由</td><td>哪种告警发给谁、走哪条路、什么时间发</td><td>费用告警发给这家企业的管理员，只在白天发</td></tr>
+<tr><td>分析库</td><td>数据平台的 StarRocks，专门算汇总的数据库，和业务库分开</td><td>几亿次模型调用，按企业、模型加起来</td></tr>
+<tr><td>维度、值</td><td>维度是按什么分，值是拿来判断的数</td><td>企业、模型是维度；费用、次数是值</td></tr>
+<tr><td>通知路由</td><td>哪种告警发给谁、走哪条路、什么时间发</td><td>费用告警发到财务组邮箱，只在白天发</td></tr>
 <tr><td>静音</td><td>某一条告警，一段时间里先别再发</td><td>知识库内存这一条已经有人在处理，两小时内不用再提醒</td></tr>
 <tr><td>连带告警</td><td>别人坏了，害得我也报错</td><td>用户中心挂了，14 个服务里一半在报错</td></tr>
 </table>
 
 <h2 id="s3">3. 全貌：谁记、谁收、谁看</h2>
 <div class="fig">
-<svg viewBox="0 0 1080 516" width="100%" role="img" aria-label="全貌">
+<svg viewBox="0 0 1080 562" width="100%" role="img" aria-label="全貌">
 <rect x="14" y="14" width="1052" height="70" rx="8" class="frame"/>
 <text x="28" y="34" text-anchor="start" class="s">机器外面</text>
 <rect x="110" y="26" width="300" height="46" rx="8" class="c4"/>
@@ -150,10 +152,10 @@
 <text x="260.0" y="62.0" text-anchor="middle" class="s">每分钟从几个国家各打开一次</text>
 <rect x="680" y="26" width="360" height="46" rx="8" class="c5"/>
 <text x="860.0" y="44.0" text-anchor="middle" class="b">收通知的人</text>
-<text x="860.0" y="62.0" text-anchor="middle" class="s">平台运维：群消息、邮件　·　企业管理员：邮件</text>
+<text x="860.0" y="62.0" text-anchor="middle" class="s">运维、财务等：群消息、邮件</text>
 <path class="ln" d="M410 49H676" marker-end="url(#ar)"/>
 <text x="543" y="42" text-anchor="middle" class="s">平台打不开、监控没声音了</text>
-<rect x="14" y="104" width="1052" height="398" rx="8" class="frame"/>
+<path d="M22 104H1058Q1066 104 1066 112V430Q1066 438 1058 438H658Q650 438 650 446V540Q650 548 642 548H22Q14 548 14 540V112Q14 104 22 104Z" class="frame"/>
 <text x="28" y="124" text-anchor="start" class="s">服务器里面</text>
 <rect x="34" y="136" width="220" height="56" rx="8" class="c1"/>
 <text x="144.0" y="159.0" text-anchor="middle" class="b">API 网关</text>
@@ -198,33 +200,44 @@
 <text x="760.0" y="363.0" text-anchor="middle" class="s">分轻重、静音</text>
 <path class="ln" d="M590 178H666" marker-end="url(#ar)"/>
 <path class="ln" d="M590 330H666" marker-end="url(#ar)"/>
-<rect x="906" y="136" width="146" height="248" rx="8" class="c3"/>
-<text x="979.0" y="228.0" text-anchor="middle" class="b">监控告警平台</text>
-<text x="979.0" y="246.0" text-anchor="middle" class="s">管规则、跑 SQL</text>
-<text x="979.0" y="264.0" text-anchor="middle" class="s">决定通知谁</text>
-<text x="979.0" y="282.0" text-anchor="middle" class="s">搜日志、静音</text>
-<text x="979.0" y="300.0" text-anchor="middle" class="s">有自己的页面</text>
+<rect x="906" y="136" width="104" height="84" rx="8" class="c3"/>
+<text x="958.0" y="164.0" text-anchor="middle" class="b">日志查询</text>
+<text x="958.0" y="182.0" text-anchor="middle" class="s">单独的系统</text>
+<text x="958.0" y="200.0" text-anchor="middle" class="s">贴编号搜日志</text>
 <path class="ln" d="M906 178H854" marker-end="url(#ar)"/>
-<text x="893" y="170" text-anchor="middle" class="s">搜</text>
+<text x="880" y="170" text-anchor="middle" class="s">搜</text>
+<rect x="906" y="264" width="146" height="120" rx="8" class="c3"/>
+<text x="979.0" y="292.0" text-anchor="middle" class="b">监控告警平台</text>
+<text x="979.0" y="310.0" text-anchor="middle" class="s">配规则、跑 SQL</text>
+<text x="979.0" y="328.0" text-anchor="middle" class="s">决定通知谁、静音</text>
+<text x="979.0" y="346.0" text-anchor="middle" class="s">有自己的页面</text>
 <path class="ln" d="M850 341H902" marker-end="url(#ar)"/>
 <text x="878" y="333" text-anchor="middle" class="s">业务的</text>
-<path class="ln" d="M760 298V240H880V76" marker-end="url(#ar)"/>
+<path class="ln" d="M760 298V240H870V76" marker-end="url(#ar)"/>
 <text x="815" y="258" text-anchor="middle" class="s">基础告警直接发</text>
-<path class="ln" d="M979 136V76" marker-end="url(#ar)"/>
-<text x="988" y="98" text-anchor="start" class="s">业务告警</text>
-<path class="ln" d="M979 384V410H630V366H594" marker-end="url(#ar)"/>
+<path class="ln" d="M1031 264V76" marker-end="url(#ar)"/>
+<text x="1022" y="122" text-anchor="end" class="s">业务告警</text>
+<path class="ln" d="M960 384V410H630V366H594" marker-end="url(#ar)"/>
+<path class="ln" d="M1020 384V462" marker-end="url(#ar)"/>
+<text x="1028" y="418" text-anchor="start" class="s">查</text>
+<rect x="670" y="466" width="396" height="74" rx="8" class="c1"/>
+<text x="868" y="490" text-anchor="middle" class="b">分析库 StarRocks（数据平台）</text>
+<text x="868" y="508" text-anchor="middle" class="s">在另一台机器上，业务数据实时同步过来</text>
+<text x="868" y="526" text-anchor="middle" class="s">SQL 只查这里，不碰业务库</text>
 <text x="806" y="428" text-anchor="middle" class="s">下发业务规则；SQL 的结果放着，等指标库来取</text>
-<text x="806" y="470" text-anchor="middle" class="s">监控全停了，业务照常跑：服务不等它，也不知道它在不在</text>
+<text x="332" y="526" text-anchor="middle" class="s">监控全停了，业务照常跑：服务不等它，也不知道它在不在</text>
 </svg>
 </div>
-<p class="cap">图 1　绿色的是要新装的；外面那个看门的不在这台机器上</p>
+<p class="cap">图 1　绿色的是要新装的；分析库归数据平台，要另一台机器（第 12 节）；外面那个看门的不在这台机器上</p>
 <table>
 <tr><th>用什么</th><th>干什么</th><th>为什么是它</th></tr>
 <tr><td>Prometheus</td><td>存指标、算告警规则</td><td>业界事实标准；数据库、Redis、K8s 都有现成的接法；自带「存多少天」和「最多占多少磁盘」两个上限</td></tr>
 <tr><td>Alertmanager</td><td>合并、压住、分发告警</td><td>和 Prometheus 配套；能直接发成群机器人要的格式，基础告警不经过别的程序</td></tr>
 <tr><td>OpenTelemetry Collector</td><td>收日志、收追踪</td><td>厂商中立，换后面的库不用动它前面的任何东西</td></tr>
 <tr><td>VictoriaLogs</td><td>存日志</td><td>见下面的比较</td></tr>
-<tr><td>监控告警平台（自己做）</td><td>管规则、跑 SQL、决定通知谁、搜日志</td><td>通知要认得我们自己的用户、企业和权限。判断和合并仍交给上面两个，不重新写（第 6 节）</td></tr>
+<tr><td>监控告警平台（自己做）</td><td>配规则、跑 SQL、决定通知谁</td><td>让不懂 PromQL 的人也能配。判断和合并仍交给上面两个，不重新写（第 6 节）</td></tr>
+<tr><td>日志查询（自己做）</td><td>搜日志</td><td>日志库自己没有登录和权限，要有人在前面把门（第 8 节）</td></tr>
+<tr><td>StarRocks（数据平台已经选定）</td><td>给告警的 SQL 查</td><td>专门做汇总，和业务库分开，查得再重也不影响业务（第 6 节）</td></tr>
 <tr><td>报表平台（已有）</td><td>看曲线</td><td>画图、排版、权限都是现成的，只要多认一种数据源（第 9 节）</td></tr>
 <tr><td>Jaeger</td><td>存追踪，多台机器时才装</td><td>OpenTelemetry 的标准搭档</td></tr>
 <tr><td>云厂商的外部探测</td><td>从机器外面敲门</td><td>服务器在 Google Cloud 上，它自带这个功能，每月 100 万次以内免费</td></tr>
@@ -239,7 +252,7 @@
 <tr><td>按编号搜一次</td><td>1.2 秒</td><td>0.003 秒</td></tr>
 <tr><td>一口气灌进来</td><td>内存超限被杀</td><td>正常</td></tr>
 </table>
-<p>两个都是开源的，都收 OpenTelemetry 标准格式。以后机器多了想换，改采集器的一个地址和监控告警平台里查日志的那一处，服务不用动。</p>
+<p>两个都是开源的，都收 OpenTelemetry 标准格式。以后机器多了想换，改采集器的一个地址和日志查询系统里的那一处，服务不用动。</p>
 
 <h2 id="s4">4. 指标：从一个数到一条通知</h2>
 <p>服务不知道什么叫「出错多」，它只会数数。把数变成判断，是指标库的事：</p>
@@ -302,7 +315,7 @@
 <tr><td>数据库、Redis</td><td>连接数、内存、慢不慢</td><td>各配一个小程序翻译成标准格式；用只能看状态、看不到数据的账号</td></tr>
 <tr><td>对象存储、向量库、集群内入口</td><td>在不在、请求多少、占多少</td><td>自带，直接取。向量库要带口令</td></tr>
 <tr><td>K8s 和机器</td><td>每个容器用了多少内存、重启几次、为什么；磁盘、CPU</td><td>用量 K8s 自带，直接取；重启原因、内存上限、磁盘各由一个标准的小程序给</td></tr>
-<tr><td>业务库</td><td>业务上的数：费用、额度、积压了多少</td><td>监控告警平台定时跑 SQL（第 6 节）</td></tr>
+<tr><td>分析库</td><td>业务上的数：费用、额度、积压了多少</td><td>监控告警平台定时跑 SQL（第 6 节）</td></tr>
 </table>
 <p><b>为什么要单独数「任务」</b>：智能体回答问题是一段一段往外送的，接口一开始就回了 200。后面模型挂了、任务失败了，这个 200 不会变。只看接口，会得到「一切正常」；用户看到的却是「系统忙不过来了」。</p>
 <p><b>分类只用有限的几种</b>：接口、状态码、哪家供应商、什么原因。企业、用户、编号不放进来：每多一个取值就多一条线，1,000 个企业就是 1,000 倍。要按企业看，去日志里搜，或者写成 SQL 指标。</p>
@@ -316,7 +329,7 @@
 <tr><td><b>马上处理</b></td><td>用户现在就受影响，或者再过一会儿就会</td><td>任何时间都发；没恢复，每小时再发一次；恢复了也发一条</td></tr>
 <tr><td><b>今天处理</b></td><td>现在还没事，不管会变成上一级</td><td>只在 9 点到 21 点发，一天提醒一次</td></tr>
 </table>
-<p>下面这 18 条是<b>基础告警</b>，盯的是平台自己坏没坏。它们只发到运维群，所以哪条是哪一级，直接写定。费用、额度这类<b>业务告警</b>在监控告警平台上自己建，级别不写在规则里，发给谁的时候再定：同一条告警，企业的管理员收到「马上处理」，运维群收到「今天处理」，见第 6 节。</p>
+<p>下面这 18 条是<b>基础告警</b>，盯的是平台自己坏没坏。它们只发到运维群，所以哪条是哪一级，直接写定。费用、额度这类<b>业务告警</b>在监控告警平台上自己建，级别不写在规则里，发给谁的时候再定：同一条告警，财务组收到「马上处理」，运维群收到「今天处理」，见第 6 节。</p>
 <h3>马上处理</h3>
 <table>
 <tr><th>情况</th><th>什么条件</th><th>多久算数</th></tr>
@@ -341,7 +354,7 @@
 <tr><td>文档入库堵住了</td><td>最早的一份排了 30 分钟还没开始</td><td>马上</td></tr>
 <tr><td>磁盘偏满</td><td>用到 75%</td><td>马上</td></tr>
 <tr><td>证书没续上</td><td>14 天内到期。自动续期在到期前 30 天就该成功</td><td>马上</td></tr>
-<tr><td>业务告警失灵</td><td>一段 SQL 连着 3 次没跑成；或一条业务告警连着 3 次没发出去</td><td>马上</td></tr>
+<tr><td>业务告警失灵</td><td>一段 SQL 连着 3 次没跑成，数据太旧也算；或一条业务告警连着 3 次没发出去</td><td>马上</td></tr>
 </table>
 <h3>三个容易算错的地方</h3>
 <ul>
@@ -417,17 +430,17 @@
 </div>
 <p class="cap">图 4　左：群里收到的消息。右：点开看到的页面（数字是举例）</p>
 <p>从响到找到原因的完整过程，见 <a href="../../../c4-model/infra-platform/dynamic/dynamic-alert.html" target="_blank" rel="noopener">用户中心挂了</a>。</p>
-<p><b>静音只管一条</b>：在那条告警上点，选多久、写原因。静音期间只是不发消息，页面上照样看得到，以后也翻得到。到点了，或者这条恢复了，就自动结束。换成另一家企业，算另一条，照样会发。</p>
+<p><b>静音只管一条</b>：在那条告警上点，选多久、写原因。静音期间只是不发消息，页面上照样看得到，以后也翻得到。到点了，或者这条恢复了，就自动结束。换成另一家企业、另一个模型，算另一条，照样会发。</p>
 <p>按服务、按规则一次静音一片，先不做：范围一大，容易把别的故障也盖住。例外是发布：部署命令自动静音正在更新的那几个服务，自己盯着（第 11 节）。别的计划内停机，响了以后在那一条上静音；要关机的话，先把外部探测暂停。</p>
 
-<h2 id="s6">6. 监控告警平台：规则、SQL、通知谁</h2>
-<p>它是一个单独的系统，有自己的服务和页面，只管三件事：<b>数从哪来、多少算超、通知谁</b>。「超没超」还是指标库算，合并、压住、静音还是 Alertmanager 做，它不重新写一遍。</p>
+<h2 id="s6">6. 监控告警平台：查什么、多少算超、通知谁</h2>
+<p>它是一个单独的系统，有自己的服务和页面，只管三件事：<b>查什么数、多少算超、通知谁</b>。「超没超」还是指标库算，合并、压住、静音还是 Alertmanager 做，它不重新写一遍。</p>
 <h3>两类告警，走两条路</h3>
 <table>
 <tr><th></th><th>基础告警</th><th>业务告警</th></tr>
 <tr><td>盯什么</td><td>平台自己坏没坏：服务、数据库、磁盘、证书</td><td>业务上的数：费用、额度、积压；还有运维自己想多盯的</td></tr>
 <tr><td>规则在哪</td><td>代码仓库，跟着部署走</td><td>在页面上建，发布后一两分钟生效</td></tr>
-<tr><td>怎么发</td><td>Alertmanager <b>直接</b>发到运维群，群的地址在部署时配好。同时抄一份给平台，只为了以后能翻</td><td>先转给监控告警平台，由它找到该收的人再发</td></tr>
+<tr><td>怎么发</td><td>Alertmanager <b>直接</b>发到运维群，群的地址在部署时配好。同时抄一份给平台，只为了以后能翻</td><td>先转给监控告警平台，由它按路由发给该收的人</td></tr>
 <tr><td>监控告警平台坏了</td><td>照样响，而且会有一条说「监控告警平台不见了」</td><td>先攒着；恢复以后，还超着的补发</td></tr>
 </table>
 <p><b>为什么要分开</b>：监控告警平台自己也要用数据库、用户中心和网关。要是基础告警也归它管，数据库一坏，「数据库坏了」这一条就发不出来。所以页面上能看到基础告警，但是不能改。</p>
@@ -435,26 +448,26 @@
 <svg viewBox="0 0 1080 202" width="100%" role="img" aria-label="一条业务告警怎么走">
 <rect x="14" y="18" width="160" height="84" rx="8" class="c1"/>
 <text x="94.0" y="46.0" text-anchor="middle" class="b">① 在页面上写好</text>
-<text x="94.0" y="64.0" text-anchor="middle" class="s">写 SQL，设上限</text>
+<text x="94.0" y="64.0" text-anchor="middle" class="s">写 SQL、条件、发给谁</text>
 <text x="94.0" y="82.0" text-anchor="middle" class="s">试跑，发布</text>
 <rect x="14" y="124" width="160" height="60" rx="8" class="inner"/>
-<text x="94.0" y="149.0" text-anchor="middle" class="s">上限 8,000 元</text>
-<text x="94.0" y="167.0" text-anchor="middle" class="s">超了通知企业管理员</text>
+<text x="94.0" y="149.0" text-anchor="middle" class="s">费用 &gt; 8,000 元</text>
+<text x="94.0" y="167.0" text-anchor="middle" class="s">且次数 &gt; 50,000 次</text>
 <rect x="192" y="18" width="160" height="84" rx="8" class="c3"/>
 <text x="272.0" y="46.0" text-anchor="middle" class="b">② 平台定时跑</text>
-<text x="272.0" y="64.0" text-anchor="middle" class="s">每 5 分钟跑一次</text>
+<text x="272.0" y="64.0" text-anchor="middle" class="s">每 5 分钟查一次分析库</text>
 <text x="272.0" y="82.0" text-anchor="middle" class="s">结果放着，等人来取</text>
 <rect x="192" y="124" width="160" height="60" rx="8" class="inner"/>
-<text x="272.0" y="149.0" text-anchor="middle" class="s">企业甲　8,030 元</text>
-<text x="272.0" y="167.0" text-anchor="middle" class="s">企业乙　1,204 元</text>
+<text x="272.0" y="149.0" text-anchor="middle" class="s">甲　8,030 元，51,200 次</text>
+<text x="272.0" y="167.0" text-anchor="middle" class="s">乙　8,420 元，21,300 次</text>
 <path class="ln" d="M174 60H189" marker-end="url(#ar)"/>
 <rect x="370" y="18" width="160" height="84" rx="8" class="c3"/>
 <text x="450.0" y="46.0" text-anchor="middle" class="b">③ 指标库判断</text>
 <text x="450.0" y="64.0" text-anchor="middle" class="s">每 30 秒取一次</text>
-<text x="450.0" y="82.0" text-anchor="middle" class="s">和规则里的上限比</text>
+<text x="450.0" y="82.0" text-anchor="middle" class="s">按条件算一遍</text>
 <rect x="370" y="124" width="160" height="60" rx="8" class="inner"/>
-<text x="450.0" y="149.0" text-anchor="middle" class="s">甲 8,030 &gt; 8,000，超了</text>
-<text x="450.0" y="167.0" text-anchor="middle" class="s">乙没超</text>
+<text x="450.0" y="149.0" text-anchor="middle" class="s">甲：两个都超了，响</text>
+<text x="450.0" y="167.0" text-anchor="middle" class="s">乙：次数不够，不响</text>
 <path class="ln" d="M352 60H367" marker-end="url(#ar)"/>
 <rect x="548" y="18" width="160" height="84" rx="8" class="c3"/>
 <text x="628.0" y="46.0" text-anchor="middle" class="b">④ 告警合并</text>
@@ -465,155 +478,192 @@
 <text x="628.0" y="167.0" text-anchor="middle" class="s">合成一批</text>
 <path class="ln" d="M530 60H545" marker-end="url(#ar)"/>
 <rect x="726" y="18" width="160" height="84" rx="8" class="c3"/>
-<text x="806.0" y="46.0" text-anchor="middle" class="b">⑤ 平台查该找谁</text>
+<text x="806.0" y="46.0" text-anchor="middle" class="b">⑤ 平台对路由</text>
 <text x="806.0" y="64.0" text-anchor="middle" class="s">发给谁、给他哪一级</text>
 <text x="806.0" y="82.0" text-anchor="middle" class="s">先存下来再发</text>
 <rect x="726" y="124" width="160" height="60" rx="8" class="inner"/>
-<text x="806.0" y="149.0" text-anchor="middle" class="s">拆开：甲一封，丙一封</text>
-<text x="806.0" y="167.0" text-anchor="middle" class="s">运维群里一条，写着两家</text>
+<text x="806.0" y="149.0" text-anchor="middle" class="s">对上两条路由</text>
+<text x="806.0" y="167.0" text-anchor="middle" class="s">财务组、运维群各一条</text>
 <path class="ln" d="M708 60H723" marker-end="url(#ar)"/>
 <rect x="904" y="18" width="160" height="84" rx="8" class="c5"/>
 <text x="984.0" y="46.0" text-anchor="middle" class="b">⑥ 收到</text>
 <text x="984.0" y="64.0" text-anchor="middle" class="s">写明超了多少</text>
 <text x="984.0" y="82.0" text-anchor="middle" class="s">和给他的级别</text>
 <rect x="904" y="124" width="160" height="60" rx="8" class="inner"/>
-<text x="984.0" y="149.0" text-anchor="middle" class="s">甲的管理员：马上处理</text>
+<text x="984.0" y="149.0" text-anchor="middle" class="s">财务组：马上处理</text>
 <text x="984.0" y="167.0" text-anchor="middle" class="s">运维群：今天处理</text>
 <path class="ln" d="M886 60H901" marker-end="url(#ar)"/>
 </svg>
 </div>
-<p class="cap">图 5　上面一排是每一步做什么，下面一排是「一家企业本月模型费用」这个例子</p>
+<p class="cap">图 5　上面一排是每一步做什么，下面一排是「企业本月模型费用」这个例子（用的都是模型 A）</p>
 
-<h3>数从哪来</h3>
+<h3>一条告警，一页配完</h3>
+<p>配一条告警要回答三个问题，页面就分成三块，从上往下填，右边马上看到填出来的结果。三块一起发布，也一起退回：</p>
 <table>
-<tr><th>写什么</th><th>什么时候用</th><th>例子</th></tr>
-<tr><td>一段 SQL</td><td>数在业务库里</td><td>每家企业本月的模型费用；今天失败的流程有几个</td></tr>
-<tr><td>一句 PromQL</td><td>指标库里已经有</td><td>知识库的内存连着 10 分钟超过 3 GB；某个接口每分钟的请求突然没了</td></tr>
+<tr><th>哪一块</th><th>回答什么</th><th>填什么</th><th>右边看到什么</th></tr>
+<tr><td>① 指标配置</td><td>查什么数</td><td>一段查询；哪些列是<b>维度</b>（按什么分），哪些列是<b>值</b>（拿来判断的数）</td><td>查出来的每一行</td></tr>
+<tr><td>② 告警规则</td><td>多少算超</td><td>条件，加上持续多久；可以有好几条</td><td>现在有哪些会响</td></tr>
+<tr><td>③ 通知路由</td><td>通知谁</td><td>哪些告警、发给谁、什么级别；可以有好几条</td><td>对方收到的消息</td></tr>
 </table>
-<p>SQL 能在页面上写，就要管住它：</p>
-<ul>
-<li><b>只能查开放出来的</b>：每个业务系统本来就给数据平台开了一组只读的视图，里面没有对话内容、密钥和手机号。这里另建一个只读账号，同样只看得到这组视图，一段 SQL 超过 10 秒就停。</li>
-<li><b>不拖慢业务</b>：默认 5 分钟跑一次，最快 1 分钟。指标库照常每 30 秒来取，中间拿到的是上一次的结果，不会重跑。</li>
-<li><b>行数有上限</b>：一段最多 1,000 行，全部加起来最多 3,000 行。一行就是指标库里的一条线，3,000 条是现有 2 万条的 15%，装得下。发布以后才超过的，算没跑成，会叫人来改：比如企业多到上千家，就在 SQL 里只挑花费过了上限一半的。</li>
-<li><b>数断了怎么算</b>：业务库一时连不上，或者监控告警平台自己在重启，规则先用最后一次的数接着算，最多顶 3 次（默认 15 分钟）。再久就不算了，由「业务告警失灵」或「监控告警平台不见了」来叫人。一直用旧数的话，费用早就超了，这里看到的还是没超。</li>
-</ul>
-<p><b>第 4 节说企业不能拿来分类，这里为什么可以</b>：请求数已经按接口、状态码分成了几百条线，再乘 1,000 家企业就是几十万条。一段 SQL 是每家企业只有一行，1,000 家就是 1,000 条。同样的道理，按人、按会话分组的 SQL 会超过 1,000 行，发布不了。</p>
-<h3>例子：一家企业的模型费用</h3>
-<p>上限是 8,000 元。超了发给两边：企业的管理员「马上处理」，运维群「今天处理」，都不重复提醒。企业甲这一个月：</p>
-<table>
-<tr><th>时间</th><th>本月已花</th><th>发生什么</th></tr>
-<tr><td>18 日 10:00</td><td>7,960 元</td><td>没超</td></tr>
-<tr><td>18 日 10:05</td><td>8,030 元</td><td>超了。一两分钟后，管理员收到一封，运维群收到一条</td></tr>
-<tr><td>18 日 10:10</td><td>8,100 元</td><td>还超着，不再发</td></tr>
-<tr><td>25 日 16:40</td><td>10,020 元</td><td>还是同一次，不再发</td></tr>
-<tr><td>下月 1 日</td><td>3 元</td><td>回到上限以下，这条告警自己结束</td></tr>
-</table>
-<ul>
-<li><b>一条规则只有一个上限</b>：想在 8,000 元提醒一次、10,000 元再提醒一次，就建两条规则。</li>
-<li><b>最多晚多久</b>：正好在刚跑完之后超的，要等下一次。5 分钟（下一次跑）+ 30 秒（来取）+ 30 秒（算规则）+ 30 秒（等着合并）= 6.5 分钟。</li>
-<li><b>它只提醒，不拦</b>：晚 6.5 分钟，拦不住钱。到了预算要不要拒绝调用，由模型网关在每次调用之前当场判断。</li>
-<li><b>「本月」从哪一刻算</b>，和模型平台算预算用同一个口径，不然两边的数对不上。</li>
-</ul>
-<h3>从写好到生效</h3>
 <div class="fig">
-<svg viewBox="0 0 1080 380" width="100%" role="img" aria-label="新建规则的页面">
-<rect x="14" y="14" width="560" height="352" rx="10" class="inner"/>
-<text x="34" y="42" text-anchor="start" class="b">新建规则</text>
-<text x="34" y="81" text-anchor="start" class="s">名字</text>
-<rect x="130" y="62" width="424" height="28" rx="5" class="inner"/><text x="142" y="81" text-anchor="start" class="s">企业本月模型费用</text>
-<text x="34" y="119" text-anchor="start" class="s">数从哪来</text>
-<rect x="130" y="100" width="90" height="28" rx="5" class="c1"/><text x="175" y="119" text-anchor="middle" class="b">一段 SQL</text>
-<rect x="228" y="100" width="110" height="28" rx="5" class="inner"/><text x="283" y="119" text-anchor="middle" class="s">一句 PromQL</text>
-<text x="34" y="157" text-anchor="start" class="s">查哪个库</text>
-<rect x="130" y="138" width="424" height="28" rx="5" class="inner"/><text x="142" y="157" text-anchor="start" class="s">模型平台　（只能查它开放出来的视图）</text>
-<text x="34" y="195" text-anchor="start" class="s">SQL</text>
-<rect x="130" y="176" width="424" height="62" rx="5" class="inner"/>
-<text x="142" y="201" text-anchor="start" class="s">本月的模型调用，按企业合计费用</text><text x="142" y="221" text-anchor="start" class="s">每家企业一行：企业、费用</text>
-<text x="34" y="267" text-anchor="start" class="s">多久跑一次</text>
-<rect x="130" y="248" width="424" height="28" rx="5" class="inner"/><text x="142" y="267" text-anchor="start" class="s">5 分钟</text>
-<text x="34" y="305" text-anchor="start" class="s">多少算超</text>
-<rect x="130" y="286" width="424" height="28" rx="5" class="inner"/><text x="142" y="305" text-anchor="start" class="s">超过 8,000 元</text>
-<text x="34" y="343" text-anchor="start" class="s">超多久才算</text>
-<rect x="130" y="324" width="424" height="28" rx="5" class="inner"/><text x="142" y="343" text-anchor="start" class="s">马上</text>
-<rect x="598" y="14" width="468" height="352" rx="10" class="inner"/>
-<text x="618" y="42" text-anchor="start" class="b">试跑结果</text>
-<text x="1046" y="42" text-anchor="end" class="s">42 行，用了 0.4 秒</text>
-<text x="618" y="78" text-anchor="start" class="s">企业</text>
-<text x="860" y="78" text-anchor="end" class="s">费用（元）</text>
-<text x="900" y="78" text-anchor="start" class="s">按这个上限</text>
-<path class="life" d="M618 88H1046"/>
-<text x="618" y="111" text-anchor="start" class="">企业丙</text><text x="860" y="111" text-anchor="end" class="">8,410</text>
-<rect x="894" y="94" width="76" height="24" rx="5" class="c5"/><text x="932" y="110" text-anchor="middle" class="s">超了</text>
-<path class="life" d="M618 124H1046"/>
-<text x="618" y="147" text-anchor="start" class="">企业甲</text><text x="860" y="147" text-anchor="end" class="">8,030</text>
-<rect x="894" y="130" width="76" height="24" rx="5" class="c5"/><text x="932" y="146" text-anchor="middle" class="s">超了</text>
-<path class="life" d="M618 160H1046"/>
-<text x="618" y="183" text-anchor="start" class="">企业乙</text><text x="860" y="183" text-anchor="end" class="">1,204</text>
-<text x="900" y="183" text-anchor="start" class="s">没超</text>
-<path class="life" d="M618 196H1046"/>
-<text x="618" y="219" text-anchor="start" class="s">还有 39 行</text><text x="860" y="219" text-anchor="end" class=""></text>
-<text x="900" y="219" text-anchor="start" class="s">都没超</text>
-<path class="life" d="M618 232H1046"/>
-<text x="618" y="264" text-anchor="start" class="b">现在发布，马上会响 2 条</text>
-<text x="618" y="286" text-anchor="start" class="s">没有写错列、没有超过 1,000 行</text>
-<rect x="838" y="316" width="96" height="32" rx="6" class="inner"/>
-<text x="886" y="337" text-anchor="middle" class="s">再试一次</text>
-<rect x="948" y="316" width="98" height="32" rx="6" class="c3"/>
-<text x="997" y="337" text-anchor="middle" class="b">发布</text>
+<svg viewBox="0 0 1080 452" width="100%" role="img" aria-label="一条告警一页配完">
+<rect x="14" y="14" width="1052" height="160" rx="10" class="inner"/>
+<text x="34" y="40" text-anchor="start" class="b">① 指标配置</text>
+<rect x="34" y="52" width="500" height="44" rx="5" class="c1"/><text x="46" y="70" text-anchor="start" class="s">查分析库：本月的模型调用，按企业、模型合计</text><text x="46" y="87" text-anchor="start" class="s">费用和次数。每 5 分钟跑一次</text>
+<text x="34" y="122" text-anchor="start" class="s">维度</text><rect x="74" y="106" width="100" height="24" rx="5" class="c2"/><text x="124" y="122" text-anchor="middle" class="s">企业</text><rect x="182" y="106" width="100" height="24" rx="5" class="c2"/><text x="232" y="122" text-anchor="middle" class="s">模型</text><text x="294" y="122" text-anchor="start" class="s">+ 添加</text>
+<text x="34" y="154" text-anchor="start" class="s">值</text><rect x="74" y="138" width="100" height="24" rx="5" class="c4"/><text x="124" y="154" text-anchor="middle" class="s">模型费用（元）</text><rect x="182" y="138" width="100" height="24" rx="5" class="c4"/><text x="232" y="154" text-anchor="middle" class="s">调用次数（次）</text><text x="294" y="154" text-anchor="start" class="s">+ 添加</text>
+<path class="life" d="M556 24V164"/>
+<text x="578" y="40" text-anchor="start" class="b">试跑结果</text><text x="1046" y="40" text-anchor="end" class="s">42 行，用了 0.4 秒，数据截至 20 秒前</text>
+<text x="578" y="66" text-anchor="start" class="s">企业 / 模型</text><text x="860" y="66" text-anchor="end" class="s">模型费用</text><text x="1046" y="66" text-anchor="end" class="s">调用次数</text><path class="life" d="M578 76H1046"/>
+<text x="578" y="98" text-anchor="start">企业甲 / 模型 A</text><text x="860" y="98" text-anchor="end">8,030 元</text><text x="1046" y="98" text-anchor="end">51,200 次</text>
+<text x="578" y="124" text-anchor="start">企业乙 / 模型 A</text><text x="860" y="124" text-anchor="end">8,420 元</text><text x="1046" y="124" text-anchor="end">21,300 次</text>
+<text x="578" y="150" text-anchor="start">企业甲 / 模型 B</text><text x="860" y="150" text-anchor="end">1,204 元</text><text x="1046" y="150" text-anchor="end">15,100 次</text>
+<rect x="14" y="186" width="1052" height="112" rx="10" class="inner"/>
+<text x="34" y="212" text-anchor="start" class="b">② 告警规则</text>
+<rect x="34" y="224" width="380" height="28" rx="5" class="c1"/><text x="46" y="242" text-anchor="start">费用 &gt; 8000 and 次数 &gt; 50000</text><rect x="424" y="224" width="110" height="28" rx="5" class="inner"/><text x="479" y="242" text-anchor="middle" class="s">持续 0 分钟</text>
+<text x="34" y="276" text-anchor="start" class="s">读作：模型费用 &gt; 8,000 元 且 调用次数 &gt; 50,000 次，立即触发</text>
+<path class="life" d="M556 196V288"/>
+<text x="578" y="212" text-anchor="start" class="b">现在发布，会响 1 条</text>
+<text x="578" y="242" text-anchor="start">企业甲 / 模型 A</text><rect x="760" y="226" width="76" height="24" rx="5" class="c5"/><text x="798" y="242" text-anchor="middle" class="s">超了</text>
+<text x="578" y="276" text-anchor="start">企业乙 / 模型 A</text><text x="760" y="276" text-anchor="start" class="s">没超：费用够了，次数不够</text>
+<rect x="14" y="310" width="1052" height="128" rx="10" class="inner"/>
+<text x="34" y="336" text-anchor="start" class="b">③ 通知路由</text>
+<rect x="34" y="348" width="500" height="28" rx="5" class="c1"/><text x="46" y="366" text-anchor="start" class="s">全部规则　→　财务组邮箱　·　马上处理　·　不重复　·　9 点到 21 点</text>
+<rect x="34" y="384" width="500" height="28" rx="5" class="c1"/><text x="46" y="402" text-anchor="start" class="s">企业 = 企业甲　→　运维群　·　今天处理　·　每天一次　·　9 点到 21 点</text>
+<text x="34" y="430" text-anchor="start" class="s">都没对上的，发给运维群</text>
+<path class="life" d="M556 320V428"/>
+<text x="578" y="336" text-anchor="start" class="b">对方收到的</text>
+<text x="578" y="364" text-anchor="start" class="b">【马上处理】企业本月模型费用偏高</text>
+<text x="578" y="388" text-anchor="start">企业甲 / 模型 A：费用 8,030 元，次数 51,200 次</text>
+<text x="578" y="412" text-anchor="start" class="s">条件：模型费用 &gt; 8,000 元 且 调用次数 &gt; 50,000 次</text>
 </svg>
 </div>
-<p class="cap">图 6　新建规则：左边写，右边马上看到结果（示意，数字是举例）</p>
+<p class="cap">图 6　左边填，右边马上看到结果（示意，数字是举例）</p>
 
+<h3>① 查什么数</h3>
+<table>
+<tr><th>写什么</th><th>什么时候用</th><th>例子</th></tr>
+<tr><td>一段 SQL，查分析库</td><td>业务上的数</td><td>每家企业、每个模型本月的费用和次数；今天失败的流程有几个</td></tr>
+<tr><td>一句 PromQL，查指标库</td><td>指标库里已经有</td><td>知识库的内存连着 10 分钟超过 3 GB；某个接口每分钟的请求突然没了</td></tr>
+</table>
+<ul>
+<li><b>维度可以有好几个，也可以没有</b>。每一种组合单独算：企业甲用模型 A 是一个，用模型 B 是另一个，各响各的。一个都不选，就是全平台一个数。企业、模型、智能体对平台来说都一样，只是分组，没有哪个特殊。想显示名字而不是编号，在 SQL 里关联出来。</li>
+<li><b>值也可以有好几个</b>，各有名字和单位。条件里能一起用，通知里会全部写上。PromQL 一句只出一个值。</li>
+<li><b>每一列都要说清是维度还是值</b>。漏了一列，同一个企业会出来好几行，分不清谁是谁，所以不让发布。</li>
+</ul>
+<p>放进指标库的时候，一个值存成一个指标，维度就是它的分类。所以占多少条线，是<b>行数 × 值的个数</b>：42 行、2 个值，就是 84 条。</p>
+
+<h3>为什么查分析库，不查业务库</h3>
+<p>现在所有系统的数据库在同一个 PostgreSQL 里。页面上谁都能写 SQL，写得不好，扫几亿行只为算出一个数，登录、对话会跟着一起慢。限制返回几行没有用：扫一亿行，也可以只返回 1 行。所以<b>告警的 SQL 碰不到业务库</b>，只查数据平台的分析库 StarRocks：它本来就是干汇总这种活的，也和业务库分开放。</p>
+<div class="fig">
+<svg viewBox="0 0 1080 172" width="100%" role="img" aria-label="业务数据怎么到告警">
+<rect x="14" y="20" width="180" height="70" rx="8" class="c1"/><text x="104" y="50" text-anchor="middle" class="b">业务库</text><text x="104" y="68" text-anchor="middle" class="s">照常写，不跑告警的查询</text>
+<rect x="262" y="20" width="190" height="70" rx="8" class="c3"/><text x="357" y="50" text-anchor="middle" class="b">实时同步（数据平台）</text><text x="357" y="68" text-anchor="middle" class="s">一直开着，读变更日志</text>
+<rect x="520" y="20" width="190" height="70" rx="8" class="c3"/><text x="615" y="50" text-anchor="middle" class="b">分析库 StarRocks</text><text x="615" y="68" text-anchor="middle" class="s">给告警的算力单独限量</text>
+<rect x="778" y="20" width="288" height="70" rx="8" class="c3"/><text x="922" y="50" text-anchor="middle" class="b">监控告警平台</text><text x="922" y="68" text-anchor="middle" class="s">每 5 分钟查一次；数据太旧就不算</text>
+<path class="ln" d="M262 55H198" marker-end="url(#ar)"/><path class="ln" d="M452 55H516" marker-end="url(#ar)"/><path class="ln" d="M778 55H714" marker-end="url(#ar)"/>
+<text x="230" y="47" text-anchor="middle" class="s">读</text><text x="484" y="47" text-anchor="middle" class="s">写</text><text x="746" y="47" text-anchor="middle" class="s">查</text>
+<rect x="14" y="112" width="1052" height="46" rx="8" class="inner"/>
+<text x="540" y="140" text-anchor="middle" class="s">业务写进去，到分析库里查得到：按 1 分钟以内设计。同步停了，业务不受影响，告警会说「数据太旧」，不会拿旧数当没事</text>
+</svg>
+</div>
+<p class="cap">图 7　告警的查询和业务库之间隔了一层</p>
+<p><b>变更日志</b>是数据库自己本来就在写的流水账，哪一行改成了什么。同步程序跟着这本流水账抄，不用去查表，所以几乎不给业务库添负担。</p>
+<ul>
+<li><b>每天凌晨的那一批照旧</b>。数据平台现在一天同步一次，做不了几分钟一次的告警，所以要给告警用到的几张表加上实时同步：今天的数随时进来，第二天凌晨那一批再重算一遍，以它为准。</li>
+<li><b>同步停久了不能拖累业务库</b>。没抄走的流水账，业务库得一直留着，会占磁盘。所以给它设上限，超过就丢掉，恢复以后从头同步一次。</li>
+<li><b>只能查开放出来的表</b>。用一个单独的只读账号，看不到对话内容、密钥和手机号。</li>
+<li><b>不拖慢报表</b>。给告警的查询单独划一份算力；一段 SQL 超过 10 秒就停；默认 5 分钟跑一次，最快 1 分钟；上一次还没跑完，这一次就跳过。</li>
+<li><b>多少有上限</b>。一段最多 1,000 行；全部加起来最多 3,000 条线，是现有 2 万条的 15%，装得下。发布以后才超过的，算没跑成，会叫人来改：比如企业多到上千家，就在 SQL 里只挑花费过了上限一半的。</li>
+<li><b>数断了怎么算</b>。分析库连不上、数据晚了 5 分钟以上、监控告警平台自己在重启，都算没跑成。规则先用最后一次的数接着算，最多顶 3 次（默认 15 分钟）。再久就不算了，由「业务告警失灵」或「监控告警平台不见了」来叫人。一直用旧数的话，费用早就超了，这里看到的还是没超。</li>
+</ul>
+<p><b>第 4 节说企业不能拿来分类，这里为什么可以</b>：请求数已经按接口、状态码分成了几百条线，再乘 1,000 家企业就是几十万条。一段 SQL 是先汇总好的，每种组合只有一行。按人、按会话分的会超过 1,000 行，发布不了。</p>
+
+<h3>② 多少算超</h3>
+<p>条件像写算式一样写，下面马上翻成中文，写错了说明错在哪：</p>
+<table>
+<tr><th>想说的</th><th>怎么写</th><th>企业甲 / 模型 A：8,030 元，51,200 次</th></tr>
+<tr><td>一个数超了</td><td><code>model_cost &gt; 8000</code></td><td>8,030 &gt; 8,000，响</td></tr>
+<tr><td>两个都超了才算</td><td><code>model_cost &gt; 8000 and model_calls &gt; 50000</code></td><td>两个都超了，响</td></tr>
+<tr><td>先算成一个数再比</td><td><code>model_cost / model_calls &gt; 0.5</code></td><td>8,030 ÷ 51,200 ≈ 0.16 元一次，不响</td></tr>
+</table>
+<ul>
+<li>能用大于、小于、等于，加减乘除，<code>and</code>（且）、<code>or</code>（或）和括号。只在同一行里算，不会拿企业甲的费用去除企业乙的次数。次数是 0、除不了的，不响。</li>
+<li><b>一条告警可以有好几条规则</b>。超过 500 元提醒一声，超过 2,000 元马上叫人，就写两条，各发各的。</li>
+<li><b>持续多久，直接填分钟数</b>。填 0 是一超就响。只增不减的数，比如本月累计费用，填 0 就行；忽高忽低的，比如内存、失败率，才需要等一等。</li>
+<li><b>持续的时间比查询的间隔短，等于白等</b>。5 分钟才查一次、持续填 3 分钟，这 3 分钟里没有新的数，只是晚 3 分钟通知。想要「连着 3 分钟都超」，得改成 1 分钟查一次。页面会提醒，不拦。</li>
+</ul>
+
+<h3>③ 通知谁</h3>
+<p>一条告警下面可以有好几条路由，每条写明「哪些告警 → 发给谁」：</p>
+<table>
+<tr><th>哪些告警</th><th>发给谁</th><th>级别</th><th>没恢复时</th><th>什么时候发</th></tr>
+<tr><td>全部规则</td><td>财务组邮箱</td><td>马上处理</td><td>不再提醒</td><td>9 点到 21 点</td></tr>
+<tr><td>全部规则，而且企业是「企业甲」</td><td>运维群</td><td>今天处理</td><td>每天一次</td><td>9 点到 21 点</td></tr>
+<tr><td>都没对上的</td><td>运维群</td><td>今天处理</td><td>每天一次</td><td>9 点到 21 点</td></tr>
+</table>
+<ul>
+<li><b>级别跟着人走，不跟着规则走</b>：费用超了，对财务是急事，对运维只是知道一下。所以级别、隔多久再提醒、什么时候发，都按收的人分别定。</li>
+<li><b>对上几条发几条</b>，没有先后，不用排顺序。</li>
+<li><b>不会没人收</b>：一条都没对上的，发给运维群。这一条是固定的，删不掉。</li>
+<li><b>一批只发一条</b>：30 个组合同时超了，每个收的人只收到一条，写着 30 个。</li>
+<li><b>不漏</b>：先存下来再发，发不出去过一会儿再试。发了什么、发给谁、成没成，页面上查得到。</li>
+<li><b>不重复</b>：同一次超标只发一条。「这一次」从超了开始，到平台亲眼看到数回到上限以下才算完；平台自己停过一阵、数断过一阵，都不算恢复，回来以后不会再发一遍。</li>
+<li><b>发到哪里统一管</b>：群机器人和邮箱在「通知渠道」里登记一次，路由里直接选。群机器人的地址加密存：谁拿到都能冒充平台发消息。</li>
+</ul>
+
+<h3>例子：一家企业本月的模型费用</h3>
+<p>条件是费用超过 8,000 元，而且次数超过 50,000 次，持续填 0。企业甲用模型 A，这一个月：</p>
+<table>
+<tr><th>时间</th><th>本月已花</th><th>次数</th><th>发生什么</th></tr>
+<tr><td>18 日 10:00</td><td>8,010 元</td><td>49,900 次</td><td>费用超了，次数还没到，不响</td></tr>
+<tr><td>18 日 10:05</td><td>8,030 元</td><td>51,200 次</td><td>两个都超了。一两分钟后，财务组和运维群各收到一条</td></tr>
+<tr><td>18 日 10:10</td><td>8,100 元</td><td>51,700 次</td><td>还超着。财务组选了不再提醒，不发；运维群明天再提醒</td></tr>
+<tr><td>下月 1 日</td><td>3 元</td><td>20 次</td><td>不满足了，这条告警自己结束</td></tr>
+</table>
+<ul>
+<li><b>最多晚多久</b>：正好在刚跑完之后超的，要等下一次。1 分钟（同步）+ 5 分钟（下一次跑）+ 30 秒（指标库来取）+ 30 秒（算规则）+ 30 秒（等着合并）= 7.5 分钟。持续填了几分钟，再加几分钟。</li>
+<li><b>它只提醒，不拦</b>：晚 7.5 分钟，拦不住钱。到了预算要不要拒绝调用，由模型网关在每次调用之前当场判断。</li>
+<li><b>「本月」从哪一刻算</b>，和模型平台算预算用同一个口径，不然两边的数对不上。</li>
+</ul>
+
+<h3>从写好到生效</h3>
 <ol>
-<li><b>试跑</b>。SQL 跑一次，看结果对不对、现在会响几条。PromQL 还能拿过去 7 天的数重算一遍，看这个上限会响几次：一天响十几次的，多半定低了。</li>
-<li><b>检查</b>。用和指标库同一个版本的检查工具过一遍；语句有错、没写上限的，不让发布。</li>
+<li><b>试跑</b>。SQL 跑一次，自动认出返回了哪些列，看结果对不对、现在会响几条。PromQL 还能拿过去 7 天的数重算一遍，看会响几次：一天响十几次的，多半定低了。</li>
+<li><b>检查</b>。条件翻成指标库认识的写法，用和指标库同一个版本的检查工具过一遍；有错的，不让发布。</li>
 <li><b>下发</b>。全部业务规则写成一份文件，放进 K8s 的一份配置里，指标库发现变了就重新加载。它和基础规则是两份文件，平台碰不到基础的那份。</li>
 <li><b>确认</b>。平台回头问指标库「你现在算的是哪一版」，对上了才显示「已生效」。3 分钟还没对上，就放回上一版，写明原因。</li>
 </ol>
-<p>每发布一次留一版：谁、什么时候、改了什么。改错了，一键退回上一版。</p>
-<h3>通知谁</h3>
-<p>一张从上往下看的表，对上哪一行就按哪一行发，不再往下看：</p>
-<table>
-<tr><th>顺序</th><th>什么告警</th><th>发给谁</th><th>级别</th><th>没恢复时</th><th>什么时候发</th></tr>
-<tr><td rowspan="2">1</td><td rowspan="2">一家企业的模型费用</td><td>这家企业的管理员（邮件）</td><td>马上处理</td><td>不再提醒</td><td>9 点到 21 点</td></tr>
-<tr><td>运维群</td><td>今天处理</td><td>不再提醒</td><td>9 点到 21 点</td></tr>
-<tr><td rowspan="2">2</td><td rowspan="2">数据平台的</td><td>数据组的群</td><td>马上处理</td><td>每小时一次</td><td>任何时间</td></tr>
-<tr><td>运维群</td><td>今天处理</td><td>每天一次</td><td>9 点到 21 点</td></tr>
-<tr><td>最后</td><td>其余全部</td><td>运维群</td><td>今天处理</td><td>每天一次</td><td>9 点到 21 点</td></tr>
-</table>
-<ul>
-<li><b>级别跟着人走，不跟着规则走</b>：费用超了，对那家企业是急事，对运维只是知道一下。所以级别、隔多久再提醒、什么时候发，都按收的人分别定。</li>
-<li><b>不会没人收</b>：最后一行能改，删不掉。前面都没对上，或者那家企业没有管理员，就落到运维群。</li>
-<li><b>一批拆给不同的人</b>：30 家企业同时超了，运维群里只有一条，写着 30 家；每家的管理员各收一封，只看得到自己。</li>
-<li><b>不漏</b>：先存下来再发，发不出去过一会儿再试。发了什么、发给谁、成没成，页面上查得到。</li>
-<li><b>不重复</b>：同一次超标只发一条。「这一次」从超了开始，到平台亲眼看到数回到上限以下才算完；平台自己停过一阵、数断过一阵，都不算恢复，回来以后不会再发一遍。没恢复要不要再提醒，在上面那张表里按人选；费用这种会一直超到月底的，选不提醒。</li>
-<li><b>管理员是谁，发的时候才去问用户中心</b>，不自己存一份名单，换了人不用改这里。他们进不了这个平台，邮件里把数写全，不放链接。</li>
-<li>群机器人的地址、邮箱的口令加密存：谁拿到都能冒充平台发消息。</li>
-</ul>
+<p>每发布一次留一版：谁、什么时候、指标、规则、路由各改了什么。改错了，一键退回上一版。</p>
+
 <h3>页面</h3>
-<p>单独的页面和入口，不放在运营中心里。按值班的人要做的事分成四块，长什么样见 <a href="../prototype/monitoring.html">页面原型</a>：</p>
+<p>单独的应用、单独的入口，不放在运营中心里；和别的运营应用一样，接口经运营中心转发，登录、权限、操作记录不用再做一遍。主要的菜单如下，「通知渠道」单独一个菜单，另外还有系统参数和系统任务。长什么样见 <a href="../prototype/monitoring.html">页面原型</a>：</p>
 <table>
-<tr><th>哪一块</th><th>来这里做什么</th></tr>
-<tr><td>告警</td><td>现在有哪些在响；把其中一条静音；翻以前的</td></tr>
-<tr><td>规则</td><td>业务规则：建、试跑、发布、退回。基础规则：只看</td></tr>
-<tr><td>通知</td><td>上面那张表；发送记录</td></tr>
-<tr><td>日志</td><td>贴编号搜（第 8 节）</td></tr>
+<tr><th>菜单</th><th>来这里做什么</th></tr>
+<tr><td>告警</td><td>现在有哪些在响；把其中一条静音；翻以前的；通知发没发出去</td></tr>
+<tr><td>告警配置</td><td>业务告警：上面的三块，试跑、发布、退回。基础告警：只看。通知渠道：登记群机器人和邮箱</td></tr>
 </table>
+<p>日志不在这里，它是另一个系统（第 8 节）。从一条告警可以点过去。</p>
 <p>页面上用业界通行的叫法，和本文的白话对应如下：</p>
 <table>
 <tr><th>本文</th><th>页面上</th></tr>
 <tr><td>马上处理、今天处理</td><td>严重、警告</td></tr>
-<tr><td>多少算超、上限</td><td>触发条件、阈值</td></tr>
+<tr><td>多少算超</td><td>触发条件</td></tr>
 <tr><td>响了、压住、静音</td><td>触发、抑制、静默</td></tr>
 <tr><td>没恢复时再提醒</td><td>重复通知</td></tr>
 <tr><td>试跑、退回上一版</td><td>试运行、回滚</td></tr>
-<tr><td>通知谁的那张表、最后一行</td><td>通知策略、默认策略</td></tr>
-<tr><td>贴编号搜</td><td>按请求 ID 查询</td></tr>
+<tr><td>一种维度组合，例如「企业甲 / 模型 A」</td><td>对象</td></tr>
 <tr><td>18 条基础告警的名字，例如「服务不见了」「变慢」</td><td>「服务不可用」「请求延迟过高」。条件和顺序都一样</td></tr>
 </table>
-<p><b>谁能进</b>：用用户中心登录，只开给平台运维所在的那家企业，别的企业连入口都看不到。分两种权限：值班的能看、能静音；管理的才能改规则和通知，因为一段 SQL 查得到所有企业的数。</p>
+<p><b>谁能进</b>：用用户中心登录，只开给平台运维所在的那家企业，别的企业连入口都看不到。权限用运营中心的三级：「只读」能看；「读写」给值班的，还能静音、重发通知；「Owner」才能改告警配置、试跑、改通知渠道，因为一段 SQL 查得到所有企业的数。</p>
 <h3>为什么不用现成的告警平台</h3>
-<p>开源的告警平台（比如夜莺）也能管规则、写 SQL，只给运维用的话够了。这里要通知到企业自己的管理员，得认得我们的用户、企业和权限；而且它们自带一套判断和合并，和指标库、Alertmanager 重复。所以只自己做「管理」这一层，判断和合并用业界通行的。</p>
+<p>开源的告警平台（比如夜莺）也能管规则、写 SQL、分人通知，大部分功能是够的。自己做，换来的是三样：</p>
+<ul>
+<li><b>不懂 PromQL 的人也能配</b>：三块一页，边填边看到会响哪些、对方收到什么，条件当场翻成中文。</li>
+<li><b>判断和合并只有一套</b>：现成的平台自带一套，和指标库、Alertmanager 重复，两边都要懂、都要维护。</li>
+<li><b>登录和权限用我们自己的</b>，不用另管一套账号。</li>
+</ul>
+<p>代价是多开发、多维护一个系统。所以只做「管理」这一层，判断和合并仍用业界通行的。</p>
 
 <h2 id="s7">7. 谁看着看门的</h2>
 <p>机器里的告警有一个天生的盲区：机器没了，它也没了。12-23 那次就是这样。所以要有一个在机器外面的人，只看两件事：</p>
@@ -647,7 +697,7 @@
 <path class="ln" d="M948 96V126" marker-end="url(#ar)"/>
 </svg>
 </div>
-<p class="cap">图 7　两个地址都由机器外面的人来敲门</p>
+<p class="cap">图 8　两个地址都由机器外面的人来敲门</p>
 <p><b>为什么要「报平安」</b>：告警一声不响，可能是一切正常，也可能是它自己坏了，光看是看不出来的。反过来就好办：让它每分钟说一声「我在」，哪天不说了，就是坏了。</p>
 <p><b>够不够免费</b>：两个地址 × 每分钟一次 × 3 个地区 × 30 天 = 259,200 次，每月 100 万次以内不收钱。发通知的规则现在也不收钱，2027 年 9 月以后每条每月 0.35 美元，两条不到 1 美元。</p>
 <p>外面打开的是真实地址，所以域名没跟上新地址、证书过期、网关没起来，它都能发现。</p>
@@ -673,7 +723,7 @@
 <text x="817.0" y="71.0" text-anchor="middle" class="s">一天一个目录</text>
 <text x="817.0" y="89.0" text-anchor="middle" class="s">满 3 GB 删最早一天</text>
 <rect x="924" y="20" width="142" height="92" rx="8" class="c3"/>
-<text x="995.0" y="53.0" text-anchor="middle" class="b">监控告警平台</text>
+<text x="995.0" y="53.0" text-anchor="middle" class="b">日志查询</text>
 <text x="995.0" y="71.0" text-anchor="middle" class="s">贴一个编号</text>
 <text x="995.0" y="89.0" text-anchor="middle" class="s">搜出来</text>
 <path class="ln" d="M210 66H238" marker-end="url(#ar)"/>
@@ -696,8 +746,9 @@
 <text x="230" y="262" text-anchor="start">GET /report/v1/boards/{board}　　500　　2,310 毫秒</text>
 </svg>
 </div>
-<p class="cap">图 8　一行日志从写出来到能搜到，约 5 秒</p>
-<p><b>在哪搜</b>：监控告警平台的「日志」页。贴一个编号，或者选服务、时间、级别；从一条告警点过去，服务和时间已经填好了。日志库自己没有登录功能，不对外开，只有监控告警平台能查它；谁搜了什么，记一笔。</p>
+<p class="cap">图 9　一行日志从写出来到能搜到，约 5 秒</p>
+<p><b>在哪搜</b>：在<b>日志查询</b>里。贴一个编号，或者选服务、时间、级别，长什么样见 <a href="../prototype/logs.html">页面原型</a>。日志库自己没有登录功能，不对外开，只有日志查询能查它；谁搜了什么，记一笔。</p>
+<p><b>为什么不和监控告警放在一起</b>：两件事不一样。告警是「有事来叫我」，日志是「我去找原因」；查日志的人常常不是因为响了告警，而是用户报了一个编号。分开以后，各有各的服务、页面和权限，一个停了另一个照用。两边只靠链接连着：从一条告警点过去，服务已经填好。</p>
 <h3>收什么，不收什么</h3>
 <table>
 <tr><th></th><th>来源</th><th>说明</th></tr>
@@ -746,7 +797,7 @@
 <path class="ln" d="M870 64H850" marker-end="url(#ar)"/>
 </svg>
 </div>
-<p class="cap">图 9　一条内存曲线是怎么来的。箭头从问的一方指向被问的一方：谁也不主动往外推，服务自己不用写代码</p>
+<p class="cap">图 10　一条内存曲线是怎么来的。箭头从问的一方指向被问的一方：谁也不主动往外推，服务自己不用写代码</p>
 
 <h3>谁来写查询</h3>
 <p>做图的人不用懂 PromQL。管理员建一个数据集，填一句 PromQL，起个名字；别人在图里选它，再选按什么分、看多久。</p>
@@ -783,7 +834,7 @@
 <p>「现在有哪些告警」不做成看板，它在监控告警平台的第一页。</p>
 <p>这几张看板是代码仓库里的文件，部署时装进去，页面上不能改，免得改乱了没人知道原来是什么样。想改的，复制一份到自己名下再改。</p>
 <h3>平台坏了，图也打不开怎么办</h3>
-<p>报表平台和监控告警平台都要靠用户中心登录，还要用数据库和网关。这几样坏了，页面多半打不开，而这正是最想看图的时候。所以：</p>
+<p>报表平台、监控告警平台、日志查询都要靠用户中心登录，还要用数据库和网关。这几样坏了，页面多半打不开，而这正是最想看图的时候。所以：</p>
 <ul>
 <li><b>消息里先写够</b>：基础告警直接发到群里，写明现在是多少、影响谁、从什么时候开始，不点开也看得懂。</li>
 <li><b>留一条后路</b>：指标库、日志库、告警都自带一个简单的页面。它们没有登录功能，不对外开；登录到服务器上就能打开，不经过网关和用户中心。怎么开，写在这几个组件自己的 README 里。</li>
@@ -808,14 +859,14 @@
 <text x="540" y="250" text-anchor="middle" class="s">每一条横杠叫一段：从什么时候开始、用了多久、是谁引起的。缩进表示谁调的谁</text>
 </svg>
 </div>
-<p class="cap">图 10　另一次请求，成功了但用了 2.3 秒：慢在查分析库的第二条 SQL</p>
+<p class="cap">图 11　另一次请求，成功了但用了 2.3 秒：慢在查分析库的第二条 SQL</p>
 <ul>
 <li>追踪号就是请求号，不用对照：把日志里的编号贴进 Jaeger 自带的页面，就是这张图。那个页面不对外开，登录到服务器上打开。</li>
 <li>接口、调别人、查数据库、查 Redis 自动成段；业务只补几段有意义的。段里不放 SQL 的参数、不放提示词。</li>
 <li>不可能每次都存。先让一次请求走完再决定：出错的、超过 2 秒的全留，其余 100 次留 1 次。</li>
 <li>外面带进来的追踪头不认，由网关重写。</li>
 </ul>
-<p><b>这台机器上平时不开</b>，省下内存。不开的时候，靠图 8 那样的日志已经能看出慢在哪个服务。要再往里看，就<b>临时开一阵</b>：它是一个系统参数，打开以后几秒生效，不用重启；数据只放内存，最多 300 MB，关掉就没了。多台机器时再常开，存到磁盘，留 3 天。</p>
+<p><b>这台机器上平时不开</b>，省下内存。不开的时候，靠图 9 那样的日志已经能看出慢在哪个服务。要再往里看，就<b>临时开一阵</b>：它是一个系统参数，打开以后几秒生效，不用重启；数据只放内存，最多 300 MB，关掉就没了。多台机器时再常开，存到磁盘，留 3 天。</p>
 
 <h2 id="s11">11. 发布后看十分钟，不对就退</h2>
 <p>现在的部署命令只看新版本起没起来。起来了、但是一用就报错的，要等人发现。装上指标以后，多盯 10 分钟：</p>
@@ -853,7 +904,7 @@
 <path class="ln" d="M780 170H804" marker-end="url(#ar)"/>
 </svg>
 </div>
-<p class="cap">图 11　更新报表平台：起来了，但是出错变多，自动退回</p>
+<p class="cap">图 12　更新报表平台：起来了，但是出错变多，自动退回</p>
 <ul>
 <li><b>一起更新的一起退</b>。这几个版本是一起测过的，只退一个，剩下的配不上。</li>
 <li><b>没什么人用的时候</b>：10 分钟里不到 30 个请求，比不出来。命令自己把一组只读的检查跑几遍：登录页、每个服务取一次数据。检查不过也退；过了就写明「请求太少，只跑了检查」，不说成「没问题」。</li>
@@ -862,7 +913,7 @@
 </ul>
 
 <h2 id="s12">12. 这台机器装不装得下</h2>
-<p>线上是一台 4 核、16 GB 内存、79 GB 磁盘的机器，业务用掉以后，内存还剩约 6.7 GB。下面的「平时」是在本机按 2 万条指标、100 万行日志实测的，标 * 的没有实测，是估的（监控告警平台按现有同类服务算）。报表平台只多一种数据源，不另占：</p>
+<p>线上是一台 4 核、16 GB 内存、79 GB 磁盘的机器，业务用掉以后，内存还剩约 6.7 GB。下面的「平时」是在本机按 2 万条指标、100 万行日志实测的，标 * 的没有实测，是估的（监控告警平台、日志查询按现有同类服务算）。报表平台只多一种数据源，不另占：</p>
 <table>
 <tr><th>东西</th><th>平时用多少内存</th><th>内存上限</th><th>数据上限</th><th>镜像</th></tr>
 <tr><td>采集器</td><td>110～170 MB</td><td>250 MB</td><td>500 MB（攒着的）</td><td>0.5 GB</td></tr>
@@ -871,26 +922,28 @@
 <tr><td>告警</td><td>30～40 MB</td><td>64 MB</td><td>很少</td><td>0.1 GB</td></tr>
 <tr><td>四个取数的小程序（机器、K8s*、数据库、Redis）</td><td>约 85 MB</td><td>190 MB</td><td>—</td><td>0.2 GB</td></tr>
 <tr><td>监控告警平台*（一个服务、一个页面）</td><td>180～230 MB</td><td>768 MB</td><td>很少，在业务的数据库里</td><td>0.3 GB</td></tr>
-<tr><td><b>合计</b></td><td><b>约 0.6～0.8 GB</b></td><td><b>约 2 GB</b></td><td><b>5.5 GB</b></td><td><b>约 1.6 GB</b></td></tr>
+<tr><td>日志查询*（一个服务、一个页面）</td><td>180～230 MB</td><td>768 MB</td><td>很少，在业务的数据库里</td><td>0.3 GB</td></tr>
+<tr><td><b>合计</b></td><td><b>约 0.8～1.0 GB</b></td><td><b>约 2.7 GB</b></td><td><b>5.5 GB</b></td><td><b>约 1.9 GB</b></td></tr>
 </table>
 <ul>
-<li><b>内存</b>：就算全部顶到上限，6.7 − 2 = 4.7 GB，业务还够。机器真的不够了，K8s 先停监控，不停业务。</li>
-<li><b>磁盘</b>：最多 5.5 + 1.6 = 7.1 GB，占 9%。最近一次看磁盘是 69%，直接装会到 78%，一装上就告警。所以<b>先清掉旧的构建缓存和镜像，降到 60% 以下再装</b>。镜像已经改在云上构建，清掉以后不会再涨回来。</li>
+<li><b>内存</b>：就算全部顶到上限，6.7 − 2.7 = 4.0 GB，业务还够。机器真的不够了，K8s 先停监控，不停业务。</li>
+<li><b>磁盘</b>：最多 5.5 + 1.9 = 7.4 GB，占 9%。最近一次看磁盘是 69%，直接装会到 78%，一装上就告警。所以<b>先清掉旧的构建缓存和镜像，降到 60% 以下再装</b>。镜像已经改在云上构建，清掉以后不会再涨回来。</li>
+<li><b>分析库不在上面的账里，也装不进这台机器</b>：StarRocks 的入口节点上限 2 GB，计算节点 4 GB，合起来 6 GB，再加一直开着的实时同步，已经超过剩下的 4.0 GB。要另外一台机器。在那之前，监控告警平台照样能装，只是先用 PromQL，SQL 那一种不开放。</li>
 <li><b>监控告警平台只放一个副本</b>：它停一会儿，业务告警先攒在 Alertmanager 里，恢复以后，还超着的补发；基础告警不经过它。多台机器时再放两个。</li>
 </ul>
 <h3>三档</h3>
 <table>
 <tr><th></th><th>不装</th><th>精简（现在这台）</th><th>完整（多台机器）</th></tr>
 <tr><td>用在</td><td>本机开发、演示</td><td>单台机器</td><td>三台以上</td></tr>
-<tr><td>有什么</td><td>日志用 K8s 自带的看</td><td>指标、日志、图表、告警、监控告警平台、外部探测、发布后自动退回</td><td>再加常开的追踪</td></tr>
+<tr><td>有什么</td><td>日志用 K8s 自带的看</td><td>指标、日志、图表、告警、监控告警平台、日志查询、外部探测、发布后自动退回。SQL 指标要另有一台机器放分析库</td><td>再加常开的追踪</td></tr>
 <tr><td>留多久</td><td>—</td><td>指标 15 天，日志 7 天</td><td>指标 90 天，日志 30 天，追踪 3 天</td></tr>
-<tr><td>坏一台</td><td>—</td><td>监控跟着停，外部探测会响</td><td>指标库、告警、监控告警平台各两份，日志有备份</td></tr>
+<tr><td>坏一台</td><td>—</td><td>监控跟着停，外部探测会响</td><td>指标库、告警、监控告警平台、日志查询各两份，日志有备份</td></tr>
 </table>
 <p>三档之间换，改一个部署选项。服务的代码和镜像完全一样，它不知道自己在哪一档。</p>
 
 <h2 id="s13">13. 规则怎么改、怎么验</h2>
 <p><b>基础规则和上面三张看板</b>是代码仓库里的文件，跟着部署走：改一个数要说清为什么、有人看过、能退回去。运维群机器人的地址不在仓库里，按机密放。</p>
-<p><b>业务规则</b>在监控告警平台上改：靠试跑看清后果，靠留版本能退回去。不走代码，因为费用上限这种数，改一次不该等一次发布。</p>
+<p><b>业务告警</b>在监控告警平台上改：靠试跑看清后果，靠留版本能退回去。不走代码，因为费用上限这种数，改一次不该等一次发布。</p>
 <h3>基础规则：合并前自动查</h3>
 <ul>
 <li>每条规则都写了级别、影响谁。缺一样，合不进去。</li>
@@ -904,8 +957,11 @@
 <tr><td>停掉报表平台</td><td>3 分钟左右收到「报表平台不见了」；重新启动后收到「已恢复」</td></tr>
 <tr><td>停掉用户中心</td><td>只收到一条，写着影响了谁，不是一串</td></tr>
 <tr><td>停掉监控告警平台 10 分钟</td><td>收到「监控告警平台不见了」；这时停掉报表平台，照样能收到。重新启动后，停的这段时间里新超的补发一条，之前发过的不重发</td></tr>
-<tr><td>把一条费用规则的上限改到现在的数以下</td><td>7 分钟内收到一条，之后不再重复；改回去，这条告警自己结束</td></tr>
-<tr><td>停用查业务库的只读账号</td><td>跑 3 次以后收到「业务告警失灵」</td></tr>
+<tr><td>把一条费用告警的条件改到现在的数以下</td><td>8 分钟内收到一条，之后不再重复；改回去，这条告警自己结束</td></tr>
+<tr><td>停用查分析库的只读账号</td><td>跑 3 次以后收到「业务告警失灵」</td></tr>
+<tr><td>停掉实时同步</td><td>数据晚了 5 分钟以后，这几段 SQL 显示没跑成；再过 3 次收到「业务告警失灵」。业务不受影响，业务库的磁盘不会一直涨</td></tr>
+<tr><td>在试跑里写一段很重的 SQL</td><td>10 秒停掉；这期间登录、对话的耗时没有变化</td></tr>
+<tr><td>写一条两个条件都要满足的规则，只让一个满足</td><td>不响；两个都满足以后才响，通知里两个数都有</td></tr>
 <tr><td>停掉指标库</td><td>约 5 分钟后，邮件里收到「监控没声音了」</td></tr>
 <tr><td>停掉 API 网关</td><td>约 3 分钟后，邮件里收到「平台打不开」</td></tr>
 <tr><td>发布一个会报错的版本</td><td>5 分钟左右自动退回，收到一条通知</td></tr>
@@ -917,28 +973,29 @@
 <table>
 <tr><th>谁</th><th>要做什么</th></tr>
 <tr><td>监控的几个组件（新）</td><td>指标库、日志库、告警、采集器、取数的小程序；基础规则</td></tr>
-<tr><td>监控告警平台（新）</td><td>一个服务加一套页面：跑 SQL、管业务规则、下发、通知、静音、搜日志</td></tr>
+<tr><td>监控告警平台（新）</td><td>一个服务加一套页面：跑 SQL、配指标和规则、下发、按路由通知、静音</td></tr>
+<tr><td>日志查询（新）</td><td>一个服务加一套页面：查日志库、管谁能查、记下谁查了什么</td></tr>
+<tr><td>数据平台</td><td>告警要用的几张表做实时同步，比原来的计划提前；能查出每张表的数据到几点了；加一张企业表，用来显示企业名字；给告警开一个只读账号，单独限算力</td></tr>
 <tr><td>报表平台</td><td>认识指标库这种数据源；分钟和小时；自动刷新；从仓库装进来、页面上不能改的看板</td></tr>
-<tr><td>各业务系统</td><td>要被 SQL 查的，先开只读视图。Agent 服务、模型平台、用户中心已经有了</td></tr>
-<tr><td>用户中心</td><td>登记「监控告警平台」这个应用，只开给平台运维所在的企业；加一个「这家企业的管理员是谁、邮箱多少」的接口</td></tr>
-<tr><td>模型平台</td><td>企业自己设本月费用上限</td></tr>
+<tr><td>各业务系统</td><td>要被 SQL 查的，先交给数据平台。模型平台、用户中心、Agent 服务已经在交；其余的用到时再加</td></tr>
+<tr><td>业务数据库</td><td>打开变更日志给同步用（要重启一次），给没抄走的日志设上限</td></tr>
+<tr><td>用户中心</td><td>登记「监控告警平台」「日志查询」两个应用，只开给平台运维所在的企业</td></tr>
 <tr><td>服务底座</td><td>后台任务的指标多一个「多久跑一次」；追踪的埋点和开关</td></tr>
 <tr><td>智能体、模型网关、知识库</td><td>补任务、供应商、入库排队的指标</td></tr>
-<tr><td>API 网关</td><td>给指标库开一个只读的内网口；记下「报平安」的时间，对外回一个正常或不正常；监控告警平台的入口</td></tr>
-<tr><td>建账号的任务</td><td>多两个只能看状态的账号：数据库、Redis；每个要被查的业务库多一个只读账号</td></tr>
+<tr><td>API 网关</td><td>给指标库开一个只读的内网口；记下「报平安」的时间，对外回一个正常或不正常；监控告警平台、日志查询的入口</td></tr>
+<tr><td>建账号的任务</td><td>多两个只能看状态的账号：数据库、Redis；每个要实时同步的业务库多一个读变更日志的账号</td></tr>
 <tr><td>部署命令</td><td>更新时自动静音；发布后盯 10 分钟；不对就退</td></tr>
 <tr><td>Langfuse</td><td>不动。只收模型调用的内容，和这里各管各的</td></tr>
 <tr><td>云厂商控制台</td><td>建两个外部探测，填收邮件的人</td></tr>
 </table>
-<h3>分六期，每一期装完就有用</h3>
+<h3>分五期，每一期装完就有用</h3>
 <table>
 <tr><th>期</th><th>做什么</th><th>做完以后</th></tr>
 <tr><td>一：先知道</td><td>外部探测；指标库、告警；前 17 条基础告警直接发到运维群；补上三个服务的指标；报表平台能查指标库，先放「主机与容器」一张看板</td><td>坏了手机会响；看得到内存、CPU、磁盘的曲线</td></tr>
-<tr><td>二：管得了</td><td>监控告警平台：SQL、规则、通知、静音，先只发到群里；第 18 条基础告警；另外两张看板</td><td>加一条业务告警不改代码；费用超了运维知道</td></tr>
-<tr><td>三：查得到</td><td>采集器、日志库；监控告警平台的「日志」页</td><td>贴编号搜出全部日志</td></tr>
+<tr><td>二：管得了</td><td>监控告警平台：指标、规则、路由一页配完，通知渠道、静音；第 18 条基础告警；另外两张看板。先用 PromQL；分析库有了机器、实时同步做好，再开放 SQL</td><td>加一条业务告警不改代码；费用超了有人知道</td></tr>
+<tr><td>三：查得到</td><td>采集器、日志库；日志查询系统</td><td>贴编号搜出全部日志</td></tr>
 <tr><td>四：自己退</td><td>发布后盯 10 分钟</td><td>坏版本自己下线</td></tr>
-<tr><td>五：告诉企业</td><td>企业在模型平台设自己的费用上限；超了发邮件给它的管理员</td><td>企业自己管得住钱</td></tr>
-<tr><td>六：看得细</td><td>追踪的埋点和临时开关；多台机器时常开</td><td>慢在哪一条 SQL</td></tr>
+<tr><td>五：看得细</td><td>追踪的埋点和临时开关；多台机器时常开</td><td>慢在哪一条 SQL</td></tr>
 </table>
 <p>跑满一周以后，按每个服务实际用到的最高值，重新定内存上限（见 <a href="service-foundation-design.html#s9" target="_blank" rel="noopener">服务底座方案第 9 节</a>）。</p>
 </main>

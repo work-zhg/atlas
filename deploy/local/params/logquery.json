@@ -1,0 +1,3 @@
+{
+  "logs.base_url": "http://atlas-victorialogs.atlas-observability.svc.cluster.local:9428"
+}

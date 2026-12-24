@@ -712,6 +712,54 @@ def test_data_platform_is_registered_after_report() -> None:
     assert "report" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
 
 
+def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None:
+    """监控告警：没部署就当没有它。值班的人（读写）能静默、重发通知；改配置、试运行、改渠道
+    要 Owner：一段 SQL 查得到所有企业的数。"""
+    from atlas_opscenter.gateway import Capability, owner_only, proxy_rule
+    from atlas_opscenter.settings import OpsSettings
+    from atlas_opscenter.systems import system_registry
+
+    settings = OpsSettings(database_url=mock_pg.URL)
+    registry = system_registry(settings)
+    entry = registry.get("monitoring")
+    assert entry is not None and not entry.has(Capability.LIFECYCLE)
+    assert not registry.with_capability(Capability.ALERTING)
+    settings.monitoring_url = "http://monitoring:8150"
+    assert [e.code for e in registry.with_capability(Capability.ALERTING)] == ["monitoring"]
+
+    on_duty = [
+        ("GET", "/monitoring/configs"),
+        ("POST", "/monitoring/alerts/silence"),
+        ("POST", "/monitoring/messages/x/retry"),
+    ]
+    owners = [
+        ("POST", "/monitoring/configs"),
+        ("PUT", "/monitoring/configs/x"),
+        ("POST", "/monitoring/configs/x/publish"),
+        ("DELETE", "/monitoring/channels/x"),
+        ("POST", "/monitoring/preview"),
+        ("POST", "/monitoring/check"),
+    ]
+    for method, path in on_duty + owners:
+        assert proxy_rule(entry, method, path), path
+        assert owner_only(entry, method, path) == ((method, path) in owners), path
+
+
+def test_log_query_is_read_only() -> None:
+    from atlas_opscenter.gateway import Capability, proxy_rule
+    from atlas_opscenter.settings import OpsSettings
+    from atlas_opscenter.systems import system_registry
+
+    registry = system_registry(OpsSettings(database_url=mock_pg.URL))
+    entry = registry.get("logquery")
+    assert entry is not None and not entry.has(Capability.LIFECYCLE)
+    assert not registry.with_capability(Capability.LOG_QUERY)
+    assert proxy_rule(entry, "GET", "/logs/search")
+    assert not proxy_rule(entry, "POST", "/logs/search")
+    assert not proxy_rule(entry, "GET", "/logs/search/x")
+    assert not proxy_rule(entry, "GET", "/monitoring/alerts")
+
+
 def test_registry_comes_from_code_and_addresses_from_params() -> None:
     """有哪些系统、能力、开通顺序在代码里，地址是系统参数：改了下一次调用就用新地址；
     运营中心自己走本机回环（Demo 式代码排查 2026-12-17 #10）。"""

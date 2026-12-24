@@ -74,6 +74,8 @@ SERVICES = {
     "coderepo": "atlas_coderepo.settings",
     "report": "atlas_report.settings",
     "dataplatform": "atlas_dataplatform.settings",
+    "monitoring": "atlas_monitoring.settings",
+    "logquery": "atlas_logquery.settings",
     "accounts": "atlas_accounts.settings",
 }
 

@@ -1,0 +1,28 @@
+# 监控告警平台（c4-model/monitoring/design-monitoring.html）：到点去分析库查数、把业务规则下发给 Prometheus、
+# 接收 Alertmanager 转来的告警、按路由发通知。
+#
+# ★ ATLAS_ALERTING=on 时才部署：要先有 Prometheus、Alertmanager（70-observability.yaml 只建命名空间和规则文件）。
+# ★ 不经 API 网关：页面是 monitoring/ops-web，接口经运营中心签名转发。/internal/alerts 只给 Alertmanager，带令牌。
+# ★ 单台机器上只放一个副本：它停一会儿，业务告警先攒在 Alertmanager 里；基础告警不经过它。查数、发通知都按行
+#   抢活，多台机器时可以放两个。
+service: monitoring
+workloads:
+  monitoring:
+    port: 8150
+    memory: {request: 160Mi, limit: 384Mi}
+    # 只能改业务规则这一份，碰不到基础规则
+    access:
+      - name: atlas-monitoring-rules
+        namespace: atlas-observability
+        rules:
+          - {apiGroups: [""], resources: [configmaps], verbs: [get, patch], resourceNames: [atlas-business-rules]}
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: monitoring}
+  # Alertmanager 的 webhook 带着它
+  alert_token: {secret: atlas-monitoring, key: alert_token}
+  # 固定的那个渠道（运维群）
+  ops_bot_url: {secret: atlas-monitoring, key: ops_bot_url, optional: true}
+  # 分析库的只读账号：有了分析库才有
+  analytics_user: {secret: atlas-monitoring, key: analytics_user, optional: true}
+  analytics_password: {secret: atlas-monitoring, key: analytics_password, optional: true}
+  smtp_password: {secret: atlas-monitoring, key: smtp_password, optional: true}

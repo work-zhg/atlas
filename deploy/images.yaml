@@ -27,6 +27,9 @@ services:
   coderepo: {}
   report: {}
   dataplatform: {}
+  monitoring:
+    needs: promtool   # 发布前检查规则文件；版本要和 Prometheus 的一致
+  logquery: {}
   accounts: {}   # 账号任务，不是常驻服务
 
 # 前端：docker/site/Dockerfile。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
@@ -102,3 +105,9 @@ sites:
   devicegw-ops-web:
     path: agent-platform/ops-web/devicegw
     env: {NEXT_PUBLIC_BASE_PATH: /devicegw-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  monitoring-ops-web:
+    path: monitoring/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /monitoring-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  logquery-ops-web:
+    path: logquery/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /logquery-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}

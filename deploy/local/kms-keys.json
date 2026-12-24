@@ -58,5 +58,10 @@
     "code": "dataplatform.account-password",
     "purpose": "数据平台：业务库只读账号、分析库平台账号的密码",
     "callers": {"dataplatform": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "monitoring.bot-url",
+    "purpose": "监控告警：通知渠道里群机器人的地址（谁拿到都能冒充平台发消息）",
+    "callers": {"monitoring": ["encrypt", "decrypt", "rewrap"]}
   }
 ]

@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：可观测性平台",
-  "description": "还没有实现（监控告警的方案待定）。收日志、指标、追踪三样东西，出问题时先告诉人，再让人查得到。按环境分三档：不装 / 精简（不常开追踪，要查时临时打开）/ 完整。都在集群内，看板经 API 网关打开。机器外面还有一个外部探测，只和 API 网关打交道，没画。方案见 observability-design.html，整体设计见 ../design-service-foundation.html",
+  "description": "还没有实现。收日志、指标、追踪三样东西，算告警。它只管收、存、判断，没有给人用的页面：配告警在监控告警平台，搜日志在日志查询，看曲线在报表平台。按环境分三档：不装 / 精简（不常开追踪，要查时临时打开）/ 完整。机器外面还有一个外部探测，只和 API 网关打交道，没画。整体设计见 ../../monitoring/design-monitoring.html，方案见 observability-design.html",
   "system": "可观测性平台",
   "elements": [
     {
@@ -30,10 +30,10 @@
       "name": "平台运维",
       "color": "#297e06",
       "at": [
-        4.45,
-        1.3
+        3.0,
+        3.9
       ],
-      "description": "收告警，打开 Grafana 看指标、搜日志、看追踪。"
+      "description": "收告警。平时用监控告警平台、日志查询、报表平台；那几个打不开时，登录到服务器上看指标库、日志库自带的页面。"
     },
     {
       "id": "svc",
@@ -63,7 +63,7 @@
       "name": "K8s、节点和数据组件",
       "color": "#8411bd",
       "at": [
-        1.5,
+        0.0,
         -1.35
       ],
       "description": "每个 Pod 用了多少内存、重启几次，节点的磁盘、CPU；数据库、Redis、对象存储、向量库自己的指标。"
@@ -74,10 +74,10 @@
       "name": "群机器人",
       "color": "#5b6770",
       "at": [
-        4.45,
-        0.0
+        3.0,
+        -1.35
       ],
-      "description": "平台运维的群。告警直接按机器人要的格式发，不经转发程序。"
+      "description": "平台运维的群。基础告警直接按机器人要的格式发，不经别的程序。"
     },
     {
       "id": "langfuse",
@@ -85,8 +85,8 @@
       "name": "Langfuse",
       "color": "#b8336a",
       "at": [
-        4.45,
-        2.6
+        0.0,
+        3.9
       ],
       "description": "看模型调用的内容和质量，只收智能体、知识库的模型调用段。完整档才装。"
     },
@@ -112,7 +112,7 @@
         1.5,
         0.0
       ],
-      "description": "每 30 秒去每个副本的指标端口取一次；取不到就是这个副本有问题。每 30 秒按规则算一遍告警。按天数和总量两个上限清理。"
+      "description": "每 30 秒取一次数，取不到就是对方有问题；每 30 秒按规则算一遍告警。基础规则跟着部署走，业务规则是监控告警平台写的另一份文件。留 15 天或 2 GB，先到为准。"
     },
     {
       "id": "logs",
@@ -124,7 +124,7 @@
         1.5,
         1.3
       ],
-      "description": "一天一个目录，正文压缩存；凭请求号搜出一次请求在所有服务里的日志。按天数和总量两个上限清理；磁盘快满时停收。"
+      "description": "一天一个目录，正文压缩存；凭请求号搜出一次请求在所有服务里的日志。留 7 天或 3 GB，先到为准；磁盘用到 82% 停收。没有登录功能，不对外开。"
     },
     {
       "id": "jaeger",
@@ -139,18 +139,6 @@
       "description": "一次请求经过哪些服务、每一段多久。出错的、慢的全留，正常的留一部分。单台机器上只在要查时临时开，数据放内存；多台机器时常开。"
     },
     {
-      "id": "graf",
-      "kind": "container",
-      "shape": "browser",
-      "name": "看板",
-      "technology": "Grafana",
-      "at": [
-        3.0,
-        1.3
-      ],
-      "description": "唯一的入口：总览、服务、智能体与模型、机器与数据四张看板；从指标点到日志、从日志点到追踪。看板和告警规则都写在代码仓库里。"
-    },
-    {
       "id": "alert",
       "kind": "container",
       "shape": "server",
@@ -160,7 +148,52 @@
         3.0,
         0.0
       ],
-      "description": "合并同一件事的多条告警，压住连带的，按轻重分发，不重复打扰；维护时可以静音。每分钟向网关报一次平安。"
+      "description": "合并同一件事的多条告警，压住连带的，静音的不发。基础告警直接发到运维群；业务告警转给监控告警平台。每分钟向网关报一次平安。"
+    },
+    {
+      "id": "exp",
+      "kind": "container",
+      "shape": "server",
+      "name": "取数的小程序",
+      "technology": "node / postgres / redis exporter、kube-state-metrics",
+      "at": [
+        0.0,
+        0.0
+      ],
+      "description": "一共四个，把机器、K8s、数据库、Redis 的状态翻译成指标库认识的格式。用只能看状态、看不到数据的账号。"
+    },
+    {
+      "id": "report",
+      "kind": "system",
+      "name": "报表平台",
+      "color": "#6d4c41",
+      "at": [
+        1.5,
+        -1.35
+      ],
+      "description": "看曲线。把指标库当成一种数据源，三张看板跟着部署装进去。"
+    },
+    {
+      "id": "mon",
+      "kind": "system",
+      "name": "监控告警平台",
+      "color": "#0b7285",
+      "at": [
+        4.6,
+        1.3
+      ],
+      "description": "配「查什么数、多少算超、通知谁」；跑 SQL，把结果放着等指标库来取；决定业务告警发给谁。"
+    },
+    {
+      "id": "logq",
+      "kind": "system",
+      "name": "日志查询",
+      "color": "#8a6d00",
+      "at": [
+        4.6,
+        2.6
+      ],
+      "description": "贴一个编号搜日志。管谁能查，记下谁查了什么。"
     }
   ],
   "relationships": [
@@ -182,19 +215,14 @@
       "to": "svc",
       "description": "取指标",
       "technology": "HTTP（指标端口）",
-      "labelAt": 0.72
+      "labelAt": 0.8
     },
     {
       "from": "prom",
       "to": "gw",
       "description": "取指标",
-      "technology": "HTTP（节点内网地址）"
-    },
-    {
-      "from": "prom",
-      "to": "kube",
-      "description": "取资源用量",
-      "technology": "HTTP"
+      "technology": "HTTP（节点内网地址）",
+      "labelAt": 0.8
     },
     {
       "from": "coll",
@@ -209,13 +237,6 @@
       "technology": "OTLP/gRPC"
     },
     {
-      "from": "coll",
-      "to": "langfuse",
-      "description": "送模型调用段",
-      "technology": "OTLP/HTTP",
-      "labelAt": 0.8
-    },
-    {
       "from": "prom",
       "to": "alert",
       "description": "触发告警",
@@ -224,36 +245,8 @@
     {
       "from": "alert",
       "to": "chan",
-      "description": "发通知",
+      "description": "基础告警直接发",
       "technology": "HTTPS"
-    },
-    {
-      "from": "chan",
-      "to": "ops",
-      "description": "送到人"
-    },
-    {
-      "from": "graf",
-      "to": "prom",
-      "description": "查指标",
-      "technology": "PromQL/HTTP"
-    },
-    {
-      "from": "graf",
-      "to": "logs",
-      "description": "查日志",
-      "technology": "LogsQL/HTTP"
-    },
-    {
-      "from": "graf",
-      "to": "jaeger",
-      "description": "查追踪",
-      "technology": "HTTP"
-    },
-    {
-      "from": "ops",
-      "to": "graf",
-      "description": "看状态、查原因"
     },
     {
       "from": "alert",
@@ -261,6 +254,78 @@
       "description": "报平安",
       "technology": "HTTP（节点内网地址）",
       "labelAt": 0.3
+    },
+    {
+      "from": "prom",
+      "to": "exp",
+      "description": "取机器、K8s、数据库、Redis 的状态",
+      "technology": "HTTP"
+    },
+    {
+      "from": "exp",
+      "to": "kube",
+      "description": "读状态",
+      "technology": "各自的协议，只读账号",
+      "labelAt": 0.45
+    },
+    {
+      "from": "prom",
+      "to": "kube",
+      "description": "取容器用量、对象存储和向量库的指标",
+      "technology": "HTTP",
+      "labelAt": 0.55
+    },
+    {
+      "from": "coll",
+      "to": "langfuse",
+      "description": "送模型调用段",
+      "technology": "OTLP/HTTP"
+    },
+    {
+      "from": "report",
+      "to": "prom",
+      "description": "查曲线",
+      "technology": "PromQL/HTTP"
+    },
+    {
+      "from": "prom",
+      "to": "mon",
+      "description": "取 SQL 查出来的数",
+      "technology": "HTTP（指标端口）",
+      "labelAt": 0.3
+    },
+    {
+      "from": "mon",
+      "to": "prom",
+      "description": "试跑；问现在算的是哪一版规则",
+      "technology": "PromQL/HTTP",
+      "labelAt": 0.3
+    },
+    {
+      "from": "alert",
+      "to": "mon",
+      "description": "转业务告警；基础告警抄一份",
+      "technology": "HTTP（webhook）",
+      "labelAt": 0.6
+    },
+    {
+      "from": "mon",
+      "to": "alert",
+      "description": "静音；查正在响的",
+      "technology": "HTTP",
+      "labelAt": 0.6
+    },
+    {
+      "from": "logq",
+      "to": "logs",
+      "description": "搜日志",
+      "technology": "LogsQL/HTTP"
+    },
+    {
+      "from": "ops",
+      "to": "jaeger",
+      "description": "看一次请求慢在哪一段",
+      "technology": "登录到服务器上打开自带页面"
     }
   ]
 }

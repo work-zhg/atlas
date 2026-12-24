@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：数据平台",
-  "description": "第一期。三个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离：入口节点接请求，计算节点干活，数据在对象存储里只存一份），加工和报表用资源组分开算力。服务只管定义和调度，执行器只指挥，数据由同步 Pod 搬、由 StarRocks 自己算。所有接口只在集群内，不经 API 网关。关闭企业时，服务还会用管理账号删原始库、加工库里它的行，图上不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "第一期；「实时同步」还没有实现，先画上。三个 StarRocks 库在同一套分析库里（4.1.7 以上，存算分离：入口节点接请求，计算节点干活，数据在对象存储里只存一份），加工和报表用资源组分开算力。服务只管定义和调度，执行器只指挥，数据由同步 Pod 搬、由 StarRocks 自己算。所有接口只在集群内，不经 API 网关。关闭企业时，服务还会用管理账号删原始库、加工库里它的行，图上不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "数据平台",
   "elements": [
     {
@@ -162,6 +162,29 @@
         2.65
       ],
       "description": "一组只含本企业行的视图，企业编号写死在视图里。每个企业一个只读账号，只能读自己这个库。"
+    },
+    {
+      "id": "rt",
+      "kind": "container",
+      "shape": "server",
+      "name": "实时同步（还没有实现）",
+      "technology": "SeaTunnel，常驻",
+      "at": [
+        -0.75,
+        3.95
+      ],
+      "description": "一直开着，跟着业务库的变更日志，把告警要用的几张表当天的行写进原始库。第二天凌晨那一批重算一遍，以它为准。停了不影响业务。"
+    },
+    {
+      "id": "mon",
+      "kind": "system",
+      "name": "监控告警平台",
+      "color": "#0b7285",
+      "at": [
+        2.2,
+        5.3
+      ],
+      "description": "定时用只读账号查当天的业务数，判断要不要叫人。算力单独限量，不拖慢报表。"
     }
   ],
   "relationships": [
@@ -286,6 +309,24 @@
       "description": "干活时解密密码",
       "technology": "JSON/HTTP（集群内）",
       "labelAt": 0.68
+    },
+    {
+      "from": "rt",
+      "to": "biz",
+      "description": "读变更日志",
+      "technology": "PostgreSQL 逻辑复制（专用账号）"
+    },
+    {
+      "from": "rt",
+      "to": "ods",
+      "description": "写当天的行",
+      "technology": "Stream Load（HTTP，同步账号）"
+    },
+    {
+      "from": "mon",
+      "to": "dw",
+      "description": "查开放给告警的视图，当天的部分透过它读原始库",
+      "technology": "MySQL 协议（告警只读账号）"
     }
   ]
 }

@@ -72,7 +72,7 @@ if __name__ == "__main__":
 class DemoSettings(ServiceSettings):
     config_name = "demo"                                   # 配置文件 demo.yaml
     model_config = SettingsConfigDict(env_prefix="ATLAS_DEMO_")
-    http_port: int = 8150
+    http_port: int = 8170
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_demo"
 ```
 

@@ -65,6 +65,10 @@ class Capability(StrEnum):
     MEMORY_SCOPES = "memory_scopes"
     #: 每天的同步与加工：批次、运行、重跑、补数据（只有数据平台）
     DATA_PIPELINE = "data_pipeline"
+    #: 告警配置、当前和历史告警、静默、通知渠道（只有监控告警）
+    ALERTING = "alerting"
+    #: 按编号、服务、时间查日志（只有日志查询）
+    LOG_QUERY = "log_query"
 
 
 class SystemOut(TypedDict):
@@ -355,6 +359,9 @@ _RULES: dict[Capability, list[ProxyRule]] = {
     Capability.MEMORY_SCOPES: [_rule(_ANY, r"^/scopes(/.*)?$")],
     # 只有运行情况（行数、耗时、报错），没有业务数据；写操作是重跑、补数据、停掉补数据
     Capability.DATA_PIPELINE: [_rule(frozenset({"GET", "POST"}), r"^/pipeline(/.*)?$")],
+    Capability.ALERTING: [_rule(_ANY, r"^/monitoring/.+$")],
+    # 只有看：查日志不改任何东西
+    Capability.LOG_QUERY: [_rule(_READ, r"^/logs/[a-z]+$")],
 }
 
 
@@ -370,6 +377,14 @@ _OWNER_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
     Capability.MODEL_MARKET: [
         (frozenset({"DELETE"}), re.compile(rf"^/market/models/{_UUID}$")),
         (frozenset({"DELETE"}), re.compile(r"^/param-styles/[a-z0-9_-]+$")),
+    ],
+    # 改告警配置、试运行、改通知渠道：一段 SQL 查得到所有企业的数，所以比值班的人（读写：静默、重发
+    # 通知）高一级
+    Capability.ALERTING: [
+        (
+            frozenset({"POST", "PUT", "DELETE"}),
+            re.compile(r"^/monitoring/(configs|channels|preview|check)(/.*)?$"),
+        )
     ],
 }
 

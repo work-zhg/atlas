@@ -37,9 +37,11 @@ members = [
     "atlas-knowledge",
     "atlas-kube",
     "atlas-lifecycle",
+    "atlas-logquery",
     "atlas-mcpgateway",
     "atlas-memory",
     "atlas-modelgateway",
+    "atlas-monitoring",
     "atlas-netguard",
     "atlas-notices",
     "atlas-objectstore",
@@ -453,9 +455,11 @@ dependencies = [
     { name = "atlas-kmsclient" },
     { name = "atlas-knowledge" },
     { name = "atlas-lifecycle" },
+    { name = "atlas-logquery" },
     { name = "atlas-mcpgateway" },
     { name = "atlas-memory" },
     { name = "atlas-modelgateway" },
+    { name = "atlas-monitoring" },
     { name = "atlas-netguard" },
     { name = "atlas-notices" },
     { name = "atlas-objectstore" },
@@ -511,9 +515,11 @@ requires-dist = [
     { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
     { name = "atlas-knowledge", editable = "agent-platform/services/knowledge" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-logquery", editable = "logquery/services/logquery" },
     { name = "atlas-mcpgateway", editable = "agent-platform/services/mcpgateway" },
     { name = "atlas-memory", editable = "agent-platform/services/memory" },
     { name = "atlas-modelgateway", editable = "agent-platform/services/modelgateway" },
+    { name = "atlas-monitoring", editable = "monitoring/services/monitoring" },
     { name = "atlas-netguard", editable = "infra-platform/libs/netguard" },
     { name = "atlas-notices", editable = "infra-platform/libs/notices" },
     { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
@@ -1170,6 +1176,45 @@ requires-dist = [
 ]
 
 [[package]]
+name = "atlas-logquery"
+version = "0.1.0"
+source = { editable = "logquery/services/logquery" }
+dependencies = [
+    { name = "alembic" },
+    { name = "asyncpg" },
+    { name = "atlas-appconfig" },
+    { name = "atlas-base" },
+    { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
+    { name = "atlas-opsapi" },
+    { name = "atlas-servicekit" },
+    { name = "atlas-tenancy" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
+    { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
+    { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
 name = "atlas-mcpgateway"
 version = "0.1.0"
 source = { editable = "agent-platform/services/mcpgateway" }
@@ -1323,6 +1368,57 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "redis", specifier = ">=5" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
+name = "atlas-monitoring"
+version = "0.1.0"
+source = { editable = "monitoring/services/monitoring" }
+dependencies = [
+    { name = "aiomysql" },
+    { name = "alembic" },
+    { name = "asyncpg" },
+    { name = "atlas-appconfig" },
+    { name = "atlas-base" },
+    { name = "atlas-jobs" },
+    { name = "atlas-kmsclient" },
+    { name = "atlas-kube" },
+    { name = "atlas-lifecycle" },
+    { name = "atlas-opsapi" },
+    { name = "atlas-servicekit" },
+    { name = "atlas-tenancy" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "prometheus-client" },
+    { name = "pydantic-settings" },
+    { name = "pyyaml" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "sqlglot" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiomysql", specifier = ">=0.2" },
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-kmsclient", editable = "infra-platform/libs/kmsclient" },
+    { name = "atlas-kube", editable = "infra-platform/libs/kube" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
+    { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
+    { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "prometheus-client", specifier = ">=0.21" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "sqlglot", specifier = ">=26" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 

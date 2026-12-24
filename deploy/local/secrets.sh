@@ -43,7 +43,7 @@ put atlas-mcp-identity-grant \
 OPS_ARGS=()
 OPS_JSON=""
 for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo report \
-    dataplatform devicegw opscenter; do
+    dataplatform devicegw monitoring logquery opscenter; do
   key="$(secret_value atlas-ops-keys "$sys_code")"
   [ -n "$key" ] || key="$(openssl rand -hex 32)"
   OPS_ARGS+=(--from-literal="${sys_code}=${key}")
@@ -106,6 +106,19 @@ DEVICEGW_TOKEN="$(secret_value atlas-devicegw internal_token)"
 [ -n "$DEVICEGW_TOKEN" ] || DEVICEGW_TOKEN="$(openssl rand -hex 24)"
 put atlas-devicegw \
   --from-literal=internal_token="${DEVICEGW_TOKEN}"
+
+# 监控告警平台：Alertmanager 转告警时带的令牌，沿用集群里已有的，没有才新生成；其余从 .env 来，没有就空着
+# （没有运维群机器人的地址，通知只会记下来、发不出去）
+ALERT_TOKEN="$(secret_value atlas-monitoring alert_token)"
+[ -n "$ALERT_TOKEN" ] || ALERT_TOKEN="$(openssl rand -hex 24)"
+MONITORING_ARGS=(--from-literal=alert_token="${ALERT_TOKEN}")
+[ -z "${ATLAS_OPS_BOT_URL:-}" ] || MONITORING_ARGS+=(--from-literal=ops_bot_url="${ATLAS_OPS_BOT_URL}")
+[ -z "${ATLAS_SMTP_PASSWORD:-}" ] || MONITORING_ARGS+=(--from-literal=smtp_password="${ATLAS_SMTP_PASSWORD}")
+if [ -n "${ATLAS_ALERT_SQL_USER:-}" ]; then
+  MONITORING_ARGS+=(--from-literal=analytics_user="${ATLAS_ALERT_SQL_USER}"
+    --from-literal=analytics_password="${ATLAS_ALERT_SQL_PASSWORD:?写了 ATLAS_ALERT_SQL_USER 就要写它的密码}")
+fi
+put atlas-monitoring "${MONITORING_ARGS[@]}"
 
 # 沙箱浏览器（c4-model/agent/browser/design-browser.html）：登录态的加密密钥（{版本: base64 32 字节}）、
 # 画面口令的派生密钥。沿用集群里已有的，没有才新生成。

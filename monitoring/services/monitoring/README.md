@@ -1,0 +1,116 @@
+# 监控告警（monitoring）
+
+在页面上配「查什么数、多少算超、超了通知谁」，不用发版。规则由 Prometheus 算，本服务负责查数、下发规则、发通知。只有
+平台方用，企业看不到它。
+
+方案见 `agent-platform/doc/design/observability-design.html` 第 5、6 节，C4 图见 `c4-model/monitoring/design-monitoring.html`。
+
+| 部分 | 位置 |
+|---|---|
+| 服务 `atlas_monitoring` | `monitoring/services/monitoring/` |
+| 页面 | 监控告警 `/monitoring-ops-ui`：`monitoring/ops-web/` |
+| 部署 | `deploy/services/monitoring.yaml`，页面在 `pages.yaml`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
+| 规则文件 | 命名空间 `atlas-observability` 的 ConfigMap `atlas-business-rules`（`deploy/local/70-observability.yaml` 建） |
+
+**现在还没有的**：Prometheus、Alertmanager 的部署清单，数据平台的实时同步。前者没有就发布不了，后者没有就只能写 PromQL。
+
+## 在本机跑
+
+```bash
+make up                                         # PostgreSQL
+uv run python -m atlas_monitoring migrate
+uv run python -m atlas_monitoring serve         # http://localhost:8150
+```
+
+这样能看接口、存草稿。试运行要有 Prometheus（系统参数 `prometheus.base_url`）；发布还要有 `promtool`，并且能写 K8s 的
+ConfigMap，本机一般没有，看测试就行。
+
+## 配置在哪
+
+| 要改的 | 在哪改 |
+|---|---|
+| 启动配置（库的地址、端口、promtool 在哪） | 本机 `config/monitoring.yaml`，照 `config/monitoring.example.yaml` 写；集群里 `deploy/local/config/monitoring.yaml` |
+| 系统参数 | 本机 `python -m atlas_monitoring params list` 看有哪些；部署后在 `/monitoring-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/monitoring.json` |
+| 机密 | `deploy/services/monitoring.yaml` 的 `secrets`，由 `secrets.sh` 建：运维群机器人的地址 `ATLAS_OPS_BOT_URL`、分析库只读账号 `ATLAS_ALERT_SQL_USER` / `ATLAS_ALERT_SQL_PASSWORD`、邮件口令 `ATLAS_SMTP_PASSWORD` 写在 `.env`；转告警的令牌自动生成 |
+| 告警配置、通知渠道 | 页面上改，存在自己的库里 |
+
+## 出事先看哪里
+
+通用的几步（按编号查日志、看 Pod、看指标）在 [出事先看哪里](../../../docs/guides/troubleshooting.md)。这里只列它特有的：
+
+| 现象 | 先看 |
+|---|---|
+| 该响的没响 | 「告警配置」里那一条：最近一次查询成没成、数据到几点；再点「试运行」看现在的数超没超 |
+| 响了没收到消息 | 「通知记录」：没有这一条，就是没对上路由、被静默，或只在白天通知；有但失败，看原因 |
+| 发布以后又变回草稿 | 列表上写了原因。多半是 Prometheus 3 分钟没换上新规则：它的 Pod 起没起来、ConfigMap 有没有挂上 |
+| 提示「上一次发布还在等……」 | 同时只许一次发布，最多等 3 分钟自己结束 |
+| 提示「promtool 检查没通过」 | 什么都没改。提示里是 promtool 的原话 |
+| SQL 一直没跑成 | 原因在列表上：`数据晚了` 看数据平台的实时同步，`超过 10 秒` 改 SQL |
+| 恢复了却一直显示在触发 | 要看到数真的回到上限以下才算恢复。数断着就一直等：先把数修好，或者停用这条配置 |
+
+## 一条告警怎么走
+
+| 步骤 | 谁做 |
+|---|---|
+| 1. 到点跑 SQL，结果放在 `/metrics` 上（`biz_<列名>`）；PromQL 的不用这一步 | 本服务 `metrics/` |
+| 2. 取数、按规则算、数「持续几分钟」 | Prometheus |
+| 3. 转给本服务 `/internal/alerts`；本服务每半分钟再主动问一遍，漏了的补上 | Alertmanager → `alerts/` |
+| 4. 按路由决定发给谁、隔多久再提醒，先存下来 | `notify/` |
+| 5. 发群机器人、邮件；没成的过一会儿再试 | `notify/` |
+
+平台自己坏没坏的基础告警不走 4、5：由 Alertmanager 直接发，本服务停了也照样发得出去。
+
+## 写 SQL
+
+- 只能是一条 `SELECT`，表名写成 `库名.表名`，只能查系统参数 `analytics.schemas` 里的库；
+- 一行是一个对象。查出来的每一列都要登记成「维度」或「值」，一个不差；
+- 列名用英文，中文写在名称里；
+- 行数会占时间序列：只挑接近上限的，别把所有对象都查出来。
+
+用到的每张表都要在进度表（`analytics.progress_table`，默认 `dw.realtime_progress`）里有一行 `table_name`、`synced_at`，
+由数据平台写。太旧的数不拿来判断。
+
+## 接口
+
+不经 API 网关：
+
+| 路径 | 内容 |
+|---|---|
+| `/ops/v1/monitoring/configs…` | 告警配置：草稿、发布、回滚、停用、启用、每一版 |
+| `/ops/v1/monitoring/preview`、`check` | 试运行；边写边检查条件 |
+| `/ops/v1/monitoring/alerts…` | 正在触发的、历史、静默 |
+| `/ops/v1/monitoring/messages…` | 通知记录、重发 |
+| `/ops/v1/monitoring/channels…` | 通知渠道、发送测试 |
+| `/ops/v1/monitoring/base-rules` | 基础告警，只读 |
+| `/ops/v1/configs`、`/jobs` | 系统参数、系统任务 |
+| `/internal/alerts` | Alertmanager 转告警，带令牌；只在集群内 |
+
+`/ops/v1` 都要运营中心签名。权限在运营中心按模块定：只读能看；读写能静默、重发通知；负责人能改配置、试运行、改渠道
+（一段 SQL 查得到所有企业的数）。
+
+## 登记
+
+- 运营中心：系统 `monitoring`，能力 `settings`、`jobs`、`alerting`，模块数据编码 `OpsMonitoring`。**可选**系统：地址
+  （系统参数 `systems.monitoring.base_url`）留空就当没部署。没有 `lifecycle`：这里没有一张表按企业分。
+- KMS：密钥 `monitoring.bot-url`，调用方 `monitoring`（`deploy/local/kms-keys.json`）。
+- K8s：只能读、改 `atlas-business-rules` 这一个 ConfigMap，碰不到基础规则。
+- Alertmanager：标签 `origin="business"` 的转到 `http://atlas-monitoring.atlas-system.svc.cluster.local:8150/internal/alerts`，
+  带 Secret `atlas-monitoring` 里的 `alert_token`；不要再发给别的接收人，否则会收到两遍。
+- 镜像里的 `promtool` 要和部署的 Prometheus 同一个版本（`docker/service/Dockerfile` 的 `with-promtool`）。
+
+## 运维命令（`kubectl -n atlas-system exec -i deploy/atlas-monitoring -- …`）
+
+```bash
+python -m atlas_monitoring migrate        # Pod 的 initContainer 也会跑
+python -m atlas_monitoring rules          # 按现在启用着的配置打印规则文件，不写出去
+python -m atlas_monitoring params list
+```
+
+## 测试
+
+```bash
+uv run pytest monitoring/services/monitoring/tests
+```
+
+都是单元测试。分析库、Prometheus、Alertmanager、K8s、群机器人都是进程内的替身，证明不了：SQL 在真的 StarRocks 上能不能跑、
+生成的 PromQL 真的 Prometheus 认不认（发布时由 promtool 检查）、三家群机器人收不收。

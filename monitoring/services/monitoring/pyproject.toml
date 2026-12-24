@@ -1,0 +1,41 @@
+[project]
+name = "atlas-monitoring"
+version = "0.1.0"
+description = "监控告警平台 —— 配「查什么数、多少算超、通知谁」，把规则下发给 Prometheus，按路由发通知。"
+requires-python = ">=3.13"
+
+# ★ 独立应用（c4-model/monitoring/design-monitoring.html）：与 atlas 其它服务包互不 import。
+#   判断超没超是 Prometheus 的事，合并、抑制是 Alertmanager 的事，这里不重写
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  "prometheus-client>=0.21",
+  # 分析库 StarRocks 走 MySQL 协议
+  "aiomysql>=0.2",
+  # SQL 解析成语法树：只许一条查询，读出用了哪些表
+  "sqlglot>=26",
+  # 规则文件
+  "pyyaml>=6",
+  "atlas-base",
+  "atlas-servicekit",
+  "atlas-lifecycle",
+  "atlas-tenancy",
+  "atlas-opsapi",
+  "atlas-appconfig",
+  "atlas-jobs",
+  "atlas-kmsclient",
+  # 写规则文件（ConfigMap）
+  "atlas-kube",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_monitoring"]

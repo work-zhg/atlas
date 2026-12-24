@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：可观测性平台 - 从出错到找到原因",
-  "description": "还没有实现（监控告警的方案待定）。用户中心挂了。没有人报障，告警先到。情节和时间都是举例。整体设计见 ../design-service-foundation.html，方案见 observability-design.html",
+  "description": "还没有实现。用户中心挂了。没有人报障，告警先到。这一次登录不了任何页面，所以走后路：登录到服务器上看指标库和日志库自带的页面；别的服务坏了，就在监控告警平台、报表平台、日志查询上看。情节和时间都是举例。整体设计见 ../../monitoring/design-monitoring.html，方案见 observability-design.html",
   "boundaries": [
     {
       "id": "obs",
@@ -68,20 +68,18 @@
       "shape": "server"
     },
     {
-      "id": "graf",
-      "kind": "container",
-      "name": "看板",
-      "technology": "Grafana",
-      "in": "obs",
-      "shape": "browser"
-    },
-    {
       "id": "logs",
       "kind": "container",
       "name": "日志库",
       "technology": "VictoriaLogs",
       "in": "obs",
       "shape": "database"
+    },
+    {
+      "id": "mon",
+      "kind": "system",
+      "name": "监控告警平台",
+      "color": "#0b7285"
     },
     {
       "id": "chan",
@@ -141,7 +139,7 @@
       "to": "prom",
       "description": "每 30 秒算一遍规则：持续 2 分钟才算数",
       "details": {
-        "note": "一闪而过的不叫人。规则和看板都是代码仓库里的文件，改规则要评审。",
+        "note": "一闪而过的不叫人。基础规则是代码仓库里的文件，改规则要评审。",
         "example": "规则：服务不见了\n  条件：一个服务的全部副本都取不到指标，持续 2 分钟\n  级别：马上处理\n  怎么办：看这个服务最近一次重启的原因（内存超限？配置检查没过？）"
       }
     },
@@ -162,8 +160,20 @@
     {
       "from": "alert",
       "to": "chan",
-      "description": "03:16：用户中心不可用，影响报表、技能应用；附怎么办、看板链接",
-      "technology": "HTTPS"
+      "description": "03:16：【马上处理】用户中心不可用，影响报表、技能应用",
+      "technology": "HTTPS",
+      "details": {
+        "note": "不经过监控告警平台：它自己也要靠用户中心登录。消息里就写够现在是多少、影响谁，不点开也看得懂。"
+      }
+    },
+    {
+      "from": "alert",
+      "to": "mon",
+      "description": "抄一份，以后能翻",
+      "technology": "HTTP（webhook）",
+      "details": {
+        "note": "只留记录，不再发一遍。它这时坏了也不影响上面那一条。"
+      }
     },
     {
       "from": "chan",
@@ -172,33 +182,28 @@
     },
     {
       "from": "ops",
-      "to": "graf",
-      "description": "点开链接：用户中心的看板",
-      "technology": "HTTPS",
+      "to": "prom",
+      "description": "页面登录不了，在服务器上打开指标库自带的页面",
+      "technology": "SSH + HTTP",
       "details": {
-        "note": "14 个服务的看板布局一样：上面是请求量、错误率、耗时，中间是对外调用，下面是连接池、内存、重启次数。"
+        "note": "自带的页面没有登录功能，不对外开，只有登录到服务器上才打得开。"
       }
     },
     {
-      "from": "graf",
-      "to": "prom",
-      "description": "查这段时间的曲线",
-      "technology": "PromQL/HTTP"
+      "from": "prom",
+      "to": "ops",
+      "description": "用户中心内存顶到上限，重启了 4 次",
+      "technology": "HTTP"
     },
     {
       "from": "ops",
-      "to": "graf",
-      "description": "看到内存顶到上限、重启了 4 次；点「这段时间的日志」"
-    },
-    {
-      "from": "graf",
       "to": "logs",
-      "description": "查用户中心在 03:12 到 03:15 的日志",
+      "description": "查用户中心 03:12 到 03:15 的日志",
       "technology": "LogsQL/HTTP"
     },
     {
       "from": "logs",
-      "to": "graf",
+      "to": "ops",
       "description": "最后几行：导出全部人员时，一次读进了几万人",
       "technology": "HTTP"
     },

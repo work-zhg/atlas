@@ -1,0 +1,74 @@
+.volume {
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 12px 14px 6px;
+  margin-bottom: 12px;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 72px;
+}
+
+.bars button {
+  flex: 1;
+  min-width: 2px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.bars button:hover {
+  background: var(--bg-2);
+}
+
+.bars i {
+  display: block;
+  min-height: 0;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--fg-3);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.message {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.fields dt {
+  color: var(--fg-3);
+}
+
+.fields dd {
+  margin: 0;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

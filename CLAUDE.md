@@ -35,6 +35,8 @@
 | 代码仓库 | [coderepo/](coderepo/services/coderepo/README.md) | [c4-model/coderepo/](c4-model/coderepo/) |
 | 报表平台 | [report/](report/services/report/README.md) | [c4-model/report/](c4-model/report/) |
 | 数据平台 | [dataplatform/](dataplatform/services/dataplatform/README.md) | [c4-model/dataplatform/](c4-model/dataplatform/) |
+| 监控告警 | [monitoring/](monitoring/services/monitoring/README.md) | [c4-model/monitoring/](c4-model/monitoring/) |
+| 日志查询 | [logquery/](logquery/services/logquery/README.md) | [c4-model/logquery/](c4-model/logquery/) |
 | 公共库、API 网关 | [infra-platform/](infra-platform/) | [c4-model/infra-platform/](c4-model/infra-platform/)、[c4-model/apigateway/](c4-model/apigateway/) |
 | 前端共享包 | [packages/](packages/) | |
 

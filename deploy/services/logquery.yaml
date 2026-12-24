@@ -1,0 +1,11 @@
+# 日志查询（c4-model/logquery/）：按编号、服务、时间、级别查日志库 VictoriaLogs，记下谁查了什么。
+#
+# ★ ATLAS_ALERTING=on 时才部署：要先有日志库。
+# ★ 不经 API 网关：页面是 logquery/ops-web，接口经运营中心签名转发。日志库没有登录，只让本服务连。
+service: logquery
+workloads:
+  logquery:
+    port: 8160
+    memory: {request: 128Mi, limit: 384Mi}
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: logquery}

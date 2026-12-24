@@ -3,7 +3,7 @@ name = "atlas"
 version = "0.1.0"
 description = "Atlas — agent platform (workspace root)"
 requires-python = ">=3.13"
-dependencies = ["atlas-acp", "atlas-agent", "atlas-appconfig", "atlas-base", "atlas-bench", "atlas-bridge", "atlas-coderepo", "atlas-connect", "atlas-dataexport", "atlas-dataplatform", "atlas-devicegw", "atlas-devicelink", "atlas-engine", "atlas-gateway", "atlas-host", "atlas-jobs", "atlas-jsonrpc", "atlas-kms", "atlas-kmsclient", "atlas-knowledge", "atlas-lifecycle", "atlas-mcpgateway", "atlas-memory", "atlas-modelgateway", "atlas-netguard", "atlas-notices", "atlas-objectstore", "atlas-opscenter", "atlas-opsapi", "atlas-redis", "atlas-redislock", "atlas-report", "atlas-servicekit", "atlas-skill", "atlas-teamflow", "atlas-tenancy", "atlas-ucclient", "atlas-usercenter"]
+dependencies = ["atlas-acp", "atlas-agent", "atlas-appconfig", "atlas-base", "atlas-bench", "atlas-bridge", "atlas-coderepo", "atlas-connect", "atlas-dataexport", "atlas-dataplatform", "atlas-devicegw", "atlas-devicelink", "atlas-engine", "atlas-gateway", "atlas-host", "atlas-jobs", "atlas-jsonrpc", "atlas-kms", "atlas-kmsclient", "atlas-knowledge", "atlas-lifecycle", "atlas-logquery", "atlas-mcpgateway", "atlas-memory", "atlas-modelgateway", "atlas-monitoring", "atlas-netguard", "atlas-notices", "atlas-objectstore", "atlas-opsapi", "atlas-opscenter", "atlas-redis", "atlas-redislock", "atlas-report", "atlas-servicekit", "atlas-skill", "atlas-teamflow", "atlas-tenancy", "atlas-ucclient", "atlas-usercenter"]
 
 # Workspace root is a container, not an installable package.
 [tool.uv]
@@ -51,6 +51,8 @@ members = [
   "coderepo/services/coderepo",
   "report/services/report",
   "dataplatform/services/dataplatform",
+  "logquery/services/logquery",
+  "monitoring/services/monitoring",
   "agent-platform/services/mcpgateway",
   "agent-platform/services/memory",
   "agent-platform/services/modelgateway",
@@ -71,6 +73,8 @@ atlas-coderepo = { workspace = true }
 atlas-connect = { workspace = true }
 atlas-dataexport = { workspace = true }
 atlas-dataplatform = { workspace = true }
+atlas-logquery = { workspace = true }
+atlas-monitoring = { workspace = true }
 atlas-devicegw = { workspace = true }
 atlas-devicelink = { workspace = true }
 atlas-engine = { workspace = true }
@@ -123,7 +127,7 @@ dev = [
 # ★ 依赖单向的硬约束（文档 §2.1）。engine 一旦 import server/db/web 就 CI 红。
 # ---------------------------------------------------------------------------
 [tool.importlinter]
-root_packages = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_lifecycle", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+root_packages = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_lifecycle", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 # forbidden_modules 里有第三方包（fastapi/sqlalchemy/...），必须打开这个开关
 include_external_packages = true
 
@@ -372,6 +376,8 @@ forbidden_modules = [
   "atlas_host",
   "atlas_jsonrpc",
   "atlas_agent",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 [[tool.importlinter.contracts]]
@@ -403,6 +409,8 @@ forbidden_modules = [
   "atlas_jsonrpc",
   "atlas_agent",
   "atlas_usercenter",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 [[tool.importlinter.contracts]]
@@ -436,6 +444,8 @@ forbidden_modules = [
   "atlas_agent",
   "atlas_teamflow",
   "atlas_usercenter",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 [[tool.importlinter.contracts]]
@@ -474,6 +484,8 @@ forbidden_modules = [
   "redis",
   "langchain",
   "langgraph",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 [[tool.importlinter.contracts]]
@@ -514,6 +526,8 @@ forbidden_modules = [
   "redis",
   "langchain",
   "langgraph",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 [[tool.importlinter.contracts]]
@@ -555,6 +569,8 @@ forbidden_modules = [
   "atlas_usercenter",
   "langchain",
   "langgraph",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 [[tool.importlinter.contracts]]
@@ -628,6 +644,8 @@ forbidden_modules = [
   "atlas_agent",
   "atlas_teamflow",
   "atlas_usercenter",
+  "atlas_logquery",
+  "atlas_monitoring",
 ]
 
 # server 里留下的纯计算层不许碰基础设施。原生运行时的装配、执行循环、词汇已在 engine，
@@ -693,7 +711,7 @@ exclude = ["agent-platform/libs/engine/src/atlas_engine/kernel/**"]
 asyncio_mode = "auto"
 # 各服务测试共用的工具：mock_pg（假的 PG 驱动，单元测试不连数据库）
 pythonpath = ["infra-platform/testing"]
-testpaths = ["scripts/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/agent/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/base/tests", "infra-platform/libs/servicekit/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/ucclient/tests", "infra-platform/libs/lifecycle/tests", "infra-platform/libs/notices/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "infra-platform/libs/kube/tests", "infra-platform/accounts/tests", "infra-platform/libs/netguard/tests", "infra-platform/libs/objectstore/tests", "infra-platform/libs/dataexport/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests", "dataplatform/services/dataplatform/tests"]
+testpaths = ["scripts/tests", "agent-platform/libs/acp/tests", "agent-platform/libs/host/tests", "agent-platform/libs/jsonrpc/tests", "agent-platform/pod/bridge/tests", "agent-platform/pod/browserd/tests", "agent-platform/libs/devicelink/tests", "agent-platform/services/agent/tests", "agent-platform/services/devicegw/tests", "agent-platform/device/connector/tests", "agent-platform/services/skill/tests", "usercenter/services/usercenter/tests", "teamflow/services/teamflow/tests", "agent-platform/services/knowledge/tests", "agent-platform/services/memory/tests", "agent-platform/services/mcpgateway/tests", "agent-platform/services/modelgateway/tests", "agent-platform/bench/tests", "infra-platform/libs/redis/tests", "infra-platform/libs/redislock/tests", "infra-platform/libs/appconfig/tests", "infra-platform/libs/base/tests", "infra-platform/libs/servicekit/tests", "infra-platform/libs/jobs/tests", "infra-platform/libs/tenancy/tests", "infra-platform/libs/ucclient/tests", "infra-platform/libs/lifecycle/tests", "infra-platform/libs/notices/tests", "infra-platform/libs/opsapi/tests", "opscenter/services/opscenter/tests", "infra-platform/gateway/tests", "infra-platform/libs/kmsclient/tests", "infra-platform/libs/kube/tests", "infra-platform/accounts/tests", "infra-platform/libs/netguard/tests", "infra-platform/libs/objectstore/tests", "infra-platform/libs/dataexport/tests", "kms/services/kms/tests", "coderepo/services/coderepo/tests", "report/services/report/tests", "dataplatform/services/dataplatform/tests", "logquery/services/logquery/tests", "monitoring/services/monitoring/tests"]
 addopts = "-ra -p unit_env"
 
 # 类型检查：`uv run mypy`，一个错误都不许有（CI）
@@ -723,6 +741,8 @@ files = [
   "agent-platform/services/skill/src",
   "coderepo/services/coderepo/src",
   "dataplatform/services/dataplatform/src",
+  "logquery/services/logquery/src",
+  "monitoring/services/monitoring/src",
   "infra-platform/accounts/src",
   "infra-platform/gateway/src",
   "infra-platform/libs/appconfig/src",
@@ -765,6 +785,8 @@ mypy_path = [
   "agent-platform/services/skill/src",
   "coderepo/services/coderepo/src",
   "dataplatform/services/dataplatform/src",
+  "logquery/services/logquery/src",
+  "monitoring/services/monitoring/src",
   "infra-platform/accounts/src",
   "infra-platform/gateway/src",
   "infra-platform/libs/appconfig/src",
@@ -815,6 +837,8 @@ source = [
   "agent-platform/services/skill/src",
   "coderepo/services/coderepo/src",
   "dataplatform/services/dataplatform/src",
+  "logquery/services/logquery/src",
+  "monitoring/services/monitoring/src",
   "infra-platform/accounts/src",
   "infra-platform/gateway/src",
   "infra-platform/libs/appconfig/src",
@@ -871,26 +895,26 @@ forbidden_modules = ["atlas_lifecycle", "atlas_acp", "atlas_agent", "atlas_appco
 name = "atlas_kube 不依赖本仓任何其它包"
 type = "forbidden"
 source_modules = ["atlas_kube"]
-forbidden_modules = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_lifecycle", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+forbidden_modules = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_lifecycle", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 
 [[tool.importlinter.contracts]]
 # 对象存储的客户端：几个服务共用，账号从哪读由它们交进来，因此它不能认识其中任何一个
 name = "atlas_objectstore 不依赖本仓任何其它包"
 type = "forbidden"
 source_modules = ["atlas_objectstore"]
-forbidden_modules = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_lifecycle", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_notices", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+forbidden_modules = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_lifecycle", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_netguard", "atlas_notices", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 
 [[tool.importlinter.contracts]]
 # 账号任务是部署时跑的独立程序（c4-model/infra-platform/）：拿着数据库、Redis 的管理员口令，和各服务两不相识
 name = "atlas_accounts 只依赖 atlas_appconfig、atlas_base、atlas_kube"
 type = "forbidden"
 source_modules = ["atlas_accounts"]
-forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 
 [[tool.importlinter.contracts]]
 name = "atlas 其它包不认识 atlas_accounts"
 type = "forbidden"
-source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_lifecycle", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_base", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_lifecycle", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_servicekit", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 forbidden_modules = ["atlas_accounts"]
 
 [[tool.importlinter.contracts]]
@@ -963,7 +987,7 @@ forbidden_modules = ["atlas_acp", "atlas_bench", "atlas_bridge", "atlas_skill", 
 [[tool.importlinter.contracts]]
 name = "业务系统不认识 atlas_kms（只经 atlas_kmsclient）"
 type = "forbidden"
-source_modules = ["atlas_agent", "atlas_knowledge", "atlas_skill", "atlas_mcpgateway", "atlas_modelgateway", "atlas_memory", "atlas_ucclient", "atlas_usercenter", "atlas_teamflow", "atlas_devicegw", "atlas_opscenter", "atlas_opsapi", "atlas_kmsclient", "atlas_coderepo", "atlas_dataplatform", "atlas_report"]
+source_modules = ["atlas_agent", "atlas_coderepo", "atlas_dataplatform", "atlas_devicegw", "atlas_kmsclient", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_opsapi", "atlas_opscenter", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_ucclient", "atlas_usercenter"]
 forbidden_modules = ["atlas_kms"]
 
 [[tool.importlinter.contracts]]
@@ -1000,7 +1024,7 @@ forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", 
 [[tool.importlinter.contracts]]
 name = "atlas 其它包不认识 atlas_devicegw、atlas_connect"
 type = "forbidden"
-source_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
+source_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
 forbidden_modules = ["atlas_devicegw", "atlas_connect"]
 
 [[tool.importlinter.contracts]]
@@ -1009,12 +1033,12 @@ forbidden_modules = ["atlas_devicegw", "atlas_connect"]
 name = "atlas_coderepo 不认识 atlas 其它包"
 type = "forbidden"
 source_modules = ["atlas_coderepo"]
-forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
 
 [[tool.importlinter.contracts]]
 name = "atlas 其它包不认识 atlas_coderepo"
 type = "forbidden"
-source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 forbidden_modules = ["atlas_coderepo"]
 
 [[tool.importlinter.contracts]]
@@ -1023,12 +1047,12 @@ forbidden_modules = ["atlas_coderepo"]
 name = "atlas_report 不认识 atlas 其它包"
 type = "forbidden"
 source_modules = ["atlas_report"]
-forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_opscenter", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
 
 [[tool.importlinter.contracts]]
 name = "atlas 其它包不认识 atlas_report"
 type = "forbidden"
-source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 forbidden_modules = ["atlas_report"]
 
 [[tool.importlinter.contracts]]
@@ -1037,12 +1061,12 @@ forbidden_modules = ["atlas_report"]
 name = "atlas_dataplatform 不认识 atlas 其它包"
 type = "forbidden"
 source_modules = ["atlas_dataplatform"]
-forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_opscenter", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_opscenter", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
 
 [[tool.importlinter.contracts]]
 name = "atlas 其它包不认识 atlas_dataplatform"
 type = "forbidden"
-source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
 forbidden_modules = ["atlas_dataplatform"]
 
 [[tool.importlinter.contracts]]
@@ -1056,6 +1080,35 @@ layers = ["api", "wiring", "ops", "execution | schedule", "outlet | release", "a
 ignore_imports = ["atlas_dataplatform.db.models -> atlas_dataplatform.**"]
 
 [[tool.importlinter.contracts]]
+# 监控告警平台（c4-model/monitoring/design-monitoring.html）：独立应用，和日志查询也只靠链接连着
+name = "atlas_monitoring 不认识 atlas 其它包"
+type = "forbidden"
+source_modules = ["atlas_monitoring"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_knowledge", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_objectstore", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
+
+[[tool.importlinter.contracts]]
+# 日志查询（c4-model/logquery/）：独立应用
+name = "atlas_logquery 不认识 atlas 其它包"
+type = "forbidden"
+source_modules = ["atlas_logquery"]
+forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_objectstore", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_usercenter"]
+
+[[tool.importlinter.contracts]]
+name = "atlas 其它包不认识 atlas_monitoring、atlas_logquery"
+type = "forbidden"
+source_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_host", "atlas_jobs", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_ucclient", "atlas_usercenter"]
+forbidden_modules = ["atlas_logquery", "atlas_monitoring"]
+
+[[tool.importlinter.contracts]]
+# 查数、规则在最下面；下发、告警、通知都建在告警配置上。告警不认识通知：通知自己来看有哪些在响
+name = "监控告警平台的领域分层"
+type = "layers"
+containers = ["atlas_monitoring"]
+layers = ["api", "wiring", "ops", "notify", "alerts | release", "configs", "metrics | rules", "db", "errors | settings"]
+# 迁移环境要一次看到全部表
+ignore_imports = ["atlas_monitoring.db.models -> atlas_monitoring.**"]
+
+[[tool.importlinter.contracts]]
 # 导出清单的约定：业务系统照着写、数据平台照着读，谁都能用，因此它不能认识其中任何一个
 name = "atlas_dataexport 不依赖本仓任何其它包"
 type = "forbidden"
@@ -1067,4 +1120,4 @@ forbidden_modules = ["atlas_acp", "atlas_agent", "atlas_appconfig", "atlas_bench
 name = "atlas_ucclient 只依赖 atlas_base、atlas_servicekit"
 type = "forbidden"
 source_modules = ["atlas_ucclient"]
-forbidden_modules = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opscenter", "atlas_opsapi", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter"]
+forbidden_modules = ["atlas_accounts", "atlas_acp", "atlas_agent", "atlas_bench", "atlas_bridge", "atlas_coderepo", "atlas_connect", "atlas_dataexport", "atlas_dataplatform", "atlas_devicegw", "atlas_devicelink", "atlas_engine", "atlas_gateway", "atlas_host", "atlas_jsonrpc", "atlas_kms", "atlas_kmsclient", "atlas_knowledge", "atlas_kube", "atlas_logquery", "atlas_mcpgateway", "atlas_memory", "atlas_modelgateway", "atlas_monitoring", "atlas_netguard", "atlas_notices", "atlas_objectstore", "atlas_opsapi", "atlas_opscenter", "atlas_redis", "atlas_redislock", "atlas_report", "atlas_skill", "atlas_teamflow", "atlas_tenancy", "atlas_usercenter"]
