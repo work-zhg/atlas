@@ -9,7 +9,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -63,9 +62,11 @@ def changed(tags: dict[str, str], tmp_path: Path) -> Callable[[str, str], set[st
             "infra-platform/libs/servicekit/src/atlas_servicekit/__init__.py",
             SERVICES - {"accounts"},
         ),
-        # 一个站点的页面、大家共用的组件
-        ("report/web/src/app/layout.tsx", {"report-web"}),
-        ("packages/ui/src/index.ts", SITES),
+        # 一个站点的页面、大家共用的组件；页面的服务器收着全部站点，跟着动
+        ("report/web/src/app/layout.tsx", {"report-web", "pages"}),
+        ("packages/ui/src/index.ts", SITES | {"pages"}),
+        # 服务器自己的配置：站点不用重新构建
+        ("docker/pages/nginx.conf", {"pages"}),
         # 进不了镜像的：谁都不动
         ("report/services/report/tests/test_brand_new.py", set()),
         ("report/services/report/README.md", set()),
@@ -80,14 +81,23 @@ def test_only_what_uses_it_moves(
 
 
 def test_every_service_and_site_has_an_image(tags: dict[str, str]) -> None:
-    deployed = {p.stem for p in (ROOT / "deploy/services").glob("*.yaml")} - {"pages"}
-    pages = yaml.safe_load((ROOT / "deploy/services/pages.yaml").read_text(encoding="utf-8"))
-    assert deployed == SERVICES
-    assert set(pages["sites"]) == SITES
-    assert set(tags) - {"python"} == SERVICES | SITES
+    deployed = {p.stem for p in (ROOT / "deploy/services").glob("*.yaml")}
+    assert deployed == SERVICES | {"pages"}
+    assert set(tags) == SERVICES | SITES | {"python", "pages"}
 
 
-@pytest.mark.parametrize("name", ["python", "report", "agent", "report-web"])
+def test_every_site_goes_into_the_web_server(tmp_path: Path) -> None:
+    images = Images(ROOT)
+    images.prepare(images.all["pages"], tmp_path / "context")
+    lines = (tmp_path / "context/Dockerfile").read_text(encoding="utf-8").splitlines()
+    copied = [line for line in lines if line.startswith("COPY --link --from=")]
+    assert copied == [
+        f"COPY --link --from={images.reference(images.all[name])} / /"
+        for name in images.spec["sites"]
+    ]
+
+
+@pytest.mark.parametrize("name", ["python", "report", "agent", "report-web", "pages"])
 def test_what_is_built_is_what_was_counted(name: str, tmp_path: Path) -> None:
     images = Images(ROOT)
     image = images.all[name]
@@ -97,7 +107,8 @@ def test_what_is_built_is_what_was_counted(name: str, tmp_path: Path) -> None:
     generated = {"Dockerfile", "requirements.txt", "manifests/pnpm-lock.yaml"}
     assert sent - generated == {*image.files, *image.texts}
     pins = [p for p in image.inputs if p.startswith("package ")]
-    assert pins, "没有算进第三方依赖：升级了依赖，标签也不会变"
+    # 页面的服务器自己没有依赖，都在各个站点里
+    assert pins or name == "pages", "没有算进第三方依赖：升级了依赖，标签也不会变"
     listed = tmp_path / "context/requirements.txt"
     if listed.is_file():
         lines = listed.read_text(encoding="utf-8").splitlines()

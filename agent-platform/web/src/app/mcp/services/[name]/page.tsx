@@ -1,11 +1,11 @@
 "use client";
 
-import { useParams } from "next/navigation";
 
+import { usePathParams } from "@atlas/site";
 import { GwGate } from "@/features/catalog/McpPage";
 import { ServiceDetail } from "@/features/catalog/McpService";
 
 export default function Page() {
-  const { name } = useParams<{ name: string }>();
-  return <GwGate>{(me) => <ServiceDetail name={decodeURIComponent(name)} me={me} />}</GwGate>;
+  const { name } = usePathParams("/mcp/services/[name]");
+  return <GwGate>{(me) => <ServiceDetail name={name} me={me} />}</GwGate>;
 }

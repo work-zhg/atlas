@@ -49,6 +49,10 @@ PLATFORM = "linux/amd64"
 SOURCE = "https://github.com/work-zhg/atlas"
 #: 基础层的名字；仓库里叫 atlas-python
 BASE = "python"
+#: 全部页面的 Web 服务器，每个站点构建好的文件都收在里面
+PAGES = "pages"
+#: docker/pages/Dockerfile 里的这一行换成每个站点一行 COPY
+SITES_GO_HERE = "#SITES"
 #: 站点目录里不影响产物的文件
 _NOT_IN_SITE = re.compile(r"(^|/)(README\.md|\.env\.local\.example|scripts/.*|.*\.test\.tsx?)$")
 
@@ -66,11 +70,17 @@ class Image:
     args: dict[str, str] = field(default_factory=dict)
     #: 直接生成的小文件：构建目录里的位置 → 内容
     texts: dict[str, str] = field(default_factory=dict)
-    base: Image | None = None
+    #: 建在哪些镜像上面：服务是基础层，页面的服务器是每个站点。它们先发布
+    made_from: tuple[Image, ...] = ()
 
     @property
     def repository(self) -> str:
         return f"atlas-{self.name}"
+
+    @property
+    def kind(self) -> str:
+        """哪一类，也是 docker/ 下的目录：python（基础层）、service、site、pages。"""
+        return Path(self.dockerfile).parent.name
 
     @cached_property
     def inputs(self) -> list[str]:
@@ -80,8 +90,7 @@ class Image:
         lines += [f"package {p}" for p in self.packages]
         lines += [f"arg {k}={v}" for k, v in self.args.items()]
         lines.append(f"dockerfile {_digest(ROOT / self.dockerfile)}")
-        if self.base is not None:
-            lines.append(f"base {self.base.repository}:{self.base.tag}")
+        lines += [f"base {i.repository}:{i.tag}" for i in self.made_from]
         return sorted(lines)
 
     @cached_property
@@ -230,8 +239,8 @@ class Images:
     def all(self) -> dict[str, Image]:
         found = {BASE: self._base()}
         found |= {n: self._service(n, s or {}, found[BASE]) for n, s in self._services.items()}
-        found |= {n: self._site(n, s) for n, s in self.spec["sites"].items()}
-        return found
+        sites = {n: self._site(n, s) for n, s in self.spec["sites"].items()}
+        return found | sites | {PAGES: self._pages(tuple(sites.values()))}
 
     @property
     def _services(self) -> dict[str, dict[str, Any]]:
@@ -259,7 +268,7 @@ class Images:
                     files[f"packages/{ours_name}/{at}"] = path
         args = {"NEEDS": spec.get("needs", "nothing"), "MODULE": f"atlas_{name}"}
         packages = third_party - self._common
-        return Image(name, "docker/service/Dockerfile", files, packages, args, base=base)
+        return Image(name, "docker/service/Dockerfile", files, packages, args, made_from=(base,))
 
     def _site(self, name: str, spec: dict[str, Any]) -> Image:
         third_party, directories = self._node.closure(spec["path"])
@@ -274,6 +283,10 @@ class Images:
         packages = third_party | {f"settings {self._node.settings}"}
         args = {"SITE": spec["path"]}
         return Image(name, "docker/site/Dockerfile", files, packages, args, {"site.env": env})
+
+    def _pages(self, sites: tuple[Image, ...]) -> Image:
+        files = {"nginx.conf": self.root / "docker/pages/nginx.conf"}
+        return Image(PAGES, "docker/pages/Dockerfile", files, frozenset(), made_from=sites)
 
     def pick(self, names: list[str]) -> list[Image]:
         unknown = [n for n in names if n not in self.all]
@@ -298,8 +311,16 @@ class Images:
             shutil.copy2(path, target / at, follow_symlinks=False)
         for at, text in image.texts.items():
             (target / at).write_text(text, encoding="utf-8")
-        if image.dockerfile.startswith("docker/site/"):
+        if image.kind == "site":
             shutil.copy(self.root / "pnpm-lock.yaml", target / "manifests/pnpm-lock.yaml")
+            return
+        if image.kind == "pages":
+            copies = [f"COPY --link --from={self.reference(s)} / /" for s in image.made_from]
+            text = (target / "Dockerfile").read_text(encoding="utf-8")
+            if text.count(SITES_GO_HERE) != 1:
+                raise SystemExit(f"{image.dockerfile} 里要有一行 {SITES_GO_HERE}")
+            text = text.replace(SITES_GO_HERE, "\n".join(copies))
+            (target / "Dockerfile").write_text(text, encoding="utf-8")
             return
         (target / "requirements.txt").write_text(self._requirements(image), encoding="utf-8")
 
@@ -337,8 +358,9 @@ class Images:
 
     def build_args(self, image: Image) -> dict[str, str]:
         args = dict(image.args)
-        if image.base is not None:
-            args |= {"BASE": self.reference(image.base), "BUILD_VERSION": self.version()}
+        if image.kind == "service":
+            [base] = image.made_from
+            args |= {"BASE": self.reference(base), "BUILD_VERSION": self.version()}
         return args
 
     def build_local(self, image: Image) -> None:
@@ -484,7 +506,12 @@ def missing(images: Images) -> list[dict[str, str]]:
     registry = Registry(images.registry)
     where = images.registry
     return [
-        {"name": image.name, "repository": f"{where}/{image.repository}", "tag": image.tag}
+        {
+            "name": image.name,
+            "kind": image.kind,
+            "repository": f"{where}/{image.repository}",
+            "tag": image.tag,
+        }
         for image in images.all.values()
         if registry.digest(image) is None
     ]
@@ -518,9 +545,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps(images.build_args(image)))
     elif args.command == "build":
         chosen = images.pick(args.names) if args.names else list(images.all.values())
-        if any(i.base for i in chosen) and images.all[BASE] not in chosen:
-            chosen.insert(0, images.all[BASE])
-        for image in chosen:
+        # 建在别的镜像上面的，先把那些建好
+        for image in {i.name: i for c in chosen for i in (*c.made_from, c)}.values():
             images.build_local(image)
     elif args.command == "publish":
         images.publish(images.pick([args.name])[0])

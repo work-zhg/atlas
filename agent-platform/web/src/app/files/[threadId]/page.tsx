@@ -1,6 +1,7 @@
 "use client";
 
-import { useParams, useSearchParams } from "next/navigation";
+import { usePathParams } from "@atlas/site";
+import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
 import { FilePreviewPage } from "@/features/files/FilePreviewPage";
@@ -12,7 +13,7 @@ import { FilePreviewPage } from "@/features/files/FilePreviewPage";
  * 地址栏里就不可读了。
  */
 function Preview() {
-  const { threadId } = useParams<{ threadId: string }>();
+  const { threadId } = usePathParams("/files/[threadId]");
   const path = useSearchParams().get("path") ?? "";
   return <FilePreviewPage threadId={threadId} path={path} />;
 }

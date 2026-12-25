@@ -1,9 +1,9 @@
 "use client";
 
 /** 团队流程模板的编排：草稿带 rev 乐观锁（两个人同时改，后存的会冲突），发布出新版本 */
+import { usePathParams } from "@atlas/site";
 import { useQueryClient } from "@tanstack/react-query";
 import { Tag } from "antd";
-import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
 
 import { TemplateEditor } from "@/components/TemplateEditor";
@@ -14,7 +14,7 @@ import { useFollowTeam } from "@/lib/team";
 import type { Structure } from "@/lib/types";
 
 export default function TeamTemplateEditor() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/team/templates/[id]");
   const qc = useQueryClient();
   const t = useTemplate(id);
   useFollowTeam(t.data?.team_id);

@@ -7,9 +7,10 @@
  * ★ 文件不做版本管理：只有当前内容；评审记录记的是「这一轮交了哪些文件」。
  * ★ 每一步的数字员工按约定把文件写在「步骤名/」下；成员上传默认放进「资料/」，数字员工开工时会收到清单。
  */
+import { usePathParams } from "@atlas/site";
 import { Button, Upload } from "antd";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { FileViewer } from "@/components/FilePreview";
@@ -21,7 +22,7 @@ import { useFlow, useUpload } from "@/lib/flow";
 import type { SpaceEntry } from "@/lib/types";
 
 export default function FilesPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/flows/[id]/space");
   const router = useRouter();
   const params = useSearchParams();
   // ?dir= 是从别处跳来时要展开的文件夹（如步骤页「先把资料传到 文件 · 资料」）

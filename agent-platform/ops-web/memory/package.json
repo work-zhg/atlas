@@ -5,7 +5,6 @@
   "scripts": {
     "dev": "next dev -p 3316",
     "build": "next build",
-    "start": "next start -p 3316",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

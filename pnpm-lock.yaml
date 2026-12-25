@@ -308,6 +308,9 @@ importers:
       '@atlas/shell-ui':
         specifier: workspace:*
         version: link:../../packages/shell-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -406,6 +409,9 @@ importers:
       '@atlas/shell-ui':
         specifier: workspace:*
         version: link:../../packages/shell-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -498,6 +504,9 @@ importers:
       '@atlas/appconfig-ui':
         specifier: workspace:*
         version: link:../../packages/appconfig-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -627,6 +636,9 @@ importers:
       '@atlas/ops-ui':
         specifier: workspace:*
         version: link:../../packages/ops-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -749,7 +761,7 @@ importers:
         version: 5.7.2
       vitest:
         specifier: ^3.2.7
-        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(tsx@4.23.15)
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
 
   packages/jobs-ui:
     dependencies:
@@ -843,6 +855,9 @@ importers:
       '@atlas/jobs-ui':
         specifier: workspace:*
         version: link:../jobs-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../ui
@@ -900,6 +915,30 @@ importers:
         specifier: ^5.7.0
         version: 5.7.2
 
+  packages/site:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.5
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.0
+      next:
+        specifier: ^15.5.31
+        version: 15.5.31(@types/node@22.20.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.0(react@19.3.0)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.7.2
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
+
   packages/ui:
     devDependencies:
       '@types/react':
@@ -931,7 +970,7 @@ importers:
         version: 5.7.2
       vitest:
         specifier: ^3.2.7
-        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(tsx@4.23.15)
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
 
   report/ops-web:
     dependencies:
@@ -984,6 +1023,9 @@ importers:
       '@atlas/shell-ui':
         specifier: workspace:*
         version: link:../../packages/shell-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -1023,7 +1065,7 @@ importers:
         version: 5.7.2
       vitest:
         specifier: ^3.2.7
-        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(tsx@4.23.15)
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
 
   teamflow/ops-web:
     dependencies:
@@ -1082,6 +1124,9 @@ importers:
       '@atlas/shell-ui':
         specifier: workspace:*
         version: link:../../packages/shell-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -1118,7 +1163,7 @@ importers:
         version: 5.7.2
       vitest:
         specifier: ^3.2.7
-        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(tsx@4.23.15)
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
 
   usercenter/ops-web:
     dependencies:
@@ -1128,6 +1173,9 @@ importers:
       '@atlas/ops-ui':
         specifier: workspace:*
         version: link:../../packages/ops-ui
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -1174,6 +1222,9 @@ importers:
       '@atlas/api-types':
         specifier: workspace:*
         version: link:../../packages/api-types
+      '@atlas/site':
+        specifier: workspace:*
+        version: link:../../packages/site
       '@atlas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -5872,7 +5923,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite-node@3.2.4(@types/node@22.20.5)(tsx@4.23.15):
+  vite-node@3.2.4(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15):
     dependencies:
       cac: 6.7.14
       debug: 4.4.3(supports-color@10.2.2)
@@ -5906,7 +5957,7 @@ snapshots:
       fsevents: 2.3.3
       tsx: 4.23.15
 
-  vitest@3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(tsx@4.23.15):
+  vitest@3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.7
@@ -5929,7 +5980,7 @@ snapshots:
       tinypool: 1.1.1
       tinyrainbow: 2.0.0
       vite: 7.3.8(@types/node@22.20.5)(tsx@4.23.15)
-      vite-node: 3.2.4(@types/node@22.20.5)(tsx@4.23.15)
+      vite-node: 3.2.4(@types/node@22.20.5)(supports-color@10.2.2)(tsx@4.23.15)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/debug': 4.1.13

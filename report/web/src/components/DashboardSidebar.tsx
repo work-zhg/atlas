@@ -1,11 +1,12 @@
 "use client";
 
 /** 看板里的左侧栏：快速切换看板（收藏在前，其余按分组），可以收起；新建看板的弹窗也在这里。 */
+import { usePathParams } from "@atlas/site";
 import { errorText, Icon, SearchInput, useDebounced } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, AutoComplete, Button, Form, Input, Modal, Tooltip } from "antd";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
@@ -14,7 +15,7 @@ import type { DashboardBrief } from "@/lib/types";
 
 
 export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
-  const params = useParams<{ id?: string }>();
+  const { id } = usePathParams("/dashboards/[id]");
   const [typed, setTyped] = useState("");
   const q = useDebounced(typed.trim(), 300);
   // 收藏不会很多，取前 100 个就够；要找更多去「全部看板」
@@ -35,7 +36,7 @@ export function DashboardSidebar({ onCollapse }: { onCollapse: () => void }) {
       href={`/dashboards/${d.dashboard_uuid}`}
       prefetch={false}
       className="rp-side-item"
-      aria-current={params?.id === d.dashboard_uuid ? "page" : undefined}
+      aria-current={id === d.dashboard_uuid ? "page" : undefined}
     >
       <Icon name="board" size={15} />
       <span className="n">{d.name}</span>

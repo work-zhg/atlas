@@ -5,6 +5,7 @@
  * 产品自带的应用：目录随版本发布，这里只能查看（可以加内置角色）。企业自定义的角色不在这里，也看不到。
  * 企业管理员角色：内置角色里登记一个，给企业开通这个应用时授给企业的首个管理员（运营开通、自助注册一样）。
  */
+import { usePathParams } from "@atlas/site";
 import { colorOf, DataTable, ErrorBox, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -24,7 +25,6 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { useParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { AppUpdate, CatalogSource, DataTypeCreate, MenuCreate, OpCreate, RoleCreate } from "@atlas/api-types/usercenter";
@@ -52,7 +52,7 @@ function useAct() {
 }
 
 export default function AppPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/apps/[id]");
   // 应用目录属于用户中心模块：改要读写；轮换凭据、删目录里的东西要 Owner（接口会再判）
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(UC));

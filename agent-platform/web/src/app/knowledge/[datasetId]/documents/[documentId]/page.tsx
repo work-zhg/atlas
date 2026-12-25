@@ -1,10 +1,10 @@
 "use client";
 
-import { useParams } from "next/navigation";
 
+import { usePathParams } from "@atlas/site";
 import { DocumentPage } from "@/features/knowledge/DocumentPage";
 
 export default function Page() {
-  const { datasetId, documentId } = useParams<{ datasetId: string; documentId: string }>();
+  const { datasetId, documentId } = usePathParams("/knowledge/[datasetId]/documents/[documentId]");
   return <DocumentPage datasetId={datasetId} documentId={documentId} />;
 }

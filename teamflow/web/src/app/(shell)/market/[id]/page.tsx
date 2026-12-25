@@ -1,11 +1,12 @@
 "use client";
 
 /** 流程市场 · 模板详情：流程图、步骤说明、角色；运营管理员上下架、编辑，团队管理员拷贝到团队 */
+import { usePathParams } from "@atlas/site";
 import { errorText, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Tag } from "antd";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { FlowGraph } from "@/components/FlowGraph";
@@ -20,7 +21,7 @@ import { useCan, useCurrentTeam } from "@/lib/team";
 import type { FormStage, Structure } from "@/lib/types";
 
 export default function MarketDetail() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/market/[id]");
   const router = useRouter();
   const { message } = App.useApp();
   const qc = useQueryClient();

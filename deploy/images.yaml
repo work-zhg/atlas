@@ -1,6 +1,7 @@
 # 平台自己的镜像（设计：agent-platform/doc/design/service-foundation-design.html 第 10 节）。
 #
-# 每个后端服务、每个前端站点一个镜像，都在 GitHub Actions 上构建（.github/workflows/images.yml）。
+# 每个后端服务一个镜像；每个前端站点各自构建成一批文件，最后收进同一个 Web 服务器（pages）。
+# 都在 GitHub Actions 上构建（.github/workflows/images.yml）。
 # 标签是内容的指纹：自己的代码 + 依赖的公共库 + 第三方依赖的版本 + 构建写法。算法在 scripts/images.py，
 # 流水线和部署命令用的是同一份；指纹没变就不重新构建，也不重启。
 #
@@ -32,7 +33,7 @@ services:
   logquery: {}
   accounts: {}   # 账号任务，不是常驻服务
 
-# 前端：docker/site/Dockerfile。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
+# 前端：每个站点 docker/site/Dockerfile，合起来 docker/pages/Dockerfile。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
 #   页面 /<名>-ui，接口 /<名>，都经 API 网关（infra-platform/gateway/routes.yaml）。
 sites:
   web:   # Atlas 的页面

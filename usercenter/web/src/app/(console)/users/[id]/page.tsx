@@ -5,12 +5,12 @@
  * 「权限」按应用分组列出有效角色，每个角色写清来源（直接授权、部门继承、岗位带来的）——
  * 直接回答「他为什么能 / 不能用」。
  */
+import { usePathParams } from "@atlas/site";
 import { CardGrid, DataTable, ErrorBox, Icon, ItemCard, PAGE_SIZE, PageHead, PersonAvatar, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button, Card, Descriptions, Dropdown, Empty, Pagination, Space, Tabs, Tag } from "antd";
 import type { MenuProps } from "antd";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { AppIcon, LevelTag, StatusTag } from "@/components/common";
@@ -26,7 +26,8 @@ function menuNames(nodes: MenuNode[]): string[] {
 }
 
 export default function UserDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  // 数字员工的详情也是这一页：/digital/[id]
+  const { id } = usePathParams("/[list]/[id]");
   const can = useCan();
   const { data: me } = useMe();
   const actions = useUserActions();

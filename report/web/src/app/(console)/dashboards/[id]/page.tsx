@@ -6,12 +6,13 @@
  * ★ 没有编辑权的人「编辑」换成「复制一份」：连同图表拷到自己名下（草稿），之后和原看板没关系。
  * ★ 导出：数据（每张图一个工作表）在服务端按你的筛选和权限出；PDF 用浏览器打印（数已经按你的权限画好）。
  */
+import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { saveFile } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal, Result, Spin, Tooltip } from "antd";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
@@ -24,7 +25,7 @@ import { useDashboard } from "@/lib/hooks";
 import type { Chart, Dashboard } from "@/lib/types";
 
 export default function DashboardPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/dashboards/[id]");
   const { data: board, error, isLoading } = useDashboard(id);
   // 看的人改过的筛选值；没改过就用看板的默认值（第一次渲染就是默认值，不会先按空筛选取一遍数）
   const [picked, setPicked] = useState<{ key: string; values: FilterValues } | null>(null);

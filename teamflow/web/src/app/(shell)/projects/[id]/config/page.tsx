@@ -6,12 +6,13 @@
  * ★ 角色按模板分开配（项目 × 模板 × 角色）；成员只能选本团队读写以上的人，数字员工只能选本团队接入的。
  * ★ 分配后后端以接入人的身份给这些人授数字员工的使用权（Agent 平台只认数据权限），失败只给警告。
  */
+import { usePathParams } from "@atlas/site";
 import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select } from "antd";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
@@ -23,7 +24,7 @@ import { useCan, useFollowTeam } from "@/lib/team";
 import type { Binding, ProjectDetail, TeamAgent, TeamMember } from "@/lib/types";
 
 export default function ProjectConfig() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/projects/[id]/config");
   const project = useProject(id);
   useFollowTeam(project.data?.team_id);
   const can = useCan();

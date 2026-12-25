@@ -29,6 +29,8 @@ Python（各服务和共享库的源码，不含测试、迁移、demo）
     报错用 @atlas/ui 的 errorText，不直接显示 error.message：服务端出错时要带上能复制的编号
     主题只有 @atlas/ui 一份，应用里不再放 theme 目录
     确认操作用 modal.confirm；Popconfirm 只留给「编辑器里删还没保存的内容」，写明「未保存：…」
+    地址里的编号用 @atlas/site 的 usePathParams，不用 Next 的 useParams：线上的页面是构建时生成的，
+    那时没有真的编号。写的路由要和文件的位置对得上
 """
 
 from __future__ import annotations
@@ -241,6 +243,32 @@ _RAW_ERROR = re.compile(
 _ANTD_IMPORT = re.compile(r"import\s*\{([^}]*)\}\s*from\s*['\"]antd['\"]", re.S)
 
 
+_ROUTE = re.compile(r"\b(usePathParams|dynamicSegment)\(\s*\"([^\"]*)\"")
+
+
+def _route_of(path: str) -> list[str] | None:
+    """src/app/(console)/keys/[id]/page.tsx → ["keys", "[id]"]；不在 src/app 里的是 None。"""
+    _, found, inside = path.partition("/src/app/")
+    if not found:
+        return None
+    return [part for part in inside.split("/")[:-1] if not part.startswith("(")]
+
+
+def _wrong_route(path: str, hook: str, pattern: str) -> bool:
+    """页面里写的路由和它的位置对不上：取到的编号会是空的。共享的组件不知道自己在哪，不查。"""
+    route, name = _route_of(path), path.rsplit("/", 1)[-1]
+    if route is None or name not in ("page.tsx", "layout.tsx"):
+        return False
+    parts = pattern.split("/")[1:]
+    if hook == "dynamicSegment":
+        return parts != route
+    if name == "layout.tsx":  # 外层的布局可以看里面几层的编号
+        parts = parts[: len(route)]
+    return len(parts) > len(route) or any(
+        not part.startswith("[") and part != at for part, at in zip(parts, route, strict=False)
+    )
+
+
 def check_web(path: str, source: str) -> list[str]:
     if not _APP_SRC.search(path) or path.endswith(".d.ts"):
         return []
@@ -258,6 +286,11 @@ def check_web(path: str, source: str) -> list[str]:
             report(m.start(), "列表表格用 @atlas/ui 的 DataTable，不直接用 antd 的 Table")
     for m in re.finditer(r"<Input\.Search\b", source):
         report(m.start(), "搜索框用 @atlas/ui 的 SearchInput")
+    for m in re.finditer(r"\buseParams\b(?=[^;]*from \"next/navigation\")", source):
+        report(m.start(), "地址里的编号用 @atlas/site 的 usePathParams，不用 Next 的 useParams")
+    for m in _ROUTE.finditer(source):
+        if _wrong_route(path, m[1], m[2]):
+            report(m.start(), f"{m[1]}({m[2]!r}) 和文件的位置对不上")
     for m in _RAW_ERROR.finditer(source):
         report(m.start(), "报错用 @atlas/ui 的 errorText，不直接显示 error.message")
     lines = source.split("\n")

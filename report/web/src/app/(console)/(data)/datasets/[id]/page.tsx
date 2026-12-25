@@ -4,12 +4,13 @@
  * 数据集详情：头部（名称、谁能看、字段已变、来源）、表结构变了的提示，下面五个页签。
  * 报表管理员打开时和分析库核对一次表结构（第二个核对时机；连不上时结果不变）。
  */
+import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, Icon, PageHead, RowActions, useDebounced } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Empty, Input, Modal, Result, Select, Spin, Tabs } from "antd";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { AccessTab, FieldsTab, MetricsTab, PreviewTab, UsageTab } from "@/components/DatasetTabs";
@@ -19,7 +20,7 @@ import { useDashboards, useDataset, useMe, useUsage } from "@/lib/hooks";
 import type { DashboardBrief, Dataset } from "@/lib/types";
 
 export default function DatasetPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/datasets/[id]");
   const { data: me } = useMe();
   const { data: ds, error, isLoading } = useDataset(id);
   const { data: usage } = useUsage(id);

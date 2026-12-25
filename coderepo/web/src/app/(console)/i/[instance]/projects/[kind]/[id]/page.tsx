@@ -7,10 +7,10 @@
  * 继承和共享来的要到对应的群组上改。能管成员的：实例读写的人，或在项目上是维护者（管理员）以上的人，
  * 授出的角色不高于自己。对不上平台成员的账号单列。
  */
+import { usePathParams } from "@atlas/site";
 import { DataTable, errorText, Icon, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Select, Tag } from "antd";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { AddMembersModal } from "@/components/AddMembersModal";
@@ -22,7 +22,8 @@ import { can, guard, useCurrentInstance } from "@/lib/session";
 import type { MemberRow } from "@/lib/types";
 
 export default function ProjectMembersView() {
-  const { kind, id } = useParams<{ kind: "projects" | "groups"; id: string }>();
+  const { id, ...at } = usePathParams("/i/[instance]/projects/[kind]/[id]");
+  const kind = at.kind as "projects" | "groups";
   const { instance } = useCurrentInstance();
   const iid = instance?.instance_uuid;
   const base = `/instances/${iid}/${kind}/${id}/members` as const;

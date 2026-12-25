@@ -8,6 +8,7 @@
  * ★ 整份一起存（带版本号）：两人同时改，后保存的收到冲突，不会悄悄覆盖。
  * ★ 加图、改图去图表编辑器；没保存的排版先存一下再去。
  */
+import { usePathParams } from "@atlas/site";
 import { errorText, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,7 +27,7 @@ import {
   Switch,
   Tooltip,
 } from "antd";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 
 import { preloadCharts } from "@/components/ChartBody";
@@ -65,7 +66,7 @@ function draftOf(b: Dashboard): Draft {
 }
 
 export default function EditDashboardPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/dashboards/[id]/edit");
   const router = useRouter();
   const qc = useQueryClient();
   const { message, modal } = App.useApp();

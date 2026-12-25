@@ -15,6 +15,9 @@ build/
 htmlcov/
 node_modules/
 .next/
+# 站点构建出来的静态文件（next build 的产物）
+**/web/out/
+**/ops-web/**/out/
 next-env.d.ts
 .env.local
 *.tsbuildinfo

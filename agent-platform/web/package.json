@@ -5,7 +5,6 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
     "verify:stream": "tsx scripts/verify-stream.ts",
     "check:browser-apis": "tsx scripts/check-browser-apis.ts",
@@ -21,6 +20,7 @@
     "@atlas/mcp-forms-ui": "workspace:*",
     "@atlas/model-params-ui": "workspace:*",
     "@atlas/shell-ui": "workspace:*",
+    "@atlas/site": "workspace:*",
     "@atlas/ui": "workspace:*",
     "@atlas/web-core": "workspace:*",
     "@tanstack/react-query": "^5.62.0",

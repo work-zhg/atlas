@@ -74,9 +74,11 @@ def service_locations(service: Service, internal_host: str) -> list[Location]:
         for prefix in prefixes:
             out.append(_location(route, prefix, internal_host))
             if route.kind is Kind.UI and route.subpath == "/":
-                # 前端的根（不带斜杠的 basePath）原样转过去：Next.js 把 /<名>-ui/ 308 到 /<名>-ui，
-                # 只有前缀 location 的话 Nginx 又会 301 回 /<名>-ui/，来回跳
-                out.append(Location(route, f"= {prefix}", prefix, None, None, None, internal_host))
+                # 前端的首页不带斜杠，原样转过去：页面的服务器把 /<名>-ui/ 跳到 /<名>-ui，
+                # 只有前缀 location 的话 Nginx 又会 301 回 /<名>-ui/，来回跳。
+                # 站内点回首页时，浏览器取的是同一页的数据 /<名>-ui.txt：没有它就会变成整页刷新
+                for path in (prefix, f"{prefix}.txt"):
+                    out.append(Location(route, f"= {path}", path, None, None, None, internal_host))
         for lp in route.legacy_paths:
             out.append(_location(route, "", internal_host, legacy_path=lp))
     return out

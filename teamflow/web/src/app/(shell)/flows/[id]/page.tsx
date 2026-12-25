@@ -8,11 +8,12 @@
  * ★ 发起后各步骤都未开始：第一步的负责人先把资料传进来，再点「开始第一步」，数字员工才动手（开始引导在流程图上面）。
  * ★ 详情放在流程图下面、占满整行：流程可能很长，流程图要整行的宽度。
  */
+import { usePathParams } from "@atlas/site";
 import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Upload } from "antd";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { FlowGraph, type NodeState } from "@/components/FlowGraph";
@@ -28,7 +29,7 @@ import { useCan } from "@/lib/team";
 import type { ProcessDetail, ProcessNode, Todo } from "@/lib/types";
 
 export default function FlowOverview() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/flows/[id]");
   const flow = useFlow(id);
   const { proc, nameOf, agentOf, version } = flow;
   const todos = useTodos();
