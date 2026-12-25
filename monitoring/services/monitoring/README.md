@@ -10,9 +10,12 @@
 | 服务 `atlas_monitoring` | `monitoring/services/monitoring/` |
 | 页面 | 监控告警 `/monitoring-ops-ui`：`monitoring/ops-web/` |
 | 部署 | `deploy/services/monitoring.yaml`，页面在 `pages.yaml`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
-| 规则文件 | 命名空间 `atlas-observability` 的 ConfigMap `atlas-business-rules`（`deploy/local/70-observability.yaml` 建） |
+| Prometheus、Alertmanager、日志库、采集器 | `deploy/local/70-observability.yaml`，由 `deploy/local/observability.sh` 部署（`apply.sh` 会调） |
+| 基础告警、消息模板 | `deploy/local/observability/`：`base-rules.yaml`、`message.tmpl`、`alertmanager.yaml`。改了跑 `make alerts-check` |
+| 业务告警的规则文件 | 命名空间 `atlas-observability` 的 ConfigMap `atlas-business-rules`，本服务写 |
 
-**现在还没有的**：Prometheus、Alertmanager 的部署清单，数据平台的实时同步。前者没有就发布不了，后者没有就只能写 PromQL。
+**现在还没有的**：数据平台的实时同步，没有它就只能写 PromQL；基础告警里的六条（平台从外面打不开、监控没声音了、证书快过期、
+智能体任务失败多、模型供应商用不了、文档入库堵住），要的数还取不到；数据库、Redis、对象存储、API 网关自己的指标。
 
 ## 在本机跑
 
@@ -42,6 +45,7 @@ ConfigMap，本机一般没有，看测试就行。
 |---|---|
 | 该响的没响 | 「告警配置」里那一条：最近一次查询成没成、数据到几点；再点「试运行」看现在的数超没超 |
 | 响了没收到消息 | 「通知记录」：没有这一条，就是没对上路由、被静默，或只在白天通知；有但失败，看原因 |
+| 基础告警只在页面上有，群里没有 | `.env` 配没配 `ATLAS_OPS_BOT_URL`；配了就看 `kubectl -n atlas-observability logs deploy/atlas-alertmanager` 里的 `Notify failed` |
 | 发布以后又变回草稿 | 列表上写了原因。多半是 Prometheus 3 分钟没换上新规则：它的 Pod 起没起来、ConfigMap 有没有挂上 |
 | 提示「上一次发布还在等……」 | 同时只许一次发布，最多等 3 分钟自己结束 |
 | 提示「promtool 检查没通过」 | 什么都没改。提示里是 promtool 的原话 |

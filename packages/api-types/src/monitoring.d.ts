@@ -1525,6 +1525,7 @@ export interface components {
             channel: string;
             level: components["schemas"]["Level"];
             at: string;
+            status: components["schemas"]["MessageStatus"];
         };
         UnsilenceIn: {
             alert_uuids: string[];

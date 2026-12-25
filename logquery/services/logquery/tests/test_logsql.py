@@ -26,10 +26,12 @@ def test_request_id_finds_what_it_caused_too() -> None:
 
 def test_everything_together() -> None:
     assert logsql(text="连不上", service="report", level=Level.WARNING) == (
-        '(_msg:"连不上" or exc:"连不上") service:="report" level:in("WARNING", "warn", "WARN")'
+        '(_msg:*"连不上"* or exc:*"连不上"*) service:="report" level:in("WARNING", "warn", "WARN")'
     )
 
 
 def test_text_cannot_become_part_of_the_query() -> None:
     nasty = '" or * | delete\\'
-    assert logsql(text=nasty) == ('(_msg:"\\" or * | delete\\\\" or exc:"\\" or * | delete\\\\")')
+    assert logsql(text=nasty) == (
+        '(_msg:*"\\" or * | delete\\\\"* or exc:*"\\" or * | delete\\\\"*)'
+    )

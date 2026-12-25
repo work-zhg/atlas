@@ -97,7 +97,7 @@
         ],
         [
           "+",
-          "told(alert_uuids) -> {告警: 通知过谁}"
+          "told(alert_uuids) -> {告警: 通知过谁、发没发出去}"
         ]
       ],
       "responsibility": "对路由、存消息、发、重试。也报出「连着几次没发出去」给基础告警用。"
@@ -178,9 +178,13 @@
         [
           "+",
           "channel_uuid · level · last_at"
+        ],
+        [
+          "+",
+          "message_uuid"
         ]
       ],
-      "responsibility": "一个告警对象通知过谁、最近是什么时候：隔多久再提醒从这里算。"
+      "responsibility": "一个告警对象通知过谁、最近是什么时候：隔多久再提醒从这里算。发没发出去看它指的那条消息。"
     },
     {
       "id": "ch",
@@ -659,6 +663,14 @@
           "name": "last_at",
           "type": "timestamptz",
           "description": "最近一次存下要发的那一条是什么时候；隔多久再提醒从这里算"
+        },
+        {
+          "name": "message_uuid",
+          "type": "uuid",
+          "key": "FK",
+          "nullable": true,
+          "references": "mon_message.message_uuid",
+          "description": "最近一次写进哪条消息：发出去没有看它。以前记下的是空的，算发出去了"
         },
         {
           "name": "created_at",

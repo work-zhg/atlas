@@ -127,6 +127,9 @@ async def test_failed_messages_are_tried_again(world: World) -> None:
     await world.notify()
     ((row,), _) = await world.m.notify.messages(search="", status=[], offset=0, limit=10)
     assert (row.status, row.attempts, row.error) == (MessageStatus.WAITING, 1, "连不上")
+    ((alert,),) = [g.alerts for g in await world.m.alerts.groups()]
+    (told,) = (await world.m.notify.told([alert.alert_uuid]))[alert.alert_uuid]
+    assert told.status == MessageStatus.WAITING, "存下了，但还没发出去"
     channels = {c.name: c for c in await world.m.channels.all()}
     assert (channels["财务群"].failures, channels["财务群"].last_error) == (1, "连不上")
     for _ in range(20):

@@ -14,7 +14,7 @@ from ..alerts import Alert, AlertGroup, AlertKind
 from ..configs import Definition, Level
 from ..configs.message import object_name
 from ..errors import NotFound
-from ..notify import Delivery, MessageStatus, Outgoing
+from ..notify import MessageStatus, Outgoing, Told
 from ..rules.text import amount
 from ..wiring import Monitoring
 from .configs import _conditions
@@ -43,6 +43,8 @@ class ToldOut(TypedDict):
     channel: str
     level: Level
     at: str
+    #: 发出去了没有：存下要发的不等于收到了
+    status: MessageStatus
 
 
 class AlertObject(TypedDict):
@@ -200,8 +202,9 @@ class AlertRoutes:
 
 # ───────────────────────────── 拼响应
 
-#: 基础告警里这几个标签不用给人看：名字和级别另外显示，其余是采集时加的
-_PLUMBING = frozenset({"alertname", "severity", "job", "origin", "prometheus"})
+#: 基础告警里这几个标签不用给人看：名字和级别另外显示，cause 只给 Alertmanager 压住重复的，
+#: 其余是采集时加的
+_PLUMBING = frozenset({"alertname", "severity", "cause", "job", "origin", "prometheus"})
 
 
 def _object(
@@ -218,7 +221,9 @@ def _object(
             if (number := alert.values.get(v.column)) is not None
         ]
     else:
-        name = " / ".join(v for k, v in sorted(alert.labels.items()) if k not in _PLUMBING) or "—"
+        # 同一个名字可能占两个标签（service 就是 container），只写一次
+        shown = dict.fromkeys(v for k, v in sorted(alert.labels.items()) if k not in _PLUMBING)
+        name = " / ".join(shown) or "—"
     silence: SilenceOut | None = None
     if alert.silenced_until is not None and alert.silenced(now):
         silence = {
@@ -256,11 +261,13 @@ def _group(
     }
 
 
-def _told(row: Delivery, channels: dict[UUID, str]) -> ToldOut:
+def _told(told: Told, channels: dict[UUID, str]) -> ToldOut:
+    row = told.delivery
     return {
         "channel": channels.get(row.channel_uuid, "已删除的渠道"),
         "level": Level(row.level),
         "at": iso(row.last_at),
+        "status": told.status,
     }
 
 

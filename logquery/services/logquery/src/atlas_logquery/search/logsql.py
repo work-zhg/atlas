@@ -47,7 +47,9 @@ def to_logsql(f: LogFilter) -> str:
         value = _quoted(f.request_id)
         parts.append(f"(request_id:={value} or caused_by:={value})")
     if f.text:
-        value = _quoted(f.text)
+        # ★ 两边的 * 是「包含这一段」。不写就按词找：中文没有空格，一整句算一个词，搜「停机」
+        #   找不到「开始停机」
+        value = f"*{_quoted(f.text)}*"
         # 报错的堆栈在 exc 里，说明里常常只有一句「出错了」
         parts.append(f"(_msg:{value} or exc:{value})")
     if f.service:
