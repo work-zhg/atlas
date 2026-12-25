@@ -1,0 +1,63 @@
+# 告警的合并、压住、分发（observability-design.html 第 5、6 节）。由 observability.sh 放进 Secret。
+#
+# ★ 两条路：基础告警直接发到运维群，不经过别的服务（监控告警平台、数据库坏了也发得出去）；业务告警（标签
+#   origin="business"）只转给监控告警平台，由它按路由发。基础告警同时抄一份给平台，只为了以后能翻。
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ops
+  group_by: [alertname, service]
+  group_wait: 30s
+  group_interval: 1m
+  repeat_interval: 1h
+  routes:
+    # 平台只记一笔，隔多久再提醒由它自己定：这里催得勤没有用
+    - matchers: ['origin="business"']
+      receiver: platform
+      group_by: [config]
+      group_wait: 5s
+      group_interval: 30s
+      repeat_interval: 4h
+    - receiver: platform
+      group_wait: 5s
+      repeat_interval: 4h
+      continue: true
+    - matchers: ['severity="critical"']
+      receiver: ops
+    - matchers: ['severity="warning"']
+      receiver: ops
+      repeat_interval: 24h
+      active_time_intervals: [daytime]
+
+time_intervals:
+  - name: daytime
+    time_intervals:
+      - times: [{start_time: "09:00", end_time: "21:00"}]
+        location: Asia/Shanghai
+
+inhibit_rules:
+  # 靠它的服务跟着报错：起因已经在响，就不再响一遍
+  - source_matchers: ['alertname="服务不可用"']
+    target_matchers: ['alertname="请求出错多"']
+    equal: [cause]
+  - source_matchers: ['alertname="磁盘快满"']
+    target_matchers: ['alertname="磁盘偏满"']
+    equal: [node]
+  # 服务都没了，不用再说它的指标取不到
+  - source_matchers: ['alertname="服务不可用"']
+    target_matchers: ['alertname="指标取不到"']
+    equal: [service]
+
+templates: [/etc/alertmanager/message.tmpl]
+
+receivers:
+  - name: platform
+    webhook_configs:
+      - url: http://atlas-monitoring.atlas-system.svc.cluster.local:8150/internal/alerts
+        http_config: {authorization: {credentials_file: /etc/alertmanager/alert_token}}
+  - name: ops
+    # 没配运维群机器人（.env 的 ATLAS_OPS_BOT_URL）时，observability.sh 把下面整段去掉：只在平台的页面上看得到
+    webhook_configs:
+      - url_file: /etc/alertmanager/ops_bot_url
+        payload: __OPS_PAYLOAD__

@@ -1,20 +1,325 @@
-# 可观测性：命名空间，和监控告警平台写业务规则的那一份 ConfigMap。ATLAS_ALERTING=on 时 apply.sh 会放下去。
+# 可观测性（agent-platform/doc/design/observability-design.html）：指标库、告警、日志库、采集器、取数的小程序。
+# ATLAS_ALERTING=on 时由 deploy/local/observability.sh 部署（apply.sh 会调它），配置在 observability/ 目录。
 #
-# ★ Prometheus、Alertmanager、日志库、采集器不在这里：还没有写部署清单（方案见
-#   agent-platform/doc/design/observability-design.html 第 14 节）。它们要用这几个名字，两个服务才连得上：
-#     atlas-prometheus:9090      挂上 atlas-business-rules，文件变了自己重新加载
-#     atlas-alertmanager:9093    标签 origin="business" 的转给 atlas-monitoring 的 /internal/alerts
-#     atlas-victorialogs:9428
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: atlas-observability
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
-# ★ 故意不写 data：内容由监控告警服务写（business.yaml），这里再 apply 多少次也不会把它清掉
+# ★ 监控全停了，业务照常跑：服务不等它。内存都有上限，机器不够时 K8s 先停它们，不停业务（没有写 requests 以外的保证）。
+# ★ 都没有登录：只开 ClusterIP。看日志经「日志查询」、看告警经「监控告警」，那两个有登录和权限。
+#
+#   atlas-observability        指标库、告警、日志库、K8s 状态（普通用户，按 restricted 校验）
+#   atlas-observability-node   要读机器上的文件的两个：采集器、机器指标（00-namespaces.yaml 说明为什么分开）
+#
+# __xxx__ 由 observability.sh 换掉。
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: atlas-business-rules
   namespace: atlas-observability
+# ★ 故意不写 data：内容由监控告警服务写（business.yaml），这里再 apply 多少次也不会把它清掉
+---
+# ── 指标库 Prometheus ───────────────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: atlas-prometheus, namespace: atlas-observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: atlas-prometheus}
+rules:
+  - {apiGroups: [""], resources: [nodes, pods], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [nodes/metrics], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: atlas-prometheus}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: atlas-prometheus}
+subjects: [{kind: ServiceAccount, name: atlas-prometheus, namespace: atlas-observability}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: atlas-prometheus, namespace: atlas-observability}
+spec:
+  storageClassName: __STORAGE_CLASS__
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 4Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atlas-prometheus, namespace: atlas-observability}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  # 两个一起开会抢同一份数据
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: atlas-prometheus}}
+  template:
+    metadata: {labels: {app: atlas-prometheus}}
+    spec:
+      serviceAccountName: atlas-prometheus
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: prometheus
+          # ★ 升级时把 docker/service/Dockerfile 里 promtool 的版本一起改：发布规则前用它检查（test_observability.py 会查）
+          image: docker.io/prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+          args:
+            - --config.file=/etc/prometheus/prometheus.yaml
+            - --storage.tsdb.path=/data
+            - --storage.tsdb.retention.time=15d
+            - --storage.tsdb.retention.size=2GB
+            # 规则、配置变了自己重新加载。监控告警平台发布一条告警，最多等 3 分钟（rules.release_timeout_s）
+            - --config.auto-reload
+            - --config.auto-reload-interval=10s
+          ports: [{containerPort: 9090, name: http}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env: [{name: GOMEMLIMIT, value: 360MiB}]
+          startupProbe: {httpGet: {path: /-/ready, port: http}, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /-/ready, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /-/healthy, port: http}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 50m, memory: 140Mi}, limits: {memory: 400Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus, readOnly: true}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: config
+          # 合成一个目录：以后两份规则各自更新，互不影响
+          projected:
+            sources:
+              - configMap: {name: atlas-prometheus}
+              - configMap: {name: atlas-base-rules, items: [{key: base-rules.yaml, path: rules/base/base-rules.yaml}]}
+              # 刚装好时里面还没有 business.yaml
+              - configMap: {name: atlas-business-rules, optional: true, items: [{key: business.yaml, path: rules/business/business.yaml}]}
+        - {name: data, persistentVolumeClaim: {claimName: atlas-prometheus}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-prometheus, namespace: atlas-observability}
+spec:
+  selector: {app: atlas-prometheus}
+  ports: [{port: 9090, targetPort: http}]
+---
+# ── 告警 Alertmanager ──────────────────────────────────────────────
+# 存着静音、哪些已经发过：重启后不会把正在响的全部重发一遍
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: atlas-alertmanager, namespace: atlas-observability}
+spec:
+  storageClassName: __STORAGE_CLASS__
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 100Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atlas-alertmanager, namespace: atlas-observability}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: atlas-alertmanager}}
+  template:
+    metadata:
+      labels: {app: atlas-alertmanager}
+      # 它不会自己发现配置变了：变了就重启
+      annotations: {atlas/config: "__ALERTMANAGER_SUM__"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: alertmanager
+          image: docker.io/prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yaml
+            - --storage.path=/data
+            # 只有一个，不用和别的组成一组
+            - --cluster.listen-address=
+          ports: [{containerPort: 9093, name: http}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /-/ready, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /-/healthy, port: http}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 10m, memory: 40Mi}, limits: {memory: 96Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alertmanager, readOnly: true}
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: config, secret: {secretName: atlas-alertmanager}}
+        - {name: data, persistentVolumeClaim: {claimName: atlas-alertmanager}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-alertmanager, namespace: atlas-observability}
+spec:
+  selector: {app: atlas-alertmanager}
+  ports: [{port: 9093, targetPort: http}]
+---
+# ── 日志库 VictoriaLogs ────────────────────────────────────────────
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: atlas-victorialogs, namespace: atlas-observability}
+spec:
+  storageClassName: __STORAGE_CLASS__
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 4Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atlas-victorialogs, namespace: atlas-observability}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: atlas-victorialogs}}
+  template:
+    metadata: {labels: {app: atlas-victorialogs}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: victorialogs
+          image: docker.io/victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
+          args:
+            - -storageDataPath=/data
+            # 7 天或 3 GB，哪个先到就删最早的一天
+            - -retentionPeriod=7d
+            - -retention.maxDiskSpaceUsageBytes=3GiB
+            # 整个磁盘只剩这么多时停收：宁可少几行日志，也不让 K8s 在 85% 时删镜像
+            - -storage.minFreeDiskSpaceBytes=__LOGS_MIN_FREE_DISK__
+            - -memory.allowedPercent=60
+          ports: [{containerPort: 9428, name: http}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 50m, memory: 120Mi}, limits: {memory: 300Mi}}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: atlas-victorialogs}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-victorialogs, namespace: atlas-observability}
+spec:
+  selector: {app: atlas-victorialogs}
+  ports: [{port: 9428, targetPort: http}]
+---
+# ── K8s 状态 kube-state-metrics：副本齐不齐、重启几次、内存上限 ─────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: atlas-kube-state-metrics, namespace: atlas-observability}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: atlas-kube-state-metrics}
+# 只看这几种，碰不到 Secret、ConfigMap
+rules:
+  - {apiGroups: [""], resources: [pods, nodes], verbs: [list, watch]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: atlas-kube-state-metrics}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: atlas-kube-state-metrics}
+subjects: [{kind: ServiceAccount, name: atlas-kube-state-metrics, namespace: atlas-observability}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: atlas-kube-state-metrics, namespace: atlas-observability}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  selector: {matchLabels: {app: atlas-kube-state-metrics}}
+  template:
+    metadata: {labels: {app: atlas-kube-state-metrics}}
+    spec:
+      serviceAccountName: atlas-kube-state-metrics
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
+          args:
+            - --resources=pods,nodes,deployments,statefulsets,daemonsets
+            # 沙箱和命令行会话的 Pod 数量没有上限，不看
+            - --namespaces-denylist=atlas-sbx,atlas-cli
+            - --metric-allowlist=kube_(deployment_spec_replicas|deployment_status_replicas_available|statefulset_replicas|statefulset_status_replicas_ready|daemonset_status_number_unavailable|pod_container_status_restarts_total|pod_container_status_last_terminated_reason|pod_container_resource_limits|pod_container_resource_requests|node_status_condition)
+          ports: [{containerPort: 8080, name: http}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /readyz, port: 8081}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /livez, port: http}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: atlas-kube-state-metrics, namespace: atlas-observability}
+spec:
+  selector: {app: atlas-kube-state-metrics}
+  ports: [{port: 8080, targetPort: http}]
+---
+# ── 机器指标 node-exporter：磁盘、内存、CPU ─────────────────────────────
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: atlas-node-exporter, namespace: atlas-observability-node}
+spec:
+  revisionHistoryLimit: 1
+  selector: {matchLabels: {app: atlas-node-exporter}}
+  template:
+    metadata: {labels: {app: atlas-node-exporter}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: node-exporter
+          image: docker.io/prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+          args:
+            - --path.rootfs=/host
+            - --collector.disable-defaults
+            - --collector.cpu
+            - --collector.meminfo
+            - --collector.loadavg
+            - --collector.diskstats
+            - --collector.filesystem
+            # 容器自己的挂载点有几百个，只看机器真的磁盘
+            - --collector.filesystem.mount-points-include=^/(data.*)?$
+          ports: [{containerPort: 9100, name: metrics}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /, port: metrics}, periodSeconds: 10}
+          resources: {requests: {cpu: 10m, memory: 20Mi}, limits: {memory: 64Mi}}
+          volumeMounts: [{name: root, mountPath: /host, readOnly: true, mountPropagation: HostToContainer}]
+      volumes: [{name: root, hostPath: {path: /}}]
+---
+# ── 采集器：每台机器一个，读容器的日志文件 ──────────────────────────────────
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: atlas-log-collector, namespace: atlas-observability-node}
+spec:
+  revisionHistoryLimit: 1
+  selector: {matchLabels: {app: atlas-log-collector}}
+  template:
+    metadata:
+      labels: {app: atlas-log-collector}
+      annotations: {atlas/config: "__COLLECTOR_SUM__"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # ★ 日志文件只有 root 能读。特权全去掉、日志目录只读：除了自己那个目录，什么都写不了
+      securityContext: {runAsUser: 0, runAsGroup: 0, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: collector
+          image: docker.io/otel/opentelemetry-collector-k8s:0.160.0@sha256:76d7a04f2291da1d8b7ce259468d09f0f9f44f71f67a5737539f64ca82b5bdb1
+          args: [--config=/etc/collector/log-collector.yaml]
+          ports: [{containerPort: 8888, name: metrics}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env: [{name: GOMEMLIMIT, value: 200MiB}]
+          readinessProbe: {httpGet: {path: /, port: 13133}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /, port: 13133}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 50m, memory: 120Mi}, limits: {memory: 256Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/collector, readOnly: true}
+            - {name: pods, mountPath: /var/log/pods, readOnly: true}
+            - {name: gateway, mountPath: /var/log/atlas-gateway, readOnly: true}
+            - {name: state, mountPath: /var/lib/atlas-log-collector}
+      volumes:
+        - {name: config, configMap: {name: atlas-log-collector}}
+        - {name: pods, hostPath: {path: /var/log/pods}}
+        # 本机没有 API 网关，建一个空目录
+        - {name: gateway, hostPath: {path: /var/log/atlas-gateway, type: DirectoryOrCreate}}
+        - {name: state, hostPath: {path: /var/lib/atlas-log-collector, type: DirectoryOrCreate}}
