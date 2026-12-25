@@ -3,11 +3,12 @@
 #   python -m atlas_mcpgateway service --platform add --file - < 本文件
 #
 # ★ 设计见 c4-model/teamflow/dynamic/dynamic-agent-form.html：能不能调、怎么调由 MCP 定义（这里的工具
-#   定义；平台服务公开，挂了这个服务的智能体就能用），改什么按表单规则（TeamFlow 查，和人改一样）。
+#   定义），改什么按表单规则（TeamFlow 查，和人改一样）。
 # ★ 传递调用者身份：网关给 TeamFlow 写 X-Auth-Uid（数字员工）、X-Uid（使用者）、X-Tenant-Id，并照转
 #   X-Thread-Id —— TeamFlow 按会话号找到数字员工所在的节点，核对就是这个节点锁定的数字员工。
 # ★ 和流程页用的是同一个接口：按字段名称传、值用给人看的写法，确认卡片上人看得懂。
-# ★ 智能体要在 Agent 平台里挂上这个服务（服务名 teamflow）：团队接入数字员工时 TeamFlow 会提示没挂的。
+# ★ 不用在智能体上配：TeamFlow 建节点会话时告诉 Agent 平台附带这个服务（按服务名 teamflow），会话的每一轮
+#   自动装上这两个工具。所以这里的服务名不能改，要改和 collab/atlas.py 的 MCP_SERVICE 一起改。
 kind: rest
 name: teamflow
 display_name: AI TeamFlow

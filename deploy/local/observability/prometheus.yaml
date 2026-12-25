@@ -1,0 +1,81 @@
+# 指标库的配置（agent-platform/doc/design/observability-design.html 第 4 节）。
+# ★ 30 秒一次：告警最短也要看 1～2 分钟；再密一倍，15 天就超过 2 GB 的上限了。
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+# base 随部署更新；business 由监控告警平台写（ConfigMap atlas-business-rules），两边互相碰不到
+rule_files:
+  - /etc/prometheus/rules/base/*.yaml
+  - /etc/prometheus/rules/business/*.yaml
+
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["atlas-alertmanager:9093"]}]
+
+scrape_configs:
+  # 后端服务：每个 Pod 的 metrics 端口（9464）。新加的服务不用在这里登记
+  - job_name: services
+    kubernetes_sd_configs: [{role: pod, namespaces: {names: [atlas-system]}}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep}
+      # 跑完的、正在退出的不取：滚动更新时会误报「取不到」
+      - {source_labels: [__meta_kubernetes_pod_phase], regex: Succeeded|Failed, action: drop}
+      - {source_labels: [__meta_kubernetes_pod_label_app], regex: atlas-(.+), target_label: service}
+      # Deployment 叫 atlas-server，别的地方（日志、调用方记的 target）都叫 agent
+      - {source_labels: [service], regex: server, target_label: service, replacement: agent}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: instance}
+    metric_relabel_configs:
+      # Python 自带的这几种用不上，一个服务要占几十条线
+      - {source_labels: [__name__], regex: (python_.+|.+_created), action: drop}
+
+  # 每个容器用了多少内存、CPU（kubelet 自带）
+  # ★ 不核对 kubelet 的证书：它默认是自己签的。走 API Server 转发能核对，但那要给「代理到节点」的权限，等于能在
+  #   任何 Pod 里执行命令；这里只给「看节点指标」
+  - job_name: containers
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+    tls_config: {insecure_skip_verify: true}
+    kubernetes_sd_configs: [{role: node}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_node_name], target_label: node}
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: container_(memory_rss|memory_working_set_bytes|cpu_usage_seconds_total|cpu_cfs_throttled_seconds_total)
+        action: keep
+      # 没有容器名的是整个 Pod、整个节点的合计，会和各容器重复算
+      - {source_labels: [container], regex: .+, action: keep}
+      # 用户的沙箱和命令行会话数量没有上限，不收
+      - {source_labels: [namespace], regex: atlas-(sbx|cli), action: drop}
+      - {regex: (id|name|image), action: labeldrop}
+
+  # Pod 重启几次、内存上限是多少、副本齐不齐
+  - job_name: kubernetes
+    # 它替别的对象报数：标签（namespace、pod……）以它给的为准
+    honor_labels: true
+    static_configs: [{targets: ["atlas-kube-state-metrics:8080"]}]
+
+  # 机器：磁盘、内存、CPU
+  - job_name: node
+    kubernetes_sd_configs: [{role: pod, namespaces: {names: [atlas-observability-node]}}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_app], regex: atlas-node-exporter, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_node_name], target_label: node}
+
+  # 监控自己
+  - job_name: observability
+    static_configs:
+      - {targets: ["localhost:9090"], labels: {service: prometheus}}
+      - {targets: ["atlas-alertmanager:9093"], labels: {service: alertmanager}}
+      - {targets: ["atlas-victorialogs:9428"], labels: {service: victorialogs}}
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: (go_.+|.+_bucket), action: drop}
+  - job_name: log-collector
+    kubernetes_sd_configs: [{role: pod, namespaces: {names: [atlas-observability-node]}}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_app], regex: atlas-log-collector, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_node_name], target_label: node}
+      - {target_label: service, replacement: log-collector}

@@ -2,11 +2,11 @@
 
 见 c4-model/agent/native-runtime/code-native-runtime-turn.html。
 
-CapabilityAssembly 只编排、不实现。顺序固定：模型先于一切（with_models）→ 展开知识集
-（with_knowledge）→ 段内共享的资源（记忆、沙箱供给器、工作区）→ 按固定顺序问三个能力领域
-要本段的东西 —— 工具面（tool_surface.py）、挂起与人机协作（collaboration.py）、上下文管理
-（context_manager.py）—— 交给 GraphBuilder 建图（纯函数，中间件按槽位排）。新增一种
-能力只改对应领域，不改这里。
+CapabilityAssembly 只编排、不实现。顺序固定：模型先于一切（with_models）→ 会话附带的平台服务
+（with_platform_services）→ 展开知识集（with_knowledge）→ 段内共享的资源（记忆、沙箱供给器、
+工作区）→ 按固定顺序问三个能力领域要本段的东西 —— 工具面（tool_surface.py）、挂起与人机协作
+（collaboration.py）、上下文管理（context_manager.py）—— 交给 GraphBuilder 建图（纯函数，
+中间件按槽位排）。新增一种能力只改对应领域，不改这里。
 
 它由组合根（executor/compose.py）构造，不认识执行器；委派只拿到入队这一个回调。
 """
@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
 from atlas_agent.providers.knowledge import KnowledgeService
+from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.sandbox.component import SandboxComponent
 from atlas_agent.sandbox.native import WorkspaceRef
 
@@ -256,6 +257,26 @@ class CapabilityAssembly:
         endpoint = gateway.for_session(segment.thread_id)
         models = RunModels(endpoint, {m.name: m for m in key.models})
         return dataclasses.replace(segment, spec=spec, models=models)
+
+    async def with_platform_services(
+        self,
+        segment: Segment,
+        *,
+        redis: RedisClient,
+        notices: list[tuple[EventType, dict[str, Any]]] | None = None,
+    ) -> Segment:
+        """建会话的业务应用附带的平台服务（thread.platform_services）：把它们的工具加进 spec。
+
+        ★ 在建图之前改 spec，不在装工具时另加：提示词里的 MCP 说明、工具事件标的来源都按
+          spec.tool_names 算。每段都重新加，不写回智能体的配置。
+        """
+        services = segment.thread.platform_services or ()
+        spec, skipped = await McpToolset(self._settings, redis).attach(
+            segment.spec, services, agent_id=segment.thread.agent_uuid
+        )
+        if notices is not None:
+            notices.extend(skipped)
+        return dataclasses.replace(segment, spec=spec)
 
     async def with_browser(self, segment: Segment) -> Segment:
         """开了浏览器：沙箱规格换成浏览器沙箱镜像、带 browser 属性，技能里加上浏览器技能

@@ -1,0 +1,97 @@
+# 采集器：读本机每个容器的日志、API 网关的访问日志，送进日志库（observability-design.html 第 8 节）。
+#
+# 送进去以后有哪些字段（日志查询按它们搜，logquery/services/logquery/src/atlas_logquery/search）：
+#   _msg 说明　service 哪个服务　level 级别　request_id、caused_by 编号　exc 报错堆栈；其余原样
+extensions:
+  # 读到哪了、日志库停的时候攒着的，都放在机器的磁盘上：重启、日志库停一会儿都不丢
+  file_storage: {directory: /var/lib/atlas-log-collector, create_directory: true}
+  health_check: {endpoint: "0.0.0.0:13133"}
+
+receivers:
+  file_log/pods:
+    include: [/var/log/pods/*/*/*.log]
+    # 用户的沙箱和命令行会话：里面是用户自己的代码和数据，不进运维的库。日志库自己的也不收：写一行又生出一行
+    exclude:
+      - /var/log/pods/atlas-sbx_*/*/*.log
+      - /var/log/pods/atlas-cli_*/*/*.log
+      - /var/log/pods/opensandbox-dataplane_*/*/*.log
+      - /var/log/pods/atlas-observability_atlas-victorialogs-*/*/*.log
+      - /var/log/pods/atlas-observability-node_atlas-log-collector-*/*/*.log
+    # 第一次装时不补收以前的；装好以后新出现的容器从头读
+    start_at: end
+    include_file_name: false
+    include_file_path: true
+    storage: file_storage
+    operators:
+      # 拆开 K8s 加的外壳，从文件路径认出是哪个 Pod
+      - type: container
+      # 自己的服务一行是一个 JSON；别人的格式原样存整行
+      - {type: json_parser, if: 'body matches "^\\{.*\\}\\s*$"', parse_from: body, on_error: send_quiet}
+      - type: time_parser
+        if: 'attributes.ts != nil'
+        parse_from: attributes.ts
+        layout_type: gotime
+        layout: "2006-01-02T15:04:05.999999999Z07:00"
+        on_error: send_quiet
+      - {type: move, if: 'attributes.msg != nil', from: attributes.msg, to: body}
+      - {type: remove, if: 'attributes.ts != nil', field: attributes.ts}
+      - {type: add, if: 'attributes.service == nil', field: attributes.service, value: 'EXPR(resource["k8s.container.name"])'}
+
+  file_log/gateway:
+    include: [/var/log/atlas-gateway/access.log]
+    start_at: end
+    include_file_name: false
+    storage: file_storage
+    operators:
+      - {type: json_parser, parse_from: body, on_error: send_quiet}
+      - type: time_parser
+        if: 'attributes.time != nil'
+        parse_from: attributes.time
+        layout_type: gotime
+        layout: "2006-01-02T15:04:05Z07:00"
+        on_error: send_quiet
+      - {type: remove, if: 'attributes.time != nil', field: attributes.time}
+      - {type: add, field: attributes.service, value: gateway}
+      - type: add
+        field: attributes.level
+        value: 'EXPR(int(attributes.status ?? 0) >= 500 ? "ERROR" : "INFO")'
+      - type: add
+        if: 'attributes.method != nil'
+        field: body
+        value: 'EXPR(attributes.method + " " + (attributes.path ?? attributes.route ?? "") + " → " + string(int(attributes.status ?? 0)))'
+
+processors:
+  memory_limiter: {check_interval: 1s, limit_mib: 200, spike_limit_mib: 50}
+  # ★ 服务本来就不写口令、令牌；这里按字段名再删一遍，防漏。input_tokens 这种用量不受影响
+  transform/redact:
+    error_mode: ignore
+    log_statements:
+      - delete_matching_keys(log.attributes, "(?i)^(.*[_.-])?(password|passwd|secret|token|authorization|api_?key|cookie)$")
+      - delete_key(resource.attributes, "k8s.pod.uid")
+      - delete_key(resource.attributes, "k8s.container.restart_count")
+      - delete_key(log.attributes, "log.file.path")
+      - delete_key(log.attributes, "logtag")
+  batch: {timeout: 2s, send_batch_size: 2000}
+
+exporters:
+  otlp_http:
+    logs_endpoint: http://atlas-victorialogs.atlas-observability.svc.cluster.local:9428/insert/opentelemetry/v1/logs
+    headers:
+      VL-Stream-Fields: "service,k8s.namespace.name,k8s.pod.name,k8s.container.name"
+      # 协议自带、我们没填过的：每行都是一样的空话
+      VL-Ignore-Fields: "scope.name,scope.version,severity_number,severity_text,severity"
+    # 日志库停了就一直等，最多攒 500 MB；满了丢最旧的一批，不拖累服务
+    retry_on_failure: {enabled: true, max_elapsed_time: 0s}
+    sending_queue: {enabled: true, storage: file_storage, sizer: bytes, queue_size: 500000000, num_consumers: 2}
+
+service:
+  extensions: [file_storage, health_check]
+  telemetry:
+    logs: {level: warn}
+    metrics:
+      readers: [{pull: {exporter: {prometheus: {host: 0.0.0.0, port: 8888}}}}]
+  pipelines:
+    logs:
+      receivers: [file_log/pods, file_log/gateway]
+      processors: [memory_limiter, transform/redact, batch]
+      exporters: [otlp_http]

@@ -8120,6 +8120,7 @@ export interface components {
             memory?: ("on" | "off") | null;
             workspace_dir?: string | null;
             app_workspace?: string | null;
+            platform_services?: string[];
             device_id?: string | null;
             project_dir?: string | null;
         };

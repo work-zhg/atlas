@@ -199,11 +199,10 @@ async def test_agent_cards_and_sync_ask_atlas_once() -> None:
     env = await setup_project(w)
     li, team = w.as_("li"), env["team"]["id"]
     dev = env["agents"]["dev"]
-    w.atlas.agents[dev["atlas_agent_id"]].update(skills=["代码评审"], mcp_servers=[])
+    w.atlas.agents[dev["atlas_agent_id"]].update(skills=["代码评审"])
     cards = ok(await li.get(f"/api/v1/teams/{team}/agents/cards"))
     assert set(cards) == {a["id"] for a in env["agents"].values()}
     assert cards[dev["id"]]["skills"] == ["代码评审"]
-    assert cards[dev["id"]]["has_form_tools"] is False
     # 何总在 Agent 平台里看不到这些数字员工：没有卡片，不报错
     assert ok(await w.as_("he").get(f"/api/v1/teams/{team}/agents/cards")) == {}
 

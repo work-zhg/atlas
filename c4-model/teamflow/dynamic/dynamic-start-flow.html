@@ -343,7 +343,7 @@
       "description": "第一次投递：先建会话（数字员工，工作目录 = 流程空间），再开 run 发开工指令（幂等键 = 指令号），记 run 号",
       "technology": "JSON/HTTP（X-Uid = 发起人）",
       "details": {
-        "note": "Atlas 建会话时按会话建沙箱、挂到 /space。之后节点页的对话组件直连 Agent 平台看数字员工干活，见 dynamic-agent-session.html。"
+        "note": "Atlas 建会话时按会话建沙箱、挂到 /space；会话附带平台服务 teamflow，数字员工据此读、改流程表单。之后节点页的对话组件直连 Agent 平台看数字员工干活，见 dynamic-agent-session.html。"
       }
     }
   ]

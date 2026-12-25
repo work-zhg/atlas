@@ -157,7 +157,7 @@ async def _segment_context(
     """原生智能体装配一段时交给 MCP 工具的身份（以 Agent 为权限：按数字员工判）。"""
     seen: list[CallContext] = []
 
-    async def tools(_self: Any, _spec: Any, ctx: CallContext, *, agent_id: UUID) -> Any:
+    async def tools(_self: Any, _spec: Any, ctx: CallContext, **_kw: Any) -> Any:
         seen.append(ctx)
         return [], [], None
 
@@ -166,7 +166,9 @@ async def _segment_context(
         spec=None,
         knowledge=None,
         thread_id=uuid4(),
-        thread=SimpleNamespace(created_by_uuid=UUID(TEST_USER), agent_uuid=uuid4()),
+        thread=SimpleNamespace(
+            created_by_uuid=UUID(TEST_USER), agent_uuid=uuid4(), platform_services=None
+        ),
     )
     settings = get_settings().model_copy(update={"mcp_identity_grant_secret": SecretStr(secret)})
     use_identity(CallIdentity(uid=UUID(TEST_USER), auth_uid=employee))

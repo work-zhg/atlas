@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from atlas_base import utcnow
+from atlas_base import utcnow, uuid7
 from prometheus_client.core import GaugeMetricFamily, Metric
 from prometheus_client.registry import Collector
 from sqlalchemy import func, or_, select, update
@@ -40,7 +40,7 @@ from ..settings import MonitoringSettings, day_hours
 from .model import Channel, Delivery, MessageStatus, Outgoing
 from .senders import Sender, SendFailed
 
-__all__ = ["FailureBoard", "NotifyService"]
+__all__ = ["FailureBoard", "NotifyService", "Told"]
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,15 @@ class _Batch:
     level: Level
     config_uuid: UUID
     alerts: list[Alert] = field(default_factory=list)
+    deliveries: list[Delivery] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Told:
+    """通知过谁，那一条消息发出去了没有。"""
+
+    delivery: Delivery
+    status: MessageStatus
 
 
 class FailureBoard(Collector):
@@ -169,10 +178,12 @@ class NotifyService:
                     s.add(last)
                     told[(alert.alert_uuid, key)] = last
                 last.last_at = now
-                batches.setdefault(
+                batch = batches.setdefault(
                     (alert.config_uuid, key),
                     _Batch(definition, channel, route.level, alert.config_uuid),
-                ).alerts.append(alert)
+                )
+                batch.alerts.append(alert)
+                batch.deliveries.append(last)
         self._put(s, batches.values(), now, recovered=False)
 
     def _due(self, route: Route, last: Delivery | None, now: datetime) -> bool:
@@ -239,8 +250,12 @@ class NotifyService:
                 link=f"{page}/alerts" if page else "",
                 recovered=recovered,
             )
+            message_uuid = uuid7()
+            for delivery in batch.deliveries:
+                delivery.message_uuid = message_uuid
             s.add(
                 Outgoing(
+                    message_uuid=message_uuid,
                     channel_uuid=batch.channel.channel_uuid,
                     channel_name=batch.channel.name,
                     config_uuid=batch.config_uuid,
@@ -357,13 +372,18 @@ class NotifyService:
             row.next_try_at = self._clock()
             return True
 
-    async def told(self, alert_uuids: Sequence[UUID]) -> dict[UUID, list[Delivery]]:
-        """这几个对象通知过谁。"""
+    async def told(self, alert_uuids: Sequence[UUID]) -> dict[UUID, list[Told]]:
+        """这几个对象通知过谁、发出去了没有。"""
         async with self._sessions() as s:
-            rows = await s.scalars(
-                select(Delivery).where(Delivery.alert_uuid.in_(alert_uuids)).order_by(Delivery.id)
+            rows = await s.execute(
+                select(Delivery, Outgoing.status)
+                .outerjoin(Outgoing, Outgoing.message_uuid == Delivery.message_uuid)
+                .where(Delivery.alert_uuid.in_(alert_uuids))
+                .order_by(Delivery.id)
             )
-            found: dict[UUID, list[Delivery]] = {}
-            for row in rows:
-                found.setdefault(row.alert_uuid, []).append(row)
+            found: dict[UUID, list[Told]] = {}
+            for delivery, status in rows:
+                # 消息过了保留期已经清掉：早就发完了
+                one = Told(delivery, MessageStatus(status or MessageStatus.SENT))
+                found.setdefault(delivery.alert_uuid, []).append(one)
             return found

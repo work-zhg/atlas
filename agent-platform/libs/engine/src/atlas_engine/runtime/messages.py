@@ -37,6 +37,7 @@ from atlas_engine.contracts.messages import (
     KIND_TOOL_RESULT,
     StoredLike,
     StoredMessage,
+    content_blocks,
     interrupted_block,
 )
 from atlas_engine.kernel.context import SUMMARY_PREFIX
@@ -174,15 +175,9 @@ def _seal_dangling_tool_calls(
 
 
 def _preserved_blocks(content: Any) -> list[dict[str, Any]]:
-    """content → 可原样保留的 blocks。str 形态包成一个 text block。"""
-    if isinstance(content, str):
-        return [{"type": "text", "text": content}] if content else []
-    if not isinstance(content, list):
-        return []
+    """content → 可原样保留的 blocks。"""
     return [
-        dict(block)
-        for block in content
-        if isinstance(block, dict) and block.get("type") in _PRESERVED_BLOCKS
+        dict(block) for block in content_blocks(content) if block.get("type") in _PRESERVED_BLOCKS
     ]
 
 

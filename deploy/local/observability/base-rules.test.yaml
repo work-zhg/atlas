@@ -1,0 +1,173 @@
+# 每条基础告警两份假数据：一份该响，一份不该响。make alerts-check 用 promtool 跑它。
+rule_files: [base-rules.yaml]
+evaluation_interval: 30s
+
+tests:
+  # ── 服务不可用、依赖服务不可用
+  - interval: 30s
+    input_series:
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-usercenter"}', values: '0x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-usercenter"}', values: '2x20'}
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-server"}', values: '0x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-server"}', values: '1x20'}
+      # 少一个副本、特意缩到 0 的都不算
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-report"}', values: '1x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-report"}', values: '2x20'}
+      - {series: 'kube_deployment_status_replicas_available{namespace="atlas-system", deployment="atlas-kms"}', values: '0x20'}
+      - {series: 'kube_deployment_spec_replicas{namespace="atlas-system", deployment="atlas-kms"}', values: '0x20'}
+      - {series: 'kube_statefulset_status_replicas_ready{namespace="atlas-infra", statefulset="redis"}', values: '0x20'}
+      - {series: 'kube_statefulset_replicas{namespace="atlas-infra", statefulset="redis"}', values: '1x20'}
+      - {series: 'kube_statefulset_status_replicas_ready{namespace="atlas-infra", statefulset="postgres"}', values: '1x20'}
+      - {series: 'kube_statefulset_replicas{namespace="atlas-infra", statefulset="postgres"}', values: '1x20'}
+    alert_rule_test:
+      - {alertname: 服务不可用, eval_time: 1m, exp_alerts: []}
+      - alertname: 服务不可用
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: {severity: critical, service: usercenter, cause: usercenter}
+            exp_annotations: {summary: usercenter 一个可用的副本都没有，用到它的功能都不能用}
+          # 日志、调用记录里它叫 agent
+          - exp_labels: {severity: critical, service: agent, cause: agent}
+            exp_annotations: {summary: agent 一个可用的副本都没有，用到它的功能都不能用}
+      - alertname: 依赖服务不可用
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {severity: critical, service: redis}
+            exp_annotations: {summary: redis（数据库、Redis、对象存储、向量库之一）没有在运行，依赖它的服务会报错}
+
+  # ── 容器反复重启：15 分钟 3 次响，2 次不响；沙箱里的不管
+  - interval: 1m
+    input_series:
+      - {series: 'kube_pod_container_status_restarts_total{namespace="atlas-system", pod="a", container="report"}', values: '0 0 1 1 2 2 3 3x20'}
+      - {series: 'kube_pod_container_status_restarts_total{namespace="atlas-system", pod="b", container="kms"}', values: '0 0 1 1 2 2 2 2x20'}
+      - {series: 'kube_pod_container_status_restarts_total{namespace="atlas-sbx", pod="c", container="sandbox"}', values: '0 1 2 3 4 5 6 7x20'}
+    alert_rule_test:
+      - alertname: 容器反复重启
+        eval_time: 14m
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: atlas-system, container: report, service: report}
+            exp_annotations: {summary: atlas-system 的 report 15 分钟内重启了 3 次}
+
+  # ── 指标取不到：一个副本取得到就不算
+  - interval: 30s
+    input_series:
+      - {series: 'up{job="services", service="skill", instance="a"}', values: '0x20'}
+      - {series: 'up{job="services", service="report", instance="a"}', values: '0x20'}
+      - {series: 'up{job="services", service="report", instance="b"}', values: '1x20'}
+    alert_rule_test:
+      - {alertname: 指标取不到, eval_time: 4m, exp_alerts: []}
+      - alertname: 指标取不到
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels: {severity: warning, job: services, service: skill}
+            exp_annotations: {summary: services / skill 的指标 5 分钟取不到：它的告警这段时间不会响}
+
+  # ── 请求出错多：报表每分钟 48 个请求失败 3 个（6.25%），调的全是用户中心
+  - interval: 1m
+    input_series:
+      - {series: 'http_requests_total{job="services", service="report", status="200"}', values: '0+45x20'}
+      - {series: 'http_requests_total{job="services", service="report", status="500"}', values: '0+3x20'}
+      - {series: 'http_client_requests_total{job="services", service="report", target="usercenter", outcome="unreachable"}', values: '0+3x20'}
+      - {series: 'http_client_requests_total{job="services", service="report", target="kms", outcome="ok"}', values: '0+30x20'}
+      # 3 个里失败 2 个：比例高，但太少
+      - {series: 'http_requests_total{job="services", service="kms", status="200"}', values: '0 1 1x20'}
+      - {series: 'http_requests_total{job="services", service="kms", status="500"}', values: '0 1 2 2x20'}
+      # 自己出的错，没有打给谁
+      - {series: 'http_requests_total{job="services", service="skill", status="500"}', values: '0+5x20'}
+      # 4xx 是调用方的问题
+      - {series: 'http_requests_total{job="services", service="usercenter", status="403"}', values: '0+50x20'}
+    alert_rule_test:
+      - alertname: 请求出错多
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels: {severity: critical, service: report, cause: usercenter}
+            exp_annotations: {summary: report 最近 5 分钟有 6.25% 的请求出错}
+          - exp_labels: {severity: critical, service: skill, cause: skill}
+            exp_annotations: {summary: skill 最近 5 分钟有 100% 的请求出错}
+
+  # ── 请求变慢：都在 3～5 秒之间；请求少的不算
+  - interval: 1m
+    input_series:
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="report", le="3"}', values: '0x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="report", le="5"}', values: '0+10x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="report", le="+Inf"}', values: '0+10x30'}
+      - {series: 'http_request_duration_seconds_count{job="services", service="report"}', values: '0+10x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="kms", le="3"}', values: '0x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="kms", le="5"}', values: '0+1x30'}
+      - {series: 'http_request_duration_seconds_bucket{job="services", service="kms", le="+Inf"}', values: '0+1x30'}
+      - {series: 'http_request_duration_seconds_count{job="services", service="kms"}', values: '0+1x30'}
+    alert_rule_test:
+      - alertname: 请求变慢
+        eval_time: 25m
+        exp_alerts:
+          - exp_labels: {severity: warning, service: report}
+            exp_annotations: {summary: report 最慢的 5% 请求超过了 4.9s}
+
+  # ── 磁盘：a 用了 82%，b 用了 76%，c 用了 50%
+  - interval: 1m
+    input_series:
+      - {series: 'node_filesystem_avail_bytes{job="node", node="a", mountpoint="/"}', values: '18x5'}
+      - {series: 'node_filesystem_size_bytes{job="node", node="a", mountpoint="/"}', values: '100x5'}
+      - {series: 'node_filesystem_avail_bytes{job="node", node="b", mountpoint="/"}', values: '24x5'}
+      - {series: 'node_filesystem_size_bytes{job="node", node="b", mountpoint="/"}', values: '100x5'}
+      - {series: 'node_filesystem_avail_bytes{job="node", node="c", mountpoint="/"}', values: '50x5'}
+      - {series: 'node_filesystem_size_bytes{job="node", node="c", mountpoint="/"}', values: '100x5'}
+    alert_rule_test:
+      - alertname: 磁盘快满
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {severity: critical, node: a}
+            exp_annotations: {summary: 机器 a 的磁盘用了 82%。到 85% K8s 会删镜像、停 Pod}
+      - alertname: 磁盘偏满
+        eval_time: 1m
+        exp_alerts:
+          # a 的这一条由 Alertmanager 压住（alertmanager.yaml 的 inhibit_rules）
+          - exp_labels: {severity: warning, node: a}
+            exp_annotations: {summary: 机器 a 的磁盘用了 82%}
+          - exp_labels: {severity: warning, node: b}
+            exp_annotations: {summary: 机器 b 的磁盘用了 76%}
+
+  # ── 内存、连接池
+  - interval: 1m
+    input_series:
+      - {series: 'container_memory_rss{namespace="atlas-system", pod="a", container="report", node="n"}', values: '95x20'}
+      - {series: 'kube_pod_container_resource_limits{namespace="atlas-system", pod="a", container="report", resource="memory", unit="byte"}', values: '100x20'}
+      - {series: 'container_memory_rss{namespace="atlas-infra", pod="q", container="qdrant", node="n"}', values: '19x20'}
+      - {series: 'kube_pod_container_resource_limits{namespace="atlas-infra", pod="q", container="qdrant", resource="memory", unit="byte"}', values: '100x20'}
+      - {series: 'db_pool_connections_in_use{job="services", service="report", instance="a"}', values: '28x20'}
+      - {series: 'db_pool_connections_limit{job="services", service="report", instance="a"}', values: '30x20'}
+      - {series: 'db_pool_connections_in_use{job="services", service="kms", instance="a"}', values: '3x20'}
+      - {series: 'db_pool_connections_limit{job="services", service="kms", instance="a"}', values: '30x20'}
+    alert_rule_test:
+      - alertname: 内存快满
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: atlas-system, container: report, service: report}
+            exp_annotations: {summary: atlas-system 的 report 用到了内存上限的 95%，再涨会被重启}
+      - alertname: 数据库连接快用完
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels: {severity: warning, service: report}
+            exp_annotations: {summary: report 用着连接池的 93.33%，再多的请求要排队}
+
+  # ── 后台任务、业务告警自己坏了
+  - interval: 1m
+    input_series:
+      - {series: 'job_consecutive_failures{job="services", service="agent", exported_job="run.reclaim"}', values: '3x5'}
+      - {series: 'job_consecutive_failures{job="services", service="agent", exported_job="events.cleanup"}', values: '2x5'}
+      - {series: 'sql_metric_consecutive_failures{service="monitoring", name="模型费用"}', values: '3x5'}
+      - {series: 'sql_metric_consecutive_failures{service="monitoring", name="额度"}', values: '2x5'}
+      - {series: 'notify_consecutive_failures{service="monitoring", channel="财务组"}', values: '4x5'}
+    alert_rule_test:
+      - alertname: 后台任务连续失败
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {severity: warning, service: agent, job_name: run.reclaim}
+            exp_annotations: {summary: agent 的后台任务 run.reclaim 连着失败了 3 次}
+      - alertname: 业务告警失灵
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {severity: warning, service: monitoring, name: 模型费用}
+            exp_annotations: {summary: 「模型费用」连着 3 次没成：该响的业务告警现在不会响，或者发不出去}
+          - exp_labels: {severity: warning, service: monitoring, name: 通知渠道 财务组}
+            exp_annotations: {summary: 「通知渠道 财务组」连着 4 次没成：该响的业务告警现在不会响，或者发不出去}

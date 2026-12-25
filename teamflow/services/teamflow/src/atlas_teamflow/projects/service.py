@@ -171,20 +171,6 @@ class ProjectService:
         """模板 → 绑了它、还没归档的项目名（模板列表的卡片上显示用在哪几个项目）。"""
         return await self.repo.projects_using(template_uuids)
 
-    async def agents_on_form_templates(self, team_uuid: UUID) -> set[UUID]:
-        """本团队还没归档的项目里，担任了带表单模板（最新发布版有表单字段）某个角色的数字员工
-        （tf_team_agent.uuid）。
-
-        团队页据此提示「还不能读、改流程信息」：这件事只和带表单的模板有关，别的数字员工不提示
-        （TeamFlow 走查 2026-12-16 #8）。
-        """
-        by_template = await self.repo.agents_by_template(team_uuid)
-        out: set[UUID] = set()
-        for tid, v in (await self.templates.latest_published_many(by_template)).items():
-            if FlowStructure(v.structure).form.fields:
-                out |= by_template[tid]
-        return out
-
     async def bind(
         self, project_uuid: UUID, template_uuid: UUID, *, actor: UUID
     ) -> TemplateBinding:

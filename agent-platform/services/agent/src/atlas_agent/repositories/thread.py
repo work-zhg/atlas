@@ -226,12 +226,15 @@ class ThreadRepository:
         workspace_dir: str | None = None,
         owner: tuple[UUID, str] | None = None,
         app_workspace: UUID | None = None,
+        platform_services: Sequence[str] = (),
     ) -> Thread:
         """workspace_dir：工作目录（相对文件主体的 files/，调用方已校验）。不给就是 workspace；
         子会话一律用父会话的（整棵会话树一个工作目录）。建会话时就落表，之后不变。
 
         owner：文件主体和种类（AuthSubjectPolicy 定的），不给 = 创建人、以人为权限；app_workspace：
-        用的应用工作空间（调用方已校验能挂）。子会话这两样也照搬父会话的。"""
+        用的应用工作空间（调用方已校验能挂）。子会话这两样也照搬父会话的。
+
+        platform_services：附带的平台服务，子会话没有（Thread.platform_services）。"""
         owner_uuid, owner_kind = owner or (created_by, "user")
         thread_uuid = uuid7()
         root_thread_id = None
@@ -277,6 +280,7 @@ class ThreadRepository:
             owner_uuid=owner_uuid,
             owner_kind=owner_kind,
             app_workspace_uuid=app_workspace,
+            platform_services=list(platform_services) or None,
         )
         self._session.add(thread)
         await self._session.flush()

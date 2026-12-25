@@ -40,15 +40,19 @@
       "kind": "class",
       "name": "McpToolset",
       "stereotype": "应用服务",
-      "responsibility": "spec 里勾的 MCP 工具 → 这一段能用的东西。原生智能体：取目录和这个智能体的 Key，过闸门，为每个服务建一个客户端（身份请求头、身份凭据和 Key 写在传输层），把每个工具包成带护栏的调用，交出工具、要告诉用户的提示和段末要关的会话；装配时只读缓存、不连网，建连推迟到第一次调用。CLI 智能体：同一套闸门，交出服务级的网关地址、Key 和身份凭据，CLI 自己建会话、拉工具列表。服务没注册、工具不存在是配置错误，明确失败；网关不可用就跳过并提示，对话照常。",
+      "responsibility": "spec 里勾的 MCP 工具 → 这一段能用的东西。原生智能体：取目录和这个智能体的 Key，过闸门，为每个服务建一个客户端（身份请求头、身份凭据和 Key 写在传输层），把每个工具包成带护栏的调用，交出工具、要告诉用户的提示和段末要关的会话；装配时只读缓存、不连网，建连推迟到第一次调用。CLI 智能体：同一套闸门，交出服务级的网关地址、Key 和身份凭据，CLI 自己建会话、拉工具列表。服务没注册、工具不存在是配置错误，明确失败；网关不可用就跳过并提示，对话照常。会话还可以附带平台登记的服务（建会话的业务应用指定，例如 TeamFlow 的流程表单）：attach 先把它们的工具加进这一段的 spec，之后走同一套；用不了只提示，不让这一轮失败。",
       "methods": [
         [
           "+",
-          "tools(spec, ctx, *, agent_id) -> (tools, notices, closer)"
+          "attach(spec, services, *, agent_id) -> (spec, notices)"
         ],
         [
           "+",
-          "cli_servers(spec, *, agent_id, user_id, grant) -> (servers, notices)"
+          "tools(spec, ctx, *, agent_id, attached) -> (tools, notices, closer)"
+        ],
+        [
+          "+",
+          "cli_servers(spec, *, agent_id, user_id, grant, attached) -> (servers, notices)"
         ]
       ],
       "at": [
@@ -96,7 +100,7 @@
       "methods": [
         [
           "+",
-          "metadata() -> 服务、工具定义"
+          "metadata(names) -> 服务、工具定义；给了名字时平台服务也查"
         ],
         [
           "+",
@@ -377,13 +381,13 @@
   "capabilities": [
     {
       "name": "原生智能体本段的 MCP 工具",
-      "entry": "McpToolset.tools(spec, ctx)",
+      "entry": "McpToolset.attach · tools(spec, ctx)",
       "callers": "ToolCatalog（原生运行时每段装配时）",
       "description": "过三道闸门后造出带护栏的工具；交出提示和段末要关的会话；网关不可用就跳过并提示"
     },
     {
       "name": "CLI 智能体下发的 MCP 服务",
-      "entry": "McpToolset.cli_servers(spec, *, user)",
+      "entry": "McpToolset.attach · cli_servers(spec, *, user)",
       "callers": "CliToolHandoff（CLI 运行时开会话时）",
       "description": "服务级的网关地址和智能体的 Key；同一套闸门，有一个工具被拦就整个服务不下发"
     },
@@ -402,6 +406,10 @@
     {
       "decision": "装配收进 McpToolset，闸门只有一份",
       "reason": "两种运行时都要取目录、取 Key、过闸门。各写一套的话，「哪些工具要审批」迟早两边不一样。收进来后两个运行时各调一个入口，规则改一处。"
+    },
+    {
+      "decision": "业务应用的工具随会话附带，不在智能体上配",
+      "reason": "TeamFlow 这类应用把自己的接口登记成平台服务，建会话时说要带上它，会话的每一轮都自动装上。要求在每个智能体上配的话，配漏了它就办不了事，而配的人往往不是用的人。附带只认平台登记的服务：租户自己的服务仍要在智能体上配、按 Key 授权，不能借这条路绕过去。"
     },
     {
       "decision": "去掉复核",

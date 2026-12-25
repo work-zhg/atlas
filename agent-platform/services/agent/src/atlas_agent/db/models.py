@@ -283,6 +283,10 @@ class Thread(TenantOwned, Base, TimestampMixin):
     #: 用的应用工作空间（app_workspace.space_uuid）：给了它，工作目录就是它（挂到 /space），
     #: workspace_dir 不用。只有以数字员工为权限的会话能用，由登记它的应用建会话时指定；子会话照搬
     app_workspace_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    #: 附带的平台服务（迁移 0062）：MCP 网关上平台登记的服务名。建会话的业务应用指定（TeamFlow 的
+    #: 流程表单），它们的工具每轮自动装上，不用在智能体上配。NULL = 没有。
+    #: ★ 子会话不照搬：应用按会话号认是哪件事，子会话的号它不认识，装上也会被拒
+    platform_services: Mapped[list[str] | None] = mapped_column(JSONTypeNullable, nullable=True)
     #: 本机 CLI 会话跑在哪台电脑、哪个项目目录（迁移 0045，本机 CLI 方案 §2.3）。建会话时定下、
     #: 之后不变：CLI 的会话记录在那台电脑上，换电脑或换目录就接不上之前的上下文。
     #: 都为 NULL = 不是本机 CLI 会话，或者还没定（被委派建出的子会话在第一轮定：默认设备 +

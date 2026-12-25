@@ -1,6 +1,7 @@
 """CliToolHandoff：开会话时要下发给 CLI 的 MCP 服务（c4-model/agent/tools/code-tools.html）。
 
-网关上的服务（带智能体的 Key 和身份凭据）；绑定了知识集时包括网关上的知识库平台服务。
+网关上的服务（带智能体的 Key 和身份凭据），包括建会话的业务应用附带的平台服务；绑定了知识集时
+再加上网关上的知识库平台服务。
 原生那边是 executor/tool_catalog.py。
 """
 
@@ -34,9 +35,18 @@ class CliToolHandoff:
         spec = segment.spec
         grant = identity_grant(self._settings, thread=segment.thread_id)
         user_id = segment.thread.created_by_uuid
-        servers, notices = await McpToolset(self._settings, redis).cli_servers(
-            spec, agent_id=segment.thread.agent_uuid, user_id=user_id, grant=grant
+        agent_id = segment.thread.agent_uuid
+        attached = segment.thread.platform_services or ()
+        toolset = McpToolset(self._settings, redis)
+        spec, skipped = await toolset.attach(spec, attached, agent_id=agent_id)
+        servers, notices = await toolset.cli_servers(
+            spec,
+            agent_id=agent_id,
+            user_id=user_id,
+            grant=grant,
+            attached=attached,
         )
+        notices = [*skipped, *notices]
         # 知识集（知识集方案 §3.4）：Pod 里的 CLI 经 MCP 网关上的知识库（平台服务）调
         # knowledge_list / knowledge_search；目录（这一刻展开好的知识集）追加进它的系统提示词
         knowledge = KnowledgeService(self._settings)

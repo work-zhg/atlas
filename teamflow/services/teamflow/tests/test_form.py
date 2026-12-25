@@ -311,21 +311,3 @@ async def test_agent_edits_form_through_mcp_gateway() -> None:
     assert got["missing"] == {"clarify": ["doc"]}
     ev = ok(await zhou.get(f"/api/v1/processes/{pid}/events?type=form.updated"))[-1]
     assert (ev["actor"], ev["node_id"], ev["data"]["by_agent"]) == (analyst, "clarify", True)
-
-
-async def test_team_agents_flag_those_on_form_templates() -> None:
-    """团队页只对「在带表单的模板里担任角色」的数字员工提示能不能填流程信息（走查 #8）。"""
-    w = World()
-    env = await setup_project(w)
-    li, team = w.as_("li"), env["team"]["id"]
-
-    def flags(rows: list[dict[str, Any]]) -> set[str]:
-        return {a["id"] for a in rows if a["on_form_templates"]}
-
-    # 模板还没有表单：谁都不提示
-    assert flags(ok(await li.get(f"/api/v1/teams/{team}/agents"))) == set()
-    await _publish_form(w, env)
-    # 加了表单：三个角色上的数字员工都要能填
-    assert flags(ok(await li.get(f"/api/v1/teams/{team}/agents"))) == {
-        a["id"] for a in env["agents"].values()
-    }

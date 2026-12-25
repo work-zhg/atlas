@@ -1,0 +1,123 @@
+# 基础告警：平台自己坏没坏（observability-design.html 第 5 节）。随部署更新，监控告警平台的页面上只能看。
+#
+# 每条都要有：labels.severity   critical = 马上处理；warning = 今天处理
+#             annotations.summary   现在是多少、影响谁
+# 查询结果只留认得出对象的标签（max by、sum by）：留下的都会显示成「哪个对象」
+# 改了要跑：make alerts-check（每条规则配一份该响的、一份不该响的，见 base-rules.test.yaml）
+#
+# ★ 还没有的（数还取不到）：平台从外面打不开、监控没声音了、证书快过期、智能体任务失败多、模型供应商用不了、
+#   文档入库堵住。前三条要改 API 网关和云上的外部探测，后三条要在服务里加指标。
+groups:
+  - name: base/availability
+    rules:
+      - alert: 服务不可用
+        # 起不来的 Pod 没有指标可取，所以看 K8s 说的可用副本，不看取数成没成
+        expr: |
+          max by (service) (label_replace(label_replace(
+            kube_deployment_status_replicas_available{namespace="atlas-system"} == 0
+              and kube_deployment_spec_replicas{namespace="atlas-system"} > 0,
+            "service", "$1", "deployment", "atlas-(.+)"),
+            "service", "agent", "deployment", "atlas-server"))
+        for: 2m
+        labels: {severity: critical, cause: "{{ .Labels.service }}"}
+        annotations:
+          summary: "{{ .Labels.service }} 一个可用的副本都没有，用到它的功能都不能用"
+      - alert: 依赖服务不可用
+        expr: |
+          max by (service) (label_replace(
+            kube_statefulset_status_replicas_ready{namespace="atlas-infra"} == 0
+              and kube_statefulset_replicas{namespace="atlas-infra"} > 0,
+            "service", "$1", "statefulset", "(.+)"))
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ .Labels.service }}（数据库、Redis、对象存储、向量库之一）没有在运行，依赖它的服务会报错"
+      - alert: 容器反复重启
+        expr: |
+          sum by (namespace, container) (
+            increase(kube_pod_container_status_restarts_total{namespace=~"atlas-.+", namespace!~"atlas-(sbx|cli)"}[15m])
+          ) > 2.5
+        labels: {severity: critical, service: "{{ .Labels.container }}"}
+        annotations:
+          summary: '{{ .Labels.namespace }} 的 {{ .Labels.container }} 15 分钟内重启了 {{ printf "%.0f" .Value }} 次'
+      - alert: 指标取不到
+        expr: max by (job, service) (up) == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ .Labels.job }} / {{ .Labels.service }} 的指标 5 分钟取不到：它的告警这段时间不会响"
+
+  - name: base/requests
+    rules:
+      - alert: 请求出错多
+        # ★ 不少于 10 次：凌晨 3 个请求失败 2 个是 67%，但多半是一个人连点了两次
+        expr: |
+          (
+            sum by (service) (increase(http_requests_total{job="services", status=~"5.."}[5m]))
+              / sum by (service) (increase(http_requests_total{job="services"}[5m])) > 0.05
+          ) and sum by (service) (increase(http_requests_total{job="services", status=~"5.."}[5m])) >= 10
+        for: 3m
+        labels:
+          severity: critical
+          # 失败的调用里一大半是打给谁的，起因就写谁；和「服务不可用」对得上的那条会被压住（alertmanager.yaml）
+          cause: >-
+            {{- $q := printf `topk(1, sum by (target) (increase(http_client_requests_total{job="services", service="%s", outcome=~"server_error|unreachable"}[5m]))) / ignoring(target) group_left sum(increase(http_client_requests_total{job="services", service="%s", outcome=~"server_error|unreachable"}[5m])) > 0.5` .Labels.service .Labels.service -}}
+            {{- with query $q -}}{{- . | first | label "target" -}}{{- else -}}{{- .Labels.service -}}{{- end -}}
+        annotations:
+          summary: "{{ .Labels.service }} 最近 5 分钟有 {{ humanizePercentage .Value }} 的请求出错"
+      - alert: 请求变慢
+        expr: |
+          histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket{job="services"}[10m]))) > 2
+            and sum by (service) (increase(http_request_duration_seconds_count{job="services"}[10m])) >= 50
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ .Labels.service }} 最慢的 5% 请求超过了 {{ humanizeDuration .Value }}"
+
+  - name: base/resources
+    rules:
+      - alert: 磁盘快满
+        expr: |
+          max by (node) (1 - node_filesystem_avail_bytes{job="node", mountpoint="/"} / node_filesystem_size_bytes{job="node", mountpoint="/"}) >= 0.8
+        labels: {severity: critical}
+        annotations:
+          summary: "机器 {{ .Labels.node }} 的磁盘用了 {{ humanizePercentage .Value }}。到 85% K8s 会删镜像、停 Pod"
+      - alert: 磁盘偏满
+        expr: |
+          max by (node) (1 - node_filesystem_avail_bytes{job="node", mountpoint="/"} / node_filesystem_size_bytes{job="node", mountpoint="/"}) >= 0.75
+        labels: {severity: warning}
+        annotations:
+          summary: "机器 {{ .Labels.node }} 的磁盘用了 {{ humanizePercentage .Value }}"
+      - alert: 内存快满
+        # ★ 只看进程自己占着的（rss）：读过的文件留在内存里当缓存，要用时随时收回，算进去会天天响
+        expr: |
+          max by (namespace, container) (
+            container_memory_rss{namespace=~"atlas-.+"}
+              / on (namespace, pod, container) kube_pod_container_resource_limits{resource="memory"}
+          ) > 0.9
+        for: 10m
+        labels: {severity: warning, service: "{{ .Labels.container }}"}
+        annotations:
+          summary: "{{ .Labels.namespace }} 的 {{ .Labels.container }} 用到了内存上限的 {{ humanizePercentage .Value }}，再涨会被重启"
+      - alert: 数据库连接快用完
+        expr: |
+          max by (service) (db_pool_connections_in_use{job="services"} / (db_pool_connections_limit{job="services"} > 0)) >= 0.9
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ .Labels.service }} 用着连接池的 {{ humanizePercentage .Value }}，再多的请求要排队"
+
+  - name: base/background
+    rules:
+      - alert: 后台任务连续失败
+        expr: max by (service, job_name) (label_replace(job_consecutive_failures{job="services"}, "job_name", "$1", "exported_job", "(.+)")) >= 3
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ .Labels.service }} 的后台任务 {{ .Labels.job_name }} 连着失败了 {{ .Value }} 次"
+      - alert: 业务告警失灵
+        expr: |
+          max by (service, name) (sql_metric_consecutive_failures) >= 3
+            or max by (service, name) (label_replace(notify_consecutive_failures, "name", "通知渠道 $1", "channel", "(.+)")) >= 3
+        labels: {severity: warning}
+        annotations:
+          summary: "「{{ .Labels.name }}」连着 {{ .Value }} 次没成：该响的业务告警现在不会响，或者发不出去"

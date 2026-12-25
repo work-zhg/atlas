@@ -11,8 +11,8 @@
 | 页面 | 日志查询 `/logquery-ops-ui`：`logquery/ops-web/` |
 | 部署 | `deploy/services/logquery.yaml`，页面在 `pages.yaml`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
 
-日志在日志库 VictoriaLogs 里，本服务的库只记谁查了什么。**现在还没有的**：日志库和采集器的部署清单；没有它们，查询会提示
-「日志库连不上」。
+日志在日志库 VictoriaLogs 里，本服务的库只记谁查了什么。日志库和采集器在 `deploy/local/70-observability.yaml`，由
+`deploy/local/observability.sh` 部署；停了的话，查询会提示「日志库连不上」，业务不受影响。
 
 ## 在本机跑
 
@@ -51,7 +51,7 @@ uv run python -m atlas_logquery serve         # http://localhost:8160
 | 条件 | 拼成 |
 |---|---|
 | 请求编号 | `request_id` 或 `caused_by` 整个相等：它引起的后台任务也查得出来；按时间从头排 |
-| 文字 | 在说明 `_msg` 和报错堆栈 `exc` 里找；最新的在前 |
+| 文字 | 在说明 `_msg` 和报错堆栈 `exc` 里找，包含这一段就算，区分大小写；最新的在前 |
 | 级别 | 把各家的写法归成错误、警告、信息三种 |
 
 ## 接口

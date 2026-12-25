@@ -12,7 +12,7 @@
 
 ## 合并前
 
-`make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。CI（[ci.yml](../../.github/workflows/ci.yml)）查同样的内容，外加覆盖率和对全部历史的密钥扫描。**CI 不会自动跑**，提交、推送、提 PR 都不触发，所以上面这些推送之前要自己跑过。
+`make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；改了 `deploy/local/observability/` 跑 `make alerts-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。CI（[ci.yml](../../.github/workflows/ci.yml)）查同样的内容，外加覆盖率和对全部历史的密钥扫描。**CI 不会自动跑**，提交、推送、提 PR 都不触发，所以上面这些推送之前要自己跑过。
 
 覆盖率由 [scripts/ratchet.py](../../scripts/ratchet.py) 管，比记下的低就不过。
 

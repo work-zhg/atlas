@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from atlas_engine.contracts import CONTEXT_TOO_LONG, ContextOverflow
+from atlas_engine.contracts.messages import content_blocks
 from atlas_engine.kernel.context._split import (
     MessageFacts,
     drop_thinking,
@@ -51,12 +52,6 @@ class Summarizer(Protocol):
     async def __call__(self, messages: Sequence[BaseMessage]) -> str: ...
 
 
-def _blocks(message: BaseMessage) -> list[dict[str, Any]]:
-    if not isinstance(message.content, list):
-        return []
-    return [b for b in message.content if isinstance(b, dict)]
-
-
 def facts_from(messages: Sequence[BaseMessage]) -> list[MessageFacts]:
     """LangChain 消息 → MessageFacts（切分逻辑的输入）。
 
@@ -66,7 +61,7 @@ def facts_from(messages: Sequence[BaseMessage]) -> list[MessageFacts]:
     out: list[MessageFacts] = []
     for i, message in enumerate(messages):
         kind = message.type
-        blocks = _blocks(message)
+        blocks = content_blocks(message.content)
         issues: set[str] = set()
         if kind == "ai":
             for call in getattr(message, "tool_calls", None) or []:

@@ -95,3 +95,5 @@ class Delivery(Timestamps, Base):
     level: Mapped[str] = mapped_column(Text, nullable=False)
     #: 最近一次存下要发的那一条是什么时候；隔多久再提醒从这里算
     last_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    #: 就是哪一条消息：发没发出去看它。消息过了保留期会清掉
+    message_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)

@@ -126,6 +126,30 @@ async def test_a_platform_service_is_visible_to_every_tenant_and_read_only(
     assert await _register_platform(_platform_spec(upstream_base)) is None
 
 
+async def test_metadata_includes_platform_services_only_when_asked_by_name(
+    client: httpx.AsyncClient, upstream_base: str
+) -> None:
+    """智能体配置里只能选本租户的服务；业务应用建会话时附带的平台服务按名字查。"""
+    await _register_platform(_platform_spec(upstream_base))
+    spec = _platform_spec(upstream_base, name="search", visibility="public")
+    r = await client.put(
+        "/internal/services/search", json={"owner_uid": ALICE, "service": spec}, headers=ATLAS
+    )
+    assert r.status_code == 200, r.text
+
+    async def ask(query: str) -> dict[str, tuple[bool, list[str]]]:
+        body = (await client.get(f"/internal/metadata{query}", headers=ATLAS)).json()
+        return {
+            s["name"]: (s["platform"], [t["name"] for t in s["tools"]]) for s in body["services"]
+        }
+
+    assert await ask("") == {"search": (False, ["get_customer"])}
+    assert await ask("?names=kb") == {"kb": (True, ["get_customer"])}
+    # 没登记的不在里面，不报错：有没有登记由调用方决定怎么处理
+    assert set(await ask("?names=kb,search,nothing")) == {"kb", "search"}
+    assert await ask("?names=") == {}
+
+
 async def test_platform_names_are_reserved_and_only_rest_or_grpc(
     client: httpx.AsyncClient, upstream_base: str
 ) -> None:

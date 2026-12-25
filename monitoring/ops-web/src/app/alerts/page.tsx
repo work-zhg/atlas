@@ -146,6 +146,7 @@ function Told({ object }: { object: AlertObject }) {
       {object.told.map((t) => (
         <div key={`${t.channel}:${t.level}`} className="ops-nw">
           {t.channel}（{LEVEL[t.level]}）<span className="ops-sub">{dateTime(t.at)}</span>
+          {t.status !== "sent" && <> <MessageTag status={t.status} /></>}
         </div>
       ))}
     </>

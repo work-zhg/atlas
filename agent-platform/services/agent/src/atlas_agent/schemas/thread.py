@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from atlas_engine.contracts import ApprovalMode
+from atlas_engine.contracts.mcp_naming import SERVER_NAME_PATTERN
 from atlas_engine.contracts.suspension import SuspensionReason
 from pydantic import BaseModel, BeforeValidator, Field
 
@@ -42,6 +43,11 @@ class ThreadCreate(BaseModel):
     #: 应用工作空间的编号（POST /v1/app-workspaces 申请的）：会话把它当工作目录，沙箱里挂在 /space。
     #: 只有登记它的应用能指定，智能体必须以数字员工为权限；和 workspace_dir 二选一
     app_workspace: UUID | None = None
+    #: 附带的平台服务：MCP 网关上平台登记的服务名（如 teamflow）。这个会话的每一轮自动装上它们的
+    #: 工具，不用在智能体上配。只有业务应用能给；没登记、停用了的那一轮跳过并提示。子会话没有
+    platform_services: list[Annotated[str, Field(pattern=SERVER_NAME_PATTERN)]] = Field(
+        default_factory=list, max_length=8
+    )
     #: 本机 CLI 智能体：跑在哪台电脑（不传 = 默认设备）、哪个项目目录（不传 = 「默认项目地址 /
     #: 会话 id」，一个新的空目录）。建会话时定下、之后不能换；别的智能体传了也不用
     device_id: UUID | None = None

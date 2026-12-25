@@ -44,6 +44,7 @@ __all__ = [
     "ModelEndpoint",
     "ModelNotAllowed",
     "ModelPlatformClient",
+    "ModelPlatformRejected",
     "ModelPlatformUnavailable",
     "PlatformModel",
     "PlatformParam",
@@ -58,6 +59,14 @@ class ModelPlatformUnavailable(CapabilityUnavailable):
     """模型管理平台连不上，或平台回了错误。"""
 
     system_fault = True
+
+
+class ModelPlatformRejected(ModelPlatformUnavailable):
+    """平台明确拒绝了（4xx：企业没开通模型平台……）：重试也没用。
+
+    ★ 是 ModelPlatformUnavailable 的子类：运行时各处照旧当「模型这一轮用不了」处理；开通初始化单独
+      认它，记成跳过，不让开通一直重试（和 MCP 网关的 GatewayRejected 一样）。
+    """
 
 
 # ───────────────────────────── 平台给的数据
@@ -236,6 +245,8 @@ class ModelPlatformClient:
             return None
         if r.status_code >= 400:
             said = ErrorBody.read(r).message
+            if r.status_code < 500:
+                raise ModelPlatformRejected(said)
             raise ModelPlatformUnavailable(f"模型管理平台返回 HTTP {r.status_code}：{said}")
         return r.json()
 

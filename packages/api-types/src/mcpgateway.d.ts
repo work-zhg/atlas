@@ -1552,7 +1552,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description 逗号分隔；缺省 = 全部 */
+                    /** @description 逗号分隔，平台服务也查；缺省 = 本租户的全部服务 */
                     names?: string | null;
                 };
                 header?: never;
@@ -2308,6 +2308,7 @@ export interface components {
             kind: components["schemas"]["ServiceKind"];
             visibility: components["schemas"]["Visibility"];
             enabled: boolean;
+            platform: boolean;
             review_required: boolean;
             call_timeout_s: number | null;
             fetched_at: string | null;

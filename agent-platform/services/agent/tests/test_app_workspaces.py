@@ -23,6 +23,7 @@ from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.domain.workspace_layout import WorkspaceLayout, app_space_prefix
 from atlas_agent.params import RuntimeConfig, WorkspaceLimits
 from atlas_agent.providers.filesystem import PathEscape, PathGate
+from atlas_agent.repositories.thread import ThreadRepository
 from atlas_agent.sandbox.native import (
     ImagePolicy,
     NativeRequest,
@@ -306,6 +307,39 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         assert (await tf_li.get(f"/v1/app-workspaces/{space}/files")).status_code == 410
         r = await tf_li.post("/v1/app-workspaces", json={"space_uuid": space})
         assert r.status_code == 410
+
+
+async def test_only_apps_can_attach_platform_services_to_their_sessions(
+    app: Any, fake_user_center: FakeUC
+) -> None:
+    """应用给自己的会话带上自己的工具；人直接建的不行；子会话没有（应用不认识子会话的号）。"""
+    li = fake_user_center.add("li", ["chat:use", "agent:create"])
+    async with _client(app, li, "teamflow") as tf, _client(app, li) as gw:
+        body = {"agent_id": await _agent(gw, auth_subject="agent"), "title": "编码"}
+        services = {"platform_services": ["teamflow", "teamflow"]}
+        assert (await gw.post("/v1/threads", json=body | services)).status_code == 400
+        bad = {"platform_services": ["../internal"]}
+        assert (await tf.post("/v1/threads", json=body | bad)).status_code == 422
+        ids = []
+        for extra in (services, {}):
+            r = await tf.post("/v1/threads", json=body | extra)
+            assert r.status_code == 201, r.text
+            ids.append(UUID(r.json()["id"]))
+    async with get_sessionmaker()() as s:
+        with_service, without = [
+            await fetch_one(s, Thread, Thread.thread_uuid == thread_id) for thread_id in ids
+        ]
+        assert with_service is not None and without is not None
+        assert with_service.platform_services == ["teamflow"]
+        assert without.platform_services is None
+        child = await ThreadRepository(s).create(
+            agent_id=with_service.agent_uuid,
+            title="",
+            created_by=with_service.created_by_uuid,
+            parent_thread_id=with_service.thread_uuid,
+            subagent_name="reviewer",
+        )
+        assert child.source_app == "teamflow" and child.platform_services is None
 
 
 async def test_personal_sessions_keep_files_under_the_creator(

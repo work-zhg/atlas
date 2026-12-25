@@ -12,6 +12,8 @@ Atlas 的内部接口调用、MCP 客户端（FastMCP / httpx2）都经 ASGITran
   · 调用失败：参数不合法不发请求；Key 刚被重置自动重取重试一次；Key 停用、收回授权在本 Run 段内
     记住、不再发请求；有副作用的工具超时要说「结果未知」
   · ACP：下发网关地址和智能体 Key，没授权的服务不下发
+  · 会话附带的平台服务：原生、CLI 都自动装上，不用在智能体上配；没登记的只提示、不让这一轮失败；
+    租户自己的服务不能靠附带绕过授权
 """
 
 from __future__ import annotations
@@ -19,10 +21,19 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import httpx
 import pytest
+from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.providers.mcp.cli import cli_mcp_servers
-from atlas_agent.providers.mcp.gateway import agent_access, gateway_catalog, reset_gateway_cache
+from atlas_agent.providers.mcp.gateway import (
+    McpGatewayClient,
+    agent_access,
+    gateway_catalog,
+    reset_gateway_cache,
+)
+from atlas_agent.settings import get_settings
 from atlas_engine.contracts.events import EventType
+from atlas_engine.contracts.spec import AgentSpec, ModelSpec
 
 # 夹具 gateway_environment / gateway / upstream 在 conftest.py（来自 tests/gateway_env.py）
 from tests.gateway_env import (
@@ -37,8 +48,10 @@ from tests.gateway_env import (
     as_user,
     assemble,
     call,
+    ctx,
     grant,
     register,
+    register_platform,
     text_of,
 )
 
@@ -240,9 +253,88 @@ async def test_acp_gets_gateway_address_and_agent_key(env: Any) -> None:
     ]
 
 
+# ───────────────────────────── 会话附带的平台服务
+
+
+def _toolset() -> McpToolset:
+    settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
+    return McpToolset(settings, None)
+
+
+def _spec(*tool_names: str) -> AgentSpec:
+    return AgentSpec(
+        slug="dev",
+        name="开发工程师",
+        system_prompt="",
+        model=ModelSpec(model="claude-sonnet-5"),
+        tool_names=tool_names,
+    )
+
+
+async def test_attached_platform_service_is_installed_without_configuring_the_agent(
+    env: Any,
+) -> None:
+    await register_platform("teamflow")
+    toolset, attached = _toolset(), ["teamflow"]
+    # 智能体自己还勾了一个租户的服务：两边的工具都要有
+    for own in ((), ("mcp:weather:get_weather",)):
+        spec, skipped = await toolset.attach(_spec(*own), attached, agent_id=AGENT)
+        assert skipped == []
+        assert spec.tool_names == (*own, "mcp:teamflow:get_form", "mcp:teamflow:update_form")
+        tools, notices, close = await toolset.tools(spec, ctx(), agent_id=AGENT, attached=attached)
+        assert close is not None
+        try:
+            got = text_of(await call(tools, "teamflow__get_form", id="C1"))
+        finally:
+            await close()
+        assert notices == [] and "云帆科技" in got
+        # 只读的声明带得过来：手动模式下改表单要人确认，读表单不用
+        read_only = {t.name: t.annotations.get("readOnlyHint") for t in tools}
+        assert read_only["teamflow__get_form"] is True
+        assert read_only["teamflow__update_form"] is not True
+        assert len(tools) == 2 + len(own)
+
+        servers, notices = await toolset.cli_servers(
+            spec, agent_id=AGENT, user_id=ALICE, grant="g", attached=attached
+        )
+        assert notices == []
+        assert [s["name"] for s in servers] == ["teamflow", *(["weather"] if own else [])]
+        headers = {h["name"]: h["value"] for h in servers[0]["headers"]}
+        assert headers["X-Identity-Grant"] == "g" and headers["Authorization"].startswith("Bearer ")
+
+
+async def test_attached_service_that_is_not_registered_only_warns(env: Any) -> None:
+    """部署里没登记这个平台服务：这一轮照常跑，说明少了什么。"""
+    spec = _spec("mcp:weather:get_weather")
+    toolset = _toolset()
+    # ticket 是租户自己的、没授权给这个智能体：附带不是绕过授权的路
+    for name in ("teamflow", "ticket"):
+        out, notices = await toolset.attach(spec, [name], agent_id=AGENT)
+        assert out.tool_names == spec.tool_names
+        assert [(k, d["server"], d["reason"]) for k, d in notices] == [
+            (EventType.MCP_TOOL_SKIPPED, name, "unavailable")
+        ]
+        tools, notices, close = await toolset.tools(out, ctx(), agent_id=AGENT, attached=[name])
+        assert close is not None
+        await close()
+        assert [t.name for t in tools] == ["weather__get_weather"] and notices == []
+
+
+async def test_attached_service_survives_a_gateway_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    monkeypatch.setattr(McpGatewayClient, "transport", httpx.MockTransport(down))
+    reset_gateway_cache()
+    spec, notices = await _toolset().attach(_spec("bash"), ["teamflow"], agent_id=AGENT)
+    assert spec.tool_names == ("bash",)
+    assert [d["reason"] for _, d in notices] == ["unavailable"]
+    # 没附带的会话不碰网关
+    assert await _toolset().attach(spec, [], agent_id=AGENT) == (spec, [])
+
+
 async def test_editor_lists_only_tools_the_agent_key_can_use(env: Any) -> None:
     from atlas_agent.services.meta import EditorOptions, McpAgent
-    from atlas_agent.settings import get_settings
 
     _app, _perms, c, key = env
     await grant(c, "ticket", key, "tools", ["create_ticket"])
@@ -266,7 +358,6 @@ async def test_saving_new_mcp_tool_requires_grant(env: Any) -> None:
     from atlas_agent.errors import InvalidReference
     from atlas_agent.schemas.agent import AgentSpecIn
     from atlas_agent.services.spec_refs import McpToolScope, ReferenceTarget
-    from atlas_agent.settings import get_settings
 
     _app, _perms, c, key = env
     settings = get_settings().model_copy(update={"mcp_gateway_url": GATEWAY})
@@ -292,8 +383,6 @@ async def test_metadata_is_cached_per_tenant(monkeypatch: pytest.MonkeyPatch) ->
     给另一个租户用。"""
     from uuid import uuid4
 
-    import httpx
-    from atlas_agent.providers.mcp.gateway import McpGatewayClient
     from atlas_tenancy import TenantScope
 
     asked: list[str] = []

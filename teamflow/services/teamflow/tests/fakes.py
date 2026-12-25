@@ -248,9 +248,8 @@ class FakeAtlas:
             "auth_subject": auth_subject,
             "description": f"{name}的说明",
             "skills": list(skills or []),
-            # 数字员工在用户中心的用户 id；挂了 TeamFlow 的 MCP 服务（读表单、改表单）
+            # 数字员工在用户中心的用户 id
             "digital_employee_uid": str(uuid.uuid4()) if auth_subject == "agent" else None,
-            "mcp_servers": ["teamflow"],
             "owner": str(owner),
             "grants": [
                 {
@@ -368,13 +367,16 @@ class FakeAtlas:
         return len(data), body()
 
     # ── 会话
-    async def create_thread(self, agent_id: str, *, title: str, app_workspace: UUID) -> str:
+    async def create_thread(
+        self, agent_id: str, *, title: str, app_workspace: UUID, platform_services: Sequence[str]
+    ) -> str:
         _need_tenant()
         tid = str(uuid.uuid4())
         self.threads[tid] = {
             "agent": agent_id,
             "title": title,
             "space": str(app_workspace),
+            "platform_services": list(platform_services),
             "owner": _me(),
             "runs": [],
         }

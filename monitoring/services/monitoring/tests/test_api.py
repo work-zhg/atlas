@@ -127,7 +127,7 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
     (one,) = group["objects"]
     assert (one["name"], one["rule"]) == ("企业甲 / 模型 A", "费用偏高")
     assert one["values"] == ["模型费用 8,030 元", "调用次数 51,200 次"]
-    assert [t["channel"] for t in one["told"]] == ["财务群"]
+    assert [(t["channel"], t["status"]) for t in one["told"]] == [("财务群", "sent")]
 
     uuids = {"alert_uuids": [one["alert_uuid"]]}
     await ops("POST", "/alerts/silence", {**uuids, "hours": 4, "reason": "在看"}, status=204)
@@ -140,6 +140,18 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
     await world.m.alerts.settle()
     (gone,) = (await ops("GET", "/alerts/history?days=7"))["data"]
     assert (gone["title"], gone["ended_at"] is not None) == ("企业本月模型费用偏高", True)
+
+
+async def test_base_alert_is_named_by_its_labels(ops: Ops, world: World) -> None:
+    """同一个名字占两个标签的只写一次；cause 是给 Alertmanager 看的。"""
+    labels = {"namespace": "atlas-system", "container": "report", "service": "report"}
+    world.alertmanager.firing = [
+        {**labels, "alertname": "容器反复重启", "severity": "critical", "cause": "usercenter"}
+    ]
+    await world.sync()
+    (group,) = (await ops("GET", "/alerts"))["data"]
+    assert (group["level"], group["service"]) == ("critical", "report")
+    assert group["objects"][0]["name"] == "report / atlas-system"
 
 
 async def test_base_rules(ops: Ops, world: World) -> None:

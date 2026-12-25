@@ -1,0 +1,7 @@
+{{ define "ops.text" -}}
+{{ if eq .Status "resolved" }}【已恢复】{{ else if eq .CommonLabels.severity "critical" }}【严重】{{ else }}【警告】{{ end }}{{ .CommonLabels.alertname }}
+{{- range .Alerts }}
+{{ .Annotations.summary }}
+{{- if eq .Status "resolved" }}（{{ (tz "Asia/Shanghai" .StartsAt).Format "15:04" }} 起，共 {{ (.EndsAt.Sub .StartsAt).Round 1000000000 }}）{{ else }}（从 {{ (tz "Asia/Shanghai" .StartsAt).Format "01-02 15:04" }} 起）{{ end }}
+{{- end }}
+{{- end }}

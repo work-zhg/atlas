@@ -5,32 +5,25 @@ LangGraph stream → 工具/子智能体/待办事件的完整映射；
 提取逻辑集中在此，runner 不直接碰 LangChain 的数据结构。
 
 LangChain 的 chunk.content 有两种形态，必须都处理：
-  · str            —— 简单文本增量
-  · list[dict]     —— content blocks（thinking / text / tool_use 混排）
+  · str               —— 简单文本增量
+  · list[str | dict]  —— content blocks（thinking / text / tool_use 混排），正文也可能是裸字符串
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
+from atlas_engine.contracts.messages import content_blocks
 from atlas_engine.runtime.messages import tool_result_text
 
 
 def extract_text(content: Any) -> str:
     """从 chunk.content 里取出可见文本增量。thinking block 不算可见文本。"""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") == "text":
-                text = block.get("text")
-                if isinstance(text, str) and text:
-                    parts.append(text)
-        return "".join(parts)
-    return ""
+    return "".join(
+        b["text"]
+        for b in content_blocks(content)
+        if b.get("type") == "text" and isinstance(b.get("text"), str)
+    )
 
 
 def extract_thinking(content: Any) -> str:

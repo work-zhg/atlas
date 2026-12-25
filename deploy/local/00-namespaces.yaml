@@ -39,3 +39,19 @@ metadata:
   name: atlas-sync
   labels:
     pod-security.kubernetes.io/enforce: restricted
+---
+# 可观测性（70-observability.yaml）：指标库、告警、日志库
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: atlas-observability
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# 可观测性里要读机器上的文件的两个：采集器（容器的日志）、机器指标。restricted 不许挂机器的目录，所以单独一个命名空间
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: atlas-observability-node
+  labels:
+    pod-security.kubernetes.io/enforce: privileged

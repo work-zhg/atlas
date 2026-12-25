@@ -64,6 +64,8 @@ async def test_start_opens_space_and_waits_for_begin() -> None:
     thread = w.atlas.threads[session["thread_id"]]
     assert thread["space"] == proc["space_id"]
     assert thread["owner"] == str(w.ids["zhou"])  # 会话归发起人
+    # 读、改表单的工具随会话带上，不用在数字员工上配
+    assert thread["platform_services"] == ["teamflow"]
     kickoff = w.atlas.texts(session["thread_id"])[0]
     assert "做好需求澄清" in kickoff and "「需求澄清/」" in kickoff
     assert "支付回调幂等" in kickoff and "- 资料/现状.md" in kickoff and "中文" in kickoff

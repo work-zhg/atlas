@@ -21,6 +21,7 @@ __all__ = [
     "StoredLike",
     "StoredMessage",
     "answered_calls",
+    "content_blocks",
     "dangling_calls",
     "interrupted_block",
     "unknown_results",
@@ -88,6 +89,23 @@ def interrupted_block(call_id: str, text: str = INTERRUPTED_RESULT) -> dict[str,
         "is_error": True,
         "atlas_name": "",
     }
+
+
+def content_blocks(content: Any) -> list[dict[str, Any]]:
+    """消息正文 → 块列表：纯文本、列表里夹着的裸字符串都算一个文本块，空的不要。
+
+    ★ 按块读正文一律先过这里，不要自己遍历时跳过非 dict 的元素：LangChain 的正文是
+      `str | list[str | dict]`。不带工具的流式调用里正文增量是裸字符串、思考增量是块，合起来就是
+      [思考块, "正文"] —— 跳过裸字符串等于只剩思考（带思考的模型写的压缩摘要因此全是空的）。
+    """
+    items = content if isinstance(content, list) else [content]
+    blocks: list[dict[str, Any]] = []
+    for item in items:
+        if isinstance(item, dict):
+            blocks.append(item)
+        elif isinstance(item, str) and item:
+            blocks.append({"type": "text", "text": item})
+    return blocks
 
 
 def _is_type(block: Any, type_: str) -> bool:

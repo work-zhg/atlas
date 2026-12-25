@@ -167,7 +167,7 @@
       "description": "读元数据：服务和工具定义（缓存过期才问）",
       "technology": "JSON/HTTP（GET /internal/metadata）",
       "details": {
-        "note": "进程内缓存 60 秒（mcp_metadata_ttl_s）；过期了问网关，问不到就用上一份，进程里没有就读 Redis 里的副本。元数据是网关拉取、存库、检查过的工具定义，Atlas 只读，不自己发现工具。"
+        "note": "进程内缓存 60 秒（mcp_metadata_ttl_s）；过期了问网关，问不到就用上一份，进程里没有就读 Redis 里的副本。元数据是网关拉取、存库、检查过的工具定义，Atlas 只读，不自己发现工具。会话附带了平台服务（建会话的业务应用指定，如 TeamFlow 的流程表单）时，再按名字查一次它们的定义。"
       }
     },
     {

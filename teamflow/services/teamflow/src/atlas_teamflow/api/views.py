@@ -116,7 +116,6 @@ class AgentCardOut(TypedDict):
     description: str | None
     skills: list[str]
     available: bool
-    has_form_tools: bool
 
 
 def card_out(c: AgentCard) -> AgentCardOut:
@@ -128,8 +127,6 @@ def card_out(c: AgentCard) -> AgentCardOut:
         "description": c.description,
         "skills": c.skills,
         "available": c.available,
-        # 没挂 TeamFlow 的 MCP 服务：能干活，不能自己读、改流程表单（只提示）
-        "has_form_tools": c.has_form_tools,
     }
 
 
