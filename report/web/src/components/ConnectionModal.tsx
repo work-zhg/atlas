@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 添加 / 修改分析库（报表管理员）：先选类型，再填地址、库、账号；测试连接通过才能保存（服务端再测一次）。
- * Prometheus 不是数据库：没有库名，账号、密码也不一定要。
- * 密码交给 KMS 加密保存，不回显；改的时候不填 = 不改。账号能写数据时提醒换只读账号，不拦。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
@@ -118,7 +113,6 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
 
   const kind = kinds.find((k) => k.kind === f.kind);
   const prom = f.kind === "prometheus";
-  // StarRocks、Doris：连的是前端节点
   const fe = f.kind === "starrocks" || f.kind === "doris";
   const ssl = prom || f.kind === "postgresql";
   const set = (patch: Partial<Form>) => {
@@ -140,7 +134,6 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
     max_concurrent: f.max_concurrent ?? undefined,
     version: conn?.version,
   });
-  // Prometheus 填了用户名才要密码
   const login = f.account.trim() ? !!(conn?.account || f.password) : prom;
   const ready = f.name.trim() && f.host.trim() && (prom || f.database.trim()) && login;
 

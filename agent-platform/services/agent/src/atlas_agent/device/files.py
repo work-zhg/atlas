@@ -1,16 +1,3 @@
-"""本机文件（c4-model/agent/device/code-device-files.html）。
-
-网页上只读查看本机会话的项目目录：改动、按目录浏览、预览和下载。文件留在电脑上，不同步到平台：
-打开时经设备网关请电脑上的连接器现读，读完原路返回。
-
-    DeviceFiles       changes · list_dir · fetch（预览站点的每个子资源）· download
-    FileAccessPolicy  请求者、会话创建者、设备主人必须是同一个人
-    FileLimits        预览、下载的大小上限（运行期配置，改了下一次读就生效）
-
-★ 看文件不依赖会话在跑：读文件由连接器完成，不经过 bridge。电脑在线就能看。
-★ 路径不在这里把关：电脑上的连接器只信自己（整理路径、解析符号链接、以点开头的、本机拒绝规则）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -45,11 +32,6 @@ _MB = 1024 * 1024
 
 
 class DeviceFileError(AppError):
-    """电脑不在线、拒绝了、文件不在……原因原样给用户。
-
-    ★ 电脑不在线是 409 而不是 503：用户自己能处理（启动连接器），5xx 在前端一律显示「系统忙」。
-    """
-
     status_code = 409
     code = "DEVICE_FILES_ERROR"
 
@@ -77,8 +59,6 @@ class FileLimits:
 
 @dataclass
 class FileFetch:
-    """取文件的结果：200 / 206 带内容流，304 没有内容。"""
-
     status: int
     headers: dict[str, str]
     body: AsyncIterator[bytes] | None
@@ -94,8 +74,6 @@ class FileFetch:
 
 
 class FileAccessPolicy:
-    """每次看文件都核对：请求者就是会话创建者，设备主人也是他，设备没被吊销（设计 §6.1）。"""
-
     @staticmethod
     def check(requester: UUID | None, thread: Thread, device: Device | None) -> Device:
         if requester is not None and requester != thread.created_by_uuid:
@@ -111,7 +89,6 @@ class FileAccessPolicy:
         return device
 
 
-#: 新增、修改、删除、改名
 type ChangeStatus = Literal["A", "M", "D", "R"]
 
 
@@ -172,8 +149,6 @@ class ProjectList(BaseModel):
 
 @dataclass(frozen=True)
 class DeviceTarget:
-    """看哪台电脑上的哪个目录。预览令牌里存的就是它：预览站点的每个子资源不再查库。"""
-
     owner_uuid: UUID
     device_uuid: UUID
     project_dir: str
@@ -198,14 +173,11 @@ class DeviceTarget:
 
 
 class DeviceFiles:
-    """session：要按会话核对归属时给（接口层）；预览站点按令牌里的 DeviceTarget 读，不查库。"""
-
     def __init__(self, gateway: DeviceGateway, session: AsyncSession | None = None) -> None:
         self._gateway = gateway
         self._devices = DeviceRepository(session) if session is not None else None
 
     async def target(self, requester: UUID | None, thread: Thread) -> DeviceTarget:
-        """会话绑定的电脑和目录，核对过归属（FileAccessPolicy）。"""
         assert self._devices is not None, "核对归属要数据库会话"
         if thread.device_uuid is None or not thread.device_project_dir:
             raise DeviceFileError(
@@ -219,7 +191,6 @@ class DeviceFiles:
         )
 
     async def changes(self, target: DeviceTarget) -> ChangeList:
-        """git 仓库里还没提交的改动。"""
         status = await self._status(target)
         body = await self._json(status, "changes", project_dir=target.project_dir)
         return ChangeList.model_validate(body)
@@ -239,7 +210,6 @@ class DeviceFiles:
         byte_range: str | None = None,
         if_none_match: str | None = None,
     ) -> FileFetch:
-        """取文件：单段 Range、按版本的条件请求。这次要传的超过上限返回 413（不读完整个文件）。"""
         status = await self._status(target)
         resp = await self._gateway.files(
             status,
@@ -259,10 +229,7 @@ class DeviceFiles:
             raise FileTooLarge(fetched.length, limit_mb, what)
         return fetched
 
-    # ------------------------------------------------------------------ 内部
-
     async def _status(self, target: DeviceTarget) -> DeviceStatus:
-        """设备在线，而且连着的就是这个人的那台（在线表里的主人是核对设备令牌时写下的）。"""
         status = await self._gateway.presence(str(target.device_uuid))
         if status is None:
             raise DeviceFileError(

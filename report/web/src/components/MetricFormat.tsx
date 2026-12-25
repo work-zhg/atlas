@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 一个指标在这张图里的显示名和格式（概要设计 §6「怎么画」）：数字还是百分比、单位、小数位、千分位、前后缀。
- * 不改就按数据类型的默认格式；只影响这张图。
- */
 import { Button, Collapse, Input, Select, Switch } from "antd";
 
 import { TYPE_TEXT, UNIT_TEXT, describeFormat, formatValue, typeFormat } from "@/lib/format";

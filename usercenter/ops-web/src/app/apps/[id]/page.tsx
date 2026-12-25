@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 一个应用的目录：基本信息与凭据、操作码、菜单、数据编码、应用内置角色（所有企业共用）。
- * 产品自带的应用：目录随版本发布，这里只能查看（可以加内置角色）。企业自定义的角色不在这里，也看不到。
- * 企业管理员角色：内置角色里登记一个，给企业开通这个应用时授给企业的首个管理员（运营开通、自助注册一样）。
- */
 import { usePathParams } from "@atlas/site";
 import { colorOf, DataTable, ErrorBox, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,7 +48,6 @@ function useAct() {
 
 export default function AppPage() {
   const { id } = usePathParams("/apps/[id]");
-  // 应用目录属于用户中心模块：改要读写；轮换凭据、删目录里的东西要 Owner（接口会再判）
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(UC));
   const owner = acc.owner(acc.moduleOf(UC));
@@ -174,8 +168,6 @@ export default function AppPage() {
   );
 }
 
-// ───────────────────────────── 基本信息
-
 function Info({ app }: { app: AppInfo }) {
   return (
     <>
@@ -217,8 +209,6 @@ function Info({ app }: { app: AppInfo }) {
     </>
   );
 }
-
-// ───────────────────────────── 通用的表单弹窗
 
 interface Field<Values> {
   name: keyof Values & string;
@@ -280,8 +270,6 @@ function Toolbar({ hint, children }: { hint: ReactNode; children?: ReactNode }) 
 
 const readonlyTip = (builtin: boolean) => (builtin ? "产品自带的应用随版本发布，这里只能查看" : OBSERVER_TIP);
 
-// ───────────────────────────── 操作码
-
 function Operations({ appId, editable, builtin }: { appId: string; editable: boolean; builtin: boolean }) {
   const act = useAct();
   const { modal } = App.useApp();
@@ -289,7 +277,6 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
   const q = useQuery({ queryKey: key, queryFn: () => uc.get(`/apps/${appId}/operations`) });
   const [edit, setEdit] = useState<OpInfo | "new" | null>(null);
   const [kw, setKw] = useState("");
-  // 按模块排好，模块那一格合并（同模块的放一起）
   const rows = useMemo(() => {
     const k = kw.trim();
     const list = (q.data ?? []).filter((o) => !k || o.code.includes(k) || o.name.includes(k) || o.module.includes(k));
@@ -383,8 +370,6 @@ function Operations({ appId, editable, builtin }: { appId: string; editable: boo
   );
 }
 
-// ───────────────────────────── 菜单
-
 type MenuRow = MenuInfo & { children?: MenuRow[] };
 
 function Menus({ appId, editable, builtin }: { appId: string; editable: boolean; builtin: boolean }) {
@@ -395,7 +380,6 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
   const [edit, setEdit] = useState<MenuInfo | "new" | null>(null);
   const menus = q.data ?? [];
   const dirs = menus.filter((m) => m.type === "dir");
-  // 树：目录 → 菜单（顺序按接口给的 sort）
   const tree = useMemo<MenuRow[]>(() => {
     const kids = (p: string | null): MenuRow[] =>
       menus.filter((m) => m.parent_id === p).map((m) => {
@@ -498,7 +482,6 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
           onClose={() => setEdit(null)}
           onSubmit={(v) => {
             const { type, code, path, is_public, ...rest } = v;
-            // 目录没有路径，也没有「公共」一说；类型、编码建好后不能改
             const body = { ...rest, parent_id: v.parent_id ?? null, ...(type === "menu" ? { path, is_public } : {}) };
             return edit === "new"
               ? act(() => uc.post(`/apps/${appId}/menus`, { type, code, ...body }), "已新增", [key, ["app", appId]])
@@ -509,8 +492,6 @@ function Menus({ appId, editable, builtin }: { appId: string; editable: boolean;
     </>
   );
 }
-
-// ───────────────────────────── 数据编码
 
 function DataTypes({ appId, editable, builtin }: { appId: string; editable: boolean; builtin: boolean }) {
   const act = useAct();
@@ -588,8 +569,6 @@ function DataTypes({ appId, editable, builtin }: { appId: string; editable: bool
   );
 }
 
-// ───────────────────────────── 内置角色：左边列表，右边勾操作码 / 菜单
-
 function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
   const appId = app.id;
   const act = useAct();
@@ -664,7 +643,6 @@ function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
             onEdit={() => setEdit(role)}
             onRemove={() => void remove(role)}
             adminRole={role.id === app.tenant_admin_role_id}
-            // 产品自带的应用改不了目录（登记企业管理员角色也是改应用）
             canMark={admin && !app.is_builtin}
             onMark={(on) =>
               void act(
@@ -716,7 +694,6 @@ function RoleDetail({
   editable: boolean;
   onEdit: () => void;
   onRemove: () => void;
-  /** 这个应用登记的企业管理员角色 */
   adminRole: boolean;
   canMark: boolean;
   onMark: (on: boolean) => void;

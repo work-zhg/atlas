@@ -1,9 +1,3 @@
-"""KMS 库的 alembic 环境。
-
-★ 版本表 alembic_version 在 atlas_kms 库里，与各业务系统的库互不干扰。
-★ URL 只有一个来源：KmsSettings。
-"""
-
 from __future__ import annotations
 
 import asyncio

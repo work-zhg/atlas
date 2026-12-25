@@ -9,18 +9,13 @@ import styles from "./ui.module.css";
 
 export interface PageHeadProps {
   title: ReactNode;
-  /** 标题后面的标签（状态、类型） */
   tags?: ReactNode;
-  /** 一句说明。页面是干什么的写在这里，不要用蓝色提示条 */
   sub?: ReactNode;
-  /** 右侧按钮，主按钮放最后 */
   extra?: ReactNode;
-  /** 详情页：返回到哪 */
   back?: string;
   icon?: ReactNode;
 }
 
-/** 页头：列表页和详情页同一个。 */
 export function PageHead({ title, tags, sub, extra, back, icon }: PageHeadProps) {
   return (
     <div className={styles.head}>
@@ -42,7 +37,6 @@ export function PageHead({ title, tags, sub, extra, back, icon }: PageHeadProps)
   );
 }
 
-/** 列表上方一行：左边先搜索、再筛选；右边（extra）放按钮。 */
 export function ListToolbar({ children, extra }: { children?: ReactNode; extra?: ReactNode }) {
   return (
     <div className={styles.toolbar}>
@@ -52,7 +46,6 @@ export function ListToolbar({ children, extra }: { children?: ReactNode; extra?:
   );
 }
 
-/** 搜索框：边打边搜（配 useDebounced），没有搜索按钮。 */
 export function SearchInput({
   value,
   onChange,
@@ -71,7 +64,6 @@ export function SearchInput({
   );
 }
 
-/** 状态筛选：带数量的分段按钮。 */
 export function CountFilter<K extends string>({
   value,
   onChange,

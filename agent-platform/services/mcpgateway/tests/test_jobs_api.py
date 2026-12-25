@@ -1,6 +1,3 @@
-"""定时任务的只读管理接口（JobRoutes）：在运营接口里（/ops/v1/jobs），只给运营中心；刷新工具定义是
-每个实例各跑一份的实例任务。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -16,7 +13,6 @@ async def test_jobs_are_listed_for_managers_only(
     from atlas_mcpgateway.api import app as app_mod
     from atlas_mcpgateway.settings import get_settings
 
-    # 测试环境把间隔设成 0（不注册）；这里打开，第一轮在 30 秒后，用例里不会真跑
     settings = get_settings().model_copy(update={"maintainer_tick_s": 30})
     monkeypatch.setattr(app_mod, "get_settings", lambda: settings)
     app = app_mod.create_app(uc=perms)

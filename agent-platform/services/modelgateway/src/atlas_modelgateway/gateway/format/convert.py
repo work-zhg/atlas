@@ -1,10 +1,3 @@
-"""转换器：只有通用入口用。账号没有 Anthropic 格式地址时，把整个请求转过去、把回答转回来。
-
-★ 只从 Anthropic 格式往外转：不影响回答正确性的字段去掉并记下（缓存标记、思考签名）；
-  会影响回答正确性但目标格式无法承载的内容（如二进制 PDF 转 OpenAI）明确拒绝，绝不静默丢弃。
-★ 用量、思考字段这些各家不一样的地方问供应商方言；流式回答由 StreamTranscoder 一段段转。
-"""
-
 from __future__ import annotations
 
 import json
@@ -25,7 +18,6 @@ _STOP = {
     "function_call": "tool_use",
     "content_filter": "refusal",
 }
-#: 单次工具调用参数最大缓冲长度（防失控输出撑爆内存）
 _MAX_TOOL_ARGS_CHARS = 2_000_000
 
 
@@ -39,7 +31,6 @@ def anthropic_usage(u: Usage) -> dict[str, int]:
 
 
 def _tool_input(arguments: str) -> dict[str, Any]:
-    """模型吐出的参数不是合法 JSON 时，原文放进专门的字段，不让整轮失败。"""
     if not arguments.strip():
         return {}
     try:
@@ -56,9 +47,6 @@ class StreamTranscoder(Protocol):
 
 
 class Converter(Protocol):
-    """入口格式 → 上游格式。只转消息、工具这些内容；参数（思考、力度、温度……）进来之前已经去掉，
-    由线路的写法按上游格式另写（ParamPlan.fragment）。request 收 ParamPlan 只为最大输出。"""
-
     entry: Format
     upstream: Format
 
@@ -69,11 +57,6 @@ class Converter(Protocol):
     def response(self, data: Mapping[str, Any]) -> dict[str, Any]: ...
 
     def transcoder(self) -> StreamTranscoder: ...
-
-
-# ════════════════════════════════════════════════════════════════════════
-# Anthropic（入口）→ OpenAI（上游）
-# ════════════════════════════════════════════════════════════════════════
 
 
 def _text_of(content: Any) -> str:
@@ -116,8 +99,6 @@ class AnthropicToOpenAI:
 
     def __init__(self, dialect: ProviderDialect) -> None:
         self.dialect = dialect
-
-    # ── 请求 ────────────────────────────────────────────────────────────
 
     def request(
         self, body: Mapping[str, Any], plan: ParamPlan | None = None
@@ -204,7 +185,6 @@ class AnthropicToOpenAI:
             if calls:
                 out["tool_calls"] = calls
             return [out]
-        # user：工具结果拆成单独的 tool 消息，放在前面
         tools: list[dict[str, Any]] = []
         parts: list[dict[str, Any]] = []
         for block in content:
@@ -252,8 +232,6 @@ class AnthropicToOpenAI:
                 out_messages.append({"role": "user", "content": parts})
         return out_messages
 
-    # ── 非流式回答 ──────────────────────────────────────────────────────
-
     def response(self, data: Mapping[str, Any]) -> dict[str, Any]:
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
@@ -289,18 +267,11 @@ class AnthropicToOpenAI:
 
 
 class _OpenAIToAnthropicStream:
-    """OpenAI 的增量 → Anthropic 的块：记着现在在写哪一块，内容类型一变就关上旧块、开新块。
-
-    工具参数先在有界缓冲区攒着，块关上时校验 JSON 后一次给出（非法 JSON 兜底放进 _raw_arguments，
-    避免开源模型拼错 JSON 让整轮失败；攒参数期间外层流泵按 keepalive_s 发保活注释）。
-    停止原因和用量在最后一段给出。
-    """
-
     def __init__(self, dialect: ProviderDialect) -> None:
         self.dialect = dialect
         self.started = False
         self.index = -1
-        self.open: str | None = None  # "text" | "thinking" | "tool"
+        self.open: str | None = None
         self.tool_index: int | None = None
         self.tool_args: list[str] = []
         self.tool_args_len = 0

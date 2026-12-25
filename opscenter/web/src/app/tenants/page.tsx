@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 租户：名单、状态以用户中心为准；运营中心只记「对租户做过什么、做到哪了」。
- * 开通：第一步（用户中心建租户和首个管理员）同步做完，临时密码只显示这一次；各系统的创建（份额、
- * 新租户初始化：默认模型、默认技能、通用助手……）后台接着做。
- */
 import { CountFilter, DataTable, ErrorBox, Icon, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Form, Input, InputNumber, Modal, Tag, Tooltip } from "antd";
@@ -138,13 +133,11 @@ function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id:
     queryFn: async () =>
       Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await capacityOps(s.code).get("/quotas")).default] as const))),
   });
-  /** 系统编码 → 单独定的份额（没在里面 = 用默认份额） */
   const [custom, setCustom] = useState<Record<string, Quota>>({});
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<OpenResult | null>(null);
   const setupItems = useSetupItems();
-  /** 初始化开关：只记改过的，没改的按各项的默认值（服务端补全） */
   const [setup, setSetup] = useState<SetupSelection>({});
   const optional = (apps.data ?? []).filter((a) => !a.is_builtin && a.code && a.status === "active");
   const builtin = (apps.data ?? []).filter((a) => a.is_builtin);

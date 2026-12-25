@@ -1,5 +1,3 @@
-"""ConfigService：草稿、列表、每一版、试运行。发布、停用、回滚在 release 里。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
@@ -31,7 +29,6 @@ from .model import Config, ConfigState, ConfigVersion
 
 __all__ = ["ConfigService", "Preview", "RoutePreview", "RulePreview", "spec_of"]
 
-#: 用过去几天的数重算，每隔多久看一个点
 BACKTEST = timedelta(days=7)
 BACKTEST_STEP_S = 300
 
@@ -48,19 +45,14 @@ def spec_of(definition: Definition) -> MetricSpec:
 @dataclass(frozen=True)
 class RulePreview:
     rule_id: str
-    #: 条件翻成的中文；写错了是空的，error 说错在哪
     text: str
     error: str | None = None
-    #: 现在会触发的是第几行（result.rows 的下标）
     firing: list[int] = field(default_factory=list)
-    #: 过去 7 天会触发几次；只有 PromQL 算得出来
     past_week: int | None = None
 
 
 @dataclass(frozen=True)
 class RoutePreview:
-    """一个收的人会收到什么。channel_uuid 空 = 固定的运维群。"""
-
     channel_uuid: UUID | None
     level: Level
     objects: int
@@ -73,7 +65,6 @@ class Preview:
     problems: list[Problem]
     rules: list[RulePreview]
     routes: list[RoutePreview]
-    #: 这条占多少条时间序列、别的一共占了多少
     series: int
     series_of_others: int
 
@@ -90,8 +81,6 @@ class ConfigService:
         self._runner = runner
         self._metrics = metrics
         self._settings = settings
-
-    # ───────────────────────────── 读
 
     async def page(self, *, search: str, offset: int, limit: int) -> tuple[list[Config], int]:
         stmt = select(Config)
@@ -110,7 +99,6 @@ class ConfigService:
         return row
 
     async def live(self, config_uuids: Collection[UUID] | None = None) -> dict[UUID, Definition]:
-        """现在用的那一版（停用的也给）。None = 全部启用着的。"""
         stmt = select(ConfigVersion).join(
             Config,
             and_(
@@ -149,7 +137,6 @@ class ConfigService:
         return row
 
     async def using_channel(self, channel_uuid: UUID) -> list[str]:
-        """哪几条配置用着这个渠道（现在用的和草稿都算）。"""
         async with self._sessions() as s:
             configs = [*await s.scalars(select(Config).order_by(Config.id))]
         live = await self.live([c.config_uuid for c in configs])
@@ -159,8 +146,6 @@ class ConfigService:
             if any(r.channel_uuid == channel_uuid for d in both if d for r in d.routes):
                 found.append(config.name)
         return found
-
-    # ───────────────────────────── 草稿
 
     async def create(self, definition: Definition, who: str) -> Config:
         self._named(definition)
@@ -173,7 +158,6 @@ class ConfigService:
         return row
 
     async def save(self, config_uuid: UUID, definition: Definition, who: str) -> Config:
-        """存成草稿：发布之前，正在用的那一版不变。"""
         self._named(definition)
         try:
             async with self._sessions() as s, s.begin():
@@ -190,7 +174,6 @@ class ConfigService:
         return row
 
     async def discard(self, config_uuid: UUID, who: str) -> None:
-        """不要草稿了，回到正在用的那一版。"""
         live = (await self.live([config_uuid])).get(config_uuid)
         if live is None:
             raise Conflict("CONFIG_STATE", "还没有发布过，没有可以回到的版本；不要了就删除")
@@ -222,20 +205,13 @@ class ConfigService:
     def _taken(definition: Definition) -> Conflict:
         return Conflict("NAME_TAKEN", f"已经有叫「{definition.name}」的告警配置")
 
-    # ───────────────────────────── 试运行
-
     async def preview(
         self, definition: Definition, channels: Collection[UUID], *, backtest: bool = False
     ) -> Preview:
-        """查一次，看结果对不对、现在会触发哪些、对方收到什么。
-
-        ★ 列还没标、条件还没写对时也要能看到查询结果，所以这里不拦，把问题一起带回去。
-        """
         found = problems(definition, channels)
         value = definition.values[0].column if definition.values else "value"
         result = await self._runner.run(definition.source, definition.query, value_column=value)
         rows: list[Row] = []
-        # PromQL 没查到数时看不出带哪些标签，不能说「没有这些列」
         if result.rows or definition.source is Source.SQL:
             try:
                 rows = spec_of(definition).shape(result)
@@ -306,7 +282,6 @@ def _numbers(row: Row) -> dict[str, float | None]:
 
 
 def _episodes(at: Sequence[float], hold_s: int) -> int:
-    """连着超了多少段；每段要够长（持续时间）才算一次。"""
     count, start, last = 0, 0.0, None
     counted = False
     for moment in at:

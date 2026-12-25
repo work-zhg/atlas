@@ -1,12 +1,3 @@
-"""调平台内部的服务。
-
-    self._http = internal_client("usercenter", settings.uc_base_url, timeout=5.0)
-
-比直接建 httpx.AsyncClient 多三件事：带上请求号；按对方是谁记次数、耗时、连不上几次；不走系统代理。
-★ 只给平台内部的服务用。调外部的（模型厂商、企业的系统）用 observed_transport：只记指标，
-  不带请求号。
-"""
-
 from __future__ import annotations
 
 import time
@@ -57,7 +48,6 @@ def observed_transport(
     internal: bool = False,
     limits: httpx.Limits | None = None,
 ) -> httpx.AsyncBaseTransport:
-    """包一层记指标的。target 是对方的名字，取值要有限（usercenter、kms……），不能是地址。"""
     if inner is None:
         inner = (
             httpx.AsyncHTTPTransport(limits=limits)
@@ -76,7 +66,6 @@ def internal_client(
     limits: httpx.Limits | None = None,
     **options: Any,
 ) -> httpx.AsyncClient:
-    """transport 可注入（测试里的假服务）。"""
     return httpx.AsyncClient(
         base_url=base_url.rstrip("/"),
         timeout=timeout,

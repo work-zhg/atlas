@@ -1,6 +1,3 @@
-"""管理接口：谁能进、级别（单把密钥 / 全部密钥取高的）、建密钥登记进用户中心、改调用方、审计查询、
-定时任务、bootstrap、客户端库联调、迁移和表定义一致。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -19,11 +16,9 @@ from sqlalchemy import func, select, update
 async def test_who_can_enter(env: Env) -> None:
     r = await env.http.get("/v1/me")
     assert r.status_code == 401 and r.json()["code"] == "NOT_LOGGED_IN"
-    # 别的租户的人：哪怕给自己授了「密钥」也进不来（kms 只开给系统租户）
     outsider = env.uc.add("外人", tenant=OTHER_TENANT, key_all="OWNER", ops={"kms:audit"})
     r = await env.http.get("/v1/me", headers=env.as_(outsider))
     assert r.status_code == 403 and r.json()["code"] == "NOT_KMS_ADMIN"
-    # 系统租户里没有任何「密钥」权限的人
     nobody = env.uc.add("路人")
     r = await env.http.get("/v1/me", headers=env.as_(nobody))
     assert r.status_code == 403 and r.json()["code"] == "NOT_KMS_ADMIN"
@@ -37,25 +32,21 @@ async def test_who_can_enter(env: Env) -> None:
 async def test_levels_per_key_and_all(env: Env) -> None:
     model = await env.create_key("model.account", {"model-gateway": ["encrypt"]})
     mcp = await env.create_key("mcp.upstream", {"mcp-gateway": ["encrypt"]})
-    # 「模型平台的密钥能改、别的只读」：全部只读 + model.account 读写
     p = env.uc.add("模型管理员", key_all="READ", keys={model["id"]: "WRITE"})
     h = env.as_(p)
     assert (await env.http.post(f"/v1/keys/{model['id']}/rotate", headers=h)).status_code == 200
     r = await env.http.post(f"/v1/keys/{mcp['id']}/rotate", headers=h)
     assert r.status_code == 403 and r.json()["code"] == "KEY_LEVEL_FORBIDDEN"
-    # 建密钥要「全部密钥」读写
     r = await env.http.post(
         "/v1/keys", json={"code": "x.y", "callers": {"a": ["encrypt"]}}, headers=h
     )
     assert r.status_code == 403
 
-    # 只授了一把密钥的人只看得到那一把
     q = env.uc.add("只管 mcp", keys={mcp["id"]: "READ"})
     items = (await env.http.get("/v1/keys", headers=env.as_(q))).json()["items"]
     assert [i["code"] for i in items] == ["mcp.upstream"] and items[0]["level"] == "READ"
     assert (await env.http.get(f"/v1/keys/{model['id']}", headers=env.as_(q))).status_code == 403
 
-    # 只读的人看得到列表、详情，改不了
     r = await env.http.get("/v1/keys", headers=env.as_(env.reader))
     assert {i["code"] for i in r.json()["items"]} == {"model.account", "mcp.upstream"}
     r = await env.http.patch(
@@ -87,7 +78,6 @@ async def test_create_key_registers_in_user_center(env: Env) -> None:
     )
     assert key["versions"][0]["state"] == "primary" and key["created_by"] == "刘洋"
     assert key["callers"] == {"teamflow": ["encrypt", "decrypt"]}
-    # 在用户中心登记成数据对象，建的人是 Owner：之后能按单把密钥授权
     assert env.uc.registered[key["id"]] == ("teamflow.webhook", str(env.writer.uid))
     me = (await env.http.get("/v1/me", headers=env.as_(env.writer))).json()
     assert me["key_levels"] == {key["id"]: "OWNER"}
@@ -99,7 +89,6 @@ async def test_create_key_registers_in_user_center(env: Env) -> None:
     )
     assert r.status_code == 409 and r.json()["code"] == "KEY_EXISTS"
 
-    # 用户中心登记失败：整个不建
     env.uc.fail_register = True
     r = await env.http.post(
         "/v1/keys", json={"code": "c.d", "callers": {"a": ["encrypt"]}}, headers=env.as_(env.writer)
@@ -118,7 +107,6 @@ async def test_callers_put_diffs_and_audits(env: Env) -> None:
     )
     kid = key["id"]
     ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
-    # bench 来调被拒：详情的「不在调用方里」横幅
     await env.decrypt("bench", ct)
     await env.decrypt("bench", ct)
     detail = (await env.http.get(f"/v1/keys/{kid}", headers=env.as_(env.reader))).json()
@@ -134,7 +122,7 @@ async def test_callers_put_diffs_and_audits(env: Env) -> None:
     )
     assert r.status_code == 200
     assert r.json()["callers"] == {"bench": ["decrypt"], "model-gateway": ["encrypt", "rewrap"]}
-    assert (await env.decrypt("llm", ct)).status_code == 403  # 去掉立刻生效
+    assert (await env.decrypt("llm", ct)).status_code == 403
     assert (await env.decrypt("bench", ct)).status_code == 200
 
     async with get_sessionmaker()() as s:
@@ -173,7 +161,7 @@ async def test_audit_query_and_usage(env: Env) -> None:
 
     h = env.as_(env.auditor)
     all_ = (await env.http.get("/v1/audit", headers=h)).json()
-    assert all_["total"] == 6  # 建密钥 + 加密 + 3 次解密 + 1 次被拒
+    assert all_["total"] == 6
     bad = (await env.http.get("/v1/audit", params={"outcome": "bad"}, headers=h)).json()
     assert [(i["caller"], i["reason"]) for i in bad["items"]] == [("bench", "not_granted")]
     admin = (await env.http.get("/v1/audit", params={"category": "admin"}, headers=h)).json()
@@ -214,7 +202,6 @@ async def test_rotation_job_once_across_replicas(env: Env) -> None:
     async with get_sessionmaker()() as s:
         await s.execute(update(KeyVersion).values(created_at=utcnow() - timedelta(days=366)))
         await s.commit()
-    # 两个副本同时跑：只有一个轮换成
     done = await asyncio.gather(job.run(), KeyRotationJob(env.app.state.kms).run())
     assert sorted(done) == [0, 1]
     async with get_sessionmaker()() as s:
@@ -270,11 +257,10 @@ async def test_bootstrap_idempotent(env: Env) -> None:
     assert {i["code"]: i["callers"] for i in items}["uc.webhook"] == {
         "usercenter": ["encrypt", "decrypt", "rewrap"]
     }
-    assert env.uc.registered == {}  # 运维命令建的不登记用户中心
+    assert env.uc.registered == {}
 
 
 async def test_client_library_against_real_api(env: Env) -> None:
-    """客户端库 atlas_kmsclient 连进程内的加解密接口：加密、解密、seal / open、换新任务。"""
     from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind, RewrapJob
 
     await env.create_key(
@@ -314,11 +300,10 @@ async def test_client_library_against_real_api(env: Env) -> None:
                 select(AuditEvent.tenant_uuid).where(AuditEvent.caller_code == "mcp-gateway")
             )
         )
-    assert tenants == {OTHER_TENANT}  # 透传的身份头进了审计
+    assert tenants == {OTHER_TENANT}
 
 
 def test_migration_matches_models() -> None:
-    """迁移建出来的表和表定义一致：列、索引、唯一约束。"""
     from atlas_kms.db.models import Base
     from atlas_kms.migrations.versions import m0001_initial
 
@@ -327,7 +312,6 @@ def test_migration_matches_models() -> None:
 
 
 async def test_system_params_owner_only(env: Env) -> None:
-    """系统参数（轮换周期……）：「全部密钥」只读能看，Owner 能改；改了下一轮检查就按新的。"""
     from atlas_appconfig import LiveParams
     from atlas_kms.params import kms_config
     from atlas_kms.settings import get_settings

@@ -1,5 +1,3 @@
-"""数据授权 → 给接口的样子。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -24,9 +22,7 @@ __all__ = [
     "sources",
 ]
 
-#: 授给谁在开放接口里的写法
 type AclSubjectType = Literal["USER", "DEPT"]
-#: data = 授给这条数据；data_type = 授给它所属编码下的全部数据
 type GrantScope = Literal["data", "data_type"]
 
 
@@ -36,7 +32,6 @@ class GrantSourceOut(TypedDict):
     type: AclSubjectType
     level: GrantLevel
     scope: GrantScope
-    #: 下面两项只有部门才有
     dept: NotRequired[str | None]
     include_sub: NotRequired[bool]
 
@@ -45,7 +40,6 @@ class AclSubjectOut(TypedDict):
     type: AclSubjectType
     id: str
     name: str
-    #: 下面三项只有人才有；user_type 区分数字员工（共享面板据此提示「等于共享给它的所有使用者」）
     account: NotRequired[str]
     status: NotRequired[Status]
     user_type: NotRequired[UserType]
@@ -58,7 +52,6 @@ class AclOut(TypedDict):
     permission: GrantLevel
     subject: AclSubjectOut
     include_sub: bool
-    #: api = 业务系统写的；manual = 在管理台授的
     source: AclSource
     granted_at: str
 
@@ -129,7 +122,6 @@ async def acl_views(session: AsyncSession, rows: Sequence[Any]) -> list[AclOut]:
                 "permission": grant_level(a.level),
                 "subject": subject,
                 "include_sub": a.include_sub,
-                # 编码级授权只在管理台维护，没有 api 来源
                 "source": AclSource(getattr(a, "source", AclSource.MANUAL)),
                 "granted_at": iso(a.granted_at),
             }

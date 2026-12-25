@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 权限 › 授权（按对象授权）：左边选对象（组织树 / 搜人，含数字员工），右边看它的岗位、角色以及从哪来。
- * 继承来的授权写明来自哪个部门，点击跳过去；只能在来源处撤销。
- * ?subject=dept:<id> | user:<id> 直接定位（组织架构、人员详情的「授权」按钮带）。
- */
 import { DataTable, ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Empty, Modal, Segmented, Space, Switch, Tree } from "antd";

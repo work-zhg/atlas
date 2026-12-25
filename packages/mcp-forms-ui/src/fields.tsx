@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * MCP 服务的表单零件：连接、上游凭据、传身份。Atlas 接入服务、改连接，运营中心「新企业的 MCP 服务」共用。
- * 都是受控组件：值的形状就是网关接口要的（connection、CredentialIn），校验以网关为准。
- *
- * ★ 不带样式依赖（只用 antd 和内联样式）：没有 Atlas 样式表的应用也能用。
- */
 import { Checkbox, Input, Radio, Select, Tag, Typography, Upload } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -22,7 +16,6 @@ import {
   TLS_LABEL,
 } from "./types";
 
-/** 次要说明文字（12px、次要色） */
 export function Muted({ children, style }: { children: ReactNode; style?: CSSProperties }) {
   return (
     <Typography.Text type="secondary" style={{ fontSize: 12, ...style }}>
@@ -31,7 +24,6 @@ export function Muted({ children, style }: { children: ReactNode; style?: CSSPro
   );
 }
 
-/** 表单里一段的小标题（连接、认证、工具……） */
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
     <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, margin: "20px 0 10px" }}>
@@ -65,9 +57,6 @@ export function FormField({ label, hint, children }: { label: string; hint?: Rea
   );
 }
 
-// ═══════════════════════════════════════════════ 连接
-
-/** REST 的接口定义来源只在表单里用：manual = 不填 spec_url */
 export type Connection = Record<string, unknown> & { source?: "openapi" | "manual" };
 
 export function emptyConnection(kind: GwKind): Connection {
@@ -76,13 +65,11 @@ export function emptyConnection(kind: GwKind): Connection {
   return { address: "", tls: "plaintext", discovery: "reflection" };
 }
 
-/** 存库的连接 → 表单值 */
 export function connectionOf(kind: GwKind, saved: Record<string, unknown>): Connection {
   if (kind === "rest") return { ...saved, source: saved.spec_url ? "openapi" : "manual" };
   return { ...saved };
 }
 
-/** 表单值 → 接口要的连接 */
 export function connectionBody(kind: GwKind, c: Connection): Record<string, unknown> {
   const { source, ...rest } = c;
   if (kind === "rest" && source === "manual") return { ...rest, spec_url: "" };
@@ -102,11 +89,8 @@ export function ConnectionFields({
   kind: GwKind;
   value: Connection;
   onChange: (next: Connection) => void;
-  /** gRPC 上传描述文件（登记、重新发现时才有） */
   descriptor?: { value: string | null; onChange: (b64: string | null) => void };
-  /** REST 选「手工添加」时的说明 */
   manualHint?: string;
-  /** gRPC 能不能选「上传描述文件」：只认服务端反射的地方（新企业的 MCP 服务）传 false */
   allowDescriptor?: boolean;
 }) {
   const set = (patch: Connection) => onChange({ ...value, ...patch });
@@ -182,7 +166,6 @@ export function ConnectionFields({
   );
 }
 
-/** gRPC 描述文件：FileDescriptorSet（protoc --include_imports --descriptor_set_out=x.pb） */
 export function DescriptorUpload({ value, onChange }: { value: string | null; onChange: (b64: string | null) => void }) {
   return (
     <FormField
@@ -213,8 +196,6 @@ export function DescriptorUpload({ value, onChange }: { value: string | null; on
   );
 }
 
-// ═══════════════════════════════════════════════ 上游凭据
-
 export function credentialOf(saved: GwCredential | undefined): GwCredentialIn {
   if (!saved) return { type: "none", secret: "" };
   const { hint: _hint, ...rest } = saved;
@@ -238,7 +219,6 @@ export function CredentialFields({
   kind: GwKind;
   value: GwCredentialIn;
   onChange: (next: GwCredentialIn) => void;
-  /** 修改时：原来的凭据（类型没变、值留空 = 沿用） */
   saved?: GwCredential;
 }) {
   const set = (patch: Partial<GwCredentialIn>) => onChange({ ...value, ...patch });
@@ -311,7 +291,6 @@ export function CredentialFields({
   );
 }
 
-/** 凭据表单 → 接口：apikey 的位置缺省是请求头 */
 export function credentialBody(c: GwCredentialIn): GwCredentialIn {
   return c.type === "apikey" && !c.where ? { ...c, where: "header" } : c;
 }

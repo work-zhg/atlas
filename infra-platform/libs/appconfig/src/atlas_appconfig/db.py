@@ -1,18 +1,3 @@
-"""两张表（建在宿主自己的库里，表名带 app_config 前缀，以免和宿主的表重名）和跨方言的列类型。
-
-    app_config            一个 key 一行系统值，再加改过它的每个租户各一行：类型（value_kind、
-                          element_kind）、作用域、当前值、版本
-    app_config_revision   每个版本一行，只追加；(config_uuid, version) 唯一，是 CAS 之外的第二道防线
-                          （每一行配置 —— 系统值或某个租户的值 —— 有自己的 config_uuid）
-
-★ 系统值的 tenant_uuid 存成全零 UUID（SYSTEM_ROW），不存 NULL：唯一约束 (key, tenant_uuid) 在
-  PG 和 MySQL 上都要把系统值当成一个值，NULL 做不到（PG 的 NULLS NOT DISTINCT MySQL 没有）。
-  这个约定只在仓储读写时出现，代码里一律用 ConfigItem.tenant_uuid is None 表示系统值。
-
-★ 列类型在这里定义，服务底座（atlas_servicekit.db）直接用：PG 上 JSONB、UUID 原生，MySQL 上 JSON、
-  CHAR(32)；时间进出都是 aware 的 UTC。
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -37,7 +22,6 @@ __all__ = [
 
 
 def affected(result: sa.Result[Any]) -> int:
-    """一条 UPDATE / DELETE / INSERT 实际改了几行。"""
     return cast(sa.CursorResult[Any], result).rowcount
 
 
@@ -48,8 +32,6 @@ JSONType = sa.JSON(none_as_null=True).with_variant(
 
 
 class UTCDateTime(TypeDecorator[datetime]):
-    """进出这一层的 datetime 一律是 aware 的 UTC；MySQL 上是 DATETIME(6)。"""
-
     impl = sa.DateTime(timezone=True)
     cache_ok = True
 
@@ -74,7 +56,6 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-#: 系统值那一行的 tenant_uuid（见模块说明）
 SYSTEM_ROW = UUID(int=0)
 
 metadata = sa.MetaData()

@@ -1,10 +1,3 @@
-"""代码仓库的入口与运维命令（kubectl exec 进 Pod 里跑）。
-
-python -m atlas_coderepo serve       起 HTTP 服务（默认 :8120）
-python -m atlas_coderepo migrate     升级代码仓库库（本服务的两张表，再加运营接口库、应用配置）
-python -m atlas_coderepo params | config | openapi    见 atlas_servicekit/service.py
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,15 +1,3 @@
-"""容量契约在 Atlas 的实现（c4-model/agent/code-ops.html · CapacityOps）。
-
-    GET  /ops/v1/capacity                 总容量（每个实例的并发槽位）和全平台的用量
-    GET  /ops/v1/quotas                   默认份额，和单独定过份额的租户（分页，带用量）
-    PUT  /ops/v1/quotas/default           改默认份额（系统参数 capacity.default_*）
-    PUT  /ops/v1/quotas/{tenant_uuid}     改一个租户的份额；use_default = 回到默认份额
-    GET  /ops/v1/usage/{tenant_uuid}      一个租户的份额和用量
-
-★ 只有数字，不含任何租户的业务内容。份额的 null = 不限。
-★ 存储在接口里一律按字节；默认份额存在应用配置库里按 MB（向下取整）。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -53,7 +41,6 @@ class QuotaIn(BaseModel):
 
 
 class TenantQuotaIn(QuotaIn):
-    #: 回到默认份额（之后改默认份额照样跟着变）；为真时忽略其余字段
     use_default: bool = False
 
 
@@ -77,7 +64,6 @@ class TenantQuotaOut(QuotaOut):
 
 class QuotasOut(BaseModel):
     default: QuotaOut
-    #: 这一页；最近改的在前
     tenants: list[TenantQuotaOut]
     total: int
 
@@ -90,9 +76,7 @@ class TenantUsageOut(BaseModel):
 
 
 class CapacityOut(BaseModel):
-    #: 每个执行器实例同时执行的 run 上限（总容量 = 它 × 执行器实例数，实例数看部署）
     runs_per_instance: int
-    #: 全平台现在的用量
     usage: UsageOut
 
 

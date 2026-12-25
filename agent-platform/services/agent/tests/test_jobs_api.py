@@ -1,10 +1,3 @@
-"""定时任务的只读管理接口接进 Atlas（c4-model/infra-platform/code-jobs.html · JobRoutes）。
-
-在运营接口里（/ops/v1/jobs），只给运营中心；返回每个实例上的任务，实例标识与 run 租约的 owner
-一致。
-库本身的行为（间隔、不重叠、指标）见 infra-platform/libs/jobs/tests。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +30,7 @@ async def test_jobs_are_listed_for_the_ops_center_only(
     admin = {"X-Uid": fake_user_center.add("admin", ["chat:use", "settings:manage"])}
     app = create_app()
     tick = Tick()
-    app.state.jobs.register(tick, scope="instance", every=0.02)  # lifespan 里注册执行器的任务
+    app.state.jobs.register(tick, scope="instance", every=0.02)
     app.state.jobs.start()
     try:
         for _ in range(200):

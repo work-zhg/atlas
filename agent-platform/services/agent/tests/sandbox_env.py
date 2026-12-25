@@ -1,10 +1,3 @@
-"""沙箱组件的用例共用的环境：已发布的模板、指向假 OpenSandbox 的基座。
-
-published_template(server)   建一个已发布的模板（结束时连同它的实例登记一起删）
-make_runtime(fake, redis, servers)   OpenSandboxRuntime：server 名 → 假 lifecycle
-simple_spec(template)        一个最小的 CreateSpec
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
@@ -69,7 +62,6 @@ async def published_template(
 def make_runtime(
     fake: FakeOpenSandbox, redis: Any, servers: Mapping[str, str] | None = None, **kw: Any
 ) -> OpenSandboxRuntime:
-    """servers：server 名 → lifecycle 的地址（默认都指向 fake）。"""
     clients = {
         name: LifecycleServer(name, url, SecretStr("k"), transport=fake.async_transport)
         for name, url in (servers or {}).items()
@@ -95,10 +87,6 @@ def simple_spec(template: str, *, image: str = "img", **labels: str) -> CreateSp
 
 
 def component(fake: FakeOpenSandbox, redis: Any, **settings: Any) -> SandboxComponent:
-    """整套沙箱组件，lifecycle 和 execd 都指向 fake。
-
-    模板用迁移的种子（sbx-strict → sbx、cli → cli）。
-    """
     return SandboxComponent.build(
         fake_settings(**settings),
         redis,
@@ -108,11 +96,9 @@ def component(fake: FakeOpenSandbox, redis: Any, **settings: Any) -> SandboxComp
 
 
 def new_workspace() -> WorkspaceRef:
-    """一个根会话的工作区：工作目录是没指定时的那种 {日期}/{会话 id}。"""
     root = uuid7()
     return WorkspaceRef(root, uuid7(), f"2026-11-12/{root}")
 
 
 def workspace_dir(fake: FakeOpenSandbox, ws: WorkspaceRef) -> Any:
-    """沙箱里工作目录 /data/files/{工作目录} 对应的本地目录（同一个前缀的沙箱共用）。"""
     return fake.workspace(f"{ws.user_uuid}/files/{ws.workspace_dir}")

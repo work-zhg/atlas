@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 密钥详情 · 版本：每个版本一行（状态 + 这个状态能做什么、生成时间、最近一次解密、说明、操作）。
- *
- * ★「最近一次解密」是判断能不能停用的依据：可解密的版本 14 天以上没人解，就提示「可以停用」；
- *   近期还有人解，就提示「还有旧密文没换新」。
- * ★ 主版本没有操作（要停先轮换）；可解密 → 停用（读写）；已停用 → 恢复（读写）、计划销毁（Owner）；
- *   待销毁 → 撤销（Owner）。已销毁的行保留、置灰。
- */
 import { DataTable, type RowAction, RowActions } from "@atlas/ui";
 
 import { date, daysSince, daysUntil, VSTATE } from "@/lib/format";

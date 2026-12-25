@@ -1,13 +1,3 @@
-"""会话标题自动生成（文档 §8，决策 5）。
-
-时机由 engine 决定：主输出流结束后、`run.finished` 之前调用本模块，
-产出 `thread.title_generated` 事件。SSE 在 run.finished 后就关闭了，
-异步生成的标题送不出去，所以必须挤进这个窗口。
-
-haiku 生成 20 字标题通常 <1s，而此刻用户正在读刚输出完的内容，
-感知不到这点延迟。这样只有一条通道，前端不需要额外轮询或 WebSocket。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,7 +13,6 @@ from ..settings import Settings
 
 logger = logging.getLogger(__name__)
 
-#: §8.2：≤20 个中文字符，名词短语，不带标点，不带虚词
 _PROMPT = """为下面这段对话起一个标题。
 
 要求：
@@ -39,29 +28,22 @@ _PROMPT = """为下面这段对话起一个标题。
 助手答（节选）：
 {answer}"""
 
-#: 助手回复只取前 500 字 —— 标题取决于主题，不取决于细节，
-#: 全文喂进去只是徒增 token 与延迟。
 _ANSWER_LIMIT = 500
-#: 降级时截断用户首条消息的长度（§8.2）
 _FALLBACK_LIMIT = 24
 
 
-#: §8.2 的「20 个中文字符」按**视觉宽度**算，不是按字符数。
-#: 实测教训：'Python GIL全局解释器锁原理与限制' 只有 16 个汉字宽，
-#: 但字符数是 22，按字符截断会砍成 '…原理与限'，末尾是半个词。
 _TITLE_WIDTH = 20
 
 
 def _width(ch: str) -> float:
-    """CJK 及全角标点算 1，其余算 0.5。"""
     code = ord(ch)
     is_wide = (
-        0x4E00 <= code <= 0x9FFF  # CJK 统一表意
-        or 0x3400 <= code <= 0x4DBF  # 扩展 A
-        or 0x3000 <= code <= 0x303F  # CJK 标点
-        or 0xFF00 <= code <= 0xFF60  # 全角
-        or 0xAC00 <= code <= 0xD7AF  # 谚文
-        or 0x3040 <= code <= 0x30FF  # 假名
+        0x4E00 <= code <= 0x9FFF
+        or 0x3400 <= code <= 0x4DBF
+        or 0x3000 <= code <= 0x303F
+        or 0xFF00 <= code <= 0xFF60
+        or 0xAC00 <= code <= 0xD7AF
+        or 0x3040 <= code <= 0x30FF
     )
     return 1.0 if is_wide else 0.5
 
@@ -76,35 +58,21 @@ def _truncate(text: str, budget: float = _TITLE_WIDTH) -> str:
 
 
 def _clean(raw: str) -> str:
-    """模型偶尔会带引号或句号，去掉；再按视觉宽度收口。"""
     text = raw.strip().strip("“”\"'《》「」").rstrip("。.！!？?").strip()
     return _truncate(text)
 
 
 def fallback_title(question: str) -> str:
-    """降级：用户首条消息截断（§8.2）。"""
     text = " ".join(question.split())
     return text[:_FALLBACK_LIMIT] or "新会话"
 
 
 class TitleService:
-    """生成标题。**不写数据库** —— 落库由执行器在收尾时统一做
-    （只读平台服务模型配置，带进程内缓存）。
-
-    ★ 模型经 `model_builder` 注入，与执行器共用同一个接缝。
-      自己调 build_chat_model 会绕过它：单测注入的假模型对标题生成无效，
-      于是每个 run 都真去打网关、超时几秒再降级。踩过一次。
-    """
-
     def __init__(self, settings: Settings, model_builder: ModelBuilder) -> None:
         self._settings = settings
         self._build_model = model_builder
 
     async def generate(self, question: str, answer: str) -> dict[str, Any]:
-        """返回 `thread.title_generated` 的 data。
-
-        永不抛异常：标题生成失败只是标题难看一点，不该影响这轮对话。
-        """
         try:
             async with asyncio.timeout(self._settings.titling_timeout_s):
                 title = await self._ask_model(question, answer)
@@ -118,20 +86,14 @@ class TitleService:
         return {"title": fallback_title(question), "degraded": True}
 
     async def _ask_model(self, question: str, answer: str) -> str:
-        # ★ 不跟随 agent 配置：用大模型生成 20 字标题是纯浪费，effort 在这里也毫无意义。
-        #   按 Atlas 库里的平台服务模型配置（service_model「会话标题」）取 Key 和模型。
         found = await ModelResolver(self._settings).for_purpose("title")
         if found is None:
-            # 没配置、Key 不可用：原因 ModelResolver 已经记了日志；这里不再打堆栈，直接降级
             return ""
         chat = self._build_model(
             ModelSpec(
                 model=found.model,
                 provider=found.provider,  # type: ignore[arg-type]
                 max_output_tokens=64,
-                # ★ 显式关思考：DeepSeek 默认会思考，64 个 token 全花在思考块上、没有正文，
-                #   标题一律退回问题原文（2026-10-29 在 112 上实测）。
-                #   模型没登记思考（关不掉）的，网关去掉这个参数
                 params={"thinking": "off"},
             ),
             base_url=found.endpoint.base_url,
@@ -139,6 +101,4 @@ class TitleService:
             headers=found.endpoint.headers,
         )
         prompt = _PROMPT.format(question=question, answer=answer[:_ANSWER_LIMIT])
-        # complete 取正文走 extract_text：str(content) 会把 content blocks 变成 Python repr，
-        # 被当成标题原样写进 thread.title
         return _clean((await complete(chat, prompt)).text)

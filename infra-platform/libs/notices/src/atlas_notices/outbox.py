@@ -1,14 +1,3 @@
-"""等事务提交再发。
-
-登记的通知按事务一层层记：保存点（begin_nested）里登记的，保存点释放时并到外面一层，回滚时只丢自己
-那一层；最外层提交了才真的发。
-
-★ 不能直接在 after_commit 里全发出去、在 after_rollback 里全清掉：SQLAlchemy 在保存点释放、回滚时
-  也触发这两个事件 —— 前者会在外层还没提交时就发，后者会把外层登记的一起丢掉。
-★ 收尾用 after_transaction_end：提交、回滚、会话直接关掉都会走到，会话对象接着用时不会带着上一个
-  事务登记的通知。
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -23,7 +12,6 @@ __all__ = ["hold"]
 
 _KEY = "atlas_notices"
 
-#: 发到哪、哪种、哪个企业 → 编号（用 dict 去重并保持先后）；None 表示「全部」，盖过具体的编号
 type _Target = tuple[NoticeBus, Notice, UUID | None]
 type _Held = dict[_Target, dict[str, None] | None]
 

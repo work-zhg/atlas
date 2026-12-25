@@ -1,20 +1,3 @@
-"""一条连接上的多路复用。
-
-对应 c4-model/agent/devicegw/code-devicegw-link.html 的 DeviceLink / Channel / SendScheduler。
-
-    Mux       一条连接：读循环按通道号分发帧，发送按优先级排队
-    Channel   其中一路：会话流（session）、画面流（view）、文件流（file）或浏览器请求（browser）
-
-★ 控流按字节、按通道：对端给多少窗口才发多少，读走了再把窗口还回去。多路共用一条 TCP 连接，没有窗口
-  的话一路读得慢就会堵住整条连接。一条消息比剩下的窗口大也照发（会话流里的单条消息可能有几 MB），
-  欠下的窗口从之后还回来的里扣。
-★ 发送顺序：控制帧（含开关接管窗口这类浏览器请求）最先，会话流其次，画面流再次，文件流最后。
-  画面数据比对话消息大得多，排在会话流后面才不会让对话变慢；人在打字、点按钮，又比看文件急。
-  文件内容由调用方分成小块，排在前面几路后面穿插着发，下载大文件不会让对话卡住。
-★ 一路的窗口迟迟不还（对端卡住），超过 stall_s 就只关这一路（1011），其余照常。会话流被关后
-  靠 bridge 的断线补发恢复，文件请求重试即可，画面断了网页上点一下重连。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +22,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 关闭码（与 WebSocket 的含义一致，原样传给另一端）
 NORMAL = 1000
 GOING_AWAY = 1001
 INTERNAL_ERROR = 1011
@@ -47,13 +29,9 @@ PROTOCOL_VIOLATION = 4400
 
 
 class Transport(Protocol):
-    """一条 WebSocket 连接的最小接口：两边各自把自己的 WebSocket 库适配成它。"""
-
     async def send(self, message: str | bytes) -> None: ...
 
-    async def receive(self) -> str | bytes | None:
-        """下一条消息；连接已经关了返回 None。"""
-        ...
+    async def receive(self) -> str | bytes | None: ...
 
     async def close(self, code: int = NORMAL, reason: str = "") -> None: ...
 
@@ -65,7 +43,6 @@ class Priority(IntEnum):
     FILE = 3
 
 
-#: 通道类型 → 发送优先级
 KIND_PRIORITY = {
     "browser": Priority.CONTROL,
     "session": Priority.SESSION,
@@ -75,8 +52,6 @@ KIND_PRIORITY = {
 
 
 class ChannelClosed(Exception):
-    """通道已经关了（本端或对端），code / reason 是关闭原因。"""
-
     def __init__(self, code: int, reason: str = "") -> None:
         super().__init__(f"通道已关闭（{code} {reason}）")
         self.code = code
@@ -84,15 +59,13 @@ class ChannelClosed(Exception):
 
 
 class ChannelStalled(ChannelClosed):
-    """对端长时间不还窗口，这一路被关了。"""
+    pass
 
 
 OnOpen = Callable[["Channel"], Awaitable[None]]
 
 
 class Channel:
-    """一条通道。发送受对端给的窗口约束；收到的消息读走后把窗口还回去。"""
-
     def __init__(
         self,
         mux: Mux,
@@ -121,10 +94,7 @@ class Channel:
     def priority(self) -> Priority:
         return KIND_PRIORITY.get(self.kind, Priority.FILE)
 
-    # ------------------------------------------------------------------ 发送
-
     async def send(self, payload: str | bytes) -> None:
-        """发一条消息。窗口用完就等对端还；等太久这一路被关（ChannelStalled）。"""
         if self.closed:
             raise ChannelClosed(self.close_code or NORMAL, self.close_reason)
         loop = asyncio.get_running_loop()
@@ -142,10 +112,7 @@ class Channel:
         self._credit -= _size(payload)
         await self._mux._send(encode(Data(self.id, payload)), self.priority)
 
-    # ------------------------------------------------------------------ 接收
-
     async def receive(self) -> str | bytes | None:
-        """下一条消息；通道关了返回 None（之后一直返回 None）。"""
         item = await self._inbox.get()
         if item is None:
             self._inbox.put_nowait(None)
@@ -166,10 +133,7 @@ class Channel:
             raise StopAsyncIteration
         return item
 
-    # ------------------------------------------------------------------ 关闭
-
     async def close(self, code: int = NORMAL, reason: str = "") -> None:
-        """关这一路，并把原因告诉对端。重复调用无害。"""
         if self.closed:
             return
         self._mark_closed(code, reason)
@@ -183,8 +147,6 @@ class Channel:
         self._inbox.put_nowait(None)
         self._credit_changed.set()
 
-    # ------------------------------------------------------------------ 读循环调用
-
     def _deliver(self, payload: str | bytes) -> None:
         if not self.closed:
             self._inbox.put_nowait(payload)
@@ -195,8 +157,6 @@ class Channel:
 
 
 class SendScheduler:
-    """发送顺序：控制帧最先，会话流其次，画面流再次，文件流最后；同一档按先来后到。"""
-
     def __init__(self) -> None:
         self._queue: asyncio.PriorityQueue[tuple[int, int, str | bytes, asyncio.Future[None]]] = (
             asyncio.PriorityQueue()
@@ -204,7 +164,6 @@ class SendScheduler:
         self._seq = itertools.count()
 
     def put(self, message: str | bytes, priority: Priority) -> asyncio.Future[None]:
-        """排队。→ 发出去（或连接断了）时有结果的 future。"""
         sent: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._queue.put_nowait((int(priority), next(self._seq), message, sent))
         return sent
@@ -221,12 +180,6 @@ class SendScheduler:
 
 
 class Mux:
-    """一条连接上的多路复用。run() 跑读循环和发送循环，连接断了就返回，上面的通道全部关闭。
-
-    opener=True 的一端开通道（设备网关），另一端在 on_open 里接（连接器）。两端都能开也不会撞号：
-    开的一端用奇数，另一端用偶数。
-    """
-
     def __init__(
         self,
         transport: Transport,
@@ -245,7 +198,6 @@ class Mux:
         self._outgoing = SendScheduler()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._done = asyncio.Event()
-        #: 连接断开时给每路的关闭原因（调用方可以改，比如被新连接取代）
         self.lost_code = GOING_AWAY
         self.lost_reason = "连接断开"
 
@@ -258,7 +210,6 @@ class Mux:
         return self._done.is_set()
 
     async def open(self, kind: str, head: dict[str, Any] | None = None) -> Channel:
-        """开一路。对端在 on_open 里收到它；之后两边各自 send / receive。"""
         if self._done.is_set():
             raise ConnectionError("连接已断开")
         ch = next(self._ids)
@@ -282,12 +233,9 @@ class Mux:
                 task.cancel()
 
     async def close(self, code: int = NORMAL, reason: str = "") -> None:
-        """关掉整条连接：上面的通道都以这个原因关闭。"""
         self.lost_code, self.lost_reason = code, reason
         with contextlib.suppress(Exception):
             await self._transport.close(code, reason)
-
-    # ------------------------------------------------------------------ 内部
 
     def _channel(self, ch: int, kind: str, head: dict[str, Any]) -> Channel:
         channel = Channel(self, ch, kind, head, window=self._window, stall_s=self._stall_s)
@@ -307,7 +255,7 @@ class Mux:
             message, future = await self._outgoing.next()
             try:
                 await self._transport.send(message)
-            except Exception as exc:  # 连接断了：等读循环收尾
+            except Exception as exc:
                 if not future.done():
                     future.set_exception(ConnectionError(str(exc)))
                 continue

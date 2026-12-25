@@ -1,13 +1,3 @@
-"""检索指标（doc/rag-eval-design.html §9）。
-
-    ① 判定（自研，matching.py）：每条标准出处 → 最早命中它的段落排名
-    ② 计算（ranx，口径与 BEIR / C-MTEB 用的 pytrec_eval 一致）：命中率@k、召回率@k、MRR@k、nDCG@k
-
-ranx 需要「排好序的文档」：第 r 名段落命中了出处 i，就记为文档 e{i}；没命中任何出处的段落记为
-m{r}（不相关文档，占住位置，nDCG 才算得对）。同一出处只在最早命中的位置计一次。
-没有出处的题（拒答题、摘要题）不参与检索指标。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -31,7 +21,6 @@ def score_retrieval(
     top_k: int,
     match: MatchMode = "quote",
 ) -> dict[str, dict[str, Any]]:
-    """→ {qid: {hit, recall, mrr, ndcg, context_chars, partial, first_rank, matches}}。"""
     per_q: dict[str, dict[str, Any]] = {}
     qrels: dict[str, dict[str, int]] = {}
     run: dict[str, dict[str, float]] = {}
@@ -72,7 +61,6 @@ def score_retrieval(
 
     if qrels:
         names = _metric_names(top_k)
-        # ranx 对没有任何检索结果的题要求 run 里也有这个题：放一个空的不相关文档
         for qid in qrels:
             run.setdefault(qid, {"m0": 0.0})
         scores = evaluate(

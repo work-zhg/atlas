@@ -1,5 +1,3 @@
-"""用户中心客户端：错误怎么分类、怎么分批、身份头、缓存。对方是 httpx.MockTransport，不连网。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,14 +34,10 @@ def replying(status: int, body: Any = None) -> UserCenterClient:
     return client(lambda _: httpx.Response(status, json=body or {}))
 
 
-# ───────────────────────────── 错误分类
-
-
 @pytest.mark.parametrize(
     ("status", "code", "kind"),
     [
         (503, "", Fault.UNAVAILABLE),
-        # 用户中心不认本服务这个调用方：不能当成「这个人没权限」放过去
         (403, "MISSING_CALLER_APP", Fault.UNAVAILABLE),
         (401, "", Fault.UNAVAILABLE),
         (403, "APP_NOT_ENABLED", Fault.APP_NOT_ENABLED),
@@ -102,9 +96,6 @@ async def test_nothing_there_means_no_permission() -> None:
     assert await uc.user("u") is None
     await uc.rename("Doc", "a", "新名字")
     await uc.drop("Doc", ["a"])
-
-
-# ───────────────────────────── 身份头、分批
 
 
 async def test_identity_and_address_are_read_on_every_call() -> None:
@@ -196,9 +187,6 @@ async def test_every_page_of_people_is_read() -> None:
     assert len(await client(handler).all_users(types="human,digital")) == 250
 
 
-# ───────────────────────────── 结果
-
-
 def test_snapshot_reads_what_is_there() -> None:
     snap = AuthzSnapshot.of(
         {
@@ -217,9 +205,6 @@ def test_unknown_levels_are_no_permission() -> None:
     assert Level.of("ADMIN") is Level.of(None) is Level.NONE
 
 
-# ───────────────────────────── 缓存
-
-
 async def test_only_usable_snapshots_are_kept() -> None:
     calls: list[str] = []
     allowed = False
@@ -229,7 +214,7 @@ async def test_only_usable_snapshots_are_kept() -> None:
         return httpx.Response(200, json={"can_access": allowed})
 
     uc, snapshots = client(handler), Snapshots(60)
-    for _ in range(2):  # 没有权限的每次重新问：授了权马上能进
+    for _ in range(2):
         assert not (await snapshots.of(uc, "u", TENANT)).can_access
     assert len(calls) == 2
     allowed = True
@@ -301,5 +286,5 @@ async def test_failures_are_not_kept_and_the_cache_stays_small() -> None:
         await cache.get(0, 60, flaky)
     assert await cache.get(0, 60, flaky) == 2
     await cache.get(1, 60, flaky)
-    await cache.get(2, 60, flaky)  # 挤掉最久没用的 0
+    await cache.get(2, 60, flaky)
     assert await cache.get(0, 60, flaky) == 5

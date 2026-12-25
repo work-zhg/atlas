@@ -1,9 +1,3 @@
-"""/internal/alerts：Alertmanager 把告警转到这里（只在集群内，不经 API 网关）。
-
-★ 要带令牌：集群里别的 Pod 也连得上这个端口，谁都能发的话，就能伪造告警让平台到处发消息。
-★ 只记下来就回 200，发通知由定时任务做：回得慢了 Alertmanager 会当成失败重发。
-"""
-
 from __future__ import annotations
 
 import secrets

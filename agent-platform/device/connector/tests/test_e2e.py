@@ -1,10 +1,3 @@
-"""真实链路：设备网关 + 连接器 + 真的 bridge 进程 + 假适配器。
-
-Agent 服务那一侧用 UpstreamProbe 扮演。
-
-跑一轮、断线后 attach 补发、本机拒绝（目录、权限模式）、经网关读文件。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -57,7 +50,6 @@ class Env:
     connector: Connector
 
     async def register(self, *, project: str, mode: str = "auto", create: bool = True) -> None:
-        # 扮演 Agent 服务：调设备网关的内部接口要带服务令牌
         async with httpx.AsyncClient(
             base_url=self.gw, trust_env=False, headers={"Authorization": f"Bearer {INTERNAL}"}
         ) as client:
@@ -160,7 +152,7 @@ async def test_a_turn_runs_on_the_computer(tmp_path: Path) -> None:
         }
         ended = await probe.turn_ended("run-1", timeout=15)
         assert ended["outcome"]["kind"] == "completed"
-        assert project.is_dir()  # 默认目录由连接器建
+        assert project.is_dir()
         assert any("开会话" in line for line in AuditLog(env.paths.audit).tail())
         await probe.close()
 
@@ -168,7 +160,6 @@ async def test_a_turn_runs_on_the_computer(tmp_path: Path) -> None:
 async def test_devices_spread_their_reconnects_when_the_gateway_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """★ 网关一个实例停机，它上面的设备同时断开：各等一个随机时长再连，不一起涌到剩下的实例上。"""
     waits: list[str] = []
     monkeypatch.setattr(Backoff, "spread", lambda self: waits.append("spread") or 60.0)
     monkeypatch.setattr(Backoff, "next_delay", lambda self: waits.append("backoff") or 60.0)
@@ -188,7 +179,7 @@ async def test_stream_reconnect_attaches_and_resends(tmp_path: Path) -> None:
         await probe.request("turn.start", {"turnId": "run-1", "prompt": PROMPT})
         await probe.wait_for(lambda inbox: any(m["method"] == "permission.ask" for m in inbox))
         processed = probe.inbox[0]["params"]["seq"]
-        await probe.close()  # Agent 服务那边断了：bridge 照常运行
+        await probe.close()
         await asyncio.sleep(0.1)
 
         again = await env.probe()

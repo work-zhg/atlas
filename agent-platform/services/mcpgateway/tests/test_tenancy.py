@@ -1,11 +1,3 @@
-"""多租户（c4-model/opscenter/design-tenant-isolation.html §8）。
-
-隔离    服务名在租户内唯一；Key 说明了是哪个租户，别的租户的服务即使同名也找不到
-身份    管理接口的人要在请求头写的租户里（用户中心核对）
-地址    租户填的上游地址不能指向平台内部（upstream/guard.py）
-停用    运营接口停用租户：管理接口 403、这个租户的 Key 在数据面一律无效；删除只删它的数据
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -61,7 +53,6 @@ async def test_services_and_keys_stay_in_their_tenant(
         "/api/v1/services", json=_rest(upstream_base, "only-a"), headers=as_user(ADMIN)
     )
     assert r.status_code == 201, r.text
-    # 服务名只在租户内唯一：另一个租户也能登记 crm
     r = await client.post("/api/v1/services", json=_rest(upstream_base), headers=theirs)
     assert r.status_code == 201, r.text
 
@@ -70,7 +61,7 @@ async def test_services_and_keys_stay_in_their_tenant(
     assert (await client.get("/api/v1/services/only-a", headers=theirs)).status_code == 404
 
     mine = await apply_user_key(client, ALICE)
-    other_user = BOB  # 在另一个租户里
+    other_user = BOB
     r = await client.post("/api/v1/keys/me", headers=in_tenant(OTHER_TENANT, **as_user(other_user)))
     assert r.status_code == 201, r.text
     their_key = r.json()
@@ -100,7 +91,7 @@ async def test_upstream_addresses_cannot_point_inside(client: httpx.AsyncClient)
 async def test_address_guard_rules() -> None:
     guard = address_guard(["10.1.0.0/16"])
     await guard.check("https://8.8.8.8/mcp")
-    await guard.check("10.1.2.3:443")  # 部署时放开的网段
+    await guard.check("10.1.2.3:443")
     for bad in ("http://127.0.0.1:9", "localhost:50051", "dns:///127.0.0.1:1", "http://100.64.0.1"):
         with pytest.raises(UpstreamBlocked), upstream_errors():
             await guard.check(bad)
@@ -119,7 +110,6 @@ async def test_delete_removes_only_this_tenants_data(
     await apply_user_key(client, ALICE)
 
     path = f"/ops/v1/tenants/{TEST_TENANT}"
-    # 创建：新租户不用准备什么，能重做；停用、恢复的运营接口没有了（停用只在用户中心）
     for _ in range(2):
         assert (await client.put(path, **ops_request("PUT", path, {}))).status_code == 200
     r = await client.post(f"{path}/suspend", **ops_request("POST", f"{path}/suspend"))
@@ -133,8 +123,6 @@ async def test_delete_removes_only_this_tenants_data(
 
 
 async def test_a_tenant_without_the_mcp_app_is_forbidden_not_unavailable() -> None:
-    """企业没开通 MCP 网关，用户中心回 APP_NOT_ENABLED：是明确的回答（403），不是「用户中心不可用」
-    （503 会让开通新租户的 Atlas 一直重试）。"""
     from uuid import uuid4
 
     import httpx
@@ -154,12 +142,10 @@ async def test_a_tenant_without_the_mcp_app_is_forbidden_not_unavailable() -> No
 
 
 async def test_system_params_are_in_the_ops_api(client: httpx.AsyncClient) -> None:
-    """发现超时、刷新间隔、对外地址是系统参数：运营中心经 /ops/v1/configs 看、改。"""
     from atlas_mcpgateway.params import CONFIG_KEYS
 
     r = await client.request("GET", "/ops/v1/configs", **ops_request("GET", "/ops/v1/configs"))
     assert r.status_code == 200, r.text
     assert {k.name for k in CONFIG_KEYS} <= {c["key"] for c in r.json()}
-    # 立即刷新的间隔是 conftest 改过的值（0）
     mcp = next(c for c in r.json() if c["key"] == "refresh.manual_min_interval_s")
     assert mcp["effective"] == 0

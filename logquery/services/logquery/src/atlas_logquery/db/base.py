@@ -1,10 +1,3 @@
-"""表的公共底座。表定义在各自的领域包里。
-
-★ 主键约定：id 自增，只在库内用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），引用和接口都用它。
-  不建外键，引用由代码维护。
-★ 没有一张表按企业分（不继承 TenantOwned）：只有查询记录，记的是运营人员做了什么。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime

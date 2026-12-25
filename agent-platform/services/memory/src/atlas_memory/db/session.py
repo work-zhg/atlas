@@ -23,10 +23,5 @@ def get_sessionmaker() -> Sessions:
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI 依赖：一个请求一个事务，异常回滚。
-
-    ★ 实例锁（SELECT … FOR UPDATE）就挂在这个事务上：请求结束提交时才释放，所以一次写入
-      （删除 + 新增、版本号分配）在锁内、在同一个事务里完成（§3.5）。
-    """
     async with transaction(get_sessionmaker()) as session:
         yield session

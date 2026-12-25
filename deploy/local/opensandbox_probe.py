@@ -1,15 +1,3 @@
-"""原生沙箱对真 OpenSandbox 的实测（doc/sandbox-opensandbox-design.html §20.1 的 P0-5、P0-8）。
-
-用 Atlas 的沙箱组件（sandbox/component.py：基座 → 通用供给 → 原生沙箱 → 命令执行）在集群内跑：
-沙箱 Pod 的 IP 只在集群网络里可达。由 opensandbox_probe.sh 起一个一次性 Pod 执行。
-★ 沙箱先登记再建：要连 DATABASE_URL 指向的库（迁移到最新，模板种子在里面）。
-
-覆盖：建 / 列 / 过滤 / 不过期；strict 档（UID 1000、execd 作 PID 1、根只读、没有凭据和 SA 令牌）；
-后台命令的游标与状态、中断杀整个进程组、未知 id；文件会话落在 CSI 挂载上；嵌套目录 rename
-（s3fs 1.96 / 1.97 的回归，升级 s3fs 后必跑）；ShellSandbox 的重放与取消；
---restart-server 时验证 server 重启期间命令不受影响；alpine 镜像注入；release。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,8 +29,6 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 class Exec:
-    """一个沙箱上的命令：后台提交、按游标跟到退出。"""
-
     def __init__(self, c: SandboxComponent, sandbox_uuid: UUID) -> None:
         self.exec, self.sid = c.exec, sandbox_uuid
 
@@ -65,7 +51,6 @@ class Exec:
 
 
 async def lifecycle(settings: Any, method: str, path: str) -> Any:
-    """直接问 opensandbox-sbx（看 Atlas 的客户端不交出的原样字段：expiresAt、metadata）。"""
     async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
         resp = await client.request(
             method,
@@ -77,7 +62,6 @@ async def lifecycle(settings: Any, method: str, path: str) -> Any:
 
 async def main() -> None:
     settings = get_settings()
-    # 系统参数不读环境变量（atlas_appconfig.live）：探测脚本自己按 opensandbox_probe.sh 给的值设
     settings.sandbox_enabled = True
     settings.opensandbox_sbx_url = os.environ["PROBE_SBX_URL"]
     settings.opensandbox_cli_url = os.environ["PROBE_CLI_URL"]
@@ -86,7 +70,6 @@ async def main() -> None:
     ws = WorkspaceRef(uuid7(), uuid7())
     print(f"workspace={ws.root_thread_uuid}", flush=True)
 
-    # ── P0-8 创建：timeout null、标签、端点 ──
     t0 = time.monotonic()
     ref = await c.native.ensure(ws, SandboxSpec())
     instance = await c.runtime.get(ref.sandbox_uuid)
@@ -116,7 +99,6 @@ async def main() -> None:
     check("再次 ensure 复用同一个", again == ref, str(again.sandbox_uuid))
 
     execd = Exec(c, ref.sandbox_uuid)
-    # ── P0-5 strict 档 ──
     out, code = await execd.run(
         "id -u; id -g; cat /proc/1/cmdline | tr '\\0' ' '; echo;"
         " touch /rootfs-probe 2>&1; echo rc=$?",
@@ -161,7 +143,6 @@ async def main() -> None:
         out.replace("\n", " | "),
     )
 
-    # ── 后台命令：游标、状态、中断杀进程组 ──
     sid = ref.sandbox_uuid
     cmd_id = await execd.start("for i in 1 2 3; do echo line$i; sleep 0.5; done")
     await asyncio.sleep(0.8)
@@ -194,7 +175,6 @@ async def main() -> None:
         except Exception as exc:
             check(name, False, type(exc).__name__)
 
-    # ── 文件 API 落在 CSI 挂载上 ──
     files = await c.exec.open_files(sid)
     files.upload("/workspace/p0/up.txt", b"uploaded")
     out, _ = await execd.run("cat /workspace/p0/up.txt; echo; stat -c '%u %a' /workspace/p0/up.txt")
@@ -226,14 +206,12 @@ async def main() -> None:
     check("remove", out.strip() == "gone", out.strip())
     files.close()
 
-    # ── 嵌套目录 rename：s3fs 1.96 / 1.97 会做一半就报 ENOTEMPTY（上游 d400a5c 修复） ──
     out, code = await execd.run(
         "cd /workspace && mkdir -p p0/k1/s && echo q > p0/k1/s/q && mv p0/k1 p0/k2"
         " && ls -R p0/k2 && test ! -e p0/k1",
     )
     check("只含子目录的目录 rename", code == 0, out.replace("\n", " | "))
 
-    # ── ShellSandbox 端到端 ──
     sbx = ShellSandbox(
         native=c.native,
         exec=c.exec,
@@ -255,7 +233,6 @@ async def main() -> None:
     out, _ = await execd.run("ps -eo args | grep -c '[s]leep 300' || true")
     check("取消 → 命令被中断", out.strip() == "0", f"剩 {out.strip()}")
 
-    # ── P0-8 server 重启期间运行中的命令不受影响 ──
     if "--restart-server" in sys.argv:
         cmd_id = await execd.start("for i in $(seq 40); do echo t$i; sleep 1; done")
         print("现在重启 opensandbox-sbx（脚本等 40 秒）", flush=True)
@@ -265,7 +242,6 @@ async def main() -> None:
         check("server 重启期间命令跑完", text.count("\n") == 40, f"{text.count(chr(10))} 行")
         check("重启后还在", await c.runtime.get(sid) is not None, "")
 
-    # ── alpine 镜像也能当沙箱 ──
     ws2 = WorkspaceRef(uuid7(), ws.user_uuid)
     c2 = SandboxComponent.build(
         settings.model_copy(update={"sandbox_image_allow_prefixes": ["alpine:"]}), redis
@@ -276,7 +252,6 @@ async def main() -> None:
     )
     check("注入 alpine 镜像", "Alpine" in out and code == 0, out.replace("\n", " | "))
 
-    # ── 清理 ──
     if "--keep" not in sys.argv:
         await c.native.release(ws)
         await c2.native.release(ws2)

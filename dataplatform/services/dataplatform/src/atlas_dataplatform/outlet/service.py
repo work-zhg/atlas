@@ -1,8 +1,3 @@
-"""OutletService：开通、关闭、清数据、补视图（c4-model/dataplatform/code-outlet.html）。
-
-每一步都能重复做，断在哪里就从头再做一遍。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -31,8 +26,6 @@ CONNECTION_NAME = "平台数据"
 
 @dataclass(frozen=True)
 class ReaderAddress:
-    """报表平台连分析库用的地址，和给每个企业的上限。"""
-
     host: str
     port: int
     limits: ReaderLimits
@@ -49,7 +42,6 @@ class OutletService:
         closed: ClosedTenants,
         address: Callable[[], ReaderAddress],
     ) -> None:
-        """address：每次现取，运营中心改了上限下一次开通就生效。"""
         self._sessions = sessions
         self._catalog = catalog
         self._warehouse = warehouse
@@ -60,13 +52,7 @@ class OutletService:
     async def _views(self) -> ViewTemplate:
         return ViewTemplate([*(await self._catalog.tables()).values()])
 
-    # ───────────────────────────── 开通
-
     async def open(self, tenant_uuid: UUID, *, wait: bool = True) -> bool:
-        """建库 → 建视图 → 建只读账号并授权 → 登记到报表平台。
-
-        wait=False：别人正在开通这个企业就不做，返回 False。
-        """
         if await self.closed.get(tenant_uuid) is not None:
             raise Conflict("TENANT_CLOSED", "这个企业已经关闭，不能再开通")
         with TenantScope.enter(tenant_uuid):
@@ -77,7 +63,6 @@ class OutletService:
                     await OutletRepository(s).begin(tenant_uuid)
                 views = await self._views()
                 database = database_name(tenant_uuid)
-                # ★ 每次都换新密码：数据平台不留密码，重做时拿不出旧的
                 reader = OutletCredential.generate(tenant_uuid)
                 await self._apply(views, tenant_uuid)
                 target = self._address()
@@ -103,17 +88,13 @@ class OutletService:
         return True
 
     async def _apply(self, views: ViewTemplate, tenant_uuid: UUID) -> None:
-        # 视图要建在已经有的表上：第一批数据还没跑出来时，先建空表
         # 逐个：发布出去的表，只有几张；已经有的只是核对一眼列
         for table in views.tables:
             await self._warehouse.ensure(table.spec())
         await self._warehouse.create_database(database_name(tenant_uuid))
         await self._warehouse.replace_views(database_name(tenant_uuid), views.render(tenant_uuid))
 
-    # ───────────────────────────── 对账
-
     async def reconcile(self, limit: int) -> int:
-        """开通到一半的接着做；新表上线、加了列的，给每个企业换成新的一版视图。返回处理了几个。"""
         views = await self._views()
         version = views.version()
         async with self._sessions() as s:
@@ -129,7 +110,6 @@ class OutletService:
                     else await self._refresh_views(tenant_uuid, views, version)
                 )
             except Exception:
-                # 一个企业不成不影响别的：下一轮再做
                 logger.exception("企业 %s 的发布库没对好", tenant_uuid)
         return done
 
@@ -141,15 +121,12 @@ class OutletService:
                     return False
                 outlet = await repo.get(tenant_uuid)
                 if outlet is None or outlet.status != OutletStatus.OPEN.value:
-                    return False  # 刚关闭
+                    return False
                 await self._apply(views, tenant_uuid)
                 await repo.views_applied(tenant_uuid, version)
         return True
 
-    # ───────────────────────────── 关闭
-
     async def close(self, tenant_uuid: UUID) -> None:
-        """先撤连接、删账号和发布库，读的人立刻读不到；再记进已关闭名单，之后的同步不再要它的行。"""
         if await self.closed.get(tenant_uuid) is not None:
             return
         with TenantScope.enter(tenant_uuid):
@@ -164,10 +141,6 @@ class OutletService:
         logger.info("企业 %s 的发布库关了", tenant_uuid)
 
     async def purge(self, tenant_uuid: UUID, *, tables: int) -> tuple[list[str], bool]:
-        """删原始库、加工库里这个企业的行，一次最多几张表，记着清到哪张了。
-
-        返回（这次清了哪几张，还有没有剩）。
-        """
         record = await self.closed.get(tenant_uuid)
         if record is None:
             raise Conflict("TENANT_NOT_CLOSED", "先关闭，再清数据")
@@ -191,7 +164,6 @@ class OutletService:
         return [t.code for t in batch], remaining
 
     async def sweep(self, tenant_uuid: UUID) -> None:
-        """再清一遍：关闭的那一刻正在跑的同步、加工，可能在清完之后又把它的行换了上去。"""
         remaining, cursor = True, ""
         while remaining:
             codes, remaining = await self._purge_from(tenant_uuid, cursor, 50)

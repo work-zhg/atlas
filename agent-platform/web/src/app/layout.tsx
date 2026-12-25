@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 
-// antd v5 在 React 19 下需要这个补丁，否则 message/notification/Modal 的
-// 静态方法（App.useApp 之外的调用路径）会报 unmountComponentAtNode 不存在。
 import "@ant-design/v5-patch-for-react-19";
 
 import { AuthGate } from "@/components/AuthGate";
@@ -18,7 +16,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  // 不设 maximum-scale / user-scalable=no —— 禁用缩放违反 a11y
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -26,9 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="zh-CN">
       <body>
         <Providers>
-          {/* 登录守卫在最外层：没登录不渲染导航与页面（权限设计 §13） */}
           <AuthGate>
-            {/* 顶部一级菜单（平台）+ 左侧二级菜单 + 内容区 */}
             <AppShell>{children}</AppShell>
           </AuthGate>
         </Providers>

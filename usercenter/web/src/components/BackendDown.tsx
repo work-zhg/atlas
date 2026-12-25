@@ -5,12 +5,10 @@ import { ApiError } from "@atlas/web-core";
 import { Button, Result } from "antd";
 
 
-/** 会触发跳转的认证类错误（交给调用方跳登录 / 改密），其余错误要显示出来，而不是一直转圈。 */
 export function isAuthRedirect(e: unknown): boolean {
   return e instanceof ApiError && (e.status === 401 || e.code === "PASSWORD_CHANGE_REQUIRED");
 }
 
-/** 后端不可用（502 / 503 / 网络错误等）：说明原因并可重试。 */
 export function BackendDown({ error, onRetry, retrying }: { error: unknown; onRetry: () => void; retrying?: boolean }) {
   const status = error instanceof ApiError ? error.status : 0;
   const gateway = status === 502 || status === 503 || status === 504;

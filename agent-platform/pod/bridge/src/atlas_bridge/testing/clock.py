@@ -1,5 +1,3 @@
-"""FakeClock：手动推进的假时钟。"""
-
 from __future__ import annotations
 
 import heapq
@@ -22,8 +20,6 @@ class _Scheduled:
 
 
 class FakeClock:
-    """``advance(seconds)`` 按时间顺序同步触发到期的回调。"""
-
     def __init__(self, start: float = 0.0) -> None:
         self._now = start
         self._queue: list[_Scheduled] = []
@@ -44,7 +40,7 @@ class FakeClock:
             if item.cancelled:
                 continue
             self._now = item.when
-            item.callback()  # 回调里可以再安排新的回调，同样会在本次推进中按时触发
+            item.callback()
         self._now = target
 
     @property

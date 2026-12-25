@@ -1,5 +1,3 @@
-"""岗位（权限设计 §07）：企业里的岗位，如「产品经理」，带一组角色。"""
-
 from __future__ import annotations
 
 import builtins
@@ -67,10 +65,6 @@ class PositionService:
         )
 
     async def list(self) -> list[PositionOut]:
-        """全部岗位，带角色、数据授权和有多少人。
-
-        不分页：岗位是管理员一个个配的，一个企业几十个；给人选岗位、给岗位排序都要整份。
-        """
         positions = list(
             await self.session.scalars(select(Position).order_by(Position.sort, Position.id))
         )
@@ -180,7 +174,6 @@ class PositionService:
         if "role_uuids" in data:
             roles = await self._check_roles(data["role_uuids"])
             before = {r.name for r in await self.roles_of(p.uuid)}
-            # 修改默认角色立即影响获得该岗位的所有人 —— 经过超级管理员保护
             async with self.guard.protect():
                 await self.session.execute(
                     PositionRole.table().delete().where(PositionRole.position_uuid == p.uuid)

@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 凭据管理的左侧菜单（二级菜单就是主体）：「我的凭据」在 nav.ts 里；这里按接口列出我是所有者、
- * 以自己的身份运行的数字员工，和共享凭据（只有管理员看得到这一项：普通用户在「我的凭据」下面只读看）。
- */
 import { Icon } from "@atlas/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";

@@ -34,7 +34,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 审核记录回不来：降级后全部文档都是「不需要审核」，全部库都不要求审核
     op.add_column(
         "kb_dataset",
         sa.Column("review_required", sa.Boolean(), nullable=False, server_default=sa.false()),

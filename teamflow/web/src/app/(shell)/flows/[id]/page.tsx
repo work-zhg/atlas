@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 流程 · 概览：给打开这条流程的人看「这件事现在怎样」—— 流程图（每一步现在怎样、轮到谁、还要填什么，
- * 写在那一步的卡片上，按状态着色），下面是这件事的详情（流程表单）和参与的人。
- *
- * ★ 交付的文件、历史记录不在这里重复：在「文件」「记录」页签。
- * ★ 发起后各步骤都未开始：第一步的负责人先把资料传进来，再点「开始第一步」，数字员工才动手（开始引导在流程图上面）。
- * ★ 详情放在流程图下面、占满整行：流程可能很长，流程图要整行的宽度。
- */
 import { usePathParams } from "@atlas/site";
 import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -91,10 +83,6 @@ export default function FlowOverview() {
 
 type Flow = ReturnType<typeof useFlow>;
 
-/**
- * 流程图卡片下半截：这一步现在怎样。轮到我做（还要填哪几项）、等我评审的高亮；
- * 别人的只说等谁、谁暂停了；未开始、已完成的卡片上不写。
- */
 function nodeNow(n: ProcessNode, mine: Todo[], need: string[], flow: Flow): { now?: ReactNode; mine?: boolean } {
   const { nameOf } = flow;
   const todo = mine.find((t) => t.node_id === n.id);
@@ -134,7 +122,6 @@ function nodeNow(n: ProcessNode, mine: Todo[], need: string[], flow: Flow): { no
   return {};
 }
 
-/** 流程级的状态：已结束；刚发起、第一步还没开始时的开始引导 */
 function Status({ process: p, flow }: { process: ProcessDetail; flow: Flow }) {
   const s = p.structure;
   const byId = Object.fromEntries(p.nodes.map((n) => [n.id, n]));
@@ -154,7 +141,6 @@ function Status({ process: p, flow }: { process: ProcessDetail; flow: Flow }) {
   return roots.length ? <StartGuide process={p} roots={roots.map((n) => byId[n]!)} flow={flow} /> : null;
 }
 
-/** 刚发起的流程：① 传资料（放进「资料」文件夹）② 开始第一步。不是第一步负责人的看到「等谁开始」 */
 function StartGuide({ process: p, roots, flow }: { process: ProcessDetail; roots: ProcessNode[]; flow: Flow }) {
   const { message } = App.useApp();
   const qc = useQueryClient();

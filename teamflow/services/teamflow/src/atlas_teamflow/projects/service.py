@@ -1,18 +1,3 @@
-"""ProjectService：项目的唯一入口（c4-model/teamflow/code-projects.html）。
-
-    项目        建、改、归档；名字在团队内唯一
-    绑定模板    可以绑多个；跟随模板的最新发布版
-    分配角色    按模板给模板角色配成员（可以多个）和一个数字员工；只读成员不能担任
-    配齐        现算：按最新发布版和团队当前的成员、数字员工；执行角色要有人和数字员工，
-                只评审的要有人
-    解析角色    给流程运行「现在谁是这个角色」（成员按团队当前级别滤掉只读和已移除的）
-    使用权      这个模板各角色当前的成员 × 各执行角色配的数字员工，经团队以接入人的身份授「使用」
-
-★ 模板角色是模板里的概念，和用户中心的系统角色无关；分配是项目里的数据，不写进用户中心。
-★ 解析角色、算配齐都是一个项目一次做完：成员、数字员工、分配、模板版本各取一次，和绑了几个模板、
-  列几条流程无关。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -37,15 +22,11 @@ __all__ = ["BoundTemplate", "MissingWhat", "ProjectService", "Readiness", "RoleT
 log = logging.getLogger("atlas_teamflow.projects")
 
 
-#: 没有人 / 没有数字员工 / 模板还没发布过
 type MissingWhat = Literal["no_member", "no_agent", "not_published"]
 
 
 @dataclass(frozen=True)
 class Readiness:
-    """按最新发布版算的配齐情况。"""
-
-    #: [(角色键, 缺什么)]；没发布过的是 [("", "not_published")]
     missing: list[tuple[str, MissingWhat]] = field(default_factory=list)
 
     @property
@@ -55,8 +36,6 @@ class Readiness:
 
 @dataclass(frozen=True)
 class BoundTemplate:
-    """项目绑定的一个模板：模板、最新发布版（没发布过是 None）、角色分配、配齐了没有。"""
-
     template: FlowTemplate
     version: TemplateVersion | None
     roles: dict[str, RoleAssignment]
@@ -65,9 +44,6 @@ class BoundTemplate:
 
 @dataclass(frozen=True)
 class RoleTable:
-    """现在谁是这个角色：成员（已按团队当前级别过滤）、数字员工（团队数字员工的 uuid、
-    Atlas 编号、在用户中心的用户 id）。"""
-
     members: dict[str, list[UUID]]
     agents: dict[str, tuple[UUID, str, UUID | None] | None]
 
@@ -79,8 +55,6 @@ class RoleTable:
 
 
 class ReadinessRule:
-    """角色缺人的规则：执行角色要有人和数字员工，只评审的要有人。"""
-
     @staticmethod
     def missing(structure: FlowStructure, table: RoleTable) -> Readiness:
         out: list[tuple[str, MissingWhat]] = []
@@ -102,8 +76,6 @@ class ProjectService:
         self.teams = teams
         self.templates = templates
 
-    # ───────────────────────────── 项目
-
     async def get(self, project_uuid: UUID) -> Project:
         p = await self.repo.get(project_uuid)
         if p is None:
@@ -111,11 +83,6 @@ class ProjectService:
         return p
 
     async def of_team(self, team_uuid: UUID, *, include_archived: bool = False) -> list[Project]:
-        """团队的全部项目。
-
-        ★ 不分页：左侧二级菜单就是这份列表，要整份显示；一个团队的项目由管理员建，几个到几十个，
-          做完的归档。
-        """
         return await self.repo.of_team(team_uuid, include_archived=include_archived)
 
     async def _check_name(self, team_uuid: UUID, name: str, exclude: UUID | None = None) -> str:
@@ -156,8 +123,6 @@ class ProjectService:
         await self.session.flush()
         return p
 
-    # ───────────────────────────── 绑定模板
-
     async def bindings(self, project_uuid: UUID) -> list[TemplateBinding]:
         return await self.repo.bindings(project_uuid)
 
@@ -168,13 +133,11 @@ class ProjectService:
         return b
 
     async def projects_using(self, template_uuids: list[UUID]) -> dict[UUID, list[str]]:
-        """模板 → 绑了它、还没归档的项目名（模板列表的卡片上显示用在哪几个项目）。"""
         return await self.repo.projects_using(template_uuids)
 
     async def bind(
         self, project_uuid: UUID, template_uuid: UUID, *, actor: UUID
     ) -> TemplateBinding:
-        """只能绑本团队已经发布过的模板。"""
         p = await self.get(project_uuid)
         t = await self.templates.get(template_uuid)
         if t.team_uuid != p.team_uuid:
@@ -191,7 +154,6 @@ class ProjectService:
         return b
 
     async def unbind(self, project_uuid: UUID, template_uuid: UUID, *, actor: UUID) -> None:
-        """有进行中的流程时不能解绑（接口层查）；已结束的流程解析角色时当作没人担任。"""
         p = await self.get(project_uuid)
         b = await self.binding(p.uuid, template_uuid)
         await self.repo.remove_binding(b)
@@ -206,8 +168,6 @@ class ProjectService:
         )
         await self.session.flush()
 
-    # ───────────────────────────── 分配角色
-
     async def assign(
         self,
         project_uuid: UUID,
@@ -218,11 +178,6 @@ class ProjectService:
         *,
         actor: UUID,
     ) -> list[str]:
-        """整体替换一个角色的分配。返回提示（如授使用权失败）。
-
-        成员只能选本团队读写以上的人，数字员工只能选本团队接入的、能用的。只影响还没开工的节点
-        （开工时锁数字员工）；执行人不锁，换人立刻生效。
-        """
         p = await self.get(project_uuid)
         b = await self.binding(p.uuid, template_uuid)
         v = await self.templates.latest_published(template_uuid)
@@ -269,7 +224,6 @@ class ProjectService:
             agent=agent,
         )
         await self.session.flush()
-        # 给新加的人、新换的数字员工补授使用权（已经有的跳过）
         try:
             await self.grant_use(p.uuid, template_uuid, v.structure)
         except TFError as exc:
@@ -279,21 +233,14 @@ class ProjectService:
             ]
         return []
 
-    # ───────────────────────────── 配齐与解析
-
     async def resolve_many(
         self, project_uuid: UUID, wanted: Mapping[UUID, tuple[UUID, dict[str, Any]]]
     ) -> dict[UUID, RoleTable]:
-        """现在谁是这些角色。wanted：{随便一个键（如流程锁定的版本）: (模板, 带角色表的结构)}。
-
-        没绑定的模板（流程结束后解绑了），各角色当作没人担任。会问用户中心一次。
-        """
         if not wanted:
             return {}
         p = await self.get(project_uuid)
         assigned = await self.repo.assignments(p.uuid, {tid for tid, _ in wanted.values()})
         writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
-        # 停用的、已经从团队移除的数字员工不算
         usable = {
             ta.uuid: (ta.uuid, ta.atlas_agent_id, ta.agent_uid)
             for ta in await self.teams.agents(p.team_uuid)
@@ -316,12 +263,10 @@ class ProjectService:
     async def resolve(
         self, project_uuid: UUID, template_uuid: UUID, s: dict[str, Any]
     ) -> RoleTable:
-        """现在谁是 s（流程锁定的版本，或最新发布版）里的各个角色。"""
         wanted = {template_uuid: (template_uuid, s)}
         return (await self.resolve_many(project_uuid, wanted))[template_uuid]
 
     async def bound(self, project_uuid: UUID) -> list[BoundTemplate]:
-        """项目绑定的模板，各自的最新发布版、角色分配、配齐了没有（按绑定先后）。"""
         ids = [b.template_uuid for b in await self.bindings(project_uuid)]
         templates = await self.templates.get_many(ids)
         latest = await self.templates.latest_published_many(ids)
@@ -344,7 +289,6 @@ class ProjectService:
         ]
 
     async def launchable(self, project_uuid: UUID) -> list[BoundTemplate]:
-        """能用来发起的模板：配齐了，团队和项目都没归档、模板没归档。"""
         p = await self.get(project_uuid)
         if p.status != "active" or not await self.teams.accepting(p.team_uuid):
             return []
@@ -353,7 +297,6 @@ class ProjectService:
         ]
 
     async def grant_use(self, project_uuid: UUID, template_uuid: UUID, s: dict[str, Any]) -> None:
-        """这个模板各角色当前的成员 × 各执行角色配的数字员工 → 授「使用」。"""
         p = await self.get(project_uuid)
         table = await self.resolve(p.uuid, template_uuid, s)
         agents = [a[0] for a in table.agents.values() if a is not None]

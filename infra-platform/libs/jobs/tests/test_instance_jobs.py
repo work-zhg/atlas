@@ -1,8 +1,3 @@
-"""实例任务的行为测试（c4-model/infra-platform/code-jobs.html 的 InstanceRunner）。
-
-不碰数据库：实例任务不抢行、不写执行记录。间隔取几十毫秒，用例在一秒内跑完。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -78,8 +73,6 @@ async def test_a_failing_round_does_not_stop_the_loop() -> None:
 
 
 async def test_a_slow_round_is_not_overlapped() -> None:
-    """一轮比间隔还久：下一轮等它跑完，不会叠上来。"""
-
     class Slow(Job):
         type = "test.slow"
 
@@ -239,8 +232,6 @@ async def test_routes_list_this_instance_and_ask_the_guard() -> None:
 
 
 class Board:
-    """宿主给的状态板：几个调度共用一份。"""
-
     def __init__(self) -> None:
         self.rows: dict[str, InstanceReport] = {}
         self.down = False
@@ -260,9 +251,8 @@ class Board:
 
 
 async def test_board_shows_every_instance(monkeypatch: pytest.MonkeyPatch) -> None:
-    """★ 任一实例都列得出全部实例；正常停机的自己撤掉。"""
     monkeypatch.setattr("atlas_jobs.scheduler.REPORT_EVERY_S", 2.01)
-    monkeypatch.setattr("random.Random.uniform", lambda self, a, b: a)  # 抖动取下限：10 毫秒一报
+    monkeypatch.setattr("random.Random.uniform", lambda self, a, b: a)
     board = Board()
     a, b = JobScheduler(instance="pod-a"), JobScheduler(instance="pod-b")
     for jobs in (a, b):
@@ -276,7 +266,6 @@ async def test_board_shows_every_instance(monkeypatch: pytest.MonkeyPatch) -> No
         assert [m.type for r in reports for m in r.jobs] == ["test.counting"] * 2, (
             "上报这件事本身不列出来"
         )
-        # 自己的现读内存，不用等下一次上报
         assert reports[0].jobs[0].runs == a.metrics()[0].runs
         await b.stop()
         assert [r.instance for r in await a.reports()] == ["pod-a"]
@@ -297,7 +286,7 @@ async def test_board_failure_does_not_touch_jobs(monkeypatch: pytest.MonkeyPatch
     jobs.start()
     await _until(lambda: len(job.calls) >= 3)
     assert jobs.metrics()[0].failures == 0
-    await jobs.stop()  # 撤不掉也不报错
+    await jobs.stop()
 
 
 async def test_board_must_be_attached_before_start() -> None:
@@ -309,7 +298,6 @@ async def test_board_must_be_attached_before_start() -> None:
 
 
 async def test_each_round_has_its_own_request_id() -> None:
-    """一轮里打的日志、调别的服务的记录按编号连起来；同步任务在线程里也认得出。"""
     seen: list[tuple[str, str]] = []
 
     def note() -> None:

@@ -1,11 +1,3 @@
-"""线路与账号的运行状态（c4-model/modelgateway/code-gateway-routing.html）。
-
-★ 冷却按线路、异常按账号，存在网关状态（Redis）里，所有网关实例与管理平台共用一份键格式；
-  网关状态不可用时退回进程内存。
-★ 全部可用线路都在冷却时，用半开探测门（try_acquire_probe）限制每个窗口只放一个探测请求去试，
-  其余并发请求快速回 429 MODEL_BUSY，避免全量并发击穿冷却把限流上游彻底打死。
-"""
-
 from __future__ import annotations
 
 import json
@@ -24,7 +16,6 @@ __all__ = ["AccountIssue", "IssueRecord", "RouteHealth"]
 
 logger = logging.getLogger(__name__)
 
-#: 全部线路冷却时，同一条线路多久最多放行一次半开探测
 DEFAULT_PROBE_INTERVAL_S = 5.0
 
 
@@ -46,8 +37,6 @@ def _issue(raw: bytes | str) -> IssueRecord:
 
 
 class RouteHealth:
-    """线路冷却、账号异常与半开探测门。管理平台展示状态与巡检恢复也用它。"""
-
     def __init__(
         self,
         redis: Any | None,
@@ -74,7 +63,6 @@ class RouteHealth:
     async def snapshot(
         self, routes: Sequence[Route]
     ) -> tuple[dict[UUID, float], dict[UUID, IssueRecord]]:
-        """这些线路的冷却到期时间、它们账号的异常：一次往返。"""
         return await self.lookup(
             [r.uuid for r in routes], list(dict.fromkeys(r.account.uuid for r in routes))
         )
@@ -103,7 +91,6 @@ class RouteHealth:
     async def cool(self, route: UUID, seconds: float) -> None:
         until = time.time() + seconds
         self._cool[route] = until
-        # 新进冷却时重置本线路的半开探测锁，允许首个兜底探测按间隔竞争一次
         self._probe_until.pop(route, None)
         if self._redis is not None:
             try:
@@ -112,7 +99,6 @@ class RouteHealth:
                 logger.warning("网关状态不可用，线路冷却只记在本实例", exc_info=True)
 
     async def try_acquire_probe(self, route: UUID, *, interval_s: float | None = None) -> bool:
-        """全部线路都在冷却时抢一次半开探测权：窗口内只放行 1 个请求试探上游，其余快速回 429。"""
         window = interval_s if interval_s is not None else self._probe_interval_s
         if window <= 0:
             return True

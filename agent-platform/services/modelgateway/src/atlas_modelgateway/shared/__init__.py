@@ -1,10 +1,3 @@
-"""共享基础层：模型网关（数据面）与管理平台（控制面）、供应商层共用的契约与状态原语。
-
-★ 只放两端真正在库、缓存或连接上对得上的值对象、参数登记与写法、健康状态、版本同步、
-  分区维护和上游连接池。
-★ 不依赖 gateway.*、api.* 或控制面领域服务（由 import-linter 机械守卫）。
-"""
-
 from .health import AccountIssue, IssueRecord, RouteHealth
 from .kernel import (
     AccountRef,

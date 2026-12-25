@@ -1,14 +1,3 @@
-"""FilterBinding：把看板当前的筛选值变成一张图的条件（c4-model/report/code-dashboards.html）。
-
-    时间   作用在这张图数据集的时间字段上；按月更新的数据集只认按月的筛选、按日的只认按日的、
-           指标库的只认选到分钟的，
-           粒度对不上的图不受影响
-    维度   默认按字段编码自动关联：数据集有这个字段就加条件，没有的不受影响（标题旁提示）；
-           筛选器属性里可以逐张改成别的字段（links[图] = 字段编码），或者不关联（links[图] = null）
-
-放在服务端：浏览器取数、导出数据、第二期定时推送都按同一个规则落条件。看的人改的值只随请求带来，不存。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -21,7 +10,6 @@ from .model import BoardFilter, FilterKind
 
 __all__ = ["Binding", "FilterBinding", "SkippedFilter", "time_range"]
 
-#: 时间筛选的常用范围（按月 / 按日 / 选到分钟）
 MONTH_PRESETS = {
     "ytd": "今年",
     "l12": "近 12 个月",
@@ -60,7 +48,6 @@ def _month_start(d: date, add: int = 0) -> date:
 
 
 def _parse_point(text: str, *, end: bool, grain: str) -> date:
-    """2026-03（按月）或 2026-03-05（按日）。end：起止的「止」含当期，换成下一期第一天。"""
     text = str(text).strip()
     if len(text) == 7:
         d = date.fromisoformat(text + "-01")
@@ -72,7 +59,6 @@ def _parse_point(text: str, *, end: bool, grain: str) -> date:
 
 
 def _span(value: Any, now: datetime) -> tuple[datetime, datetime] | None:
-    """选到分钟的：最近多久，或 {from, to}（2026-12-25T10:30，平台时区；含「止」那一分钟）。"""
     if isinstance(value, dict):
         if not value.get("from"):
             return None
@@ -85,8 +71,6 @@ def _span(value: Any, now: datetime) -> tuple[datetime, datetime] | None:
 
 
 def time_range(grain: str, value: Any, now: datetime) -> tuple[date, date] | None:
-    """→ [起, 止)；None = 不限（全部）。value 是常用范围的 id，或 {from, to}（含两端）。
-    now：平台时区的现在；「今年」「近 7 天」按它的日期算。"""
     if grain == TimeGrain.MINUTE:
         return _span(value, now)
     if value is None or value == "all":
@@ -142,13 +126,10 @@ class SkippedFilter(TypedDict):
 @dataclass
 class Binding:
     conditions: list[Condition] = field(default_factory=list)
-    #: 不受影响的筛选器，图标题旁提示
     skipped: list[SkippedFilter] = field(default_factory=list)
 
 
 class FilterBinding:
-    """看板当前的筛选值 → 一张图的条件；没关联上的写明原因。"""
-
     @staticmethod
     def bind(
         filters: list[BoardFilter],
@@ -157,8 +138,6 @@ class FilterBinding:
         defn: DatasetDef,
         now: datetime,
     ) -> Binding:
-        """chart_key：已保存的图的 chart_uuid（逐张改的关联按它查）；编辑器里没保存的新图为空，
-        按自动关联。"""
         out = Binding()
         for f in filters:
             fid = str(f.filter_uuid)

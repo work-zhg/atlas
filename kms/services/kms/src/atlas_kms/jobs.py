@@ -1,10 +1,3 @@
-"""定时任务（atlas_jobs 实例任务）：到期自动轮换、待销毁到期就销毁、按保留期清理审计。
-
-★ 每个副本都跑，不要分布式锁：改一把密钥先锁住它的行，锁住后再看一次到没到期；销毁用「状态仍是待销毁
-  且已到期」做条件更新。两个副本同时跑，只有一个做成。
-★ 一把密钥一个事务：一把出错不影响别的，下一轮再来。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -110,7 +103,6 @@ class AuditPurgeJob(Job):
     type = "kms.audit_purge"
     description = "按保留期分批删审计记录"
 
-    #: 一轮最多删几批，别的留给下一轮
     MAX_BATCHES = 50
 
     def __init__(self, kms: Kms) -> None:

@@ -1,7 +1,3 @@
-/**
- * 一个 run 的过程时间线、一轮回答的正文（同网页 chat-ui 的 MessageStream）。
- * 摆法在 chat-ui 的 lib/conversation.ts（两端共用）；这里只负责画。
- */
 import { StyleSheet, Text, View } from "react-native";
 
 import { useRunTrace } from "@atlas/chat-ui/src/api/runs";
@@ -26,7 +22,6 @@ import {
 import { Steps } from "./Steps";
 import { ThinkingBlock } from "./ThinkingBlock";
 
-/** 助手正文：末段是结论，之前的是过程性发言，弱化显示 */
 export function AssistantText({ blocks }: { blocks: string[] }) {
   if (blocks.length === 0) return null;
   return (
@@ -52,7 +47,6 @@ function LiveItem({
   live: RunState;
   root: RunState;
   isLast: boolean;
-  /** 这一轮还在进行（实时区）；历史轮次为 false */
   streaming: boolean;
 }) {
   switch (item.kind) {
@@ -102,10 +96,6 @@ function LiveItem({
   }
 }
 
-/**
- * 智能体画的一张图（render_chart）。第一期 App 不画图（图表库是网页的），只说画了什么、去网页端看；
- * 第二期用 WebView 显示网页端的图表卡片（c4-model/agent/chart/design-chart.html）。
- */
 function ChartRow({ chart }: { chart: ChartSnapshot }) {
   return (
     <View style={s.chart}>
@@ -117,7 +107,6 @@ function ChartRow({ chart }: { chart: ChartSnapshot }) {
   );
 }
 
-/** 一个 run 的过程。root 缺省 = state（主轮次）；子 run 的过程页传子 run 的状态和主轮次 */
 export function TurnTimeline({ state, root = state, streaming }: { state: RunState; root?: RunState; streaming: boolean }) {
   return (
     <>
@@ -131,7 +120,6 @@ export function TurnTimeline({ state, root = state, streaming }: { state: RunSta
   );
 }
 
-/** 结束状态的提示（失败、取消） */
 export function TurnEnd({ state }: { state: RunState }) {
   if (state.status === "failed" && state.error) {
     return (
@@ -145,10 +133,6 @@ export function TurnEnd({ state }: { state: RunState }) {
   return null;
 }
 
-/**
- * 历史轮次：有归档轨迹就按时间线重现过程，没有就只显示正文（同网页 AssistantTurnBody）。
- * ★ 刚结束的那一轮先用实时状态顶上（fallback），轨迹取回后再替换。
- */
 export function AssistantTurnBody({
   message,
   blocks,
@@ -163,7 +147,6 @@ export function AssistantTurnBody({
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
   if (!state || state.timeline.length === 0) return <AssistantText blocks={blocks} />;
-  // 历史轮次里不会再有待决定的审批：卡片一律显示「已结束」
   const settled: RunState = { ...state, pendingApprovals: [] };
   const hasText = state.timeline.some((t) => t.kind === "text");
   return (

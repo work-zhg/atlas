@@ -1,5 +1,3 @@
-"""内置解析器的实现。都是同步 CPU 活，由 worker 调用。"""
-
 from __future__ import annotations
 
 import csv
@@ -48,7 +46,6 @@ def extract_pdf(data: bytes) -> list[Document]:
             finally:
                 textpage.close()
                 page.close()
-            # pdfium 用 \r\n 换行
             text = text.replace("\r\n", "\n").replace("\r", "\n")
             docs.append(Document(page_content=text, metadata={"page": index + 1}))
     finally:
@@ -74,7 +71,6 @@ def extract_docx(data: bytes) -> list[Document]:
 
     document = docx.Document(io.BytesIO(data))
     parts: list[str] = []
-    # 按文档顺序遍历段落与表格（document.paragraphs 会丢表格的位置）
     for child in document.element.body.iterchildren():
         tag = child.tag.rsplit("}", 1)[-1]
         if tag == "p":
@@ -121,7 +117,6 @@ def extract_xlsx(data: bytes) -> list[Document]:
             ]
             lines = [t for r in rows if (t := _row_text(header, list(r)))]
             if lines:
-                # ★ 每行一段：分隔符用 "\n"，行就是天然的分段单位（同 Dify 的 Excel 处理）
                 docs.append(Document(page_content="\n".join(lines), metadata={"sheet": ws.title}))
     finally:
         wb.close()
@@ -166,7 +161,6 @@ def _html_inline(node) -> str:
 
 
 def _html_blocks(node, out: list[str]) -> None:
-    """HTML → Markdown 块：保留标题层级、列表、表格、代码块（结构感知分段要用）。"""
     from bs4 import NavigableString
 
     for child in node.children:
@@ -201,7 +195,6 @@ def _html_blocks(node, out: list[str]) -> None:
         elif name == "pre":
             out.append(f"```\n{child.get_text().rstrip()}\n```")
         elif name in _BLOCK_TAGS or name in {"body", "html"}:
-            # 块容器：里面若还有块级元素就递归，否则当一个段落
             if child.find(
                 [
                     "p",

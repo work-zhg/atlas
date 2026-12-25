@@ -1,9 +1,3 @@
-"""OpenSshPublicKey：解析贴进来的文字（c4-model/coderepo/code-keys.html）。
-
-认出类型、正文、备注，算 SHA256 指纹（和 ssh-keygen -lf 一样）；私钥、残缺的、不认识的类型都拒收。
-★ 用户常把私钥当公钥贴：一旦传出去就算泄露，认出 PRIVATE KEY 直接拒并说明。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -29,7 +23,6 @@ _PRIVATE_MARKERS = ("PRIVATE KEY", "PuTTY-User-Key-File")
 
 
 def _ssh_strings(blob: bytes) -> list[bytes]:
-    """SSH 线格式：一串「4 字节长度 + 内容」。"""
     out: list[bytes] = []
     i = 0
     while i < len(blob):
@@ -89,7 +82,6 @@ class OpenSshPublicKey:
         return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
 
     def label(self) -> str:
-        """给界面看的类型：ED25519、RSA 4096……"""
         name = _TYPES[self.type]
         if self.type == "ssh-rsa":
             fields = _ssh_strings(self.blob)
@@ -99,5 +91,4 @@ class OpenSshPublicKey:
         return name
 
     def line(self) -> str:
-        """交给实例的那一行（备注不带：标题另给）。"""
         return f"{self.type} {self.body}"

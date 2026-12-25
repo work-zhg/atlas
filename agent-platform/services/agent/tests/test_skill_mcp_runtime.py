@@ -1,8 +1,3 @@
-"""运行时对技能 / MCP 的消费（doc/skill-mcp-backend-design.html §7–§11）。
-
-需要写库的用例都在一个**最后回滚**的事务里做。
-"""
-
 from __future__ import annotations
 
 import json
@@ -64,9 +59,6 @@ def fake_skills() -> Iterator[FakeSkillDirectory]:
     override_skill_directory(None)
 
 
-# ═══════════════════════════════════════════════ skill.loaded 的识别
-
-
 def _started(call_id: str, path: str, name: str = "read_file") -> dict[str, Any]:
     return {"call_id": call_id, "name": name, "args": {"file_path": path}}
 
@@ -76,7 +68,6 @@ def test_skill_loaded_on_completed_read_only_once() -> None:
     assert tracker.observe(EventType.TOOL_STARTED, _started("c1", "/skills/demo/SKILL.md")) == []
     out = tracker.observe(EventType.TOOL_COMPLETED, {"call_id": "c1"})
     assert out == [(EventType.SKILL_LOADED, {"slug": "demo", "version": 3, "call_id": "c1"})]
-    # 同一技能再读一次（分段读长文件很常见）不重复报
     tracker.observe(EventType.TOOL_STARTED, _started("c2", "/skills/demo/SKILL.md"))
     assert tracker.observe(EventType.TOOL_COMPLETED, {"call_id": "c2"}) == []
 
@@ -92,10 +83,10 @@ def test_failed_read_and_unknown_skill_are_not_loads() -> None:
 @pytest.mark.parametrize(
     ("args", "slug"),
     [
-        ({"file_path": "/data/skills/demo/3/SKILL.md"}, "demo"),  # 一个人共用的技能目录
-        ({"file_path": "/skills/demo/SKILL.md"}, "demo"),  # 旧布局
+        ({"file_path": "/data/skills/demo/3/SKILL.md"}, "demo"),
+        ({"file_path": "/skills/demo/SKILL.md"}, "demo"),
         ({"path": "skills/demo/SKILL.md"}, "demo"),
-        ({"file_path": "/skills/demo/references/a.md"}, None),  # 读参考文档不算「选中」
+        ({"file_path": "/skills/demo/references/a.md"}, None),
         ({"file_path": "/workspace/skills/demo/SKILL.md"}, None),
         ("not-a-dict", None),
     ],
@@ -122,10 +113,8 @@ async def test_runner_emits_notices_right_after_run_started() -> None:
         )
     ]
     assert [e.type for e in events[:2]] == [EventType.RUN_STARTED, EventType.SKILL_SKIPPED]
-    assert [e.seq for e in events] == list(range(1, len(events) + 1))  # 契约规则 2
+    assert [e.seq for e in events] == list(range(1, len(events) + 1))
 
-
-# ═══════════════════════════════════════════════ HttpSkillDirectory 的两层缓存
 
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
 
@@ -145,8 +134,6 @@ def _version(slug: str = "demo", version: int = 1, **kw: Any) -> SkillVersionOut
 
 
 class NoSnapshots:
-    """不存上一次的结果：那部分在 test_skill_snapshots.py。"""
-
     async def load(self, tenant: str) -> None:
         return None
 
@@ -155,11 +142,8 @@ class NoSnapshots:
 
 
 class _Server:
-    """技能应用的替身：可以随时「宕机」，并记下被请求了什么。"""
-
     def __init__(self) -> None:
         self.versions = {("demo", 1): _version()}
-        #: 别的租户的同名技能（X-Tenant-Id 不是测试租户时给这些）
         self.elsewhere: dict[tuple[str, int], SkillVersionOut] = {}
         self.catalog_status = "published"
         self.down = False
@@ -199,9 +183,8 @@ async def test_version_content_is_cached_forever_on_disk(tmp_path: Path) -> None
     content_calls = [c for c in server.calls if "/versions/" in c]
     assert len(content_calls) == 1
     await first.get("demo", 1)
-    assert [c for c in server.calls if "/versions/" in c] == content_calls  # 内存命中
+    assert [c for c in server.calls if "/versions/" in c] == content_calls
 
-    # 进程重启 + 技能应用宕机：磁盘缓存照样装配
     server.down = True
     restarted = server.directory(tmp_path)
     assert (await restarted.get("demo", 1)).slug == "demo"
@@ -221,12 +204,10 @@ async def test_stale_catalog_is_used_when_skill_app_goes_down(tmp_path: Path) ->
     directory = server.directory(tmp_path, ttl=0)
     assert (await directory.latest("demo")) is not None
     server.down = True
-    # TTL 已过但拉不到：用上一次的，而不是让运行时停摆
     assert [c.slug for c in await directory.catalog()] == ["demo"]
 
 
 async def test_caches_are_per_tenant(tmp_path: Path) -> None:
-    """两个租户的 demo@v1 是两份内容：内存、磁盘缓存都不能串。"""
     server = _Server()
     server.elsewhere = {("demo", 1): _version(description="别的租户的 demo")}
     directory = server.directory(tmp_path)
@@ -234,13 +215,12 @@ async def test_caches_are_per_tenant(tmp_path: Path) -> None:
     with TenantScope.enter(uuid.UUID(OTHER_TENANT)):
         assert (await directory.get("demo", 1)).description == "别的租户的 demo"
         restarted = server.directory(tmp_path)
-        server.down = True  # 进程重启 + 技能应用宕机：磁盘缓存也按租户
+        server.down = True
         assert (await restarted.get("demo", 1)).description == "别的租户的 demo"
     assert (await restarted.get("demo", 1)).description == "demo 的描述"
 
 
 async def test_resolve_skills_always_carries_the_storage_key() -> None:
-    """不要描述（建会话、子智能体、CLI）也要查版本：拷贝要按它的 storage_key。"""
     fake = FakeSkillDirectory()
     fake.add("demo", 1, storage_key=f"{TEST_TENANT}/_skills/demo/1/")
     [meta], _ = await SkillResolver(fake).resolve(
@@ -250,7 +230,6 @@ async def test_resolve_skills_always_carries_the_storage_key() -> None:
 
 
 async def test_many_skills_cost_one_request(tmp_path: Path) -> None:
-    """装 1 个和装 30 个技能，都只向技能应用要一次内容；缓存过的不再要，没有的不在结果里。"""
     server = _Server()
     server.versions |= {(f"s{i}", 1): _version(f"s{i}") for i in range(30)}
     directory = server.directory(tmp_path)
@@ -278,12 +257,8 @@ async def test_first_fetch_failure_and_not_found() -> None:
         await server.directory(None).get("demo", 1)
 
 
-# ═══════════════════════════════════════════════ 契约：对着真实的 atlas-skill
-
-
 @pytest.fixture
 async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
-    """真实的技能应用 app（内存库 + moto 桶）—— 两边对 schemas 的理解必须一致。"""
     import os
 
     import boto3
@@ -295,7 +270,6 @@ async def real_skill_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
     from atlas_skill.store.objects import S3SkillStorage
     from moto import mock_aws
 
-    # 技能应用没有免鉴权模式：授权快照接替身（能上传、审核技能即可；人在请求头写的租户里）
     def snapshot(req: httpx.Request) -> httpx.Response:
         user = {"status": "active", "tenant_id": req.headers.get("x-tenant-id")}
         ops = ["skill:upload", "skill:review"]
@@ -339,7 +313,6 @@ async def test_contract_against_real_skill_app(real_skill_app: Any) -> None:
             data={"source": "tenant"},
         )
         assert resp.status_code == 201, resp.text
-        # 租户的技能一律经另一个人审核
         approve = f"/api/v1/skill-uploads/{resp.json()['id']}/approve"
         ok = await c.post(approve, json={"note": "ok"}, headers={"X-Uid": str(uuid.uuid4())})
         assert ok.status_code == 200, ok.text
@@ -357,11 +330,7 @@ async def test_contract_against_real_skill_app(real_skill_app: Any) -> None:
     assert await directory.get_many([("demo", 1), ("demo", 9), ("nope", 1)]) == {
         ("demo", 1): latest
     }
-    # 源仓库在租户目录下：运行时按它拷（SkillMeta.storage_key）
     assert latest.storage_key == f"{TEST_TENANT}/_skills/demo/1/"
-
-
-# ═══════════════════════════════════════════════ 保存时钉死技能版本（G1）
 
 
 def _spec(**kw: Any) -> AgentSpecIn:
@@ -382,7 +351,6 @@ async def test_revoked_and_disabled_rules(fake_skills: FakeSkillDirectory) -> No
         await _pin(_spec(skills=[{"slug": "bad", "version": 1}]), settings=_settings(), redis=None)
     with pytest.raises(InvalidReference, match="已停用"):
         await _pin(_spec(skills=[{"slug": "old", "version": 1}]), settings=_settings(), redis=None)
-    # 上一版本已经引用着：沿用放行，否则这个 agent 再也改不了别的配置
     previous = _spec(skills=[{"slug": "old", "version": 1}])
     out = await _pin(
         _spec(skills=[{"slug": "old", "version": 1}]),
@@ -415,7 +383,6 @@ async def test_subagent_skills_are_pinned_too(fake_skills: FakeSkillDirectory) -
 
 
 async def test_saving_reads_the_directory_once(fake_skills: FakeSkillDirectory) -> None:
-    """主智能体和全部 SubAgent 的技能合在一起取：写了版本的一次、没写的一次，不随个数增长。"""
     for i in range(12):
         fake_skills.add(f"s{i}", 1)
     pinned = [SkillRefIn(slug=f"s{i}", version=1) for i in range(6)]
@@ -439,14 +406,10 @@ async def test_without_skill_app_versions_must_be_explicit() -> None:
 
 
 def test_unpinned_ref_never_becomes_v0() -> None:
-    """此前 version=None 悄悄变成 0，建会话时才因找不到 v0 失败。"""
     from atlas_engine.contracts import InvalidSpec
 
     with pytest.raises(InvalidSpec):
         SkillRefIn(slug="demo").to_engine()
-
-
-# ═══════════════════════════════════════════════ 投送：下架过滤与描述
 
 
 async def test_resolve_skills_skips_revoked_and_uses_directory_description() -> None:
@@ -473,11 +436,7 @@ async def test_resolve_skills_unknown_version_fails_the_run() -> None:
         await SkillResolver(FakeSkillDirectory()).resolve([SkillRefSpec("ghost", 1)])
 
 
-# ═══════════════════════════════════════════════ MCP：复核闸门与定义漂移
-
-
 def _tool(server: str, name: str, description: str = "d") -> McpToolDef:
-    """一个工具定义（MCP 网关的元数据）。指纹随描述变：测漂移要的就是这一点。"""
     import hashlib
 
     return McpToolDef(
@@ -490,8 +449,6 @@ def _tool(server: str, name: str, description: str = "d") -> McpToolDef:
 
 
 class _FakeCatalog:
-    """McpCatalog 的内存替身（生产是 GatewayCatalog：读 MCP 网关的元数据）。"""
-
     def __init__(self, config: McpServerConfig, tools: list[McpToolDef]) -> None:
         self.config = config
         self.snap = ServerSnapshot(
@@ -511,7 +468,6 @@ class _FakeCatalog:
 
 
 CTX = CallContext(run_id=uuid.uuid4(), thread_id=uuid.uuid4(), user_id=uuid.uuid4())
-#: 权限主体能用 srv、有 Key（闸门一另有测试：test_mcp_gateway.py）
 ACCESS = AgentAccess(
     subject=str(CTX.user_id), servers={"srv": frozenset({"search"})}, key="mk-test"
 )
@@ -573,9 +529,6 @@ async def test_no_recorded_digest_means_no_drift_check() -> None:
     assert len(tools) == 1 and notices == []
 
 
-# ═══════════════════════════════════════════════ ACP 下发（MCP 方案设计 §7.1）
-
-
 async def test_acp_gets_gateway_address_and_subject_key() -> None:
     catalog = _FakeCatalog(_cfg(), [_tool("srv", "search")])
     user = uuid.uuid4()
@@ -593,7 +546,6 @@ async def test_acp_gets_gateway_address_and_subject_key() -> None:
             "type": "http",
             "name": "srv",
             "url": "http://gateway/mcp/srv",
-            # ★ ACP 的 headers 是数组；Pod 里只有主体 Key，没有网关凭据、后端凭据
             "headers": [
                 {"name": "Authorization", "value": "Bearer mk-test"},
                 {"name": "X-Uid", "value": str(user)},
@@ -603,7 +555,6 @@ async def test_acp_gets_gateway_address_and_subject_key() -> None:
 
 
 async def test_acp_unreviewed_tools_are_left_to_the_gateway() -> None:
-    """复核由网关按工具执行：服务里有工具待复核，服务照样下发（CLI 拿不到那个工具）。"""
     catalog = _FakeCatalog(
         _cfg(review_required=True), [_tool("srv", "search"), _tool("srv", "other")]
     )
@@ -632,12 +583,8 @@ async def test_acp_skips_services_without_permission_or_key() -> None:
         await cli_mcp_servers(["mcp:nope:x"], catalog, access=ACCESS, **kw)
 
 
-# ═══════════════════════════════════════════════ 保存时记录 MCP 指纹
-
-
 @pytest.fixture
 def mcp_catalog(monkeypatch: pytest.MonkeyPatch) -> _FakeCatalog:
-    """保存时读的目录（生产是 MCP 网关的元数据）：换成内存替身。"""
     from atlas_agent.services import spec_refs
 
     catalog = _FakeCatalog(_cfg(), [_tool("srv", "search")])
@@ -654,7 +601,6 @@ async def test_save_records_digest_and_rejects_unknown_tools(mcp_catalog: _FakeC
     out = await _pin(_spec(tool_names=["mcp:srv:search"]), settings=settings, redis=None)
     assert out.mcp_tool_digests == {"mcp:srv:search": mcp_catalog.snap.tools[0].digest}
 
-    # 客户端声称的指纹不算数
     claimed = _spec(tool_names=["mcp:srv:search"], mcp_tool_digests={"x": "y"})
     out = await _pin(claimed, settings=settings, redis=None)
     assert "x" not in out.mcp_tool_digests
@@ -668,12 +614,8 @@ async def test_save_records_digest_and_rejects_unknown_tools(mcp_catalog: _FakeC
 async def test_save_without_gateway_is_a_dependency_error() -> None:
     from atlas_agent.errors import DependencyUnavailable
 
-    # 没配 MCP 网关：不能确认工具存在就写进快照
     with pytest.raises(DependencyUnavailable, match="MCP 网关"):
         await _pin(_spec(tool_names=["mcp:srv:search"]), settings=_settings(), redis=None)
-
-
-# ═══════════════════════════════════════════════ 使用量（事务内，最后回滚）
 
 
 async def test_skill_usage_is_counted_once_per_run_in_rolled_back_tx() -> None:
@@ -705,7 +647,7 @@ async def test_skill_usage_is_counted_once_per_run_in_rolled_back_tx() -> None:
                 session.add(run)
                 await session.flush()
                 runs.append(run)
-                for j in range(2):  # 同一 run 两条 skill.loaded（两段）只算一次
+                for j in range(2):
                     session.add(
                         RunEvent(
                             thread_uuid=thread_id,
@@ -717,7 +659,6 @@ async def test_skill_usage_is_counted_once_per_run_in_rolled_back_tx() -> None:
                             data={"slug": "demo", "version": 2},
                         )
                     )
-            # 第一个 run 还用了另一个技能：一条语句记两个技能
             session.add(
                 RunEvent(
                     thread_uuid=thread_id,
@@ -756,7 +697,6 @@ async def test_skill_usage_is_counted_once_per_run_in_rolled_back_tx() -> None:
 
 
 def test_events_are_json_serializable() -> None:
-    """新事件的 data 要能原样进 Redis Stream / run_event。"""
     for kind, data in [
         (EventType.SKILL_LOADED, {"slug": "a", "version": 1, "call_id": "c"}),
         (EventType.MCP_TOOL_DRIFT, {"tool": "mcp:s:t", "action": "used"}),
@@ -765,8 +705,6 @@ def test_events_are_json_serializable() -> None:
 
 
 async def test_skill_client_reads_for_the_tenant_not_the_user() -> None:
-    """读技能目录、装技能只带租户和本应用：技能应用不按使用者的「技能」应用权限判（运营中心刚开通的
-    企业的首个管理员没有技能应用使用权，也要读得到自己智能体的技能）。"""
     from atlas_agent.outbound import CallIdentity, current_identity, use_identity
     from atlas_agent.skills.client import SkillClient
 

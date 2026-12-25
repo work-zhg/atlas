@@ -11,7 +11,6 @@ export function usePositions(enabled = true) {
   return useQuery({ queryKey: ["positions"], queryFn: () => api.get("/positions"), enabled });
 }
 
-/** 所有应用的角色（按应用分组）。需要 app:manage 或 role:view。 */
 export function useAllRoles(enabled = true) {
   return useQuery({
     queryKey: ["roles", "all"],
@@ -20,7 +19,6 @@ export function useAllRoles(enabled = true) {
   });
 }
 
-/** 按应用分组勾选角色（授予角色、岗位的默认角色共用） */
 export function RoleChecks({ value, onChange, disabled = [] }: { value: string[]; onChange: (v: string[]) => void; disabled?: string[] }) {
   const { data, isLoading } = useAllRoles();
   if (isLoading) return <Spin />;
@@ -51,7 +49,6 @@ export function RoleChecks({ value, onChange, disabled = [] }: { value: string[]
   );
 }
 
-/** 一个勾选项：名称、编码、说明；已授予的勾上且不可改。样式见 globals.css 的 .uc-opt */
 export function CheckOption({
   checked,
   granted,

@@ -1,5 +1,3 @@
-"""技能使用量（技能 / MCP 设计 §7.4）。"""
-
 from __future__ import annotations
 
 import logging
@@ -25,11 +23,6 @@ class SkillUsageRepository:
         self._session = session
 
     async def record_run(self, run_id: UUID, *, succeeded: bool, day: date) -> None:
-        """run 进入终态时调用：从它的事件归档汇总这一轮加载过哪些技能。
-
-        ★ 包在 savepoint 里且吞掉异常：统计失败绝不能让 run 的收尾（状态、
-          消息、事件归档）一起回滚。
-        """
         try:
             async with self._session.begin_nested():
                 await self._record(run_id, succeeded=succeeded, day=day)
@@ -61,8 +54,6 @@ class SkillUsageRepository:
     async def _add(
         self, day: date, skills: list[tuple[str, int]], agent_id: UUID, *, completed: int
     ) -> None:
-        """这一轮用到的技能各记一次，一条语句写完。"""
-        # Core 的 upsert 不经过 flush，租户要自己写（atlas_tenancy）
         tenant = TenantScope.require()
         values = [
             {
@@ -99,7 +90,6 @@ class SkillUsageRepository:
         await self._session.execute(stmt)
 
     async def summary(self, *, days: int, today: date) -> list[dict[str, Any]]:
-        """近 N 天按 (slug, version, agent) 汇总。"""
         since = today - timedelta(days=days - 1)
         rows = (
             await self._session.execute(

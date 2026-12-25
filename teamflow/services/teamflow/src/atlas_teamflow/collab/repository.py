@@ -1,5 +1,3 @@
-"""SessionRepository：读写节点会话和发给数字员工的指令。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -20,10 +18,7 @@ class SessionRepository:
     def add(self, row: NodeSession | Instruction) -> None:
         self._session.add(row)
 
-    # ───────────────────────────── 会话
-
     async def of_nodes(self, node_uuids: Collection[UUID]) -> dict[UUID, NodeSession]:
-        """{节点: 它的会话}；还没开工过的不在里面。"""
         if not node_uuids:
             return {}
         rows = await self._session.scalars(
@@ -37,7 +32,6 @@ class SessionRepository:
         )
 
     async def lock(self, node_uuid: UUID, *, skip_locked: bool = False) -> NodeSession | None:
-        """锁住节点的会话再读。skip_locked：别的副本锁着就当没有（它正在投）。"""
         return await self._session.scalar(
             select(NodeSession)
             .where(NodeSession.node_uuid == node_uuid)
@@ -45,7 +39,6 @@ class SessionRepository:
         )
 
     async def pending_sessions(self) -> list[tuple[UUID, UUID]]:
-        """有排着的指令、或要取消 run 的 → [(节点, 租户)]。扫描用，跨租户。"""
         queued = exists().where(
             Instruction.session_uuid == NodeSession.uuid, Instruction.status == "queued"
         )
@@ -55,8 +48,6 @@ class SessionRepository:
             )
         )
         return [(node, tenant) for node, tenant in rows.all()]
-
-    # ───────────────────────────── 指令
 
     async def next_queued(self, session_uuid: UUID) -> Instruction | None:
         return await self._session.scalar(

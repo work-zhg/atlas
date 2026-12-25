@@ -1,5 +1,3 @@
-"""网关里不碰数据库、不连网络的部分：供应商方言、能力与参数、线路、读写器、转换器。"""
-
 from __future__ import annotations
 
 import json
@@ -56,9 +54,6 @@ def _route(provider: str = "anthropic", upstream: str = "claude-opus-5", **kw) -
     return Route(uuid=uuid.uuid4(), model="m", account=account, upstream_model=upstream, **kw)
 
 
-# ── 供应商方言 ─────────────────────────────────────────────────────────
-
-
 def test_url_keeps_query_and_fills_model() -> None:
     assert (
         join_url(
@@ -99,7 +94,6 @@ def test_url_keeps_query_and_fills_model() -> None:
             {"type": "error", "error": {"type": "invalid_request_error"}},
             FailureKind.BAD_REQUEST,
         ),
-        # 输入超过上下文长度：有错误码的按错误码（llama.cpp、OpenAI），没有的按说明里的措辞
         (
             "custom_openai",
             400,
@@ -147,7 +141,6 @@ def test_deepseek_usage_reads_its_own_cache_fields() -> None:
     }
     usage = CATALOG.dialect("deepseek").usage(Format.OPENAI, raw)
     assert (usage.input, usage.cache_hit, usage.output) == (2_000, 48_000, 800)
-    # 按标准字段读就会读成没命中
     standard = CATALOG.dialect("custom_openai").usage(Format.OPENAI, raw)
     assert (standard.input, standard.cache_hit) == (50_000, 0)
 
@@ -159,9 +152,6 @@ def test_auth_styles() -> None:
     assert CATALOG.dialect("vllm").auth(Format.OPENAI, "") == {}
 
 
-# ── 能力与参数 ─────────────────────────────────────────────────────────
-
-#: 测试用的写法（和迁移里内置的 standard、qwen 同样的写法，只留用得到的）
 STYLES = {
     "standard": ParamStyle(
         "standard",
@@ -220,7 +210,6 @@ def _plan(params: dict, caps: ModelCaps = CLAUDE, *, max_output: int | None = No
 
 
 def test_unregistered_keys_are_dropped_and_defaults_filled() -> None:
-    """Claude 5 不收温度：没登记就去掉、记一笔；没给的思考、力度按登记的默认值补。"""
     plan = _plan({"temperature": 0.2}, max_output=64_000)
     assert plan.params == {"thinking": "adaptive", "effort": "high"}
     assert any("temperature" in n for n in plan.notes)
@@ -232,7 +221,6 @@ def test_unregistered_keys_are_dropped_and_defaults_filled() -> None:
 
 
 def test_value_outside_choices_falls_back_to_default() -> None:
-    """只有固定额度思考的模型（haiku 那样）：调用方要 adaptive 不在可选值里，用登记的默认值。"""
     haiku = ModelCaps(
         params=(
             ParamSpec("thinking", choices=("budget", "off"), default="budget"),
@@ -249,7 +237,6 @@ def test_value_outside_choices_falls_back_to_default() -> None:
 def test_off_lowers_effort_and_unregistered_thinking_is_never_sent() -> None:
     plan = _plan({"thinking": "off", "effort": "max"})
     assert plan.params["thinking"] == "off" and plan.params["effort"] == "high"
-    # 思考关不掉的模型（MiniMax 那样）：不登记思考，传了也不发
     minimax = ModelCaps(max_output=32_768, thinking=ThinkingSupport.ALWAYS_ON)
     plan = _plan({"thinking": "off"}, minimax, max_output=64_000)
     assert plan.params == {}
@@ -275,7 +262,6 @@ def test_qwen_style_writes_its_own_thinking_field_on_openai_routes() -> None:
     caps = ModelCaps(params=(ParamSpec("thinking"), ParamSpec("thinking_budget")))
     plan = _plan({"thinking": "off"}, caps, style=qwen)
     assert plan.fragment(Format.OPENAI).fragment == {"enable_thinking": False}
-    # Anthropic 格式的线路沿用基础写法
     assert plan.fragment(Format.ANTHROPIC).fragment == {"thinking": {"type": "disabled"}}
     plan = _plan({"thinking": "budget", "thinking_budget": 4_000}, caps, style=qwen)
     assert plan.fragment(Format.OPENAI).fragment == {
@@ -320,8 +306,8 @@ def test_render_merges_nested_fragments() -> None:
 def test_registration_and_style_are_validated() -> None:
     assert spec_problems([ParamSpec("thinking", choices=("adaptive", "never"))])
     assert spec_problems([ParamSpec("temperature", maximum=5)])
-    assert spec_problems([ParamSpec("search", custom=True, type=ValueType.BOOL)])  # 没写字段
-    assert spec_problems([ParamSpec("thinking", custom=True, field="x")])  # 和通用参数重名
+    assert spec_problems([ParamSpec("search", custom=True, type=ValueType.BOOL)])
+    assert spec_problems([ParamSpec("thinking", custom=True, field="x")])
     assert spec_problems([ParamSpec("effort", default="huge")])
     assert not spec_problems(list(CLAUDE.params))
     assert style_problems(ParamStyle("x", "x", templates={"openai": {"oops": {"*": {}}}}), [])
@@ -342,9 +328,6 @@ def test_capability_rejects_images_and_unregistered_interfaces() -> None:
     with pytest.raises(GatewayError) as err:
         gate.check("m", embedding, RequestSummary(model="m"))
     assert "没有登记对话接口" in err.value.message
-
-
-# ── 线路 ───────────────────────────────────────────────────────────────
 
 
 def test_sticky_placement_is_stable_and_weighted() -> None:
@@ -368,7 +351,6 @@ async def test_pick_skips_cooling_and_abnormal_then_falls_back() -> None:
     await health.mark(other.account.uuid, AccountIssue.NO_BALANCE)
     assert await selector.pick(routes, "s") is c
     await health.cool(c.uuid, 30)
-    # 全部不可用：冷却最早结束的那条
     assert await selector.pick(routes, "s") is c
     assert await selector.pick([other], "s") is None
 
@@ -380,8 +362,6 @@ def test_failure_policy() -> None:
     assert FailurePolicy.verdict(f(FailureKind.RATE_LIMITED, retry_after_s=5)).cool_route_s == 5
     assert FailurePolicy.verdict(f(FailureKind.NO_BALANCE)).account_issue is AccountIssue.NO_BALANCE
 
-
-# ── 读写器 ─────────────────────────────────────────────────────────────
 
 CODEC = AnthropicCodec()
 
@@ -417,7 +397,6 @@ def test_anthropic_summarize() -> None:
     )
     assert s.params == {"thinking": "adaptive", "temperature": 0.2}
     assert s.max_output == 64000
-    # 请求体里的 params 覆盖标准字段
     s = CODEC.summarize({**body, "params": {"thinking": "off", "x": 1}}, {}, Interface.CHAT)
     assert s.params == {"thinking": "off", "temperature": 0.2, "x": 1}
     thinking = CODEC.summarize(
@@ -427,12 +406,10 @@ def test_anthropic_summarize() -> None:
     ).params
     assert thinking == {"thinking": "budget", "thinking_budget": 9, "thinking_display": "omitted"}
     assert s.thinking_stamps == {"abc"}
-    assert s.approx_input_tokens < 50  # base64 不算
+    assert s.approx_input_tokens < 50
 
 
 def test_chinese_is_not_estimated_like_english() -> None:
-    """count_tokens 估算时用：中文按英文的比例算会少一半以上，调用方就压缩得太晚。"""
-
     def tokens(text: str) -> int:
         body = {"model": "m", "messages": [{"role": "user", "content": text}]}
         return CODEC.summarize(body, {}, Interface.CHAT).approx_input_tokens
@@ -468,12 +445,11 @@ def test_anthropic_apply_history_by_stamp() -> None:
     }
     plan = ParamPlan(upstream_model="up", stamp="same")
     out = CODEC.apply(CODEC.strip({**body, "output_config": {"effort": "high"}}), plan)
-    # 参数字段先去掉，由写法按上游格式另写
     assert out["model"] == "up" and "thinking" not in out and "output_config" not in out
     assert "temperature" not in out and "top_p" not in out
     blocks = out["messages"][0]["content"]
     assert [b.get("signature") for b in blocks if b["type"] == "thinking"] == ["orig"]
-    assert body["messages"][0]["content"][0]["signature"].startswith("atlas1:")  # 原请求没被改
+    assert body["messages"][0]["content"][0]["signature"].startswith("atlas1:")
 
 
 def test_anthropic_outgoing_wraps_signature_and_restores_model() -> None:
@@ -494,8 +470,6 @@ def test_anthropic_outgoing_wraps_signature_and_restores_model() -> None:
     assert CODEC.outgoing(sig, ctx).json()["delta"]["signature"] == "atlas1:st:S"
     assert CODEC.inspect(start, ctx).usage == {"input_tokens": 3}
 
-
-# ── 转换器 ─────────────────────────────────────────────────────────────
 
 A2O = AnthropicToOpenAI(CATALOG.dialect("deepseek"))
 
@@ -627,12 +601,10 @@ def test_openai_stream_to_anthropic_events() -> None:
         final["usage"]["input_tokens"] == 2_000
         and final["usage"]["cache_read_input_tokens"] == 10_000
     )
-    # 每个块都关上了
     assert names.count("content_block_start") == names.count("content_block_stop") == 4
 
 
 async def test_stale_keepalive_disconnect_is_resent_once() -> None:
-    """复用了上游已经关掉的空闲连接：换新连接重发一次，不当成上游故障（不进冷却）。"""
     import httpx
     from atlas_modelgateway.shared.kernel import Egress, FailureKind
     from atlas_modelgateway.shared.upstream import AddressGuard, UpstreamClient, UpstreamError
@@ -660,7 +632,6 @@ async def test_stale_keepalive_disconnect_is_resent_once() -> None:
                 read_timeout_s=5,
             )
             assert r.status_code == 200 and len(attempts) == 2
-        # 重发也断：照旧算上游故障
 
         def always_down(request: httpx.Request) -> httpx.Response:
             raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
@@ -683,9 +654,6 @@ async def test_stale_keepalive_disconnect_is_resent_once() -> None:
         await client.aclose()
 
 
-# ── 迁移：预置规则搬成登记数据 ─────────────────────────────────────────
-
-
 def _migration() -> object:
     import importlib.util
     from pathlib import Path
@@ -706,7 +674,6 @@ def _migration() -> object:
 
 
 def test_migration_turns_presets_into_registered_params() -> None:
-    """存量行为不变：原来随版本发布的预置规则，迁移成同样的登记参数。"""
     m = _migration()
     base = {"kind": "chat", "vision": True, "max_output": 200_000}
     opus = m._registered(base, "chat", m._rule("anthropic", "claude-opus-5"))

@@ -54,7 +54,6 @@ _CLAUDE_5 = {
     "history": "keep",
     "display": True,
 }
-#: 冻结的预置规则（删掉的 shared/presets.py，2026-12-19 的版本）：(供应商, 上游模型名通配, 规则)
 _RULES: list[tuple[str, str, dict[str, Any]]] = [
     ("*", "claude-opus-5*", _CLAUDE_5),
     ("*", "claude-sonnet-5*", _CLAUDE_5),
@@ -285,7 +284,6 @@ def upgrade() -> None:
         sa.text("UPDATE gw_market_model SET param_style = 'qwen' WHERE provider = 'dashscope'")
     )
 
-    # 模型：第一条线路的供应商 + 上游模型名匹配冻结的规则
     first: dict[Any, tuple[str, str]] = {}
     for model_uuid, provider, upstream in bind.execute(
         sa.text(

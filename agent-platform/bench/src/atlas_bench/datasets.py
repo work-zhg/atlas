@@ -1,8 +1,3 @@
-"""读取统一格式的数据集：manifest.yaml + 文档 + questions.jsonl（doc/rag-eval-design.html §5）。
-
-公开评测集由导入器转成同一格式放在 var/bench/datasets/；仓库自带的样例集在 bench/datasets/。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +18,6 @@ class Dataset:
     corpus: Corpus
     questions: tuple[Question, ...]
     root: Path
-    #: 出处怎么判命中（scoring/matching.py）：清单不写 = quote
     evidence_match: MatchMode = "quote"
 
     @property

@@ -1,19 +1,3 @@
-"""系统：登记了哪些系统，以及调各系统运营接口的「系统代理」。
-
-    GET  /api/systems                               各系统的编码、名字、能力、模块
-    POST /api/systems/{system}/backfill             新登记的系统：给现有每个租户补建一次
-                                                     （租户模块读写）
-    ANY  /api/systems/{system}/proxy/{path}         原样转发到这个系统的 /ops/v1/{path}，
-                                                     用它的运营密钥签名、带上运营人员
-
-★ 路径里不能有 /ops/ 段：API 网关对含 /ops/ 段的路径一律 404（各系统的运营接口不对外）。
-★ 只转发白名单里的接口（gateway.proxy_rule）：应用目录、容量、系统参数、系统任务、运行环境、
-  技能市场、记忆作用域。建租户、创建、删除、挡住入口只能经租户操作，不能从这里绕过去。
-★ 按模块判级别（access.py）：属于哪个模块写在放行它的规则上（管租户的归租户模块）。
-  GET 要只读，其余要读写，轮换凭据、删目录里的东西要 Owner。
-★ 写请求记一条审计（参数摘要；密钥、临时密码不进审计）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -112,7 +96,6 @@ async def proxy(
 
 
 def _summary(body: bytes, content_type: str | None) -> dict[str, Any] | None:
-    """审计里的参数摘要：JSON 原样（去掉密钥类字段，见 audit._clean），上传的文件只记大小。"""
     if not body:
         return None
     if content_type and content_type.startswith("application/json") and len(body) <= 16_384:

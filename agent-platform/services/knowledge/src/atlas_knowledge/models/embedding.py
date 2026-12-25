@@ -1,13 +1,3 @@
-"""向量与重排模型。
-
-    EmbeddingModel   同步接口（CPU 推理），由调用方放线程里跑
-    FastEmbedModel   fastembed 本地 ONNX（开发与小规模）
-    远程提供方        openai_compatible 向量、cohere_compatible / tei 重排（remote_models.py）
-    带缓存的向量化    CachedEmbedder（index/embed_cache.py）
-
-★ 模型对象进程级缓存：加载一次要几百毫秒到几秒，且占内存。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -31,8 +21,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 新建知识库（没指定向量模型时）用的模型。★ 远程模型不可用时建库会失败（加载要探测维度），
-#: 清空就回到本地模型
 DEFAULT_EMBEDDING_MODEL = ConfigKey(
     "embedding.default_model",
     str,
@@ -63,10 +51,9 @@ def _to_list(vec: Any) -> list[float]:
 
 
 def _open_local(factory: Callable[..., Any], model: str, cache_dir: str | None, **kw: Any) -> Any:
-    """本地模型先用镜像里预装的（在只读目录里，不联网），没有再下载到 cache_dir。"""
     try:
         return factory(model_name=model, local_files_only=True, **kw)
-    except ValueError:  # fastembed 找不到模型时抛的就是它
+    except ValueError:
         return factory(model_name=model, cache_dir=cache_dir, **kw)
 
 
@@ -74,7 +61,6 @@ class FastEmbedModel:
     provider = "fastembed"
 
     def __init__(self, model: str, cache_dir: str | None, threads: int | None = None) -> None:
-        """threads：每次推理用几个线程（None = 核数）。"""
         from fastembed import TextEmbedding
 
         self.model = model
@@ -96,14 +82,11 @@ class FastEmbedReranker:
         self._impl = _open_local(TextCrossEncoder, model, cache_dir)
 
     def rerank(self, query: str, texts: list[str]) -> list[float]:
-        # 交叉编码输出 logit，sigmoid 归一到 0~1，才能和分数阈值比较
         scores = np.asarray(list(self._impl.rerank(query, texts)), dtype=np.float64)
         return [float(x) for x in 1.0 / (1.0 + np.exp(-scores))]
 
 
 class ModelHub:
-    """按 (provider, model) 取模型；测试注入假实现。"""
-
     def __init__(
         self,
         *,
@@ -111,15 +94,11 @@ class ModelHub:
         remote: dict[str, dict[str, Any]] | None = None,
         threads: int | None = None,
     ) -> None:
-        """remote：{"embedding": {base_url, api_key, timeout_s}, "rerank": {...}}，没配就不支持。
-        threads：本地向量模型每次推理的线程数（None = 核数）。"""
         self._cache_dir = cache_dir
         self._threads = threads
         self._remote = remote or {}
         self._embeddings: dict[tuple[str, str], EmbeddingModel] = {}
         self._rerankers: dict[tuple[str, str], Reranker] = {}
-        #: 远程模型的熔断状态，按模型。★ 放在这里而不是模型对象上：模型不可用时加载（探测维度）
-        #: 就会失败、对象不会缓存，熔断状态要跨过这些失败留下来
         self._breakers: dict[tuple[str, str, str], Breaker] = {}
         self._lock = threading.Lock()
 

@@ -1,8 +1,3 @@
-"""导出视图的声明和模型对得上：来源的表、列都有，主键在源表里不会重复。
-
-★ 视图真的建出来要连数据库，由迁移做（migrations/env.py），单元测试只对声明和模型。
-"""
-
 from __future__ import annotations
 
 import re
@@ -21,7 +16,6 @@ def _columns_used(expr: str) -> set[str]:
 
 
 def problems(views: Sequence[Any], metadata: Any) -> list[str]:
-    """声明里和模型对不上的地方；空 = 全对。"""
     out = []
     for view in views:
         table = metadata.tables.get(view.source)

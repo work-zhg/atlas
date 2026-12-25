@@ -1,11 +1,3 @@
-"""SealedBlob：超过 32 KB 的数据在应用本地加密后的样子（c4-model/kms/design-kms.html 原理 8）。
-
-    KMS1 | 2 字节长度 | 数据密钥的密文（kms:v1:… 一行）| 随机数 12 字节 | 数据密文 | 校验码 16 字节
-
-本地加密的附加数据是「KMS1 + 数据密钥的密文」：把数据和它的那把数据密钥绑在一起，换一把就解不开。
-数据密钥的明文用完就丢，不出现在这里。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -19,7 +11,6 @@ _MAGIC = b"KMS1"
 class SealedBlob:
     key_ciphertext: str
     nonce: bytes
-    #: 数据密文 + 校验码
     body: bytes
 
     def aad(self) -> bytes:

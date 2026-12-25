@@ -1,6 +1,5 @@
 "use client";
 
-/** 左侧直接列出全部应用，看几个应用时不用来回返回目录 */
 import { AppIcon, SideList, uc } from "@atlas/ops-ui";
 import { useQuery } from "@tanstack/react-query";
 

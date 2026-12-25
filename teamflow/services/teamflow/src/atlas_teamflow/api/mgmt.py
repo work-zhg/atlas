@@ -1,8 +1,3 @@
-"""管理接口（/api/v1）：团队、成员与数字员工、流程模板、流程市场、项目与项目配置。
-
-★ 每个接口先问访问控制（操作码 ∧ 团队级别；流程市场的写要「系统租户 + 流程市场读写」），再调领域。
-"""
-
 from __future__ import annotations
 
 from typing import Any, TypedDict
@@ -39,9 +34,6 @@ from .views import (
 __all__ = ["router"]
 
 router = APIRouter(prefix="/api/v1", tags=["mgmt"])
-
-
-# ───────────────────────────── 团队
 
 
 class Subject(BaseModel):
@@ -287,12 +279,8 @@ async def set_team_channels(
     return {"wecom": c.wecom, "dingtalk": c.dingtalk, "email_digest": c.email_digest}
 
 
-# ───────────────────────────── 流程模板
-
-
 class TemplateIn(BaseModel):
     name: str | None = None
-    #: 给了就是从流程市场拷贝
     market_template_id: UUID | None = None
 
 
@@ -321,7 +309,6 @@ class TemplateSummary(TypedDict):
 
     steps: list[str]
     has_form: bool
-    #: 用在哪几个项目
     projects: list[str]
 
 
@@ -469,9 +456,6 @@ async def get_version(
     raise Conflict("VERSION_NOT_FOUND", "没有这个版本")
 
 
-# ───────────────────────────── 流程市场
-
-
 class MarketIn(BaseModel):
     name: str
     category: Category
@@ -569,9 +553,6 @@ async def market_listed(
     )
 
 
-# ───────────────────────────── 项目与项目配置
-
-
 class ProjectIn(BaseModel):
     name: str
     description: str | None = None
@@ -639,7 +620,6 @@ class BindingOut(TypedDict):
 
     template: TemplateOut
     version_no: int
-    #: 最新发布版的结构（没发布过为空）：步骤概要、发起表单都从它来，不用再逐个模板取版本
     structure: StructureOut | None
     roles_of_template: dict[str, str]
     exec_roles: list[str]

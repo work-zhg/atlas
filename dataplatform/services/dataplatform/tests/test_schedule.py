@@ -1,5 +1,3 @@
-"""调度：开批次、放行、停住、重跑、补数据、隔天对账、迟到。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,11 +22,9 @@ T1 = uuid4()
 
 
 async def _finish(world: World, *codes: str) -> None:
-    """假装执行器把排着队的都做了：点名的成功，别的失败。同一个业务库一次只领得到一条。"""
     dp = world.dp
     graph = await dp.catalog.graph()
     while leases := await dp.queue.claim("w", 50):
-        # 逐个：测试里几条
         for lease in leases:
             task = graph.tasks[lease.task_uuid]
             if task.code not in codes:
@@ -52,7 +48,6 @@ async def _alerts(world: World) -> list[tuple[str, str]]:
 
 
 async def test_first_batch_waits_for_the_sources(sessions: Any, business: Business) -> None:
-    """刚装好、业务库还没登记：不开批次、不报迟到；登记完就开，而且同步任务都在。"""
     world = await World.build(sessions, business, registered=False)
     try:
         s = world.dp.schedule
@@ -75,7 +70,6 @@ async def test_opens_once_and_catches_up(world: World) -> None:
     assert await s.open_daily(beijing("2026-12-23 01:00")) is None
     opened = await asyncio.gather(*(s.open_daily(world.clock()) for _ in range(4)))
     assert sorted(str(o) for o in opened) == ["2026-12-22", "None", "None", "None"]
-    # 停机三天：从最早错过的那天挨个补
     late = beijing("2026-12-26 09:00")
     days = [await s.open_daily(late) for _ in range(4)]
     assert days == [date(2026, 12, 23), date(2026, 12, 24), date(2026, 12, 25), None]
@@ -106,13 +100,11 @@ async def test_downstream_waits_for_every_upstream(world: World) -> None:
     await s.advance()
     assert len(await _alerts(world)) == 1, "停住只说一次"
 
-    # 重跑：这一条回到排队，后面的接着跑完
     await s.rerun((await world.runs())["ods_dept"].run_uuid, with_downstream=True)
     await s.advance()
     st = await world.statuses()
     assert st["ods_dept"] is RunStatus.QUEUED
     assert st["ods_user"] is RunStatus.SUCCEEDED
-    # 逐个：一层一层做完
     for codes in (["ods_dept"], ["dim_user"], ["dwd_model_call"], ["dws_model_usage_day"]):
         await _finish(world, *codes)
         await s.advance()
@@ -133,7 +125,6 @@ async def test_rerun_refuses_while_running(world: World) -> None:
 async def test_missing_upstream_table_fails_only_its_downstream(world: World) -> None:
     from business import VIEWS
 
-    # 平时每天在跑；某天业务服务升级，少交了一张表
     await world.dp.schedule.open_daily(beijing("2026-12-22 02:00"))
     await world.drive()
     world.business.publish(tuple(v for v in VIEWS if v.name != "agent"))
@@ -158,7 +149,6 @@ async def test_late_topic_is_reported_once(world: World) -> None:
 
 
 async def test_first_batch_opened_past_the_deadline_is_not_late(world: World) -> None:
-    """下午才装好：当天那一批不催；第二天照常催。"""
     s = world.dp.schedule
     await s.open_daily(beijing("2026-12-23 15:00"))
     assert await world.dp.deadlines.overdue(beijing("2026-12-23 15:01")) == []
@@ -170,7 +160,6 @@ async def test_first_batch_opened_past_the_deadline_is_not_late(world: World) ->
 async def _release_all(world: World, *days: date, codes: set[str] | None = None) -> None:
     tables = await world.dp.catalog.tables()
     async with world.dp.sessions() as s, s.begin():
-        # 逐个：造发布记录
         for code, t in tables.items():
             for d in days if codes is None or code in codes else ():
                 await world.dp.releases.register(
@@ -189,14 +178,12 @@ async def test_backfill_one_day_at_a_time(world: World) -> None:
     }  # fmt: skip
     await _release_all(world, first, first + timedelta(days=1), codes={"ods_model_call",
         "ods_api_key", "dim_user", "dim_agent"})  # fmt: skip
-    # 整表一块的（见过的会话）发布过一次就算
     await _release_all(world, D, codes={"dim_thread"})
     backfill, tasks = await s.backfill(plan, now=world.clock(), operator="甲")
     assert len(tasks) == 2
     await s.advance()
     batches, total = await s.batches(kind=BatchKind.BACKFILL, offset=0, limit=10)
     assert (total, batches[0].biz_date, batches[0].priority) == (1, first, 10)
-    # 每天的批次排在补数据前面
     await s.open_daily(world.clock())
     await s.advance()
     (lease,) = await world.dp.queue.claim("w", 1)
@@ -217,7 +204,6 @@ async def test_backfill_one_day_at_a_time(world: World) -> None:
 
 
 async def _only(world: World, batch_uuid: UUID) -> None:
-    """把一个批次标成全部成功。"""
     from atlas_dataplatform.runs import TaskRun
 
     async with world.dp.sessions() as s, s.begin():
@@ -228,7 +214,6 @@ async def _only(world: World, batch_uuid: UUID) -> None:
 
 async def test_backfill_limits(world: World) -> None:
     s, now = world.dp.schedule, world.clock()
-    # 逐个：几种填错的
     for plan in (
         BackfillPlan(("dim_user",), D, D - timedelta(days=1), True, "x"),
         BackfillPlan(("dim_user",), D, D + timedelta(days=1), True, "x"),
@@ -271,7 +256,6 @@ async def test_recount_reruns_when_rows_arrived_later(world: World) -> None:
     await s.advance()
     world.warehouse.live["ods_model_call", "p20261222"] = [{"tenant_uuid": str(T1)}]
     assert await s.recount() == [], "第二天还没开，不急着对"
-    # 跨零点很久的一次调用，这时才写进业务库
     world.business.call(beijing("2026-12-22 23:59"), tenant_uuid=T1, call_uuid=uuid4())
     await s.open_daily(beijing("2026-12-24 02:00"))
     assert await s.recount() == [D]

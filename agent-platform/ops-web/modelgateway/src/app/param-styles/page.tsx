@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 参数写法（模型平台 gw_param_style，shared/params.py 的 ParamStyle）：通用参数（思考、力度、温度……）的
- * 每个取值，写成上游请求里的哪段 JSON。平台级，企业登记模型、市场模型的线路都从这里选。
- *
- *   内置     产品自带的「标准」「通义千问」：能改不能删
- *   新建     来了一家写法不一样的厂商：在已有写法的基础上，只写不一样的那几个参数，不用发版
- *   删除     还有线路、市场模型用着的，或者别的写法以它为基础的，删不掉
- *
- * 模板：{格式: {通用参数: {取值或 "*": JSON 片段}}}。片段里整个字符串是 {value} 的换成这个参数的值，
- * 是 {thinking_budget} 这类的换成那个参数的值。格式是 anthropic / openai / google。
- */
 import { DataTable, ErrorBox, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Empty, Form, Input, Modal, Select, Space, Tag, Tooltip } from "antd";
@@ -34,7 +23,6 @@ export default function ParamStylesPage() {
   return system ? <Styles code={system.code} /> : null;
 }
 
-/** 模板里出现的「格式 · 参数」，列表里一眼看出这个写法改了什么 */
 function coverage(style: ParamStyle): string[] {
   return Object.entries(style.templates ?? {}).flatMap(([fmt, keys]) => Object.keys(keys ?? {}).map((k) => `${fmt} · ${k}`));
 }

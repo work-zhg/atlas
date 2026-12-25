@@ -1,14 +1,3 @@
-"""每个服务的 Settings 都有的几项。
-
-    class ReportSettings(ServiceSettings):
-        config_name = "report"                                   # 配置文件 report.yaml
-        model_config = SettingsConfigDict(env_prefix="ATLAS_REPORT_")
-        http_port: int = 8130
-        database_url: str = "postgresql+asyncpg://…"
-
-读配置的规矩（先后、写错就报错、机密从挂载文件读）在 atlas_appconfig 的 config_file.py。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -22,14 +11,12 @@ from sqlalchemy import make_url
 
 __all__ = ["LogLevel", "Login", "ServiceSettings", "repo_root"]
 
-#: 迁移账号的口令挂在哪（只有迁移的容器挂）。和配置目录并排，不在里面：常驻的容器碰不到它
 _MIGRATE_DIR = "atlas-migrate"
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 
 
 def repo_root() -> Path | None:
-    """本机开发时的仓库根；镜像里没有仓库，返回 None。"""
     return next((p for p in Path(__file__).resolve().parents if (p / "uv.lock").is_file()), None)
 
 
@@ -76,17 +63,12 @@ class ServiceSettings(AppSettings):
     )
 
     def database_login(self) -> Login | None:
-        """现在该用哪个账号连库。
-
-        ★ 每次都重新读文件：换口令时 Secret 改了，挂载的文件约一分钟内跟着变。"""
         return self._login("database_user", "database_password")
 
     def redis_login(self) -> tuple[str, str] | None:
-        """现在该用哪个账号连 Redis：交给 atlas_redis 的 RedisConfig.login。同上，每次现读。"""
         return self.login_pair("redis_user", "redis_password")
 
     def login_pair(self, user_field: str, password_field: str) -> tuple[str, str] | None:
-        """现在该用的账号和口令。两个参数是设置项的名字，也是挂载的文件名。同上，每次现读。"""
         login = self._login(user_field, password_field)
         return (login.user, login.password.get_secret_value()) if login else None
 
@@ -102,15 +84,9 @@ class ServiceSettings(AppSettings):
         return Login(user.get_secret_value(), password) if user and password else None
 
     def database_dsn(self) -> str:
-        """带上账号口令的完整地址：给命令行这种用完就断的连接。
-
-        长期开着的连接池用 db.make_engine。"""
         return self._dsn(self.database_login())
 
     def migration_dsn(self) -> str:
-        """升级库用的地址。集群里是单独的迁移账号：只有它能建表、改表，平时跑的账号只能读写数据。
-
-        没挂迁移账号（本机开发、测试）就和平时一样。"""
         directory = config_dir()
         login = None
         if directory is not None:
@@ -129,8 +105,6 @@ class ServiceSettings(AppSettings):
 
 
 def _mounted_login(folder: Path, user_file: str, password_file: str) -> Login | None:
-    """★ 先认准目录的真实位置再读两个文件：K8s 更新挂载是把一个软链接指到新目录，两次都经软链接读，
-    正好赶上切换就会读到「旧账号配新口令」。读到一半旧目录被删了，重来一次读到的就是新的。"""
     for _ in range(3):
         real = _current(folder)
         try:
@@ -139,7 +113,7 @@ def _mounted_login(folder: Path, user_file: str, password_file: str) -> Login | 
         except NotADirectoryError:
             return None
         except FileNotFoundError:
-            if _current(folder) == real:  # 不是正在换，就是没挂
+            if _current(folder) == real:
                 return None
             continue
         return Login(user, SecretStr(password)) if user else None
@@ -147,5 +121,5 @@ def _mounted_login(folder: Path, user_file: str, password_file: str) -> Login | 
 
 
 def _current(folder: Path) -> Path:
-    data = folder / "..data"  # 整个卷就是一个 Secret 时，软链接在目录里面
+    data = folder / "..data"
     return (data if data.exists() else folder).resolve()

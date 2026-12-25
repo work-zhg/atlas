@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * report-ui 的骨架（原型 report.html）：顶栏「看板 / 数据集」两个一级菜单，下面是各自的左侧栏和内容。
- *
- *   看板     左侧：新建看板、搜索、收藏、按分组列（分组只是归类，不管权限）
- *   数据集   左侧：数据集、分析库（分析库只有报表管理员看得到）
- */
 import { Icon } from "@atlas/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
 import { logout } from "@atlas/web-core";

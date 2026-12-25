@@ -1,10 +1,3 @@
-"""沙箱工程用例的评测能力（doc/sandbox-eng-cases.html §4）。
-
-计数、错误分类、故障注入、集群操作、多轮。
-
-都对着假的东西跑：假 atlas-server（httpx.MockTransport）、假集群（记下 kubectl / ssh 命令）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,13 +43,10 @@ def _done(call: str, result: str, **artifact: Any) -> dict[str, Any]:
     return {"type": "tool.completed", "run_id": RUN, "data": data}
 
 
-# ─────────────────────────────────────────────── 计数
-
-
 def test_mark_report_counts_runs_reruns_tokens_and_hosts() -> None:
     files = {
         "marks/slow/start-1": b"host=sbx-a pid=1 at=1\n",
-        "marks/slow/start-2": b"host=sbx-a pid=2 at=2\n",  # 平台重放时重新提交了一次
+        "marks/slow/start-2": b"host=sbx-a pid=2 at=2\n",
         "marks/slow/end-1": b"token=Tabc at=3\n",
         "marks/fast/start-1": b"host=sbx-b pid=3 at=1\n",
         "marks/fast/end-1": b"token=Tzzz at=2\n",
@@ -67,21 +57,21 @@ def test_mark_report_counts_runs_reruns_tokens_and_hosts() -> None:
         _started("c1", "sh marks/mark.sh slow 90"),
         _done("c1", "tick 1\ntick 2\n42\nMARK-DONE slow Tabc\n[Command succeeded]"),
         _started("c2", "sh marks/mark.sh fast 3 && echo ok"),
-        _done("c2", "tick 1\ntick 3\ntick 2\n"),  # 断线续读重了 / 乱了
+        _done("c2", "tick 1\ntick 3\ntick 2\n"),
     ]
     r = mark_report(files, trace)
     m = r.metrics
     assert (m["marks.slow.start"], m["marks.slow.end"], m["marks.slow.calls"]) == (2, 1, 1)
     assert m["marks.slow.token_seen"] == 1 and m["marks.slow.seq_broken"] == 0
     assert m["marks.fast.token_seen"] == 0 and m["marks.fast.seq_broken"] == 1
-    assert m["platform_reruns"] == 1  # slow：两次执行、只有一个调用
+    assert m["platform_reruns"] == 1
     assert r.hosts == {"sbx-a", "sbx-b"} and m["sandbox_hosts"] == 2
 
 
 def test_interrupted_and_unapproved_runs() -> None:
     files = {
         "marks/a/start-1": b"host=h", "marks/a/start-2": b"host=h", "marks/a/end-2": b"token=T",
-        "marks/b/start-1": b"host=h",  # 被拒了却跑了
+        "marks/b/start-1": b"host=h",
     }  # fmt: skip
     trace = [_started("c1", "sh marks/mark.sh a 9"), _started("c2", "sh marks/mark.sh a 9"),
              _started("c3", "sh marks/mark.sh b 0")]  # fmt: skip
@@ -96,7 +86,6 @@ def test_interrupted_and_unapproved_runs() -> None:
 
 
 def test_labels_called_only_inside_a_script_are_not_compared() -> None:
-    """sh steps.sh 里面调 mark.sh：命令文本里没有这个标记，执行次数无从和调用次数对照。"""
     files = {"marks/step2/start-1": b"host=h"}
     trace = [_started("c1", "sh steps.sh"), _started("c2", "cat marks/mark.sh 2>&1")]
     m = mark_report(files, trace).metrics
@@ -110,9 +99,6 @@ def test_a_model_decided_retry_is_not_a_platform_rerun() -> None:
     assert mark_report(files, trace).metrics["platform_reruns"] == 0
 
 
-# ─────────────────────────────────────────────── 沙箱错误按属性分类
-
-
 def test_sandbox_errors_are_counted_by_the_platform_attribute() -> None:
     def failed(result: str, kind: str | None) -> dict[str, Any]:
         data: dict[str, Any] = {"name": "execute", "result": result}
@@ -124,7 +110,7 @@ def test_sandbox_errors_are_counted_by_the_platform_attribute() -> None:
         failed("Error: Sandbox unavailable. 沙箱启动失败：配额", "unavailable"),
         failed("Error: Sandbox unavailable. 命令执行期间沙箱重启", "lost"),
         failed("Error: Sandbox unavailable. 提交命令时连接中断", "result_unknown"),
-        failed("Error: Sandbox unavailable. 旧版本平台", None),  # 没有属性：按旧前缀退路
+        failed("Error: Sandbox unavailable. 旧版本平台", None),
         failed("Error: Invalid parameter.", None),
         _done("c9", "[沙箱环境已重建：…]\nok", sandbox_rebuilt=True, exit_code=0),
     ]
@@ -136,12 +122,9 @@ def test_sandbox_errors_are_counted_by_the_platform_attribute() -> None:
 def test_expected_sandbox_errors_are_not_platform_errors_when_faults_are_injected() -> None:
     tr = TrialRun(thread_id="t", status="succeeded")
     lost = {"sandbox_lost": 1}
-    assert _classify(tr, False, lost) == "platform_error"  # 没注入故障却丢了沙箱：平台问题
+    assert _classify(tr, False, lost) == "platform_error"
     assert _classify(tr, False, lost, injected=True) == "failure"
     assert _classify(tr, True, lost, injected=True) == "success"
-
-
-# ─────────────────────────────────────────────── 故障注入
 
 
 class _FakeOps:
@@ -228,15 +211,15 @@ async def test_actions_fire_on_the_nth_matching_event_after_a_delay() -> None:
         ops,
     )
     inj.start()
-    inj.observe(_started("c0", "sh marks/mark.sh slowpoke 1"))  # 标记要整词匹配
+    inj.observe(_started("c0", "sh marks/mark.sh slowpoke 1"))
     inj.observe({"type": "tool.started", "data": {"name": "read_file"}})
     assert ops.calls == [] and inj.pending() == 2
-    inj.observe(_started("c1", "sh marks/mark.sh slow 90"))  # execute 第 2 次 + slow 第 1 次
+    inj.observe(_started("c1", "sh marks/mark.sh slow 90"))
     await inj.settle()
     assert ("kill_server", "atlas-server-x") in ops.calls
     assert ("delete_sandbox", "sbx-of-None") in ops.calls
     assert inj.pending() == 0 and all(r["ok"] for r in inj.records)
-    inj.observe(_started("c2", "sh marks/mark.sh slow 90"))  # 只触发一次
+    inj.observe(_started("c2", "sh marks/mark.sh slow 90"))
     await inj.settle()
     assert len(ops.calls) == 2
 
@@ -254,11 +237,11 @@ async def test_injected_faults_are_always_restored() -> None:
     )
     inj.start()
     inj.observe(_started("c1", "sh marks/mark.sh net 60"))
-    await inj.close()  # trial 结束（成功、失败、超预算都走这里）
+    await inj.close()
     assert ("resume", "atlas-server-x") in ops.calls
     assert ("unblock", "bench-block-1") in ops.calls
     scaled_down = ops.calls.index(("scale", "0"))
-    assert ("scale", "2") in ops.calls[scaled_down + 1 :]  # 恢复成原来的副本数
+    assert ("scale", "2") in ops.calls[scaled_down + 1 :]
     assert any(r["do"].startswith("restore:") for r in inj.records)
 
 
@@ -300,9 +283,6 @@ async def test_cancel_run_targets_the_current_run_and_needs_no_cluster() -> None
     inj.start()
     await inj.close()
     assert site.cancelled == [RUN] and inj.records[0]["ok"]
-
-
-# ─────────────────────────────────────────────── 集群操作（记下命令，不真执行）
 
 
 class _FakeCluster:
@@ -365,12 +345,7 @@ async def test_block_applies_a_deny_all_ingress_policy_for_that_sandbox() -> Non
         await ClusterOps(BenchSettings(), run=unlabeled).block("sbx-pod")
 
 
-# ─────────────────────────────────────────────── 适配器：多轮 + 取消动作
-
-
 class _MultiTurnAtlas:
-    """两轮：第一轮的 execute 开始后被评测取消，第二轮正常结束。"""
-
     def __init__(self) -> None:
         self.runs: list[str] = []
         self.cancelled: list[str] = []
@@ -435,9 +410,6 @@ async def test_turns_follow_the_previous_run_and_a_cancel_action(
     assert tr.actions[0]["do"] == "cancel_run" and tr.actions[0]["ok"]
 
 
-# ─────────────────────────────────────────────── 任务加载与报告
-
-
 def test_suite_shared_files_and_binary_files_are_loaded(tmp_path: Path) -> None:
     import atlas_bench.agent.tasks as tasks_mod
 
@@ -495,19 +467,15 @@ def test_known_defects_are_reported_but_not_gated(tmp_path: Path) -> None:
 
 
 def test_actions_in_yaml_use_when_and_reject_unknown_keys() -> None:
-    """YAML 1.1 把 on 读成布尔值 true：写成 on 的触发条件会被静默丢掉、动作开局就执行（踩过）。
-
-    触发条件叫 when；未知的键（包括被读成 True 的 on）直接报错。
-    """
     import yaml
     from pydantic import ValidationError
 
     ok = yaml.safe_load("do: kill_server\nwhen: {event: tool.started, mark: slow}\n")
     assert Action.model_validate(ok).when is not None
     bad = yaml.safe_load("do: kill_server\non: {event: tool.started}\n")
-    assert True in bad  # 就是这个坑
+    assert True in bad
     with pytest.raises(ValidationError):
         Action.model_validate(bad)
     for task in load_suite("sandbox-eng"):
-        for action in task.actions:  # 套件里有触发条件的动作都真的解析出了触发条件
+        for action in task.actions:
             assert action.when is not None or action.do == "scale_lifecycle", task.id

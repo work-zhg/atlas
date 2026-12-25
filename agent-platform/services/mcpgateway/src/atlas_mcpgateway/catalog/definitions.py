@@ -1,16 +1,3 @@
-"""工具定义（值对象 ToolDefinition）：规范化、检查、定义指纹、副作用与注解。
-
-    MCP 代理      定义从上游拉来（tools/list），副作用取上游注解
-    REST / gRPC  定义由管理员在网关里写（映射 + 参数），副作用由管理员定，注解由副作用算出
-
-工具定义（名字、描述、参数说明）会原样进入模型上下文。
-
-★ 指纹的算法沿用：没标只读的工具 = sha256([name, description, schema])，标了只读的把注解算进去。
-  Atlas 保存智能体时记下指纹、据此提示定义变化，改算法会让存量指纹全变。
-★ 只做「不合规就用不了」的检查（工具名不符合模型侧规则、参数定义不是对象）。没有复核：
-  上游新增、改了的工具，拉到就生效。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -37,15 +24,11 @@ __all__ = [
     "schema_from_params",
 ]
 
-#: 服务名：小写字母开头、不含下划线（模型看到的名字是「服务名__工具名」，第一个 __ 就是分隔点），
-#: 不超过 24 个字符
 SERVICE_NAME_PATTERN = r"^[a-z][a-z0-9-]{1,23}$"
-#: 各模型厂商工具名规则的共同子集
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def model_name(service: str, tool: str) -> str | None:
-    """模型看到的名字。不合规（字符集 / 超长）时返回 None。"""
     name = f"{service}__{tool}"
     return name if _MODEL_NAME.match(name) else None
 
@@ -76,7 +59,6 @@ def content_hash(digests: Iterable[str]) -> str:
 
 
 def effect_of(annotations: Mapping[str, Any] | None) -> Effect:
-    """上游注解 → 副作用。★ 上游没标注的按「有副作用」处理（不按 MCP 默认的破坏性）。"""
     a = annotations or {}
     if a.get("readOnlyHint") is True:
         return "read"
@@ -86,7 +68,6 @@ def effect_of(annotations: Mapping[str, Any] | None) -> Effect:
 
 
 def annotations_for(effect: Effect) -> dict[str, Any]:
-    """副作用 → MCP 工具注解（REST / gRPC 的工具）。"""
     if effect == "read":
         return {"readOnlyHint": True}
     return {"readOnlyHint": False, "destructiveHint": effect == "destructive"}
@@ -94,8 +75,6 @@ def annotations_for(effect: Effect) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class ToolDefinition:
-    """一个工具的定义，已规范化（MCP 线上格式的注解）。"""
-
     name: str
     description: str
     input_schema: dict[str, Any]
@@ -136,7 +115,6 @@ def define(
 
 
 def normalize(service: str, raw: Mapping[str, Any]) -> ToolDefinition:
-    """MCP 线上格式的工具（上游 tools/list 返回里的一项）→ ToolDefinition。"""
     schema = raw.get("inputSchema")
     annotations = raw.get("annotations")
     return define(
@@ -149,7 +127,6 @@ def normalize(service: str, raw: Mapping[str, Any]) -> ToolDefinition:
 
 
 def schema_from_params(params: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """REST 工具的参数（映射里的 params）→ inputSchema。固定值参数不进参数定义。"""
     props: dict[str, Any] = {}
     required: list[str] = []
     for p in params:

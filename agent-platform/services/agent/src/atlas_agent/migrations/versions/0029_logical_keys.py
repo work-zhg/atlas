@@ -30,7 +30,6 @@ down_revision: str | Sequence[str] | None = "0028_run_state"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: 引用列改名：表 → [(旧名, 新名)]
 RENAMES: dict[str, list[tuple[str, str]]] = {
     "agent": [("current_version_id", "current_version_uuid"), ("created_by", "created_by_uuid")],
     "agent_version": [("agent_id", "agent_uuid"), ("created_by", "created_by_uuid")],
@@ -60,7 +59,6 @@ RENAMES: dict[str, list[tuple[str, str]]] = {
     "instruction": [("updated_by", "updated_by_uuid")],
 }
 
-#: uuid 主键的表：(表, 逻辑主键列)。原 id 列改名为它，新 id 按 created_at 编号
 UUID_TABLES: list[tuple[str, str]] = [
     ("app_user", "user_uuid"),
     ("agent", "agent_uuid"),
@@ -73,7 +71,6 @@ UUID_TABLES: list[tuple[str, str]] = [
     ("memory_backfill", "memory_backfill_uuid"),
 ]
 
-#: 自然键的表：(表, 原主键列（改名后）, 唯一约束名, 编号顺序)
 KEYED_TABLES: list[tuple[str, list[str], str, str]] = [
     ("model_catalog", ["model"], "uk_model_catalog_model", "model"),
     ("run_event", ["thread_uuid", "thread_seq"], "uk_run_event_stream", "ts, thread_seq"),
@@ -96,20 +93,14 @@ def _mysql() -> bool:
 
 
 def _q(name: str) -> str:
-    """列名加引号：key 在 MySQL 是保留字。"""
     return f"`{name}`" if _mysql() else f'"{name}"'
 
 
 def _rename(table: str, old: str, new: str) -> None:
-    # PG 与 MySQL 8 都支持 RENAME COLUMN，不必给出列类型
     op.execute(f"ALTER TABLE {table} RENAME COLUMN {_q(old)} TO {_q(new)}")
 
 
 def _add_serial_pk(table: str, keys: list[str], order_by: str) -> None:
-    """新增自增 id 作主键：先按 order_by 给存量行编号，再挂上自增和主键。
-
-    keys 是能唯一定位一行的列（MySQL 的 UPDATE … JOIN 按它们对上）。
-    """
     if _mysql():
         op.execute(f"ALTER TABLE {table} ADD COLUMN id BIGINT NULL FIRST")
         cols = ", ".join(_q(k) for k in keys)
@@ -118,7 +109,6 @@ def _add_serial_pk(table: str, keys: list[str], order_by: str) -> None:
             f"UPDATE {table} t JOIN (SELECT {cols}, ROW_NUMBER() OVER (ORDER BY {order_by}) AS rn "
             f"FROM {table}) s ON {on} SET t.id = s.rn"
         )
-        # AUTO_INCREMENT 的计数器从现有最大值往后接
         op.execute(
             f"ALTER TABLE {table} MODIFY COLUMN id BIGINT NOT NULL AUTO_INCREMENT, "
             f"ADD CONSTRAINT pk_{table} PRIMARY KEY (id)"
@@ -130,7 +120,6 @@ def _add_serial_pk(table: str, keys: list[str], order_by: str) -> None:
         f"row_number() OVER (ORDER BY {order_by}) AS rn FROM {table}) s "
         f"WHERE {table}.ctid = s.row_ref"
     )
-    # 和 BIGSERIAL 建出来的一样：序列归属于列，删列时一起删
     op.execute(f"CREATE SEQUENCE {table}_id_seq OWNED BY {table}.id")
     op.execute(
         f"SELECT setval('{table}_id_seq', COALESCE((SELECT max(id) FROM {table}), 0) + 1, false)"
@@ -160,7 +149,6 @@ def upgrade() -> None:
 
     op.add_column("run_event", sa.Column("event_uuid", UUID_COL, nullable=True))
     if _mysql():
-        # sa.Uuid 在 MySQL 上存成 32 位十六进制的 CHAR(32)
         op.execute("UPDATE run_event SET event_uuid = REPLACE(UUID(), '-', '')")
     else:
         op.execute("UPDATE run_event SET event_uuid = gen_random_uuid()")
@@ -172,7 +160,6 @@ def downgrade() -> None:
     op.drop_constraint("uk_run_event_uuid", "run_event", type_="unique")
     op.drop_column("run_event", "event_uuid")
 
-    # 删掉 id 列，主键约束（和 PG 的序列）跟着没了
     for table, keys, unique, _ in reversed(KEYED_TABLES):
         op.drop_column(table, "id")
         op.drop_constraint(unique, table, type_="unique")

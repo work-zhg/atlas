@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 数据平台 · 表与业务库：分析库里有哪些表、从哪张来、数据到哪天；要读的几个业务库连不连得上。
- * 表和加工规则写在代码里，随版本发布，这里只看。
- */
 import { DataTable, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Tag } from "antd";
 import { useMemo, useState } from "react";

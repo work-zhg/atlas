@@ -1,9 +1,3 @@
-"""把一个应用的目录写成声明的样子（幂等，可以重复执行）。
-
-用户中心自己的目录（builtin.py，每次 migrate 后）和运营中心推来的目录（PUT /ops/v1/catalog/apps/…）
-走同一份：对比、补齐、改名、重置角色。两者的差别都写在声明里（CatalogSpec.builtin）。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -29,7 +23,6 @@ __all__ = ["CatalogSync", "sync_builtin"]
 
 
 async def sync_builtin(session: AsyncSession) -> None:
-    """用户中心自己的应用目录随版本发布（产品自带）；内置角色没有租户，所有租户共用。"""
     with platform_scope(session):
         await CatalogSync(session, Actor.system()).apply(BUILTIN)
 
@@ -51,7 +44,6 @@ class CatalogSync:
         return app
 
     def _record(self, spec: CatalogSpec, *what: Any, **detail: Any) -> None:
-        """随版本发布的不记审计：没有人在操作，改了什么看版本。"""
         if not spec.builtin:
             record(self.session, self.actor, *what, **detail)
 
@@ -71,7 +63,6 @@ class CatalogSync:
                 spec.name, spec.description, spec.icon, spec.code, spec.home_url, spec.system_only
             )
             return app
-        # 声明里没给（None）的不动：建的时候填了默认值（如图标），再同步不要把它清掉
         wanted = {
             k: getattr(spec, k) for k in ("name", "description", "icon", "home_url", "system_only")
         }
@@ -105,7 +96,7 @@ class CatalogSync:
                 self._record(spec, "operation.update", "operation", row.uuid, row.code)
             if spec.builtin:
                 row.sort, row.source = i, source
-        if spec.builtin:  # 代码里已经没有的
+        if spec.builtin:
             gone = ops.keys() - {o.code for o in spec.operations}
             if gone:
                 await self.session.execute(
@@ -168,7 +159,6 @@ class CatalogSync:
             stmt = stmt.where(Role.tenant_uuid.is_(None))
         with platform_scope(self.session):
             rows = {r.code: r for r in await self.session.scalars(stmt)}
-        # 应用内置角色的编码不能和任何租户的角色冲突（同 RoleService.create）
         if taken := [r.code for r in rows.values() if r.app_uuid != app.uuid or not r.shared]:
             raise Conflict("ROLE_CODE_EXISTS", f"角色编码已存在：{'、'.join(sorted(taken))}")
         return rows
@@ -209,7 +199,6 @@ class CatalogSync:
         by_uuid = {r.uuid: r for r in rows.values()}
         wanted = {rows[r.code].uuid: {ops[c].uuid for c in r.operations} for r in spec.roles}
         bound = await self.roles.operations_of(wanted)
-        # 用列表不用集合：写入顺序就是界面上角色的顺序，按声明的先后
         changed = [rid for rid, want in wanted.items() if set(bound[rid]) != want]
         if changed:
             await self.session.execute(
@@ -234,7 +223,6 @@ class CatalogSync:
             )
 
     async def _role_menus(self, wanted: dict[UUID, list[UUID]]) -> None:
-        """内置角色的菜单锁定：每次按代码重置。"""
         await self.session.execute(delete(RoleMenu).where(RoleMenu.role_uuid.in_(list(wanted))))
         self.session.add_all(
             RoleMenu(role_uuid=rid, menu_uuid=m) for rid, ids in wanted.items() for m in ids

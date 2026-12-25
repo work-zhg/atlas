@@ -1,10 +1,3 @@
-"""装在每个 HTTP 应用最外层的东西：请求号、访问日志、指标、错误翻译。
-
-app = FastAPI(...)
-... 各服务自己的中间件、路由 ...
-install(app, catalog=CATALOG)      # ★ 放在 create_app 的最后：它要在最外层
-"""
-
 from __future__ import annotations
 
 import logging
@@ -31,7 +24,6 @@ access_log = logging.getLogger("atlas.access")
 
 _HEADER = REQUEST_ID_HEADER.lower().encode("ascii")
 
-#: 客户端没等到响应就断开（nginx 的约定）
 _CLIENT_GONE = 499
 
 
@@ -42,7 +34,6 @@ def install(
     unavailable: tuple[type[Exception], ...] = (),
     protocol: Callable[[ErrorBody], dict[str, Any]] = ErrorBody.json,
 ) -> ErrorTranslator:
-    """参数见 ErrorTranslator。catalog 是服务的 errors.CATALOG；没有自己的错误码的应用不用给。"""
     errors = ErrorTranslator(
         catalog=catalog or ErrorCatalog(), unavailable=unavailable, protocol=protocol
     )
@@ -52,13 +43,6 @@ def install(
 
 
 class RequestTelemetry:
-    """纯 ASGI 中间件：每个请求一个编号，一行访问日志，一笔指标；没人接住的异常变成 500。
-
-    ★ 在最外层：连「没登录」这种最早的拒绝也有编号、有日志。
-    ★ 日志里写的是路由模板，不写真实路径和查询串：有的路径里带着令牌（文件预览）。各种编号在
-      业务自己的日志里，按请求号能连起来。
-    """
-
     def __init__(self, app: Any, *, errors: ErrorTranslator) -> None:
         self._app = app
         self._errors = errors
@@ -90,7 +74,6 @@ class RequestTelemetry:
                     k.lower() == b"content-type" and v.startswith(b"text/event-stream")
                     for k, v in headers
                 )
-                # 转发上游响应的接口可能带着上游的编号：以自己的为准
                 headers = [(k, v) for k, v in headers if k.lower() != _HEADER]
                 message = {
                     **message,
@@ -104,7 +87,7 @@ class RequestTelemetry:
                 await self._app(scope, receive, observed)
             except Exception as exc:
                 where = f"{scope['method']} {_route(scope)}"
-                if status:  # 响应已经发了一半，改不了状态码：记下来，让服务器断开连接
+                if status:
                     access_log.exception("%s 响应发到一半失败", where)
                     raise
                 await self._errors.respond(exc, where)(scope, receive, observed)
@@ -142,7 +125,6 @@ class RequestTelemetry:
 
 
 def _route(scope: Any) -> str:
-    """路由模板；没有对上任何路由的都算同一类，不然扫地址的人能造出无数条线。"""
     route = scope.get("route")
     path = getattr(route, "path", None)
     return str(path) if path else "(没有这个地址)"

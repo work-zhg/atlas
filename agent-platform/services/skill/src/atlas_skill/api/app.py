@@ -27,9 +27,7 @@ def create_app(
     uc: UserCenterGateway | None = None,
     cors_origins: list[str] | None = None,
 ) -> FastAPI:
-    """storage、uc 可注入 —— 测试用 moto 桶、接替身的用户中心网关；不注入则按设置构造。"""
     settings = get_settings()
-    # 就绪探针、停机摘流
     drain = Drain()
     owned = uc is None
     gateway = uc or UserCenterGateway(
@@ -38,8 +36,6 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
-        # 之后跟着运营中心的修改刷新
         config = skill_config()
         await config.register()
         live = ServiceParams(settings, config)
@@ -57,7 +53,6 @@ def create_app(
     if storage is not None:
         app.state.storage = storage
     if cors_origins:
-        # BFF 上线前，管理页由浏览器直连（设计 §13.3）
         app.add_middleware(
             CORSMiddleware,
             allow_origins=cors_origins,
@@ -69,10 +64,7 @@ def create_app(
 
     app.include_router(internal.router)
     app.include_router(admin.router)
-    # 运营接口：技能市场，租户的停用、恢复、删除
     mount_ops(app)
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
-    # 每个请求从「没有租户」开始，由 deps.verified_tenant 进入
     app.add_middleware(TenantIsolation)
     return app

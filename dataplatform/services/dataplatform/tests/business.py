@@ -1,9 +1,3 @@
-"""业务库的替身：六张导出视图，形状和真的业务系统一样（表是简化的），数据放在内存里。
-
-★ 不连数据库：Business.connect 代替 asyncpg.connect，只认 SourceReader 发的三种语句；select() 代替
-  SeaTunnel 去读，认的是 SyncJobSpec 生成的查询。没见过的写法抛 NotImplementedError。
-"""
-
 from __future__ import annotations
 
 import re
@@ -66,7 +60,6 @@ VIEWS = (
 
 type Row = dict[str, Any]
 
-#: 表 → 列 → PostgreSQL 的类型
 _UUID, _TEXT, _INT = "uuid", "text", "integer"
 TABLES: dict[str, dict[str, str]] = {
     "model_call": {
@@ -99,8 +92,6 @@ _AS = re.compile(r'^(?P<expr>.+) AS "(?P<name>\w+)"$')
 
 
 class Business:
-    """一个业务库：表、导出视图、造数据。"""
-
     def __init__(self) -> None:
         self.tables: dict[str, list[Row]] = {name: [] for name in TABLES}
         self.views: dict[str, ExportView] = {}
@@ -133,7 +124,6 @@ class Business:
         return _Connection(self)
 
     def select(self, sql: str) -> list[Row]:
-        """照同步配置里的查询读一张导出视图。"""
         m = _QUERY.fullmatch(sql)
         if m is None:
             raise NotImplementedError(sql)
@@ -166,7 +156,6 @@ def _where(sql: str) -> Callable[[Row], bool]:
         sql = sql[day.end() :]
     if closed := _CLOSED.match(sql):
         gone = {UUID(t.strip(" '")) for t in closed[1].split(",")}
-        # 和 SQL 一样：没有企业编号的留着
         tests.append(lambda r: r["tenant_uuid"] is None or r["tenant_uuid"] not in gone)
     elif sql not in ("", "TRUE"):
         raise NotImplementedError(sql)

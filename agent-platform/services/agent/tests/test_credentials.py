@@ -1,14 +1,3 @@
-"""凭据组件的纯计算部分和沙箱基座（c4-model/agent/credentials/design-credentials.html）。
-
-    类型        认私钥（OpenSSH、PEM、带口令、误贴公钥）、五种规则的校验和占槽
-    生效        同一个槽自己的覆盖共享的；占几个槽的只被覆盖一部分时照样保留
-    下发        ~/.ssh/atlas 的排布（身份变了的主机跳过）、令牌按网站的规矩带、命令环境、打码
-    基座        HOME 整份覆盖、散放文件按清单增删（清单在沙箱里，不信 ..）、命令环境文件的写法；
-                Credential Vault 整份覆盖、多请求头、没开凭据代理的不重试
-
-接口、库、一轮的下发见 test_credential_store.py。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -80,9 +69,6 @@ def _custom(text: str) -> Site:
     return Site.custom(SshEndpoint.of_text(text))
 
 
-# ══════════════════════════════════════════ 类型：认私钥
-
-
 def _openssh(key: Any, password: bytes | None = None) -> str:
     enc = (
         serialization.BestAvailableEncryption(password)
@@ -109,7 +95,6 @@ def test_openssh_keys_are_recognized_and_normalized() -> None:
     assert parsed.fingerprint == f"SHA256:{fp}"
     assert parsed.unlocked().get_secret_value().startswith("-----BEGIN OPENSSH PRIVATE KEY-----")
     assert parsed.unlocked().get_secret_value().endswith("\n")
-    # RSA（传统 PEM）、ECDSA（PKCS8）也认，统一转成 OpenSSH 格式
     rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = rsa_key.private_bytes(
         serialization.Encoding.PEM,
@@ -135,18 +120,12 @@ def test_passphrase_protected_keys_need_the_passphrase_once() -> None:
     with pytest.raises(PrivateKeyRejected, match="密码不对"):
         OpenSshPrivateKey.parse(text, SecretStr("wrong"))
     parsed = OpenSshPrivateKey.parse(text, SecretStr("s3cret"))
-    # 只保管解开的原文：智能体用的时候没人能输口令
     assert "aes256" not in base64.b64decode(
         "".join(parsed.unlocked().get_secret_value().splitlines()[1:-1])
     ).decode(errors="replace")
 
 
 def _sealed_with_comment(password: bytes, comment: bytes) -> str:
-    """和 ssh-keygen -N 口令 -C 备注 生成的一个格式（bcrypt、aes256-ctr）。每次现生成一把。
-
-    cryptography 写出来的私钥备注总是空的，所以在它写的明文格式上填好备注再加密。
-    """
-
     def field(data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + data
 
@@ -168,7 +147,6 @@ def _sealed_with_comment(password: bytes, comment: bytes) -> str:
 
 
 def test_comment_is_read_even_from_a_passphrase_protected_key() -> None:
-    """ssh-keygen 生成的带口令的私钥：备注也是加密的，解开后读出来当名称。"""
     text = _sealed_with_comment(b"pw", b"zhou@work-pc")
     parsed = OpenSshPrivateKey.parse(text, SecretStr("pw"))
     assert parsed.comment == "zhou@work-pc"
@@ -205,9 +183,6 @@ def test_short_rsa_keys_are_refused() -> None:
         OpenSshPrivateKey.parse(pem)
 
 
-# ══════════════════════════════════════════ 类型：五种规则
-
-
 def test_ssh_rule_slots_one_per_ssh_endpoint() -> None:
     gen = KINDS.generate_ssh((GITHUB, _custom("git.corp.example:2222")), "Atlas · 周")
     assert [s.text for s in gen.slots or ()] == [
@@ -215,7 +190,6 @@ def test_ssh_rule_slots_one_per_ssh_endpoint() -> None:
         "ssh:git.corp.example:2222",
     ]
     assert gen.public["source"] == "generate" and gen.public["public_key"].endswith("Atlas · 周")
-    # 修改只能改名称、网站；不能换私钥
     current = Current("x", gen.public, ("github",), True)
     renamed = KINDS.validate(CredentialKind.SSH, Draft(name="新名字"), current)
     assert renamed.slots is None and renamed.sites is None and renamed.name == "新名字"
@@ -284,13 +258,11 @@ def test_env_rule_names_values_and_the_secret_switch() -> None:
     )
     assert plain.public == {"secret": False, "value": "周", "tail": None}
     assert plain.secret is None and plain.clear_secret
-    # 名字像机密的默认勾上
     token = KINDS.validate(
         CredentialKind.ENV, Draft(name="SENTRY_AUTH_TOKEN", secret=SecretStr("abcdefgh12345678"))
     )
     assert token.public["secret"] is True and token.public["value"] is None
     assert token.secret is not None and token.public["tail"] == "5678"
-    # 非机密改成机密：原来的值收进密文；改回非机密要重填
     current = Current("GIT_AUTHOR_NAME", plain.public, (), False)
     up = KINDS.validate(CredentialKind.ENV, Draft(secret_flag=True), current)
     assert up.secret is not None and up.secret.get_secret_value() == "周"
@@ -338,9 +310,6 @@ def test_file_rule_counts_lines_and_slots_by_path() -> None:
         )
 
 
-# ══════════════════════════════════════════ 生效
-
-
 class _Row:
     def __init__(self, name: str) -> None:
         self.credential_uuid = uuid4()
@@ -369,9 +338,6 @@ def test_own_credentials_override_shared_ones_slot_by_slot() -> None:
     assert [i.source for i in alone.items] == ["own", "own"] and not alone.overridden
 
 
-# ══════════════════════════════════════════ 下发：排布、打码
-
-
 def _opened(kind: str, name: str, slots: list[str], secret: str | None, **public: Any) -> Opened:
     return Opened(
         OpenCredential(uuid7(), kind, name, 1, dict(public), SecretStr(secret) if secret else None),
@@ -398,7 +364,7 @@ def test_ssh_layout_one_block_per_endpoint_and_skips_untrusted_hosts() -> None:
     a = _opened("ssh", "a", ["ssh:github.com:22", "ssh:git.corp:2222"], _key())
     b = _opened("ssh", "b", ["ssh:old.corp:22"], _key())
     github = SshEndpoint("github.com")
-    known = {github: BuiltinSites.host_keys(github), corp: _host_keys(corp)}  # old.corp 身份变了
+    known = {github: BuiltinSites.host_keys(github), corp: _host_keys(corp)}
     files, include = SshHomeLayout.build([a, b], known)  # type: ignore[arg-type]
     names = {f.name for f in files}
     assert names == {"config", "known_hosts", f"key-{a.credential.credential_uuid.hex}"}
@@ -438,7 +404,6 @@ def test_tokens_follow_each_code_hosts_rules() -> None:
     assert basic == "Basic " + base64.b64encode(b"oauth2:glpat").decode()
     assert by_host["nexus.corp"].auth == "api_key" and by_host["nexus.corp"].header == "X-Api-Key"
     assert base64.b64decode(by_host["pypi.corp"].secret.get_secret_value()) == b"ci:p@ss"
-    # 名字各不相同（egress 按名字认），一台主机只有一个绑定
     assert len({b.name for b in bindings}) == len(bindings) == 5
 
 
@@ -473,11 +438,7 @@ def test_mask_covers_keys_files_and_secret_values_only() -> None:
     assert SecretMask().redactor() is None
 
 
-# ══════════════════════════════════════════ 下发：告诉模型有哪些凭据
-
-
 def test_notice_lists_what_is_delivered_and_never_a_secret() -> None:
-    """只给名字和用在哪：模型不知道平台放了凭据，就会自己去翻找（CLI 的自动模式会拦下）。"""
     corp, github = SshEndpoint("git.corp", 2222), SshEndpoint("github.com")
     key = _key()
     ssh = _opened("ssh", "公司 Gitea", ["ssh:git.corp:2222", "ssh:github.com:22"], key)
@@ -513,7 +474,6 @@ def test_notice_in_a_browser_sandbox_says_tokens_do_not_work_here() -> None:
     assert text is not None
     assert "「GitHub」在这个沙箱里不生效" in text and "github.com、api.github.com" in text
     assert "出口自动带上" not in text
-    # CLI 的模型看到的是原始输出：不说打码，只说回答里别写原文
     assert REDACTED not in text and "回答里不要写出凭据原文" in text
     assert CredentialNotice.build([], set()).render(egress=True, masked=True) is None
     untrusted = _opened("ssh", "x", ["ssh:old.corp:22"], _key())
@@ -594,22 +554,15 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
     assert text is not None and text.startswith("## 可查的知识\n\n平台按「凭据管理」")
     assert "令牌「Gitea 令牌」：HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
     assert REDACTED not in text, "CLI 的模型看到的是原始输出：不说打码"
-    # 带浏览器的会话 Pod 不开凭据代理：令牌在那里不生效
     browser[0] = object()
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
     assert text is not None and "## 浏览器" in text and "「Gitea 令牌」在这个沙箱里不生效" in text
 
 
-# ══════════════════════════════════════════ 基座：写进 HOME（execd 的文件接口语义）
-
-
 class MemFiles:
-    """FileSession 的内存实现，照 execd：改名时目标存在就拒绝。"""
-
     def __init__(self) -> None:
         self.files: dict[str, tuple[bytes, int]] = {}
         self.dirs: dict[str, int] = {}
-        #: 第几次 rename 时抢先换上（模拟同一主体的另一轮）
         self.race_on_rename: int | None = None
         self._renames = 0
 
@@ -696,20 +649,15 @@ def test_placed_files_follow_the_manifest_round_after_round() -> None:
     assert fs.files["/tmp/home/.kube/config"] == (b".kube/config-content", 600)
     manifest = fs.files["/tmp/home/.atlas/credential-files"][0].decode().split()
     assert manifest == [".kube/config", ".npmrc"]
-    # 下一轮停用了 kubeconfig：按清单删掉；别人的文件不碰
     write_home_secrets(fs, "/home/agent", _home(placed=(".npmrc",)), files_home="/tmp/home")
     assert "/tmp/home/.kube/config" not in fs.files and "/tmp/home/.npmrc" in fs.files
     assert fs.files["/tmp/home/.bashrc"][0] == b"mine"
-    # 清单在沙箱里、智能体改得了：.. 和绝对路径不认
     fs.upload("/tmp/home/.atlas/credential-files", b".npmrc\n../../etc/passwd\n/etc/hosts\n")
     fs.upload("/etc/passwd", b"root")
     write_home_secrets(fs, "/home/agent", _home(), files_home="/tmp/home")
     assert fs.files["/etc/passwd"][0] == b"root"
     assert "/tmp/home/.npmrc" not in fs.files
     assert fs.files["/tmp/home/.atlas/credential-files"][0] == b""
-
-
-# ══════════════════════════════════════════ 基座：Credential Vault
 
 
 @pytest.fixture
@@ -766,7 +714,7 @@ async def test_bind_overwrites_the_whole_vault_every_time(
     assert sorted(b["name"] for b in sb.vault["bindings"]) == ["a", "c"]
     values = {c["name"]: c["source"]["value"] for c in sb.vault["credentials"]}
     assert values == {"a": "rotated", "c": "t"}
-    await egress.bind(sid, [])  # 空列表 = 清空
+    await egress.bind(sid, [])
     assert sb.vault is None
 
 
@@ -792,14 +740,13 @@ async def test_bind_waits_for_egress_but_not_for_a_sandbox_without_the_proxy(
     fake: FakeOpenSandbox, locator: Locator
 ) -> None:
     sid, sb = locator.add()
-    fake.break_execd(3)  # egress 晚于主容器起来：先连不上几次
+    fake.break_execd(3)
     await _egress(fake, locator).bind(sid, [_b("a")])
     assert sb.vault is not None
-    # 建的时候没开凭据代理：egress 回 412，重试也没用，马上报出来
     old, _ = locator.add(proxy=False)
     with pytest.raises(CredentialProxyOff):
         await _egress(fake, locator, ready_timeout_s=30).bind(old, [])
-    sid2, _ = locator.add(egress=False)  # 没有 sidecar：等满时限报错
+    sid2, _ = locator.add(egress=False)
     with pytest.raises(EgressError, match="没有就绪"):
         await _egress(fake, locator, ready_timeout_s=0.05).bind(sid2, [_b("a")])
 

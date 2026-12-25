@@ -1,29 +1,3 @@
-"""数据集接口。
-
-谁都能看到「有哪些数据集、每个字段和指标是什么」（方便知道该申请什么），看不到的是数据；
-建、改、删只有报表管理员。
-
-    GET    /v1/datasets                                   数据集列表，分页（标出我能不能看数据）
-    GET    /v1/datasets/summary                           各分析库上有几个数据集，给列表的筛选用
-    POST   /v1/datasets                                   从表建（默认私有，登记到用户中心）（201）
-    POST   /v1/datasets/promql                            从指标库的一句 PromQL 建（201）
-    GET    /v1/datasets/{ds}                              详情：字段、指标、谁能看、表结构核对结果
-    PUT    /v1/datasets/{ds}                              改名称说明、时间字段和粒度、字段设置；
-    带 version
-    PUT    /v1/datasets/{ds}/visibility                   公开 / 私有；带 version
-    POST   /v1/datasets/{ds}/metrics                      新建指标；带 version
-    PUT    /v1/datasets/{ds}/metrics/{metric}             改指标；带 version
-    DELETE /v1/datasets/{ds}/metrics/{metric}?version=    删指标
-    POST   /v1/datasets/{ds}/check                        和分析库核对表结构（管理员打开数据集时）
-    GET    /v1/datasets/{ds}/fields/{code}/impact         删字段前看影响面：连带删的指标、
-    用到它们的图
-    DELETE /v1/datasets/{ds}/fields/{code}?version=       删字段（连同指标）
-    POST   /v1/datasets/{ds}/columns/{col}/accept         新出现的列加入数据集；带 version
-    POST   /v1/datasets/{ds}/columns/{col}/ignore         忽略新出现的列；带 version
-    GET    /v1/datasets/{ds}/usage                        哪些图用到了这个数据集，分页
-    DELETE /v1/datasets/{ds}                              删数据集：还有图在用就 409
-"""
-
 from __future__ import annotations
 
 from typing import Literal, TypedDict
@@ -92,9 +66,7 @@ class VisibilityIn(BaseModel):
 class MetricDef(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     data_type: DataType
-    #: 指标库的数据集：一句 PromQL
     expr: str = Field(min_length=1, max_length=4000)
-    #: 只有 PromQL 的要填：几条线放到一起时取哪个
     rollup: Rollup | None = None
     description: str | None = Field(default=None, max_length=500)
 
@@ -113,7 +85,6 @@ class PromqlDatasetIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=1000)
     visibility: Visibility = Visibility.PRIVATE
-    #: 第一个指标；其余的建好以后再加
     metric: MetricDef
 
 
@@ -178,7 +149,6 @@ class DatasetSummaryOut(TypedDict):
     connections: list[ConnectionDatasets]
 
 
-# ★ 写在 /datasets/{dataset_uuid} 前面，否则 summary 会被当成数据集编号
 @router.get("/datasets/summary")
 async def summary(_: CallerDep, rp: ReportDep, session: SessionDep) -> DatasetSummaryOut:
     counts = await rp.datasets(session).per_connection()
@@ -231,7 +201,6 @@ async def create_from_promql(
 
 
 async def _created(rp: Report, session: AsyncSession, request: Request, ds: Dataset) -> DatasetOut:
-    # 建成私有后建的人是所有者：重新取一次授权快照，返回的「能不能看」才对
     c = await rp.access.caller(request.headers)
     conns, owners = await _names(rp, c, session, [ds])
     return dataset_view(
@@ -327,7 +296,6 @@ async def remove_metric(
 
 
 class DatasetCheckedOut(DatasetOut):
-    #: 分析库连上了、核对过；False 时给的还是上一次的结果
     checked: bool
 
 
@@ -457,7 +425,6 @@ async def usage(
     owners = await rp.access.names(c, [u.owner_uid for u in rows])
 
     def view(u: ChartUsage) -> UsageRow:
-        # 别人的草稿只露出「有一张图在用」，不露出看板名字
         seen = u.status == Status.PUBLISHED.value or u.owner_uid == c.operator_uid
         return {
             "chart_uuid": str(u.chart_uuid),

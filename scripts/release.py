@@ -41,35 +41,23 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from images import PAGES, Image, Images, Registry, tool  # noqa: E402
 
 NAMESPACE = "atlas-system"
-#: 谁在流水线上签的名：仓库里的这个流程、在 main 上跑
 SIGNER = "https://github.com/work-zhg/atlas/.github/workflows/images.yml@refs/heads/main"
 ISSUER = "https://token.actions.githubusercontent.com"
-#: 同时更新几个：小机器上一起起会互相拖慢
 AT_ONCE = 4
-#: 一个服务最多等多久。先停旧的再起新的那个（agent）的迁移单独跑，老库可能要很久
 WAIT, WAIT_FOR_JOB = "10m", "30m"
-#: 新的副本反复起不来几次就不等了，马上退回（K8s 重启它的间隔会翻倍，第 3 次大约在一分钟后）
 CRASHES = 3
 
 
 @dataclass(frozen=True)
 class Stage:
-    """一批一起更新的。做完这一批（连同后面的命令）才开始下一批。"""
-
     names: tuple[str, ...]
-    #: 做完接着跑的命令；可以重复跑
     then: tuple[str, ...] = ()
     stdin: str = ""
 
 
-#: 先后顺序：账号 → 用户中心（都依赖它）→ KMS（存密钥、转发模型都要它）→ 其余 → 页面。
-#: 没列出来的归「其余」
 FIRST = (
-    # 每个服务的库、账号、口令都由它建好，后面的 Pod 才有得挂
     Stage(("accounts",), ("deploy/local/accounts.sh", "apply")),
     Stage(("usercenter",)),
-    # 各应用的密钥和调用方（c4-model/kms/design-kms.html 接入 2）：只加不减。
-    # ★ 这样建的密钥不在用户中心登记，只能靠「全部密钥」的级别管；新增的密钥加进 kms-keys.json
     Stage(
         ("kms",),
         (
@@ -83,8 +71,6 @@ FIRST = (
 
 @dataclass(frozen=True)
 class Service:
-    """deploy/services/ 里的一个文件，一个 Helm release。"""
-
     name: str
     spec: dict[str, Any]
 
@@ -109,15 +95,11 @@ class Service:
 class Change:
     service: Service
     values: dict[str, Any]
-    #: 为什么要更新；空 = 不用动
     reasons: list[str]
-    #: 现在这一版的状态；没装过是 None
     status: str | None
 
 
 class Deployment:
-    """从仓库里的文件算出每个 release 该是什么样。不碰集群。"""
-
     def __init__(
         self,
         replacements: dict[str, str],
@@ -128,9 +110,7 @@ class Deployment:
     ) -> None:
         self.root = root
         self.replacements = replacements
-        #: 没装的服务，连同它的运营页面
         self.without = without | {f"{name}-ops-web" for name in without}
-        #: 部署配置所在的目录（测试换成改过的一份）
         self.manifests = manifests or root / "deploy"
         self.images = Images(root)
 
@@ -146,7 +126,6 @@ class Deployment:
         return found
 
     def stages(self) -> list[Stage]:
-        """按先后排好的全部服务。"""
         placed = {n for s in FIRST for n in s.names}
         rest = [s for s in self.services.values() if s.name not in placed]
         later = (
@@ -159,7 +138,6 @@ class Deployment:
         return self.images.all[service.name]
 
     def values(self, service: Service, digest: str = "") -> dict[str, Any]:
-        """digest：镜像的摘要；本机构建的没有。"""
         wanted = self.wanted(service)
         image = {
             "repository": f"{self.images.registry}/{wanted.repository}",
@@ -176,7 +154,6 @@ class Deployment:
         }
 
     def _hosts(self) -> list[str]:
-        """每个站点的内部域名的第一段。没装的服务，它的运营页面也不放出去。"""
         sites = self.images.spec["sites"].items()
         prefixes = [s["env"]["NEXT_PUBLIC_BASE_PATH"] for n, s in sites if n not in self.without]
         return [p.removeprefix("/") for p in prefixes]
@@ -188,7 +165,6 @@ class Deployment:
         return {name: self.fill((folder / name).read_text(encoding="utf-8")) for name in wanted}
 
     def _params(self, service: Service) -> str:
-        """系统参数的初始值。指向没装的服务的那些不写：留空 = 没有部署。"""
         path = self.manifests / f"local/params/{service.name}.json"
         if not path.is_file():
             return ""
@@ -198,7 +174,6 @@ class Deployment:
         return json.dumps(kept, ensure_ascii=False, indent=2)
 
     def fill(self, text: str) -> str:
-        """把占位换成这个环境的真实地址。先换长的：__HOST_IP__:5433 要在 __HOST_IP__ 前面。"""
         for mark in sorted(self.replacements, key=len, reverse=True):
             text = text.replace(mark, self.replacements[mark])
         if left := re.search(r"__[A-Z][A-Z_]*__", text):
@@ -206,7 +181,6 @@ class Deployment:
         return text
 
     def render(self, service: Service, values: dict[str, Any]) -> list[dict[str, Any]]:
-        """这个 release 的全部 K8s 对象。"""
         with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as file:
             json.dump(values, file, ensure_ascii=False)
             file.flush()
@@ -216,13 +190,9 @@ class Deployment:
 
 
 def _images(values: dict[str, Any]) -> list[dict[str, str]]:
-    """一个 release 的 values 里写了哪些镜像：{repository, tag, digest}。"""
-    if "sites" in values:  # 页面以前是一个站点一个镜像：退回那一版时还要用
+    if "sites" in values:
         return [s["image"] for s in values["sites"].values()]
     return [values["image"]] if "image" in values else []
-
-
-# ── Helm ──
 
 
 class Helm:
@@ -231,7 +201,6 @@ class Helm:
         return tool("helm")
 
     def __call__(self, *args: Any, give_up: Callable[[], bool] | None = None) -> str:
-        """give_up：每隔几秒问一次，说不等了就停下（算这次更新失败）。"""
         command = [self.path, "--namespace", NAMESPACE]
         for arg in args:
             command += [arg] if isinstance(arg, str) else ["--values", arg.name]
@@ -243,7 +212,7 @@ class Helm:
                     break
                 except subprocess.TimeoutExpired:
                     if give_up and not gave_up and give_up():
-                        running.terminate()  # Helm 会把这一版记成失败再退出
+                        running.terminate()
                         gave_up = True
         if running.returncode and gave_up:
             raise HelmError("新的副本反复起不来，不再等了")
@@ -259,12 +228,10 @@ class HelmError(RuntimeError):
 
 helm = Helm()
 
-#: kubectl apply 在对象上留的记录：上一次 apply 的整份清单
 APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
 
 
 def kubectl(*args: str, text: str | None = None) -> str:
-    """text：从标准输入给它的。"""
     done = subprocess.run(
         ["kubectl", "--namespace", NAMESPACE, *args], input=text, capture_output=True, text=True
     )
@@ -285,15 +252,9 @@ def _keyed(objects: list[dict[str, Any]]) -> dict[tuple[str, str, str], dict[str
     }
 
 
-# ── 比 ──
-
-
 @dataclass
 class Cluster:
-    """集群里现在是什么样，怎么更新它。"""
-
     deployment: Deployment
-    #: 镜像从哪来：registry 或 docker
     source: str
     _registry: Registry = field(init=False)
 
@@ -307,7 +268,6 @@ class Cluster:
 
     @cached_property
     def leftovers(self) -> set[str]:
-        """哪些 Deployment 可能还带着以前 kubectl apply 的字段（见 _tidy）。"""
         found = json.loads(kubectl("get", "deployments", "--output", "json"))["items"]
         return {
             d["metadata"]["name"] for d in found if APPLIED in d["metadata"].get("annotations", {})
@@ -319,7 +279,7 @@ class Cluster:
 
     def plan(self, names: list[str]) -> list[Change]:
         services = [self.deployment.services[n] for n in names]
-        self.deployment.images.all  # noqa: B018  先算好标签：下面几个线程一起用
+        self.deployment.images.all  # noqa: B018
         self.installed, self.leftovers  # noqa: B018
         with ThreadPoolExecutor(8) as pool:
             return list(pool.map(self._compare, services))
@@ -351,7 +311,6 @@ class Cluster:
         return Change(service, values, reasons, installed["status"])
 
     def _digest(self, image: Image) -> str:
-        """该用的镜像在不在。registry：返回它的摘要，没有就是空；docker：本机的没有摘要。"""
         if self.source == "registry":
             return self._registry.digest(image) or "missing"
         reference = self.deployment.images.reference(image)
@@ -359,7 +318,6 @@ class Cluster:
         return "" if found.returncode == 0 else "missing"
 
     def verify(self, changes: list[Change]) -> None:
-        """要用的镜像都在、签名都对。有一个不对就全停下，什么都还没动。"""
         images = [c.values["image"] for c in changes]
         missing = [f"{i['repository']}:{i['tag']}" for i in images if i["digest"] == "missing"]
         if missing:
@@ -378,17 +336,13 @@ class Cluster:
             if bad:
                 raise SystemExit("签名不对，不部署：\n  " + "\n  ".join(bad))
 
-    # ------------------------------------------------------------------ 更新
-
     def update(self, change: Change) -> str | None:
-        """更新一个服务。成功返回 None；失败时已经退回上一版，返回原因。"""
         service = change.service
         if change.status is not None and change.status.startswith("pending"):
             self._unstick(service)
         before = {p["metadata"]["uid"] for p in _pods(service)}
 
         def crashing() -> bool:
-            """新的副本反复起不来。以前就在的不算：它们可能正是这次要修的。"""
             return any(
                 c.get("restartCount", 0) >= CRASHES
                 for p in _pods(service)
@@ -408,7 +362,6 @@ class Cluster:
                     str(self.deployment.manifests / service.chart[7:]),
                     file,
                     "--install",
-                    # 以前是 kubectl apply 出来的：接过来管，不删了重建
                     "--take-ownership",
                     "--wait",
                     "--timeout",
@@ -422,8 +375,6 @@ class Cluster:
                 return None
             except HelmError as exc:
                 why = [str(exc), *_not_ready(service)]
-        # ★ 不用 Helm 自带的 --atomic：它马上就退回，来不及看是哪个容器、为什么没起来；
-        #   第一次装失败时它会把接过来的旧服务也一起删掉
         good = _last_good(service)
         if good is None:
             return "\n".join([*why, "第一次用模板装，没有上一版可退：旧的副本还在，看上面的原因"])
@@ -431,17 +382,10 @@ class Cluster:
         return "\n".join([*why, f"已经退回上一版（第 {good} 次）"])
 
     def _untidy(self, service: Service) -> list[str]:
-        """这个服务里要清的 Deployment。"""
         names = service.spec.get("workloads", {service.name: None})
         return [name for n in names if (name := f"atlas-{n}") in self.leftovers]
 
     def _tidy(self, service: Service) -> None:
-        """清掉接管以前留下的字段：线上只留 Helm 清单里写的。
-
-        ★ Helm 只比自己前后两版清单，接管以前就在的字段（多半是环境变量）它看不见，会一直留着。环境
-          变量比配置文件优先；引用的旧 Secret 一删，机器重启后 Pod 就再也起不来。
-          kubectl apply 会对照自己上次的记录，把清单里没有的删掉；清完去掉记录，以后只由 Helm 管。
-        """
         names = self._untidy(service)
         if not names:
             return
@@ -456,19 +400,16 @@ class Cluster:
         kubectl("annotate", *(f"deployment/{n}" for n in names), f"{APPLIED}-")
 
     def retire_single_pages(self) -> None:
-        """以前一个站点一个 release：合到一个 Pod 以后，新的起来了才删旧的。"""
         for site in self.deployment.images.spec["sites"]:
             if f"atlas-{site}" in self.installed:
                 helm("uninstall", f"atlas-{site}", "--wait")
                 print(f"✓ {site} 单独的那个 Pod 已删，页面在 atlas-{PAGES} 里", flush=True)
 
     def _unstick(self, service: Service) -> None:
-        """上一次做到一半被打断（按了 Ctrl-C、断网）：Helm 会一直认为还有人在更新，不让动。"""
         good = _last_good(service)
         if good is not None:
             helm("rollback", service.release, str(good), "--wait", "--timeout", service.wait)
             return
-        # 第一次装就被打断：只删 Helm 自己的记录，已经建好的对象留着，接着装
         subprocess.run(
             [
                 *("kubectl", "-n", NAMESPACE, "delete", "secret"),
@@ -493,7 +434,6 @@ def _last_good(service: Service) -> int | None:
     return max(good, default=None)
 
 
-#: 正常启动过程里也会有的等待
 STARTING = ("PodInitializing", "ContainerCreating")
 
 
@@ -517,7 +457,6 @@ def _containers(pod: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _not_ready(service: Service) -> list[str]:
-    """没起来的是哪个容器、它说了什么。"""
     out = []
     for pod in _pods(service):
         name = pod["metadata"]["name"]
@@ -535,9 +474,6 @@ def _not_ready(service: Service) -> list[str]:
             said = (ended.get("message") or waiting.get("message") or "").strip()
             out.append(f"{name} 的 {container['name']}（{reason}）：{said[-1500:]}")
     return out
-
-
-# ── 命令 ──
 
 
 def _show(changes: list[Change]) -> None:
@@ -578,15 +514,12 @@ def apply(cluster: Cluster, names: list[str]) -> int:
 
 
 def in_use(cluster: Cluster) -> list[str]:
-    """每个服务最近两版用到的镜像。"""
-
     def images(release: str) -> set[str]:
         found = set()
         for revision in json.loads(helm("history", release, "--output", "json"))[-2:]:
             number = str(revision["revision"])
             values = json.loads(helm("get", "values", release, "--revision", number, "-o", "json"))
             for image in _images(values):
-                # 按摘要部署的，节点上存的名字也是按摘要的
                 at = f"@{image['digest']}" if image.get("digest") else f":{image['tag']}"
                 found.add(f"{image['repository']}{at}")
         return found
@@ -624,7 +557,7 @@ def main(argv: list[str]) -> int:
         return 0
     if not args.names:
         raise SystemExit("退回哪个？写上名字")
-    for name in args.names:  # 一个一个退：退回是出了事才做的，看清楚每一个的结果
+    for name in args.names:
         helm("rollback", f"atlas-{name}", "--wait", "--timeout", deployment.services[name].wait)
         print(f"✓ {name} 已退回上一版")
     return 0

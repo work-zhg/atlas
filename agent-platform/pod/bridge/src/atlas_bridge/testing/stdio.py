@@ -1,8 +1,3 @@
-"""StdioChannel：本进程的 stdin / stdout 作为一条按行收发的 MessageChannel。
-
-供以子进程形式运行的 FakeAgent 使用。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +28,6 @@ class StdioChannel:
         await self.send_raw(text.encode() + b"\n")
 
     async def send_raw(self, data: bytes) -> None:
-        """原样写出字节（测试超长行等非常规输出用）。"""
         try:
             self._writer.write(data)
             await self._writer.drain()

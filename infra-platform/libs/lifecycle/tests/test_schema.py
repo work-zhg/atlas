@@ -1,9 +1,3 @@
-"""迁移与启动前检查：几个副本同时迁移只跑一遍；库比代码旧不启动，比代码新照常启动。
-
-★ 不连数据库：alembic 照常跑，版本表和库级锁在内存里（infra-platform/testing/mock_pg.py），
-  迁移脚本是测试现写的，执行过的语句记下来看。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -71,13 +65,11 @@ def _scripts(root: Path, env: str, revisions: dict[str, str]) -> Path:
     return root
 
 
-#: 迁移脚本执行过的语句，按先后
 ran: list[str] = []
 
 
 @pytest.fixture(autouse=True)
 def _database() -> None:
-    """空库：迁移语句记到 ran 里，版本表在内存里。"""
     ran.clear()
 
     def record(statement: str) -> None:
@@ -104,7 +96,6 @@ def _version(table: str) -> str | None:
 
 
 async def _try_lock() -> bool:
-    """另一条连接现在拿不拿得到迁移的锁。"""
     engine = create_async_engine(URL, poolclass=NullPool)
     async with engine.connect() as conn:
         return await conn.scalar(
@@ -114,7 +105,6 @@ async def _try_lock() -> bool:
 
 @pytest.fixture
 def schema(tmp_path: Path) -> ServiceSchema:
-    """第一步故意慢（建表后睡一会儿）：没有锁的话，几个副本一定会撞在一起。"""
     own = _scripts(
         tmp_path / "own",
         _SERVICE_ENV,
@@ -144,7 +134,7 @@ def test_what_runs_after_the_tables_is_inside_the_lock(schema: ServiceSchema) ->
     held: list[Any] = []
 
     async def after(engine: AsyncEngine) -> None:
-        async with engine.connect() as conn:  # 迁移用的那个账号：表都建好了
+        async with engine.connect() as conn:
             assert await conn.scalar(text("SELECT version_num FROM lib_version")) == "e1"
         held.append(await _try_lock())
 
@@ -170,7 +160,6 @@ def test_an_embedded_library_behind_also_refuses(schema: ServiceSchema) -> None:
 
 
 def test_starts_on_a_newer_schema(schema: ServiceSchema) -> None:
-    """滚动发布时旧副本重启、回滚一版：库里的版本这一版代码不认识。"""
     schema.migrate(URL)
     mock_pg.table("alembic_version")[0]["version_num"] = "s9_from_the_future"
     schema.require_current(URL)
@@ -178,7 +167,6 @@ def test_starts_on_a_newer_schema(schema: ServiceSchema) -> None:
 
 @pytest.mark.parametrize("table", ["alembic_version", "lib_version"])
 def test_migrating_a_newer_schema_changes_nothing(schema: ServiceSchema, table: str) -> None:
-    """自动退回上一版：旧镜像的迁移容器先跑，它不认识库现在的版本，也不能因此起不来。"""
     schema.migrate(URL)
     mock_pg.table(table)[0]["version_num"] = "s9_from_the_future"
     schema.migrate(URL)

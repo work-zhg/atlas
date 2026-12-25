@@ -1,17 +1,3 @@
-"""QueryService：取数的唯一入口（c4-model/report/code-query.html）。
-
-    ① 能看吗        公开的直接过；私有的看授权快照（身份与权限）
-    ② 核对字段      用到的字段、指标在不在、有没有失效；失效直接回原因，不碰库
-    ③ 生成查询      按分析库的方言生成 SQL，值走参数，LIMIT 条数 + 1；指标库生成 PromQL
-    ④ 缓存与合并    按企业 + 数据集 + 版本 + 定义 + 条件；同一条查询同时只查一次
-    ⑤ 只读执行      占槽位、只读、超时（分析库领域）
-
-看板上的图（看板领域先绑定筛选）、编辑器里没保存的图、导出、第二期智能体都走 run：同一套权限、
-口径、行数上限和超时。取不到数抛 QueryFailure（不是报错），入口回 200 和原因。
-
-★ 库里报「字段不存在」：马上让数据集核对表结构（第三个核对时机），这一次回「字段已变」。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -71,21 +57,15 @@ __all__ = ["QueryService", "TrialError", "TrialResult", "TrialValue"]
 
 logger = logging.getLogger(__name__)
 
-#: 指标试算：按维度最多列多少组
 TRIAL_GROUPS = 50
-#: 数据集预览给几行
 PREVIEW_ROWS = 50
-#: 指标库的结果最多缓存多久（秒）：看板开着每 30 秒刷新一次，缓存久了刷新也没用
 PROMQL_TTL_S = 15
 
-#: 取回来的行，和有没有超过上限
 _Page = tuple[list[list[Scalar]], bool]
 
 
 @dataclass(frozen=True)
 class _Plan:
-    """准备好的一次取数：SQL 和 PromQL 从这里往后都一样（缓存、排队、报错）。"""
-
     columns: list[ResultColumn]
     cache_key: dict[str, Any]
     ttl_s: int
@@ -105,7 +85,6 @@ class TrialValue(TypedDict):
 
     ok: Literal[True]
     value: Scalar
-    #: [维度的值, 指标的值]
     groups: list[list[Scalar]]
     suggested_type: DataType
     warnings: list[str]
@@ -126,7 +105,6 @@ class QueryService:
         params: Callable[[], Awaitable[Params]],
         now: Callable[[], datetime],
     ) -> None:
-        """now：平台时区的现在（指标库按它定「最近一小时」、按它对齐格子）。"""
         self.access = access
         self.datasets = datasets
         self.connections = connections
@@ -148,8 +126,6 @@ class QueryService:
         defn = await self._readable(caller, q.dataset)
         QueryValidator.check(q, conditions, defn, row_limit=system.row_limit)
         if defn.source is DatasetSource.PROMQL and any(d.field == defn.time_field for d in q.dims):
-            # ★ 一格多宽按看多久自动定，做图的人算不出有几行：按图上设的行数截，要 5 条线会只剩
-            #   3 条。这里只管平台的上限，想少画几条用 top
             q = q.model_copy(update={"limit": system.row_limit})
         main = await self._fetch(caller, defn, q, conditions, system, refresh=refresh)
         if compare is not None:
@@ -164,7 +140,6 @@ class QueryService:
         return main
 
     def spark(self, q: StructuredQuery, defn: DatasetDef) -> StructuredQuery | None:
-        """指标卡的迷你趋势：第一个指标按数据集的时间字段分组。"""
         if not defn.time_field or not q.metrics:
             return None
         grain: Literal["day", "month"] | None = None
@@ -193,7 +168,6 @@ class QueryService:
         return defn
 
     async def connection(self, defn: DatasetDef) -> Connection:
-        """数据集所在的分析库。撤销了的在这里就拦下，不看缓存：停用之后，缓存里的数也不再给。"""
         conn = await self.connections.repo.get(defn.conn_uuid)
         if conn is None:
             raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的分析库已被删除")
@@ -247,7 +221,6 @@ class QueryService:
         *,
         extra: MetricExpr | PromExpr | None = None,
     ) -> _Plan:
-        """怎么查：两种来源从这里往下才不一样。extra：指标试算时还没保存的那一个。"""
         if defn.source is DatasetSource.PROMQL:
             assert extra is None or isinstance(extra, PromExpr)
             prom = PromCompiler.compile(defn, q, conditions, self._now(), extra=extra)
@@ -359,8 +332,6 @@ class QueryService:
         logger.warning("取数失败（%s）：%s", defn.name, exc.message)
         return QueryFailure(FailureCode.FAILED, "取数失败，请稍后再试", reason=exc.message[:300])
 
-    # ── 指标试算
-
     async def trial(
         self,
         caller: Caller,
@@ -370,8 +341,6 @@ class QueryService:
         *,
         rollup: Rollup | None = None,
     ) -> TrialResult:
-        """用还没保存的表达式算整体值和按一个维度的值（最多 50 组），不缓存。
-        写错了返回 error 和位置。rollup：PromQL 的指标怎么汇总。"""
         system = await self._params()
         defn = await self._readable(caller, dataset_uuid)
         fields = list(defn.fields.values())
@@ -412,7 +381,7 @@ class QueryService:
                 else []
             )
         except QueryFailure as exc:
-            if exc.code is FailureCode.METRIC_BROKEN:  # PromQL 写错了：和表达式写错一样当场说
+            if exc.code is FailureCode.METRIC_BROKEN:
                 return TrialError(ok=False, error=exc.message, pos=0)
             raise
         value = total[0][0] if total else None
@@ -427,13 +396,9 @@ class QueryService:
             display=expr.display({c: f.label for c, f in defn.fields.items()}),
         )
 
-    # ── 数据集预览
-
     async def preview(
         self, caller: Caller, dataset_uuid: UUID
     ) -> tuple[list[str], list[list[Scalar]]]:
-        """前 50 行 → (列, 行)。从表建的是没聚合的明细，隐藏的字段也列出来（预览本来就要能看
-        数据）；指标库的是每组标签现在的值。"""
         defn = await self._readable(caller, dataset_uuid)
         conn = await self.connection(defn)
         system = await self._params()
@@ -470,6 +435,5 @@ class QueryService:
 def _suggest(expr: MetricExpr | PromExpr, value: float | None, fields: list[FieldDef]) -> DataType:
     if isinstance(expr, MetricExpr):
         return DataType(suggest_type(expr, value, fields))
-    # 名字和 PromQL 里都看不出单位：0 到 1 之间的小数多半是占比，其余先当小数
     ratio = value is not None and 0 < value < 1
     return DataType.PERCENT if ratio else DataType.DECIMAL

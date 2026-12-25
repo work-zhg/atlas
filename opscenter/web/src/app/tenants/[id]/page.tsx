@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 一个租户：概况（基本信息 + 用量）、应用、份额与用量（只有数字）、模型市场（从市场添加了哪些）、
- * 操作记录（做过的操作和各系统的进度，「创建」下面列出每个初始化项的结果）。
- * 停用先挡用户中心的入口再停用各系统；关闭只能对已停用的做，要输入企业代码确认，不可恢复。
- * 补做初始化：对已有的企业再做选中的初始化项（做过的回「以前做过」，上次跳过的再试一次）。
- */
 import { usePathParams } from "@atlas/site";
 import { DataTable, ErrorBox, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,7 +31,6 @@ export default function TenantPage() {
   const market = withCapability(systems, "model_market")[0];
   const ops = q.data?.operations ?? [];
   const running = ops.find((o) => o.status === "RUNNING");
-  // 详情接口不带进行中的操作摘要：从操作记录里补上，标签、菜单的「一次只做一件」都按它判断
   const t: Tenant | undefined = q.data && { ...q.data.tenant, operation: running ? { id: running.id, kind: running.kind, stuck: running.stuck } : null };
 
   if (q.error) return <ErrorBox error={q.error} />;
@@ -221,7 +214,6 @@ function Overview({
   );
 }
 
-/** 一个系统的用量 / 份额（Atlas 三项，知识库只有存储） */
 function UsageRows({ system, tenantId, prefix }: { system: SystemInfo; tenantId: string; prefix?: boolean }) {
   const q = useQuery({ queryKey: ["usage", system.code, tenantId], queryFn: () => capacityOps(system.code).get(`/usage/${tenantId}`) });
   if (q.error) return <ErrorBox error={q.error} />;
@@ -301,7 +293,6 @@ function TenantQuotas({ tenantId, admin, systems }: { tenantId: string; admin: b
   return (
     <Space direction="vertical" size={14} style={{ width: "100%" }}>
       {systems.map((s) => (
-        // 份额存在各系统里：改哪个系统的份额，看的是那个系统的模块
         <QuotaCard key={s.code} system={s} tenantId={tenantId} admin={admin && acc.write(s.module)} />
       ))}
       <Alert type="info" showIcon message="企业里每个人的上限由企业管理员在这份额度内自己定。超了份额的新请求会被拒（已在跑的不打断）" />
@@ -385,7 +376,6 @@ function SetupTenant({
 }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  // 补做时默认都不勾：只做运营人员挑的
   const [chosen, setChosen] = useState<SetupSelection>({});
   const [busy, setBusy] = useState(false);
   const picked: SetupSelection = Object.fromEntries(
@@ -430,7 +420,6 @@ function SetupTenant({
 function Operations({ ops, systems, admin, items }: { ops: Operation[]; systems: SystemInfo[] | undefined; admin: boolean; items?: SetupItem[] }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  // 默认展开最近的一次（进行中的、或刚做完的）
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (!ops.length) return <Card>还没有操作：开通、停用、恢复、关闭都会记在这里</Card>;
 

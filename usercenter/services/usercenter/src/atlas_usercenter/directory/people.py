@@ -1,5 +1,3 @@
-"""查人：选人、按 id 或账号取一批、通讯录里的部门。只读。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -42,7 +40,6 @@ class People:
         self.session = session
 
     async def by_ids(self, uuids: Iterable[UUID]) -> list[User]:
-        """一批人（含已停用的、数字员工），按账号排。查不到的不在结果里。"""
         ids = set(uuids)
         if not ids:
             return []
@@ -58,7 +55,6 @@ class People:
         return user
 
     async def ids_of(self, accounts: Iterable[str]) -> dict[str, UUID]:
-        """{账号: id}；账号已经转成小写。查不到的不在结果里。"""
         wanted = set(accounts)
         if not wanted:
             return {}
@@ -68,7 +64,6 @@ class People:
         return dict(rows.tuples().all())
 
     async def active(self, uuids: Iterable[UUID]) -> set[UUID]:
-        """这些人里没停用的。"""
         ids = set(uuids)
         if not ids:
             return set()
@@ -79,7 +74,6 @@ class People:
         )
 
     async def credentials(self, uuids: Sequence[UUID]) -> dict[UUID, Credential]:
-        """列表上的「待激活、已锁定」要看凭据。"""
         if not uuids:
             return {}
         rows = await self.session.scalars(select(Credential).where(Credential.user_uuid.in_(uuids)))
@@ -88,7 +82,6 @@ class People:
     async def pick(
         self, q: str | None, *, digital: bool, limit: int
     ) -> list[tuple[User, str | None]]:
-        """管理台选人 → [(人, 部门名)]：只有未停用的。digital：连数字员工一起（没有部门）。"""
         stmt = (
             select(User, Dept.name)
             .outerjoin(Dept, Dept.uuid == User.dept_uuid)
@@ -110,7 +103,6 @@ class People:
         include_sub: bool,
         page: Page,
     ) -> tuple[list[User], int]:
-        """业务系统选人 → (一页未停用的人, 总数)。按部门查永远没有数字员工（他们不进组织树）。"""
         stmt = (
             select(User)
             .outerjoin(Dept, Dept.uuid == User.dept_uuid)
@@ -128,13 +120,11 @@ class People:
         return list(rows), int(total or 0)
 
     async def depts(self) -> list[Dept]:
-        """全部部门，上级在前。"""
         return list(
             await self.session.scalars(select(Dept).order_by(Dept.depth, Dept.sort, Dept.name))
         )
 
     async def dept_paths(self) -> dict[UUID, list[str]]:
-        """{部门: 从根到它的名字}。"""
         depts = {d.uuid: d for d in await self.session.scalars(select(Dept))}
         return {
             u: [depts[x].name for x in path_uuids(d.path) if x in depts] for u, d in depts.items()

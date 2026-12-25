@@ -1,15 +1,3 @@
-"""读写器：每种入口格式一个，只读写少数字段，不做整体转换。
-
-    summarize   读出共同信息（模型名、会话标识、参数、有没有图片/文档/工具、大致长度）
-    strip       去掉请求里的参数字段（思考、力度、温度……和 params）：参数由写法按上游格式另写
-    apply       按 ParamPlan 在原格式上改模型名、最大输出、历史里的思考块
-    outgoing    回答写回调用方前的小改动：模型名换回调用时的名字、思考块（含加密思考块）打来源标记
-    inspect     看一段回答：是不是内容、带没带用量、是不是错误
-    error_*     把网关的错误写成这种格式
-
-★ 只按入口格式读：转换过的回答已经是入口格式。
-"""
-
 from __future__ import annotations
 
 import copy
@@ -38,12 +26,8 @@ __all__ = [
     "wrap_signature",
 ]
 
-#: 会话标识请求头：同一会话落在同一条线路上（不带时个人 Key 按 Key 粘连，客户端 Key 加权随机）
 SESSION_HEADER = "x-session-id"
-#: 思考块签名与加密思考块前的来源标记：atlas1:<来源>:<原文>
 STAMP_PREFIX = "atlas1:"
-#: 估算 token：几个字符算一个。★ 英文和中文分开：统一按 3 个字符算，中文会少算一半以上，用估算值决定
-#: 何时压缩的调用方（count_tokens）就压得太晚。取中间值：上下文检查靠它拦截，宁可放过不误拒
 _ASCII_CHARS_PER_TOKEN = 3
 _WIDE_CHARS_PER_TOKEN = 1.5
 
@@ -53,7 +37,6 @@ def wrap_signature(stamp: str, original: str) -> str:
 
 
 def unwrap_signature(signature: str) -> tuple[str | None, str]:
-    """→ (来源标记, 原签名)；没有标记的是 (None, 原样)。"""
     if not signature.startswith(STAMP_PREFIX):
         return None, signature
     stamp, _, original = signature[len(STAMP_PREFIX) :].partition(":")
@@ -62,22 +45,17 @@ def unwrap_signature(signature: str) -> tuple[str | None, str]:
 
 @dataclass(frozen=True)
 class OutContext:
-    #: 调用时的模型名（上游模型名要换回它）
     model: str
     stamp: str = ""
-    #: OpenAI 格式：调用方自己要了流式用量
     caller_wants_usage: bool = True
 
 
 @dataclass(frozen=True)
 class Peek:
-    """一段回答的要点（入口格式）。"""
-
     is_content: bool = False
     usage: Mapping[str, Any] | None = None
     error: Mapping[str, Any] | None = None
     stop_reason: str | None = None
-    #: 这一段不转给调用方（OpenAI 格式里调用方没要的用量段）
     drop: bool = False
 
 
@@ -109,7 +87,6 @@ def _is_binary_document(block: Mapping[str, Any]) -> bool:
 
 
 def _text_tokens(value: Any) -> float:
-    """估算 token：只数文字，跳过图片、二进制文件的 base64（纯文本 document 块照数）。"""
     if isinstance(value, str):
         narrow = len(value) if value.isascii() else len(value.encode("ascii", "ignore"))
         return narrow / _ASCII_CHARS_PER_TOKEN + (len(value) - narrow) / _WIDE_CHARS_PER_TOKEN
@@ -134,22 +111,16 @@ def _session(headers: Mapping[str, str], fallback: Any) -> str | None:
     return str(value) if value else None
 
 
-#: 请求体里按 key-value 传的模型参数（通用 key 和模型登记的定制 key）：比标准协议字段优先
 PARAMS_FIELD = "params"
 
 
 def _with_params(standard: Mapping[str, Any], body: Mapping[str, Any]) -> dict[str, Any]:
-    """标准协议字段读成的通用 key，再用请求体里的 params 覆盖；值为 None 的当没说。"""
     out = {k: v for k, v in standard.items() if v is not None}
     extra = body.get(PARAMS_FIELD)
     if isinstance(extra, Mapping):
         out.update({str(k): v for k, v in extra.items() if v is not None})
     return out
 
-
-# ════════════════════════════════════════════════════════════════════════
-# Anthropic 格式
-# ════════════════════════════════════════════════════════════════════════
 
 _ANTHROPIC_ERROR_TYPE = {
     ErrorCategory.KEY_INVALID: "authentication_error",
@@ -169,9 +140,7 @@ _ANTHROPIC_ERROR_TYPE = {
 _CONTENT_BLOCKS = ("text", "thinking", "redacted_thinking", "tool_use", "server_tool_use")
 
 
-#: Anthropic 的 thinking.type → 通用 key thinking 的取值
 _ANTHROPIC_THINKING = {"adaptive": "adaptive", "enabled": "budget", "disabled": "off"}
-#: Anthropic 格式里属于参数的字段（output_config 里只有 effort 是参数）
 _ANTHROPIC_PARAM_FIELDS = ("thinking", "temperature", "top_p", "top_k", PARAMS_FIELD)
 
 
@@ -265,7 +234,6 @@ class AnthropicCodec:
 
     @staticmethod
     def _history(messages: list[Any], plan: ParamPlan) -> list[Any]:
-        """历史里的思考块与加密思考块：同一上游模型产生的还原后带回，换了上游产生的去掉。"""
         result: list[Any] = []
         for message in messages:
             content = message.get("content") if isinstance(message, Mapping) else None
@@ -275,7 +243,6 @@ class AnthropicCodec:
             ):
                 result.append(message)
                 continue
-            # 同条消息里若已经有别家来源标记，未打标的加密思考块也一并剥离，避免发给新上游触发 400
             msg_stamps = {
                 s
                 for b in content
@@ -296,7 +263,7 @@ class AnthropicCodec:
                     if plan.strip_history_thinking or (stamp is not None and stamp != plan.stamp):
                         continue
                     if stamp is not None and not original:
-                        continue  # 转换来的思考（上游没有签名）带不回去
+                        continue
                     blocks.append({**block, "signature": original})
                 elif kind == "redacted_thinking":
                     stamp, original = unwrap_signature(str(block.get("data") or ""))
@@ -380,7 +347,6 @@ class AnthropicCodec:
             "error": {
                 "type": _ANTHROPIC_ERROR_TYPE[err.category],
                 "message": err.message,
-                # 调用方按类别给提示（Key 限额用完换模型没用，模型繁忙换模型有用）
                 "category": err.category.value,
             },
         }
@@ -388,10 +354,6 @@ class AnthropicCodec:
     def error_event(self, err: GatewayError) -> SSEEvent:
         return SSEEvent.of(self.error_body(err), "error")
 
-
-# ════════════════════════════════════════════════════════════════════════
-# OpenAI 格式（Chat Completions）
-# ════════════════════════════════════════════════════════════════════════
 
 _OPENAI_ERROR_TYPE = {
     ErrorCategory.KEY_INVALID: "authentication_error",
@@ -409,7 +371,6 @@ _OPENAI_ERROR_TYPE = {
 }
 
 
-#: OpenAI 格式里属于参数的字段
 _OPENAI_PARAM_FIELDS = ("reasoning_effort", "temperature", "top_p", "top_k", PARAMS_FIELD)
 
 
@@ -435,7 +396,6 @@ class OpenAICodec:
             + _text_tokens(body.get("tools"))
             + _text_tokens(body.get("input"))
         )
-        # reasoning_effort 的 none / minimal 是「不思考」，别的是力度
         no_thinking = effort in ("none", "minimal")
         params = _with_params(
             {
@@ -470,7 +430,6 @@ class OpenAICodec:
             key = "max_completion_tokens" if "max_completion_tokens" in out else "max_tokens"
             out[key] = plan.max_output
         if out.get("stream"):
-            # 用量只在最后一段给，有的供应商默认不给：要求它带上
             out["stream_options"] = {**(out.get("stream_options") or {}), "include_usage": True}
         return out
 

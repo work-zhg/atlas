@@ -1,5 +1,3 @@
-"""后台任务：停机时等它们做完，失败、做不完的都有日志。"""
-
 from __future__ import annotations
 
 import asyncio

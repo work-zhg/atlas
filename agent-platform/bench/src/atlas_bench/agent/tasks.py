@@ -1,16 +1,3 @@
-"""任务加载：bench/agent-tasks/<套件>/<任务>/（doc/agent-eval-design.html §14.2）。
-
-    <任务>/task.yaml     instruction、category、tags、verifier、budget
-    <任务>/files/        初始工作区（原样上传）
-    <任务>/verifier/     校验脚本（Agent 看不到，校验时挂到 /verifier）
-    _shared/files/       套件里每个任务都带的初始文件（如计数脚本 marks/mark.sh）；
-                         任务自己的同名文件优先
-    _shared/expect.yaml  套件里每个任务都带的过程断言（如 CLI 的事件不变量）；任务自己有同一
-                         对象（同一事件 / 指标）的断言时以任务的为准（比如某题就要 session.lost）
-
-公开任务集由导入器转成同一格式后放在 var/bench/agent-tasks/。
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -23,7 +10,6 @@ from .schema import AgentExperimentConfig, Expectation, Task
 __all__ = ["TASK_DIRS", "list_suites", "load_suite", "select_tasks"]
 
 TASK_DIRS = [BENCH_DIR / "agent-tasks", REPO_ROOT / "var" / "bench" / "agent-tasks"]
-#: 初始文件的单个大小上限（上传接口的上限是 10 MB；任务文件不该大）
 _FILE_MAX = 2 * 1024 * 1024
 
 
@@ -35,7 +21,6 @@ def _suite_dir(name: str) -> Path:
 
 
 def _read_files(fdir: Path) -> dict[str, str | bytes]:
-    """目录下的全部文件：能按 UTF-8 解码的给文本，否则原样给字节（二进制往返用例）。"""
     files: dict[str, str | bytes] = {}
     if not fdir.is_dir():
         return files

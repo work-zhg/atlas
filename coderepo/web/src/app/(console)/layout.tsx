@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * coderepo-ui：登录统一在用户中心。没登录（401，刷新也不行）→ 整页跳统一登录页；
- * 没开通代码仓库（403 APP_FORBIDDEN）→ 说明怎么开通。
- */
 import { errorText } from "@atlas/ui";
 import { ApiError, loginUrl, logout } from "@atlas/web-core";
 import { Result, Spin } from "antd";

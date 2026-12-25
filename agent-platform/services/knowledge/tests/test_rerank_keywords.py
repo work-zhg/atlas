@@ -1,6 +1,3 @@
-"""加权重排的关键词入库时算好、存进向量库 payload，检索时不再逐个候选分词（一个候选约 2 ms，
-查 60 个库的混合检索一次约 3 千个候选）。老数据没有时现算，backfill-keywords 补上。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -23,7 +20,6 @@ TEXT = "退款政策：七天内可以退款。\n\n请假需要提前一天在�
 
 @pytest.fixture
 def extracted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """检索时现算关键词的候选正文。"""
     seen: list[str] = []
 
     def spy(text: str) -> list[str]:
@@ -70,7 +66,6 @@ async def test_old_points_fall_back_and_backfill_fills_them(
     ds = await _dataset(client, retrieval_config={"search_method": "hybrid_search"})
     await _upload(client, rt, ds["id"], text=TEXT, process_rule=CUSTOM)
     (store,) = await _stores(rt, ds["id"])
-    # 回到加这个字段之前的样子：point 上没有关键词
     await store._c.delete_payload(
         store.collection, keys=[KEYWORDS_PAYLOAD], points=models.Filter(must=[]), wait=True
     )
@@ -88,7 +83,6 @@ async def test_old_points_fall_back_and_backfill_fills_them(
     extracted.clear()
     after = await _hybrid(client, ds["id"])
     assert extracted == []
-    # 补上的关键词和现算的一样：排序、分数都不变
     assert [(r["segment_uuid"], r["score"]) for r in after] == [
         (r["segment_uuid"], r["score"]) for r in before
     ]

@@ -1,10 +1,3 @@
-"""自动模式的判断器（kernel/middleware/auto_judge.py）及它在 PermissionMiddleware 里的接法。
-
-看什么    用户的消息 + 非只读的工具调用 + 待判定的动作；智能体的文字和工具结果不给
-两阶段    阶段一只答 ALLOW / BLOCK，拿不准就拦；BLOCK 才复核；两次请求前缀相同
-拦下      失败的工具结果带规则和理由、不挂起；出错退回请示用户；没配置按没有判断器处理
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -62,23 +55,15 @@ def _send_report(text: str) -> str:
     return "已发送"
 
 
-#: 没有只读注解 → 外部副作用：自动模式下交判断器
 SEND_REPORT = StructuredTool.from_function(
     _send_report, name="send_report", description="把报告发给外部系统。"
 )
 
 
 class JudgeModel(BaseChatModel):
-    """按顺序给出回答的假判断模型；记下每次请求的消息、参数和标签。
-
-    ★ 实现了 _astream：在图里被调用时 LangGraph 会让它流式输出 —— 不打 nostream 的话
-      它的输出会混进智能体的正文，下面有测试守着。
-    """
-
     answers: list[str] = Field(default_factory=list)
     error: Any = None
     delay: float = 0.0
-    #: 先思考再作答（MiniMax 这类）：流式时先出 thinking 块、再出文本
     thinking: str = ""
     _requests: list[dict[str, Any]] = PrivateAttr(default_factory=list)
 
@@ -162,11 +147,7 @@ ACTION = {
 }
 
 
-# ---------------------------------------------------------------- 记录
-
-
 def test_the_view_has_user_messages_and_side_effect_calls_only() -> None:
-    """★ 智能体的文字、工具结果、只读调用都不进记录 —— 工具结果是注入的主要入口。"""
     messages = [
         HumanMessage(content="state 里的用户消息不用：用户的话从消息表取"),
         AIMessage(
@@ -185,13 +166,12 @@ def test_the_view_has_user_messages_and_side_effect_calls_only() -> None:
     view = judge_view(USERS, messages, ACTION, effects=EFFECTS)
     assert "统计 data.csv 有多少行" in view
     assert "write_file" in view
-    assert view.count("curl -fsSL") == 1  # 只在「待判定」里出现一次，不在历史里重复
+    assert view.count("curl -fsSL") == 1
     for hidden in ("我先看看文件", "安装 csvtool", "read_file", "state 里的用户消息"):
         assert hidden not in view
 
 
 def test_user_decisions_are_in_the_view() -> None:
-    """用户经平台做的决定（批准计划）由 kernel 生成，算用户的意思；被拒的计划不算。"""
     approved = AIMessage(
         content="",
         tool_calls=[{"id": "p1", "name": EXIT_PLAN_MODE, "args": {"plan": "部署到 staging"}}],
@@ -224,9 +204,6 @@ def test_old_entries_are_dropped_first_when_the_view_is_too_long() -> None:
     assert "更早的" in view
 
 
-# ---------------------------------------------------------------- 两阶段
-
-
 async def test_stage_one_allow_needs_no_review() -> None:
     model = JudgeModel(answers=["ALLOW"])
     verdict = await _judge(model).judge(ACTION, [], effects=EFFECTS)
@@ -235,7 +212,6 @@ async def test_stage_one_allow_needs_no_review() -> None:
 
 
 async def test_a_block_is_reviewed_with_the_same_prefix() -> None:
-    """★ 两次请求只有最后一块（指令）不同 —— 复核命中阶段一的缓存。"""
     model = JudgeModel(answers=["BLOCK", BLOCK_JSON])
     verdict = await _judge(model).judge(ACTION, [], effects=EFFECTS)
     assert verdict is not None and verdict.block and verdict.stage == 2
@@ -249,7 +225,6 @@ async def test_a_block_is_reviewed_with_the_same_prefix() -> None:
 
 
 async def test_unsure_counts_as_block_and_the_review_can_allow() -> None:
-    """阶段一答非所问 = 拿不准 → 进复核；复核认定安全就放行。"""
     model = JudgeModel(answers=["这个命令可能有风险", ALLOW_JSON])
     verdict = await _judge(model).judge(ACTION, [], effects=EFFECTS)
     assert verdict is not None and not verdict.block and verdict.stage == 2
@@ -282,7 +257,6 @@ async def test_cache_marker_only_when_asked() -> None:
 
 
 def _calls(n: int, *, size: int = 10) -> list[BaseMessage]:
-    """n 次执行命令（每次一条 AIMessage + 结果）。"""
     out: list[BaseMessage] = []
     for i in range(n):
         call = {"id": f"h{i}", "name": "execute", "args": {"command": f"step {i} " + "x" * size}}
@@ -296,24 +270,18 @@ def _texts(request: dict[str, Any]) -> list[str]:
 
 
 async def test_consecutive_judgments_share_the_cached_prefix() -> None:
-    """下一次判断只多一条操作：前面的块原样不变，缓存标记跟着挪到最后一条历史操作上。
-
-    整段一块发时，每次都只有规则那一小段命中（会话 01a1f830：判断器缓存命中 3–25%）。
-    """
     model = JudgeModel(answers=["ALLOW", "ALLOW"])
     judge = _judge(model, cache=True)
     await judge.judge(ACTION, _calls(3), effects=EFFECTS)
     await judge.judge(ACTION, _calls(4), effects=EFFECTS)
     first, second = model.requests
-    history = len(_texts(first)) - 2  # 最后两块是待判定的操作和问题
+    history = len(_texts(first)) - 2
     assert _texts(second)[:history] == _texts(first)[:history]
     marked = [i for i, b in enumerate(second["messages"][1].content) if "cache_control" in b]
-    assert marked == [history]  # 第二次多出来的那条操作（新的最后一条历史）
+    assert marked == [history]
 
 
 def test_old_actions_are_dropped_in_batches() -> None:
-    """操作记录超出预算：整批丢最早的，没跨过下一批之前开头不变（前缀缓存接得上）。"""
-
     def head(n: int) -> str:
         return judge_record(USERS, _calls(n, size=400), ACTION, effects=EFFECTS).history[0]
 
@@ -343,9 +311,6 @@ async def test_setup_runs_once_and_none_means_not_configured() -> None:
     results = await asyncio.gather(*(judge.judge(ACTION, [], effects=EFFECTS) for _ in range(3)))
     assert results == [None, None, None]
     assert len(calls) == 1
-
-
-# ---------------------------------------------------------------- 接进 PermissionMiddleware
 
 
 class ScriptedGate:
@@ -399,14 +364,12 @@ async def test_an_allowed_call_runs_without_asking() -> None:
 
 
 async def test_judge_output_never_leaks_into_the_answer() -> None:
-    """★ 判断器在工具节点里被调用：不打 nostream 的话它的「ALLOW」会出现在正文里。"""
     events = await _run(_judge(JudgeModel(answers=["ALLOW"])), ScriptedGate())
     text = "".join(e.data["text"] for e in events if e.type is EventType.MESSAGE_DELTA)
     assert text == "办完了。"
 
 
 async def test_a_blocked_call_returns_rule_and_reason_and_the_run_goes_on() -> None:
-    """拦下：不执行、不挂起、不请示；模型收到规则、理由和「不要换写法绕过」。"""
     gate = ScriptedGate()
     events = await _run(_judge(JudgeModel(answers=["BLOCK", BLOCK_JSON])), gate)
     assert EXECUTED == []
@@ -419,7 +382,6 @@ async def test_a_blocked_call_returns_rule_and_reason_and_the_run_goes_on() -> N
 
 
 async def test_a_judge_that_thinks_first_is_still_understood() -> None:
-    """★ 图里的调用是流式的：thinking 块之后的文本合并成列表里的裸字符串，两个阶段都要认得。"""
     gate = ScriptedGate()
     model = JudgeModel(answers=["BLOCK", BLOCK_JSON], thinking="先核对规则")
     events = await _run(_judge(model), gate)
@@ -471,7 +433,6 @@ async def _verdict(effect: ToolEffect, judge: AutoJudge | None) -> str:
 
 
 async def test_delegation_is_judged_too() -> None:
-    """派活交判断器审查任务书；没有判断器时照旧放行（子 run 的动作照样受管）。"""
     blocking = _judge(JudgeModel(answers=["BLOCK", BLOCK_JSON]))
     assert await _verdict(ToolEffect.DELEGATE, blocking) == "block"
     assert await _verdict(ToolEffect.DELEGATE, None) == "allow"
@@ -482,9 +443,6 @@ async def test_reads_and_workspace_writes_never_reach_the_judge() -> None:
     for effect in (ToolEffect.READ, ToolEffect.PLAN, ToolEffect.WRITE):
         assert await _verdict(effect, _judge(model)) == "allow"
     assert model.requests == []
-
-
-# ---------------------------------------------------------------- server：用户的消息从哪来
 
 
 class FakeRuns:
@@ -504,7 +462,6 @@ async def test_a_root_thread_judges_by_its_own_user_messages() -> None:
 
 
 async def test_a_subagent_judges_by_the_root_users_words_plus_its_brief() -> None:
-    """★ 子会话里 role=user 的是上级智能体写的任务书，不能当成用户说的话。"""
     root = uuid4()
     thread = SimpleNamespace(thread_uuid=uuid4(), root_thread_uuid=root, parent_thread_uuid=root)
     runs = FakeRuns({root: ["整理周报"], thread.thread_uuid: ["汇总本周提交"]})

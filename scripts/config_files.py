@@ -44,7 +44,6 @@ from release import Deployment, HelmError, Service  # noqa: E402
 
 TEMPLATES = ROOT / "config"
 DEPLOY = ROOT / "deploy"
-#: 占位换成样例值，只为了能按类型校验
 SAMPLES = {
     "__HOST_IP__": "example",
     "__PUBLIC_ORIGIN__": "https://example",
@@ -54,11 +53,8 @@ SAMPLES = {
 MOUNT = "/etc/atlas-config"
 MIGRATE_MOUNT = "/etc/atlas-migrate"
 METRICS_PORT = 9464
-#: 模板里只许有这两个环境变量，其余一律写进配置文件：
-#: Pod 自己的地址（K8s 填）；补老数据用的企业编号（各服务的迁移脚本共用一个名字，补完就没用了）
 ENV_ALLOWED = {"POD_IP", "TENANT_BACKFILL_UUID"}
 
-#: 服务 → 设置类所在的模块
 SERVICES = {
     "agent": "atlas_agent.settings",
     "knowledge": "atlas_knowledge.settings",
@@ -79,7 +75,6 @@ SERVICES = {
     "accounts": "atlas_accounts.settings",
 }
 
-#: 没有默认值的字段在模板里给的本机开发的值
 LOCAL_VALUES = {
     ("agent", "database_url"): "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas",
     ("agent", "redis_url"): "redis://localhost:6380/0",
@@ -96,15 +91,12 @@ def settings_class(name: str) -> type[AppSettings]:
 
 
 def is_secret(key: str, info: FieldInfo) -> bool:
-    """SecretStr，或者按名字看就是密钥、令牌、带口令的代理地址（有几个历史上声明成 str / dict）。"""
     if "SecretStr" in str(info.annotation) or info.annotation is SecretStr:
         return True
     return re.search(r"(_keys?|_token)$|^egress_proxy$", key) is not None
 
 
 def comments(cls: type[AppSettings]) -> dict[str, list[str]]:
-    """字段 → 它上方的 #: 注释。继承来的字段（服务底座的 ServiceSettings）看声明它的那个类；
-    子类只改默认值、没重写注释的，沿用上级的。"""
     out: dict[str, list[str]] = {}
     for klass in reversed(cls.__mro__):
         if issubclass(klass, AppSettings):
@@ -173,11 +165,8 @@ def template(name: str) -> str:
     return "\n".join(out) + "\n"
 
 
-# ── 检查部署配置 ──
-
-
 class _Strict(yaml.SafeLoader):
-    """重复的键报错（PyYAML 默认悄悄取最后一个）。"""
+    pass
 
 
 def _no_duplicates(loader: _Strict, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
@@ -226,7 +215,6 @@ def check_deployment() -> list[str]:
 
 
 def _hand_written() -> list[Path]:
-    """手写的那些：每个服务一份的值，和不归模板管的清单。"""
     return [
         *sorted((DEPLOY / "services").glob("*.yaml")),
         *sorted((DEPLOY / "local").glob("*.yaml")),
@@ -260,7 +248,6 @@ def _pod_spec(doc: dict[str, Any]) -> dict[str, Any] | None:
 def _check_accounts(
     deployment: Deployment, pods: list[tuple[str, str, dict[str, Any]]], role: dict[str, Any]
 ) -> list[str]:
-    """账号清单（accounts.yaml）和各处对得上：服务都有账号、挂的是自己的、账号任务写得了 Secret。"""
     listed: Any = settings_class("accounts").model_validate(_config(deployment, "accounts"))
     services = listed.services
     problems = [
@@ -269,7 +256,7 @@ def _check_accounts(
     secrets: set[str] = set()
     for name, account in services.items():
         config = _config(deployment, name)
-        url = urlsplit(config.get("database_url", ""))  # 漏写了由 _check_pod 报
+        url = urlsplit(config.get("database_url", ""))
         if url.username:
             problems.append(f"config/{name}.yaml：database_url 里不写账号，账号由账号任务给")
         if url.path and url.path != f"/{account.database}":
@@ -283,7 +270,6 @@ def _check_accounts(
             problems.append(
                 f"{name} 用的桶：config 里是 {config.get('oss_bucket')}，账号清单是 {bucket}"
             )
-        #: Secret → 账号、口令挂成哪两个文件
         logins = {f"atlas-db-{name}": ("database_user", "database_password")}
         if account.redis is not None:
             logins[f"atlas-redis-{name}"] = ("redis_user", "redis_password")
@@ -305,7 +291,6 @@ def _check_accounts(
 
 
 def _check_storage(grants: dict[str, Any]) -> list[str]:
-    """租户下的目录（{uuid}/_ 开头）只归一家：别家能写的范围盖住它时，要明说只读还是不能碰。"""
     problems = []
     for owner, theirs in grants.items():
         for path in (p for p in theirs.write if p.startswith("{uuid}/_")):
@@ -334,7 +319,7 @@ def _check_logins(
         for item in source["secret"]["items"]
     }
     migrates = [c for c in _all_containers(pod) if c.get("args") == ["migrate"]]
-    only_migrates = len(migrates) == len(_all_containers(pod))  # 单独的迁移任务，不用运行账号
+    only_migrates = len(migrates) == len(_all_containers(pod))
     if not only_migrates:
         for secret, fields in logins.items():
             for key, field in zip(("username", "password"), fields, strict=True):
@@ -361,8 +346,6 @@ def _config_sources(pod: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _check_limits(where: str, spec: dict[str, Any]) -> list[str]:
-    """最小权限和用量上限：普通用户、不能提权、根目录只读、内存有上限、卡死会被重启。
-    前两项漏了 K8s 会拒绝（00-namespaces.yaml），后面几项它不管，只能在这里查。"""
     problems = []
     pod = spec.get("securityContext", {})
     if not (pod.get("runAsNonRoot") and pod.get("runAsUser") and pod.get("seccompProfile")):
@@ -397,7 +380,6 @@ def _check_pod(
                 f"{where}：容器 {c['name']} 用了环境变量 {'、'.join(extra) or 'envFrom'}，"
                 "配置写进 deploy/local/config/，机密挂成文件"
             )
-    # 跑完就退出的任务没有指标端口
     if doc["kind"] == "Deployment" and METRICS_PORT not in {
         p["containerPort"] for c in spec["containers"] for p in c.get("ports", [])
     }:
@@ -432,16 +414,14 @@ def _check_pod(
         checked = cls.model_validate(_by_alias(cls, settings))
     except ValueError as exc:
         return [*problems, f"{where}：{exc}"]
-    if not params:  # 一次性的命令，没有系统参数
+    if not params:
         return problems
     return problems + _check_params(name, checked, json.loads(values["params"] or "{}"))
 
 
 def _check_params(name: str, settings: AppSettings, seeds: dict[str, Any]) -> list[str]:
-    """系统参数的初始值：和部署时写进库的那条命令用同一份登记、同一套校验。"""
     service = importlib.import_module(f"atlas_{name}.__main__").service
     keys = {key.name: key for key in service.keys(settings)}
-    # 默认值给本机开发用；写成集群里的域名，单独起一个服务时连不上，换个命名空间又会漏配
     problems = [
         f"{name} 的系统参数 {key.name}：默认值是集群里的地址，写到 deploy/local/params/{name}.json"
         for key in keys.values()

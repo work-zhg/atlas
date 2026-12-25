@@ -1,22 +1,3 @@
-"""ProcessService：流程运行的唯一入口（c4-model/teamflow/code-process.html）。
-
-节点七种状态：待开始 → 人机协同中 → 准出评审中 → 待下游准入 → 已通过；准入评审中、已打回。
-准入是「下阶段准入」：上游准出后由下游的准入评审人审它交的东西，下游准入通过才开工；上游的全部
-下游都开工了，上游才算通过；最后一个节点准出，流程完成。
-
-★ 首节点（没有上游的节点）发起后停在待开始，等执行人往流程空间传好资料、点「开始」（begin）。
-★ 改状态的方法都先锁流程行（SELECT … FOR UPDATE），同一条流程的推进串行。解析角色要问用户中心，
-  在锁之前算好，锁里只用结果。
-★ 三处锁定：发起锁模板版本；节点第一次开工锁数字员工；进评审锁评审人名单。执行人不锁，按项目
-  当前分配。
-★ 节点开工、冻结、停下只经 NodeWork 说「要做什么」，节点协作在提交后才调 Agent 平台。
-★ 没有超时：协同和评审可能持续几天。
-★ 改表单也锁流程行：「交过的必填字段不能清空」要看节点状态，两边在同一把锁里判断。
-
-这里管入口：判断谁能做、锁流程行、记操作。推进规则在 advancer.py，表单值在 form_values.py，
-查询在 repository.py。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
@@ -56,8 +37,6 @@ def _text(value: str | None, label: str, max_len: int) -> str:
 
 
 class NodeContext:
-    """节点协作要的节点上下文：流程、空间、发起人、节点名、执行的数字员工。"""
-
     def __init__(self, proc: Process, node: ProcessNode) -> None:
         self.process_uuid = proc.uuid
         self.process_no = proc.no
@@ -91,15 +70,11 @@ class ProcessService:
         self._events = EventWriter(session, notices)
         self._work: NodeWork
         self._advancer: Advancer
-        #: 团队里能选的人（按团队），锁外取好、锁里只用（一个请求一个服务实例）
         self._people: dict[UUID, People] = {}
 
     def bind_work(self, work: NodeWork) -> None:
-        """节点协作在组装时放进来：它也依赖流程运行，两边不能都在构造时给（api/deps.py）。"""
         self._work = work
         self._advancer = Advancer(self._repo, self._events, self.spaces, work)
-
-    # ───────────────────────────── 读取
 
     async def get(self, process_uuid: UUID, *, lock: bool = False) -> Process:
         return await self._repo.get(process_uuid, lock=lock)
@@ -117,14 +92,9 @@ class ProcessService:
         return await self._repo.node_by_uuid(node_uuid)
 
     async def roles(self, proc: Process) -> RoleTable:
-        """现在谁是这条流程的各个角色（按锁定版本的角色表、项目当前的分配）。会问用户中心：锁外调。
-
-        已结束的流程，模板可能已经从项目解绑了：各角色当作没人担任，列表、详情照常能看。
-        """
         return (await self.roles_of(proc.project_uuid, [proc]))[proc.template_version_uuid]
 
     async def roles_of(self, project_uuid: UUID, procs: Sequence[Process]) -> dict[UUID, RoleTable]:
-        """一个项目里几条流程的角色：{锁定的模板版本: 角色表}。用户中心只问一次。"""
         template_of = {p.template_version_uuid: p.template_uuid for p in procs}
         versions = await self.templates.versions_by_uuid(template_of)
         return await self.projects.resolve_many(
@@ -144,13 +114,11 @@ class ProcessService:
             raise Forbidden("NOT_EXECUTOR", "只有这个节点的执行人可以做这件事")
 
     async def _locked(self, process_uuid: UUID) -> Process:
-        """锁住流程行，流程还在进行中。"""
         proc = await self._repo.get(process_uuid, lock=True)
         self._require_running(proc)
         return proc
 
     async def _run(self, proc: Process, table: RoleTable) -> Run:
-        """推进要用的东西。成员字段的名字要锁外先取好（_prefetch_people）。"""
         people = self._people.get(proc.team_uuid)
         return Run(
             proc=proc,
@@ -159,8 +127,6 @@ class ProcessService:
             nodes=await self._repo.nodes(proc),
             names=people.names if people else {},
         )
-
-    # ───────────────────────────── 事件
 
     def emit(
         self,
@@ -171,7 +137,6 @@ class ProcessService:
         actor: UUID | None = None,
         **data: Any,
     ) -> None:
-        """给已经锁住流程行的调用方；没锁的用 record。"""
         self._events.emit(proc, type_, node_id, actor=actor, **data)
 
     async def record(
@@ -183,11 +148,8 @@ class ProcessService:
         actor: UUID | None = None,
         **data: Any,
     ) -> None:
-        """别的领域（节点协作、入口的上传）记一条流程事件：锁流程行，和它们的写同一个事务。"""
         proc = await self.get(process_uuid, lock=True)
         self.emit(proc, type_, node_id, actor=actor, **data)
-
-    # ───────────────────────────── 发起
 
     async def start(
         self,
@@ -198,11 +160,6 @@ class ProcessService:
         actor: UUID,
         form: Mapping[str, Any] | None = None,
     ) -> Process:
-        """配齐 → 查表单（发起事件）→ 授使用权 → 申请流程空间（锁外，空间登记会先提交）→
-        一个事务里建流程和节点。表单不过就什么都不做。
-
-        form 按字段名称传、值用给人看的写法。节点都停在待开始：首节点等执行人点「开始」。
-        """
         title = _text(title, "流程标题", 100)
         project = await self.projects.get(project_uuid)
         ready = {b.template.uuid: b.version for b in await self.projects.launchable(project.uuid)}
@@ -257,7 +214,6 @@ class ProcessService:
         return FormValues.at_start(s, raw, await self.people_of(team_uuid)).values
 
     async def begin(self, process_uuid: UUID, node_id: str, *, actor: UUID) -> ProcessNode:
-        """首节点由执行人点「开始」：这时才锁数字员工、排开工指令。"""
         pre = await self.get(process_uuid)
         table = await self.roles(pre)
         await self._prefetch_people(pre)
@@ -272,18 +228,12 @@ class ProcessService:
         await self.session.flush()
         return n
 
-    # ───────────────────────────── 评审
-
     async def open_reviews(self, node_uuids: Collection[UUID]) -> dict[UUID, ReviewRound]:
         return await self._repo.open_reviews(node_uuids)
 
     async def submit(
         self, process_uuid: UUID, node_id: str, paths: list[str], *, actor: UUID
     ) -> ReviewRound:
-        """提交准出评审：从流程空间选文件（至少一个、都在），只记路径；锁评审人名单；冻结节点会话。
-
-        评审人名单为空（角色没人）的评审可以重新提交，换成当前的名单。
-        """
         clean = list(dict.fromkeys(SpacePath.of(p) for p in paths or []))
         if not clean:
             raise Invalid("NO_FILES", "至少选一个文件")
@@ -369,10 +319,7 @@ class ProcessService:
         await self.session.flush()
         return n
 
-    # ───────────────────────────── 流程表单
-
     async def people_of(self, team_uuid: UUID) -> People:
-        """团队里能选的人（成员字段的候选人）。会问用户中心：锁外调，一个请求取一次。"""
         got = self._people.get(team_uuid)
         if got is None:
             got = People()
@@ -386,13 +333,10 @@ class ProcessService:
         return got
 
     async def _prefetch_people(self, proc: Process) -> None:
-        """要开工的节点的工作单里写成员字段的名字：表单有成员字段才去取。"""
         if FormValues(await self.structure_of(proc)).needs_people:
             await self.people_of(proc.team_uuid)
 
     async def form(self, process_uuid: UUID, *, node_id: str | None = None) -> FormView:
-        """读表单：定义（锁定的版本）、值、进行中的节点还缺什么、哪些交过不能清空；node 给了就再带
-        这个阶段要填和能改的字段。"""
         proc = await self.get(process_uuid)
         s = await self.structure_of(proc)
         nodes = await self._repo.nodes(proc)
@@ -413,13 +357,6 @@ class ProcessService:
         node_id: str | None = None,
         agent: bool = False,
     ) -> FormView:
-        """改表单：按名称传、只交改了的字段，按字段合并。
-
-        node_id 给了 = 在这个阶段里改（人在步骤页、数字员工在它的节点里），按这个阶段的规则查；
-        流程概览上改不带阶段。agent = 数字员工经 MCP 网关调：核对这个节点锁定的数字员工就是
-        actor（会话号是调用方带来的，可能伪造），节点要在人机协同中（不在就不是这个阶段）。
-        有一条违规整次不改；同一事务写一条 form.updated（改前改后）。
-        """
         if not changes:
             raise Invalid("VALIDATION_FAILED", "没有要改的字段")
         pre = await self.get(process_uuid)
@@ -443,7 +380,6 @@ class ProcessService:
             if agent and n.status != NodeStatus.WORKING:
                 raise Conflict("NODE_NOT_WORKING", "这个节点不在人机协同中，现在不能改表单")
             stage = Stage.at(node_id)
-        # ★ 上锁之后再取当前的值：锁外那份可能已被别人改过
         form = FormValues(s, proc.form_values)
         diff = form.apply(values, stage=stage, nodes=nodes, names=people.names)
         if diff:
@@ -458,19 +394,15 @@ class ProcessService:
         n = await self.node(proc, node_id)
         locked = n.agent_uid
         if locked is None and n.atlas_agent_id:
-            # 存量节点：锁定时还没记用户 id，按团队里的数字员工补上
             locked = await self.projects.teams.agent_uid(proc.team_uuid, n.atlas_agent_id)
             if locked is not None:
                 n.agent_uid = locked
         if locked != uid:
             raise Forbidden("NOT_NODE_AGENT", "只有这个节点的数字员工能在它的会话里改表单")
 
-    # ───────────────────────────── 终止
-
     async def terminate(
         self, process_uuid: UUID, reason: str | None, *, actor: UUID, is_owner: bool
     ) -> Process:
-        """发起人或团队 Owner 可以终止：进行中的评审取消、数字员工停下、流程空间转只读。"""
         proc = await self._locked(process_uuid)
         if proc.started_by != actor and not is_owner:
             raise Forbidden("TERMINATE_DENIED", "只有发起人或团队管理员能终止流程")
@@ -482,8 +414,6 @@ class ProcessService:
         record(self.session, actor, "process.terminate", "process", proc.uuid, proc.title)
         await self.session.flush()
         return proc
-
-    # ───────────────────────────── 查询
 
     async def page(
         self,
@@ -498,10 +428,6 @@ class ProcessService:
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[Process], int]:
-        """项目的一页流程和总数。waiting = 等 uid 评审的流程，排最前；其余按编号倒序。
-
-        mine：只要和 uid 有关的 —— 他发起的、等他评审的、他担任某一步执行角色的。
-        """
         return await self._repo.page(
             project_uuid,
             uid=uid,
@@ -515,7 +441,6 @@ class ProcessService:
         )
 
     async def running_counts(self, project_uuids: Collection[UUID]) -> dict[UUID, dict[UUID, int]]:
-        """{项目: {模板: 进行中的流程数}}；没有进行中的不在里面。"""
         return await self._repo.running_counts(project_uuids)
 
     async def submissions(self, n: ProcessNode) -> list[Submission]:
@@ -525,11 +450,9 @@ class ProcessService:
         return await self._repo.submissions_by_uuid(uuids)
 
     async def latest_submissions(self, node_uuids: Collection[UUID]) -> dict[UUID, Submission]:
-        """{节点: 最近一次提交}；还没提交过的不在里面。"""
         return await self._repo.latest_submissions(node_uuids)
 
     async def last_activity(self, process_uuids: list[UUID]) -> dict[UUID, datetime]:
-        """每条流程最近一条事件的时间（流程列表的「更新」）。"""
         return await self._repo.last_activity(process_uuids)
 
     async def reviews(self, n: ProcessNode) -> list[tuple[ReviewRound, list[Vote]]]:
@@ -549,15 +472,12 @@ class ProcessService:
     async def open_reviews_for(
         self, uid: UUID, *, project_uuid: UUID | None = None
     ) -> list[tuple[Process, ProcessNode, ReviewRound]]:
-        """等我评审的（给「等你处理」）。不分页：只有还没表态的，处理完就不在了。"""
         return await self._repo.open_reviews_for(uid, project_uuid=project_uuid)
 
     async def waiting_counts(self, uid: UUID, project_uuids: Collection[UUID]) -> dict[UUID, int]:
-        """{项目: 有几个评审等我}；没有的不在里面。"""
         return await self._repo.waiting_counts(uid, project_uuids)
 
     async def node_context(self, node_uuid: UUID) -> NodeContext:
-        """节点协作投递时要的上下文。数字员工还没锁（第一次开工时团队没有可用的数字员工）就现在补锁。"""
         proc, n = await self._repo.node_by_uuid(node_uuid)
         if n.atlas_agent_id is None and n.status == NodeStatus.WORKING:
             table = await self.roles(proc)
@@ -568,7 +488,6 @@ class ProcessService:
         return NodeContext(proc, n)
 
     async def agent_stats(self, team_uuid: UUID) -> dict[str, AgentStats]:
-        """按数字员工汇总：正在做的节点数、完成的节点数、平均几轮通过。"""
         return await self._repo.agent_stats(team_uuid)
 
 
@@ -579,7 +498,6 @@ def _node_in(nodes: Mapping[str, ProcessNode], node_id: str) -> ProcessNode:
 
 
 def _return_target(run: Run, n: ProcessNode, rr: ReviewRound, return_to: str | None) -> str | None:
-    """驳回时打回到哪个上游；准出驳回不指定 = 本节点下一轮。"""
     if rr.stage == "admit" and not return_to:
         ups = run.deps.get(n.node_id, [])
         if len(ups) != 1:

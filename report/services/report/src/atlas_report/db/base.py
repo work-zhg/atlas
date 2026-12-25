@@ -1,11 +1,3 @@
-"""表的公共底座。表定义在各自的领域包里：rp_connection 在 connections/，rp_dataset* 在 datasets/，
-rp_dashboard、rp_chart、rp_filter、rp_dashboard_star 在 dashboards/。
-
-★ 主键约定：id 自增，只在库内用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），引用和接口都用它。
-  不建外键，引用由代码维护。
-★ 时间一律 UTC；每张表都带 tenant_uuid（TenantOwned），查询按当前企业自动过滤。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime

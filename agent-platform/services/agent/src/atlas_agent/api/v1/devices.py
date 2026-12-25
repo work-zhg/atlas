@@ -1,16 +1,3 @@
-"""我的设备（c4-model/agent/device/code-device-registry.html · DeviceRoutes）。
-
-    POST   /v1/devices/pairing           要一个配对码（10 分钟内有效、只能用一次）
-    GET    /v1/devices                   我的设备（默认设备在前），带在线状态和连接器报告
-    PATCH  /v1/devices/{id}              改名
-    POST   /v1/devices/{id}/default      设为默认
-    DELETE /v1/devices/{id}              吊销：令牌立即失效，设备网关断开它
-    GET    /v1/devices/choices           新建本机 CLI 会话时可选的电脑（?cli_type=）
-    GET    /v1/devices/{id}/projects     这台电脑每个允许目录下一层的子目录名（选已有项目）
-
-★ 只认本人：别人的设备与不存在一样 404。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated, Any, cast

@@ -1,8 +1,3 @@
-"""ViewTemplate：由目录里的表定义拼出一个企业的视图。
-
-列、中文说明照抄，条件写死企业编号。★ 企业编号只收 UUID，别的都来自目录，不拼任何外面来的文字。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +11,6 @@ from ..warehouse.model import identifier
 
 __all__ = ["ViewTemplate"]
 
-#: 企业编号在视图里不露出来：每一行都一样，报表上没有用
 _HIDDEN = "tenant_uuid"
 
 _FRESHNESS = ViewSpec(
@@ -38,7 +32,6 @@ class ViewTemplate:
         self.tables = sorted((t for t in tables if t.published), key=lambda t: t.code)
 
     def version(self) -> str:
-        """这组视图的指纹：表、列、说明有任何变化就不一样，旧的企业要补。"""
         sample = [
             [v.name, v.comment, [[c.name, c.comment] for c in v.columns], v.select]
             for v in self.render(UUID(int=0))

@@ -28,5 +28,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 在共用表里的版本降级后找不到自己的向量：先把这些库的向量重建到自己的表里再降级
     op.drop_column("kb_index_version", "shared_collection")

@@ -1,10 +1,3 @@
-"""Atlas 经模型管理平台（agent-platform/doc/design/model-design.html 第 7、9 章）：
-建智能体时创建客户端 Key、编辑器的模型列表、保存时的校验、Run 开始的检查与端点、平台服务模型。
-
-平台的内部接口用 MockTransport 顶替（FakePlatform）；模型换成记录参数的假模型（看每次调用
-连到哪、带哪把 Key）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,8 +43,6 @@ CATALOG = [
 
 
 class FakePlatform:
-    """平台的内部接口：客户端 Key（类型 + 编码 → 状态、原文、可用模型）与已登记的模型。"""
-
     def __init__(self) -> None:
         self.keys: dict[tuple[str, str], dict[str, Any]] = {}
         self.calls: list[tuple[str, str, Any]] = []
@@ -96,7 +87,6 @@ class FakePlatform:
 @pytest.fixture
 def platform(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePlatform]:
     fake = FakePlatform()
-    # 地址是系统参数（不读环境变量）：直接改设置的字段
     get_settings.cache_clear()
     monkeypatch.setattr(get_settings(), "model_platform_url", "http://platform.test")
     monkeypatch.setattr(get_settings(), "model_gateway_url", GATEWAY)
@@ -114,7 +104,6 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePlatform]:
 
 @pytest.fixture
 def calls() -> list[dict[str, Any]]:
-    """假模型被构造时的参数：spec、base_url、api_key。"""
     return []
 
 
@@ -177,7 +166,6 @@ async def test_editor_lists_registered_models_until_assigned(
     assert fresh["key"]["status"] == "none"
     assert [m["model"] for m in fresh["data"]] == ["m1", "m2", "m-title"]
     assert fresh["data"][0]["context_window"] == 131072
-    # 能不能看图：编辑器据此提示「识图」开关会不会生效
     assert [m["supports_vision"] for m in fresh["data"]] == [False, True, False]
 
     agent = await _agent(client)
@@ -190,7 +178,6 @@ async def test_editor_lists_registered_models_until_assigned(
     assert active["key"]["status"] == "active"
     assert [m["model"] for m in active["data"]] == ["m1"]
     assert active["data"][0]["is_available"] is True
-    # 平台上这个模型的线路都不能用了（如账号余额用完）：照样列出，标不可用，选择器置灰
     key = platform.keys[("Agent", agent["id"])]
     key["models"] = [{**m, "status": "unavailable"} for m in key["models"]]
     down = (await client.get("/v1/models", params={"agent_id": agent["id"]})).json()
@@ -231,14 +218,12 @@ async def test_run_waits_for_assignment_then_calls_the_gateway_with_the_agent_ke
     assert done["status"] == "succeeded", done
     main = [c for c in calls if c["spec"].max_output_tokens != 64]
     assert main and main[0]["base_url"] == GATEWAY and main[0]["api_key"] == "sk-agent"
-    # 一律走 Anthropic Messages（线路是别的格式由网关转换）
     assert main[0]["spec"].provider == "anthropic"
 
 
 async def test_title_uses_the_configured_service_model(
     client: httpx.AsyncClient, platform: FakePlatform, calls: list[dict[str, Any]]
 ) -> None:
-    # 没在平台上配好之前，设置会当场被拒
     early = await client.put(
         "/v1/service-models/title",
         json={"client_type": "Service", "client_code": "session-title", "model": "m-title"},
@@ -259,7 +244,6 @@ async def test_title_uses_the_configured_service_model(
     title_calls = [c for c in calls if c["spec"].max_output_tokens == 64]
     assert title_calls and title_calls[0]["api_key"] == "sk-title"
     assert title_calls[0]["spec"].model == "m-title"
-    # 显式关思考：DeepSeek 默认思考，64 个 token 会全花在思考块上
     assert title_calls[0]["spec"].params == {"thinking": "off"}
     thread = (await client.get(f"/v1/threads/{run['thread_id']}")).json()
     assert thread["title"] == "生成的标题"
@@ -273,10 +257,6 @@ async def test_title_uses_the_configured_service_model(
 
 
 async def test_model_calls_carry_the_session_header() -> None:
-    """主模型的端点带上会话头：网关的调用记录对得上会话，线路按会话粘。
-
-    会话 01a1f830 复盘时，网关的调用记录只能按时间窗口对账。
-    """
     from types import SimpleNamespace
     from uuid import uuid4
 

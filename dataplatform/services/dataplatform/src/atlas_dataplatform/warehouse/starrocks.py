@@ -1,13 +1,3 @@
-"""StarRocksWarehouse：四个接口的唯一实现，走 MySQL 协议连入口节点。
-
-12-22 在 4.1.9 上逐条验证过的几件事：
-★ 同一段日期不能同时有两个临时块（范围重叠会被拒）。所以开新块之前先丢掉这张表上别的临时块 ——
-  上一次尝试要是还活着，它的块没了，写不进来，等于自动作废。
-★ 临时块换上去之后就不存在了，「换过没有」看它在不在。
-★ 同一个标签第二次提交会被拒，不会算两遍。
-★ 只给视图权限的账号查得到视图，查不到底下的总表；库里新建的视图自动可读。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -38,8 +28,6 @@ __all__ = ["StarRocksWarehouse"]
 
 logger = logging.getLogger(__name__)
 
-#: 写入语句自己的上限（秒）。★ 不是任务的时长上限：卡住由执行器按「有没有进展」判断，这里只是不让
-#: 一条没人要的语句永远挂着（StarRocks 必须给一个数，最多 3 天）
 INSERT_TIMEOUT_S = 3 * 24 * 3600
 
 _LOAD_STATES = {
@@ -54,8 +42,6 @@ class StarRocksWarehouse:
 
     async def aclose(self) -> None:
         await self._db.aclose()
-
-    # ───────────────────────────── 建表、加列
 
     async def ensure(self, table: TableSpec) -> None:
         role = table.zone.owner
@@ -77,12 +63,9 @@ class StarRocksWarehouse:
         try:
             await self._db.execute(role, f"ALTER TABLE {table.ref} {adds}")
         except WarehouseError:
-            # 另一个执行器刚加过：再看一眼，还缺才算失败
             again = await self._db.query(role, f"DESC {table.ref}")
             if not {c.name for c in extra} <= {r["Field"] for r in again}:
                 raise
-
-    # ───────────────────────────── 临时块、日期块
 
     @staticmethod
     def _range(table: TableSpec, biz_date: date) -> str:
@@ -154,7 +137,6 @@ class StarRocksWarehouse:
         return Decimal(str(value or 0))
 
     async def missing(self, piece: Slice, columns: Sequence[str]) -> int:
-        # 转成文本再比：日期、数字列和空串比会报类型不对
         empty = " OR ".join(
             f"`{identifier(c)}` IS NULL OR CAST(`{c}` AS STRING) = ''" for c in columns
         )
@@ -171,8 +153,6 @@ class StarRocksWarehouse:
             f"GROUP BY {cols} HAVING COUNT(*) > 1) AS d",
         )
         return int(value or 0)
-
-    # ───────────────────────────── 写入
 
     async def insert(self, staging: Staging, select: str, label: str) -> None:
         table = staging.table
@@ -222,14 +202,11 @@ class StarRocksWarehouse:
         )
 
     async def kill(self, zone: Zone, label: str) -> None:
-        """只看得到自己账号的连接，所以要用发它的那个账号。停不掉也不要紧：它写的临时块会被丢掉。"""
         rows = await self._db.query(zone.owner, "SHOW FULL PROCESSLIST")
         mine = [int(r["Id"]) for r in rows if f"`{label}`" in str(r.get("Info") or "")]
         # 逐个：同一个标签最多一条在跑
         for conn_id in mine:
             await self._db.execute(zone.owner, f"KILL QUERY {conn_id}")
-
-    # ───────────────────────────── 企业的出口
 
     async def create_database(self, database: str) -> None:
         await self._db.execute(
@@ -274,7 +251,6 @@ class StarRocksWarehouse:
     async def drop_reader(self, account: str) -> None:
         who = identifier(account)
         await self._db.execute(WarehouseRole.ADMIN, f"DROP USER IF EXISTS '{who}'")
-        # 已经连着的也断开：账号删了，旧连接还能接着查
         rows = await self._db.query(WarehouseRole.ADMIN, "SHOW FULL PROCESSLIST")
         # 逐个：一个企业的连接数有上限（ReaderLimits）
         for conn_id in [int(r["Id"]) for r in rows if r.get("User") == who]:
@@ -282,7 +258,7 @@ class StarRocksWarehouse:
                 await self._db.execute(WarehouseRole.ADMIN, f"KILL {conn_id}")
             except WarehouseError as exc:
                 if exc.kind is not WarehouseErrorKind.REJECTED:
-                    raise  # 被拒绝 = 连接自己已经断了
+                    raise
 
     async def delete_tenant_rows(self, table: TableSpec, tenant_uuid: UUID) -> None:
         try:
@@ -290,7 +266,6 @@ class StarRocksWarehouse:
                 WarehouseRole.ADMIN, f"DELETE FROM {table.ref} WHERE tenant_uuid = '{tenant_uuid}'"
             )
         except WarehouseError as exc:
-            # 表还没建过（一次都没同步）：没有行可删
             if exc.kind is WarehouseErrorKind.REJECTED and not await self._has(table):
                 return
             raise

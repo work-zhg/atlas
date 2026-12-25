@@ -1,5 +1,3 @@
-"""删企业时清掉它的开通记录、自定义角色（角色上的操作、菜单随外键级联）。"""
-
 from __future__ import annotations
 
 from uuid import UUID

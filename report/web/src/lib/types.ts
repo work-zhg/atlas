@@ -1,7 +1,3 @@
-/**
- * 接口的返回形状：由后端生成（@atlas/api-types），这里只起页面上用的名字。
- * 只有「怎么画」归前端定（图的画法、看板样式、筛选器的显示方式）：后端原样存取，形状写在这里。
- */
 import type {
   BoardFilterOut,
   ChartDataOut,
@@ -45,10 +41,7 @@ export type {
 } from "@atlas/api-types/report";
 
 export type QueryOut = ChartDataOut | ChartFailedOut;
-/** 时间按什么分组 */
 export type Grain = NonNullable<DimRef["grain"]>;
-
-// ── 怎么画：前端定、前端用
 
 export type ChartType =
   | "Line"
@@ -64,7 +57,6 @@ export type ChartType =
   | "Kpi"
   | "Table";
 
-/** 一个指标在这张图里的显示名和格式（不设就按数据类型的默认格式） */
 export type NumberFormat = {
   type: "number" | "percent" | "bytes";
   unit?: "none" | "auto" | "k" | "w" | "yi";
@@ -87,7 +79,6 @@ export type TitleStyle = {
   weight?: number;
 };
 
-/** 参考线：折线图上画一条横线，指标卡上是超过就变红的那个数 */
 export type RefLine = { value: number; label: string };
 
 export type ChartViewSpec = {
@@ -135,5 +126,4 @@ export type Dashboard = Omit<DashboardOut, "style" | "charts" | "filters"> & {
   filters: BoardFilter[];
 };
 
-/** 接口给的看板 → 页面用的：「怎么画」的几项按上面的形状看（只有本应用写它们） */
 export const asDashboard = (d: DashboardOut) => d as Dashboard;

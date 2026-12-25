@@ -1,11 +1,3 @@
-"""应用目录（应用接入设计，c4-model/usercenter/code-catalog.html）：应用、凭据、操作、菜单、数据编码。
-
-★ 编码一律不可改（操作码 / 菜单编码 / 数据编码都写在应用代码里）。
-★ 内置应用（用户中心）：不能停用；操作与菜单只读。
-★ 应用目录归运营中心，经运营接口在 catalog_scope 里维护（api/ops.py，租户隔离设计 §3.3）。
-  角色在 roles.py，给租户开通应用在 enablement.py，按声明同步在 sync.py。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -50,8 +42,6 @@ MENU_MAX_DEPTH = 3
 
 
 class AppCounts(TypedDict):
-    """一个应用的操作、菜单、角色、数据编码各有多少。"""
-
     operations: int
     menus: int
     roles: int
@@ -66,8 +56,6 @@ class AppCatalog:
     def __init__(self, session: AsyncSession, actor: Actor) -> None:
         self.session = session
         self.actor = actor
-
-    # ───────────────────────────── 应用
 
     async def get(self, uuid: UUID) -> App:
         app = (await self.session.execute(select(App).where(App.uuid == uuid))).scalar_one_or_none()
@@ -86,14 +74,12 @@ class AppCatalog:
         return {a.uuid: a for a in rows}
 
     async def external(self, *, active_only: bool = False) -> builtins.list[App]:
-        """业务应用：不含内置的（用户中心自己）。"""
         stmt = select(App).where(App.is_builtin.is_(False)).order_by(App.id)
         if active_only:
             stmt = stmt.where(App.status == Status.ACTIVE)
         return list(await self.session.scalars(stmt))
 
     async def counts(self, app_uuids: Iterable[UUID]) -> dict[UUID, AppCounts]:
-        """每个应用的操作、菜单、角色、数据编码各有多少。"""
         ids = list(app_uuids)
 
         async def by_app(app_uuid: Any, *where: Any) -> dict[UUID, int]:
@@ -166,7 +152,6 @@ class AppCatalog:
         )
         self.session.add(app)
         await self.session.flush()
-        # ★ 接入后哪个租户都还没开通：由运营中心给租户开通（provisioning/）
         record(self.session, self.actor, "app.create", "app", app.uuid, name)
         return app, secret
 
@@ -222,10 +207,6 @@ class AppCatalog:
         return app
 
     async def _check_admin_role(self, app: App, role_uuid: UUID | None) -> UUID | None:
-        """租户管理员角色只能是这个应用自己的内置角色（所有租户共用的那一级）。
-
-        ★ 只影响以后：改了不会收回、也不会补授已经开通的租户里的授权。
-        """
         if role_uuid is None:
             return None
         ok = await self.session.scalar(
@@ -280,8 +261,6 @@ class AppCatalog:
         await self.session.flush()
         return app, secret
 
-    # ───────────────────────────── 操作
-
     async def operations(self, app_uuid: UUID) -> builtins.list[Operation]:
         return list(
             await self.session.scalars(
@@ -292,7 +271,6 @@ class AppCatalog:
         )
 
     async def op_roles(self, op_uuids: Iterable[UUID]) -> dict[UUID, builtins.list[str]]:
-        """{操作: 绑了它的角色名}；没有角色绑的不在结果里。"""
         out: dict[UUID, list[str]] = defaultdict(list)
         for op_uuid, name in await self.session.execute(
             select(RoleOperation.operation_uuid, Role.name)
@@ -370,8 +348,6 @@ class AppCatalog:
             )
         return {"roles": roles}
 
-    # ───────────────────────────── 菜单
-
     async def menus(self, app_uuid: UUID) -> builtins.list[Menu]:
         return list(
             await self.session.scalars(
@@ -409,7 +385,6 @@ class AppCatalog:
         depth = 0
         cur: UUID | None = parent_uuid
         while cur is not None:
-            # 防环：上级不能是自己或自己的下级
             if cur == self_uuid:
                 raise Invalid("MENU_PARENT_INVALID", "上级不能是自己或自己的下级")
             depth += 1
@@ -522,7 +497,6 @@ class AppCatalog:
         )
         i = siblings.index(menu)
         if i > 0:
-            # 重新编号再交换，避免 sort 重复时交换无效
             for n, m in enumerate(siblings):
                 m.sort = n
             siblings[i - 1].sort, menu.sort = menu.sort, siblings[i - 1].sort
@@ -557,8 +531,6 @@ class AppCatalog:
             )
         return {"roles": roles}
 
-    # ───────────────────────────── 数据编码
-
     async def data_types(self, app_uuid: UUID | None = None) -> builtins.list[DataType]:
         stmt = select(DataType).order_by(DataType.id)
         if app_uuid:
@@ -566,7 +538,6 @@ class AppCatalog:
         return list(await self.session.scalars(stmt))
 
     async def tenant_data_types(self) -> builtins.list[tuple[DataType, str]]:
-        """本租户用得到的数据编码（内置应用 + 已开通的应用），带应用名：数据权限页用。"""
         opened = select(TenantApp.app_uuid).where(TenantApp.status == Status.ACTIVE)
         rows = await self.session.execute(
             select(DataType, App.name)
@@ -624,10 +595,6 @@ class AppCatalog:
         return dt
 
     async def delete_data_type(self, uuid: UUID, in_use: int) -> None:
-        """in_use：所有租户用它登记了多少条数据，由入口向数据权限问来。
-
-        ★ 问完到删之间又有新登记的，由外键（uc_data_object → uc_data_type）挡住。
-        """
         dt = await self._data_type(uuid)
         if in_use:
             raise Conflict(

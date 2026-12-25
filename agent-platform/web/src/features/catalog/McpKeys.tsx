@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * API Key（参考模型管理平台的 KeysTab）：权限挂在 Key 上。每把 Key 在用户中心有自己的主体，
- * 网关判权时以它作 X-Auth-Uid。
- *
- *   用户 Key     每人一把，只能为本人申请，给 Claude Code、Cursor 这类外部客户端用。原文只在申请、
- *                重置时显示一次。申请后马上能调公开服务；私有服务要所有者或管理员给它分配权限
- *   智能体 Key   一个智能体一把（客户端类型 Agent，编码 = 智能体 id）。Atlas 建智能体时申请、删智能体时
- *                删除；管理员可以给还没有 Key 的智能体补申请。原文不在页面上显示
- */
 import { Alert, App as AntdApp, Button, Modal, Select, Tag, Typography } from "antd";
 import { type ReactNode, useState } from "react";
 
@@ -50,7 +41,6 @@ function KeysPage({ title, sub, action, children }: { title: string; sub?: strin
   return <PageFrame head={<PageHead title={title} sub={sub} extra={action} />}>{children}</PageFrame>;
 }
 
-/** 我的 Key：每人一把，在 Claude Code、Cursor 这类工具里用。管理员在这里也能看到别人的 */
 export function McpUserKeysPage() {
   return (
     <GwGate>
@@ -59,7 +49,6 @@ export function McpUserKeysPage() {
   );
 }
 
-/** 智能体 Key：一个智能体一把，建智能体时自动申请；管理员在这里给它分配能用的服务 */
 export function McpAgentKeysPage() {
   return (
     <GwGate>
@@ -87,7 +76,6 @@ function KeyMasked({ k }: { k: GwKey }) {
   );
 }
 
-/** 外部客户端的配置示例：每个服务一个地址 */
 function clientConfig(me: GwMe, names: string[], secret = "${MCP_API_KEY}"): string {
   const base = me.public_url ?? "<MCP 网关地址，请咨询管理员>";
   const servers = Object.fromEntries(
@@ -99,12 +87,9 @@ function clientConfig(me: GwMe, names: string[], secret = "${MCP_API_KEY}"): str
   return JSON.stringify({ mcpServers: servers }, null, 2);
 }
 
-/** 我的 Key 能用的服务：公开的（启用的）+ 授给它的 */
 function usable(services: GwService[]): GwService[] {
   return services.filter((s) => s.enabled && ["public", "all", "tools"].includes(s.my.scope));
 }
-
-// ═══════════════════════════════════════════════ 用户 Key
 
 function UserKeys({ me }: { me: GwMe }) {
   const { modal, message } = AntdApp.useApp();
@@ -117,9 +102,7 @@ function UserKeys({ me }: { me: GwMe }) {
   const [secret, setSecret] = useState<{ title: string; value: string }>();
   const [assigning, setAssigning] = useState<GwKey>();
   const own = myQ.data ?? null;
-  // 能给 Key 分配权限的人：管理员，或至少是一个私有服务的所有者
   const canAssign = me.can_manage || me.owns_all || me.owned_services.length > 0;
-  // 管理员看得到所有人的（后端把自己那把排在最前）；其他人只有自己的
   const rows = me.can_manage ? (allQ.data?.data ?? []) : own ? [own] : [];
   const services = usable(servicesQ.data ?? []);
 
@@ -286,7 +269,6 @@ function UserKeys({ me }: { me: GwMe }) {
             </Button>
           }
         >
-          {/* antd 的 copyable 在 http 下会回落到 execCommand（112 不是 HTTPS，浏览器的剪贴板接口不可用） */}
           <Typography.Paragraph copyable={{ text: secret.value }} className={styles.code} style={{ marginBottom: 0 }}>
             {secret.value}
           </Typography.Paragraph>
@@ -298,8 +280,6 @@ function UserKeys({ me }: { me: GwMe }) {
     </KeysPage>
   );
 }
-
-// ═══════════════════════════════════════════════ 智能体 Key（管理员）
 
 function AgentKeys() {
   const { modal, message } = AntdApp.useApp();
@@ -423,14 +403,12 @@ function AgentKeys() {
   );
 }
 
-/** 给还没有 Key 的智能体补申请（例如接入前就建好的）。智能体在 Atlas 里按名字搜，一次给一页 */
 function NewAgentKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (k: GwKey) => void }) {
   const { message } = AntdApp.useApp();
   const { createClient } = useGwKeyActions();
   const [keyword, setKeyword] = useState("");
   const agentsQ = useAgentSearch(useDebounced(keyword.trim(), 300));
   const found = agentsQ.data ?? [];
-  // 这一页里谁已经有 Key 了：一次问网关
   const takenQ = useGwKeyOptions(
     { key_type: "client", client_code: found.map((a) => a.id), limit: 200 },
     found.length > 0,

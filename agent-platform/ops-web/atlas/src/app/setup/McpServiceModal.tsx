@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 新企业要登记的一个 MCP 服务：和 Atlas「接入服务」同一套表单零件（@atlas/mcp-forms-ui），
- * 原来是手写 MCP 网关登记文件的 JSON（Demo 式代码排查 2026-12-17 #15）。
- *
- * ★ 这里不能「发现」工具：发现要替企业连上游，运营中心没有这条路。MCP 服务开通时读全部工具；
- *   导入 OpenAPI、gRPC 照服务的接口文档填要用的接口；手工接口逐个定义。
- * ★ 密钥读出来只有末 4 位：类型没变、没填 = 沿用原来的（按服务标识对，所以改了标识要重填）。
- */
 import { DataTable, RowActions } from "@atlas/ui";
 import {
   type Connection,
@@ -41,7 +33,6 @@ import { useState } from "react";
 import type { McpService, McpServiceDraft, McpTool } from "@/lib/types";
 
 const NAME = /^[a-z][a-z0-9-]{1,23}$/;
-/** 模型看到的是「服务标识__工具名」：各家模型工具名规则的共同子集（MCP 网关 catalog/definitions.py） */
 const MODEL_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const SELECTED_PLACEHOLDER: Record<GwKind, string> = {
   mcp: "",
@@ -56,9 +47,7 @@ export function McpServiceModal({
   onCancel,
   onSave,
 }: {
-  /** null = 新加 */
   initial: McpService | null;
-  /** 别的服务已经用了的标识 */
   taken: string[];
   busy: boolean;
   onCancel: () => void;
@@ -74,7 +63,6 @@ export function McpServiceModal({
   const [connection, setConnection] = useState<Connection>(
     initial ? connectionOf(initial.kind, initial.connection) : emptyConnection("rest"),
   );
-  // 原来的凭据：末 4 位当提示（类型没变、留空 = 沿用）
   const saved: GwCredential | undefined = initial
     ? { ...initial.credential, hint: initial.secret_tail || null }
     : undefined;
@@ -245,7 +233,6 @@ function ToolModal({
   value: McpTool;
   isNew: boolean;
   baseUrl: string;
-  /** 服务标识：工具名连上它不能超长 */
   service: string;
   taken: string[];
   onCancel: () => void;

@@ -1,27 +1,3 @@
-"""索引处理器的 transform 部分（参考 Dify core/rag/index_processor/processor/）。
-
-    text_model          ParagraphIndexProcessor    清洗 → 切分；每段一个向量
-                                                   mode=structure：按标题切小节（segment/structure.py）
-    hierarchical_model  ParentChildIndexProcessor  父块 → 子块；只有子块进向量库。父块切法：
-                                                   structure 按标题小节（默认）/ paragraph 按规则 /
-                                                   full_doc 整篇
-
-load（写向量库）在 document/runner.py：它要和库表、向量库一起做，放这里会让纯计算层碰 IO。
-
-处理规则（kb_process_rule.rules，同 Dify）：
-    {
-      "pre_processing_rules": [{"id": "remove_extra_spaces", "enabled": true},
-                               {"id": "remove_urls_emails", "enabled": false}],
-      "segmentation": {"separator": "\\n\\n", "max_tokens": 500, "chunk_overlap": 50},
-      "parent_mode": "structure" | "paragraph" | "full_doc",   # 仅 hierarchical
-      "structure": {"max_heading_level": 3, "max_length": 3000, "min_length": 0},  # 按标题时
-      "subchunk_segmentation": {"separator": "\\n", "max_tokens": 200, "chunk_overlap": 0}
-    }
-★ 字段名 max_tokens 沿用 Dify，但按字符计（见 splitter.py）。
-★ 按标题切出的分段带 metadata.title_path（标题路径），子块带 metadata.context（建向量时的前缀：
-  标题路径 + 表头）—— 存储的正文都是原文。
-"""
-
 from __future__ import annotations
 
 import copy
@@ -49,24 +25,17 @@ HIERARCHICAL_DEFAULT_RULES: ProcessRules = {
         {"id": "remove_urls_emails", "enabled": False},
     ],
     "segmentation": {"separator": "\n\n", "max_tokens": 1024, "chunk_overlap": 0},
-    # ★ 默认按标题小节切父块：没有标题的文档会自动退回按段落打包。
-    #   默认不合并短小节（min_length=0）：匹配靠子块，父块短一点没有坏处，
-    #   而合并会让「一个项目一个父块」不成立
     "parent_mode": "structure",
     "structure": {"max_heading_level": 3, "max_length": 3000, "min_length": 0},
     "subchunk_segmentation": {"separator": "\n", "max_tokens": 300, "chunk_overlap": 0},
 }
 
-#: 通用分段按标题切时的默认值。★ 一段要整体进向量模型（bge 输入上限 512 token），上限比父块小
 STRUCTURE_TEXT_DEFAULTS: StructureRule = {
     "max_heading_level": 3,
     "max_length": 800,
     "min_length": 200,
 }
 
-#: 通用分段的「自动」：按文档结构切 —— 有标题（Markdown / Word 标题，或第 X 章 / 第 X 条）按标题和
-#: 条款切，没有标题就按段落打包；短的同级小节合并、超长的在单元边界再切。
-#: ★ 不再用 Dify 的「按换行切、500 字」：那样一行一段，条款被切碎、标题和正文分家
 AUTOMATIC_RULES: ProcessRules = {
     "pre_processing_rules": [
         {"id": "remove_extra_spaces", "enabled": True},
@@ -114,22 +83,15 @@ def _structure(raw: Any, *, defaults: StructureRule, max_length: int) -> Structu
         "max_heading_level": level,
         "max_length": size,
         "min_length": small,
-        # 语义分段（§5.1）：超长小节在相邻段落向量相似度最低处切开，而不是按长度硬切
         "semantic_split": bool(cfg.get("semantic_split", False)),
     }
 
 
 class Chunker:
-    """DocIR → 父块（带子块）的入口：按分段结构和处理规则选切法。纯计算，预览和入库都走这里。"""
-
     @staticmethod
     def normalize_rule(
         mode: str, rules: dict[str, Any] | None, *, doc_form: DocForm, max_length: int
     ) -> tuple[RuleMode, ProcessRules]:
-        """校验并补全处理规则，返回 (mode, rules)。doc_form 决定允许的 mode。
-
-        rules.parser（§4.2）：auto（按格式路由，默认）| text（只抽纯文本）；默认值不写进规则。
-        """
         from ..parse import PARSER_OPTIONS
 
         parser = (rules or {}).get("parser") or "auto"
@@ -148,7 +110,6 @@ class Chunker:
         rules: ProcessRules,
         preview_limit: int | None = None,
     ) -> list[Document]:
-        """解析结果 → 分段（父子模式带 children）。preview_limit：预览时最多出几段。"""
         if doc_form == "text_model" and "structure" in rules:
             return _structure_nodes(
                 documents, rules, child_max_length=0, preview_limit=preview_limit
@@ -210,11 +171,6 @@ class Chunker:
         embed: Embed | None = None,
         doc_title: str | None = None,
     ) -> list[Document]:
-        """DocIR → 分段。按结构分段时直接用块的结构（并带上 source_locator）；
-        其余模式按页渲染成文本后走原来的切分（分段带页码）。
-
-        embed：语义分段要用的向量化函数（处理规则开了 semantic_split 才会用到）。
-        """
         source = str(ir.meta.get("source") or "")
         title = doc_title if doc_title is not None else doc_title_of(ir)
         child_len = _structured(doc_form, rules)
@@ -313,7 +269,6 @@ def _splitter(seg: SegmentationRule) -> RecursiveSplitter:
 
 
 def _strip_leading_punct(text: str) -> str:
-    """去掉切分残留在开头的句号（同 Dify）。"""
     text = text.strip()
     if text.startswith((".", "。")):
         text = text[1:].strip()
@@ -358,7 +313,6 @@ def _parent_nodes(
     preview_limit: int | None,
     doc_title: str = "",
 ) -> list[Document]:
-    """父块 → 分段。向量化前缀（context）= 文档标题 + 标题路径（上下文补全 L1，§5.3）。"""
     out: list[Document] = []
     for p in parents:
         md: dict[str, Any] = {
@@ -396,10 +350,6 @@ def _structure_nodes(
     child_max_length: int,
     preview_limit: int | None,
 ) -> list[Document]:
-    """按标题小节切（segment/structure.py）。child_max_length=0 时不切子块（通用分段）。
-
-    多页 / 多段解析结果先拼成一篇：小节可以跨页。
-    """
     text = clean("\n\n".join(d.page_content for d in documents), rules)
     opts = _structure_opts(rules, child_max_length)
     meta = dict(documents[0].metadata) if documents else {}
@@ -410,11 +360,7 @@ def _structure_nodes(
     return _parent_nodes(parents, opts, meta, preview_limit=preview_limit)
 
 
-# ───────────────────────────────────────────── DocIR 入口（§4.1）
-
-
 def _clean_blocks(ir: DocIR, rules: ProcessRules) -> list[Block]:
-    """清洗规则作用到每个块的文本上；表格单元格不动（列名与数字不该被改写）。"""
     out = []
     for b in ir.blocks:
         if b.type in ("table", "image") or not b.text:
@@ -425,7 +371,6 @@ def _clean_blocks(ir: DocIR, rules: ProcessRules) -> list[Block]:
 
 
 def _structured(doc_form: DocForm, rules: ProcessRules) -> int | None:
-    """按结构分段时返回子块长度（0 = 不切子块）；不按结构分段返回 None。"""
     if doc_form == "text_model" and "structure" in rules:
         return 0
     if doc_form == "hierarchical_model" and rules.get("parent_mode") == "structure":
@@ -434,7 +379,6 @@ def _structured(doc_form: DocForm, rules: ProcessRules) -> int | None:
 
 
 def doc_title_of(ir: DocIR, fallback: str = "") -> str:
-    """文档标题：解析器给出的标题 → 文件名去掉扩展名。"""
     title = str(ir.meta.get("title") or "").strip()
     if title:
         return title

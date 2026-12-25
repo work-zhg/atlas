@@ -1,5 +1,3 @@
-"""记忆管理接口的形状（doc/memory-design.html §7）。"""
-
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal, TypedDict
@@ -32,7 +30,6 @@ __all__ = [
 ]
 
 
-#: 谁写的：用户亲自、Agent、会话后补记
 type MemorySource = Literal["user", "agent", "backfill"]
 type EntryStatus = Literal["active", "deleted"]
 
@@ -41,12 +38,10 @@ class TopicOut(BaseModel):
     scope: str
     code: str
     description: str
-    #: 常驻：主题的全部条目每次对话都放进系统提示词
     resident: bool
     version: int
     entry_count: int
     char_count: int
-    #: 超过了 Atlas 的主题大小上限（软上限：下次会话后补记时拆小）
     over_limit: bool
 
 
@@ -59,11 +54,8 @@ class EntryOut(BaseModel):
     number: int
     content: str
     topic: str | None
-    #: 信息成立的时间
     occurred_at: str
-    #: 没记的为空
     source: MemorySource | None
-    #: 出处，例如 {"thread": 会话 id, "run": run id}
     origin: dict[str, Any] | None = None
     status: EntryStatus
     superseded_by: int | None = None
@@ -83,7 +75,6 @@ class EntryListOut(BaseModel):
 
 class EntryDetailOut(BaseModel):
     entry: EntryOut
-    #: 演变过程：取代链上的全部条目（按编号）
     chain: list[EntryOut]
 
 
@@ -95,7 +86,6 @@ class TopicPatch(BaseModel):
 class EntryCreate(BaseModel):
     topic: str = Field(min_length=1, max_length=64)
     content: str = Field(min_length=1)
-    #: 主题不存在时新建它：必填描述
     topic_description: str | None = None
     resident: bool = False
 
@@ -104,7 +94,6 @@ class EntryUpdate(BaseModel):
     """更正：用新内容取代这一条（来源记为用户亲自，补记不会改动它）。"""
 
     content: str = Field(min_length=1)
-    #: 换到哪个主题；不给 = 原主题
     topic: str | None = None
 
 
@@ -129,7 +118,6 @@ class PurgeOut(BaseModel):
 
 class RevisionOut(BaseModel):
     id: str
-    #: 写入、撤销、恢复、换主题、拆主题
     kind: Literal["write", "undo", "restore", "move", "split"]
     topic: str | None
     removed: list[int]
@@ -148,7 +136,6 @@ class RevisionListOut(BaseModel):
 
 
 class MemorySettingsOut(BaseModel):
-    #: 暂停：两条写入路径都停止写入；已有记忆照常常驻、照常可以加载
     paused: bool
     enabled: bool
 
@@ -162,11 +149,9 @@ class BackfillWritten(TypedDict):
 
     scope: str
     topic: str
-    #: 只删没写时为空
     number: int | None
     content: str
     removed: list[int]
-    #: 撤销用
     revision: str | None
 
 
@@ -183,7 +168,6 @@ class BackfillOut(BaseModel):
     thread_id: UUID
     created_at: str
     seen_at: str | None
-    #: 按当时的写法存的，不校验
     written: Annotated[list[BackfillWritten], SkipValidation]
     split: Annotated[list[BackfillSplit], SkipValidation]
 
@@ -193,10 +177,8 @@ class BackfillListOut(BaseModel):
 
 
 class BackfillSeenOut(BaseModel):
-    #: 标了几条
     updated: int
 
 
 class BackfillSeenIn(BaseModel):
-    #: 不给 = 全部标为已看
     ids: list[UUID] | None = None

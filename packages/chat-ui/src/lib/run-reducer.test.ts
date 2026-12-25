@@ -1,8 +1,3 @@
-/**
- * 会话流的去重、补缺口与重连游标（run-reducer 的 applyEvent / resumeCursor）。
- *
- * 用一个前端不渲染的事件类型：只走序号那一段逻辑（规则 3：未知类型只推进 lastSeq）。
- */
 import { describe, expect, it } from "vitest";
 
 import type { AnyTraceEvent } from "./events";
@@ -31,7 +26,6 @@ describe("applyEvent 的序号", () => {
   });
 
   it("跳过的序号记下，晚到时照收，收过就不再要", () => {
-    // ★ 终态 / 挂起事件先领序号、落库后才发布：父 run 的 run.suspended 比子 run 的头几条小、却晚到
     let state = feed(4, 5, 8);
     expect(state.lastSeq).toBe(8);
     expect(state.missingSeqs).toEqual([6, 7]);
@@ -65,7 +59,6 @@ describe("resumeCursor", () => {
 
 describe("思考（thinking.delta / thinking.completed）", () => {
   let n = 0;
-  /** 第 sec 秒发生的事件（服务端时间） */
   function at(sec: number, type: string, data: Record<string, unknown> = {}, runId = "r1"): AnyTraceEvent {
     n += 1;
     return {

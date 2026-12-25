@@ -1,12 +1,3 @@
-"""记忆服务（atlas-memory）的客户端（doc/memory-design.html §3）。
-
-★ 只经 HTTP，不 import atlas_memory（import-linter 守着）。
-★ 实例由「作用域编码 + 关联主键」定位，都是接口参数：关联主键由 Atlas 按会话确定（ScopeRef），
-  Agent 和抽取模型都不能指定（§4.1）。
-★ 调用用户一律是会话所属用户（as_user）：X-Uid = X-Auth-Uid = 它。不用本轮的出站身份 ——
-  以 Agent 为权限的数字员工对使用者的记忆没有权限（§4.1）。租户照常透传。
-"""
-
 from __future__ import annotations
 
 import json
@@ -27,7 +18,6 @@ from ..outbound import caller_app, current_identity
 
 logger = logging.getLogger(__name__)
 
-#: 记忆服务一次最多加载多少个主题（它的 TOPIC_BATCH_MAX）
 _TOPIC_BATCH = 200
 
 __all__ = [
@@ -42,14 +32,10 @@ __all__ = [
 
 
 class MemoryUnavailable(CapabilityUnavailable):
-    """记忆服务（或它背后的用户中心）暂不可用。调用方把它当作「本会话暂时不用记忆」。"""
-
     system_fault = True
 
 
 class MemoryRejected(Exception):
-    """记忆服务按规则拒绝了请求（4xx）。code 是服务端给的机器可读错误码。"""
-
     def __init__(self, status: int, code: str, message: str, context: dict[str, Any]) -> None:
         super().__init__(message)
         self.status = status
@@ -60,14 +46,6 @@ class MemoryRejected(Exception):
 
 @dataclass(frozen=True)
 class ScopeRef:
-    """Atlas 用到的一个作用域实例。
-
-    name  Atlas 侧的名字（工具参数、版本表、来源说明里用）：user
-    code  记忆服务里的作用域编码（配置项 memory_user_scope）
-    key   关联主键 —— 按会话确定
-    label 给模型和用户看的名字
-    """
-
     name: str
     code: str
     key: dict[str, str]
@@ -90,7 +68,6 @@ class MemoryTopic:
 
     @property
     def resident(self) -> bool:
-        """常驻标记记在扩展属性里（§4.2）。"""
         return self.attrs.get("resident") is True
 
     @classmethod
@@ -161,8 +138,6 @@ class MemoryClient:
         self._timeout = timeout_s
         self._transport = transport
 
-    # ── 底层
-
     @staticmethod
     def _headers(as_user: UUID | str) -> dict[str, str]:
         uid = str(as_user)
@@ -171,7 +146,6 @@ class MemoryClient:
         if ident is not None and ident.tenant_id:
             headers["X-Tenant-Id"] = ident.tenant_id
         elif (tenant := TenantScope.current()) is not None:
-            # 后台任务（会话后补记）没有出站身份：用它进入的租户
             headers["X-Tenant-Id"] = str(tenant)
         return headers
 
@@ -210,18 +184,13 @@ class MemoryClient:
     def _topic_path(scope: ScopeRef, code: str) -> str:
         return f"{scope.path}/topics/{quote(code, safe='')}"
 
-    # ── 实例
-
     async def register(self, scope: ScopeRef, *, owner: UUID | str) -> dict[str, Any]:
-        """登记实例归属（幂等）。记忆服务去用户中心写第一个 Owner（§3.7）。"""
         return await self._call(
             "POST", f"{scope.path}/register", as_user=owner, body={"owner_uid": str(owner)}
         )
 
     async def purge_instance(self, scope: ScopeRef, *, as_user: UUID | str) -> None:
         await self._call("DELETE", scope.path, as_user=as_user)
-
-    # ── 主题
 
     async def catalog(self, scope: ScopeRef, *, as_user: UUID | str) -> list[MemoryTopic]:
         data = await self._call("GET", f"{scope.path}/topics", as_user=as_user)
@@ -230,7 +199,6 @@ class MemoryClient:
     async def load_many(
         self, scope: ScopeRef, codes: Iterable[str], *, as_user: UUID | str
     ) -> dict[str, list[MemoryEntry]]:
-        """主题编码 → 全部有效条目，一次取完；已不存在的主题不在结果里。"""
         wanted = list(dict.fromkeys(codes))
         out: dict[str, list[MemoryEntry]] = {}
         for start in range(0, len(wanted), _TOPIC_BATCH):
@@ -305,8 +273,6 @@ class MemoryClient:
             body={"expected_version": expected_version, "groups": groups},
         )
 
-    # ── 写入
-
     async def write(
         self,
         scope: ScopeRef,
@@ -320,7 +286,6 @@ class MemoryClient:
         idempotency_key: str | None,
         as_user: UUID | str,
     ) -> dict[str, Any]:
-        """一次写入：删除若干 + 至多新增一条（§3.5）。返回记忆服务的结果原样。"""
         return await self._call(
             "POST",
             f"{scope.path}/writes",
@@ -345,8 +310,6 @@ class MemoryClient:
             as_user=as_user,
             body={"entries": entries, "to_topic": to_topic},
         )
-
-    # ── 条目与修订
 
     async def entries(
         self,
@@ -431,7 +394,6 @@ class MemoryClient:
 
 
 def make_memory_client(settings: Any) -> MemoryClient | None:
-    """没接入记忆服务就返回 None —— 调用方据此完全跳过记忆（不回落任何假实现）。"""
     if not settings.memory_base_url:
         return None
     return MemoryClient(settings.memory_base_url, timeout_s=settings.memory_timeout_s)

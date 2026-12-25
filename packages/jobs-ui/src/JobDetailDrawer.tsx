@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 详情抽屉：这个任务在每个实例上的运行情况，一个实例一行（个数就是副本数，不分页）。
- * 数据跟着列表每 5 秒刷新，不单独请求。
- */
 import { DataTable } from "@atlas/ui";
 import { Alert, Button, Drawer, type TableColumnType, Typography } from "antd";
 

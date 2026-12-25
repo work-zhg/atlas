@@ -1,8 +1,3 @@
-"""本机日志（AuditLog）：平台在这台电脑上做过的事。
-
-开会话、拒绝、结束、每次远程读文件都记一行；电脑主人用 atlas-connect log 查看。
-"""
-
 from __future__ import annotations
 
 import time

@@ -1,22 +1,3 @@
-"""模型市场的接口（c4-model/modelgateway/code-market.html · MarketRouter、MarketOpsRoutes）。
-
-企业侧（/api/v1/market，登录态，经 API 网关）：
-    GET    /market/models                 上架中的 + 本企业已添加的（包括后来下架的）；谁都能看
-    POST   /market/adoptions              添加到本企业（选谁能选）；要模型管理员
-    PATCH  /market/adoptions/{id}         改谁能选、在本企业停用 / 启用；要模型管理员
-    DELETE /market/adoptions/{id}         移除；要模型管理员
-
-运营侧（/ops/v1/market，只给运营中心：验运营签名，经系统代理转发）：
-    GET        /market/providers（上架时选供应商）
-    GET|POST   /market/models · GET|PUT|DELETE /market/models/{id}
-    POST       /market/models/probe（保存前测试连接）· /market/models/{id}/probe
-    POST       /market/models/{id}/delist|relist|disable|enable · /offer
-    GET        /market/tenants/{t}/adoptions · PATCH|DELETE /market/tenants/{t}/adoptions/{id}
-
-★ 上游（地址、密钥）只在运营侧返回，密钥只显示末 4 位；企业侧看不到上游。
-★ 不给统计：添加了多少企业、调用了多少次都不在这里。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -60,9 +41,6 @@ __all__ = ["MarketOpsRoutes", "MarketRouter"]
 MarketRouter = APIRouter(prefix="/api/v1/market", tags=["market"])
 
 
-# ───────────────────────────── 视图
-
-
 class LimitIO(BaseModel):
     rpm: int | None = Field(default=None, ge=1)
     concurrency: int | None = Field(default=None, ge=1)
@@ -74,7 +52,6 @@ class AdoptionOut(BaseModel):
     enabled: bool
     source: AdoptionSource
     created_at: datetime
-    #: 本企业生效的上限（运营人员单独调过就是调过的）
     limit: LimitIO
     limit_overridden: bool = False
 
@@ -91,9 +68,7 @@ class MarketModelOut(BaseModel):
     status: MarketStatus
     status_text: str
     delist_reason: str | None = None
-    #: 每个企业的默认上限
     limit: LimitIO
-    #: 本企业添加了没有、怎么添加的
     adoption: AdoptionOut | None = None
 
 
@@ -103,9 +78,7 @@ class UpstreamOut(BaseModel):
     upstream_model: str
     egress: Egress
     first_content_timeout_s: int | None = None
-    #: 参数写法（gw_param_style.code）
     param_style: str = "standard"
-    #: 密钥末 4 位
     secret_masked: str | None = None
     checked_at: datetime | None = None
     check_error: str = ""
@@ -176,9 +149,6 @@ def _ops_out(m: GwMarketModel) -> OpsMarketModelOut:
     )
 
 
-# ───────────────────────────── 企业侧
-
-
 class AdoptIn(BaseModel):
     market_model_id: UUID
     visibility: Visibility = "public"
@@ -190,7 +160,6 @@ class AdoptionPatch(BaseModel):
 
 
 async def _refresh_keys(session: AsyncSession, keys: Any) -> None:
-    """添加、停用、移除了市场模型：本企业勾选了它的 Key 重算有效模型。"""
     await keys.refresh_after(await keys_to_refresh(session))
 
 
@@ -242,9 +211,6 @@ async def remove_adoption(
     return {"removed": True}
 
 
-# ───────────────────────────── 运营侧
-
-
 class MarketModelIn(BaseModel):
     """上架、编辑。name 只在上架时给，之后不能改。"""
 
@@ -256,11 +222,9 @@ class MarketModelIn(BaseModel):
     provider: str = Field(min_length=1, max_length=64)
     endpoints: dict[str, str]
     upstream_model: str = Field(min_length=1, max_length=200)
-    #: 不传 = 不改；空串 = 清掉（自部署可以没有密钥）
     secret: str | None = None
     egress: Egress = Egress.DIRECT
     first_content_timeout_s: int | None = Field(default=None, ge=1, le=600)
-    #: 参数写法（编码）；不填 = 供应商的默认写法
     param_style: str = Field(default="", max_length=64)
     default_adopt: bool = False
     limit: LimitIO = Field(default_factory=LimitIO)
@@ -278,14 +242,12 @@ class MarketModelPatch(BaseModel):
     upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
     secret: str | None = None
     egress: Egress | None = None
-    #: 传 null = 用默认的超时
     first_content_timeout_s: int | None = Field(default=None, ge=1, le=600)
     param_style: str | None = Field(default=None, max_length=64)
     default_adopt: bool | None = None
     limit: LimitIO | None = None
 
     def onto(self, m: GwMarketModel) -> MarketModelIn:
-        """现在的配置 + 传了的字段 → 完整的一份，和上架走同样的校验。"""
         now = {
             "display_name": m.display_name or m.name,
             "description": m.description,
@@ -367,7 +329,6 @@ def _service(request: Request, session: AsyncSession) -> MarketService:
 
 
 async def _ops_stamp(request: Request) -> OperatorStamp:
-    """先验运营中心的签名（app.state.ops_guard，api/app.py 挂运营接口时放上去）。"""
     return await request.app.state.ops_guard.verify(request)
 
 
@@ -375,11 +336,8 @@ Stamp = Annotated[OperatorStamp, Depends(_ops_stamp)]
 
 
 class MarketOpsRoutes:
-    """运营侧（/ops/v1/market）：运营中心经系统代理调，先验运营签名。"""
-
     @staticmethod
     def router() -> APIRouter:
-        """运营侧：挂在 /ops/v1 下，每个请求先验运营签名。"""
         r = APIRouter(prefix="/ops/v1/market", tags=["ops-market"])
 
         @r.get("/providers", response_model=list[ProviderOut])
@@ -512,7 +470,6 @@ class MarketOpsRoutes:
             session: PlatformSession,
         ) -> dict[str, bool]:
             await _service(request, session).revoke(tenant_id, adoption_id, actor=stamp.who)
-            # 这个企业勾选了它的 Key 马上重算有效模型（不等定时任务）
             st = request.app.state
             with TenantScope.enter(tenant_id):
                 keys = KeyService(

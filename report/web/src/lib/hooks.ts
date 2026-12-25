@@ -1,10 +1,8 @@
-/** 接口的读取（react-query）。写操作就在各页面里用 api.* 再 invalidate。 */
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
 import { asDashboard, type DashboardView, type Visibility } from "./types";
 
-/** 当前的人。401 = 没登录；403 APP_FORBIDDEN = 没开通报表平台 */
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
 }
@@ -13,14 +11,12 @@ export interface DashboardQuery {
   view?: DashboardView;
   group?: string;
   q?: string;
-  /** 只要我能改的 */
   editable?: boolean;
   sort?: "group" | "updated";
   page?: number;
   size?: number;
 }
 
-/** 看板列表的一页：筛选、翻页都在服务端 */
 export function useDashboards(query: DashboardQuery = {}, enabled = true) {
   return useQuery({
     queryKey: ["dashboards", "page", query],
@@ -30,14 +26,12 @@ export function useDashboards(query: DashboardQuery = {}, enabled = true) {
   });
 }
 
-/** 各分类、各分组有几个看板 */
 export function useDashboardSummary() {
   return useQuery({ queryKey: ["dashboards", "summary"], queryFn: () => api.get("/dashboards/summary") });
 }
 
 const FEED_SIZE = 50;
 
-/** 左侧栏用的看板列表：按分组排，往下「显示更多」 */
 export function useDashboardFeed(q: string) {
   return useInfiniteQuery({
     queryKey: ["dashboards", "feed", q],
@@ -59,7 +53,6 @@ export function useDashboard(id: string | undefined) {
 export interface DatasetQuery {
   conn?: string;
   visibility?: Visibility;
-  /** yes = 只要我能看数据的 */
   readable?: "yes";
   q?: string;
   sort?: "name" | "updated";
@@ -67,7 +60,6 @@ export interface DatasetQuery {
   size?: number;
 }
 
-/** 数据集列表的一页：筛选、翻页都在服务端 */
 export function useDatasets(query: DatasetQuery = {}, enabled = true) {
   return useQuery({
     queryKey: ["datasets", "page", query],
@@ -77,7 +69,6 @@ export function useDatasets(query: DatasetQuery = {}, enabled = true) {
   });
 }
 
-/** 一共几个数据集、分布在哪些分析库 */
 export function useDatasetSummary() {
   return useQuery({ queryKey: ["datasets", "summary"], queryFn: () => api.get("/datasets/summary") });
 }

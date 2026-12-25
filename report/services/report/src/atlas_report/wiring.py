@@ -1,11 +1,3 @@
-"""组合根：进程级共享的东西（用户中心网关和授权快照缓存、KMS 客户端、Redis、分析库连接池、
-取数缓存、系统参数、定时任务），以及按一个会话装出各领域的服务。入口（接口、运维命令、定时任务）
-都从这里取。
-
-★ 领域之间的扩展点在这里接：分析库删除前问「还有没有数据集在用」（ConnectionUsage）
-  由数据集领域实现。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -43,7 +35,6 @@ __all__ = ["Report"]
 
 
 def _kms_headers() -> dict[str, str]:
-    """透传企业：只进 KMS 的审计。"""
     return tenant_headers() if TenantScope.current() else {}
 
 
@@ -75,7 +66,6 @@ class Report:
         params: Params | None = None,
         sessions: async_sessionmaker[AsyncSession] | None = None,
     ) -> Report:
-        """uc_transport、kms、redis、resolver、params 可注入（测试）。"""
         sessions = sessions or get_sessionmaker()
         uc = UserCenterGateway(
             settings.uc_base_url,
@@ -131,13 +121,10 @@ class Report:
             await self.redis_rt.aclose()
 
     def now(self) -> datetime:
-        """平台时区的现在：看板时间筛选按它算「今年」「近 7 天」「最近 1 小时」。"""
         return datetime.now(ZoneInfo(self.settings.timezone))
 
     def schema_job(self) -> SchemaCheckJob:
         return SchemaCheckJob(self.sessions, self.datasets, self.params.load)
-
-    # ── 按会话装出各领域
 
     def connections(self, session: AsyncSession) -> ConnectionService:
         return ConnectionService(

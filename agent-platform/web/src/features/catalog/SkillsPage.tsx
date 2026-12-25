@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 技能管理（prototype/atlas-v2.html「技能」页；doc/skill-mcp-backend-design.html §5–§7）。
- *
- * 数据来自两边，各管各的：
- *   技能应用（/api/v1/skills）   内容、版本、扫描结果、审查、状态 —— 可写（按技能应用的操作码）
- *   运行时（/v1/skills/*）       被谁引用、近 7 天加载 —— 只读
- */
 import {
   CardGrid,
   CountFilter,
@@ -56,7 +49,6 @@ const SOURCE_LABEL: Record<string, string> = {
   market: "技能市场",
 };
 
-/** 左侧菜单的三个入口：技能广场（已发布）/ 我上传的 / 待审查 */
 export type SkillsView = "market" | "mine" | "review";
 
 const VIEW_TITLE: Record<SkillsView, string> = { market: "技能广场", mine: "我上传的", review: "待审查" };
@@ -81,7 +73,6 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
   const [keyword, setKeyword] = useState("");
   const [source, setSource] = useState("");
   const [sort, setSort] = useState<"uses" | "updated">("uses");
-  /** 打开详情抽屉的技能 */
   const [selected, setSelected] = useState<string>();
   const [uploading, setUploading] = useState(false);
 
@@ -105,7 +96,6 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
     if (view === "review") return !!r.pending;
     return !!r.skill.mine;
   });
-  // 广场默认按使用量排：用的智能体越多越靠前
   if (view === "market")
     visible.sort((a, b) =>
       sort === "uses"
@@ -266,7 +256,6 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
               title: "7 天加载",
               width: 90,
               render: (_, r) => (
-                // 长期为 0：不报错，但一直占着索引预算 —— 标出来该复查描述或下掉
                 <span style={{ color: r.loads7d === 0 && r.references > 0 ? "var(--warning)" : undefined }}>
                   {r.loads7d}
                 </span>
@@ -283,8 +272,6 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
   );
 }
 
-// ═══════════════════════════════════════════════ 详情
-
 function SkillDrawer({ slug }: { slug: string }) {
   const skillQ = useSkill(slug);
   if (skillQ.data) return <SkillDetail skill={skillQ.data} />;
@@ -298,7 +285,6 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
     (b.version ?? Number.MAX_SAFE_INTEGER) - (a.version ?? Number.MAX_SAFE_INTEGER) ||
     b.created_at.localeCompare(a.created_at),
   );
-  // 先看待审查的上传，没有就看最新发布的一版
   const [versionId, setVersionId] = useState<string>(
     (ordered.find((v) => v.status === "pending_review") ?? ordered.find((v) => v.version != null) ?? ordered[0])?.id ?? "",
   );
@@ -309,7 +295,6 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
   const usageQ = useSkillUsage(7);
   const review = useReviewSkill();
   const action = useSkillAction();
-  // 审查、停用、下架、重新检查都要 skill:review（只是体验，权限在技能应用的接口上）
   const canReview = !!useSkMe().data?.can_review;
 
   if (!version) return null;
@@ -544,8 +529,6 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
   );
 }
 
-// ═══════════════════════════════════════════════ 上传
-
 function UploadModal({
   open,
   onClose,
@@ -558,7 +541,6 @@ function UploadModal({
   const { message } = AntdApp.useApp();
   const upload = useUploadSkill();
   const [file, setFile] = useState<File>();
-  // 产品自带的技能走技能市场，这里只能传本团队的或第三方的（都要审核）
   const [source, setSource] = useState("tenant");
   const [origin, setOrigin] = useState("");
   const err = upload.error as ApiError | null;
@@ -599,7 +581,7 @@ function UploadModal({
         beforeUpload={(f) => {
           setFile(f);
           upload.reset();
-          return false; // 不自动上传：和来源一起提交
+          return false;
         }}
         onRemove={() => setFile(undefined)}
         fileList={file ? [{ uid: "1", name: file.name, status: "done" }] : []}

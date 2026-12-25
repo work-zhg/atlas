@@ -1,5 +1,3 @@
-"""实例接口的权限入口（§3.7）：定位实例、校验调用用户的级别、加锁，登记归属和清理授权。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -18,14 +16,10 @@ __all__ = ["AccessControl", "Grant", "PermissionPolicy", "Registration"]
 
 @dataclass
 class Grant:
-    """一次访问的结果。"""
-
     scope: Scope
     key: ScopeKey
-    #: 未建的实例为 None（开关关闭的作用域：读到空目录，第一次写入时建）
     instance: MemoryInstance | None
     caller: Caller | None
-    #: 这次访问校验过的级别
     level: Level
 
 
@@ -34,7 +28,6 @@ class Registration:
     scope: Scope
     key: ScopeKey
     instance: MemoryInstance
-    #: 这次是否写入了 Owner；早已登记过、或开关关闭时为 False
     owner_written: bool
 
 
@@ -45,7 +38,6 @@ class PermissionPolicy:
     async def check(
         self, scope: Scope, inst: MemoryInstance | None, caller: Caller | None, need: Level
     ) -> None:
-        """数据权限开关打开时：调用用户对这个实例的级别要够。没登记的实例一律拒绝。"""
         if not scope.check_permission:
             return
         user = self.require_caller(caller)
@@ -72,10 +64,6 @@ class AccessControl:
     async def open(
         self, scope_code: str, raw_key: str, caller: Caller | None, need: Level
     ) -> Grant:
-        """按作用域编码 + 关联主键定位实例并校验级别。写操作随后调 lock。
-
-        ★ 不在这里加锁：加锁会顺带建实例行，请求体校验没过的请求不该留下空实例。
-        """
         scope = await self._registry.scope(scope_code)
         key = ScopeKey.parse(scope.key_fields, raw_key)
         inst = await self._registry.find(scope, key)
@@ -83,7 +71,6 @@ class AccessControl:
         return Grant(scope, key, inst, caller, need)
 
     async def lock(self, grant: Grant) -> MemoryInstance:
-        """写操作：锁住实例行（不存在时建）。之后的读写都在这把锁里。"""
         inst = await self._registry.lock(grant.scope, grant.key, create=True)
         assert inst is not None
         grant.instance = inst
@@ -96,7 +83,6 @@ class AccessControl:
     async def visible(
         self, scope_code: str, given: Mapping[str, str], caller: Caller | None, *, limit: int
     ) -> list[MemoryInstance]:
-        """按部分关联主键列实例；given 里不是关联主键字段的忽略。开关打开时只列调用用户能读的。"""
         scope = await self._registry.scope(scope_code)
         partial = {k: v for k, v in given.items() if k in scope.key_fields}
         if partial:
@@ -113,7 +99,6 @@ class AccessControl:
         return await self._registry.list(scope, partial, only=only, limit=limit)
 
     async def register(self, scope_code: str, raw_key: str, owner_uid: str) -> Registration:
-        """代为在用户中心登记首个 Owner，幂等。开关关闭的作用域只建实例行，不碰用户中心。"""
         scope = await self._registry.scope(scope_code)
         key = ScopeKey.parse(scope.key_fields, raw_key)
         inst = await self._registry.lock(scope, key, create=True)
@@ -127,7 +112,6 @@ class AccessControl:
         return Registration(scope, key, inst, owner_written=written)
 
     async def release(self, grant: Grant) -> None:
-        """彻底删除实例之前：清掉它在用户中心的全部授权。"""
         inst, scope = grant.instance, grant.scope
         if inst is not None and scope.check_permission and inst.uc_registered:
             assert scope.data_code

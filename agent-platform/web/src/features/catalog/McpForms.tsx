@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * MCP 服务的表单零件。连接、上游凭据、传身份、REST 接口映射在共享包 @atlas/mcp-forms-ui 里
- * （运营中心「新企业的 MCP 服务」也用），这里转出去；只有 Atlas 用的（发现结果的挑选、详情里的连接信息）
- * 写在这里。
- */
 import { DataTable, errorText } from "@atlas/ui";
 import { EffectTag, STREAM_LABEL, TLS_LABEL, type GwKind, str } from "@atlas/mcp-forms-ui";
 import { Alert, Tag } from "antd";
@@ -56,9 +51,6 @@ export function connectionRows(kind: GwKind, c: Record<string, unknown>): [strin
   ];
 }
 
-// ═══════════════════════════════════════════════ 发现结果
-
-/** 发现后默认勾选：支持的都勾上，REST 的 DELETE 除外（破坏性，让管理员自己决定） */
 export function defaultPicked(found: GwDiscovered): string[] {
   return found.tools
     .filter((t) => !t.unsupported && !t.exists && !(found.kind === "rest" && t.label.startsWith("DELETE ")))

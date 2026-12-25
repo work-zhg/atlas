@@ -1,5 +1,3 @@
-"""各类分析库怎么连、怎么查：Driver（关系库是 Dialect）是加库类型的唯一扩展点。"""
-
 from typing import Any
 
 from ..model import DbKind

@@ -1,13 +1,3 @@
-"""运行器（doc/rag-eval-design.html §8）：导入 → 检索 → 生成，原始结果逐题落盘。
-
-    var/bench/runs/<run_id>/
-      manifest.json                    实验配置、git commit、数据集指纹、平台信息、库 id
-      raw/<数据集>/<平台>__<配置>.jsonl  每题一行：检索结果 + 生成结果（断点续跑按题号跳过）
-
-★ 跑题与判分分离：这里不打分。判分（scoring/）读原始结果，可以离线反复重跑。
-★ 同一（语料, 入库配置）在平台上只入库一次；入库配置相同、只是检索方式不同的配置共用一个库。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -84,7 +74,7 @@ async def _one(
                 ans = await generate_answer(llm, cfg.generator_model, q.question, chunks)
                 gens.append({"repeat": r, **asdict(ans)})
             row["generations"] = gens
-    except Exception as exc:  # 单题失败不中断整批；重跑时会重试这一题
+    except Exception as exc:
         logger.warning("题目 %s 失败：%s", q.id, exc)
         row["error"] = f"{type(exc).__name__}: {exc}"
     return row
@@ -140,7 +130,7 @@ async def run_experiment(
         for pcfg in cfg.platforms:
             platform = platforms[pcfg.adapter]
             manifest["platforms"][pcfg.adapter] = await platform.describe()
-            kbs: dict[str, KbHandle] = {}  # 入库配置指纹 → 库
+            kbs: dict[str, KbHandle] = {}
             for vname, variant in pcfg.variants.items():
                 ingest_key = json.dumps(variant.ingest, sort_keys=True, ensure_ascii=False)
                 if ingest_key not in kbs:

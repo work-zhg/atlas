@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 项目 · 配置：绑定流程模板，给模板里的每个角色分配成员和数字员工。只有团队管理员能改。
- *
- * ★ 角色按模板分开配（项目 × 模板 × 角色）；成员只能选本团队读写以上的人，数字员工只能选本团队接入的。
- * ★ 分配后后端以接入人的身份给这些人授数字员工的使用权（Agent 平台只认数据权限），失败只给警告。
- */
 import { usePathParams } from "@atlas/site";
 import { DataTable, errorText, PageHead, RowActions } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
@@ -117,7 +111,6 @@ function BasicInfo({ project, editable }: { project: ProjectDetail; editable: bo
   );
 }
 
-/** 角色没配齐的原因 */
 const MISSING: Record<string, string> = { no_member: "缺成员", no_agent: "缺数字员工" };
 const DUTIES = [
   ["exec", "做"],

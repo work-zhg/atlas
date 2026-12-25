@@ -1,14 +1,3 @@
-"""浏览器下载的文件：browser downloads [--wait 秒]。
-
-下载目录在拉起浏览器之前写进 profile 的偏好（supervisor.quiet_profile）：固定在 DOWNLOAD_DIR，
-不弹「另存为」，同一个网站连着下好几个文件也不弹确认。
-
-★ 为什么要这个子命令（会话 01a1f830）：模型找不到文件下到哪了，花 6 分钟翻 Chrome 的历史库；
-  一个停在 1MB 的 Unconfirmed *.crdownload 被当成还在下，等了好几分钟；网站返回的错误页被存成了
-  .mp3。这里一次说清：完成了没有、卡住没有、存下来的是不是网页。
-★ 只看目录，不碰浏览器：不经调试接口（检测自动化的网站认不出来），也不用等守护起来。
-"""
-
 from __future__ import annotations
 
 import os
@@ -20,12 +9,9 @@ from pathlib import Path
 __all__ = ["DOWNLOAD_DIR", "Download", "describe", "scan", "wait"]
 
 DOWNLOAD_DIR = Path(os.environ.get("ATLAS_BROWSER_DOWNLOADS", str(Path.home() / "Downloads")))
-#: Chrome 下载中的文件后缀；文件名还没定下来时叫 Unconfirmed <编号>.crdownload
 PARTIAL = ".crdownload"
 UNCONFIRMED = "Unconfirmed "
-#: 下载中的文件这么久没变大，算卡住
 STALL_S = 20.0
-#: 列出最近多少个
 LIMIT = 20
 _HTML_SUFFIXES = {".html", ".htm", ".mhtml", ".xhtml"}
 
@@ -35,13 +21,11 @@ class Download:
     name: str
     size: int
     mtime: float
-    #: 完成 / 下载中 / 卡住 / 等确认
     state: str
     note: str = ""
 
 
 def scan(directory: Path = DOWNLOAD_DIR, *, now: float | None = None) -> list[Download]:
-    """目录里的文件，新的在前。目录不存在返回空。"""
     if not directory.is_dir():
         return []
     now = time.time() if now is None else now
@@ -91,7 +75,6 @@ def wait(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[list[Download], float]:
-    """等到没有「下载中」的文件（都完成、或者卡住了），最多等 seconds 秒。→ (文件, 等了多久)。"""
     start = clock()
     while True:
         files = scan(directory, now=clock())
@@ -102,7 +85,6 @@ def wait(
 
 
 def describe(files: list[Download], directory: Path = DOWNLOAD_DIR) -> str:
-    """给模型看的清单。"""
     if not files:
         return f"下载目录 {directory} 里还没有文件"
     shown = files[:LIMIT]

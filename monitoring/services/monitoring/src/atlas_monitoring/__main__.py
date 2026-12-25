@@ -1,11 +1,3 @@
-"""监控告警平台的入口与运维命令（kubectl exec 进 Pod 里跑）。
-
-python -m atlas_monitoring serve       查数、下发规则、收告警、发通知、运营接口（默认 :8150）
-python -m atlas_monitoring migrate     升级监控告警库（本服务的表，和运营接口库、应用配置库的表）
-python -m atlas_monitoring rules       打印现在该下发的业务规则文件，不写到哪里去
-python -m atlas_monitoring params | config | openapi    见 atlas_servicekit/service.py
-"""
-
 from __future__ import annotations
 
 import argparse

@@ -1,11 +1,3 @@
-"""DOCX / PPTX → DocIR（doc/knowledge-enterprise-design.html §4.2）。
-
-DOCX  按文档顺序遍历段落与表格；标题按样式（Heading N / 标题 N）定层级；列表按样式或编号属性；
-      段落里内嵌的图片（a:blip）抽出来，紧跟在所在段落之后
-PPTX  一页一个小节：标题占位符 → 一级标题；文本框按位置（上 → 下、左 → 右）排；
-      段落有缩进级别或项目符号的是列表项；表格、图片、备注（标注「备注」）各成一块；page = 页码
-"""
-
 from __future__ import annotations
 
 import io
@@ -20,19 +12,17 @@ _HEADING_STYLE = re.compile(r"^(?:Heading|标题)\s*(\d)", re.I)
 _LIST_STYLE = re.compile(r"List|列表", re.I)
 _BLIP = "{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
 _R_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
-#: 任一边小于它（像素）的图片多半是图标、分隔线，不抽
 _MIN_IMAGE_PX = 48
 
 
 def _too_small(blob: bytes) -> bool:
-    """按像素尺寸判断，不按字节数：纯色或简单的大图压缩后也可能只有几百字节。"""
     try:
         from PIL import Image
 
         with Image.open(io.BytesIO(blob)) as im:
             w, h = im.size
         return w < _MIN_IMAGE_PX or h < _MIN_IMAGE_PX
-    except Exception:  # 不认识的格式（EMF / WMF 等）：太小的不要，其余保留
+    except Exception:
         return len(blob) < 1_024
 
 
@@ -40,12 +30,7 @@ def _image_mime(content_type: str | None) -> str:
     return content_type if content_type and content_type.startswith("image/") else "image/png"
 
 
-# ───────────────────────────────────────────── DOCX
-
-
 class OfficeParser:
-    """Word 和 PPT：按标题样式、占位符认结构，表格、内嵌图片各成一块。"""
-
     @staticmethod
     def docx(data: bytes, filename: str = "") -> DocIR:
         import docx
@@ -183,7 +168,6 @@ _CAPTION = re.compile(r"^(?:图|表|Figure|Fig\.|Table)\s*[\d一二三四五六�
 
 
 def _attach_captions(blocks: list[Block]) -> None:
-    """紧邻图片（前一块或后一块）的「图 3-1 …」段落 → 图注，挂到图片上。"""
     for i, b in enumerate(blocks):
         if b.type != "image" or b.attrs.get("caption"):
             continue
@@ -201,15 +185,11 @@ def _attach_captions(blocks: list[Block]) -> None:
                     break
 
 
-# ───────────────────────────────────────────── PPTX
-
-
 def _shape_order(shape: Any) -> tuple[int, int]:
     return (int(shape.top or 0), int(shape.left or 0))
 
 
 def _emu_bbox(shape: Any, slide_width: int) -> list[float] | None:
-    """EMU → 以幻灯片宽度为 1000 的相对坐标（前端按比例换算；不同尺寸的幻灯片也一致）。"""
     try:
         k = 1000 / slide_width
         x0, y0 = int(shape.left) * k, int(shape.top) * k

@@ -28,7 +28,6 @@ depends_on: str | Sequence[str] | None = None
 
 _ZERO = "'00000000-0000-0000-0000-000000000000'::uuid"
 
-#: 必须有租户的表（回填后 NOT NULL）
 _OWNED = (
     "uc_dept",
     "uc_user",
@@ -53,7 +52,6 @@ def _audited() -> list[sa.Column]:
 
 
 def upgrade() -> None:
-    # ── 租户
     op.create_table(
         "uc_tenant",
         sa.Column("code", sa.String(32), nullable=False),
@@ -90,7 +88,6 @@ def upgrade() -> None:
     )
     platform = "(SELECT uuid FROM uc_tenant WHERE kind = 'platform')"
 
-    # ── 租户开通应用：可访问范围从应用移到「租户 × 应用」
     op.create_table(
         "uc_tenant_app",
         sa.Column("tenant_uuid", sa.Uuid(), nullable=False),
@@ -121,7 +118,6 @@ def upgrade() -> None:
     )
     op.drop_column("uc_app", "scope_all")
 
-    # ── 租户列：先加可空 → 回填平台租户 → NOT NULL
     for table in _OWNED:
         op.add_column(table, sa.Column("tenant_uuid", sa.Uuid(), nullable=True))
         op.execute(f"UPDATE {table} SET tenant_uuid = {platform}")
@@ -129,12 +125,10 @@ def upgrade() -> None:
         op.create_foreign_key(
             f"fk_{table}_tenant_uuid", table, "uc_tenant", ["tenant_uuid"], ["uuid"]
         )
-    # 角色：存量全部是应用内置（共用），租户列保持为空
     op.add_column("uc_role", sa.Column("tenant_uuid", sa.Uuid(), nullable=True))
     op.create_foreign_key(
         "fk_uc_role_tenant_uuid", "uc_role", "uc_tenant", ["tenant_uuid"], ["uuid"]
     )
-    # 日志与审计：显式记录，可空
     for table in ("uc_login_log", "uc_audit_event"):
         op.add_column(table, sa.Column("tenant_uuid", sa.Uuid(), nullable=True))
         op.execute(f"UPDATE {table} SET tenant_uuid = {platform}")
@@ -142,7 +136,6 @@ def upgrade() -> None:
     op.create_index(
         "ix_uc_audit_event_tenant", "uc_audit_event", ["tenant_uuid", sa.text("occurred_at DESC")]
     )
-    # 接口令牌绑定租户：存量作废
     op.execute("DELETE FROM uc_app_token")
     op.add_column("uc_app_token", sa.Column("tenant_uuid", sa.Uuid(), nullable=False))
     op.create_foreign_key(
@@ -154,7 +147,6 @@ def upgrade() -> None:
         ondelete="CASCADE",
     )
 
-    # ── 唯一性：全局 → 租户内
     op.drop_constraint("uq_uc_user_account", "uc_user", type_="unique")
     op.drop_constraint("uq_uc_user_email", "uc_user", type_="unique")
     op.create_unique_constraint("uq_uc_user_account", "uc_user", ["tenant_uuid", "account"])
@@ -197,10 +189,8 @@ def upgrade() -> None:
         unique=True,
     )
 
-    # ── 复合外键：被引用方先有 (tenant_uuid, uuid) 唯一
     for table in ("uc_dept", "uc_user", "uc_position", "uc_data_object"):
         op.create_unique_constraint(f"{table}_tenant_uuid_key", table, ["tenant_uuid", "uuid"])
-    # 约束名与模型一致
     op.execute(
         "ALTER TABLE uc_dept RENAME CONSTRAINT uc_dept_tenant_uuid_key TO uq_uc_dept_tenant_uuid"
     )
@@ -216,7 +206,6 @@ def upgrade() -> None:
         " TO uq_uc_data_object_tenant_uuid"
     )
 
-    # (表, 旧外键, 新外键, 列, 被引用表, ondelete)
     composite = [
         ("uc_dept", "fk_uc_dept_parent_uuid", "fk_uc_dept_parent", "parent_uuid", "uc_dept", None),
         (

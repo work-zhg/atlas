@@ -1,8 +1,3 @@
-"""部署命令：模板渲染出来的对不对；只更新变了的；没起来的退回上一版。
-
-真集群里的整个过程在 k3s 里演练过；这里用假的 Helm 看它怎么决定。
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,20 +30,15 @@ def deployment() -> Deployment:
 
 @pytest.fixture(scope="module")
 def objects(deployment: Deployment) -> dict[str, list[dict[str, Any]]]:
-    """服务 → 它的全部 K8s 对象。"""
     return {
         name: deployment.render(service, deployment.values(service))
         for name, service in deployment.services.items()
     }
 
 
-# ── 渲染出来的 ──
-
-
 def test_only_the_management_paths_of_kms_are_let_in(
     objects: dict[str, list[dict[str, Any]]],
 ) -> None:
-    """加密、解密的接口不在内部入口上：谁都不能经网关让 KMS 解密。"""
     [ingress] = [o for o in objects["kms"] if o["kind"] == "Ingress"]
     [rule] = ingress["spec"]["rules"]
     assert [(p["pathType"], p["path"]) for p in rule["http"]["paths"]] == [
@@ -58,7 +48,6 @@ def test_only_the_management_paths_of_kms_are_let_in(
 
 
 def test_one_version_is_put_everywhere(objects: dict[str, list[dict[str, Any]]]) -> None:
-    """一个服务的迁移、初始值、主进程用的是同一个镜像。"""
     for name, made in objects.items():
         text = json.dumps(made)
         images = {part.split('"')[0] for part in text.split('"image": "')[1:]}
@@ -83,12 +72,7 @@ def test_an_address_nobody_gave_stops_everything() -> None:
         Deployment({"__HOST_IP__": "x"}).fill("a: __HOST_IP__\nb: __PUBLIC_ORIGIN__")
 
 
-# ── 怎么更新 ──
-
-
 class FakeHelm:
-    """记着装了什么、收到过什么命令。渲染模板仍用真的。"""
-
     def __init__(self, real: Any) -> None:
         self.real = real
         self.installed: dict[str, dict[str, Any]] = {}
@@ -96,7 +80,6 @@ class FakeHelm:
         self.manifest = ""
         self.breaks = False
         self.calls: list[str] = []
-        #: 还带着 kubectl apply 记录的 Deployment
         self.applied: list[str] = []
 
     def __call__(self, *args: Any, give_up: Any = None) -> str:
@@ -200,11 +183,8 @@ def test_changing_only_the_template_moves_it_too(
 @pytest.mark.parametrize(
     ("before", "ends"),
     [
-        # 有上一版就退回去
         (["superseded", "deployed"], "rollback atlas-report 2"),
-        # 上一次已经是坏的：退到最近一次好的，不是退到坏的那次
         (["deployed", "failed"], "rollback atlas-report 1"),
-        # 第一次用模板装：旧的副本还在跑，什么都不删
         ([], "history atlas-report --output"),
     ],
 )
@@ -228,7 +208,6 @@ def test_a_service_that_does_not_come_up_goes_back(
 def test_an_update_that_was_cut_off_is_cleared_first(
     helm: FakeHelm, deployment: Deployment, report: Service, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """上一次做到一半断了：先退到好的那版，再更新；不然 Helm 一直说「还有人在更新」。"""
     helm.history[report.release] = ["deployed", "pending-upgrade"]
     change = Change(report, deployment.values(report), ["上一次没做完"], "pending-upgrade")
     assert _cluster(deployment, monkeypatch).update(change) is None
@@ -239,9 +218,7 @@ def test_an_update_that_was_cut_off_is_cleared_first(
 @pytest.mark.parametrize(
     ("status", "order"),
     [
-        # 早就接管了：先清再更新，不然新副本照样引用已经删掉的 Secret
         ("deployed", ["kubectl", "kubectl", "kubectl", "upgrade"]),
-        # 这次才接管：接过来了才有清单可对照
         (None, ["upgrade", "kubectl", "kubectl", "kubectl"]),
     ],
 )
@@ -253,7 +230,6 @@ def test_fields_left_by_kubectl_apply_are_cleared(
     status: str | None,
     order: list[str],
 ) -> None:
-    """以前是 kubectl apply 出来的，Helm 接管以后旧的环境变量还在：没有别的变化也要更新一次。"""
     _install(helm, deployment, report)
     helm.applied = ["atlas-report", "atlas-kms"]
     assert _reasons(_cluster(deployment, monkeypatch)) == ["还带着以前 kubectl apply 的字段"]
@@ -261,7 +237,6 @@ def test_fields_left_by_kubectl_apply_are_cleared(
     assert _cluster(deployment, monkeypatch).update(change) is None
     moves = [c for c in helm.calls if c.startswith(("kubectl", "upgrade"))]
     assert [m.split()[0] for m in moves] == order
-    # 只动这个服务的 Deployment，按 Helm 的清单来
     assert [(o["kind"], o["metadata"]["name"]) for o in helm.given] == [
         ("Deployment", "atlas-report")
     ]
@@ -282,11 +257,9 @@ def test_all_pages_come_from_one_container(objects: dict[str, list[dict[str, Any
     assert sorted(made) == ["Deployment", "Ingress", "Service"] and len(objects["pages"]) == 3
     [container] = made["Deployment"]["spec"]["template"]["spec"]["containers"]
     [port] = container["ports"]
-    # 服务器听的端口写在 nginx.conf 里，三处要对得上
     assert f"listen {port['containerPort']};" in (ROOT / "docker/pages/nginx.conf").read_text()
     [service_port] = made["Service"]["spec"]["ports"]
     assert service_port["targetPort"] == port["name"]
-    # 网关按 <名>-ui 找过来，每个站点的域名都要有
     routes = yaml.safe_load((ROOT / "infra-platform/gateway/routes.yaml").read_text("utf-8"))
     wanted = {f"{s['name']}.internal.techstz.com" for s in routes["services"] if s["kind"] == "ui"}
     rules = made["Ingress"]["spec"]["rules"]
@@ -298,7 +271,6 @@ def test_all_pages_come_from_one_container(objects: dict[str, list[dict[str, Any
 def test_the_images_of_an_old_version_are_kept_too(
     helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """页面以前一个站点一个镜像：清旧镜像时要认得，否则退不回那一版。"""
     pages = deployment.services["pages"]
     _install(helm, deployment, pages)
     images = [{"repository": f"x/atlas-{n}", "tag": n, "digest": ""} for n in ("web", "kms-web")]
@@ -314,7 +286,6 @@ def test_the_images_of_an_old_version_are_kept_too(
 def test_the_old_pods_go_only_after_the_new_one_is_up(
     helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch, breaks: bool
 ) -> None:
-    """以前一个站点一个 release：合起来的那个没起来，旧的一个都不能动。"""
     helm.history["atlas-report-web"] = ["deployed"]
     helm.breaks = breaks
     monkeypatch.setattr(Cluster, "verify", lambda self, changes: None)

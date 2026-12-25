@@ -1,10 +1,3 @@
-"""运营审计（c4-model/opscenter/code-access.html · AuditLog）：只追加，不改不删。
-
-★ 写接口在接口层统一记一条「发起」；跨系统的操作结果要等很久，由租户领域在操作结束时补记。
-★ detail 只放参数摘要：密码、临时密码、密钥一律不进审计（调用方传进来之前就要去掉）。
-★ 有哪些动作、叫什么、归哪一类都登记在这里（ACTIONS）：没登记的记不进去，审计页照着显示。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -57,7 +50,6 @@ _CATEGORY_LABELS = {
 class Outcome(StrEnum):
     OK = "OK"
     FAILED = "FAILED"
-    #: 跨系统的操作还在做，做完后补记
     RUNNING = "RUNNING"
 
 
@@ -65,11 +57,9 @@ class Outcome(StrEnum):
 class Action:
     label: str
     category: Category
-    #: 没写结果时算什么：一般记下时就已经成了；跨系统的操作是还在做
     unsettled: Outcome = Outcome.OK
 
 
-#: 编码 → 动作。编码入库，不能改；system.<方法> 是经代理改业务系统，名字前面再加系统名
 ACTIONS: Mapping[str, Action] = {
     "tenant.open": Action("开通租户", Category.TENANT, Outcome.RUNNING),
     "tenant.suspend": Action("停用租户", Category.TENANT, Outcome.RUNNING),
@@ -85,7 +75,6 @@ ACTIONS: Mapping[str, Action] = {
     "system.put": Action("修改", Category.SYSTEM),
     "system.patch": Action("修改", Category.SYSTEM),
     "system.delete": Action("删除", Category.SYSTEM),
-    # 运营中心还有自己的账号时留下的记录，不再新增
     "login.ok": Action("登录", Category.ACCOUNT),
     "login.failed": Action("登录失败", Category.ACCOUNT, Outcome.FAILED),
     "login.locked": Action("登录失败，账号已锁定", Category.ACCOUNT, Outcome.FAILED),
@@ -105,14 +94,11 @@ def outcome_of(entry: AuditEntry) -> Outcome:
     return known.unsettled if known else Outcome.OK
 
 
-#: 永远不进审计的字段名（不管嵌在哪一层）
 _SECRET_KEYS = {"password", "old_password", "new_password", "temp_password", "app_secret", "secret"}
 
 
 @dataclass(frozen=True)
 class Who:
-    """做这件事的运营人员（用户中心里系统租户的人）；后台任务自动发起时 uuid 为空。"""
-
     operator_uuid: UUID | None = None
     name: str | None = None
 
@@ -136,7 +122,6 @@ def _clean(value: Any) -> Any:
 @dataclass(frozen=True)
 class AuditFilter:
     category: Category | None = None
-    #: 模块的数据编码
     module: str | None = None
     tenant_uuid: UUID | None = None
     operator_uuid: UUID | None = None
@@ -145,8 +130,6 @@ class AuditFilter:
 
 
 class AuditRepository:
-    """ops_audit 只追加：插入、补记结果、按条件查；没有删除。"""
-
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
@@ -162,7 +145,6 @@ class AuditRepository:
         )
 
     async def search(self, f: AuditFilter) -> list[AuditEntry]:
-        """从新到旧，一次最多 200 条。"""
         stmt = select(AuditEntry).order_by(AuditEntry.at.desc(), AuditEntry.id.desc())
         if f.category:
             codes = [code for code, a in ACTIONS.items() if a.category is f.category]
@@ -179,8 +161,6 @@ class AuditRepository:
 
 
 class AuditLog:
-    """运营审计的入口：记「发起」、补记结果、查。"""
-
     @staticmethod
     def record(
         session: AsyncSession,
@@ -196,7 +176,6 @@ class AuditLog:
         if action not in ACTIONS:
             raise ValueError(f"审计动作 {action} 没有登记：在 audit.ACTIONS 里写上名字和分类")
         entry = AuditEntry(
-            # 显式给：调用方 flush 之前就要引用它（租户操作记下「发起」那条审计）
             audit_uuid=uuid4(),
             operator_uuid=who.operator_uuid,
             operator_name=(who.name or "")[:32] or None,

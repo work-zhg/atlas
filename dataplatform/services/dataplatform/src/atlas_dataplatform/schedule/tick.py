@@ -1,9 +1,3 @@
-"""定时叫醒调度。每个副本都跑，每一步都能重复做。
-
-ScheduleTick   每几秒：开批次 → 放行、结算、补数据往前走 → 到点了没有 → 数据更新情况
-RecountJob     每几分钟：隔天再对一次账（要去业务库数行，慢，不和上面的挤在一起）
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -37,7 +31,6 @@ class ScheduleTick(Job):
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         now = self._clock()
-        # 先放行：开批次要去业务库读清单，业务库慢的时候别耽误已经开了的批次
         await self._schedule.advance()
         if await self._schedule.open_daily(now):
             await self._schedule.advance()

@@ -1,5 +1,3 @@
-"""硬规则与路由规划：不起网关，只看 routes.yaml → location 的对应关系和违规检测。"""
-
 from __future__ import annotations
 
 import sys
@@ -74,7 +72,6 @@ def test_env_numbers_become_ints() -> None:
 
 
 def test_shared_ban_redis() -> None:
-    """几台网关合起来数登录失败用的 Redis：写法不对要当场发现，报错里不能带出密码。"""
     assert "redis" not in ConfigRenderer(RouteTable.load(ROUTES, ENV)).lua_settings()["ban"]
     table = RouteTable.load(
         ROUTES, {**ENV, "GATEWAY_BAN_REDIS": "redis://:p%40ss@10.43.0.9:6380/2"}
@@ -135,7 +132,6 @@ def test_rule_violations(tmp_path: Path, services: str, needle: str) -> None:
 
 
 def test_takeover_open_at_path_end_is_allowed(tmp_path: Path) -> None:
-    # /takeovers/{id}/open 以禁区词结尾，不是禁区段
     found = problems(
         tmp_path,
         "  - name: foo\n    kind: api\n    routes: [{subpath: /v1/runs/*/takeovers/*/open}]\n",
@@ -203,11 +199,10 @@ def test_render_writes_everything(tmp_path: Path) -> None:
     )
     assert "X-Ops-*" not in nginx
     routes = (tmp_path / "out" / "atlas-routes.conf").read_text()
-    # 登录接口挂封禁检查（access 阶段）和失败计数（log 阶段）；别的请求不查封禁表；预览不记路径
     login = routes.split("location = /uc/api/v1/auth/login {", 1)[1].split("\n}\n", 1)[0]
     assert 'atlas_gw.ban").check()' in login and 'atlas_gw.ban").record()' in login
     assert 'atlas_gw.ban").check()' not in nginx
-    assert routes.count('atlas_gw.ban").check()') == 2  # login、token
+    assert routes.count('atlas_gw.ban").check()') == 2
     assert (
         "gw_json_nopath"
         in routes.split("location /atlas/v1/previews/ {", 1)[1].split("\n}\n", 1)[0]
@@ -217,7 +212,6 @@ def test_render_writes_everything(tmp_path: Path) -> None:
 
 
 def test_signup_is_anonymous_rest_of_opscenter_needs_login(tmp_path: Path) -> None:
-    # 自助注册不验 JWT（还没有账号），运营中心其余部分照旧要登录
     ConfigRenderer(RouteTable.load(ROUTES, ENV)).render(
         tmp_path / "out", install_dir="/etc/openresty/atlas"
     )
@@ -256,7 +250,6 @@ def test_lua_settings_only_auth_routes() -> None:
 
 @cache
 def _ingress_paths() -> dict[str, list[tuple[str, str]]]:
-    """内部域名 → Ingress 放行的（路径, pathType）。平台的服务和页面用部署命令的算法渲染出来看。"""
     samples = {"__HOST_IP__": "10.0.0.9", "__PUBLIC_ORIGIN__": "https://x"}
     samples |= {"__PUBLIC_HTTPS__": "true", "__PLATFORM_NETWORKS__": "[]"}
     deployment = Deployment(samples)
@@ -275,10 +268,6 @@ def _ingress_paths() -> dict[str, list[tuple[str, str]]]:
 
 
 def test_every_service_has_internal_ingress() -> None:
-    """routes.yaml 的每个服务（和透传站点）都有内部 Ingress，没登记的一个也没有。
-
-    网关只把名字写进 Host，没有 Ingress 接就是 404；多出来的等于给内部服务开了门。
-    """
     env = {"ATLAS_LANGFUSE_HOST": "langfuse.example.com", "ATLAS_GITEA_HOST": "gitea.example.com"}
     table = RouteTable.load(ROUTES, {**ENV, **env})
     names = [svc.name for svc in table.services] + ["langfuse", "gitea"]
@@ -286,13 +275,8 @@ def test_every_service_has_internal_ingress() -> None:
 
 
 def test_every_api_route_is_let_through_by_its_ingress() -> None:
-    """网关登记了的接口路径，内部 Ingress 也要放行。
-
-    有的服务只放行几段路径（KMS 的加解密接口不对外），网关加了路由、Ingress 忘了加就是 404。
-    """
-
     def covered(subpath: str, paths: list[tuple[str, str]]) -> bool:
-        want = subpath.split("*")[0]  # 中间带 * 的，看 * 之前那一段
+        want = subpath.split("*")[0]
         return any(
             want == path if kind == "Exact" else (want + "/").startswith(path.rstrip("/") + "/")
             for path, kind in paths

@@ -1,9 +1,3 @@
-"""装配：把各领域的服务接到一起。
-
-人员与组织只写要求（directory/ports.py），这里把登录与会话、角色授权、应用目录的实现接上。
-入口、租户开通要用这几个服务时从这里拿，不自己拼。
-"""
-
 from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession

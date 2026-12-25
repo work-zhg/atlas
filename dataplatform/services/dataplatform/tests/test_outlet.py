@@ -1,5 +1,3 @@
-"""企业发布库：开通、重做、补视图、关闭、清数据、登记到报表平台。"""
-
 from __future__ import annotations
 
 import json
@@ -47,7 +45,6 @@ async def test_open(world: World) -> None:
     assert outlet.connection_uuid == world.registry.ids[A]
     assert password not in repr(connection)
 
-    # 重做一遍：换一个新密码，再登记一次，别的不变
     await world.dp.outlets.open(A)
     again = world.registry.connections[A].password
     assert again != password
@@ -72,7 +69,6 @@ async def test_half_open_is_finished_later(world: World) -> None:
 
 async def test_new_columns_reach_every_tenant(world: World) -> None:
     other = uuid4()
-    # 逐个：两个企业
     for t in (A, other):
         await world.dp.outlets.open(t)
     password = world.registry.connections[A].password
@@ -111,7 +107,6 @@ async def test_close_and_purge(world: World) -> None:
     assert await dp.releases.rows_of(table, D) == 1, "只删它自己的"
     assert await dp.outlets.purge(A, tables=3) == ([], False)
 
-    # 隔天再清一遍：关闭时正在跑的可能又换上来几行
     wh.live["ods_model_call", "p20261222"].append({"tenant_uuid": str(A)})
     job = OutletSync(dp.outlets, world.clock)
     from atlas_base import utcnow

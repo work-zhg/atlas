@@ -1,5 +1,3 @@
-"""接口的请求、返回模型，以及从领域对象到返回模型的翻译。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -27,8 +25,6 @@ from ..instances import (
     ProjectKind,
 )
 from ..keys import RemoteKey
-
-# ───────────────────────────── 通用
 
 
 class RoleOut(BaseModel):
@@ -79,7 +75,6 @@ class SubjectOut(BaseModel):
 async def subjects_out(
     members: Iterable[Member], directory: MemberDirectory
 ) -> dict[str, SubjectOut]:
-    """一批成员，uid → 给前端的样子；数字员工的所有者名字一次取齐。"""
     rows = list(members)
     owners = await directory.many(m.owner_uid for m in rows if m.owner_uid)
     return {
@@ -146,14 +141,10 @@ class AccountOut(BaseModel):
         )
 
 
-# ───────────────────────────── 我、实例
-
-
 class MeOut(BaseModel):
     uid: str
     name: str
     all_level: LevelName
-    #: 能接入新实例（「全部实例」读写）
     can_connect: bool
 
 
@@ -168,12 +159,10 @@ class InstanceOut(BaseModel):
     health_text: str
     health_reason: str | None
     health_since: datetime | None
-    #: 我对它的级别
     level: LevelName
     capabilities: list[CapabilityOut]
     roles: list[RoleOut]
     manage_role: str
-    # ── 实例只读以上才有
     credential_hint: str | None = None
     credential_expires_at: datetime | None = None
     github_app_id: int | None = None
@@ -224,7 +213,6 @@ class InstanceOut(BaseModel):
 class TestIn(BaseModel):
     kind: HostKind
     base_url: str = Field(min_length=1, max_length=500)
-    #: GitLab、Gitea：管理员令牌；GitHub：App 私钥（PEM）
     secret: SecretStr
     github_app_id: int | None = None
     github_installation_id: int | None = None
@@ -277,9 +265,6 @@ class HostInfoOut(BaseModel):
         )
 
 
-# ───────────────────────────── 项目
-
-
 class ProjectOut(BaseModel):
     kind: ProjectKind
     id: str
@@ -303,7 +288,6 @@ class ProjectOut(BaseModel):
 class ProjectsOut(BaseModel):
     items: list[ProjectOut]
     page: int
-    #: 代码托管实例不一定给总数，只说后面还有没有
     has_more: bool
     filtered: bool
     notice: str | None = None
@@ -328,7 +312,6 @@ class MemberRowOut(BaseModel):
     source_path: str | None
     direct_role: str | None
     blocked: bool
-    #: 对上的平台成员；对不上为空
     subject: SubjectOut | None = None
 
 
@@ -348,9 +331,7 @@ def member_row(v: MemberView, subject: SubjectOut | None) -> MemberRowOut:
 
 class MembersOut(BaseModel):
     project: ProjectDetailOut
-    #: 对得上平台成员的
     members: list[MemberRowOut]
-    #: 对不上平台成员的账号（离职、外包、手工建的）
     unmatched: list[MemberRowOut]
     can_manage: bool
     max_role: str | None
@@ -376,9 +357,6 @@ class ChangeMemberIn(BaseModel):
     expires_on: date | None = None
 
 
-# ───────────────────────────── 成员、账号、公钥
-
-
 class DirectoryRowOut(BaseModel):
     subject: SubjectOut
     account: AccountOut | None = None
@@ -386,14 +364,12 @@ class DirectoryRowOut(BaseModel):
 
 class UnmatchedPageOut(BaseModel):
     items: list[RemoteUserOut]
-    #: 还有就给：下一次带上它；空 = 实例上的账号都看过了
     next_cursor: int | None = None
 
 
 class DirectoryPageOut(BaseModel):
     items: list[DirectoryRowOut]
     total: int
-    #: 在这个实例上还没有账号的人数（不受筛选影响）
     without_account: int
 
 
@@ -420,10 +396,8 @@ class KeyOut(BaseModel):
 class MemberDetailOut(BaseModel):
     subject: SubjectOut
     account: AccountOut | None = None
-    #: 现取的实例账号（连不上时为空）
     remote: RemoteUserOut | None = None
     keys: list[KeyOut] | None = None
-    #: 现取实例时出的问题（页面上提示，不挡其余内容）
     error: str | None = None
 
 
@@ -470,9 +444,6 @@ class BlockResultOut(BaseModel):
     reason: str | None = None
 
 
-# ───────────────────────────── 内部接口（Agent 平台）
-
-
 class InternalInstanceOut(BaseModel):
     instance_id: UUID
     name: str
@@ -491,7 +462,6 @@ class InternalAccountOut(BaseModel):
     username: str
     state: LinkState
     created_by_platform: bool
-    #: 现取：是不是外部用户（连不上时为空）
     external: bool | None = None
 
 

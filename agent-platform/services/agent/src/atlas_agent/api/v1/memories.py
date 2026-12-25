@@ -1,20 +1,3 @@
-"""记忆管理（doc/memory-design.html §7）：用户查看、更正、撤销、恢复、删除自己的记忆。
-
-    主题      GET /memories/topics · GET|PATCH|DELETE /memories/topics/{code}
-    条目      GET|POST /memories/entries · GET|PATCH|DELETE /memories/entries/{number}
-              POST /memories/entries/{number}/restore · POST /memories/moves
-    修订      GET /memories/revisions · POST /memories/revisions/{id}/undo
-    全部删除  DELETE /memories
-    暂停      GET|PUT /memories/settings
-    补记提示  GET /memories/backfills · POST /memories/backfills/seen
-
-★ 这些操作只能由用户在管理界面完成，**绝不做成工具挂给 Agent**（§7）：Agent 和抽取模型都没有
-  彻底删除的能力，只能取代或遗忘（§4.8）。
-★ 作用对象永远是当前用户自己的实例（关联主键 = 请求的用户），不接受参数指定；记忆服务还会按
-  用户中心数据权限再校验一次（§3.7）。
-★ 影响常驻内容的操作在下一轮生效：每次改动都推进用户的 epoch，各会话据此刷新常驻块（§5.3）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
@@ -67,7 +50,6 @@ from ...schemas.memory import (
 
 router = APIRouter(prefix="/memories", tags=["memories"])
 
-#: 用户在管理界面的操作，出处里记这一条
 _ORIGIN = {"via": "manage"}
 
 
@@ -77,10 +59,6 @@ class MemoryNotEnabled(AppError):
 
 
 def _runtime(request: Request) -> MemoryRuntime:
-    """进程级的记忆运行时；没接入记忆服务就 503。
-
-    ★ 明确报 503，不返回空列表：空列表会让「没接入」与「还没记下任何东西」看起来一模一样。
-    """
     memory = getattr(request.app.state, "memory", None)
     if memory is None:
         raise MemoryNotEnabled("记忆功能未接入（MEMORY_BASE_URL 未配置）")
@@ -91,7 +69,6 @@ RuntimeDep = Annotated[MemoryRuntime, Depends(_runtime)]
 
 
 async def _call[T](memory: MemoryRuntime, user: UUID, fn: Callable[[], Awaitable[T]]) -> T:
-    """调记忆服务，把它的拒绝翻译成本服务的错误。没登记过的用户先登记（第一次打开管理页时）。"""
     try:
         return await memory.call(user, fn)
     except MemoryUnavailable as exc:
@@ -133,9 +110,6 @@ def _entry_out(e: MemoryEntry) -> EntryOut:
         retired_at=e.retired_at,
         created_at=e.created_at,
     )
-
-
-# ───────────────────────────── 主题
 
 
 @router.get("/topics", response_model=TopicListOut)
@@ -188,9 +162,6 @@ async def delete_topic(code: str, memory: RuntimeDep, user: CurrentUserDep) -> R
     await _call(memory, user, lambda: memory.client.delete_topic(scope, code, as_user=user))
     await memory.bump_epoch(user)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-# ───────────────────────────── 条目
 
 
 @router.get("/entries", response_model=EntryListOut)
@@ -344,9 +315,6 @@ async def move_entries(body: MoveIn, memory: RuntimeDep, user: CurrentUserDep) -
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ───────────────────────────── 修订与撤销
-
-
 @router.get("/revisions", response_model=RevisionListOut)
 async def list_revisions(
     memory: RuntimeDep,
@@ -386,9 +354,6 @@ async def undo_revision(revision_id: str, memory: RuntimeDep, user: CurrentUserD
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ───────────────────────────── 全部删除、暂停
-
-
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 async def purge_all(memory: RuntimeDep, user: CurrentUserDep) -> Response:
     """删除这位用户的全部记忆（整个用户实例，连同用户中心里的授权），不可恢复。"""
@@ -412,9 +377,6 @@ async def put_settings(
     """暂停优于删除：暂停期间两条写入路径都停止写入，已有记忆照常常驻、照常可以加载。"""
     await memory.set_paused(user, body.paused)
     return MemorySettingsOut(paused=body.paused, enabled=True)
-
-
-# ───────────────────────────── 补记提示
 
 
 @router.get("/backfills", response_model=BackfillListOut)

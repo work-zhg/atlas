@@ -1,5 +1,3 @@
-"""MarketRepository：读写流程市场的三张表（市场模板、发布版、拷贝记录）。不按租户过滤。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -35,7 +33,6 @@ class MarketRepository:
         return await self._session.scalar(stmt)
 
     async def listed(self, category: str | None, *, everything: bool) -> list[MarketTemplate]:
-        """上架的；everything = 连草稿、下架的。"""
         stmt = select(MarketTemplate).order_by(MarketTemplate.id)
         if not everything:
             stmt = stmt.where(MarketTemplate.status == "listed")
@@ -51,13 +48,10 @@ class MarketRepository:
             )
         )
 
-    # ───────────────────────────── 拷贝记录
-
     def add_copy(self, copy: MarketCopy) -> None:
         self._session.add(copy)
 
     async def count_copies(self, template_uuids: Collection[UUID]) -> dict[UUID, tuple[int, int]]:
-        """{市场模板: （拷贝次数，租户数）}；没人拷过的是 (0, 0)。"""
         out = dict.fromkeys(template_uuids, (0, 0))
         if out:
             rows = await self._session.execute(

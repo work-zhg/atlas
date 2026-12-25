@@ -1,5 +1,3 @@
-"""模型网关端到端：内存库里的账号、模型、线路、Key + 假供应商。"""
-
 from __future__ import annotations
 
 import json
@@ -78,9 +76,6 @@ async def _records(runtime: GatewayRuntime, tenant: Any = TENANT_A) -> list[GwMo
             return list(await session.scalars(select(GwModelCall).order_by(GwModelCall.started_at)))
 
 
-# ── 直通 ───────────────────────────────────────────────────────────────
-
-
 async def test_passthrough_rewrites_params_and_restores_model(gw, upstream: FakeUpstream) -> None:
     client, runtime = gw
     s = await seed(
@@ -99,8 +94,8 @@ async def test_passthrough_rewrites_params_and_restores_model(gw, upstream: Fake
     sent = upstream.hits("a.test")[0]
     assert sent.path == "/anthropic/v1/messages"
     assert sent.body["model"] == "claude-opus-5"
-    assert "temperature" not in sent.body and "top_p" not in sent.body  # opus-5 不收
-    assert sent.body["extra_field"] == "kept"  # 不认识的字段原样带过去
+    assert "temperature" not in sent.body and "top_p" not in sent.body
+    assert sent.body["extra_field"] == "kept"
     assert sent.headers["x-api-key"] == "upstream-secret-a.test"
     [rec] = await _records(runtime)
     assert (rec.status, rec.input_tokens, rec.cache_hit_tokens, rec.output_tokens) == (
@@ -128,9 +123,6 @@ async def test_stream_passthrough(gw, upstream: FakeUpstream) -> None:
     assert (rec.input_tokens, rec.output_tokens, rec.estimated) == (50, 7, False)
 
 
-# ── 换线路 ──────────────────────────────────────────────────────────────
-
-
 async def test_switch_route_on_error_after_200_before_content(gw, upstream: FakeUpstream) -> None:
     client, runtime = gw
     s = await seed(
@@ -152,7 +144,6 @@ async def test_switch_route_on_error_after_200_before_content(gw, upstream: Fake
     assert "error" not in [e[0] for e in _events(r.text)]
     [rec] = await _records(runtime)
     assert [a["outcome"] for a in rec.attempts] == ["overloaded", "ok"]
-    # 线路 1 冷却中：下一次直接走线路 2
     upstream.on("b.test", sse(anthropic_events("又是 B")))
     await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg(stream=True))
     assert len(upstream.hits("a.test")) == 1
@@ -196,7 +187,6 @@ async def test_all_routes_rate_limited(gw, upstream: FakeUpstream) -> None:
 
 
 def _empty_stream() -> list[tuple[str, Any]]:
-    """上游 200 但一个内容块都没有（MiniMax 偶发）。"""
     return [e for e in anthropic_events() if not e[0].startswith("content_block")]
 
 
@@ -207,7 +197,7 @@ async def test_single_route_failure_leaves_retry_to_sdk(gw, upstream: FakeUpstre
     r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg(stream=True))
     assert r.status_code == 502
     assert r.json()["error"]["category"] == "upstream_error"
-    assert "x-should-retry" not in r.headers  # 没换成线路：交给 SDK 重试
+    assert "x-should-retry" not in r.headers
     [rec] = await _records(runtime)
     assert [a["outcome"] for a in rec.attempts] == ["overloaded"]
 
@@ -241,8 +231,6 @@ async def test_bad_request_is_not_retried_and_passes_upstream_body(
 
 
 async def test_context_overflow_has_its_own_category(gw, upstream: FakeUpstream) -> None:
-    """★ 各家的错误体不一样，出了网关只有一种：Atlas 看 category，Claude Code 认开头那句英文，
-    认出来才会先压缩对话再重试。换线路没用，不换。"""
     client, runtime = gw
     s = await seed(
         TENANT_A,
@@ -292,10 +280,7 @@ async def test_no_routes_left_when_accounts_abnormal(gw, upstream: FakeUpstream)
     r2 = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert r1.status_code == r2.status_code == 503
     assert r2.json()["error"]["message"] == "这个模型暂时用不了，请换个模型"
-    assert len(upstream.seen) == 1  # 第二次没打到供应商
-
-
-# ── 准入、能力 ──────────────────────────────────────────────────────────
+    assert len(upstream.seen) == 1
 
 
 async def test_admission_and_capability_rejections(gw, upstream: FakeUpstream) -> None:
@@ -336,7 +321,7 @@ async def test_budget_is_a_soft_limit(gw, upstream: FakeUpstream) -> None:
     await runtime.records.flush()
     import asyncio
 
-    await asyncio.sleep(0.05)  # 花费在后台累加
+    await asyncio.sleep(0.05)
     r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert r.status_code == 429 and r.json()["error"]["category"] == "key_limit"
 
@@ -350,9 +335,6 @@ async def test_tenants_do_not_see_each_others_models(gw, upstream: FakeUpstream)
     r = await client.post("/v1/messages", headers={"x-api-key": a.secret}, json=_msg())
     assert r.json()["content"][0]["text"] == "A"
     assert upstream.hits("b.test") == []
-
-
-# ── 通用接口：转换 ──────────────────────────────────────────────────────
 
 
 async def test_universal_to_openai_upstream_stream(gw, upstream: FakeUpstream) -> None:
@@ -433,9 +415,6 @@ async def test_universal_to_openai_upstream_stream(gw, upstream: FakeUpstream) -
     assert rec.attempts[0]["path"] == "convert:openai"
 
 
-# ── 登记的参数、线路的写法 ──────────────────────────────────────────────
-
-
 def _openai_answer(text: str = "好") -> Any:
     return lambda _: httpx.Response(
         200,
@@ -449,8 +428,6 @@ def _openai_answer(text: str = "好") -> Any:
 
 
 async def test_params_follow_registration_and_route_style(gw, upstream: FakeUpstream) -> None:
-    """Atlas 那样在请求体里按 key-value 传 params：登记了的按线路的写法写成厂商字段，
-    没登记的去掉；调用记录里有收到的、发出的和原因。"""
     client, runtime = gw
     caps = {
         "interfaces": ["chat"],
@@ -494,7 +471,6 @@ async def test_params_follow_registration_and_route_style(gw, upstream: FakeUpst
     }
     assert any("effort" in n for n in rec.notes["params"])
 
-    # 调用方什么都没说：网关补登记的默认值（思考按 8000 的额度）
     upstream.on("q.test", _openai_answer())
     r = await client.post(
         "/universal/v1/messages", headers={"x-api-key": s.secret}, json=_msg(max_tokens=20_000)
@@ -502,7 +478,6 @@ async def test_params_follow_registration_and_route_style(gw, upstream: FakeUpst
     assert r.status_code == 200, r.text
     sent = upstream.hits("q.test")[1].body
     assert (sent["enable_thinking"], sent["thinking_budget"]) == (True, 8000)
-    # 最大输出放不下思考额度：思考不传，记一笔
     upstream.on("q.test", _openai_answer())
     r = await client.post("/universal/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert "enable_thinking" not in upstream.hits("q.test")[2].body
@@ -511,7 +486,6 @@ async def test_params_follow_registration_and_route_style(gw, upstream: FakeUpst
 async def test_standard_fields_from_external_clients_are_read_as_params(
     gw, upstream: FakeUpstream
 ) -> None:
-    """Claude Code 这类外部客户端只发标准字段：读成同样的通用参数，按登记过滤。"""
     client, _ = gw
     s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
     upstream.on("a.test", anthropic_json())
@@ -523,7 +497,7 @@ async def test_standard_fields_from_external_clients_are_read_as_params(
     assert r.status_code == 200, r.text
     sent = upstream.hits("a.test")[0].body
     assert sent["thinking"] == {"type": "disabled"}
-    assert sent["output_config"] == {"effort": "high"}  # 关思考时力度最高 high
+    assert sent["output_config"] == {"effort": "high"}
     assert "temperature" not in sent
 
 
@@ -533,9 +507,6 @@ async def test_unregistered_interface_is_rejected(gw, upstream: FakeUpstream) ->
     r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert r.status_code == 400 and "对话接口" in r.text
     assert not upstream.hits("a.test")
-
-
-# ── 保活、模型清单、数 token ────────────────────────────────────────────
 
 
 async def test_keepalive_before_first_content(gw, upstream: FakeUpstream) -> None:
@@ -553,7 +524,6 @@ async def test_first_content_timeout_then_error_event(gw, upstream: FakeUpstream
     s = await seed(TENANT_A, routes=[RouteSpec("a.test", first_content_timeout_s=1)])
     upstream.on("a.test", sse(anthropic_events(), delay_s=0.6))
     r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg(stream=True))
-    # 已经发过保活注释（200 已经发出），只能在流里报错
     assert r.status_code == 200
     events = _events(r.text)
     assert events[-1][0] == "error" and events[-1][1]["error"]["category"] == "upstream_timeout"
@@ -577,16 +547,12 @@ async def test_models_and_count_tokens(gw, upstream: FakeUpstream) -> None:
     )
     r = await client.get("/universal/v1/models", headers={"x-api-key": s.secret})
     assert [m["id"] for m in r.json()["data"]] == ["m1"]
-    # 只有 OpenAI 格式的线路：通用接口按字符估算，Anthropic 接口不接
     r = await client.post(
         "/universal/v1/messages/count_tokens", headers={"x-api-key": s.secret}, json=_msg()
     )
     assert r.json()["estimated"] is True
     r = await client.post("/v1/messages/count_tokens", headers={"x-api-key": s.secret}, json=_msg())
     assert r.status_code == 400 and r.json()["error"]["category"] == "format_unsupported"
-
-
-# ── 各格式的接口：只直通、不转换 ────────────────────────────────────────
 
 
 def _openai_chunks(text: str) -> list[dict[str, Any]]:
@@ -669,12 +635,10 @@ async def test_openai_entry_passthrough_stream(gw, upstream: FakeUpstream) -> No
     assert r.status_code == 200, r.text
     sent = upstream.hits("v.test")[0]
     assert sent.path == "/openai/chat/completions"
-    # 网关不认识的字段原样带过去；要上游在最后一段带上用量
     assert sent.body["model"] == "deepseek-v4-pro" and sent.body["logprobs"] is True
     assert sent.body["stream_options"] == {"include_usage": True}
     out = _openai_chunks(r.text)
     assert {c["model"] for c in out} == {"m1"}
-    # 调用方自己没要用量：网关读完用量那一段，不转给调用方
     assert all(c["choices"] for c in out) and r.text.rstrip().endswith("data: [DONE]")
     [rec] = await _records(runtime)
     assert (rec.input_tokens, rec.cache_hit_tokens, rec.output_tokens) == (10, 20, 5)
@@ -712,7 +676,6 @@ async def test_format_entries_refuse_models_without_their_format(
     assert err["code"] == "format_unsupported" and "/universal/v1/messages" in err["message"]
     r = await client.post("/v1/messages", headers={"x-api-key": o.secret}, json=_msg("mo"))
     assert r.status_code == 400 and r.json()["error"]["category"] == "format_unsupported"
-    # 不转换、也不试：两个上游都没被调用，线路也没被冷却
     assert upstream.hits("a.test") == [] and upstream.hits("v.test") == []
     records = await _records(runtime)
     assert [(x.entry_format, x.error_category) for x in records] == [
@@ -723,14 +686,12 @@ async def test_format_entries_refuse_models_without_their_format(
 
 async def test_format_entry_skips_routes_of_other_formats(gw, upstream: FakeUpstream) -> None:
     client, runtime = gw
-    # 首选线路是 OpenAI 格式，备用线路是 Anthropic 格式
     s = await seed(TENANT_A, routes=[_openai_route(), RouteSpec("a.test", priority=2)])
     upstream.on("a.test", anthropic_json("A"))
     upstream.on("v.test", _openai_json("O"))
     r = await client.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert r.status_code == 200 and r.json()["content"][0]["text"] == "A"
     assert upstream.hits("v.test") == []
-    # 通用接口按优先级走首选线路，转成 OpenAI 格式
     r = await client.post("/universal/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert r.status_code == 200 and r.json()["content"][0]["text"] == "O", r.text
     assert len(upstream.hits("v.test")) == 1 and len(upstream.hits("a.test")) == 1

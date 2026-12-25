@@ -1,6 +1,5 @@
 "use client";
 
-/** 各页共用的小件：头像、字段类型标、取不到数的说明。 */
 import { Icon, type IconName } from "@atlas/ui";
 import { Tooltip } from "antd";
 import type { ReactNode } from "react";
@@ -49,7 +48,6 @@ const FAILURE_TITLE: Record<string, string> = {
   BAD_QUERY: "图表未配置完整",
 };
 
-/** 每张图各自说明为什么取不到数；看板其他部分照常 */
 export function FailureView({ failure, small }: { failure: Failure; small?: boolean }) {
   const busy = failure.code === "BUSY";
   return (

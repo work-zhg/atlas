@@ -1,11 +1,3 @@
-"""技能应用的对外契约。
-
-★ 这是 atlas_agent **唯一**允许 import 的模块（import-linter）。所以它只依赖
-  pydantic：import 它不该把 sqlalchemy / boto3 / fastapi 带进调用方。
-★ 运行时用的模型（SkillVersionOut 等）字段只增不改；新增字段必须有默认值 ——
-  运行时把它们永久缓存在磁盘上，旧缓存要能被新代码读回来。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -41,16 +33,11 @@ __all__ = [
 ]
 
 SKILL_SLUG_PATTERN = r"^[a-z][a-z0-9-]{0,62}$"
-#: 一次最多取多少个技能版本（带文件清单，单个就可能几十 KB）
 VERSION_BATCH_MAX = 200
 
 SkillStatus = Literal["pending_review", "rejected", "published", "disabled", "revoked"]
 RuntimeSkillStatus = Literal["published", "disabled", "revoked"]
-#: market = 从技能市场安装的（产品自带的技能，版本号与市场一致）
 SkillSource = Literal["builtin", "tenant", "imported", "market"]
-
-
-# ───────────────────────────────────────────── 技能 · 运行时视角
 
 
 class SkillFile(BaseModel):
@@ -91,8 +78,6 @@ class SkillVersionOut(BaseModel):
     published_by: str | None = None
     published_at: datetime | None = None
     status_reason: str | None = None
-    #: 对象存储里的目录（运行时从这里拷进使用者的技能目录）。多租户以后第一层是租户，
-    #: 运行时不再自己拼路径。旧缓存里没有它：为空时按多租户之前的 _skills/{slug}/{version}/
     storage_key: str | None = None
 
 
@@ -119,13 +104,9 @@ class RevokedSkill(BaseModel):
     at: datetime | None = None
 
 
-# ───────────────────────────────────────────── 技能 · 管理视角
-
-
 class SkillVersionAdminOut(BaseModel):
     """管理页看到的版本：含审查中 / 被拒的上传（运行时拿不到这些）。"""
 
-    #: 上传 id（库里版本的 uuid 逻辑主键）
     id: UUID = Field(validation_alias=AliasChoices("uuid", "id"))
     slug: str
     version: int | None
@@ -173,11 +154,8 @@ class SkillSummaryOut(BaseModel):
 
     slug: str
     source: SkillSource
-    #: 发布过的最新一版（可能已停用、下架）；还没发布过是空
     latest: SkillVersionSummary | None = None
-    #: 等待审查的上传
     pending: SkillVersionSummary | None = None
-    #: 我建的，或者我上传过它的某一版
     mine: bool = False
 
 
@@ -209,9 +187,6 @@ class AuditOut(BaseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
 
 
-# ───────────────────────────────────────────── 技能市场
-
-
 class MarketVersionOut(BaseModel):
     """技能市场里的一个版本。"""
 
@@ -235,19 +210,16 @@ class MarketSkillOut(BaseModel):
     latest: int | None = None
     description: str | None = None
     versions: list[MarketVersionOut] = Field(default_factory=list)
-    #: 本租户已经装了哪些版本（租户视角才有）
     installed: list[int] = Field(default_factory=list)
 
 
 class MarketInstalled(BaseModel):
     slug: str
     version: int
-    #: 这次拷进来的；False = 本租户早就装过这个版本
     copied: bool
 
 
 class MarketSkipped(BaseModel):
-    #: 清单里写的（slug 或 slug@版本）
     ref: str
     reason: str
 
@@ -260,5 +232,4 @@ class MarketInstallReport(BaseModel):
 
 
 class MarketInstallIn(BaseModel):
-    #: slug 或 slug@版本
     skills: list[str] = Field(min_length=1, max_length=64)

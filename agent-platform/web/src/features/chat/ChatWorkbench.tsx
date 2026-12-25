@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 对话页：对话区占满（会话列表在左侧菜单的「最近对话」里，文件是按需打开的抽屉）。
- *
- * 对话本身（消息流、发送、取消、实时轨迹）在共享组件 ThreadConversation 里；这里只放
- * Atlas 自己的东西：头部的文件 / 上下文 / 更多、发送前上传文件、回答反馈。
- *
- * ★ 本机 CLI 会话（thread.device）：头部显示「设备名 · 本机路径」和在线状态；电脑不在线时
- *   一轮还在跑就提示「连上后接着显示」，没在跑就禁用输入框并说明原因；文件抽屉换成本机文件。
- * ★ 浏览器（c4-model/agent/browser/design-browser.html）：会话的浏览器在跑时头部多一个「浏览器」，
- *   在新标签打开只看的实时画面（边看对话边看它操作，不打乱智能体）；要操作走接管卡片。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal } from "antd";
@@ -40,7 +29,6 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
   const [filesOpen, setFilesOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
 
-  // 流状态给文件抽屉、上下文用量联动
   const [live, setLive] = useState<{ running: boolean; filesWritten: number; usage?: ContextUsageData }>({
     running: false,
     filesWritten: 0,
@@ -55,7 +43,6 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
   }, []);
   const thread = threadQ.data;
   const device = thread?.device ?? undefined;
-  // 本机会话：电脑在不在线跟着变（重新连上后自动恢复，不用刷新）
   useQuery({
     queryKey: qk.threads.detail(threadId),
     queryFn: () => http.get(`/v1/threads/${threadId}`),
@@ -63,13 +50,11 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
     refetchInterval: 15_000,
   });
   const workspaceCount = useFileCount(threadId, live.running && !device, thread?.created_at);
-  // 本机会话的文件数 = 还没提交的改动数
   const changesQ = useDeviceChanges(threadId, device?.status === "online", live.running);
   const fileCount = device ? (changesQ.data?.entries.length ?? 0) : workspaceCount;
   const deviceDown = device && device.status !== "online" && device.status !== "unknown";
 
   const upload = useCallback((file: File) => uploadThreadFile(threadId, file), [threadId]);
-  // 本机会话没有平台的浏览器
   const browserQ = useBrowserStatus(threadId, !device, live.running);
   const browserRunning = browserQ.data?.running === true;
 
@@ -100,15 +85,12 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         feedback
         regenerate
         modelPicker
-        // 业务应用建的会话只读：续聊要回到那个应用，不能绕过它的流程状态（内网身份传递 §7.3）。
-        // 本机会话的电脑不在线、且没有在跑的一轮：输入框禁用并说明原因
         readOnly={!!thread?.source_app || Boolean(deviceDown && !live.running)}
         readOnlyHint={
           thread?.source_app
             ? `这个对话来自 ${appName(thread.source_app)}，请回到 ${appName(thread.source_app)} 里继续`
             : device && deviceDownHint(device)
         }
-        // 会话后补记写了什么，下次见到用户时告诉他（doc/memory-design.html §4.3）
         notice={
           <>
             <BackfillNotice linkToPage />
@@ -204,7 +186,6 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
   );
 }
 
-/** 对话头部：跑在哪台电脑、哪个目录（建好后不能换），在不在线 */
 function DeviceChip({ device }: { device: ThreadDevice }) {
   const online = device.status === "online";
   return (

@@ -1,5 +1,3 @@
-"""高阶原语单测：ScriptRegistry、AtomicQuota、StreamChannel。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,8 +20,6 @@ from atlas_redis import (
 )
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import NoScriptError
-
-# ───────────────────────────── ScriptRegistry
 
 
 class _ScriptFakeRaw:
@@ -53,23 +49,17 @@ async def test_script_registry_falls_back_on_noscript_then_uses_evalsha() -> Non
     reg = ScriptRegistry(client)
     handle = reg.register("demo.inc", "return redis.call('INCR', KEYS[1])")
 
-    # 同名同内容幂等；同名不同内容报错
     assert reg.register("demo.inc", "return redis.call('INCR', KEYS[1])") == handle
     with pytest.raises(ValueError):
         reg.register("demo.inc", "return 42")
 
-    # 首次 EVALSHA 报 NOSCRIPT → 自动回退 EVAL 并由服务端缓存
     first = await reg.run("demo.inc", keys=("k1",), args=("1",))
     assert first[0] == "eval"
     assert raw.evalsha_calls == 1 and raw.eval_calls == 1
 
-    # 第二次直接命中 EVALSHA，零源码传输
     second = await reg.run("demo.inc", keys=("k1",), args=("2",))
     assert second[0] == "sha"
     assert raw.evalsha_calls == 2 and raw.eval_calls == 1
-
-
-# ───────────────────────────── AtomicQuota
 
 
 class _QuotaFakeRaw:
@@ -85,13 +75,11 @@ class _QuotaFakeRaw:
         key = str(args[0])
         rest = args[numkeys:]
         if len(rest) == 1:
-            # fixed_window
             window = int(rest[0])
             self.counts[key] += 1
             if self.counts[key] == 1:
                 self.ttls[key] = window
             return [self.counts[key], self.ttls[key]]
-        # add_spend
         amount = Decimal(str(rest[0]))
         self.spends[key] += amount
         self.ttls[key] = int(rest[1])
@@ -119,7 +107,6 @@ async def test_atomic_quota_limits_and_degrades_fail_open() -> None:
     total = await quota.add_spend("k:spend:1", Decimal("1.25"))
     assert total == SpendResult(Decimal("1.25"))
 
-    # Redis 故障时 Fail-Open 降级放行，不抛异常阻塞模型调用
     raw.fail_next = True
     degraded = await quota.allow("k:rpm:1", limit=2, window_s=60)
     assert degraded.allowed is True and degraded.degraded is True
@@ -127,7 +114,6 @@ async def test_atomic_quota_limits_and_degrades_fail_open() -> None:
 
 
 async def test_spend_is_not_started_over_when_the_total_is_gone() -> None:
-    """★ 累计值丢了（Redis 主从切换、清空）：只加已有的，不能从这一笔重新累起。"""
     runtime = RedisRuntime(
         RedisConfig(url="redis://unit-test.invalid:6379/15", service="quotatest")
     )
@@ -143,9 +129,6 @@ async def test_spend_is_not_started_over_when_the_total_is_gone() -> None:
     finally:
         await runtime.commands.delete(key)
         await runtime.aclose()
-
-
-# ───────────────────────────── StreamChannel
 
 
 class _StreamFakeRaw:
@@ -229,7 +212,6 @@ async def test_stream_channel_fast_skip_at_tip_and_bad_frame_tolerance() -> None
         page_size=2,
     )
 
-    # 发布 5 条消息，其中第 4 条故意放坏载荷
     for i in range(1, 6):
         seq = await ch.next_seq("seq:t1", floor=0)
         assert seq == i
@@ -237,7 +219,6 @@ async def test_stream_channel_fast_skip_at_tip_and_bad_frame_tolerance() -> None
             "stream:t1", {"thread_seq": str(seq), "payload": "BAD" if i == 4 else f"ok-{i}"}
         )
 
-    # 1) 末尾快跳：after_seq=5 时只查 1 次 XREVRANGE，0 次 XRANGE！
     blk_raw.xread_batches = [[("stream:t1", [("6-0", {"thread_seq": "6", "payload": "ok-6"})])]]
 
     def decode(fields: dict[str, Any]) -> str:
@@ -254,7 +235,6 @@ async def test_stream_channel_fast_skip_at_tip_and_bad_frame_tolerance() -> None
     assert cmd_raw.xrevrange_calls == 1
     assert cmd_raw.xrange_calls == 0
 
-    # 2) 分页回放 + 坏帧容错：after_seq=1 跳过 BAD(4)，产出 2, 3, 5，再进 XREAD
     cmd_raw.xrange_calls = 0
     blk_raw.xread_batches = []
     replayed: list[str | None] = []
@@ -263,4 +243,4 @@ async def test_stream_channel_fast_skip_at_tip_and_bad_frame_tolerance() -> None
         if item is None:
             break
     assert replayed == ["ok-2", "ok-3", "ok-5", None]
-    assert cmd_raw.xrange_calls == 3  # 5 条按 page_size=2 分 3 页（2, 2, 1）
+    assert cmd_raw.xrange_calls == 3

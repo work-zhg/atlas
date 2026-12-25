@@ -1,22 +1,3 @@
-"""运营接口（/ops/v1）：租户的创建、删除，容量，系统参数，系统任务。只给运营中心（先验签名）。
-
-    PUT    /ops/v1/tenants/{tenant}                       创建（运营接口库给的）：{storage_bytes}
-    DELETE /ops/v1/tenants/{tenant}                       删除（运营接口库给的），分批
-    GET  /ops/v1/configs …                                系统参数（应用配置库，如默认份额）
-    GET  /ops/v1/jobs …                                   系统任务（原来的 /v1/jobs）
-    GET  /ops/v1/capacity                                 全平台的知识库文件用量
-    GET  /ops/v1/quotas                                   默认份额，和单独定过份额的租户
-                                                          （分页，带用量）
-    PUT  /ops/v1/quotas/default                           改默认份额
-    PUT  /ops/v1/quotas/{tenant}                          改一个租户的份额；use_default = 回到默认
-    GET  /ops/v1/usage/{tenant}                           一个租户的份额和用量
-
-★ 容量只有存储（知识库文件）一项，接口形状和 Atlas 的一样（运营中心按同一套契约调）；
-  份额 null = 不限。
-
-★ 创建、删除租户时知识库做什么：见 ops/lifecycle.py。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -44,16 +25,12 @@ def mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)
-    # 存储份额：上传前判（runtime 在 lifespan 里接上它），默认份额是系统参数
     app.state.capacity = capacity = KnowledgeCapacity(get_sessionmaker())
     ops = OpsRoutes(
         guard, KnowledgeTenantLifecycle(app, capacity), config=capacity.config, jobs=jobs
     )
     ops.router.include_router(CapacityOps)
     app.include_router(ops.router)
-
-
-# ───────────────────────────── 容量
 
 
 class QuotaIn(BaseModel):
@@ -63,7 +40,6 @@ class QuotaIn(BaseModel):
 
 
 class TenantQuotaIn(QuotaIn):
-    #: 回到默认份额（之后改默认份额照样跟着变）；为真时忽略 storage_bytes
     use_default: bool = False
 
 
@@ -84,7 +60,6 @@ class TenantQuotaOut(QuotaOut):
 
 class QuotasOut(BaseModel):
     default: QuotaOut
-    #: 这一页；最近改的在前
     tenants: list[TenantQuotaOut]
     total: int
 
@@ -113,7 +88,6 @@ def _cap(request: Request) -> KnowledgeCapacity:
 
 Capacity = Annotated[KnowledgeCapacity, Depends(_cap)]
 
-#: 容量契约：形状和 Atlas 的一样，运营中心按同一套契约调
 CapacityOps = APIRouter()
 
 

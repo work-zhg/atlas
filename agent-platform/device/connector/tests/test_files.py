@@ -1,5 +1,3 @@
-"""本机文件：路径把关、列目录、列允许目录、列改动、取文件（整个、Range、304）。"""
-
 from __future__ import annotations
 
 import json
@@ -48,10 +46,10 @@ async def test_reads_go_through_the_guard(project: Path, tmp_path: Path) -> None
         assert head["status"] == 200 and body == b"export const a = 1;\n"
         assert head["headers"]["Content-Length"] == str(len(body))
         for path, status in [
-            ("../atlas", 403),  # 整理后不在项目目录里
-            (".env", 403),  # 以点开头
-            ("server.pem", 403),  # 本机拒绝规则
-            ("escape/outside.txt", 403),  # 符号链接解析后在目录外
+            ("../atlas", 403),
+            (".env", 403),
+            ("server.pem", 403),
+            ("escape/outside.txt", 403),
             ("missing.txt", 404),
         ]:
             head, _ = await ask(gw, {**base, "path": path})
@@ -77,7 +75,7 @@ async def test_list_dir_hides_dot_and_denied(project: Path, tmp_path: Path) -> N
     async with linked(desk.on_file) as gw:
         head, _ = await ask(gw, {"op": "list", "project_dir": str(project), "path": ""})
     names = [e["name"] for e in head["body"]["entries"]]
-    assert names == ["escape", "src", "README.md"]  # 目录在前；.env、server.pem 不列
+    assert names == ["escape", "src", "README.md"]
 
 
 async def test_roots_lists_one_level_of_project_names(project: Path, tmp_path: Path) -> None:
@@ -87,7 +85,6 @@ async def test_roots_lists_one_level_of_project_names(project: Path, tmp_path: P
     async with linked(desk.on_file) as gw:
         head, _ = await ask(gw, {"op": "roots"})
     entries = head["body"]["roots"][0]["entries"]
-    # 不受远程查看开关限制；以点开头的不列；标出 git 仓库
     assert [(e["name"], e["is_repo"]) for e in entries] == [("atlas", False), ("shop", True)]
     assert entries[1]["path"] == f"{root}/shop"
 
@@ -109,7 +106,7 @@ async def test_changes_from_git(project: Path, tmp_path: Path) -> None:
         and changes["src/new.ts"] == "A"
         and changes["README.md"] == "D"
     )
-    assert ".env" not in changes  # 以点开头的不列
+    assert ".env" not in changes
 
 
 async def test_remote_files_off_refuses_reads(project: Path, tmp_path: Path) -> None:

@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 智能体列表：只按「和我的关系」筛（全部 / 我创建的 / 共享给我的），默认按最近使用排序、默认智能体置顶。
- *
- * ★ 已归档的不混在列表里，从「已归档」进；类型不做筛选维度（Claude Code 驱动的只在卡片上打个标签）。
- * ★ 创建是弹窗：名称 + 从哪个模板开始，建好直接进编辑页。
- */
 import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Select, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,7 +15,6 @@ import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { type CliWhere, createBody, isCliTemplate } from "@/features/agents/templates";
 import { can, useMe } from "@/lib/session";
 
-/** digital = 以 Agent 为权限的（数字员工，多半是 TeamFlow 等业务应用在用）：单独一类，不混在「全部」里 */
 type Scope = "all" | "mine" | "shared" | "digital";
 type Sort = "recent" | "updated" | "name";
 
@@ -37,7 +30,6 @@ function CreateModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [tpl, setTpl] = useState("general");
   const [where, setWhere] = useState<CliWhere>("pod");
-  // 第一个此刻能用的模型；一个都没有就不让建（不编一个模型名）
   const model = (modelsQ.data?.data ?? []).find((m) => m.is_available && m.selectable)?.model;
   const picked = templates.find((t) => t.id === tpl) ?? templates[0];
   const noModel = modelsQ.isSuccess && !model;
@@ -197,7 +189,6 @@ function AgentsPage() {
       name: (a, b) => a.name.localeCompare(b.name, "zh"),
     };
     const sorted = [...found].sort(by[sort]);
-    // 默认智能体置顶
     return [...sorted.filter((a) => a.id === defaultId), ...sorted.filter((a) => a.id !== defaultId)];
   }, [listQ.data, archivedQ.data, archivedView, keyword, sort, defaultId, scope]);
 

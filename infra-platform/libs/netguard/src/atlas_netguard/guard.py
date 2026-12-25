@@ -1,17 +1,3 @@
-"""AddressGuard：解析域名、逐个检查全部 IP，给出检查过的 IP。
-
-    resolve(host, port)   → 全部 IP（每个都检查过）；有一个不行就整个拒绝（一半公网一半内网的
-                            域名，连哪个由系统决定，只能都不连）
-    pinned(host, port)    → 其中一个（IPv4 优先），调用方直接连它，不再自己解析
-    check(target)         URL、「主机:端口」、gRPC 的 dns:///主机:端口 都认：登记时先查一遍，地址
-                          不对当场告诉管理员
-    static_reason(target) 不解析域名的检查：IP 字面量照查；只连公网时，集群内网的主机名
-                          （localhost、没有点的短名、.svc、.cluster.local、.internal、.local）直接拒绝。
-                          经出网代理连接（外网域名本机解析不了）和登记时用
-
-★ 只有「检查完直接连检查过的 IP」才防得住 DNS 重绑定：HTTP 用 pinning.py，别的协议用 pinned()。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +17,6 @@ __all__ = [
     "host_port",
 ]
 
-#: (主机, 端口) → 解析出的 IP 文本。测试里换成假的
 Resolver = Callable[[str, int | None], Awaitable[list[str]]]
 
 _INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".svc", ".cluster.local")
@@ -44,8 +29,6 @@ class AddressError(Exception):
 
 
 class AddressBlocked(AddressError):
-    """地址指向不许连的网络：没有连，也不会连。ips：不许连的那几个。"""
-
     def __init__(self, host: str, ips: tuple[str, ...] = ()) -> None:
         detail = f"（{', '.join(ips)}）" if ips and ips != (host,) else ""
         super().__init__(host, f"{host} 指向内部网络{detail}，不能连接")
@@ -53,8 +36,6 @@ class AddressBlocked(AddressError):
 
 
 class AddressUnresolvable(AddressError):
-    """解析不了（域名不存在、DNS 不通、地址写得不对）：按连不上处理，不当成「安全」。"""
-
     def __init__(self, host: str, reason: str = "") -> None:
         super().__init__(host, f"解析不了 {host}" + (f"：{reason}" if reason else ""))
 
@@ -65,10 +46,6 @@ async def _system_resolver(host: str, port: int | None) -> list[str]:
 
 
 def host_port(target: str) -> tuple[str, int | None]:
-    """URL（http://h:p/…）、「主机:端口」、[v6]:端口、gRPC 的 dns:///h:p、裸 IP → (主机, 端口)。
-
-    写得不对抛 ValueError。
-    """
     raw = target.strip()
     try:
         return str(ipaddress.ip_address(raw.strip("[]"))), None

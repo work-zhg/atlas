@@ -8,10 +8,6 @@ __all__ = ["uuid7"]
 
 
 def uuid7() -> uuid.UUID:
-    """按时间有序的 UUID（RFC 9562 v7）：逻辑主键在 Python 侧生成，insert 之前就知道，对索引友好。
-
-    ★ Python 3.13 的 uuid 模块还没有 uuid7（3.14 才有）：48 位毫秒时间戳 + 版本 7 + 74 位随机数。
-    """
     ms = time.time_ns() // 1_000_000
     rand = int.from_bytes(os.urandom(10), "big")
     value = (ms & ((1 << 48) - 1)) << 80

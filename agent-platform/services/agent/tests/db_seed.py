@@ -1,5 +1,3 @@
-"""迁移写进库里的种子数据：默认用户、模型目录、沙箱模板。库是内存里的，迁移不会跑，从迁移脚本里取。"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -14,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.fake_uc import TEST_TENANT
 
 _VERSIONS = Path(__file__).resolve().parents[1] / "src/atlas_agent/migrations/versions"
-#: 插了种子、后面的迁移没有再删掉的
 _REVISIONS = ("0001_initial", "0008_deepseek_models", "0035_sandbox_base")
 _TABLES = ("model_catalog", "sandbox_template")
 
@@ -35,7 +32,6 @@ def _rows() -> list[tuple[str, dict[str, Any]]]:
 
 
 async def plant(session: AsyncSession) -> None:
-    # 0001 用的是当时的主键列，0029 之后叫 user_uuid
     user = UUID("00000000-0000-0000-0000-000000000001")
     await session.execute(
         Base.metadata.tables["app_user"]
@@ -44,7 +40,6 @@ async def plant(session: AsyncSession) -> None:
     )
     for name, row in _rows():
         table = Base.metadata.tables[name]
-        # 后来删掉的列不要
         values = {k: v for k, v in row.items() if k in table.columns}
         await session.execute(table.insert().values(**values))
     await session.commit()

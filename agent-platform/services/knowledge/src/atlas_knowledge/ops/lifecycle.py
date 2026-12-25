@@ -1,14 +1,3 @@
-"""知识库的租户接入：创建、删除（运营接口 PUT / DELETE /ops/v1/tenants/{tenant}，api/ops.py）。
-
-★ 创建：开通时运营中心给知识库填了存储份额（storage_bytes）就记下；没填不建行，用默认份额
-  （系统参数 capacity.default_storage_mb）。能重做：再记一次结果一样。
-★ 不知道租户状态：停用、恢复只在用户中心；停用后用户中心对这个租户的人回答无权限。
-★ 删除：先删外部资源 —— 向量库里这个租户的表（共用表整张删）、对象存储里这个租户的文件 —— 再分批删
-  数据库里的行。对象只删知识库自己的子目录（{租户}/_knowledge/），不删整个 {租户}/：桶和 Atlas
-  的工作空间、技能共用。多租户之前建的库在桶根 _knowledge/{库} 下，按库记着的目录逐个删。
-  用户中心里这些库的授权随租户在用户中心一起删。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +32,6 @@ from .capacity import KnowledgeCapacity
 
 __all__ = ["PURGE_ORDER", "KnowledgeTenantLifecycle"]
 
-#: 删除租户时按这个顺序分批删（子表在前）
 PURGE_ORDER = (
     ChildChunk,
     Segment,
@@ -61,8 +49,6 @@ PURGE_ORDER = (
 
 
 class KnowledgeTenantLifecycle(TenantLifecycle):
-    """知识库的租户接入。create、delete_external 都在这个租户的上下文里调（运营接口库）。"""
-
     purge_order = PURGE_ORDER
 
     def __init__(self, app: FastAPI, capacity: KnowledgeCapacity) -> None:
@@ -107,7 +93,7 @@ class KnowledgeTenantLifecycle(TenantLifecycle):
         try:
             storage = rt.storage
         except StorageNotConfigured:
-            return report  # 没配对象存储：没有文件要删
+            return report
 
         deleted = await asyncio.to_thread(storage.delete_prefixes, [own, *legacy])
         if deleted:

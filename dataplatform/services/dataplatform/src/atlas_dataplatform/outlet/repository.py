@@ -1,9 +1,3 @@
-"""OutletRepository、ClosedTenants：读写 dp_outlet、dp_closed_tenant。
-
-★ dp_outlet 按企业分：进了某个企业就只看得到它的那一行（atlas_tenancy 自动过滤）；定时对账要看全部，
-  在 SWEEP 系统范围里查。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -19,8 +13,7 @@ from .model import ClosedTenant, Outlet, OutletStatus, account_name, database_na
 
 __all__ = ["ClosedTenants", "OutletRepository"]
 
-#: 同一个企业的开通、补视图、关闭一个一个来：两次开通会各生成一个密码，登记的和设的可能对不上
-_TENANT_LOCK = 0x64706F  # "dpo"
+_TENANT_LOCK = 0x64706F
 
 
 class OutletRepository:
@@ -28,7 +21,6 @@ class OutletRepository:
         self.session = session
 
     async def lock(self, tenant_uuid: UUID, *, wait: bool) -> bool:
-        """到事务结束为止。wait=False：别人正在做就不等。"""
         params = {"k": _TENANT_LOCK, "t": tenant_uuid.int % (1 << 31)}
         if wait:
             await self.session.execute(text("SELECT pg_advisory_xact_lock(:k, :t)"), params)
@@ -41,7 +33,6 @@ class OutletRepository:
         return await self.session.scalar(select(Outlet).where(Outlet.tenant_uuid == tenant_uuid))
 
     async def begin(self, tenant_uuid: UUID) -> None:
-        """先记一行「开通中」：做到一半断了，对账时看得到、会接着做。"""
         now = utcnow()
         await self.session.execute(
             insert(Outlet)
@@ -90,7 +81,6 @@ class OutletRepository:
         )
 
     async def stale(self, version: str, limit: int) -> list[tuple[UUID, OutletStatus]]:
-        """开通到一半的，和视图不是最新一版的。"""
         rows = await self.session.execute(
             select(Outlet.tenant_uuid, Outlet.status)
             .where(
@@ -104,8 +94,6 @@ class OutletRepository:
 
 
 class ClosedTenants:
-    """已关闭企业的名单。业务库可能还没删干净，之后同步遇到它们的行直接丢掉，对账时两边都不算。"""
-
     def __init__(self, sessions: Sessions) -> None:
         self._sessions = sessions
 
@@ -135,7 +123,6 @@ class ClosedTenants:
             )
 
     async def progressed(self, tenant_uuid: UUID, cursor: str, *, done: bool) -> None:
-        """清到哪张表了；done = 全部表都清过一遍。"""
         now = utcnow()
         values: dict[str, object] = {"purge_cursor": "" if done else cursor, "updated_at": now}
         if done:
@@ -146,7 +133,6 @@ class ClosedTenants:
             )
 
     async def to_sweep(self, purged_before: datetime, limit: int) -> list[UUID]:
-        """清干净有一阵了、还没再清第二遍的。"""
         async with self._sessions() as s:
             return [
                 *await s.scalars(

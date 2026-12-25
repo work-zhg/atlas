@@ -1,5 +1,3 @@
-"""接口：运营中心签名的 /ops/v1/monitoring，和 Alertmanager 转告警的 /internal/alerts。"""
-
 from __future__ import annotations
 
 import json
@@ -117,7 +115,6 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
         r = await ops.http.post("/internal/alerts", json=body, headers=headers)
         assert r.status_code == 401
     token = {"Authorization": f"Bearer {ALERT_TOKEN}"}
-    # 发两遍也只有一条
     for _ in range(2):
         r = await ops.http.post("/internal/alerts", json=body, headers=token)
         assert r.status_code == 204
@@ -143,7 +140,6 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
 
 
 async def test_base_alert_is_named_by_its_labels(ops: Ops, world: World) -> None:
-    """同一个名字占两个标签的只写一次；cause 是给 Alertmanager 看的。"""
     labels = {"namespace": "atlas-system", "container": "report", "service": "report"}
     world.alertmanager.firing = [
         {**labels, "alertname": "容器反复重启", "severity": "critical", "cause": "usercenter"}

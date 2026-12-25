@@ -1,19 +1,3 @@
-"""acp 会话的 MCP 下发（MCP 方案设计 §7）。
-
-ACP Agent 的 MCP client 是会话 Pod 里的 CLI：Atlas 只在建会话时把服务的**网关地址**和这个
-智能体的 **API Key** 交给它，之后的握手、拉工具列表、调用都由 CLI 自己完成，Atlas 拦截不到
-单次调用 —— MCP 网关是唯一的治理点，它对每个请求认 Key、判权（细到工具）。
-
-  · **下发粒度只能到服务**：ACP 的 mcpServers 是服务级的，CLI 自己 tools/list。工具级授权、
-    停用由网关执行：没授权、停用的工具从 CLI 拿到的列表里消失、调用被拒，其余照常
-  · **会话内不变**：只在 session.open 时下发；attach 接上的会话沿用当时那份。收回授权、停用
-    服务仍然对已打开的会话生效（网关每个请求都判）
-  · **智能体 Key 进 Pod**：有意接受的风险，Key 的能力不超出授给它的权限
-  · Key 停用了、没被授权的服务不下发，并说明原因（与 Native 的装配同一套规则）
-  · **身份凭据**：每一项都带上 X-Identity-Grant（providers/mcp/grant.py），网关据此给上游写这一轮
-    的 auth-uid；能用哪些服务仍只按 Key 判
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -34,15 +18,12 @@ __all__ = ["cli_mcp_servers", "gateway_entry"]
 def gateway_entry(
     name: str, url: str, *, key: str, user_id: UUID, grant: str | None
 ) -> dict[str, Any]:
-    """session.open 里网关上一个服务的 MCP 配置：网关地址、智能体的 Key、身份凭据。"""
     headers = [
         {"name": "Authorization", "value": f"Bearer {key}"},
-        # 使用者：只作审计，网关照转；权限主体（Key 的 uid）由网关写入
         {"name": "X-Uid", "value": str(user_id)},
     ]
     if grant:
         headers.append({"name": GRANT_HEADER, "value": grant})
-    # ★ ACP 的 headers 是数组，不是对象；网关上的地址：Pod 只连网关，看不到上游
     return {"type": "http", "name": name, "url": url, "headers": headers}
 
 
@@ -56,11 +37,6 @@ async def cli_mcp_servers(
     access: AgentAccess,
     grant: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[tuple[EventType, dict[str, Any]]]]:
-    """→ (session.open 的 mcpServers, 要告诉用户的 notices)。
-
-    access：这个智能体的 Key 能用什么（服务、工具、Key），建会话前问过网关。
-    grant：这次会话的身份凭据（没配密钥时为 None）。
-    """
     wanted: dict[str, list[str]] = {}
     for name in tool_names:
         if parsed := parse_tool_id(name):
@@ -74,7 +50,7 @@ async def cli_mcp_servers(
             raise McpUnavailable(f"MCP 服务 {name!r} 未在 MCP 网关注册或已停用")
         if not admission.whole_server(name, wanted[name]):
             continue
-        assert access.key is not None  # 没 Key 的已被闸门拦下
+        assert access.key is not None
         servers.append(
             gateway_entry(name, config.url, key=access.key, user_id=user_id, grant=grant)
         )

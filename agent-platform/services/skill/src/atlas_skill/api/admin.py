@@ -1,12 +1,3 @@
-"""管理页用的接口（设计 §13.2）。浏览器经 API 网关 /skill 访问。
-
-动作用 `/…/approve` 这种子路径而不是 `…:approve`：Starlette 的路径参数会把
-冒号后的部分一起吞进去，写成冒号只会多一层手工解析。
-
-★ 写操作在返回前提交（service.commit()）：调用方拿到 2xx 立刻去查就能查到；发布、被拒的草稿在
-  提交之后才删。
-"""
-
 from __future__ import annotations
 
 import mimetypes
@@ -41,12 +32,8 @@ from .deps import (
     verified_tenant,
 )
 
-# ★ 先核对租户、进入它（deps.verified_tenant），之后的读写都按它自动过滤
 router = APIRouter(prefix="/api/v1", tags=["admin"], dependencies=[Depends(verified_tenant)])
 
-#: 按操作码鉴权（权限设计 §6.1）。查看目录不要操作码：在本应用可访问范围内就能看
-#: （范围在用户中心设置，访问控制对范围外的人一律 403）。
-#: ★ 编辑智能体时选技能走的是 Atlas 自己的目录（/v1/catalog/skills），不经这里
 SkillReader = Annotated[Principal, Depends(current_principal)]
 SkillUploader = Annotated[Principal, Depends(require_any(SKILL_UPLOAD, SKILL_REVIEW))]
 SkillReviewer = Annotated[Principal, Depends(require_any(SKILL_REVIEW))]
@@ -66,9 +53,6 @@ async def me(principal: SkillReader) -> MeOut:
         can_review=principal.has_any(SKILL_REVIEW),
         can_audit=principal.has_any(AUDIT_VIEW),
     )
-
-
-# ───────────────────────────────────────────── 技能 · 读
 
 
 @router.get("/skills", response_model=list[SkillSummaryOut])
@@ -107,9 +91,6 @@ async def read_upload_file(
     return _file_response(path, await service.read_file(row, path))
 
 
-# ───────────────────────────────────────────── 技能 · 写
-
-
 @router.post("/skills", response_model=SkillVersionAdminOut, status_code=201)
 async def upload_skill(
     service: SkillServiceDep,
@@ -119,7 +100,6 @@ async def upload_skill(
     origin_url: Annotated[str | None, Form()] = None,
 ) -> SkillVersionAdminOut:
     limits = limits_of(service.settings)
-    # ★ 先按上限读：请求体比上限还大就不必整个读进内存
     data = await file.read(limits.max_bytes + 1)
     if len(data) > limits.max_bytes:
         raise ScanBlocked("archive", [f"上传的 zip 超过 {limits.max_bytes} 字节"])
@@ -166,9 +146,6 @@ async def change_status(
     return _admin_out(row)
 
 
-# ───────────────────────────────────────────── 技能市场
-
-
 @router.get("/market/skills", response_model=list[MarketSkillOut])
 async def market(service: MarketServiceDep, _: SkillReader) -> list[MarketSkillOut]:
     """技能市场里能装的技能（产品自带的），带上本租户已经装了哪些版本。"""
@@ -186,9 +163,6 @@ async def install(
     installed = await service.install(slug, version, actor=principal.user)
     await service.session.commit()
     return installed
-
-
-# ───────────────────────────────────────────── 审计
 
 
 @router.get("/audit", response_model=list[AuditOut])

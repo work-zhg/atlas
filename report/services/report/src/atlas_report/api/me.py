@@ -1,5 +1,3 @@
-"""GET /v1/me：我是谁、能不能管（前端按它显隐「分析库」「新建数据集」这些入口）。"""
-
 from __future__ import annotations
 
 from typing import TypedDict

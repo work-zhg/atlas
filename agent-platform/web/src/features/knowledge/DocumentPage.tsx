@@ -1,6 +1,5 @@
 "use client";
 
-/** 文档详情：分段列表（搜索、启停、编辑、新增、删除；父子模式展示子块）与处理信息。 */
 import {
   EmptyState,
   errorText,
@@ -62,7 +61,6 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
   const router = useRouter();
   const pickRef = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState(false);
-  /** 上传新版本：分段规则沿用这份文档的，入库完成后旧版本不再参与检索 */
   const replace = async (file: File) => {
     setReplacing(true);
     try {
@@ -127,7 +125,6 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
                   )}
                   {canWrite && (
                     <>
-                      {/* 换成新文件：作为这份的新版本入库，旧版本留在版本历史里（产品走查 2026-12-17 #11） */}
                       <Button icon={<Icon name="upload" size={14} />} loading={replacing} onClick={() => pickRef.current?.click()}>
                         上传新版本
                       </Button>
@@ -259,7 +256,6 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
             )}
           </Descriptions>
         )}
-        {/* 分段参数是排查问题时看的：默认收起（产品走查 2026-12-17 #13） */}
         {d && (
           <Collapse
             ghost
@@ -293,7 +289,6 @@ export function DocumentPage({ datasetId, documentId }: { datasetId: string; doc
   );
 }
 
-/** 分段参数（排查问题时看）：规则、标题层级、父块 / 子块大小、入库耗时 */
 function SegmentRule({ d }: { d: KbDocumentDetail }) {
   const rules = d.process_rule?.rules;
   return (

@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 一个 MCP 服务的详情：工具、授权、连接与凭据、被引用。
- *
- *   工具        MCP 代理的从上游拉取；REST、gRPC 的由网关维护（REST 能改映射，gRPC 只能改描述和副作用）。
- *               停用的工具对所有 Key 都不可用，和授权无关。试调和真实调用走同一条路（认 Key、判权、调上游）
- *   授权        见 McpGrants
- *   连接与凭据  只有 MCP 管理员能改；上游凭据不回显
- */
 import { DataTable, errorText, Icon, ListToolbar, PageHead, RowActions } from "@atlas/ui";
 import {
   Alert,
@@ -169,9 +161,6 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
   );
 }
 
-// ═══════════════════════════════════════════════ 工具
-
-/** gRPC 服务的工具一定有映射（网关从服务定义里读出来的） */
 const grpcMappingOf = (t: GwTool) => t.mapping as unknown as GwGrpcMapping;
 
 function mappingCell(s: GwServiceDetail, t: GwTool) {
@@ -202,7 +191,6 @@ function ToolStatus({ t }: { t: GwTool }) {
   return <Tag color="success">可用</Tag>;
 }
 
-/** 当前用户的用户 Key 能不能用这个工具 */
 function myKeyCell(s: GwServiceDetail, t: GwTool) {
   switch (s.my.scope) {
     case "public":
@@ -342,8 +330,6 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
     </>
   );
 }
-
-// ─────────────────────────────── 工具定义：查看、编辑
 
 interface SchemaProp {
   type?: string;
@@ -558,8 +544,6 @@ function ToolModal({ service: s, tool: t, onClose }: { service: GwServiceDetail;
   );
 }
 
-// ─────────────────────────────── 重新导入 / 重新发现
-
 function RediscoverModal({ service: s, onClose }: { service: GwServiceDetail; onClose: () => void }) {
   const { message } = AntdApp.useApp();
   const actions = useGwServiceActions(s.name);
@@ -614,8 +598,6 @@ function RediscoverModal({ service: s, onClose }: { service: GwServiceDetail; on
   );
 }
 
-// ─────────────────────────────── 试调
-
 function sampleArgs(schema: Record<string, unknown>): Record<string, unknown> {
   const ex: Record<string, unknown> = { string: "示例", integer: 1, number: 1.5, boolean: true, array: [], object: {} };
   return Object.fromEntries(schemaParams(schema).filter((p) => p.required).map((p) => [p.name, ex[p.type] ?? null]));
@@ -624,7 +606,6 @@ function sampleArgs(schema: Record<string, unknown>): Record<string, unknown> {
 function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDetail; tool: GwTool; me: GwMe; onClose: () => void }) {
   const actions = useGwToolActions(s.name);
   const myQ = useGwMyKey();
-  // 管理员可以选任意一把正常的 Key；其他人只能用自己的用户 Key
   const [picked, setPicked] = useState<GwKeyRef>();
   const own = myQ.data?.status === "active" ? myQ.data : undefined;
   const [args, setArgs] = useState(json(sampleArgs(t.input_schema)));
@@ -693,8 +674,6 @@ function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDeta
     </Modal>
   );
 }
-
-// ═══════════════════════════════════════════════ 连接与凭据
 
 function ConnTab({ service: s }: { service: GwServiceDetail }) {
   const { message } = AntdApp.useApp();
@@ -881,8 +860,6 @@ function EditServiceModal({ service: s, onClose }: { service: GwServiceDetail; o
     </Modal>
   );
 }
-
-// ═══════════════════════════════════════════════ 被引用（Atlas）
 
 function RefsTab({ name }: { name: string }) {
   const refsQ = useMcpServer(name);

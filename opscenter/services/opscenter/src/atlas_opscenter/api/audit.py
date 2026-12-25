@@ -1,9 +1,3 @@
-"""运营审计（只读）：要操作码 ops:audit（内置角色「运营审计员」），看全部模块。
-
-GET /api/audit              从新到旧；动作的名字、对象、结果都由这里给，页面照着显示
-GET /api/audit/categories   能按哪几类筛
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -33,19 +27,16 @@ class AuditEntryOut(BaseModel):
     operator: str | None
     action: str
     action_label: str
-    #: 模块的数据编码；升级前的记录为空
     module: str | None
     target: str | None
     tenant_id: UUID | None
     detail: dict[str, Any] | None
     outcome: Outcome
-    #: 跨系统的操作（开通、停用、关闭……）：做完要一会儿，页面显示什么时候做完的
     settles_later: bool
     finished_at: datetime | None
 
 
 def _describe(entry: AuditEntry, registry: SystemRegistry) -> tuple[str, str | None]:
-    """→（动作的名字, 对象）。经代理改业务系统的，对象里记的是「系统编码 路径」。"""
     known = ACTIONS.get(entry.action)
     if known is None:
         return entry.action, entry.target

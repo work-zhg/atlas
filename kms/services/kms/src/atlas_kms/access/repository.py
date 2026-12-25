@@ -1,5 +1,3 @@
-"""AccessRepository：存取授权（kms_grant，一行 = 密钥 × 调用方 × 一种操作）。"""
-
 from __future__ import annotations
 
 import builtins
@@ -21,7 +19,6 @@ class AccessRepository:
     async def granted_on(
         self, key_uuids: Collection[UUID], caller: str, operation: str
     ) -> set[UUID]:
-        """这些密钥里，有这一条授权的那几把。加解密时每次都查，走唯一索引。"""
         if not key_uuids:
             return set()
         rows = await self._session.scalars(
@@ -34,7 +31,6 @@ class AccessRepository:
         return set(rows)
 
     async def list(self, key_uuids: Collection[UUID]) -> list[tuple[UUID, str, str]]:
-        """[(密钥, 调用方, 操作)]，按调用方排。"""
         rows = await self._session.execute(
             select(Grant.key_uuid, Grant.caller_code, Grant.operation)
             .where(Grant.key_uuid.in_(key_uuids))
@@ -54,7 +50,6 @@ class AccessRepository:
         await self._session.flush()
 
     async def delete(self, key_uuid: UUID, pairs: Collection[tuple[str, str]]) -> None:
-        """去掉这把密钥上的几条：[(调用方, 操作)]。"""
         await self._session.execute(
             delete(Grant).where(
                 Grant.key_uuid == key_uuid,

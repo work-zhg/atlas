@@ -1,5 +1,3 @@
-"""删企业时清掉它的授权和岗位。"""
-
 from __future__ import annotations
 
 from uuid import UUID

@@ -1,8 +1,3 @@
-"""流程市场的表：tf_market_template、tf_market_version、tf_market_copy。
-
-★ 不属于任何租户：不继承 TenantOwned，不经租户自动过滤，所有租户看到同一份。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,11 +15,9 @@ from ..errors import Invalid
 
 __all__ = ["Category", "MarketCopy", "MarketStatus", "MarketTemplate", "MarketVersion"]
 
-#: 还没发布过 / 上架着 / 下架了
 type MarketStatus = Literal["draft", "listed", "unlisted"]
 
 
-#: 分类：左侧二级菜单按它分
 class Category(StrEnum):
     """市场的分类，左侧二级菜单按它分。"""
 
@@ -49,20 +42,16 @@ class Category(StrEnum):
 
 
 class MarketTemplate(Keys, Audited, Base):
-    """市场里的一个模板：草稿在自己身上，发布成版本；第一次发布即上架，之后可以下架、再上架。"""
-
     __tablename__ = "tf_market_template"
 
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     category: Mapped[str] = mapped_column(String(16), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    #: 谁把关（详情页显示）
     who: Mapped[str | None] = mapped_column(String(100))
     icon: Mapped[str | None] = mapped_column(String(16))
     color: Mapped[str | None] = mapped_column(String(16))
     status: Mapped[MarketStatus] = mapped_column(String(16), default="draft", nullable=False)
     draft: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
-    #: 0 = 还没发布过
     latest_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[UUID | None] = mapped_column(UUIDType)
 
@@ -90,15 +79,12 @@ class MarketVersion(Keys, Stamped, Base):
 
 
 class MarketCopy(Keys, Stamped, Base):
-    """一次拷贝：哪个模板的哪一版拷到了哪个租户的哪个团队。只用来统计。"""
-
     __tablename__ = "tf_market_copy"
 
     market_template_uuid: Mapped[UUID] = mapped_column(
         ForeignKey("tf_market_template.uuid"), nullable=False
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False)
-    #: 普通列（这张表不按租户过滤）
     tenant_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     team_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     copied_by: Mapped[UUID] = mapped_column(UUIDType, nullable=False)

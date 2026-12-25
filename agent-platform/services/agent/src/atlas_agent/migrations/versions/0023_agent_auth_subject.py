@@ -30,7 +30,6 @@ def upgrade() -> None:
     op.add_column(
         "agent", sa.Column("auth_subject", sa.String(8), nullable=False, server_default="user")
     )
-    # op.f：名字已是最终形态，不再套命名约定（否则成了 ck_agent_ck_agent_…）
     op.create_check_constraint(
         op.f("ck_agent_auth_subject_enum"), "agent", "auth_subject IN ('user','agent')"
     )

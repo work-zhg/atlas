@@ -1,15 +1,3 @@
-"""生成评测（doc/rag-eval-design.html §10、§11）。
-
-    crag + refusal   一次裁判调用：是否拒答 + 对照参考答案判 correct / missing / incorrect
-                     → CRAG 计分：正确 +1、没答 0、答错 −1；拒答题拒答 +1、编造答案 −1
-    ragas_faithfulness         RAGAS Faithfulness：回答的陈述是否都有检索依据
-    ragas_factual_correctness  RAGAS FactualCorrectness：参考答案的要点是否被回答覆盖
-                               （默认 recall 模式）
-
-★ RAGAS 的结果按（指标, RAGAS 版本, 输入哈希）缓存：重新判分不重复花钱。
-★ 拒答的回答不算忠实度 / 正确性（没有可判断的陈述），只计入 CRAG 与拒答指标。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -153,7 +141,7 @@ class GenerationScorer:
                 )
             else:
                 result = await metric.ascore(response=answer, reference=q.reference)
-            value = float(result.value) if result.value == result.value else None  # NaN → None
+            value = float(result.value) if result.value == result.value else None
         except Exception as exc:
             logger.warning("RAGAS %s 失败（%s）：%s", name, q.id, exc)
             return None
@@ -173,7 +161,6 @@ class GenerationScorer:
 
 
 def attribute(q: Question, retrieval: dict[str, Any], gen: dict[str, Any]) -> str:
-    """错题归因（doc/rag-eval-design.html §10）。"""
     refused = gen.get("refused")
     if q.unanswerable:
         return "正确" if refused else "该拒未拒"

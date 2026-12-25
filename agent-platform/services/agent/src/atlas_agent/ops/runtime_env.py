@@ -1,19 +1,3 @@
-"""运行环境契约在 Atlas 的实现（c4-model/agent/code-ops.html · RuntimeEnvOps）：沙箱模板。
-
-    GET   /ops/v1/sandbox-templates                   列出（不含 yaml）
-    GET   /ops/v1/sandbox-templates/{code}            详情：yaml、版本、发布、漂移
-    POST  /ops/v1/sandbox-templates                   新建（未发布）
-    PUT   /ops/v1/sandbox-templates/{code}            修订：只改库、版本加一
-    POST  /ops/v1/sandbox-templates/{code}/publish    发布：写 ConfigMap、滚动重启
-
-★ 只给运营中心（先验运营接口的签名）：模板决定 Pod 的 securityContext，能改模板就能建特权 Pod，
-  而且影响所有租户。原来的 /v1/sandbox-templates（按 sandbox:manage 判）移到这里；租户里不再有
-  平台级的操作码。提交前都经 TemplatePolicy 校验，不合规的直接 422。
-★ 沙箱的生命周期日志属于租户（sandbox_event），不在运营接口里给。
-★ 新增模板 code 要先部署一个它绑定的 lifecycle server（部署脚本做）：OpenSandbox 1.1.1 的
-  创建请求不能选模板。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -45,7 +29,6 @@ async def _operator(request: Request) -> OperatorStamp:
 
 Operator = Annotated[OperatorStamp, Depends(_operator)]
 
-#: 运营中心自动发起、没有运营账号时记的操作人
 _NOBODY = UUID(int=0)
 
 
@@ -84,7 +67,6 @@ class TemplateOut(BaseModel):
 class TemplateDetailOut(TemplateOut):
     yaml: str
     published_sha: str | None
-    #: server 上生效的内容和已发布的对不上（被手工改过）；查不到为 null
     drifted: bool | None = None
 
 
@@ -143,7 +125,7 @@ async def get_template(
     try:
         drifted = await templates.drifted(code)
     except KubeError:
-        drifted = None  # 查不到 server 上的内容不挡着看模板
+        drifted = None
     return _detail(template, drifted)
 
 

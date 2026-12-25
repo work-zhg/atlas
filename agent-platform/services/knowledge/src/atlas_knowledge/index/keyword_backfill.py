@@ -1,16 +1,3 @@
-"""修数据：给老的 point 补上加权重排的关键词（向量库 payload 的 kw）。
-
-入库时把关键词存进 payload 是 2026-12-16 加的。这之前入库的 point 没有：检索照样能用（重排时现算），
-只是慢 —— 查几十个库的混合检索，一次光分词就要几秒。跑一次这条命令补上：
-
-    python -m atlas_knowledge backfill-keywords
-
-做法：逐个库（进入它的租户），每个还在写的索引版本找出没有 kw 的 point，按 point 从库里取建向量用的
-文本（同检索），算关键词、批量写回。不重新向量化。
-
-★ 能重做：只补缺的。同一个库的几个索引版本 point id 一样，文本只取一次、关键词只算一次。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +20,6 @@ if TYPE_CHECKING:
 
 __all__ = ["backfill_keywords"]
 
-#: 一批取多少个 point 的文本（IN 查询的长度）
 _BATCH = 1000
 
 
@@ -42,8 +28,6 @@ def _keywords(texts: Mapping[str, tuple[str, str]]) -> dict[str, list[str]]:
 
 
 async def backfill_keywords(rt: Runtime, sm: async_sessionmaker[AsyncSession]) -> int:
-    """→ 处理了几个库。"""
-
     async def fetch() -> list[tuple[UUID, UUID]]:
         async with sm() as s:
             rows = await s.execute(select(Dataset.uuid, Dataset.tenant_uuid))

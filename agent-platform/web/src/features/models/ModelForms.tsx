@@ -1,17 +1,5 @@
 "use client";
 
-/**
- * 添加、编辑模型，以及私有模型的授权。
- *
- *   基本信息   模型名（调用时传的 model，添加后不能改）、显示名称、支持的接口、谁能用、描述
- *   线路       哪个账号、上游叫什么（空 = 和模型名一样）、优先级（小的先用）、权重（同优先级分流）、
- *              参数写法（通用参数写成这家厂商的哪个字段；不选 = 供应商的默认写法）
- *   参数       登记了什么，调用方就能传什么（没登记的模型网关去掉）；默认值 = 调用方没给时补的
- *   能力与价格 能看图、工具调用、思考、上下文、最大输出；价格是对内统一价（元 / 百万 token），
- *              不填 = 不计费。★ 没有按模型名带出的预置：照供应商文档登记
- *
- * ★ 授权只给人和部门（可含下级）：智能体用客户端 Key，由管理员直接分配模型，不看授权。
- */
 import { DataTable, errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -93,7 +81,6 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
   const routeValues = (Form.useWatch("routes", form) as RouteValues[] | undefined) ?? [];
   const accounts = accountsQ.data ?? [];
   const chat = interfaces.includes("chat");
-  // 定制参数只能限定到这个模型线路上的账号
   const routeAccounts = accounts
     .filter((a) => routeValues.some((r) => r?.account_id === a.id))
     .map((a) => ({ value: a.id, label: a.name }));
@@ -435,8 +422,6 @@ export function GrantsModal({ model: m, onClose }: { model: MgModel; onClose: ()
   );
 }
 
-// ═══════════════════════════════════════════════ 选人、选部门
-
 interface DeptNode {
   title: string;
   value: string;
@@ -464,7 +449,6 @@ function GrantPicker({ onAdd, loading }: { onAdd: (g: DraftGrant) => void; loadi
   });
   const depts = useQuery({ queryKey: ["directory", "depts"], queryFn: directory.depts, staleTime: 60_000 });
   const tree = useMemo(() => deptTree(depts.data ?? []), [depts.data]);
-  // 授权只给人：数字员工用的是客户端 Key
   const people = (users.data ?? []).filter((u) => u.user_type !== "digital");
 
   const add = () => {

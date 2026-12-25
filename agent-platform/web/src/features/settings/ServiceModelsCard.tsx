@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 系统功能用的模型（模型管理方案设计第 9 章）：会话标题、记忆补记、自动模式判断器这类不属于某个
- * 智能体的调用，每个租户各配各的。
- *
- * ★ 每种用途一把「平台服务」客户端 Key（类型、编码由后端的用途表给）：这里选好模型，
- *   没有 Key 就在模型平台上建、有了就把模型加进去，再把用途指过去。
- *   建 Key、分配模型要模型管理员的权限；没有的话只能看。
- * ★ 没配的功能会降级（标题用问题截断、补记下次再做、判断器转人工），不影响对话。
- */
 import { errorText, RowActions } from "@atlas/ui";
 import { App as AntdApp, Card, Modal, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";

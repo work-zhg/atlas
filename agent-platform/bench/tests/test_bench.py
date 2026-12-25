@@ -1,5 +1,3 @@
-"""评测流程测试：出处匹配、检索指标、数据集、跑题 → 判分 → 报告（假平台 + 假模型，不连网络）。"""
-
 from __future__ import annotations
 
 import json
@@ -23,9 +21,6 @@ from atlas_bench.stats import estimate, paired_diff
 DEMO = BENCH_DIR / "datasets" / "demo-zh"
 
 
-# ───────────────────────────────────────────── 出处匹配
-
-
 def test_normalize_ignores_width_space_and_table_bars() -> None:
     assert normalize("| 一线城市 | 北京、上海 | 600 元 |") == normalize(
         "一线城市　北京，上海 600元"
@@ -40,14 +35,12 @@ def test_match_full_partial_and_miss() -> None:
     )
     assert (m[0].rank, m[0].kind) == (1, "full")
     assert (m[1].rank, m[1].kind) == (None, "miss")
-    # 出处被分段边界切开：相邻两段拼起来包含 → 部分命中
     split = ["前文……单次出差预算超过 10000 元的，", "须经部门总监审批；后文……"]
     (p,) = match_evidence(["单次出差预算超过 10000 元的，须经部门总监审批"], split)
     assert (p.rank, p.kind) == (1, "partial")
 
 
 def test_match_passage_mode_requires_equality() -> None:
-    # 短标题被别的段包含：按片段判会在第 1 名误命中，按整段只认第 2 名
     chunks = ["苹果手机壳 透明防摔款", "苹果手机壳"]
     assert match_evidence(["苹果手机壳"], chunks)[0].rank == 1
     (m,) = match_evidence(["苹果手机壳"], chunks, mode="passage")
@@ -66,10 +59,10 @@ def _q(qid: str, quotes: list[str], **kw: Any) -> Question:
 
 def test_retrieval_metrics_match_hand_calculation() -> None:
     qs = {
-        "a": _q("a", ["甲甲甲甲甲"]),  # 第 2 名命中 → hit 1, mrr 0.5
-        "b": _q("b", ["乙乙乙乙乙", "丙丙丙丙丙"]),  # 只命中一条（第 1 名）→ recall 0.5
-        "c": _q("c", ["丁丁丁丁丁"]),  # 没命中
-        "d": _q("d", [], unanswerable=True),  # 拒答题：不计检索指标
+        "a": _q("a", ["甲甲甲甲甲"]),
+        "b": _q("b", ["乙乙乙乙乙", "丙丙丙丙丙"]),
+        "c": _q("c", ["丁丁丁丁丁"]),
+        "d": _q("d", [], unanswerable=True),
     }
     rows = {
         "a": {
@@ -86,7 +79,6 @@ def test_retrieval_metrics_match_hand_calculation() -> None:
     assert s["b"]["hit"] == 1 and s["b"]["recall"] == pytest.approx(0.5) and s["b"]["mrr"] == 1
     assert s["c"]["hit"] == 0 and s["c"]["mrr"] == 0 and s["c"]["ndcg"] == 0
     assert "hit" not in s["d"] and s["d"]["context_chars"] == 1
-    # nDCG：单个相关文档在第 2 名 → 1 / log2(3)
     assert s["a"]["ndcg"] == pytest.approx(1 / 1.5849625, rel=1e-4)
 
 
@@ -95,9 +87,6 @@ def test_stats() -> None:
     assert e.mean == 0.75 and e.low <= 0.75 <= e.high and e.n == 4
     diff, sig = paired_diff({"a": 0, "b": 0, "c": 0}, {"a": 1, "b": 1, "c": 1})
     assert diff.mean == 1 and sig
-
-
-# ───────────────────────────────────────────── 数据集
 
 
 def test_demo_dataset_quotes_are_verbatim() -> None:
@@ -115,9 +104,9 @@ def test_cmteb_write_dataset_one_passage_per_segment(tmp_path: Path) -> None:
 
     passages = [
         ("p1", "第一段\n\n\n段内空行"),
-        ("p2", "  "),  # 空段：跳过
-        ("p3", "长" * 30),  # 超长：截断到 max_chars
-        ("p4", "第一段\n段内空行"),  # 与 p1 清洗后相同
+        ("p2", "  "),
+        ("p3", "长" * 30),
+        ("p4", "第一段\n段内空行"),
         ("p5", "第五段"),
     ]
     queries = [("q1", "问一"), ("q2", "问二"), ("q3", "问三")]
@@ -141,7 +130,6 @@ def test_cmteb_write_dataset_one_passage_per_segment(tmp_path: Path) -> None:
 
     ds = load_dataset(root)
     assert ds.evidence_match == "passage" and len(ds.corpus.documents) == 2
-    # 平台按 "\n\n" 切：每个文件切出来的就是写进去的段，出处与其中一段完全相同
     pieces = {
         d.doc_id: [t.strip() for t in Path(d.path).read_text(encoding="utf-8").split("\n\n")]
         for d in ds.corpus.documents
@@ -159,12 +147,7 @@ def test_cmteb_write_dataset_one_passage_per_segment(tmp_path: Path) -> None:
         )
 
 
-# ───────────────────────────────────────────── 端到端（假平台 + 假模型）
-
-
 class FakePlatform:
-    """把文档按 ## 小节切开，按与问题的公共字符数排序 —— 够检验流程，不追求效果。"""
-
     name = "atlas"
 
     def __init__(self) -> None:
@@ -218,8 +201,6 @@ class _Resp:
 
 
 class FakeOpenAI:
-    """生成：拒答题回答「无法回答」，其余照抄资料第一段；裁判：看回答里有没有「无法回答」。"""
-
     def __init__(self) -> None:
         self.chat = self
         self.completions = self
@@ -248,7 +229,7 @@ async def test_run_score_report_end_to_end(tmp_path: Path) -> None:
             "datasets": ["demo-zh"],
             "split": "all",
             "top_k": 3,
-            "generation_metrics": ["crag", "refusal"],  # 不调 RAGAS（要真实模型）
+            "generation_metrics": ["crag", "refusal"],
             "platforms": [
                 {
                     "adapter": "atlas",
@@ -268,12 +249,10 @@ async def test_run_score_report_end_to_end(tmp_path: Path) -> None:
     platform = FakePlatform()
     run_dir = await run_experiment(cfg, settings, platforms={"atlas": platform}, llm=llm, limit=6)
 
-    # 两个配置的入库配置相同 → 只入库一次
     assert platform.ingested == 1
     raw = (run_dir / "raw" / "demo-zh" / "atlas__a.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(raw) == 6 and all("generations" in json.loads(r) for r in raw)
 
-    # 断点续跑：再跑一次不重复
     calls = fake_llm.calls
     await run_experiment(
         cfg, settings, platforms={"atlas": platform}, llm=llm, run_dir=run_dir, limit=6
@@ -295,7 +274,6 @@ async def test_run_score_report_end_to_end(tmp_path: Path) -> None:
     assert res["generation"]["crag"]["n"] == 6
     assert sum(res["attribution"].values()) == 6
 
-    # 重新判分走缓存，不再调用裁判
     calls = fake_llm.calls
     await score_run(run_dir, settings, llm)
     assert fake_llm.calls == calls

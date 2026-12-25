@@ -1,5 +1,3 @@
-"""测试工具：一个世界（内存用户中心 + Agent 平台 + 应用），多个浏览器客户端。"""
-
 from __future__ import annotations
 
 import copy
@@ -20,8 +18,6 @@ def ok(r: httpx.Response, status: int = 200) -> Any:
 
 
 class Client:
-    """经网关来的浏览器：网关验过登录态，把用户和租户写进请求头。"""
-
     def __init__(self, app: Any, uid: UUID, tenant: UUID) -> None:
         self.uid = uid
         self.http = httpx.AsyncClient(
@@ -47,9 +43,6 @@ class Client:
 
 
 class World:
-    """一个租户（星海科技）+ 系统租户。李工是团队管理员，周工、陈运是成员，何总只读；
-    林运营在系统租户里维护市场。"""
-
     def __init__(self, notices: Notices | None = None, **settings: Any) -> None:
         self.uc = FakeUC()
         self.atlas = FakeAtlas()
@@ -72,11 +65,10 @@ class World:
             atlas=self.atlas,  # type: ignore[arg-type]
             notices=notices,
         )
-        app.state.notices.start()  # ASGITransport 不跑 lifespan
+        app.state.notices.start()
         return app
 
     def replica(self, notices: Notices, **settings: Any) -> World:
-        """同一个世界里再起一个 TeamFlow 副本（同一个库、用户中心、Agent 平台）。"""
         other = copy.copy(self)
         other.app = self._app(notices, **settings)
         return other
@@ -86,16 +78,12 @@ class World:
         return Client(self.app, self.ids[account], tenant)
 
     async def settle(self) -> None:
-        """等投递器把排着的指令都投完。"""
         notices, dispatcher = self.app.state.notices, self.app.state.dispatcher
         await notices.settle()
         await dispatcher.drain()
 
 
 def structure() -> dict[str, Any]:
-    """需求澄清 → PRD →（编码 ∥ 测试用例）。产品执行前两个节点（共用一个模板角色）；
-    编码、测试用例的准入由开发审。"""
-
     def node(
         name: str, role: str, exit_roles: list[str], admit: list[str] | None = None
     ) -> dict[str, Any]:
@@ -124,8 +112,6 @@ def structure() -> dict[str, Any]:
 
 
 async def setup_project(w: World) -> dict[str, Any]:
-    """团队 + 三个数字员工（李工是 Owner）+ 发布的模板 + 项目，角色配齐：
-    产品 = 周工 + 需求分析师，开发 = 李工、周工 + 开发工程师，测试 = 陈运 + 测试工程师。"""
     li = w.as_("li")
     team = ok(
         await li.post(

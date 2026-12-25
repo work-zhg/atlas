@@ -1,11 +1,3 @@
-"""会话的上下文状态与手动压缩（doc/context-management-design.html §16）。
-
-    status   最近一次模型调用的上下文构成与用量（来自归档的 context.usage 事件）+ 摘要 / 熔断状态
-    compact  手动压缩：把摘要之后的全部历史并入新摘要（可附「重点保留什么」），下一轮生效
-
-★ 手动压缩只在会话空闲时做（有在跑的 run 时 409），压缩期间占住会话：与 run 并发改摘要会互相覆盖。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated, Any, TypedDict, cast
@@ -34,26 +26,21 @@ __all__ = ["CompactedOut", "ContextPanel", "ThreadContextOut"]
 class ContextSummaryOut(TypedDict):
     present: bool
     chars: int
-    #: 摘要覆盖到哪条消息（它的时间）
     upto: str | None
     compact_count: int
 
 
 class ThreadContextOut(TypedDict):
-    #: 最近一次模型调用的上下文构成与用量：context.usage 事件的内容，还没调过模型是空
     usage: Annotated[ContextUsage, SkipValidation] | None
     usage_at: str | None
     summary: ContextSummaryOut
     compaction_failures: int
-    #: 自动压缩连着失败几次就停用
     compaction_disabled: bool
 
 
 class CompactedOut(TypedDict):
     summary: str
-    #: 有几条消息并进了摘要
     messages_summarized: int
-    #: 写摘要用的模型
     model: str
 
 
@@ -102,7 +89,6 @@ class ContextPanel:
         }
 
     async def compact(self, thread_id: UUID, *, focus: str = "") -> CompactedOut:
-        """压缩期间占住会话：这时提交的一轮得到 409，不会和它互相覆盖摘要。"""
         thread = await self._thread(thread_id)
         try:
             async with self._serial.hold(thread_id):
@@ -138,7 +124,6 @@ class ContextPanel:
         model = resolve_summarizer_model(
             comp.get("summarizer_model"), (spec.get("model") or {}).get("model") or ""
         )
-        # 智能体的客户端 Key，摘要模型要在它的可用模型里（同 Run 开始的检查）
         _, endpoint = await ModelResolver(self._settings).resolve(
             agent.agent_uuid, agent.name, [model]
         )

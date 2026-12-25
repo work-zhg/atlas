@@ -1,16 +1,3 @@
-"""准入（c4-model/modelgateway/code-gateway-admission.html）：这个请求能不能放进来。
-
-Key 是不是真的、还有没有效、能不能用这个模型、限额够不够。判断都在内存里做（配置快照）；
-每分钟计数和本月花费放在网关状态里，几个网关实例共用。
-
-★ 只认摘要（sha256）：Key 是随机生成的长串，普通摘要就够，慢哈希会拖慢每一次调用。
-★ 先判静态权限、月预算、模型能力与格式，全部通过后才扣减每分钟请求数（RPM），避免本地被拒的
-  400/403/预算超限白白消耗调用方的每分钟配额。
-★ 本月花费懒重建：Redis 重启或键缺失时，按 (租户, Key, 月份) 单飞从平台库 gw_model_call 汇总回填，
-  既不在热路径每次查库，也不因 Redis 重启把当月预算清零。
-★ 网关状态不可用时不挡业务：每分钟请求数不限，预算按进程里最后一次读到的花费判断。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,7 +31,6 @@ SpendLoader = Callable[[UUID, UUID, datetime], Awaitable[Decimal]]
 class Grant:
     key: KeyEntry
     model: ModelEntry
-    #: 市场模型占着的并发格（调用结束时释放）
     market_lease: Lease | None = None
 
     @property
@@ -53,9 +39,6 @@ class Grant:
 
 
 class SpendBackfill:
-    """月花费懒重建：Redis 里没有这把 Key 本月的数（新月份、Redis 清空、主从切换）时，从调用记录汇总
-    出来，用 SET NX 写回去。"""
-
     def __init__(
         self,
         loader: SpendLoader,
@@ -63,7 +46,6 @@ class SpendBackfill:
         spent: dict[tuple[UUID, str], Decimal],
         backfilled: set[tuple[UUID, str]],
     ) -> None:
-        """spent、backfilled 和 QuotaGuard 是同一份：进程内最后看到的数、已经确认过基数的。"""
         self._loader = loader
         self._redis = redis
         self._spent = spent
@@ -78,7 +60,6 @@ class SpendBackfill:
         *,
         redis_key: str | None,
     ) -> Decimal:
-        """这把 Key 这个自然月花了多少；同一把同时只查一次，查不到就用进程内知道的。"""
         existing = self._inflight.get(slot)
         if existing is not None:
             return await asyncio.shield(existing)
@@ -116,13 +97,6 @@ class SpendBackfill:
 
 
 class QuotaGuard:
-    """每分钟请求数（固定一分钟窗口）和本月花费。
-
-    ★ 接入 atlas_redis.RedisClient 时走 AtomicQuota（单条 Lua 原子 INCR+EXPIRE / INCRBYFLOAT+EXPIRE
-      与 Fail-Open 容灾），彻底消除两条命令之间崩溃导致的僵尸限流键。
-      测试传入原始假客户端时保留兼容路径。
-    """
-
     def __init__(
         self,
         redis: Any | None,
@@ -158,7 +132,6 @@ class QuotaGuard:
         return cls._month_window()[0]
 
     async def check_budget(self, key: KeyEntry) -> None:
-        """只查月度预算（不扣减 RPM）。"""
         if key.monthly_budget is None:
             return
         spent = await self.spent(key.key_uuid, tenant_uuid=key.tenant_uuid)
@@ -170,7 +143,6 @@ class QuotaGuard:
             )
 
     async def consume_rpm(self, key: KeyEntry) -> None:
-        """在准入、能力与入口格式全部检查通过后扣减一次 RPM。"""
         if not key.rpm or self._redis is None:
             return
         minute = int(time.time() // 60)
@@ -203,7 +175,6 @@ class QuotaGuard:
             )
 
     async def check(self, key: KeyEntry) -> None:
-        """先判预算再扣 RPM（供直接单测或一次性校验调用）。"""
         await self.check_budget(key)
         await self.consume_rpm(key)
 
@@ -222,7 +193,6 @@ class QuotaGuard:
                 self._spent[slot] = value
                 self._backfilled.add(slot)
                 return value
-            # Redis 里没有该键（新月份、新 Key 或 Redis 重启）：有回源器时从调用记录懒重建一次
             if self._backfill is not None and tenant_uuid is not None:
                 return await self._backfill.load_month_spend(
                     slot, tenant_uuid, month_start, redis_key=name
@@ -253,7 +223,6 @@ class QuotaGuard:
                 if self._backfill is not None and tenant_uuid is not None:
                     res = await add(only_existing=True)
                     if res.missing:
-                        # 新月份的第一笔，或 Redis 里的数丢了（主从切换、清空）：先补上已经花的
                         await self._backfill.load_month_spend(
                             slot, tenant_uuid, month_start, redis_key=name
                         )
@@ -263,7 +232,6 @@ class QuotaGuard:
                 known = self._spent.get(slot, Decimal(0)) + cost
                 self._spent[slot] = known if res.total is None else res.total
                 return
-            # 若本进程还未确认过 Redis 里的基数且配了回源器，先确保不会在 0 上盲加覆盖掉月初已花金额
             if slot not in self._backfilled and self._backfill is not None and tenant_uuid:
                 await self.spent(key, tenant_uuid=tenant_uuid)
             self._spent[slot] = self._spent.get(slot, Decimal(0)) + cost
@@ -334,7 +302,6 @@ class Admission:
         return grant
 
     async def consume_rpm(self, grant: Grant) -> None:
-        """市场模型先过按企业的上限（超了不扣 Key 的 RPM），再扣 Key 的 RPM。"""
         grant.market_lease = await self.market.acquire(grant.tenant_uuid, grant.model)
         try:
             await self.quota.consume_rpm(grant.key)
@@ -343,7 +310,6 @@ class Admission:
             raise
 
     async def release(self, grant: Grant) -> None:
-        """调用结束（成功、失败、断开）：释放市场模型的并发格。"""
         lease, grant.market_lease = grant.market_lease, None
         await self.market.release(lease)
 

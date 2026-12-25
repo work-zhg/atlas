@@ -1,17 +1,3 @@
-"""Atlas 的租户接入（c4-model/agent/code-ops.html · AtlasTenantLifecycle）：创建、删除。
-
-    创建   开通时运营中心给 Atlas 填了份额（running_runs、sandboxes、storage_bytes，null = 不限）
-           就记下；一项都没填不建行，用默认份额。能重做：再记一次结果一样。之后由运营接口库
-           按开关执行初始化项（setup.py：通用助手、系统功能模型）
-    删除   数据库之外的东西，固定顺序：① 这个租户的全部沙箱和会话 Pod ② 对象存储里这个租户的人的
-           全部文件。数据库里的行由运营接口库在这之后删（设备令牌跟着 device 表一起删，就吊销了）——
-           行是找到这些东西的线索
-
-★ 不知道租户状态：没有停用、恢复。租户停用、到期后，用户中心对这个租户的人回答无权限，新的 run
-  发不起来；在跑、挂起等着的 run 照常（设计接受的代价），删除时一起删。
-★ 不读也不返回任何租户的业务内容：只按租户 uuid 动作，报告里只有数字。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,7 +29,6 @@ __all__ = ["ATLAS_PURGE_ORDER", "AtlasTenantLifecycle"]
 
 logger = logging.getLogger(__name__)
 
-#: 删数据库里租户数据的顺序：子表在前（没有外键，中途停下也不留指向已删父行的孤儿）
 ATLAS_PURGE_ORDER: tuple[type[Any], ...] = (
     m.RunEvent,
     m.RunState,
@@ -85,16 +70,10 @@ ATLAS_PURGE_ORDER: tuple[type[Any], ...] = (
 )
 
 
-#: 开通时给 Atlas 填的份额参数
 _QUOTA_FIELDS = ("running_runs", "sandboxes", "storage_bytes")
 
 
 class TenantPurgePlan:
-    """删除数据库之外的东西，固定顺序：① 全部沙箱和会话 Pod ② 对象存储里的文件。
-
-    前一步做完才做下一步；预算用完就返回「还有剩」。数据库里的行是找到这些东西的线索，所以最后删。
-    """
-
     def __init__(self, sessions: async_sessionmaker[AsyncSession], settings: Settings) -> None:
         self._sessions = sessions
         self._settings = settings
@@ -116,16 +95,12 @@ class TenantPurgePlan:
 
     async def _retire_sandboxes(self, limit: int | None) -> tuple[int, bool]:
         sandbox = SandboxComponent.build(self._settings, shared_redis())
-        # 附加件照常接上（退役前导出浏览器登录态的钩子在它上面）
         BrowserComponent.attach(self._settings, sandbox)
         return await sandbox.provisioning.retire_tenant(limit=limit)
 
     async def _delete_files(self, budget: int) -> tuple[int, bool]:
-        """这个租户的人（含数字员工）在对象存储里的全部文件、没释放的应用工作空间，最多删 budget
-        个。→ (删了几个, 还有没有剩)。"""
         async with self._sessions() as session:
             users = list(await session.scalars(select(m.AppUser.user_uuid)))
-            # ★ 数字员工不在 app_user 里：按会话的文件主体补上
             owners = set(await session.scalars(select(m.Thread.owner_uuid).distinct()))
             spaces = list(
                 await session.scalars(
@@ -158,8 +133,6 @@ class TenantPurgePlan:
 
 
 class AtlasTenantLifecycle(TenantLifecycle):
-    """漏了哪张租户表，构造时就报错（新加租户表要排进 ATLAS_PURGE_ORDER）。"""
-
     purge_order = ATLAS_PURGE_ORDER
 
     def __init__(
@@ -174,11 +147,9 @@ class AtlasTenantLifecycle(TenantLifecycle):
         self._settings = settings
         self.setup_items = tuple(setup_items)
 
-    # ------------------------------------------------------------------ 创建
-
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
         if not any(k in params for k in _QUOTA_FIELDS):
-            return  # 没填份额：用默认份额
+            return
         from .capacity import QuotaIn
 
         try:
@@ -192,8 +163,6 @@ class AtlasTenantLifecycle(TenantLifecycle):
                 by="运营中心（开通租户）",
             )
             await session.commit()
-
-    # ------------------------------------------------------------------ 删除
 
     async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:
         return await TenantPurgePlan(self._sessions, self._settings).next(budget)

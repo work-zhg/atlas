@@ -1,5 +1,3 @@
-"""主题与条目的值对象、输入校验和对外的样子。"""
-
 from __future__ import annotations
 
 import json
@@ -63,9 +61,7 @@ def require_aware(ts: datetime, what: str) -> datetime:
 
 @dataclass(frozen=True)
 class WriteRequest:
-    #: 新增条目的目标主题（只删除时可以不给）
     topic: str | None
-    #: 新增的内容；None = 只删除（遗忘）
     content: str | None
     remove: list[int]
     occurred_at: datetime
@@ -74,7 +70,6 @@ class WriteRequest:
     idempotency_key: str | None = None
 
     def checked_content(self, *, entry_max_chars: int, max_removes: int) -> str | None:
-        """核对这次写入，返回去掉首尾空白的新增内容（只遗忘时为 None）。"""
         require_aware(self.occurred_at, "写入时间")
         if self.content is None and not self.remove:
             raise Invalid("一次写入至少要删除一条或新增一条")
@@ -102,9 +97,6 @@ class SplitGroup:
 
 @dataclass(frozen=True)
 class SplitPlan:
-    """客户端给的拆分方案（§3.6）。"""
-
-    #: 客户端分组时看到的主题版本号
     expected_version: int
     groups: list[SplitGroup]
 
@@ -113,11 +105,6 @@ class SplitPlan:
         return [g.code for g in self.groups]
 
     def check(self, topic: Topic, active_numbers: Collection[int], taken: Collection[str]) -> None:
-        """active_numbers = 原主题的全部有效条目；taken = 方案里已被别的有效主题占用的编码。
-
-        ★ 版本号不一致（分组期间有新的写入），或者没有正好覆盖原主题的全部有效条目，一律拒绝
-          —— 客户端下次再拆。
-        """
         if topic.version != self.expected_version:
             raise VersionMismatch(
                 f"主题 {topic.code} 在分组期间有变化"
@@ -167,11 +154,9 @@ class TopicChange:
 
 @dataclass(frozen=True)
 class EntryFilter:
-    #: active | deleted | all
     status: str = "active"
     topic: str | None = None
     source: str | None = None
-    #: 出处，按包含关系匹配
     origin: Mapping[str, Any] | None = None
     q: str | None = None
     limit: int = 100
@@ -238,7 +223,6 @@ class EntryConflict(TypedDict):
     """这次写入作废的原因：要删的条目已经有更新的信息。"""
 
     number: int
-    #: 取代它的那条；None = 它是更晚才被删掉的
     current: int | None
     current_at: str
 
@@ -247,17 +231,11 @@ class WriteResult(TypedDict):
     """一次写入的结果：接口原样返回，也原样存在修订上供幂等重放。"""
 
     outcome: Literal["applied", "discarded"]
-    #: 这次修订的 id（discarded、什么都没变时为 None）
     revision: str | None
     added: EntryOut | None
-    #: 实际删除的条目编号（沿取代关系找到的那些）
     removed: list[int]
-    #: 已被更早地遗忘、因而只做新增的编号
     skipped: list[int]
-    #: 受影响主题写入前后的版本号
     changed: list[TopicChangeOut]
     conflicts: list[EntryConflict]
-    #: 作废的原因
     reason: NotRequired[Literal["newer"]]
-    #: 这个幂等键以前写过，这是当时的结果
     replayed: NotRequired[bool]

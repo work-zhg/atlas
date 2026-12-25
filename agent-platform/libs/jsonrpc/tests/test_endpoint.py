@@ -1,5 +1,3 @@
-"""RpcEndpoint 的行为约定（代码设计 §2）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -12,8 +10,6 @@ from atlas_jsonrpc.memory import MemoryChannel, memory_pair
 
 
 class Pair:
-    """两个通过内存通道相连的端点，各自的读循环在后台运行。"""
-
     def __init__(self, *, a_req=None, a_note=None, b_req=None, b_note=None) -> None:
         self.ca, self.cb = memory_pair()
         self.a = RpcEndpoint(self.ca, name="a", on_request=a_req, on_notification=a_note)
@@ -76,7 +72,7 @@ async def test_unexpected_handler_error_is_internal_error_and_loop_survives() ->
         with pytest.raises(RpcFault) as info:
             await p.a.request("x", {}, timeout=1)
         assert info.value.code == ErrorCode.INTERNAL_ERROR
-        assert "boom" not in info.value.message  # 内部细节不外泄
+        assert "boom" not in info.value.message
         assert await p.a.request("x", {}, timeout=1) == "ok"
 
 
@@ -88,7 +84,6 @@ async def test_no_request_handler_means_method_not_found() -> None:
 
 
 async def test_slow_request_does_not_block_reading() -> None:
-    """★ 一个要等很久的请求（例如等人决定）不能堵住后续的读取。"""
     release = asyncio.Event()
 
     async def handler(method: str, params: Any) -> Any:
@@ -106,7 +101,6 @@ async def test_slow_request_does_not_block_reading() -> None:
 
 
 async def test_notifications_are_handled_in_order_and_serially() -> None:
-    """★ 通知串行处理：处理函数在等待时，后面的通知不会被处理 —— 这就是背压的落点。"""
     seen: list[int] = []
     gate = asyncio.Event()
 
@@ -119,7 +113,7 @@ async def test_notifications_are_handled_in_order_and_serially() -> None:
         for n in range(1, 6):
             await p.a.notify("update", {"n": n})
         await asyncio.sleep(0.05)
-        assert seen == [1]  # 卡在第 2 条，3..5 还没处理
+        assert seen == [1]
         gate.set()
         await asyncio.sleep(0.05)
         assert seen == [1, 2, 3, 4, 5]
@@ -152,7 +146,7 @@ async def test_timeout_raises_and_late_response_is_dropped() -> None:
             await p.a.request("x", {}, timeout=0.05)
         assert p.a._pending == {}
         release.set()
-        await asyncio.sleep(0.05)  # 迟到的响应被丢弃，不报错
+        await asyncio.sleep(0.05)
 
 
 async def test_start_request_returns_a_future() -> None:
@@ -209,7 +203,7 @@ async def test_invalid_frames_get_error_replies_but_loop_continues() -> None:
     task = asyncio.create_task(endpoint.run())
     await raw.send("{broken")
     await raw.send('{"jsonrpc":"2.0","id":4,"method":"x","params":1}')
-    await raw.send('{"jsonrpc":"2.0","id":5}')  # 形状像响应：不回
+    await raw.send('{"jsonrpc":"2.0","id":5}')
     await raw.send('{"jsonrpc":"2.0","method":"still-alive"}')
     replies = [json.loads(await asyncio.wait_for(raw.receive(), 1)) for _ in range(2)]
     assert [(r["id"], r["error"]["code"]) for r in replies] == [
@@ -223,11 +217,9 @@ async def test_invalid_frames_get_error_replies_but_loop_continues() -> None:
 
 
 async def test_concurrent_sends_are_not_interleaved() -> None:
-    """同时发出的多条消息，每条都完整到达。"""
-
     class SlowChannel(MemoryChannel):
         async def send(self, text: str) -> None:
-            await asyncio.sleep(0)  # 让出执行权，模拟写入途中的等待
+            await asyncio.sleep(0)
             await super().send(text)
 
     a, b = SlowChannel(), MemoryChannel()
@@ -253,7 +245,7 @@ async def test_current_request_id_is_visible_inside_the_handler() -> None:
     client = RpcEndpoint(b, name="client")
     tasks = [asyncio.create_task(server.run()), asyncio.create_task(client.run())]
     await asyncio.gather(client.request("x", {}, timeout=1), client.request("y", {}, timeout=1))
-    assert sorted(seen) == [1, 2]  # 并发的两个请求各自看到自己的 id
+    assert sorted(seen) == [1, 2]
     assert current_request_id() is None
     a.close()
     await asyncio.gather(*tasks, return_exceptions=True)

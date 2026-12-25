@@ -1,10 +1,3 @@
-"""接口依赖：数据库会话、调用人（访问控制）、各领域的应用服务。
-
-★ 会话依赖用 scope="function"：写操作在响应发出之前提交（FastAPI 默认在响应之后才执行 yield 后面的
-  commit，调用方拿到成功立刻去查可能查不到）。流式响应（SSE）不用它，自己开短会话。
-★ 认人时进入调用人的租户（TenantScope.bind），数据按它自动过滤；出站调用以调用人的名义。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -49,7 +42,6 @@ __all__ = [
 ]
 
 
-#: 会增长的列表都分页，返回 {data, total}
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
 
@@ -105,8 +97,6 @@ class Services:
 def build_services(
     session: AsyncSession, uc: UserCenter, atlas: AgentPlatform, notices: Notices
 ) -> Services:
-    """按领域依赖的方向组装：团队、模板、市场 → 项目 → 流程运行 ⇄ 节点协作（NodeWork 倒置）
-    → 待办与通知。"""
     teams = TeamService(session, TeamMembers(uc), AgentDirectory(atlas), notices)
     market = MarketService(session)
     templates = TemplateService(session, market)

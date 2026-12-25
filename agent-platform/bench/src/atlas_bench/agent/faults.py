@@ -1,17 +1,3 @@
-"""运行中的动作（doc/sandbox-eng-cases.html §4）：跟着会话事件流，在约定的时刻注入故障。
-
-一个 trial 一个 FaultInjector：
-    start()      没有触发条件的动作立即排上；有 deadline_s 的同时排一个兜底计时
-    observe(e)   会话流上的每条事件都过一遍：满足某个动作的触发条件（第 nth 次）就排上它
-    settle()     等已经排上的动作做完（发下一轮之前、收尾之前）
-    restore()    把还没恢复的故障恢复掉（暂停的进程、断开的网络、缩掉的副本）—— 无论 trial 怎么
-                 结束都要调，不能把测试环境留在故障状态
-
-★ 按事件触发而不按绝对时间：故障每次都打在同一个位置（同一条命令跑到第 N 秒），结果才可比。
-★ 动作做不成（kubectl 报错、找不到沙箱）记 ok=False：故障没注入，这次 trial 测不到要测的东西，
-  runner 记评测侧错误、续跑时重做。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,8 +18,6 @@ logger = logging.getLogger(__name__)
 
 
 class TrialContext(Protocol):
-    """注入动作要用到的现场：当前 run、会话、会话的沙箱 Pod、取消 run。由平台适配器提供。"""
-
     def current_run(self) -> str: ...
 
     def session(self) -> str: ...
@@ -45,7 +29,6 @@ class TrialContext(Protocol):
 
 def _matches(trigger: Trigger, event: dict[str, Any]) -> bool:
     kind = event.get("type")
-    # CLI 先报工具名、命令随后补全：带 mark 的 tool.started 触发也认 tool.updated
     late_args = trigger.event == "tool.started" and trigger.mark is not None
     if kind != trigger.event and not (late_args and kind == "tool.updated"):
         return False
@@ -64,7 +47,6 @@ class _Slot:
     action: Action
     seen: int = 0
     fired: bool = False
-    #: 已经数过的工具调用：同一个调用的开始与参数补全只算一次
     calls: set[str] = field(default_factory=set)
 
 
@@ -78,15 +60,12 @@ class FaultInjector:
     _tasks: set[asyncio.Future[None]] = field(default_factory=set)
     _deadlines: set[asyncio.Future[None]] = field(default_factory=set)
     _t0: float = field(default_factory=time.monotonic)
-    #: 还没恢复的故障：键 → 恢复动作（暂停的 Pod、下发的 NetworkPolicy、缩掉的副本）
     _undo: dict[str, Callable[[], Awaitable[None]]] = field(default_factory=dict)
     _paused: list[str] = field(default_factory=list)
     _blocked: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self._slots = [_Slot(a) for a in self.actions]
-
-    # ------------------------------------------------------------------ 触发
 
     def start(self) -> None:
         self._t0 = time.monotonic()
@@ -111,7 +90,6 @@ class FaultInjector:
                 self._schedule(slot, event)
 
     def pending(self) -> int:
-        """还没触发的动作数（场景前提：注入都做了）。"""
         return sum(1 for s in self._slots if not s.fired)
 
     async def settle(self) -> None:
@@ -119,7 +97,6 @@ class FaultInjector:
             await asyncio.gather(*busy, return_exceptions=True)
 
     async def close(self) -> None:
-        """收尾：取消还没触发的兜底计时、等进行中的动作做完、恢复全部故障。"""
         for t in list(self._deadlines):
             t.cancel()
         await self.settle()
@@ -141,7 +118,6 @@ class FaultInjector:
 
     def _spawn(self, coro: Awaitable[None], *, deadline: bool = False) -> None:
         task = asyncio.ensure_future(coro)
-        # 兜底计时不算「进行中的动作」：settle 不等它，close 时直接取消
         group = self._deadlines if deadline else self._tasks
         group.add(task)
         task.add_done_callback(group.discard)
@@ -152,8 +128,6 @@ class FaultInjector:
         if not slot.fired:
             logger.info("动作 %s 到了兜底时间仍未触发，照样执行", slot.action.do)
             self._schedule(slot, None)
-
-    # ------------------------------------------------------------------ 执行
 
     async def _fire(self, action: Action, event: dict[str, Any] | None) -> None:
         trigger = (
@@ -174,7 +148,6 @@ class FaultInjector:
     def _record(
         self, do: str, desc: str, ok: bool, detail: str, trigger: dict[str, Any] | None = None
     ) -> None:
-        """at_s：动作做完的时刻；trigger：触发它的事件（类型、事件时间）—— 事后核对时机。"""
         self.records.append(
             {
                 "do": do,
@@ -196,7 +169,6 @@ class FaultInjector:
         mark = action.when.mark if action.when is not None else None
         match action.do:
             case "cancel_run":
-                # 取消主 run（子 run 的事件也会触发它，取消要落在用户能取消的那一层）
                 await self.ctx.cancel_run(self.ctx.current_run())
                 return f"run {self.ctx.current_run()}"
             case "kill_server":
@@ -250,7 +222,7 @@ class FaultInjector:
             case "scale_lifecycle":
                 ops = self._cluster()
                 replicas = int(action.args.get("replicas", 0))
-                if "scale" not in self._undo:  # 记下最初的副本数，收尾时恢复成它
+                if "scale" not in self._undo:
                     original = await ops.replicas()
                     self._undo["scale"] = lambda: ops.scale(original)
                 await ops.scale(replicas)

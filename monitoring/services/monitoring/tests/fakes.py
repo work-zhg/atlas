@@ -1,5 +1,3 @@
-"""外部服务的替身，和一整套装好的平台。"""
-
 from __future__ import annotations
 
 import json
@@ -30,8 +28,6 @@ BEIJING = ZoneInfo("Asia/Shanghai")
 
 
 class Clock:
-    """从现在开始（建表时的时间列用的是真的现在），要多久走多久。"""
-
     def __init__(self) -> None:
         self.now = datetime.now(UTC)
 
@@ -42,15 +38,12 @@ class Clock:
         self.now += timedelta(**delta)
 
     def until(self, hour: int) -> None:
-        """走到下一个北京时间几点。"""
         local = self.now.astimezone(BEIJING)
         then = local.replace(hour=hour, minute=0, second=0, microsecond=0)
         self.now = then if then > local else then + timedelta(days=1)
 
 
 class FakeAnalytics:
-    """分析库：给什么行就查出什么行。"""
-
     def __init__(self) -> None:
         self.names = ["tenant_name", "model", "model_cost", "model_calls"]
         self.rows: list[tuple[Any, ...]] = [("企业甲", "模型 A", 8030, 51200)]
@@ -66,12 +59,9 @@ class FakeAnalytics:
 
 
 class RuleFiles:
-    """规则文件：promtool、ConfigMap、Prometheus 看到的那一份。"""
-
     def __init__(self) -> None:
         self.text = ""
         self.loaded = ""
-        #: Prometheus 会不会换上新的
         self.reloads = True
         self.refuse: str | None = None
         self.unwritable = False
@@ -95,16 +85,13 @@ class RuleFiles:
         return yaml.safe_load(self.loaded)["groups"] if self.loaded else []
 
     def names(self) -> set[str]:
-        """现在在算哪几条配置（组名里的编号）。"""
         return {g["name"].removeprefix("biz/") for g in self.groups()} - {"biz-revision"}
 
 
 @dataclass
 class FakePrometheus:
     files: RuleFiles
-    #: PromQL → [(标签, 数)]
     answers: dict[str, list[tuple[dict[str, str], float]]] = field(default_factory=dict)
-    #: 重算过去几天时有数的时刻，离现在几秒
     past: list[int] = field(default_factory=list)
     base: list[dict[str, Any]] = field(default_factory=list)
     down: bool = False
@@ -156,7 +143,6 @@ class FakePrometheus:
 @dataclass
 class FakeAlertmanager:
     clock: Clock
-    #: 现在在响的：标签
     firing: list[dict[str, str]] = field(default_factory=list)
     silences: dict[str, Any] = field(default_factory=dict)
     down: bool = False
@@ -231,7 +217,6 @@ class World:
         return (await self.m.channels.create(ChannelIn(name, ChannelKind.BOT, url))).channel_uuid
 
     async def publish(self, definition: Definition, *, settle: bool = True) -> UUID:
-        """建一条、发布、等它生效。"""
         config = await self.m.configs.create(definition, "小李")
         await self.m.releases.publish(config.config_uuid, await self.m.channels.ids(), "小李")
         if settle:
@@ -248,14 +233,12 @@ class World:
         await job.execute(None, NoParams())  # type: ignore[arg-type]
 
     async def notify(self) -> list[tuple[str, Message]]:
-        """跑一轮通知，返回这一轮发出去的。"""
         before = len(self.sender.sent)
         job = NotifyJob(self.m.notify)
         await job.execute(None, NoParams())  # type: ignore[arg-type]
         return self.sender.sent[before:]
 
     def fires(self, config_uuid: UUID, rule: str = "cost", **labels: str) -> dict[str, str]:
-        """Prometheus 算出来的一条业务告警带的标签。"""
         return {
             "alertname": "x",
             "origin": "business",
@@ -266,7 +249,6 @@ class World:
 
 
 def definition(**changes: Any) -> Definition:
-    """企业模型费用偏高：两个维度、两个值、一条规则、没有路由。"""
     return Definition.model_validate(
         {
             "name": "企业本月模型费用偏高",

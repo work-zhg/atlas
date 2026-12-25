@@ -1,17 +1,5 @@
 "use client";
 
-/**
- * 凭据管理（c4-model/agent/credentials/design-credentials.html；原型 credentials.html 第四版）。
- *
- * 一个主体一页：我的凭据、数字员工的凭据、共享凭据，共用同一套列表、筛选、添加弹窗，只有权限和顶部
- * 信息不同。
- *
- *   顶部     代码仓库账号（现问 coderepo）：我的只读；数字员工没有账号时一键创建
- *   列表     五种类型，按类型筛；开关 = 启用 / 停用；更多 = 编辑、复制公钥、更换密钥、登记、删除
- *   下面     我的：只读列出共享凭据，被同一个位置的覆盖了就划掉；数字员工：「使用共享凭据」开关
- *
- * ★ 修改下一轮对话起生效；原文不回显。
- */
 import { copyText, CountFilter, EmptyState, errorText, Icon, ListToolbar, PageHead } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Dropdown, Input, Modal, Skeleton, Switch, Tag, Typography } from "antd";
 import Link from "next/link";
@@ -323,8 +311,6 @@ export function CredentialsPage({ owner }: { owner: OwnerRef }) {
   );
 }
 
-// ───────────────────────────────────────────── 一行
-
 function usage(c: Credential): React.ReactNode {
   switch (c.kind) {
     case "token":
@@ -455,9 +441,6 @@ function CredentialRow({
   );
 }
 
-// ───────────────────────────────────────────── 代码仓库账号
-
-
 function RepoStrip({
   owner,
   repo,
@@ -531,9 +514,6 @@ function RepoStrip({
   );
 }
 
-// ───────────────────────────────────────────── 共享
-
-
 function SharedSection({ shared, filter }: { shared: SharedCredential[]; filter: CredentialKind | "all" }) {
   const shown = filter === "all" ? shared : shared.filter((c) => c.kind === filter);
   if (shown.length === 0) return null;
@@ -567,9 +547,6 @@ function UseSharedSwitch({ on, pending, onChange }: { on: boolean; pending: bool
     </div>
   );
 }
-
-// ───────────────────────────────────────────── 弹窗
-
 
 function DeleteModal({
   c,

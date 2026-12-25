@@ -1,5 +1,3 @@
-"""KeySpace、RedisConfig 与中间件拦截器链（Guard / Telemetry / Resilience）单测。"""
-
 from __future__ import annotations
 
 import logging
@@ -26,8 +24,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 
 class FakeRawRedis:
-    """极简内存假客户端，可编程注入连接故障与延迟。"""
-
     def __init__(self) -> None:
         self.kv: dict[str, Any] = {}
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
@@ -108,9 +104,6 @@ class _FakePipeline:
         return out
 
 
-# ───────────────────────────── KeySpace & Config
-
-
 def test_keyspace_format_tenant_and_hash_tag() -> None:
     ks = KeySpace(service="agent", domain="thread")
     tid = UUID("01950000-0000-7000-8000-000000000001")
@@ -152,9 +145,6 @@ def test_config_validation() -> None:
         )
 
 
-# ───────────────────────────── GuardMiddleware
-
-
 async def test_guard_forbids_dangerous_command_and_pipeline_subcommand() -> None:
     raw = FakeRawRedis()
     client = RedisClient(raw, service="agent", middlewares=(GuardMiddleware(),))
@@ -163,7 +153,6 @@ async def test_guard_forbids_dangerous_command_and_pipeline_subcommand() -> None
         await client.execute("KEYS", "*")
     assert raw.calls == []
 
-    # 管线内夹带危险命令也必须拦截
     guard = GuardMiddleware()
     ctx = CommandContext(
         service="agent",
@@ -189,9 +178,6 @@ async def test_guard_payload_warn_and_hard_reject(caplog: pytest.LogCaptureFixtu
     assert "k2" not in raw.kv
 
 
-# ───────────────────────────── TelemetryMiddleware
-
-
 async def test_telemetry_counts_and_slow_log(caplog: pytest.LogCaptureFixture) -> None:
     raw = FakeRawRedis()
     tel = TelemetryMiddleware(slow_ms=0.0, enable_otel=False)
@@ -203,11 +189,7 @@ async def test_telemetry_counts_and_slow_log(caplog: pytest.LogCaptureFixture) -
     assert tel.stats.total_commands == 1
     assert tel.stats.slow_commands == 1
     assert "atlas:agent:sys:demo:*" in caplog.text
-    # ★ 慢日志绝不能泄露敏感 value
     assert "super-secret-token" not in caplog.text
-
-
-# ───────────────────────────── ResilienceMiddleware & CircuitBreaker
 
 
 async def test_resilience_retries_idempotent_read_but_never_retries_write() -> None:
@@ -220,12 +202,10 @@ async def test_resilience_retries_idempotent_read_but_never_retries_write() -> N
         middlewares=(ResilienceMiddleware(breaker, retry_backoff_s=0.0),),
     )
 
-    # 幂等读：首次断连自动重试 1 次成功
     raw.failures = [RedisConnectionError("reset")]
     assert await client.get("k") == "hello"
     assert len(raw.calls) == 2
 
-    # 写命令（INCR）：绝不重试，首次断连立刻抛出 RedisUnavailable
     raw.calls.clear()
     raw.failures = [RedisConnectionError("reset")]
     with pytest.raises(RedisUnavailable):
@@ -234,7 +214,6 @@ async def test_resilience_retries_idempotent_read_but_never_retries_write() -> N
 
 
 async def test_getset_returns_the_previous_value_and_is_never_retried() -> None:
-    """★ GETSET 是写：断连不重试。重试的话，第一次其实写进去了时，拿回的是自己刚写的值。"""
     raw = FakeRawRedis()
     breaker = CircuitBreaker(service="agent", failure_threshold=3, recovery_s=10.0)
     client = RedisClient(
@@ -268,7 +247,6 @@ async def test_circuit_breaker_opens_and_fail_open_short_circuits() -> None:
     )
     soft = strict.with_policy(fail_open=True)
 
-    # 连续两次写失败打开熔断器
     raw.failures = [RedisConnectionError("down"), RedisConnectionError("down")]
     with pytest.raises(RedisUnavailable):
         await strict.incr("a")
@@ -276,18 +254,15 @@ async def test_circuit_breaker_opens_and_fail_open_short_circuits() -> None:
         await strict.incr("a")
     assert breaker.state == "open"
 
-    # 熔断开启期间：Fail-Closed 立刻抛 CircuitOpen，且不发任何网络调用
     raw.calls.clear()
     with pytest.raises(CircuitOpen):
         await strict.incr("a")
     assert raw.calls == []
 
-    # Fail-Open 视图 0ms 短路降级，同样不发网络调用
     assert await soft.incr("a") is FAIL_OPEN_FALLBACK
     assert raw.calls == []
     assert tel.stats.degraded == 1
 
-    # 经过恢复窗口后进入 half-open，放行 1 个探测请求成功后自动闭合
     now += 10.5
     assert breaker.state == "half_open"
     assert await strict.incr("a") == 1

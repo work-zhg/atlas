@@ -1,9 +1,3 @@
-"""管理接口 · 审计（要操作码 kms:audit）。
-
-GET /v1/audit           按密钥、调用方、人、操作、类别、结果、租户、时间段筛，分页；默认最近 7 天
-GET /v1/audit/callers   审计里出现过的调用方编码（含不在任何密钥上的）：筛选项
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timedelta

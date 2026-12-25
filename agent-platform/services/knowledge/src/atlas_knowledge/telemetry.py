@@ -1,18 +1,3 @@
-"""遥测接入（与 atlas-server 的可观测性设计同一套约定）。
-
-    知识库服务 ──OTLP/HTTP──▶ OpenTelemetry Collector ──▶ Jaeger（全量链路，不带正文）
-                                                    └──▶ Langfuse（带正文与否由档位决定）
-
-★ 关闭时零副作用：不装 TracerProvider，opentelemetry-api 的全局 tracer 是 no-op，
-  埋点处不写 if enabled。装不上也不拦着进程起（遥测是旁路），但要喊出来。
-★ 链路串联：请求头里的 traceparent 由 trace_requests 中间件取出，检索 span 挂在
-  atlas-server 那次调用之下 —— 一条对话链路里能看到「智能体 → 检索内部 → 生成」。
-★ 属性分两类：
-    结构化（id、分数、排名、数量）  普通属性，Jaeger 也看得到
-    正文（查询、段落内容）          只写 langfuse.observation.input/output，过 content() 判档位
-  另标 OpenInference 的 span 类型（RETRIEVER / RERANKER / EMBEDDING），便于接 Phoenix 一类后端。
-"""
-
 from __future__ import annotations
 
 import json
@@ -47,7 +32,6 @@ _capture = "off"
 _max_chars = 32_768
 _ORDER = {"off": 0, "io": 1, "full": 2}
 
-#: OpenInference 的 span 类型属性名
 SPAN_KIND = "openinference.span.kind"
 
 
@@ -80,11 +64,6 @@ def setup_telemetry(settings: KnowledgeSettings, *, service_name: str | None = N
 
 
 class _DropHealth(Sampler):
-    """探针每几秒一次，不进链路（FastAPI 自带的埋点没有排除路径的选项）。
-
-    ★ 按 url.path 判断：FastAPI 建 span 时还没匹配路由，名字只是「GET」，之后才改成「GET /readyz」。
-    """
-
     def should_sample(
         self,
         parent_context: Context | None,
@@ -96,7 +75,6 @@ class _DropHealth(Sampler):
         trace_state: TraceState | None = None,
     ) -> SamplingResult:
         parent = trace.get_current_span(parent_context).get_span_context()
-        # 子 span 跟父走（被丢掉的探针下面的 fastapi.endpoint 等也一起丢）
         if parent.is_valid and not parent.trace_flags.sampled:
             return SamplingResult(Decision.DROP)
         if not parent.is_valid and (attributes or {}).get("url.path") in PROBE_PATHS:
@@ -110,7 +88,6 @@ class _DropHealth(Sampler):
 
 
 def shutdown_telemetry() -> None:
-    """退出前把缓冲里的 span 刷出去 —— 最后一批往往正是出问题那批。"""
     global _provider
     if _provider is None:
         return
@@ -132,7 +109,6 @@ def current_trace_id() -> str | None:
 
 
 def content(value: Any, *, level: str = "io") -> str | None:
-    """档位够才返回（截断后的）JSON 文本；不够返回 None，调用方据此不写属性。"""
     if _ORDER[_capture] < _ORDER[level]:
         return None
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
@@ -151,11 +127,6 @@ def set_content(
 
 
 def trace_requests(app: Any) -> None:
-    """给每个 HTTP 请求开一个 SERVER span，父上下文取自请求头的 traceparent。
-
-    ★ FastAPI ≥ 0.142 自带 OpenTelemetry 埋点（fastapi.telemetry：SERVER span、取 traceparent、
-      span 名用路由模板）—— 有它就不再装这个中间件，否则每个请求两个 SERVER span。
-    """
     if find_spec("fastapi.telemetry") is not None:
         return
 

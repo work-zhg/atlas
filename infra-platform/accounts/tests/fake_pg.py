@@ -1,10 +1,3 @@
-"""内存里的 PostgreSQL 集群：角色、库、授权、会话，刚好够 atlas_accounts 用。
-
-代替 asyncpg.connect。认的是 postgres.py 发出来的那几种语句，没见过的直接报错，不猜。
-★ 管不到的：语句在真的 PostgreSQL 里合不合法、系统表查询（_FOREIGN_OBJECTS、_TABLE_RIGHTS）写得
-  对不对。这里按它们该给的结果回答。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,7 +25,6 @@ class Role:
     verifier: str | None = None
     groups: set[str] = field(default_factory=set)
     settings: dict[str, str] = field(default_factory=dict)
-    #: 登录到某个库时自动变成谁
     becomes: dict[str, str] = field(default_factory=dict)
 
     def accepts(self, password: str | None) -> bool:
@@ -54,12 +46,10 @@ class Table:
 @dataclass
 class Database:
     owner: str
-    #: 新建的库谁都能连，和真的一样
     connect: set[str] = field(default_factory=lambda: {PUBLIC})
     schemas: dict[str, str] = field(default_factory=lambda: {"public": "pg_database_owner"})
     usage: dict[str, set[str]] = field(default_factory=lambda: {"public": {PUBLIC}})
     tables: dict[tuple[str, str], Table] = field(default_factory=dict)
-    #: (谁建的, 哪个 schema（None = 全部）, 给谁) → 权限
     defaults: dict[tuple[str, str | None, str], set[str]] = field(default_factory=dict)
 
 
@@ -74,8 +64,6 @@ class Cluster:
         self.sessions: list[Session] = []
         self.lock = asyncio.Lock()
         self.ran: list[str] = []
-
-    # ── 代替 asyncpg.connect
 
     async def connect(
         self,
@@ -101,10 +89,7 @@ class Cluster:
         self.sessions.append(session)
         return session
 
-    # ── 给用例看、用例改
-
     def member_of(self, role: str) -> set[str]:
-        """自己和继承来的全部角色。"""
         found = {role}
         if self.roles[role].inherit:
             for group in self.roles[role].groups:
@@ -112,11 +97,10 @@ class Cluster:
         return found
 
     def rights(self, role: str, database: str, table: str, schema: str = "public") -> set[str]:
-        """这个角色对这张表实际能做什么；进不了 schema 就什么都做不了。属主另写成 OWNER。"""
         db = self.databases[database]
         who = {PUBLIC, *self.member_of(role)}
         creator = db.schemas[schema]
-        if creator == "pg_database_owner":  # 库归谁，它就是谁
+        if creator == "pg_database_owner":
             creator = db.owner
         if not db.usage.get(schema, set()) & who and creator not in who:
             return set()
@@ -127,15 +111,12 @@ class Cluster:
     def create_table(
         self, login: str, database: str, table: str, schema: str = "public", *, drop: bool = False
     ) -> None:
-        """以这个账号登录后建一张表（或视图）：归登录后变成的那个角色，带上它的默认权限。"""
         db, owner = self.databases[database], self.roles[login].becomes.get(database, login)
         assert drop or (schema, table) not in db.tables
         db.tables[schema, table] = made = Table(owner)
         for (creator, where, grantee), rights in db.defaults.items():
             if creator == owner and where in (None, schema):
                 made.rights.setdefault(grantee, set()).update(rights)
-
-    # ── 语句
 
     def run(self, session: Session, sql: str) -> None:
         for statement in sql.split(";\n"):
@@ -190,8 +171,6 @@ class Cluster:
                 role.special.add(word)
 
     def _inside(self, db: Database, sql: str, on: Callable[[str], tuple[str, ...] | None]) -> None:
-        """一个库里面的：schema、表、默认权限。"""
-
         def tables(schemas: str) -> list[Table]:
             return [t for (s, _), t in db.tables.items() if s in _names(schemas)]
 
@@ -219,7 +198,7 @@ class Cluster:
             r"GRANT ([A-Z, ]+) ON TABLES TO NAME"
         ):
             db.defaults[g[0], g[1], g[3]] = set(_names(g[2]))
-        elif not on(r".* ON (?:ALL )?SEQUENCES (?:IN SCHEMA .+ )?TO NAME"):  # 序列不单独记
+        elif not on(r".* ON (?:ALL )?SEQUENCES (?:IN SCHEMA .+ )?TO NAME"):
             raise NotImplementedError(sql)
 
     def ask(self, session: Session, sql: str, args: tuple[Any, ...]) -> list[dict[str, Any]]:

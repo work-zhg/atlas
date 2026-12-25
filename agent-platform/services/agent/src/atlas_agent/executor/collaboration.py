@@ -1,12 +1,3 @@
-"""原生运行时 · 挂起与人机协作。
-
-见 c4-model/agent/native-runtime/code-native-runtime-suspension.html。
-
-审批模式、向用户提问、派子智能体，都是同一种挂起：登记一项等待、本段结束、等到了续跑。
-这里为一段接上它们的服务端实现：审批门禁（审批组件）、自动模式的判断器、子智能体发起方
-（会话管理的子智能体领域）。中间件本身由 build.py 按槽位交给 MiddlewareStack。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -39,13 +30,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class CollaborationContribution:
-    """挂起与人机协作为一段交出的东西。"""
-
-    #: ApprovalGate 的实现（审批组件）
     approvals: Any
-    #: 自动模式的判断器从哪拿模型。None = 智能体不允许自动模式
     judge: JudgePort | None
-    #: 派子智能体的入口（SubAgentSpawner）。None = 没有子智能体：内核根本不装 task
     spawner: Any
 
 
@@ -60,7 +46,6 @@ class Collaboration:
         self._sessionmaker = sessionmaker
         self._settings = settings
         self._build_model = model_builder
-        #: 委派要能起子 run：派发由组合根注入，装配不认识执行器。None = 不能委派
         self._dispatch_run = dispatch_run
 
     def contribute(
@@ -69,19 +54,10 @@ class Collaboration:
         return CollaborationContribution(
             approvals=RunApprovalGate(self._sessionmaker, run_id),
             judge=self._auto_judge(segment),
-            # ★ SubAgent 不在图内跑子图 —— SubAgentService 在子会话上起子 run，本段挂起。
             spawner=self._subagent_spawner(segment, run_id=run_id, relay=relay),
         )
 
     def _subagent_spawner(self, segment: Segment, *, run_id: UUID, relay: EventRelay) -> Any:
-        """构造本段派 SubAgent 的入口（SubAgentSpawner 的实现）。
-
-        没有 SubAgent 就返回 None —— kernel 据此**根本不装** `task`，
-        与「没配沙箱就没有 execute」同一条纪律：模型看不见 = 不会去调。
-
-        ★ 子 run 也走这里：native SubAgent 的 spec 带着同一份名录（spec_for_subagent），
-          所以它也能继续派 SubAgent；acp SubAgent 的名录为空，天然返回 None。
-        """
         if not segment.spec.subagents or self._dispatch_run is None:
             return None
         if segment.agent_version_id is None:
@@ -102,14 +78,6 @@ class Collaboration:
         )
 
     def _auto_judge(self, segment: Segment) -> JudgePort | None:
-        """自动模式的判断器的端口（engine 据此装 kernel/middleware/auto_judge.py）。智能体不允许
-        自动模式时不装。
-
-        ★ 模型和用户消息在第一次判断时才取：多数段落用不到判断器，不该为它多一次平台请求。
-          模型按平台服务模型配置（service_model「自动模式判断器」）取 Key。
-        ★ 没配置 → None（PermissionMiddleware 按没有判断器处理）；
-          配了但现在用不了 → 抛错（退回请示）
-        """
         if "auto" not in segment.spec.approval.allowed_modes:
             return None
         settings = self._settings
@@ -135,17 +103,12 @@ class Collaboration:
             )
             async with sessionmaker() as session:
                 instructions = await _judge_instructions(RunRepository(session), thread)
-            # 缓存标记照打：转成别的格式的上游时网关会去掉
             return JudgeSetup(model=model, instructions=instructions, cache=True)
 
         return JudgePort(setup=setup, timeout_s=settings.approval_judge_timeout_s)
 
 
 async def _judge_instructions(runs: RunRepository, thread: Thread) -> list[Instruction]:
-    """判断器眼里的「要求」：用户的消息；子智能体再加上自己会话里的任务书（上级智能体写的）。
-
-    ★ 子会话里 role=user 的消息是派活的智能体写的，不是用户说的 —— 用户的话取根会话的。
-    """
     own = [extract_text(m.content) for m in await runs.user_inputs(thread.thread_uuid)]
     root = thread.root_thread_uuid or thread.parent_thread_uuid
     if root is None:

@@ -1,27 +1,3 @@
-"""MCP 网关的入口与运维命令。
-
-    python -m atlas_mcpgateway serve                     起 HTTP 服务（默认 :8070）
-    python -m atlas_mcpgateway migrate                   升级网关库到最新
-    python -m atlas_mcpgateway params | config | openapi    见 atlas_servicekit/service.py
-    python -m atlas_mcpgateway service --tenant <租户 uuid> list
-    python -m atlas_mcpgateway service --tenant <租户 uuid> refresh <服务名>
-                                     MCP 代理：立即从上游拉一次工具定义
-    python -m atlas_mcpgateway service --tenant <租户 uuid> add --file <spec.json|-> \
-                                     --owner-account admin
-                                     按文件登记一个服务（部署脚本用；已存在就跳过）
-    python -m atlas_mcpgateway service --platform add --file <spec.json|->
-    python -m atlas_mcpgateway service --platform list
-                                     平台服务（例如知识库）：不属于任何租户，所有租户可见，只能这样登记
-    python -m atlas_mcpgateway kms-migrate
-                                     上游凭据、智能体 Key 原文从旧列（明文）搬到 KMS 密文的新列
-                                     （只做新列还空着的，可以重复跑；见 design-kms.html 接入 3）
-
-★ 服务归租户（多租户）：service 命令都要写明是哪个租户的，在它里面登记、列出、刷新；
-  平台服务写 --platform。
-
-★ 登记服务、管理 Key、授权都在管理端页面上做（管理接口）；命令行只留部署要用的。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -60,7 +36,6 @@ SCHEMA = ServiceSchema(
     embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 
-#: 停机时最多等手上的工具调用多久（部署清单的 terminationGracePeriodSeconds 要比它长）
 CALL_GRACE_S = 120
 
 service = Service(
@@ -122,14 +97,10 @@ def _print_service(row: Any) -> None:
 
 
 def _load_spec(path: str) -> dict[str, Any]:
-    """登记文件：管理接口 POST /services 的请求体，外加 REST 手工定义的 tools。
-
-    ★ 凭据的值（credential.secret）不入库：部署脚本从 .env 填进去，经标准输入（path = -）传进 Pod。
-    """
     import yaml
 
     text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
-    spec = yaml.safe_load(text)  # JSON 是 YAML 的子集
+    spec = yaml.safe_load(text)
     if not isinstance(spec, dict) or not spec.get("name") or not spec.get("kind"):
         raise GatewayError("登记文件要有 name、kind")
     return spec
@@ -150,7 +121,6 @@ def _service_command(args: argparse.Namespace) -> int:
 
         async def _add(catalog: ServiceCatalog, uc: UserCenterGateway) -> Any:
             if platform:
-                # 平台服务不在用户中心登记数据对象，也没有所有者：登记人只记个名字
                 return await add_service(catalog, spec, owner="ops-cli")
             if not args.owner_account:
                 raise GatewayError("租户的服务要写 --owner-account（登记人成为所有者）")
@@ -186,11 +156,6 @@ def _service_command(args: argparse.Namespace) -> int:
 
 
 async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
-    """旧列 → 新列：上游凭据、智能体 Key 原文逐行交 KMS 加密，写进新列。→ {种类: (成功, 失败)}
-
-    只做新列还空着的行，可以重复跑、中途停了接着跑；旧列先留着，下个版本删。
-    （Key 的摘要、末 4 位在迁移 g0006 里已经算好，认 Key 不等这一步。）
-    """
     sessionmaker = get_sessionmaker()
 
     async def move_service(model: Any, uuid: UUID) -> None:
@@ -237,7 +202,6 @@ async def kms_migrate(kms: KmsClient) -> dict[str, tuple[int, int]]:
         "服务的上游凭据": await TenantSweep.each(fetch_services, move_tenant_service),
         "智能体 Key 原文": await TenantSweep.each(fetch_keys, move_key),
     }
-    # 平台服务不属于任何租户
     async with sessionmaker() as session:
         platform = list(
             await session.scalars(

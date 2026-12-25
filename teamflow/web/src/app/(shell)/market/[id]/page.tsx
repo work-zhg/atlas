@@ -1,6 +1,5 @@
 "use client";
 
-/** 流程市场 · 模板详情：流程图、步骤说明、角色；运营管理员上下架、编辑，团队管理员拷贝到团队 */
 import { usePathParams } from "@atlas/site";
 import { errorText, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -64,7 +63,6 @@ export default function MarketDetail() {
     }
   };
 
-  // 运营管理员自己也可能有团队：上架了的照样能拷过去
   const canCopy = !maintainer || (can.configFlow && t.status === "listed");
   const copyButton = canCopy && (
     <Button
@@ -201,10 +199,6 @@ export default function MarketDetail() {
   );
 }
 
-/**
- * 发起和各步骤要填哪些信息（只读）：选模板的人拷贝前就能看到（TeamFlow 走查 2026-12-16 #11）。
- * 没有表单的模板不显示这一节。
- */
 function FormPreview({ structure: s }: { structure: Structure }) {
   const form = formOf(s);
   if (!form.fields.length) return null;

@@ -1,6 +1,3 @@
-"""向量化与索引（doc/knowledge-enterprise-design.html §6）：远程模型、索引版本与原子切换、
-payload 扩展。"""
-
 from __future__ import annotations
 
 import json
@@ -20,13 +17,8 @@ CUSTOM = {
 
 
 class FakeEmbedding2(FakeEmbedding):
-    """另一个模型：维度不同（换模型必须新建 collection）。"""
-
     model = "fake-embedding-2"
     dim = 128
-
-
-# ───────────────────────────────────────────── 远程模型
 
 
 def test_openai_compatible_embedding_batches_retries_and_counts_tokens() -> None:
@@ -35,11 +27,11 @@ def test_openai_compatible_embedding_batches_retries_and_counts_tokens() -> None
     def handler(req: httpx.Request) -> httpx.Response:
         body = json.loads(req.content)
         calls.append(body)
-        if len(calls) == 2:  # 第二次请求先限流一次
+        if len(calls) == 2:
             return httpx.Response(429)
         data = [
             {"index": i, "embedding": [float(len(t)), 1.0, 0.0]}
-            for i, t in reversed(list(enumerate(body["input"])))  # 乱序返回也要按 index 对齐
+            for i, t in reversed(list(enumerate(body["input"])))
         ]
         return httpx.Response(200, json={"data": data, "usage": {"total_tokens": 7}})
 
@@ -81,9 +73,6 @@ def test_remote_reranker(provider: str) -> None:
     )
     scores = r.rerank("q", ["x", "y"])
     assert scores[1] > scores[0]
-
-
-# ───────────────────────────────────────────── 索引版本：双写、重建、切换、回滚
 
 
 async def _dataset(client: Any) -> dict[str, Any]:
@@ -132,20 +121,17 @@ async def test_index_version_rebuild_switch_and_rollback(client: Any, rt: Any) -
     assert r.status_code == 202, r.text
     v2 = r.json()
     assert v2["version"] == 2 and v2["status"] == "building" and v2["embedding_dim"] == 128
-    # 同一时间只能有一个构建中的版本
     r = await client.post(
         f"{base}/index-versions", json={"embedding_model": "fake-embedding-2"}, headers=ALICE
     )
     assert r.status_code == 409
 
-    # 构建期间入库的文档双写进新版本
     await _upload(client, rt, ds["id"], "年假按工龄计算，满一年五天。", "b.txt")
     await run_rebuilds(rt)
 
     versions = (await client.get(f"{base}/index-versions", headers=ALICE)).json()["data"]
     assert [(v["version"], v["status"]) for v in versions] == [(2, "ready"), (1, "active")]
     assert versions[0]["progress"]["documents"] == 2
-    # 切换前用新版本检索对比；默认仍是旧版本
     assert (await _hit(client, ds["id"], "年假几天", v2["id"]))[0].startswith("年假")
     assert (await client.get(base, headers=ALICE)).json()["embedding_model"] == "fake-embedding"
 
@@ -154,14 +140,12 @@ async def test_index_version_rebuild_switch_and_rollback(client: Any, rt: Any) -
     assert (await client.get(base, headers=ALICE)).json()["embedding_model"] == "fake-embedding-2"
     assert (await _hit(client, ds["id"], "请假要提前多久"))[0].startswith("请假")
 
-    # 切换后入库仍写进退役的旧版本（保留用于回滚），回滚后数据完整
     await _upload(client, rt, ds["id"], "加班需要部门经理审批。", "c.txt")
     v1 = next(v for v in versions if v["version"] == 1)
     r = await client.post(f"{base}/index-versions/{v1['id']}/activate", headers=ALICE)
     assert r.status_code == 200, r.text
     assert (await _hit(client, ds["id"], "加班谁审批"))[0].startswith("加班")
 
-    # 不能删 active 版本；删掉退役版本后它的向量就没了，不再双写
     assert (
         await client.delete(f"{base}/index-versions/{v1['id']}", headers=ALICE)
     ).status_code == 400
@@ -182,7 +166,7 @@ async def test_changing_embedding_model_rebuilds_then_switches(client: Any, rt: 
         f"/v1/datasets/{ds['id']}", json={"embedding_model": "fake-embedding-2"}, headers=ALICE
     )
     assert r.status_code == 200, r.text
-    assert r.json()["embedding_model"] == "fake-embedding"  # 构建完成前不变
+    assert r.json()["embedding_model"] == "fake-embedding"
     await run_rebuilds(rt)
     got = (await client.get(f"/v1/datasets/{ds['id']}", headers=ALICE)).json()
     assert got["embedding_model"] == "fake-embedding-2"
@@ -190,8 +174,6 @@ async def test_changing_embedding_model_rebuilds_then_switches(client: Any, rt: 
 
 
 async def test_rebuild_removes_orphans(client: Any, rt: Any, monkeypatch: Any) -> None:
-    """竞态：重建读到分段并写完向量之后，分段被删（删除时新 collection 里还没有这些 point）。
-    重建收尾时清掉新 collection 里库中已不存在的 point。"""
     from atlas_knowledge.index.loader import VectorIndex
     from sqlalchemy import delete
 
@@ -217,9 +199,6 @@ async def test_rebuild_removes_orphans(client: Any, rt: Any, monkeypatch: Any) -
     assert await v2_store.point_ids() == []
 
 
-# ───────────────────────────────────────────── payload 扩展
-
-
 async def test_payload_has_doc_fields_and_follows_status(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     doc = await _upload(client, rt, ds["id"], "请假需要提前一天申请。", "a.txt")
@@ -243,7 +222,6 @@ async def test_payload_has_doc_fields_and_follows_status(client: Any, rt: Any) -
 async def test_completion_resyncs_doc_fields_changed_mid_ingest(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """入库中途改了文档元数据（改字段时那一批还没写进向量库）：完成时按文档再同步一次，不留旧值。"""
     from atlas_knowledge.db.models import Document
     from atlas_knowledge.db.session import get_sessionmaker
     from atlas_knowledge.index.loader import VectorIndex
@@ -252,8 +230,8 @@ async def test_completion_resyncs_doc_fields_changed_mid_ingest(
     original = VectorIndex.index_segments
 
     async def write_then_change_meta(self: Any, ds: Any, doc: Any, segs: Any) -> int:
-        n = await original(self, ds, doc, segs)  # 这一批带着旧元数据写进去
-        async with get_sessionmaker()() as s:  # 同时另一个请求改了元数据
+        n = await original(self, ds, doc, segs)
+        async with get_sessionmaker()() as s:
             row = await s.scalar(select(Document).where(Document.uuid == doc.uuid))
             assert row is not None
             row.doc_metadata = {"region": "华东"}
@@ -266,9 +244,6 @@ async def test_completion_resyncs_doc_fields_changed_mid_ingest(
     store = await version_store(rt, ds["id"])
     hits = await store.search_by_vector(FakeEmbedding().embed_query("请假"), top_k=1)
     assert hits and hits[0].payload["meta"]["region"] == "华东"
-
-
-# ───────────────────────────────────────────── 重建可续跑
 
 
 async def _set_status(doc_id: str, status: str) -> None:
@@ -303,8 +278,6 @@ async def _version(client: Any, ds_id: str, version_id: str) -> dict[str, Any]:
 async def test_rebuild_resumes_after_the_worker_dies(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """重建中途进程被杀：版本停在 building、锁随进程消失；巡检重新投递，从记下的进度续跑，
-    已重写的文档不再重写。"""
     import asyncio
 
     from atlas_knowledge.db.session import get_sessionmaker
@@ -321,7 +294,7 @@ async def test_rebuild_resumes_after_the_worker_dies(
 
     async def die_on_second(*args: Any, **kwargs: Any) -> int:
         if len(rewritten) == 1:
-            raise asyncio.CancelledError  # 进程被杀：不是普通异常，不会把版本标成失败
+            raise asyncio.CancelledError
         rewritten.append(str(args[2]))
         return await real(*args, **kwargs)
 
@@ -338,14 +311,12 @@ async def test_rebuild_resumes_after_the_worker_dies(
     assert got["status"] == "ready" and got["progress"]["documents"] == 3
     v2_store = await version_store(rt, ds["id"], 2)
     assert len(await v2_store.point_ids()) == 3
-    # 没有 building 的版本，巡检什么都不投
     assert await Rebuilder(rt, get_sessionmaker()).recover() == []
 
 
 async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
     client: Any, rt: Any
 ) -> None:
-    """版本建立这一刻还在写向量的文档，前几批没进新 collection：重建等它停下再整篇补写。"""
     from atlas_knowledge.db.session import get_sessionmaker
     from atlas_knowledge.index.rebuild import Rebuilder
 
@@ -354,7 +325,6 @@ async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
     await _upload(client, rt, ds["id"], "请假需要提前一天申请。", "a.txt")
     late = await _upload(client, rt, ds["id"], "报销每周三处理。", "b.txt")
     paused = await _upload(client, rt, ds["id"], "年假满一年五天。", "c.txt")
-    # b 还在向量化、c 写了一部分后暂停（它们的分段都已写进旧版本）
     await _set_status(late["id"], "indexing")
     await _set_status(paused["id"], "paused")
     v2 = await _new_version(client, ds["id"])
@@ -362,7 +332,6 @@ async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
 
     await run_rebuilds(rt)
     got = await _version(client, ds["id"], v2["id"])
-    # 暂停的补写了已写过的分段；还在写的要等
     assert got["status"] == "building" and got["progress"]["early"] == [late["id"]]
     v2_store = await version_store(rt, ds["id"], 2)
     assert len(await v2_store.point_ids()) == 2
@@ -378,7 +347,6 @@ async def test_rebuild_waits_for_documents_writing_when_the_version_was_created(
 async def test_new_collections_get_every_metadata_field_index(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """字段在第一次入库之前定义、或重建出新版本：collection 建的时候就带上全部字段的索引。"""
     from atlas_knowledge.index.vdb.qdrant import QdrantStore
 
     made: list[tuple[str, str]] = []

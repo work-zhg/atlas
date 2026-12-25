@@ -1,5 +1,3 @@
-"""多租户：实例和账号对应都按租户隔离；运营接口删租户只删这个租户的行。"""
-
 from __future__ import annotations
 
 import json
@@ -48,7 +46,6 @@ async def test_instances_stay_in_their_tenant(env: Env) -> None:
     assert [i["instance_uuid"] for i in listed] == [theirs]
     r = await env.http.get(f"/v1/instances/{mine['instance_uuid']}", headers=env.as_(boss))
     assert r.status_code == 404
-    # 同一个地址在不同租户里各接一次没问题
     r = await env.http.post(
         "/v1/instances",
         json={
@@ -79,7 +76,6 @@ async def test_app_access_required_for_admin_api_only(env: Env, ed25519: str) ->
     env.app.state.coderepo.access.forget(env.zhou.uid, TENANT)
     r = await env.http.get("/v1/instances", headers=env.as_(env.zhou))
     assert r.status_code == 403 and r.json()["code"] == "APP_FORBIDDEN"
-    # 内部接口不要求他开通了代码仓库：Agent 平台照样能替他登记自己的公钥
     r = await env.http.post(
         f"/internal/v1/subjects/{env.zhou.uid}/keys",
         json={"instance_id": iid, "public_key": ed25519},
@@ -101,9 +97,7 @@ async def test_ops_delete_tenant_purges_only_its_rows(env: Env) -> None:
     assert r.json() == {"deleted": {"cr_instance": 1}, "remaining": False}
     env.app.state.coderepo.access.forget(boss.uid, OTHER_TENANT)
     assert (await env.http.get("/v1/instances", headers=env.as_(boss))).json() == []
-    # 自己租户的不动
     listed = (await env.http.get("/v1/instances", headers=env.as_(env.admin))).json()
     assert [i["instance_uuid"] for i in listed] == [mine["instance_uuid"]]
-    # 没签名的一律拒
     r = await env.http.delete(path)
     assert r.status_code == 401

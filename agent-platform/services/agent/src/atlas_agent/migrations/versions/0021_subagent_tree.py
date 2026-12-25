@@ -33,7 +33,6 @@ def upgrade() -> None:
     op.add_column(
         "run", sa.Column("depth", sa.Integer(), nullable=False, server_default=sa.text("0"))
     )
-    # 准入时按整棵树数子 run
     op.create_index("ix_run_root", "run", ["root_run_id"])
 
     op.execute(

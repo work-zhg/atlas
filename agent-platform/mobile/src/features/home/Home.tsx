@@ -1,11 +1,3 @@
-/**
- * 新对话（首页，同网页 HomePage）：发出第一句话就新建对话并跳过去。
- *
- * ★ 默认用平台的默认智能体；点顶部的名字换。都没有时退回第一个能用的智能体。
- * ★ 带 dir（工作空间文件夹上的「在这里新建对话」）：新对话以这个目录为工作目录，建好后不能换。
- * ★ 本机 CLI 智能体：输入框上方选电脑和项目目录，建对话时定下，之后不能换。
- * ★ 添加的文件在会话建好之后再上传（会话之前没有工作目录），消息里附上它们的路径。
- */
 import { useNavigation, useRouter } from "expo-router";
 import { DrawerActions } from "expo-router/react-navigation";
 import { useCallback, useState } from "react";
@@ -65,7 +57,6 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
   const agent = agents.find((a) => a.id === agentId) ?? agentQ.data;
   const spec = agentQ.data?.spec as AgentSpecView | undefined;
   const isCli = spec?.kind === "cli";
-  // 本机 CLI：跑在使用者自己的电脑上
   const deviceCli = isCli && spec?.cli?.placement === "device" ? spec.cli : undefined;
   const approval = isCli ? undefined : spec?.approval;
   const devices = useDevicePick(deviceCli?.cli_type, devicePick, onDevicePick);
@@ -158,7 +149,6 @@ export function Home({ dir, onDropDir }: { dir: string; onDropDir: () => void })
           <Text style={s.h1}>{`${greeting()}，${meQ.data?.name ?? ""}`}</Text>
           {agent?.description ? <Text style={s.desc}>{`我是${agent.name}，${agent.description}`}</Text> : null}
         </ScrollView>
-        {/* 智能体配的推荐问题：点一下填进输入框，不直接发 */}
         {!!spec?.suggested_questions?.length && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.quick} keyboardShouldPersistTaps="handled">
             {spec.suggested_questions.map((q) => (

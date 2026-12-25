@@ -1,5 +1,3 @@
-"""对各托管平台的适配器（CodeHost 的实现）：唯一的扩展点。加一个平台只加一个实现和一个 HostKind。"""
-
 from .base import HealthReport, HttpHost
 from .gitea import GiteaHost
 from .github import GitHubHost, GitHubTokenCache, github_org

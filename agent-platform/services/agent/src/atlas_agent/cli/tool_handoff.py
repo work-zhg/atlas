@@ -1,10 +1,3 @@
-"""CliToolHandoff：开会话时要下发给 CLI 的 MCP 服务（c4-model/agent/tools/code-tools.html）。
-
-网关上的服务（带智能体的 Key 和身份凭据），包括建会话的业务应用附带的平台服务；绑定了知识集时
-再加上网关上的知识库平台服务。
-原生那边是 executor/tool_catalog.py。
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -31,7 +24,6 @@ class CliToolHandoff:
     async def mcp_servers(
         self, segment: Segment, redis: RedisClient
     ) -> tuple[list[dict[str, Any]], list[Notice], str | None]:
-        """→ (MCP 连接配置, 要告诉用户的, 知识集目录)。"""
         spec = segment.spec
         grant = identity_grant(self._settings, thread=segment.thread_id)
         user_id = segment.thread.created_by_uuid
@@ -47,8 +39,6 @@ class CliToolHandoff:
             attached=attached,
         )
         notices = [*skipped, *notices]
-        # 知识集（知识集方案 §3.4）：Pod 里的 CLI 经 MCP 网关上的知识库（平台服务）调
-        # knowledge_list / knowledge_search；目录（这一刻展开好的知识集）追加进它的系统提示词
         knowledge = KnowledgeService(self._settings)
         resolution = await knowledge.resolve(spec.knowledge)
         notices.extend(resolution.notices())
@@ -60,7 +50,6 @@ class CliToolHandoff:
         return [*servers, entry], notices, catalog
 
     async def _key(self, segment: Segment) -> str:
-        """知识库要用的智能体 Key。网关不可用、Key 停用 = 这一轮用不了知识库，明确失败。"""
         try:
             access = await mcp_agent_access(
                 self._settings,

@@ -1,9 +1,3 @@
-"""元数据服务：编辑器里可选的模型、工具、知识库。
-
-模型：按智能体的客户端 Key 列出（模型管理方案设计 7.2）。平台取不到时**不报错**，
-把 gateway_reachable 置 false，让前端能提示（§13.2「不允许静默降级」）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -42,30 +36,17 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class McpSubject:
-    """编辑器按谁的权限列知识库（数字员工设计）。
-
-    uid 为空 = 以 Agent 为权限、还没有数字员工。
-    """
-
     kind: Literal["user", "agent"]
     uid: UUID | None
 
 
 @dataclass(frozen=True)
 class McpAgent:
-    """编辑器按哪个智能体的 Key 列 MCP 工具（与权限类型无关）。
-
-    id 为空 = 新建、还没保存（还没有 Key，只能选公开服务）。owner：补申请 Key 时的负责人。
-    """
-
     id: UUID | None
     name: str
     owner: UUID
 
 
-# 内置工具目录从 engine 的注册表派生（tool_registry.py）——
-# 此前这里手写一份，与 SUPPORTED_TOOLS / _middleware_for 三处人肉同步，
-# 目录「说谎」（标可用但 build_agent 不认）就是那时产生的。
 _BUILTIN_TOOLS: tuple[ToolInfo, ...] = tuple(
     ToolInfo(
         name=t.name,
@@ -95,14 +76,6 @@ class EditorOptions:
     async def list_models(
         self, *, agent_id: UUID | None = None, agent_name: str = ""
     ) -> ModelListResponse:
-        """agent_id：编辑已有的智能体；新建时不给。
-
-        模型管理方案设计 7.2：智能体的客户端 Key 分配了模型就只列它们；还没分配（新建、待分配、
-        停用）就先列平台上登记的全部模型，并说明分配之前不能运行。
-
-        ★ 与权限类型无关：同一个智能体对所有使用者能用的模型相同。
-        ★ 思考、力度、温度这些参数按模型平台登记的给（ModelInfo.params）；只列对话模型。
-        """
         out = ModelKeyOut(status="none")
         try:
             choices = await ModelManagement(self._settings).options(agent_id, agent_name)
@@ -125,11 +98,6 @@ class EditorOptions:
         )
 
     async def list_knowledge(self, subject: McpSubject) -> KnowledgeListResponse:
-        """编辑器里可选的知识集：权限主体能用的（与运行时、保存时同一道闸门）。
-
-        ★ 以 Agent 为权限、还没有数字员工（第一次保存之前）：一个都不列，提示保存后请库的
-          所有者共享给数字员工（同 MCP）。
-        """
         out = KnowledgeSubjectOut(kind=subject.kind, uid=subject.uid)
         who = "这个 Agent 的数字员工" if subject.kind == "agent" else "你"
         if subject.uid is None:
@@ -170,7 +138,6 @@ class EditorOptions:
         )
 
     async def list_tools(self, *, mcp_agent: McpAgent | None = None) -> ToolListResponse:
-        # Shell / 记忆是否可用取决于部署是否开启了沙箱、接入了记忆服务 —— 目录不能说谎
         off = set()
         if not self._settings.sandbox_enabled:
             off.add(BASH_TOOL)
@@ -187,11 +154,6 @@ class EditorOptions:
         return ToolListResponse(data=tools, mcp_subject=subject_out)
 
     async def _mcp_tools_for(self, agent: McpAgent) -> tuple[list[ToolInfo], McpSubjectOut]:
-        """只列这个智能体的 Key 能用的服务和工具；别的服务只给个数。
-
-        ★ 和运行时装配同一个闸门：都问网关「这把 Key 能用什么」。
-        ★ 新建的智能体还没有 Key：只列公开服务。
-        """
         out = McpSubjectOut(kind="agent")
         try:
             catalog = await make_mcp_catalog(self._settings, self._redis)
@@ -237,7 +199,7 @@ class EditorOptions:
         out: list[ToolInfo] = []
         for d in snap.tools:
             if d.name not in allowed:
-                continue  # 工具级授权：没授给这把 Key 的不列
+                continue
             status = review_status(config, d, reviews)
             notes = [f"来自 MCP 服务 {name}", *d.issues]
             if snap.error:
@@ -260,10 +222,8 @@ class EditorOptions:
 
 
 def _platform_info(m: PlatformModel, row: Any) -> ModelInfo:
-    """平台上的模型 → 编辑器认的形状。规格、参数看平台（登记时填的），缓存看 model_catalog 表。"""
     return ModelInfo(
         model=m.name,
-        # 一律走 Anthropic Messages（线路是别的格式由网关转换）
         provider="anthropic",
         display_name=m.display_name,
         context_window=m.max_input_tokens or (row.context_window if row else 0),

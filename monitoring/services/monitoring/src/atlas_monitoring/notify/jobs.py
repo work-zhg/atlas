@@ -1,5 +1,3 @@
-"""NotifyJob：定时存下该发的通知，再发出去。"""
-
 from __future__ import annotations
 
 from atlas_jobs import Job, JobContext, NoParams

@@ -1,20 +1,3 @@
-"""查询理解（doc/knowledge-enterprise-design.html §7.1）：检索前的阶段 ⓪。
-
-一次结构化输出的 LLM 调用，按需产出：
-    rewrite        结合对话历史改写成独立完整的问题（有历史、且问题含指代或过短时）
-    queries        2–3 个不同表述（多查询，按库开关）
-    hyde           假设性答案，用它做语义召回（按库开关）
-    sub_questions  复合问题拆成的子问题（按库开关，由模型判定是否复合）
-    filters        从问题里抽取的元数据过滤条件（库里定义了允许抽取的字段时）
-    datasets       多库路由：选出最相关的库（绑定的库超过阈值时）
-
-★ 只问需要的任务；一个都不需要（或没配 LLM）就不调用。
-★ 结果按「问题 + 历史 + 任务 + 字段 + 库」哈希缓存在 Redis。
-★ 降级：调用失败、超时、输出不合法 → 原问题检索，不让检索失败。不重试（在用户等着的路径上）；
-  连续失败后熔断一段时间，期间不调用。
-★ 抽取的过滤条件只能收窄（与调用方的过滤取与），且只作用于业务元数据；权限、版本由服务端附加。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,7 +19,6 @@ logger = logging.getLogger(__name__)
 
 _CACHE_TTL_S = 3600
 _TIMEOUT_S = 20.0
-#: 指代词 / 省略：有对话历史时触发改写
 _REFERENCE = re.compile(r"[它他她其该此这那]|上述|上面|前面|刚才|那个|这个|呢[？?]?$")
 _SHORT = 8
 _HISTORY_TURNS = 6
@@ -46,16 +28,11 @@ _HISTORY_CHARS = 600
 @dataclass
 class QueryPlan:
     original: str
-    #: 检索与重排用的主问题（改写后）
     query: str
-    #: 召回用的各个表述：(文本, 检索方式覆盖)；检索方式 None = 库的配置
     variants: list[tuple[str, str | None]] = field(default_factory=list)
     sub_questions: list[str] = field(default_factory=list)
-    #: 抽取的过滤条件（已校验）
     extracted: dict[str, Any] | None = None
-    #: 路由选中的库（uuid）；None = 全部
     datasets: list[str] | None = None
-    #: 写进漏斗的说明
     notes: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -135,8 +112,6 @@ def _history_text(history: list[dict[str, str]]) -> str:
 
 
 class QueryUnderstanding:
-    """检索前的一次模型调用：改写、多表述、拆分、抽条件、选库。失败就用原问题检索。"""
-
     @staticmethod
     async def understand(
         query: str,
@@ -150,11 +125,6 @@ class QueryUnderstanding:
         timeout_s: float = _TIMEOUT_S,
         breaker: Breaker | None = None,
     ) -> QueryPlan:
-        """datasets：[{id, name, description}]，只在需要路由时传。
-
-        breaker：模型连续失败后的冷却期里不调用（缓存命中照常用），直接按原问题检索 ——
-        模型不可用时每次检索都要等一次失败（多知识集压测 2026-12-15）。
-        """
         history = [t for t in history or [] if t.get("content")]
         extractable = [f for f in (fields or {}).values() if f.llm_extract]
         rewrite = bool(history) and (len(query) <= _SHORT or bool(_REFERENCE.search(query)))
@@ -212,7 +182,7 @@ class QueryUnderstanding:
                 if redis is not None:
                     await redis.set(key, json.dumps(data, ensure_ascii=False), ex=_CACHE_TTL_S)
             else:
-                data = json.loads(raw)  # 只缓存过校验通过的 JSON 对象
+                data = json.loads(raw)
         except Exception as exc:
             logger.warning("查询理解失败，按原问题检索：%s", exc)
             return QueryPlan.plain(query, error=str(exc)[:200])
@@ -257,7 +227,7 @@ def _plan(
         if extra:
             notes["queries"] = extra
     if hyde and (text := str(data.get("hyde") or "").strip()):
-        plan.variants.append((text[:1000], "semantic_search"))  # 假设性答案只做语义召回
+        plan.variants.append((text[:1000], "semantic_search"))
         notes["hyde"] = text[:1000]
     if decompose:
         subs = _texts(data.get("sub_questions"), 4)
@@ -288,7 +258,7 @@ def _plan(
                 continue
             if 0 <= idx < len(route) and route[idx]["id"] not in picked:
                 picked.append(route[idx]["id"])
-        if picked:  # 空 = 拿不准：回退到全部库
+        if picked:
             plan.datasets = picked
             notes["routed"] = picked
     plan.notes = notes

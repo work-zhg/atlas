@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 调用方矩阵：行是调用方（X-Caller-App 的值），列是四种操作。新建密钥的抽屉、详情的「调用方」页签都用它。
- * 调用方不用另外登记：输入编码加进来、勾操作就行；gateway 是保留编码，不能加。
- */
 import { DataTable, Icon } from "@atlas/ui";
 import { Button, Checkbox, Input } from "antd";
 import { useState, type ReactNode } from "react";
@@ -26,7 +22,6 @@ export function CallersMatrix({
   value: Matrix;
   onChange: (m: Matrix) => void;
   disabled?: boolean;
-  /** 右侧附加一列（详情页放「最近一次调用」） */
   extraColumn?: { title: string; render: (caller: string) => ReactNode };
   defaultOps?: Op[];
   emptyText?: string;
@@ -124,7 +119,6 @@ export function CallersMatrix({
   );
 }
 
-/** 两个矩阵是否一样（只比勾了的） */
 export function sameMatrix(a: Matrix, b: Matrix): boolean {
   const norm = (m: Matrix) =>
     JSON.stringify(

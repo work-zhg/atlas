@@ -1,14 +1,3 @@
-"""RedisRuntime：三类连接舱壁隔离与进程级生命周期入口（c4-model/infra-platform/code-redis.html）。
-
-每个业务服务在组合根 / FastAPI lifespan 中持有一份 RedisRuntime 单例：
-  · commands  短命令池（socket_timeout=2s）+ Guard / Telemetry / Resilience 中间件链
-  · blocking  阻塞读池（socket_timeout=None）专供 XREAD BLOCK / BLPOP
-  · notices   跨副本通知 NoticeBus，走 PubSubHub 那一条专用订阅连接（进程内只占 1 条）
-  · scripts   Lua 脚本注册中心（EVALSHA 自动回退）
-
-★ 调用方拿 runtime.commands / runtime.blocking 来用、绝不手动 aclose()；统一由 lifespan 退出关闭。
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -39,18 +28,14 @@ __all__ = ["FreshLogin", "RedisRuntime"]
 
 
 class FreshLogin(CredentialProvider):
-    """redis-py 每次新建连接都来问一次账号和口令。"""
-
     def __init__(self, login: Callable[[], tuple[str, str] | None]) -> None:
         self._login = login
 
     def get_credentials(self) -> tuple[str, str]:
-        # 有账号时才装上它（_login_options）；中途没了就用空的去连，由 Redis 拒绝
         return self._login() or ("", "")
 
 
 def _login_options(config: RedisConfig) -> dict[str, Any]:
-    # ★ 现在没有账号（本机开发）就不传：传了会盖掉 url 里写的
     if config.login is None or config.login() is None:
         return {}
     return {"credential_provider": FreshLogin(config.login)}
@@ -87,8 +72,6 @@ def _pool_usage(raw_client: Any) -> dict[str, Any]:
 
 
 class RedisRuntime:
-    """进程级 Redis 中间件总入口。"""
-
     def __init__(
         self,
         config: RedisConfig,
@@ -113,7 +96,6 @@ class RedisRuntime:
             socket_timeout=config.blocking_socket_timeout_s,
         )
 
-        # 中间件链顺序：Guard → Telemetry → (用户自定义) → Resilience
         self.guard = GuardMiddleware(
             forbid_dangerous=config.forbid_dangerous_commands,
             warn_bytes=config.large_payload_warn_bytes,
@@ -136,7 +118,6 @@ class RedisRuntime:
             *extra_middlewares,
             self.resilience,
         )
-        # blocking 池不做熔断器计数（长阻塞读由业务流控），仅保留护栏与遥测
         blocking_mws: tuple[RedisMiddleware, ...] = (self.guard, self.telemetry)
 
         self.commands = RedisClient(
@@ -169,11 +150,8 @@ class RedisRuntime:
         )
         self.notices = NoticeBus(self.pubsub, queue_maxsize=config.pubsub_queue_maxsize)
 
-    # ------------------------------------------------------------------ 生命周期
-
     @contextlib.asynccontextmanager
     async def lifespan(self) -> AsyncIterator[RedisRuntime]:
-        """FastAPI lifespan 集成：开始收通知，退出时先停通知再安全关池。"""
         self.notices.start()
         try:
             yield self
@@ -181,7 +159,6 @@ class RedisRuntime:
             await self.aclose()
 
     async def aclose(self) -> None:
-        """优雅释放全部连接池与后台订阅连接。"""
         await self.notices.stop()
         if self._pubsub_raw is not None:
             with contextlib.suppress(Exception):
@@ -195,8 +172,6 @@ class RedisRuntime:
                 if pool is not None:
                     with contextlib.suppress(Exception):
                         await pool.disconnect()
-
-    # ------------------------------------------------------------------ 探针与可观测
 
     async def ping(self) -> bool:
         try:
@@ -220,13 +195,10 @@ class RedisRuntime:
             "notices": self.notices.stats(),
         }
 
-    # ------------------------------------------------------------------ 高阶原语工厂
-
     def keyspace(self, domain: str, *, prefix: str = "atlas") -> KeySpace:
         return KeySpace(service=self.config.service, domain=domain, prefix=prefix)
 
     def lock(self, key: str, *, ttl_s: float = 30.0, owner: str | None = None) -> RedisLock:
-        """构造分布式锁：复用独立的 atlas_redislock，并让拿锁/续租/释放都经过 commands 拦截链。"""
         return RedisLock(self.commands, key, ttl_s=ttl_s, owner=owner)
 
     def stream(

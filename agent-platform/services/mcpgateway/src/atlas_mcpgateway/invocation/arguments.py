@@ -1,8 +1,3 @@
-"""ArgumentCheck：按工具的参数定义查必填和顶层类型，拦住模型最常见的错误。
-
-★ 不做严格模式：上游的定义常常不完整，多给的参数不拒绝。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -23,7 +18,6 @@ _JSON_TYPES: dict[str, tuple[type, ...]] = {
 class ArgumentCheck:
     @staticmethod
     def check(schema: Mapping[str, Any], args: Mapping[str, Any]) -> str | None:
-        """→ 问题说明，没问题为 None。"""
         found = schema.get("properties")
         props: Mapping[str, Any] = found if isinstance(found, dict) else {}
         for name in schema.get("required") or []:

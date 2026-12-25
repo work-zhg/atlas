@@ -1,5 +1,3 @@
-"""连 StarRocks 的薄封装：一个角色一个连接池，驱动的异常翻译成 WarehouseError。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +23,6 @@ _LOST_CODES = frozenset({2003, 2005, 2006, 2013, 2014, 2055})
 
 
 def literal(value: str) -> str:
-    """字符串常量。值也都由程序生成（企业编号、说明文字），这里统一转义。"""
     return "'" + pymysql.converters.escape_string(value) + "'"
 
 
@@ -78,13 +75,11 @@ class WarehouseClient:
         except Exception as exc:
             error = translate(exc)
             if error.kind is WarehouseErrorKind.AUTH:
-                # 密码可能刚换过：丢掉这个池子，下次按新密码建
                 await self._discard(role)
             raise error from exc
         try:
             yield conn
         except asyncio.CancelledError:
-            # 语句还在跑：连接不能还回池里给别人用
             conn.close()
             raise
         except Exception as exc:
@@ -99,7 +94,6 @@ class WarehouseClient:
             await pool.wait_closed()
 
     async def query(self, role: WarehouseRole, sql: str) -> list[dict[str, Any]]:
-        """★ 不传参数，语句里的 % 原样发出去。"""
         async with self.connection(role) as conn, conn.cursor(aiomysql.DictCursor) as cur:
             await cur.execute(sql)
             return list(await cur.fetchall() or [])
@@ -109,7 +103,6 @@ class WarehouseClient:
         return next(iter(rows[0].values())) if rows else None
 
     async def execute(self, role: WarehouseRole, *statements: str) -> None:
-        """按顺序在一个连接上执行几条语句。"""
         async with self.connection(role) as conn, conn.cursor() as cur:
             # 逐个：语句有先后，建了库才能建视图
             for sql in statements:

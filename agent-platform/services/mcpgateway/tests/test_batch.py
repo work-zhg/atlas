@@ -1,5 +1,3 @@
-"""列表分页；一页要的东西各一次取全：问用户中心的次数、查库的条数不随行数增长。"""
-
 from __future__ import annotations
 
 import json
@@ -79,7 +77,6 @@ def counting() -> Iterator[Count]:
 
 
 async def _cost(client: httpx.AsyncClient, perms: FakePermissions, *reqs: Any) -> list[Any]:
-    """每个请求 → (问用户中心几次, 查库几条)。"""
     out = []
     for method, path, headers, body in reqs:
         asked = perms.calls
@@ -144,7 +141,6 @@ async def test_keys_are_paged_searched_and_mine_first(client: httpx.AsyncClient)
     assert await names("limit=3&offset=3") == (["100% 2", "客服 1", "100% 0"], 7)
     assert await names("limit=3&offset=6") == (["bob"], 7)
     assert await names("key_type=client&q=客服") == (["客服 3", "客服 1"], 2)
-    # 关键字里的 % 是普通字符
     assert (await names("q=100%25"))[1] == 3
     assert await names("status=blocked") == ([], 0)
     assert (await client.get("/api/v1/keys?limit=500", headers=as_user(ADMIN))).status_code == 422
@@ -174,14 +170,12 @@ async def test_scopes_of_several_services_change_together(
 
     r = await put(("one", "all", []), ("two", "tools", TOOLS))
     assert [(s["service"], s["scope"]) for s in r.json()] == [("one", "all"), ("two", "tools")]
-    # 反过来：服务级收回、工具级减一个
     r = await put(("one", "tools", TOOLS[:1]), ("two", "tools", TOOLS[1:]))
     assert [(s["service"], s["tools"]) for s in r.json()] == [
         ("one", TOOLS[:1]),
         ("two", TOOLS[1:]),
     ]
     assert perms.readers(DATA_SERVER, "one") == set()
-    # 有一个不合规：都不改
     r = await put(("one", "none", []), ("two", "tools", ["nope"]))
     assert r.status_code == 400
     assert perms.readers(DATA_TOOL, f"one/{TOOLS[0]}") == {uid}
@@ -189,12 +183,7 @@ async def test_scopes_of_several_services_change_together(
     assert (await put(("nope", "all", []))).status_code == 404
 
 
-# ───────────────────────────── 真的客户端：发出去的请求、分批、错误口径
-
-
 class _Center:
-    """开放接口的替身：记下请求，按约定的形状回。"""
-
     def __init__(self, reply: Any) -> None:
         self.seen: list[tuple[str, dict[str, Any]]] = []
         self.uc = UserCenterGateway("http://uc", transport=httpx.MockTransport(self._handle))
@@ -229,7 +218,6 @@ async def test_client_asks_in_batches() -> None:
     center = _Center(lambda _: (404, {"code": "DATA_TYPE_NOT_FOUND"}))
     assert await center.uc.key_access(["u"]) == {}
     assert await center.uc.owned("u") == (frozenset(), False)
-    # 没有要问的就不发请求
     center.seen.clear()
     await center.uc.revoke([], "op")
     await center.uc.grant(DATA_TOOL, [], "op", level="READ", users=["u"])

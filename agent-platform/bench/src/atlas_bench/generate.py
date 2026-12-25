@@ -1,8 +1,3 @@
-"""统一生成（doc/rag-eval-design.html §8）：取平台的检索结果，用同一提示词、同一模型生成回答。
-
-排除了各平台提示词的差异，比较的是检索链路本身；平台原生问答模式在 P3 加入。
-"""
-
 from __future__ import annotations
 
 from .llm import LlmClient
@@ -10,7 +5,6 @@ from .schema import Answer, Chunk
 
 __all__ = ["REFUSAL_TEXT", "generate_answer", "render_context"]
 
-#: 资料不足时要求模型使用的固定说法（拒答判断以裁判为准，这里只是引导）
 REFUSAL_TEXT = "根据现有资料无法回答"
 
 _SYSTEM = (

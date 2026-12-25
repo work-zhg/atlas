@@ -1,15 +1,3 @@
-"""服务器上的测试数据：部门、测试用户（统一密码）、角色，以及一个能把活派给 ACP SubAgent 的智能体。
-
-    SEED_PASSWORD='…' UC_ADMIN_PASSWORD='…' uv run python deploy/server/seed_test.py
-
-★ 部门、账号、姓名、邮箱、角色照本机用户中心的测试数据复刻；另外每人至少有 Atlas「构建者」与
-  TeamFlow「团队成员」，登录就能建智能体、跑流程。外加评测账号 atlas_bench（部署后冒烟用；
-  账号只许小写字母、数字、点、下划线，所以不是 atlas-bench）。
-★ 全部经网关的公开接口做（用户中心记审计、Atlas 记创建人），不直接写库。可重复执行：
-  已有的部门 / 用户 / 授权 / 智能体跳过；已有用户的密码不是 SEED_PASSWORD 时重置成它。
-★ 密码只从环境变量读，不写进文件。
-"""
-
 from __future__ import annotations
 
 import os
@@ -22,7 +10,6 @@ UC = f"{GATEWAY}/uc/api/v1"
 ATLAS = f"{GATEWAY}/atlas/v1"
 DOMAIN = "xinghai.com"
 
-#: 部门 → 上级部门（根部门是 bootstrap 建的「星海科技」）
 DEPTS = {
     "产品部": "星海科技",
     "人力资源部": "星海科技",
@@ -31,7 +18,6 @@ DEPTS = {
     "技术中心": "研发中心",
     "质量部": "研发中心",
 }
-#: 账号 → (姓名, 部门, 本机上的角色)
 USERS = {
     "chen.yun": ("陈运", "技术中心", ["TF_TEAM_ADMIN"]),
     "fang.yuan": ("方圆", "人力资源部", []),
@@ -43,13 +29,10 @@ USERS = {
     "xu.qing": ("许晴", "交易中台", []),
     "zhang.ming": ("张明", "产品部", ["ATLAS_ADMIN", "SKILL_ADMIN", "TF_PLATFORM_ADMIN"]),
     "zhou.ning": ("周宁", "产品部", []),
-    # 评测账号：deploy/local/smoke.sh 与 atlas_bench 用它（.env 的 ATLAS_BENCH_UID）
     "atlas_bench": ("评测账号", "研发中心", []),
 }
-#: 没有更高角色时补上的基线：能登录就能用
 BASELINE = {
     "atlas": ("ATLAS_BUILDER", {"ATLAS_ADMIN"}),
-    # 技能应用（用户中心里的独立应用）：构建者原来在 Atlas 名下就能上传技能
     "skill": ("SKILL_AUTHOR", {"SKILL_ADMIN"}),
     "teamflow": ("TF_TEAM_MEMBER", {"TF_TEAM_ADMIN", "TF_PLATFORM_ADMIN"}),
 }
@@ -60,7 +43,6 @@ AGENT = {
     "name": "ACP 委派测试",
     "description": "原生协调者：动手的活（写代码、改文件、跑命令）派给 Claude Code（ACP）SubAgent",
     "spec": {
-        # kind 不写 = native。★ 只有 native 能派 SubAgent：ACP 的工具面由 CLI 自带
         "system_prompt": (
             "你是协调者。需要在工作区里动手的活（写代码、改文件、跑命令、git 操作），"
             "一律用 task 工具派给 SubAgent claude-code，不要自己写文件。"
@@ -94,8 +76,6 @@ AGENT = {
 
 
 class Session:
-    """一个登录会话（用户中心发的 uc_access 等 Cookie）。写请求带 CSRF 头。"""
-
     def __init__(self, account: str, password: str) -> None:
         self.c = httpx.Client(trust_env=False, timeout=30)
         r = self.c.post(f"{UC}/auth/login", json={"account": account, "password": password})
@@ -131,7 +111,6 @@ def main() -> int:
     if not admin.ok or admin.must_change:
         sys.exit("✗ admin 登录失败或还没改过临时密码")
 
-    # ── 部门 ──
     depts = {d["name"]: d["id"] for d in admin.get(f"{UC}/depts/tree")}
     for name, parent in DEPTS.items():
         if name not in depts:
@@ -139,13 +118,11 @@ def main() -> int:
             depts[name] = created["id"]
             print(f"✓ 部门 {parent}/{name}")
 
-    # ── 角色 ──
     roles: dict[str, str] = {}
     for app in admin.get(f"{UC}/apps"):
         for role in admin.get(f"{UC}/apps/{app['id']}/roles"):
             roles[role["code"]] = role["id"]
 
-    # ── 用户 ──
     for account, (name, dept, own_roles) in USERS.items():
         found = [u for u in admin.get(f"{UC}/users", q=account)["items"] if u["account"] == account]
         if found:
@@ -180,7 +157,6 @@ def main() -> int:
         )
         print(f"  角色 {', '.join(wanted)}（新增 {res['added']}）")
 
-    # ── Atlas 智能体（建在 admin 名下；P1 里所有人都能用所有智能体）──
     agents = admin.get(f"{ATLAS}/agents", q=AGENT_SLUG, limit=50)["data"]
     if any(a["slug"] == AGENT_SLUG for a in agents):
         print(f"智能体 {AGENT_SLUG} 已存在")

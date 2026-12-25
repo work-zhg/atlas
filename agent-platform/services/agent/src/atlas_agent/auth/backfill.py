@@ -1,16 +1,3 @@
-"""存量 Agent 回填（数字员工设计 §12）：迁移 0023 之后执行一次，可重复执行。
-
-对每个 Agent：
-  1. 没有数字员工的补建（幂等，external_ref = agent id）。负责人 = 创建者
-  2. 还没在用户中心登记的：创建者 = OWNER；已启用的再给根部门（含下级）READ ——
-     保持上线前「人人可用」不突变（数字员工设计 §8.1）。已有授权的不动
-权限类型不动：存量一律以人为权限（迁移 0023 的缺省），行为与上线前相同。
-
-★ 按负责人分组，以他的身份调用户中心（X-Uid）：租户按负责人推（内网身份传递 §11）。
-  一个负责人的智能体一次查授权、一次登记；补建数字员工用户中心只有单个的接口，逐个建。
-★ 一个负责人的失败（如他在用户中心已不存在）记下来继续，最后汇总。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -61,7 +48,6 @@ async def backfill_agent_identity(uc: UCClient, *, dry_run: bool = False) -> dic
 async def _backfill_owner(
     uc: UCClient, owner: UUID, agents: Sequence[Agent], *, dry_run: bool
 ) -> tuple[int, int]:
-    """一个负责人的智能体 → (补建了几个数字员工，登记了几个)。"""
     registrar = AgentRegistrar(uc)
     missing = [a for a in agents if a.digital_employee_uid is None]
     if not dry_run:

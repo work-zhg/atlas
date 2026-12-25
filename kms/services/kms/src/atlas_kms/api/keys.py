@@ -1,20 +1,3 @@
-"""管理接口 · 密钥（含密钥上的调用方、版本、用量）。经 API 网关（/kms/v1/keys…）。
-
-    GET    /v1/keys                                    列表（只列看得到的：这把密钥 ≥ 只读）
-    POST   /v1/keys                                    建密钥并写上调用方（「全部密钥」读写）
-    GET    /v1/keys/{id}                               详情：版本、调用方、近 24 小时
-    PATCH  /v1/keys/{id}                               改用途说明（读写）
-    POST   /v1/keys/{id}/rotate                        立即轮换（读写）
-    POST   /v1/keys/{id}/disable · /enable             停用、恢复整把密钥（Owner）
-    PUT    /v1/keys/{id}/callers                       改调用方（读写）：按差异逐条加、去
-    POST   /v1/keys/{id}/versions/{n}/disable · /enable           停用、恢复版本（读写）
-    POST   /v1/keys/{id}/versions/{n}/schedule-destroy            计划销毁（Owner，输入编码确认）
-    POST   /v1/keys/{id}/versions/{n}/cancel-destroy              撤销销毁（Owner）
-    GET    /v1/keys/{id}/usage                         近 N 天每天的次数
-
-每次改动在同一个事务里记一条审计。
-"""
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -41,7 +24,6 @@ Callers = dict[str, list[Operation]]
 class KeyCreate(BaseModel):
     code: str = Field(max_length=64)
     purpose: str = Field(default="", max_length=200)
-    #: 调用方编码（X-Caller-App）→ 操作；至少一个
     callers: Callers
 
 
@@ -55,12 +37,10 @@ class CallersPut(BaseModel):
 
 class DestroyIn(BaseModel):
     days: int = 30
-    #: 输入密钥编码确认：不可恢复
     confirm: str
 
 
 class StatusIn(BaseModel):
-    #: 停用整把密钥也要输入编码确认
     confirm: str = ""
 
 
@@ -105,7 +85,6 @@ async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key)
 
 class KeysOut(TypedDict):
     items: list[KeySummaryOut]
-    #: 出现过的全部调用方
     callers: list[str]
     rotation_days: int
 
@@ -156,7 +135,6 @@ async def create_key(
         params={"purpose": key.purpose, "callers": added},
         at=now,
     )
-    # 在用户中心登记成数据对象，建的人是 Owner：之后才能按单把密钥授权。失败就整个不建
     await kms.uc.register_key(p.uid, p.tenant_uuid, key.key_uuid, key.code)
     kms.authz.forget(p.uid, p.tenant_uuid)
     return await _detail(kms, session, p, key)

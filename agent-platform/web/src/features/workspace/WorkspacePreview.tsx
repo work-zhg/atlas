@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 工作空间右侧的预览：列表留在左边，↑ ↓ 切换文件，Esc 关闭。
- *
- * ★ 渲染沿用对话里的预览页（features/files/renderers）：内容经预览站点读取，令牌的根是整个
- *   工作空间（POST /v1/workspace/preview），所以 HTML 引用的同目录 CSS、JS、图片照样能加载。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
@@ -54,7 +48,6 @@ export function WorkspacePreview({
     kind === "markdown" || kind === "text" || kind === "unknown" || (kind === "html" && view === "source");
   const textQ = usePreviewText(needsText ? url : undefined, file.etag);
 
-  // 令牌失效（放置超过一小时）：换一个令牌重试一次
   const renewed = useRef(false);
   useEffect(() => {
     if (textQ.error instanceof PreviewFetchError && textQ.error.status === 410 && !renewed.current) {

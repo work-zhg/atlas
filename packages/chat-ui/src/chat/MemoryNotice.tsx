@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 记忆写入的当场提示（doc/memory-design.html §4.7）：「已记住 #131［撤销］」「已遗忘 #96［撤销］」。
- *
- * ★ 智能体在对话中保存记忆不走审批，换来的是每次写入用户当场看得见、一键能撤销：撤销把这次写入
- *   反向执行（删除新条目，恢复被它取代的旧条目）。撤销状态只在本页记着；刷新后再点一次，
- *   后端会说「已经撤销过了」。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { useState, type ReactNode } from "react";
 

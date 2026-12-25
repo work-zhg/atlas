@@ -1,12 +1,3 @@
-"""接口依赖：数据库会话、组合根、操作人。
-
-    管理接口  /v1/*           人经 API 网关来：网关验过 JWT，写好 X-Uid、X-Tenant-Id；
-                              要求能用「代码仓库」应用
-    内部接口  /internal/v1/*  只收 X-Caller-App = atlas；X-Uid 写操作人；不要求操作人开通了代码仓库
-
-两类都先认出操作人（用户中心核对「这个人在这个租户里」），再进入这个租户：之后的读写按它自动过滤。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated
@@ -21,7 +12,6 @@ from ..wiring import CodeRepo
 
 __all__ = ["AdminActorDep", "CodeRepoDep", "InternalActorDep", "SessionDep"]
 
-#: scope="function"：请求事务在响应发出之前提交（不然前端拿到 200 时库里可能还没写）
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 

@@ -1,13 +1,3 @@
-"""UserCenterGateway：本服务里唯一调用户中心的地方（防腐层，c4-model/skill/code-access.html）。
-
-    授权快照   操作码、能不能用「技能」应用、所属租户
-
-★ 以本应用的身份调（X-Caller-App: skill），透传本次请求的 X-Uid、X-Auth-Uid、X-Tenant-Id（用户中心
-  据此建租户上下文）。内网免令牌。
-★ 错误口径：不在这个租户 / 不存在 → 401；账号停用 → 401；企业没开通、这个人不能用「技能」→ 403；
-  不可达、其他失败 → 503，一律不放行。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -51,7 +41,6 @@ class UserCenterGateway:
     async def authz(
         self, auth_uid: str, tenant: UUID, identity: Mapping[str, str]
     ) -> AuthzSnapshot:
-        """identity：本次请求的身份请求头（透传）。"""
         client = self._client.acting({**identity, "X-Caller-App": self._app_code})
         snap = await self._snapshots.of(client, auth_uid, tenant)
         if snap.disabled:

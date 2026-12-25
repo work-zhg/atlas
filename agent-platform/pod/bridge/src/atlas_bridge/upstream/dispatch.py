@@ -1,10 +1,3 @@
-"""上游方法 → SessionCommands 调用；异常 → 上游错误码（Bridge 设计 §4.11；代码设计 §9）。
-
-★ 错误码的映射只在这里做一次：session/ 里不出现任何数字错误码。
-★ 所有错误的 data 至少带 cause（机器可读）与 detail（给人看的排查信息）。
-★ 未预期的异常回 -32603，记完整堆栈；不让它终止事件循环。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -41,8 +34,6 @@ logger = logging.getLogger(__name__)
 
 
 class CommandDispatcher:
-    """防腐层：校验参数，调对应的指令；会话层的异常只在这里翻成上游错误码。"""
-
     def __init__(self, host: SessionCommands) -> None:
         self._host = host
         self._handlers: dict[str, Callable[[Any], Awaitable[Model]]] = {
@@ -53,7 +44,6 @@ class CommandDispatcher:
         }
 
     async def dispatch(self, method: str, params: Any) -> dict[str, Any]:
-        """处理一个上游请求，返回响应的 result；失败抛 RpcFault。"""
         handler = self._handlers.get(method)
         if handler is None:
             raise RpcFault(ErrorCode.METHOD_NOT_FOUND, f"不支持的方法：{method}")

@@ -1,14 +1,3 @@
-"""数据平台的设置（环境变量前缀 ATLAS_DATAPLATFORM_），分三类（atlas_appconfig/live.py）：
-
-部署配置   自己的元数据库、两把签名密钥。来自配置文件 / K8s Secret
-代码里定的 在 KMS、报表平台登记的编码
-系统参数   其余（param 字段）：分析库和报表平台的地址、几点开批次、同步 Pod 的镜像和内存……
-           值在应用配置里，运营应用「系统参数」改。★ 不从环境变量读；部署时的初始值见
-           deploy/local/params/dataplatform.json
-
-★ 分析库三个平台账号的密码不在这里：bootstrap 时生成，KMS 加密存在 dp_warehouse_account。
-"""
-
 from __future__ import annotations
 
 from datetime import time
@@ -25,16 +14,15 @@ __all__ = ["PlatformSettings", "get_settings"]
 
 
 def _known_timezone(value: str) -> str:
-    # 保存时就报错：写错的时区名不该等到凌晨开批次时才失败
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError as exc:  # 它是 KeyError，pydantic 只收 ValueError
+    except ZoneInfoNotFoundError as exc:
         raise ValueError(f"未知的时区：{value}") from exc
     return value
 
 
 def _clock(value: str) -> str:
-    time.fromisoformat(value)  # 写错时抛 ValueError
+    time.fromisoformat(value)
     return value
 
 
@@ -44,8 +32,6 @@ class PlatformSettings(ServiceSettings):
 
     http_port: int = 8140
 
-    # ══════════════════════════════════════════ 部署配置
-
     #: 元数据库：目录、批次、运行、发布记录、企业发布库的登记
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_dataplatform"
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
@@ -53,16 +39,12 @@ class PlatformSettings(ServiceSettings):
     #: 往报表平台登记连接的签名密钥：只能登记、撤销，和运营接口的不是同一把
     reader_key: SecretStr | None = None
 
-    # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
-
     #: 调 KMS 时的调用方编码
     kms_caller: str = code_default("dataplatform")
     #: 业务库只读账号、分析库平台账号的密码（deploy/local/kms-keys.json 建）
     kms_key: str = code_default("dataplatform.account-password")
     #: 本平台在报表平台里的提供方编码
     provider_code: str = code_default("dataplatform")
-
-    # ══════════════════════════════════════════ 系统参数（应用配置）
 
     kms_url: str = param(
         "http://127.0.0.1:8110",
@@ -77,7 +59,6 @@ class PlatformSettings(ServiceSettings):
         description="报表平台的地址：企业开通时把发布库的只读连接登记过去",
     )
 
-    # ── 分析库
     warehouse_host: str = param(
         "127.0.0.1",
         name="warehouse.host",
@@ -124,7 +105,6 @@ class PlatformSettings(ServiceSettings):
         description="每个企业的只读账号同时最多几个连接",
     )
 
-    # ── 调度
     timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
         "Asia/Shanghai",
         name="schedule.timezone",
@@ -145,7 +125,6 @@ class PlatformSettings(ServiceSettings):
         description="多久看一次有没有该开的批次、等齐了的任务（秒）",
     )
 
-    # ── 执行
     worker_slots: int = param(
         4, name="worker.slots", restart=True, ge=1, description="一个执行器同时带几条任务"
     )

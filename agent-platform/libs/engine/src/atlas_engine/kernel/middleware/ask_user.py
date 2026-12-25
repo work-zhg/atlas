@@ -1,17 +1,3 @@
-"""向用户提问：需求不清楚时用选择题问清楚，回答作为工具结果返回（doc/ask-user-question-design.html）。
-
-问题是一种「等人决定的事项」，走审批同一条路（approval.kind = question）：首次调用时登记、在
-state.waiting_on 里登记一项、不写结果，本段随即挂起；用户回答后续跑，答案从 state.decisions 取出，
-整理成工具结果交给模型 —— 同一轮继续，不用等用户另发一条消息。
-
-★ 「何时问、怎么问」的通用标准写在工具说明里（设计 6.1）；这个领域该问哪几项由智能体作者写在
-  系统提示词里（6.2）。
-★ 推荐项是选项的属性 recommended，不是选项文字里的标记。
-★ 装在 PermissionMiddleware 外层，自己处理自己的工具：问用户在任何审批模式下都允许，而且续跑时
-  这个调用的等待项（reason=approval）不能落到 PermissionMiddleware 手里 —— 它会把「用户不想回答」
-  当成「用户拒绝执行该工具」。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -37,7 +23,6 @@ __all__ = [
 ]
 
 
-#: 「其他」里能填多长
 OTHER_MAX_CHARS = 500
 
 ASK_USER_DESCRIPTION = """向用户提出 1–4 个选择题，等用户回答后继续。用户回答之前这一轮会暂停（可能等很久），回答会作为这个工具的结果返回。
@@ -118,11 +103,6 @@ class AskUserQuestionInput(BaseModel):
 def resolve_answers(
     questions: Sequence[Mapping[str, Any]], answers: Sequence[Mapping[str, Any]] | None
 ) -> list[QuestionAnswer]:
-    """用户提交的答案 → 每题一条带来源的答案。不合法时抛 ValueError（server 转成 400）。
-
-    answers 为 None：调用方没给答案就批准了（不认识问题的调用方，如 bench）= 全部按推荐（设计 D8）；
-    没有推荐项的题记为跳过。某题既没选也没填 = 这题跳过，交给智能体定。
-    """
     parsed = AskUserQuestionInput.model_validate({"questions": list(questions)}).questions
     if answers is None:
         return [_recommended(q) for q in parsed]
@@ -148,7 +128,6 @@ def resolve_answers(
 
 
 def answers_text(questions: Sequence[Question], answers: Sequence[QuestionAnswer]) -> str:
-    """答案 → 交给模型的工具结果。"""
     if all(a["by"] == "skipped" for a in answers):
         return ALL_SKIPPED_RESULT
     lines = ["用户的回答："]
@@ -172,8 +151,6 @@ def _recommended(question: Question) -> QuestionAnswer:
 
 
 def _ask_user_question_tool() -> BaseTool:
-    """只提供 schema 与描述，函数体永远不会被执行 —— 行为全在 awrap_tool_call 里（同 exit_plan_mode）。"""
-
     def ask_user_question(questions: list[dict[str, Any]]) -> str:
         msg = "ask_user_question 不会被直接执行：AskUserMiddleware 在 awrap_tool_call 里接管"
         raise RuntimeError(msg)
@@ -192,12 +169,9 @@ def _ask_user_question_tool() -> BaseTool:
 
 
 class AskUserMiddleware(AgentMiddleware):
-    """提供 ask_user_question：登记问题、挂起，续跑时把用户的回答交给模型。"""
-
     state_schema = SuspensionState
 
     def __init__(self, *, gate: ApprovalGate | None) -> None:
-        """gate 为 None（单测、没有门禁）时不挂起：回一条「按推荐继续」—— 没有人能回答的地方不能卡住一轮。"""
         super().__init__()
         self._gate = gate
         self.tools = [_ask_user_question_tool()]
@@ -213,17 +187,14 @@ class AskUserMiddleware(AgentMiddleware):
         call_id = str(call.get("id") or "")
         state = getattr(request, "state", None) or {}
 
-        # ① 续跑：这个调用登记过等待项，答案在 decisions 里
         wait = (state.get("waiting_on") or {}).get(call_id)
         if wait is not None:
             token = str(wait.get("token") or "")
             outcome = (state.get("decisions") or {}).get(token)
             if outcome is None:
-                # barrier 只在有结果时续跑，走不到这里；真走到了就保持登记，不重复登记
                 return Command(update={"waiting_on": {call_id: wait}})
             return release_wait(self._settle(call, token, outcome), call_id)
 
-        # ② 首次调用：先校验（模型给的参数不合法就让它改，不登记）
         try:
             parsed = AskUserQuestionInput.model_validate(call.get("args") or {})
         except ValidationError as exc:
@@ -241,12 +212,10 @@ class AskUserMiddleware(AgentMiddleware):
             tool_call_id=call_id,
         )
         if status != "pending":
-            # 已经有结果（接管后重放到这里）或门禁故障：按结果处理，不再挂起
             return self._settle({**call, "args": args}, approval_id, {"status": status})
 
         from langgraph.config import get_stream_writer
 
-        # ★ 事件必须发 —— 前端的问题卡片由它驱动。tool_call_id 让前端把对应的工具行收起来
         get_stream_writer()(
             {
                 "kind": "approval.required",
@@ -267,16 +236,15 @@ class AskUserMiddleware(AgentMiddleware):
     def _settle(
         self, call: Mapping[str, Any], approval_id: str, outcome: Mapping[str, Any] | str
     ) -> ToolMessage:
-        """按用户的回答生成工具结果，并发 question.answered（卡片据此显示答案，刷新后也在）。"""
         from langgraph.config import get_stream_writer
 
         call_id = str(call.get("id") or "")
-        if isinstance(outcome, str):  # 兜底：旧的字符串形态
+        if isinstance(outcome, str):
             outcome = {"status": outcome}
         status = outcome.get("status")
         try:
             questions = AskUserQuestionInput.model_validate(call.get("args") or {}).questions
-        except ValidationError:  # 登记前校验过，走不到这里；真走到了也要给出结果，不能让一轮崩掉
+        except ValidationError:
             questions = []
 
         if status == "approved":
@@ -301,7 +269,6 @@ class AskUserMiddleware(AgentMiddleware):
                 name=ASK_USER_QUESTION,
             )
         if status == "rejected":
-            # 用户没按选项回答（接口以 rejected 提交）：有原话就把原话交给模型
             feedback = str(outcome.get("feedback") or "").strip()
             get_stream_writer()(
                 {
@@ -320,12 +287,10 @@ class AskUserMiddleware(AgentMiddleware):
             return ToolMessage(content=text, tool_call_id=call_id, name=ASK_USER_QUESTION)
         if status == "expired":
             return _failed(call_id, EXPIRED_RESULT)
-        # failed 或认不出的值：门禁故障。★ 不能当成 pending 再登记一次 —— 来回跳到 GraphRecursionError
         return _failed(call_id, GATE_FAILED_RESULT)
 
 
 def _brief(exc: ValidationError) -> str:
-    """校验错误 → 给模型看的一行（最多三条）。"""
     parts = []
     for err in exc.errors()[:3]:
         where = ".".join(str(x) for x in err.get("loc", ()))

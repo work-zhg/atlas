@@ -30,7 +30,6 @@ def upgrade() -> None:
     op.drop_constraint(op.f("ck_tf_process_node_status_enum"), "tf_process_node", type_="check")
     op.create_check_constraint(op.f("ck_tf_process_node_status_enum"), "tf_process_node", _NEW)
     op.alter_column("tf_review_round", "artifact_uuid", existing_type=sa.Uuid(), nullable=True)
-    # 旧语义的进行中准入：节点自己在准入评审中 → 取消该轮，改为待下游准入
     op.execute(
         "UPDATE tf_review_round r SET status = 'cancelled', closed_at = now() "
         "FROM tf_process_node n WHERE r.node_uuid = n.uuid AND n.status = 'admit_review' "

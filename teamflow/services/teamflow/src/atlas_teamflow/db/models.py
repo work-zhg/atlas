@@ -1,5 +1,3 @@
-"""全部表的汇总：迁移环境和测试按 Base.metadata 找表，导入这里就把各领域的表都登记上。"""
-
 from __future__ import annotations
 
 from ..audit import AuditEvent

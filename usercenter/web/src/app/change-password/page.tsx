@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 须改密时的独立地址：各应用经网关拿到「须改密」跳来，或登录页发现已登录但须改密。
- * 界面与登录页第二步相同；这里没有刚输入的临时密码，所以多一栏「当前密码」。
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { Spin } from "antd";
 import { useRouter } from "next/navigation";

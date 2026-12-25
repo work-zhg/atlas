@@ -1,21 +1,3 @@
-"""记忆服务的入口与运维命令。
-
-    python -m atlas_memory serve                     起 HTTP 服务（默认 :8060）
-    python -m atlas_memory migrate                   升级记忆库到最新（含运营接口、应用配置的表）
-    python -m atlas_memory params | config | openapi    见 atlas_servicekit/service.py
-    python -m atlas_memory scope list
-    python -m atlas_memory scope add <编码> --key uid [--key project] [--description …]
-                                     [--check-permission] [--data-code …] [--if-missing] [--actor …]
-    python -m atlas_memory scope set <编码> [--description …]
-                                     [--check-permission | --no-check-permission]
-
-★ Atlas 需要的作用域（记忆设计 §4.1，本期只用「用户」）。部署时（deploy/services/memory.yaml）
-  在迁移之后用 --if-missing 建好它；打开了数据权限开关的作用域，它的数据编码由运营人员在运营中心
-  录入（见 README「用户中心登记」）：
-    python -m atlas_memory scope add user --key uid --description 用户 \
-        --check-permission --if-missing
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -104,7 +86,7 @@ def scope_command(args: argparse.Namespace) -> int:
 
         async def _add(svc: InstanceRegistry) -> ScopeOut | None:
             if args.if_missing and await svc.find_scope(args.code) is not None:
-                return None  # 已有就不动：作用域归管理员管，部署脚本不覆盖它的设置
+                return None
             row = await svc.define_scope(
                 code=args.code,
                 description=args.description or "",

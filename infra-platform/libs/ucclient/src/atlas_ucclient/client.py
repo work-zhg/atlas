@@ -1,11 +1,3 @@
-"""用户中心开放接口的客户端。
-
-★ 内网免令牌：X-Caller-App 说明是哪个应用在调（决定数据编码属于谁），X-Tenant-Id 决定在哪个企业里
-  查，X-Uid 说明谁在操作。由 identity 每次现取，或者用 acting 换一组。
-★ 要几个就一次问几个：批量接口一次最多 500 个，更多的在这里分批。单个的就是只有一个的批。
-★ 失败先归成 UserCenterFault，再经 to_error 换成服务自己的错误类型：业务代码不认识这个库的异常。
-"""
-
 from __future__ import annotations
 
 import copy
@@ -36,9 +28,7 @@ __all__ = ["UserCenterClient", "identity_headers"]
 
 logger = logging.getLogger(__name__)
 
-#: 批量接口一次最多收多少个
 BATCH_MAX = 500
-#: 显示名在用户中心里最长多少个字
 NAME_MAX = 100
 _USERS_PAGE = 200
 _TENANT_HEADER = "X-Tenant-Id"
@@ -46,7 +36,6 @@ _RAISE: Final = object()
 
 
 def identity_headers(app_code: str, tenant: UUID, uid: str | UUID | None = None) -> dict[str, str]:
-    """以哪个应用的身份、在哪个企业里、谁在操作。"""
     headers = {"X-Caller-App": app_code, _TENANT_HEADER: str(tenant)}
     if uid:
         headers["X-Uid"] = str(uid)
@@ -64,9 +53,6 @@ class UserCenterClient:
         timeout: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        """base_url 可以是函数：每次现取，系统参数改了不用重启。
-        app_name：本应用显示给人看的名字，企业没开通时要告诉他是哪个。
-        transport：测试里换成假的用户中心。"""
         self._base_url = base_url if callable(base_url) else lambda: base_url
         self._app_name = app_name
         self._identity = identity
@@ -77,7 +63,6 @@ class UserCenterClient:
         await self._http.aclose()
 
     def acting(self, headers: Mapping[str, str]) -> Self:
-        """换一组身份的同一个客户端（连接池共用）。"""
         other = copy.copy(self)
         other._identity = lambda: headers
         return other
@@ -92,7 +77,6 @@ class UserCenterClient:
         not_found: Collection[int] = (404,),
         **kw: Any,
     ) -> Any:
-        """missing：用户中心回「没有」时当作什么结果；不给就报错。"""
         headers = dict(self._identity())
         if tenant is not None:
             headers[_TENANT_HEADER] = str(tenant)
@@ -138,29 +122,19 @@ class UserCenterClient:
             details=details if isinstance(details, dict) else None,
         )
 
-    # ───────────────────────────── 授权快照
-
     async def authz(self, uid: str | UUID, tenant: UUID | None = None) -> AuthzSnapshot:
-        """tenant：在哪个企业里查，不给就用身份头里的。没有这个人、不在这个企业里 → NOT_FOUND。"""
         body = await self._call(
             "GET", f"/users/{uid}/authz", tenant=tenant, not_found=(401, 404, 422)
         )
         return AuthzSnapshot.of(body)
 
-    # ───────────────────────────── 人、部门、企业
-
     async def user(self, uid: str | UUID) -> UserDetail | None:
-        """资料（含已停用的），带部门路径、直属上级。"""
         return await self._call("GET", f"/users/{uid}", missing=None, not_found=(404, 422))
 
     async def user_by_account(self, account: str) -> UserDetail | None:
         return await self._call("GET", f"/users/by-account/{account}", missing=None)
 
     async def users(self, uids: Collection[str]) -> dict[str, UserInfo]:
-        """{用户 id: 基本资料}（含已停用的、数字员工）；查不到的不在结果里。
-
-        不是 uuid 的（历史数据、system）用户中心里不会有，混在一批里会让整批被拒：先去掉。
-        """
         wanted = [u for u in dict.fromkeys(uids) if _is_uuid(u)]
         out: dict[str, UserInfo] = {}
         for ids in _batches(wanted):
@@ -171,12 +145,10 @@ class UserCenterClient:
     async def search_users(
         self, q: str | None, *, size: int = 20, types: str = "human"
     ) -> list[UserInfo]:
-        """选人：本应用可访问范围内、没停用的。types=human,digital 连数字员工一起。"""
         params = {"q": q or "", "size": size, "types": types}
         return list((await self._call("GET", "/users", params=params))["items"])
 
     async def all_users(self, *, types: str = "human") -> list[UserInfo]:
-        """本应用可访问范围内没停用的全部人。"""
         out: list[UserInfo] = []
         page = 1
         while True:
@@ -189,19 +161,14 @@ class UserCenterClient:
             page += 1
 
     async def depts(self) -> list[DeptInfo]:
-        """全部部门，按层级排序。"""
         return list(await self._call("GET", "/depts/tree") or ())
 
     async def tenants(self) -> list[TenantInfo]:
-        """开通了本应用的企业。"""
         return list(await self._call("GET", "/tenants") or ())
-
-    # ───────────────────────────── 数字员工
 
     async def create_digital_employee(
         self, *, external_ref: str, name: str, owner: str | UUID, description: str | None = None
     ) -> DigitalEmployeeInfo:
-        """同一个 external_ref 重复调用返回同一个。"""
         body = {
             "external_ref": external_ref,
             "name": name,
@@ -227,12 +194,9 @@ class UserCenterClient:
         row: DigitalEmployeeInfo = await self._call("POST", f"/digital-employees/{uid}/{action}")
         return row
 
-    # ───────────────────────────── 数据权限：查
-
     async def levels(
         self, data_code: str, data_ids: Collection[str], uid: str | UUID
     ) -> dict[str, str]:
-        """{数据 id: 这个人的有效级别}（已含「全部」级别）。没有这个人：都是 NONE。"""
         out: dict[str, str] = {}
         for ids in _batches(dict.fromkeys(data_ids)):
             body = await self._call(
@@ -247,7 +211,6 @@ class UserCenterClient:
     async def accessible(
         self, data_codes: Sequence[str], uids: Collection[str], *, min_level: str = "READ"
     ) -> dict[str, dict[str, Accessible]]:
-        """{用户: {编码: 能访问什么}}。没有的人不在结果里；编码还没登记：谁都没有。"""
         out: dict[str, dict[str, Accessible]] = {}
         for ids in _batches(dict.fromkeys(uids)):
             body = await self._call(
@@ -271,7 +234,6 @@ class UserCenterClient:
         return found.get(str(uid), {}).get(data_code, Accessible())
 
     async def type_levels(self, data_codes: Collection[str], uid: str | UUID) -> dict[str, str]:
-        """{编码: 对它下面全部数据的级别}；没登记的编码是 NONE。"""
         body = await self._call(
             "POST",
             "/data-permissions/type/batch",
@@ -280,7 +242,6 @@ class UserCenterClient:
         return {c: str(body["levels"].get(c) or Level.NONE.name) for c in data_codes}
 
     async def acl(self, data_code: str, data_ids: Collection[str]) -> dict[str, list[GrantInfo]]:
-        """{数据 id: 授权明细}；还没登记的是空列表。"""
         out: dict[str, list[GrantInfo]] = {}
         for ids in _batches(dict.fromkeys(data_ids)):
             body = await self._call(
@@ -295,12 +256,9 @@ class UserCenterClient:
     async def holders(
         self, data_code: str, data_id: str, *, min_level: str = "READ"
     ) -> list[HolderInfo]:
-        """实际有权限的人（部门、「全部」级别都展开到人）。"""
         params = {"data_code": data_code, "data_id": data_id, "min": min_level}
         rows = await self._call("GET", "/data-permissions/holders", missing=(), params=params)
         return list(rows or ())
-
-    # ───────────────────────────── 数据权限：改
 
     async def write(
         self,
@@ -310,10 +268,6 @@ class UserCenterClient:
         names: Mapping[str, str] | None = None,
         operator: str | UUID | None = None,
     ) -> None:
-        """给一批数据写授权，每批一个事务：有一条不合规就都不写。
-
-        数据还没有授权时不用 operator，但要有一条 OWNER；之后 operator 必须是它的 Owner。
-        """
         for ids in _batches(grants):
             body: dict[str, Any] = {
                 "data_code": data_code,
@@ -330,7 +284,6 @@ class UserCenterClient:
             await self._call("POST", "/data-permissions/objects/batch", json=body)
 
     async def register(self, data_code: str, data_id: str, name: str, owner: str | UUID) -> None:
-        """登记一条数据，owner 是它的第一个 Owner。已经登记过的 → NOT_OWNER。"""
         await self.write(
             data_code, {data_id: [Grant.user("OWNER", str(owner))]}, names={data_id: name}
         )
@@ -351,23 +304,19 @@ class UserCenterClient:
         await self._call("PATCH", f"/data-permissions/acl/{acl_id}", json=body)
 
     async def revoke(self, acl_id: str, operator: str | UUID) -> None:
-        """收回一条授权。不存在 → NOT_FOUND。"""
         params = {"operator_id": str(operator)}
         await self._call("DELETE", f"/data-permissions/acl/{acl_id}", params=params)
 
     async def revoke_many(self, acl_ids: Collection[str], operator: str | UUID) -> None:
-        """收回一批（可以落在不同的数据上）；已经不在的跳过。"""
         for ids in _batches(acl_ids):
             body = {"acl_ids": ids, "operator_id": str(operator)}
             await self._call("POST", "/data-permissions/acl/revoke", json=body)
 
     async def rename(self, data_code: str, data_id: str, name: str) -> None:
-        """改数据的显示名；还没登记的不用管。"""
         body = {"data_code": data_code, "data_id": data_id, "data_name": _name(name)}
         await self._call("PATCH", "/data-objects", missing=None, json=body)
 
     async def drop(self, data_code: str, data_ids: Collection[str]) -> None:
-        """删掉这些数据和它们的全部授权；没登记过的跳过。"""
         for ids in _batches(data_ids):
             body = {"data_code": data_code, "data_ids": ids}
             await self._call("POST", "/data-permissions/objects/delete", missing=None, json=body)

@@ -1,13 +1,3 @@
-"""关联主键（§3.2）：作用域定义字段名，调用方给值；两者一起确定一个作用域实例。
-
-    作用域 user          key_fields = ["uid"]              路径里写 uid=6f0c…
-    作用域 user_project  key_fields = ["uid", "project"]   路径里写 uid=6f0c…,project=atlas
-
-★ 服务端不解释值是什么（用户 uid、项目编码还是别的），只按字段名核对形状、按值定位实例。
-★ 值里不能有 , = / 和空白：它们是路径写法的分隔符。规范形式按作用域的字段顺序拼接，
-  所以调用方写字段的先后不影响定位。
-"""
-
 from __future__ import annotations
 
 import re
@@ -35,14 +25,10 @@ def validate_fields(fields: list[str]) -> list[str]:
 
 @dataclass(frozen=True)
 class ScopeKey:
-    """一个作用域实例的关联主键：字段名由作用域定，值由调用方给。"""
-
-    #: 按作用域的字段顺序
     values: dict[str, str]
 
     @classmethod
     def of(cls, fields: list[str], values: Mapping[str, str]) -> ScopeKey:
-        """核对字段与作用域一致、值合法。"""
         if set(values) != set(fields):
             raise Invalid(
                 f"关联主键的字段应为 {', '.join(fields)}", code="BAD_KEY", expected=list(fields)
@@ -51,7 +37,6 @@ class ScopeKey:
 
     @classmethod
     def parse(cls, fields: list[str], raw: str) -> ScopeKey:
-        """路径写法 "uid=…,project=…"。"""
         values: dict[str, str] = {}
         for part in raw.split(","):
             name, sep, value = part.partition("=")

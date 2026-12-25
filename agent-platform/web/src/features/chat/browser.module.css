@@ -1,4 +1,3 @@
-/* 会话浏览器的独立页（BrowserPage）：顶栏 + 占满其余高度的画面 */
 .page {
   flex: 1;
   min-width: 0;

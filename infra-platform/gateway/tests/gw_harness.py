@@ -1,10 +1,3 @@
-"""进程里的网关：渲染好的真配置 + 真的 Lua 模块，按 Nginx 的规则走完一个请求。
-
-不起 OpenResty、不开端口：配置由 nginx_conf 读，Lua 由 fake_ngx 跑，上游（内部 Ingress 后面的
-各个服务）是 Services，收到什么就回显什么。TLS 握手、缓冲、WebSocket 转发是 Nginx 自己的行为，
-这里只能核对指令。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -29,9 +22,6 @@ ATLAS = "atlas.test"
 LANGFUSE = "langfuse.test"
 ISSUER, AUDIENCE = "atlas-usercenter", "atlas-gateway"
 CLIENT_IP = "203.0.113.9"
-
-
-# ─────────────────────────────────────────────── 令牌
 
 
 def b64url(data: bytes) -> str:
@@ -77,9 +67,6 @@ def jwks(*keys: SigningKey) -> str:
     return json.dumps({"keys": [k.jwk() for k in keys]})
 
 
-# ─────────────────────────────────────────────── 上游
-
-
 @dataclass
 class Resp:
     status: int
@@ -98,10 +85,8 @@ def _json(status: int, value: object, **headers: str) -> Resp:
 
 
 class Services:
-    """内部 Ingress 后面的各个服务：发公钥、登录，其余一律回显收到的请求。"""
-
     def __init__(self) -> None:
-        self.jwks: str | None = None  # None = 用户中心还没发布公钥
+        self.jwks: str | None = None
         self.fetches = 0
 
     def handle(
@@ -126,7 +111,6 @@ class Services:
         )
 
     def wire(self, request: bytes) -> bytes:
-        """公钥环自己拼的 HTTP/1.0 请求；空的 = 只是连上来。"""
         if not request:
             return b""
         head, _, body = request.partition(b"\r\n\r\n")
@@ -140,10 +124,6 @@ class Services:
         ).encode() + r.body
 
 
-# ─────────────────────────────────────────────── 网关
-
-
-#: 不影响「这个请求怎么走」的指令；要核对的用例自己从 location() 里取
 _NO_EFFECT = {
     "access_log", "add_header", "client_max_body_size", "default_type", "error_page",
     "http2", "listen", "location", "log_by_lua_block", "proxy_buffering", "proxy_cache",
@@ -154,8 +134,6 @@ _NO_EFFECT = {
 
 
 class Gateway:
-    """一台网关。start 之后可以发请求；reload、restart 换一个 worker。"""
-
     def __init__(self, root: Path, redis_hosts: RedisHosts | None = None) -> None:
         self.root = root
         self.cache = root / "cache" / "jwks.json"
@@ -163,8 +141,6 @@ class Gateway:
         self.services = Services()
         self.redis_hosts = redis_hosts or RedisHosts()
         self.key = SigningKey("k-1")
-
-    # ── 生命周期
 
     def prepare(self, **env: str) -> None:
         certs, acme, out = self.root / "certs", self.root / "acme", self.root / "out"
@@ -205,7 +181,6 @@ class Gateway:
         self.reload()
 
     def reload(self) -> None:
-        """换 worker：模块重新载入，共享内存还在。"""
         self.lua = LuaWorker(
             package_path=conf.first(self.http, "lua_package_path").args[0],
             shared=self._shared,
@@ -224,10 +199,7 @@ class Gateway:
     def publish(self, *keys: SigningKey) -> None:
         self.services.jwks = jwks(*keys)
 
-    # ── 请求
-
     def server(self, port: int, host: str) -> list[conf.Directive]:
-        """接这个端口、这个域名（SNI）的 server；没有就是 default_server。"""
         default = None
         for s in conf.every(self.http, "server"):
             listen = conf.first(s.block, "listen").args
@@ -241,7 +213,6 @@ class Gateway:
         return default
 
     def location(self, path: str, *, host: str = ATLAS) -> dict[str, list[str]]:
-        """这个地址落在哪个 location，它最终生效的指令（同名的取最里层、最后一条）。"""
         server = self.server(443, host)
         loc, _ = conf.pick_location(server, conf.normalize(path))
         return {d.name: d.args for d in [*self.http, *server, *loc.block]}
@@ -285,7 +256,7 @@ class Gateway:
         response = request.run()
         for d in conf.every(request.server, "add_header"):
             response.headers[d.args[0].lower()] = d.args[1]
-        self.lua.run_due_timers()  # 响应发完之后，log 阶段起的定时器
+        self.lua.run_due_timers()
         return response
 
     def get(self, path: str, **kw: Any) -> Resp:
@@ -320,7 +291,6 @@ class _Request:
             block = loc.block
             done = self._rewrite_phase(block) or self._too_large(loc) or self._content(loc)
         self.vars["status"] = str(done.status)
-        # 里层写了 log_by_lua 就不用外层的：location → server → http
         for level in (block, self.server, self.gateway.http):
             if logs := conf.every(level, "log_by_lua_block"):
                 lua.log_phase(logs[0].lua, done.status, done.headers)
@@ -398,7 +368,7 @@ class _Request:
         for d in conf.every(loc.block, "proxy_set_header"):
             name, value = d.args[0].lower(), conf.expand(d.args[1], self.vars)
             headers.pop(name, None)
-            if value:  # 空值 = 不转发这个头
+            if value:
                 headers[name] = value
         done = self.gateway.services.handle(headers["host"], self.method, uri, headers, self.body)
         self.vars |= {

@@ -1,12 +1,3 @@
-"""账号密钥的信封加密：每个密钥一把随机的数据密钥，数据密钥再用主密钥加密。
-
-    存库的样子   v1:<加密后的数据密钥>:<加密后的密钥>
-    主密钥       ATLAS_MODELGW_SECRET_KEYS（K8s Secret），逗号分隔，第一把用来加密，其余只用来解密
-                 —— 换主密钥时把新的放在最前面，旧的留着，等全部重新加密后再去掉
-
-★ 管理平台加密、网关解密，同一个实现。明文只在网关内存里，不写日志、不进调用记录。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -57,5 +48,4 @@ class SecretCipher:
             raise CipherError("解不开账号密钥（主密钥不对）") from exc
 
     def rotate(self, token: str) -> str:
-        """用当前的主密钥重新加密（换主密钥时用）。"""
         return self.encrypt(self.decrypt(token))

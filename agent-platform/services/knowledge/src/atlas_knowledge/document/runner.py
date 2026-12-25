@@ -1,23 +1,3 @@
-"""入库编排（参考 Dify services/knowledge/indexing/execution.py 与 adapters/execution.py）。
-
-    ① extract    读对象存储里的原文件 → 解析                           status=parsing
-    ② transform  清洗 + 分段（父子模式带子块）                          status=splitting
-    ③ save       分段写库（先清掉这份文档的旧分段与向量）
-    ④ load       按批向量化 + 写 Qdrant                                 status=indexing
-    ⑤ complete   记录字数、耗时                                         status=completed
-
-★ 每个阶段、每一批之前检查 Redis 暂停标记 kb:doc:{uuid}:paused（同 Dify document_{id}_is_paused）。
-★ 恢复：分段已经写库（splitting_completed_at 有值）就跳过 ①②③，只把未完成的分段继续 load ——
-  大文件中途失败或被暂停，不必重新解析。
-★ 不设到点结束的超时（Atlas 原则）：慢就慢，用暂停 / 删除控制。
-★ 每个阶段一个短事务：状态变化要让 API 立刻看得到。
-★ 进程被杀（部署、OOM）：锁一个 TTL 内自然释放，文档停在中间状态 —— 由巡检 StallSweeper
-  重新投递，从已完成的阶段之后续跑。不靠 Celery 重新投递：整个 Pod 被杀时，消息要等
-  visibility_timeout（7 天）才回到队列。
-★ 多租户：任务消息里只有文档 id，租户从文档这一行取（run_queued），进入它再入库；租户删除后
-  就查不到了。不查租户状态：停用不会叫停在跑、在排的入库（设计接受的代价）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -61,13 +41,10 @@ __all__ = ["DocumentPaused", "IngestionGuard", "IngestionPipeline", "StallSweepe
 logger = logging.getLogger(__name__)
 
 _LOAD_BATCH = 64
-#: 入库锁的 TTL。不是工作时长上限：持有期间看门狗每 TTL/3 续一次，它只决定进程死后锁空悬多久
 LOCK_TTL_S = 60.0
 
 
 class IngestionGuard:
-    """同一个文档同时只有一个入库任务（Redis 锁），和「停下」的标记：每个阶段、每一批之前看它。"""
-
     @staticmethod
     def lock_key(document_uuid: str | UUID) -> str:
         return f"kb:doc:{document_uuid}:indexing"
@@ -84,7 +61,6 @@ class IngestionGuard:
 
     @staticmethod
     async def pause(redis: Any, document_uuids: Sequence[UUID], *, ttl_s: int) -> None:
-        """删文档用：正在跑的入库任务看到暂停标记会停下，看到文档没了会直接退出。标记到点自己消失。"""
         if not document_uuids:
             return
         async with redis.pipeline(transaction=False) as pipe:
@@ -98,24 +74,14 @@ class DocumentPaused(Exception):
 
 
 class StallSweeper:
-    """入库巡检：进程被杀后停在中间状态的文档重新投递（定时任务 jobs.IngestSweep 每分钟跑一次）。"""
-
     def __init__(self, rt: Runtime, sm: async_sessionmaker[AsyncSession]) -> None:
         self._rt = rt
         self._sm = sm
 
     async def recover(self) -> list[str]:
-        """巡检：处在入库中间状态、却没有任务持锁的文档重新投递，返回它们的 uuid。
-
-        ★ 不看 waiting：排队中的文档本来就没有锁，重复投递只会在队列里堆消息。
-        ★ 多个实例同时巡检、或刚好赶上任务结束，都只会多投一次：多出来的任务拿不到锁就跳过，
-          已完成的文档直接返回。
-        """
         redis = self._rt.redis
         if redis is None:
             return []
-        # 跨租户巡检：系统范围里只取文档 id；投递出去的任务再按文档行进入各自的租户。
-        # 不查租户状态（不知道它）：停用的租户在跑的照常做完
         with TenantScope.system(SystemReason.SWEEP):
             async with self._sm() as s:
                 rows = await DocumentRepository(s).in_progress()
@@ -131,16 +97,8 @@ class StallSweeper:
 
 
 class Supersession:
-    """文档的版本：新版本入库完成后取代同组的旧版本。"""
-
     @staticmethod
     async def supersede(s: AsyncSession, docs: Sequence[Document]) -> list[Document]:
-        """新版本入库完成：各自同组的其他当前版本被取代（§7.5）。→ 被取代的旧版本。
-        docs 里一个版本组只有一份。
-
-        旧版本的失效时间截止到新版本生效（没有生效时间就是现在）—— 按时间点（as_of）检索时，
-        时间点落在哪个版本的生效区间就返回哪个版本。
-        """
         newest = {d.version_group: d for d in docs if d.version_group is not None and d.is_current}
         if not newest:
             return []
@@ -154,7 +112,6 @@ class Supersession:
             if old.version_group is None:
                 continue
             doc = newest[old.version_group]
-            # 新版本从切换时刻起生效：按切换之前的时间点检索只看到旧版本
             doc.valid_from = doc.valid_from or now
             old.is_current = False
             if old.valid_to is None or old.valid_to > doc.valid_from:
@@ -169,10 +126,6 @@ class IngestionPipeline:
         self._sm = sessionmaker
 
     async def run_queued(self, document_uuid: str) -> None:
-        """worker 的入口：进入文档所属的租户再入库（租户从文档行取，不认任何自称的）。
-
-        已删的文档查不到，直接跳过。不查租户状态（不知道它）：租户停用后在跑、在排的照常做完。
-        """
         wanted = UUID(str(document_uuid))
 
         async def fetch() -> list[tuple[UUID, UUID]]:
@@ -199,20 +152,16 @@ class IngestionPipeline:
         if redis is None:
             await self._guarded(doc_uuid)
             return
-        # ★ 同一文档同时只有一个入库任务。短 TTL + 看门狗续租，放锁校验 owner：
-        #   不会删掉别人后来拿到的锁
         try:
             async with RedisLock(redis, IngestionGuard.lock_key(doc_uuid), ttl_s=LOCK_TTL_S).hold():
                 await self._guarded(doc_uuid)
         except LockBusy:
             logger.info("文档 %s 已有入库任务在跑，跳过", doc_uuid)
         except LockLost:
-            # 不改状态：锁可能已在接手的任务手里；没人接手时由巡检重新投递
             logger.warning("文档 %s 入库中途失去锁，已中断", doc_uuid)
 
     async def _guarded(self, doc_uuid: UUID) -> None:
         try:
-            # ★ 入库是独立链路（任务经 Celery 异步投递，不挂在上传请求下）；按文档 id 查
             with tracer().start_as_current_span("knowledge.ingest") as span:
                 span.set_attribute("knowledge.document_uuid", str(doc_uuid))
                 await self._run(doc_uuid)
@@ -252,8 +201,6 @@ class IngestionPipeline:
                 span.set_attribute("knowledge.blocks", len(ir.blocks))
                 span.set_attribute("knowledge.images", len(ir.images))
                 docir_key = await self._store_docir(ds, doc, ir)
-            # ★ 解析质量有问题（扫描页、乱码）只记进解析报告，控制台标出警告；不卡检索：
-            #   不做 OCR 时人看了也只能放行或删掉，卡住反倒让文档在检索里悄悄消失
             await self._set(
                 doc_uuid,
                 indexing_status=IndexingStatus.SPLITTING,
@@ -265,7 +212,6 @@ class IngestionPipeline:
             await self._check_pause(doc_uuid)
             with tracer().start_as_current_span("knowledge.ingest.split") as span:
                 span.set_attribute("knowledge.doc_form", doc.doc_form)
-                # 语义分段用库在用的（active 版本的）向量模型
                 async with self._sm() as s:
                     active = await IndexVersions.active(s, ds.uuid)
                 embedder = await asyncio.to_thread(
@@ -328,8 +274,6 @@ class IngestionPipeline:
             doc2.indexing_latency = round(time.monotonic() - started, 3)
             await s.commit()
             olds = await Supersession.supersede(s, [doc2])
-            # ★ 完成时按文档再同步一次文档级字段：入库中途改 ACL、元数据、启用状态，和正在写的
-            #   那一批会竞态，个别 point 留着旧值；按文档整体覆盖一次就收敛了
             await VectorIndex(s, self._rt).sync_documents(ds, [*olds, doc2])
             await s.commit()
 
@@ -343,10 +287,6 @@ class IngestionPipeline:
         )
 
     async def _store_docir(self, ds: Dataset, doc: Document, ir: DocIR) -> str:
-        """图片写对象存储（块上填 asset），再把 DocIR 存下来（解析预览、换分段规则时复用）。
-
-        ★ 与原文件同一前缀（{库的目录}/{文档}/）：删文档时一并清掉。
-        """
         base = f"{ds.storage_prefix}/{doc.uuid}"
         storage = self._rt.storage
         for block in ir.blocks:
@@ -364,7 +304,6 @@ class IngestionPipeline:
         return key
 
     async def _save(self, doc: Document, nodes: list[RagDocument]) -> None:
-        """清掉旧分段与旧向量，写新分段。一个事务。"""
         async with self._sm() as s:
             ds = await DatasetRepository(s).get(doc.dataset_uuid)
             assert ds is not None

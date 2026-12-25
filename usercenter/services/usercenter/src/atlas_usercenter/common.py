@@ -1,5 +1,3 @@
-"""跨模块的小工具：校验正则、分页、展示状态。"""
-
 from __future__ import annotations
 
 import re
@@ -36,7 +34,6 @@ class _Unset:
         return "UNSET"
 
 
-#: 「未传」与「传了 null」要区分（如 PATCH 负责人：null = 清空）
 UNSET: Any = _Unset()
 
 
@@ -44,7 +41,6 @@ UNSET: Any = _Unset()
 class Page:
     page: int = 1
     size: int = 20
-    #: 一页最多多少条。接口放宽了 size 的上限时这里要一起放宽，否则按 size 翻页的调用方会漏读
     max_size: int = 200
 
     @property
@@ -73,16 +69,14 @@ def require_text(value: str | None, field: str, label: str, max_len: int) -> str
 
 
 def person_status(user: User, cred: Credential | None) -> PersonStatus:
-    """展示状态按优先级推导（用户设计 §07）：停用 > 锁定 > 未激活 > 正常。"""
     if user.status == Status.DISABLED:
         return PersonStatus.DISABLED
     if cred is not None and cred.locked_until is not None and cred.locked_until > utcnow():
         return PersonStatus.LOCKED
-    if user.activated_at is None and not user.is_digital:  # 数字员工不登录，没有激活这一步
+    if user.activated_at is None and not user.is_digital:
         return PersonStatus.PENDING
     return PersonStatus.ACTIVE
 
 
 async def advisory_lock(session: AsyncSession, key: str) -> None:
-    """事务级咨询锁：树结构变更、超级管理员保护等低频写操作串行化。"""
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": key})

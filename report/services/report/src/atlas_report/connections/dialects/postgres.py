@@ -1,6 +1,3 @@
-"""PostgreSQL（asyncpg）：只读事务 + statement_timeout，$1 参数，to_char / date_trunc，
-pg_catalog 读注释，has_*_privilege 查账号能不能写。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,7 +41,6 @@ class _Writer(SqlWriter):
         return f"CAST({self.param(value)} AS DATE)"
 
     def in_values(self, col: str, values: Sequence[Any]) -> str:
-        # 一个数组参数：值再多也是一个占位符；数组的元素类型按列推断（值已按列类型转好）
         return f"{col} = ANY({self.param(list(values))})"
 
     def literal_text(self, text: str) -> str:
@@ -90,7 +86,6 @@ def _ssl(mode: SslMode) -> ssl.SSLContext | bool:
     if mode is SslMode.DISABLE:
         return False
     ctx = ssl.create_default_context()
-    # ★ 按检查过的 IP 直连，没法校验主机名：只加密，不校验证书
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     return ctx
@@ -105,7 +100,6 @@ def _kwargs(ip: str, spec: ConnectionSpec, password: str) -> dict[str, Any]:
         "database": spec.database,
         "ssl": _ssl(spec.ssl_mode),
         "server_settings": {"application_name": "atlas-report"},
-        # 结果只读一次，不用语句缓存（不同的图 SQL 都不一样）
         "statement_cache_size": 0,
     }
 

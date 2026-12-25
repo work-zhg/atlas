@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""从空库迁移到最新，得到的表和代码里的模型一样吗。进 CI。
-
-    ADMIN_DATABASE_URL=postgresql+asyncpg://atlas:atlas@localhost:5433/postgres \\
-      uv run python scripts/check_migrations.py [服务 …]
-
-单元测试不连数据库，迁移脚本里的 SQL、数据库函数对不对只有在真的 PostgreSQL 上跑过才知道：
-
-    迁移    每个服务建一个临时库，跑一遍部署时用的 `python -m atlas_<服务> migrate`
-    表      迁移出来的列、类型、能不能为空、索引、唯一约束，和 SQLAlchemy 模型比；
-            代码里有的表都要有服务建出来
-    函数    数据库函数照着用一遍（PROBES）
-
-临时库叫 atlas_migrations_<服务>，跑完删掉。
-"""
 
 from __future__ import annotations
 
@@ -32,13 +18,10 @@ from config_files import SERVICES, settings_class
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
-#: 迁移工具自己记版本用的表
 _VERSIONS = "alembic_version"
 
 
 async def _partitions(conn: AsyncConnection) -> list[str]:
-    """模型网关按月分区：提前建好；删过期的；本月和以后的删不掉。"""
-
     async def ensure(day: date) -> None:
         await conn.execute(sa.text("SELECT gw_call_partitions_ensure(:d, 2)"), {"d": day})
 
@@ -49,13 +32,12 @@ async def _partitions(conn: AsyncConnection) -> list[str]:
         return list(rows)
 
     today = datetime.now(UTC).date()
-    await ensure(date(2020, 11, 30))  # 2020 年 11、12 月
+    await ensure(date(2020, 11, 30))
     await ensure(today)
-    await ensure(today)  # 有了就跳过
+    await ensure(today)
     problems = []
     if (dropped := await drop(date(2020, 12, 15))) != ["gw_model_call_202011"]:
         problems.append(f"只该删掉 2020 年 11 月的分区，实际删了 {dropped}")
-    # 截止时间写错了，写成将来
     kept = f"gw_model_call_{today:%Y%m}"
     if [n for n in await drop(date(2999, 1, 1)) if n >= kept]:
         problems.append("本月的分区被删掉了")
@@ -84,7 +66,6 @@ def _differences(conn: sa.Connection, models: dict[str, sa.Table], built: set[st
 
     context = MigrationContext.configure(conn, opts={"compare_type": True, "include_object": ours})
     for found in compare_metadata(context, metadata):
-        # 一列有几处不同时是一个列表
         problems += [_said(d) for d in (found if isinstance(found, list) else [found])]
     for table in metadata.tables.values():
         problems += _checks(conn, table)
@@ -92,7 +73,6 @@ def _differences(conn: sa.Connection, models: dict[str, sa.Table], built: set[st
 
 
 def _checks(conn: sa.Connection, table: sa.Table) -> list[str]:
-    """检查约束只比名字。迁移里写了全名的又被套了一次命名规则，变成 ck_run_ck_run_status_enum。"""
     prefix = re.compile(rf"^(ck_{re.escape(table.name)}_)+")
     formatted = conn.dialect.identifier_preparer.format_constraint
     built = {
@@ -115,7 +95,6 @@ def _is_partition(conn: sa.Connection, name: str) -> bool:
 
 
 def _said(diff: tuple[Any, ...]) -> str:
-    """alembic 比出来的一处不同，说成人话：它的动作是「库要怎么改才和模型一样」。"""
     kind, *rest = diff
     match kind:
         case "add_column":
@@ -152,7 +131,7 @@ async def _check(
             env={
                 **os.environ,
                 f"{prefix}DATABASE_URL": url.render_as_string(hide_password=False),
-                f"{prefix}REDIS_URL": "redis://unused.invalid:6379/0",  # 设置里必填，迁移不连
+                f"{prefix}REDIS_URL": "redis://unused.invalid:6379/0",
             },
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -176,7 +155,6 @@ async def main(only: list[str]) -> int:
     admin = sa.make_url(os.environ["ADMIN_DATABASE_URL"])
     names = [n for n in SERVICES if n != "accounts" and (not only or n in only)]
     models, built = code_tables(), set[str]()
-    # 一次跑四个：每个都要起一个进程、连一次库
     limit = asyncio.Semaphore(4)
 
     async def one(name: str) -> list[str]:

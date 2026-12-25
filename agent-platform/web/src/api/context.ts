@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 上下文管理（doc/context-management-design.html §10 / §16）：
- * 会话的上下文用量与构成、手动压缩；持久指令（个人 / 租户）。
- */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { http } from "@/lib/http";
@@ -28,7 +24,6 @@ export function useCompactThread(threadId: string) {
   });
 }
 
-/** 一处的内容取不到时页面还要接着用：两个地址分开写 */
 const INSTRUCTION = { me: "/v1/instructions/me", tenant: "/v1/instructions/tenant" } as const;
 
 export function useInstruction(scope: "me" | "tenant") {

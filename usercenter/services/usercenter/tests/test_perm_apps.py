@@ -1,8 +1,3 @@
-"""应用接入 + 角色授权：继承、岗位默认角色、超级管理员保护、开放接口授权快照。
-
-应用目录（应用、操作、菜单、应用内置角色）由运营中心经运营接口维护（OpsClient）。
-"""
-
 from __future__ import annotations
 
 import httpx
@@ -19,10 +14,6 @@ from uc_testkit import (
 
 
 async def _setup_app(c: OpsClient) -> tuple[str, str, str]:
-    """运营中心接入 TeamFlow（给 default 开通）：两个操作、两个菜单（一个公共）、一个应用内置角色。
-
-    返回 (app_id, role_id, secret)。
-    """
     r = await make_app("AI TeamFlow", icon="🧩")
     app_id, secret = r["app"]["id"], r["app_secret"]
     ops = [
@@ -64,7 +55,6 @@ async def _setup_app(c: OpsClient) -> tuple[str, str, str]:
 
 
 async def _token(c: OpsClient, app_id: str, secret: str) -> dict[str, str]:
-    """内网调用开放接口的身份：给应用一个编码，请求头 X-Caller-App 写它（内网身份传递 §3）。"""
     r = await c.patch(f"/ops/v1/apps/{app_id}", {"code": "tf"})
     assert r.status_code == 200, r.text
     return {"X-Caller-App": "tf"}
@@ -86,7 +76,6 @@ async def test_builtin_app_readonly_and_cross_app_rejected() -> None:
         r = await client.put(f"{prefix}/roles/{super_role}/operations", {"ids": []})
         assert r.json()["code"] == "BUILTIN_READONLY"
     app_id, role, _ = await _setup_app(ops)
-    # 应用内置角色：租户里改不了（复制成本租户的再改）
     r = await c.put(f"/api/v1/roles/{role}/operations", {"ids": []})
     assert r.json()["code"] == "SHARED_ROLE_READONLY"
     uc_op = (await ops.get(f"/ops/v1/apps/{uc['id']}/operations")).json()[0]["id"]
@@ -96,7 +85,6 @@ async def test_builtin_app_readonly_and_cross_app_rejected() -> None:
         f"/ops/v1/apps/{app_id}/operations", {"module": "x", "code": "BadCode", "name": "x"}
     )
     assert r.json()["code"] == "OP_CODE_INVALID"
-    # 租户管理台已经没有改应用目录的接口
     assert (await c.post("/api/v1/apps", {"name": "x"})).status_code == 405
     r = await c.post(
         f"/api/v1/apps/{app_id}/operations", {"module": "x", "code": "x:y", "name": "x"}
@@ -116,11 +104,9 @@ async def test_grant_inheritance_and_snapshot() -> None:
     app_id, role, secret = await _setup_app(ops)
     h = await _token(ops, app_id, secret)
 
-    # 租户开通了应用就全员可用：还没授角色，只有公共菜单
     snap = (await c.http.get(f"/open/v1/users/{he}/authz", headers=h)).json()
     assert snap["can_access"] is True
     assert snap["permissions"] == []
-    # 只有公共菜单「我的流程」，目录随之出现
     assert snap["menus"] == [
         {
             "name": "工作",
@@ -131,7 +117,6 @@ async def test_grant_inheritance_and_snapshot() -> None:
         }
     ]
 
-    # 授予研发中心（不含下级）→ 交易中台的何超不命中；改为含下级 → 命中
     r = await c.post(
         "/api/v1/grants",
         {
@@ -164,14 +149,12 @@ async def test_grant_inheritance_and_snapshot() -> None:
     )
     assert r.json()["allowed"] is True
 
-    # 继承授权在用户视角可见，来源是部门
     sg = (await c.get(f"/api/v1/subjects/user/{he}/grants")).json()
     assert sg["own"] == [] and sg["inherited"][0]["subject"]["name"] == "研发中心"
     holders = (await c.get(f"/api/v1/roles/{role}/holders")).json()
     assert holders["total"] == len(holders["items"])
     assert holders["items"][0]["sources"] == ["部门：研发中心（含下级）"]
 
-    # 停用应用（运营中心）：开放接口立即拒绝
     await ops.post(f"/ops/v1/apps/{app_id}/disable")
     assert (await c.http.get(f"/open/v1/users/{he}/authz", headers=h)).status_code == 403
     await ops.close()
@@ -200,26 +183,21 @@ async def test_positions_default_roles_and_super_guard() -> None:
     r = await c.delete(f"/api/v1/positions/{pos}")
     assert r.json()["code"] == "POSITION_IN_USE"
 
-    # 唯一的超级管理员授权不能撤销
     grants = (await c.get("/api/v1/grants", params={"kind": "role"})).json()["items"]
     super_grant = next(g for g in grants if g["target"]["id"] == super_role)
     r = await c.delete(f"/api/v1/grants/{super_grant['id']}")
     assert r.json()["code"] == "LAST_SUPER_ADMIN"
-    # 先让李工也成为超级管理员，再撤销 admin 的就可以
     await c.post(
         "/api/v1/grants",
         {"kind": "role", "target_ids": [super_role], "subjects": [{"type": "user", "id": li}]},
     )
     assert (await c.delete(f"/api/v1/grants/{super_grant['id']}")).status_code == 200
-    # 现在李工是唯一超级管理员：停用他被拒
     assert (await u.post(f"/api/v1/users/{li}/disable", {})).json()["code"] == "CANNOT_DISABLE_SELF"
     await c.close()
     await u.close()
 
 
 async def test_user_admin_cannot_become_or_take_over_super_admin() -> None:
-    """用户管理员能授权、能重置密码，但不能借此变成超级管理员：直接授、经岗位、经部门、
-    重置超级管理员的密码、停用他，都不行；超级管理员自己照常。"""
     boss = await admin_client()
     root = await root_id(boss)
     li, temp = await make_user(boss, "li.gong", root)
@@ -239,25 +217,19 @@ async def test_user_admin_cannot_become_or_take_over_super_admin() -> None:
 
     await refused(await u.post("/api/v1/grants", to("role", super_role, "user", li)))
     await refused(await u.post("/api/v1/grants", to("role", super_role, "dept", root)))
-    # 经岗位：先授一个普通岗位，再把超级管理员加进岗位
     body = {"code": "OPS_LEAD", "name": "运维负责人", "role_ids": [auditor]}
     pos = (await u.post("/api/v1/positions", body)).json()["id"]
     assert (await u.post("/api/v1/grants", to("position", pos, "user", li))).status_code == 201
     await refused(await u.patch(f"/api/v1/positions/{pos}", {"role_ids": [super_role]}))
-    # 动超级管理员的账号
     await refused(await u.post(f"/api/v1/users/{admin}/reset-password"))
     await refused(await u.post(f"/api/v1/users/{admin}/disable", {}))
-    # 部门带着超级管理员：不能往里建人、调人
     vip = await make_dept(boss, root, "平台组")
     r = await boss.post("/api/v1/grants", to("role", super_role, "dept", vip))
     assert r.status_code == 201, r.text
     new = {"name": "新人", "account": "new.one", "email": "new@x.com", "dept_id": vip}
     await refused(await u.post("/api/v1/users", new))
     await refused(await u.patch(f"/api/v1/users/{li}", {"dept_id": vip}))
-    # 一样都没成
-    # （数据编码级授权只有超级管理员有）
     assert "data:type_grant" not in (await u.get("/api/v1/auth/me")).json()["permissions"]
-    # 普通人照常管；超级管理员自己不受影响
     wang, _ = await make_user(boss, "wang", root)
     assert (await u.post(f"/api/v1/users/{wang}/reset-password")).status_code == 200
     r = await boss.post("/api/v1/grants", to("role", super_role, "user", wang))
@@ -278,7 +250,6 @@ async def test_open_api_users_everyone_and_disabled() -> None:
     app_id, _, secret = await _setup_app(ops)
     h = await _token(ops, app_id, secret)
     await ops.close()
-    # 开通了应用就全员可用：选人能选到本租户所有未停用的人
     users = (await c.http.get("/open/v1/users", headers=h)).json()
     assert {"a.dev", "b.pm"} <= {u["account"] for u in users["items"]}
     info = (await c.http.get("/open/v1/users/by-account/a.dev", headers=h)).json()
@@ -290,8 +261,6 @@ async def test_open_api_users_everyone_and_disabled() -> None:
 
 
 async def test_user_list_roles_positions_match_detail() -> None:
-    """人员列表整页一起算角色、岗位（原先逐人查，N+1；多人验证 2026-12-14 #14）：
-    结果和单人详情（逐人算）一样 —— 本人授权、部门授权、上级部门含下级、岗位默认角色、已停用。"""
     c = await admin_client()
     root = await root_id(c)
     rd = await make_dept(c, root, "研发中心-列表")

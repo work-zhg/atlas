@@ -1,5 +1,3 @@
-"""领域错误。API 层统一翻译为 `{code, message, details, request_id}`（总体设计 §10）。"""
-
 from __future__ import annotations
 
 from atlas_base import AppError
@@ -9,7 +7,7 @@ __all__ = ["CATALOG", "Conflict", "Forbidden", "Invalid", "NotFound", "UCError",
 
 
 class UCError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
+    pass
 
 
 class Invalid(UCError):
@@ -32,7 +30,6 @@ class Conflict(UCError):
     status_code = 409
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         "ACCOUNT_EXISTS": (409, "账号已存在"),

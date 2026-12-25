@@ -1,13 +1,3 @@
-"""从收录的官方 schema 生成 ACP v1 的 pydantic 模型（代码设计 §3）。
-
-    uv run python acp/scripts/generate_v1.py
-
-输入：acp/schema/v1/schema.json、meta.json（固定在某个发布标签，见 SOURCE.md）
-输出：acp/src/atlas_acp/v1/_generated.py、acp/src/atlas_acp/v1/methods.py
-
-★ 不访问网络、不写时间戳：同样的输入永远得到同样的输出，升级 ACP 时的差异一目了然。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -42,14 +32,13 @@ def generate_models() -> None:
         "--target-python-version", "3.13",
         "--use-standard-collections",
         "--use-union-operator",
-        "--collapse-root-models",      # ToolCallId 这类简单别名展开成 str，不生成包装类
-        "--snake-case-field",          # Python 里是 snake_case，线上仍是 camelCase（别名）
+        "--collapse-root-models",
+        "--snake-case-field",
         "--allow-population-by-field-name",
-        "--allow-extra-fields",        # ★ 新版本 agent 多带的字段不能丢（§3.8 B2）
+        "--allow-extra-fields",
         "--use-schema-description",
         "--use-double-quotes",
         "--disable-timestamp",
-        # 生成的 conint(ge=0) 用在注解里，mypy 不认，运行时没问题
         "--custom-file-header", _header('# mypy: disable-error-code="valid-type"\n'),
     ]  # fmt: skip
     subprocess.run(cmd, check=True)

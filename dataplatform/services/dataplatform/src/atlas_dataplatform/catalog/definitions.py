@@ -1,19 +1,3 @@
-"""加工定义：代码仓库里的一个 SQL 文件产出一张表（TransformFile）。
-
-文件 = 头部的一段说明（YAML，写在块注释里）+ 一条 SELECT。用 :biz_date 代表业务日期，表名不带库名。
-
-    /*
-    title: 模型用量日汇总
-    ...
-    columns:
-      - tenant_uuid | VARCHAR(36) | 企业编号
-      - cost | DECIMAL(38,6) | 费用（元）
-    */
-    SELECT …
-
-★ 口径要评审、要能回到上一版、要跟着发版，所以放代码仓库；库里只是给调度和运维页面用的一份副本。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -35,14 +19,11 @@ __all__ = ["TopicDef", "Topics", "TotalRule", "TransformFile", "load_topics", "p
 TOPICS_DIR = Path(__file__).resolve().parent.parent / "topics"
 
 _FILE = re.compile(r"^\s*/\*(?P<head>.*?)\*/(?P<sql>.*)$", re.S)
-#: 快照类的表：90 天内每天一份，更早的每月留最后一天
 SNAPSHOT_THIN_AFTER_DAYS = 90
 
 
 @dataclass(frozen=True)
 class TotalRule:
-    """总额对账：这张表的一列加起来 = 上游的一列加起来。upstream_column 为空 = 上游的行数。"""
-
     column: str
     upstream: str
     upstream_column: str | None
@@ -135,7 +116,6 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
 
 
 def load_topics(root: Path = TOPICS_DIR) -> Topics:
-    """读全部主题：一个目录一个主题；没有 topic.yaml 的目录是各主题共用的维度。"""
     topics: list[TopicDef] = []
     files: list[TransformFile] = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):

@@ -1,8 +1,3 @@
-"""领域错误。怎么翻译成响应见 atlas_servicekit.errors；会回哪些错误码登记在最后的 CATALOG。
-
-★ 不分原因的两种（不许用、解不开）原因只进审计：分开说等于告诉试探的人试对了哪一步。
-"""
-
 from __future__ import annotations
 
 from atlas_base import AppError
@@ -22,7 +17,7 @@ __all__ = [
 
 
 class KmsError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
+    pass
 
 
 class Invalid(KmsError):
@@ -50,12 +45,9 @@ class TooLarge(KmsError):
 
 
 class Unavailable(KmsError):
-    """依赖不可用（用户中心连不上、审计写不进去）。"""
-
     status_code = 503
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         "AUDIT_FAILED": (503, "审计写不进去，这次请求不做"),

@@ -1,5 +1,3 @@
-"""Alerts：记一条告警、查告警。"""
-
 from __future__ import annotations
 
 import logging
@@ -33,7 +31,6 @@ class Alerts:
         biz_date: date | None = None,
         batch_uuid: UUID | None = None,
     ) -> bool:
-        """返回是不是第一次记。"""
         async with self._sessions() as s, s.begin():
             return await self.add_in(
                 s,
@@ -54,7 +51,6 @@ class Alerts:
         biz_date: date | None = None,
         batch_uuid: UUID | None = None,
     ) -> bool:
-        """和引起它的那次改动在同一个事务里记。"""
         now = utcnow()
         result = await session.execute(
             insert(Alert)

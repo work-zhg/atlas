@@ -34,7 +34,6 @@ _NEW_STATUSES = "'queued','running','succeeded','failed','cancelled','interrupte
 _OLD_ACTIVE = "'queued','running','awaiting_approval','suspended'"
 _NEW_ACTIVE = "'queued','running','suspended'"
 
-#: 约束的真名：0001 建表时传的名字已带 ck_run_ 前缀，命名约定又加了一层（见 0010）
 _CK = "ck_run_ck_run_status_enum"
 
 
@@ -45,7 +44,7 @@ def _swap_check(statuses: str) -> None:
 
 def _swap_index(statuses: str) -> None:
     if dialect() in ("mysql", "mariadb"):
-        return  # MySQL 无分部索引，那边的 ix_run_active 本来就没有 WHERE
+        return
     op.execute("DROP INDEX ix_run_active")
     op.execute(f"CREATE INDEX ix_run_active ON run (status) WHERE status IN ({statuses})")
 

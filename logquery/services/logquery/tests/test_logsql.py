@@ -1,5 +1,3 @@
-"""页面上的条件拼成 LogsQL：人填的内容永远只是一段文字。"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta

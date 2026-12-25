@@ -1,4 +1,3 @@
-/** 和后端各写一份的规则：两边跑同一份用例（teamflow/testdata/flow-cases.json），后端的在 test_rules.py。 */
 import { describe, expect, it } from "vitest";
 
 import cases from "../../../testdata/flow-cases.json";

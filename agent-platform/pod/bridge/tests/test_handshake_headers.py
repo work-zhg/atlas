@@ -1,9 +1,3 @@
-"""握手头的会话绑定（Bridge 设计 §4.3）：X-Session-Id 必须等于本 Pod 的会话。
-
-请求头名称不带应用名（数字员工设计 §7.4）：旧名 X-Atlas-Session 过渡一个版本仍然认，
-升级期间新 server 连旧 Pod、旧 server 连新 Pod 都能握手。
-"""
-
 from __future__ import annotations
 
 from http import HTTPStatus
@@ -41,7 +35,6 @@ def test_session_header_names() -> None:
     assert HEADER_SESSION == "X-Session-Id"
     assert _check(**{HEADER_SESSION: "s-1"}) is None
     assert _check(**{LEGACY_HEADER_SESSION: "s-1"}) is None
-    # 新旧都发（新 server）：以新名为准
     assert _check(**{HEADER_SESSION: "s-1", LEGACY_HEADER_SESSION: "s-1"}) is None
     assert _check(**{HEADER_SESSION: "other"})[0] == 403
     assert _check()[0] == 403

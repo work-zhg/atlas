@@ -1,10 +1,3 @@
-"""租户领域（c4-model/usercenter/code-tenants.html）：查企业、改企业、停用和恢复。
-
-★ 不依赖任何别的领域：别的领域都要问「这个企业能不能用」。建企业、删企业要碰几乎所有领域，
-  在租户开通（provisioning/）。列表里的人数由入口向人员与组织问，再拼上。
-★ 都在跨租户范围里执行，只碰 uc_tenant。
-"""
-
 from __future__ import annotations
 
 import re
@@ -63,7 +56,6 @@ class TenantCounts(TypedDict):
 _EXPIRING_WITHIN = timedelta(days=30)
 
 
-#: 每种状态的条件（传入现在的时间）
 _IN_STATE: dict[TenantState, Callable[[datetime], ColumnElement[bool]]] = {
     TenantState.ALL: lambda now: true(),
     TenantState.ACTIVE: lambda now: and_(
@@ -93,7 +85,6 @@ async def find_by_code(session: AsyncSession, code: str | None) -> Tenant | None
 
 
 async def sole_tenant(session: AsyncSession) -> Tenant | None:
-    """只有一个租户时返回它 —— 单租户部署登录不用填企业代码。"""
     rows = list(await session.scalars(select(Tenant).limit(2)))
     return rows[0] if len(rows) == 1 else None
 
@@ -121,8 +112,6 @@ def check_quota(value: Any) -> int | None:
 
 
 class TenantDirectory:
-    """运营中心经运营接口调用（api/ops.py）。"""
-
     def __init__(self, session: AsyncSession, actor: Actor) -> None:
         self.session = session
         self.actor = actor
@@ -132,7 +121,6 @@ class TenantDirectory:
             return await get_tenant(self.session, uuid)
 
     async def all(self) -> list[Tenant]:
-        """全部：给后台整批处理（补建、同步应用目录）；页面用 search。"""
         with platform_scope(self.session):
             return list(await self.session.scalars(select(Tenant).order_by(Tenant.id)))
 
@@ -145,10 +133,6 @@ class TenantDirectory:
         limit: int,
         offset: int = 0,
     ) -> tuple[list[Tenant], int, TenantCounts]:
-        """一页租户（名称、企业代码里找）→ (租户, 总数, 各状态的个数)。
-
-        各状态的个数是全部租户的，不随搜索词变：页面上几个筛选按钮后面的数字。
-        """
         now = utcnow()
         where = [_IN_STATE[state](now)]
         if q := q.strip():
@@ -183,7 +167,6 @@ class TenantDirectory:
         return rows, int(totals[0]), counts
 
     async def expired(self) -> list[Tenant]:
-        """已过到期时间、但还没停用的租户：运营中心据此发起停用（到期走停用流程）。"""
         with platform_scope(self.session):
             return list(
                 await self.session.scalars(
@@ -194,7 +177,6 @@ class TenantDirectory:
             )
 
     async def update(self, uuid: UUID, data: dict[str, Any]) -> Tenant:
-        """改名字、人员名额、到期时间。状态不在这里改：停用 / 恢复见 block、unblock。"""
         t = await self.get(uuid)
         changes: dict[str, Any] = {}
         if "name" in data:
@@ -219,10 +201,6 @@ class TenantDirectory:
         return t
 
     async def block(self, uuid: UUID) -> Tenant:
-        """挡住这个租户的入口：登录、网关校验、各系统调开放接口都看它。幂等。
-
-        ★ 只挡新请求。在跑的后台工作由运营中心随后通知各系统挂起（租户隔离设计 §10）。
-        """
         t = await self.get(uuid)
         t.assert_not_system("停用")
         return await self._set_status(t, TenantStatus.SUSPENDED, "tenant.block")

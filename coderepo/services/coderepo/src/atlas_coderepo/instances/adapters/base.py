@@ -1,14 +1,3 @@
-"""三个适配器共用的 HTTP 底座：错误翻译、连接状态回报、分页。
-
-    连不上、超时、5xx      → 回报「连不上」，抛 INSTANCE_UNREACHABLE（503）
-    401、403              → 回报「令牌失效」，抛 INSTANCE_UNAUTHORIZED（503），不重试
-                            （403 是业务拒绝的调用可以关掉这条：forbidden_is_token=False）
-    其他 4xx              → 原样交给调用方判断（404 没有、409 已存在……）
-    成功                  → 之前不正常的，回报「正常」
-
-★ httpx 客户端由 HostFactory 共用（连接池），这里只拼请求。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -26,7 +15,6 @@ __all__ = ["HealthReport", "HttpHost"]
 
 logger = logging.getLogger(__name__)
 
-#: 回报连接状态（由实例领域写进 cr_instance，独立事务）
 HealthReport = Callable[[Health, str | None], Awaitable[None]]
 
 
@@ -52,15 +40,11 @@ class HttpHost:
         self._on_health = on_health or _ignore
         self.max_pages = max_pages
 
-    # ── 子类提供
-
     async def _auth_headers(self) -> dict[str, str]:
         raise NotImplementedError
 
     def _rate_limited(self, r: httpx.Response) -> bool:
         return r.status_code == 429
-
-    # ── 请求
 
     def _url(self, path: str) -> str:
         return path if path.startswith("http") else f"{self.api_url}{path}"
@@ -115,7 +99,7 @@ class HttpHost:
         self._health = health
         try:
             await self._on_health(health, reason)
-        except Exception:  # 回报失败不影响这次调用的结果
+        except Exception:
             logger.exception("回报实例连接状态失败")
 
     async def get_json(self, path: str, **kw: Any) -> Any:
@@ -126,16 +110,12 @@ class HttpHost:
             raise self.rejected(r)
         return r.json()
 
-    #: 每页条数的参数名：GitLab、GitHub 是 per_page，Gitea 是 limit
     size_param = "per_page"
-    #: 一页最多多少条：Gitea 默认只给 50
     max_per_page = 100
 
     async def page(
         self, path: str, params: dict[str, Any] | None = None, *, page: int = 1, per_page: int = 100
     ) -> list[Any]:
-        """取一页。返回体是列表，或 {"data": [...]}（Gitea 搜索）、
-        {"items": [...]}（GitHub 搜索）。"""
         per_page = min(per_page, self.max_per_page)
         body = await self.get_json(
             path, params={**(params or {}), "page": page, self.size_param: per_page}
@@ -147,7 +127,6 @@ class HttpHost:
     async def pages(
         self, path: str, params: dict[str, Any] | None = None
     ) -> AsyncIterator[list[Any]]:
-        """逐页取，直到某页不满或到页数上限。"""
         for n in range(1, self.max_pages + 1):
             items = await self.page(path, params, page=n, per_page=self.max_per_page)
             if items:
@@ -168,8 +147,6 @@ class HttpHost:
             f"{self.kind.label} 拒绝了（{r.status_code}）：{error_text(r)}",
             status=r.status_code,
         )
-
-    # ── 默认不支持的操作（由能力表决定，这里是兜底）
 
     def _unsupported(self, cap: Capability) -> NotSupported:
         return NotSupported(self.kind.cannot_reason(cap), capability=cap.value)
@@ -194,8 +171,6 @@ class HttpHost:
 
 
 def error_text(r: httpx.Response) -> str:
-    """实例返回的错误说明：GitLab {"message": …} / {"error": …}，GitHub {"message": …}，
-    Gitea {"message": …}；message 也可能是 {字段: [原因]}。"""
     try:
         body = r.json()
     except ValueError:

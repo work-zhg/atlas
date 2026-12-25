@@ -1,5 +1,3 @@
-"""全部表，给迁移环境和测试用：导入各领域的模型，让它们登记到 Base.metadata。"""
-
 from ..alerts import model as _alerts  # noqa: F401
 from ..configs import model as _configs  # noqa: F401
 from ..metrics import model as _metrics  # noqa: F401

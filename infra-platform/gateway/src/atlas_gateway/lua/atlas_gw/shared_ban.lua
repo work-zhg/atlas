@@ -1,19 +1,11 @@
--- 几台网关合起来数登录失败（c4-model/apigateway/code-auth.html）：计数和封禁放在 Redis 里。
---   没配 gateway.ban.redis 就不用它，每台各数各的（ban.lua 的共享内存）。
---   atlas:gateway:sys:login-fail:{ip}   哈希：字段 "" = 这个 IP，字段 = 账号；值 = "次数 窗口开始时刻"
---   atlas:gateway:sys:login-bans        有序集合：成员 = ip 或 ip|账号，分数 = 封到什么时候
--- ★ 时刻一律取 Redis 的钟：各台网关的钟有偏差。
--- ★ 每个函数在 Redis 用不了时返回 nil, err，由 ban.lua 退回本机计数：只会放宽，不会误封。
 local redis = require "resty.redis"
 
 local _M = {}
 local FAIL = "atlas:gateway:sys:login-fail:"
 local BANS = "atlas:gateway:sys:login-bans"
--- 登录要等它：连不上时最多让登录慢这么久（毫秒）
 local TIMEOUT_MS = 300
 local conf, policy
 
--- 回 {成员, 次数, …}：这一次失败触发了哪些封禁
 local RECORD = [[
 local now = tonumber(redis.call('TIME')[1])
 local window, duration = tonumber(ARGV[3]), tonumber(ARGV[4])
@@ -44,7 +36,6 @@ count('', ARGV[1], tonumber(ARGV[6]))
 return out
 ]]
 
--- 没过期的全部封禁：{成员, 还剩几秒, …}。封禁有几条由登录失败的来源数决定，运维看的，不分页
 local LIST = [[
 local now = tonumber(redis.call('TIME')[1])
 local rows = redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. now, '+inf', 'WITHSCORES')
@@ -115,7 +106,6 @@ local function eval(script, nkeys, ...)
   return res
 end
 
--- 这个 IP、这个 IP 上的这个账号还要封几秒（0 = 没封）
 function _M.left(addr, account)
   local res, err = eval(LEFT, 1, BANS, addr, account and (addr .. "|" .. account))
   if not res then
@@ -124,7 +114,6 @@ function _M.left(addr, account)
   return res[1], res[2] or 0
 end
 
--- 记一次失败。回 {{member=, count=}, …}：这次触发的封禁
 function _M.record(addr, account)
   local res, err = eval(RECORD, 2, FAIL .. addr, BANS, addr, account or "", policy.window,
     policy.duration, policy.account_threshold, policy.threshold)
@@ -138,7 +127,6 @@ function _M.record(addr, account)
   return out
 end
 
--- 回 {{member=, left=还剩几秒}, …}
 function _M.list()
   local res, err = eval(LIST, 1, BANS)
   if not res then
@@ -151,7 +139,6 @@ function _M.list()
   return out
 end
 
--- 解封一个 IP：连同它上面各个账号的封禁和计数。回解了几条
 function _M.unban(addr)
   return eval(UNBAN, 2, FAIL .. addr, BANS, addr)
 end

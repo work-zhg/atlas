@@ -1,14 +1,3 @@
-"""入库的上限（系统参数，应用配置库）：运营应用「系统参数」里改，每次用到时读库，不用改环境变量再部署
-（Demo 式代码排查 2026-12-17 #10）。登记在 params.py 的 CONFIG_KEYS。
-
-    ingest.upload_max_mb               单个文件多大（MB）
-    ingest.max_documents_per_dataset   单个知识库最多几份文档（入库第 ③ 步配额检查）
-    ingest.max_segment_length          自定义分段长度的上限（字符，同 Dify 的
-                                       INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH）
-    ingest.llm_concurrency             入库时 LLM 增强（上下文补全、表格摘要）同时调几次
-    ingest.contextual_doc_chars        上下文补全时整篇作为前缀送给模型的正文上限（字符）
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -59,8 +48,6 @@ CONTEXTUAL_DOC_CHARS = ConfigKey(
 
 @dataclass(frozen=True)
 class UploadLimits:
-    """上传、分段预览这一次用的上限（一条查询读齐）。"""
-
     upload_max_bytes: int
     max_documents: int
     max_segment_length: int

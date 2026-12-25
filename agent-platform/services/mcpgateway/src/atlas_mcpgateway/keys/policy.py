@@ -1,8 +1,3 @@
-"""ClientTypePolicy：客户端类型 → 能建、取、删这一类 Key 的应用（按请求头 X-Caller-App 认）。
-
-现在只有 Agent → atlas（系统参数 client_key.types）。管理员可以在页面上为已登记类型的客户端补申请。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -23,7 +18,6 @@ class ClientTypePolicy:
         return iter(self._types.items())
 
     def require(self, client_type: str, app: str) -> None:
-        """只有客户端类型的所属应用能调。"""
         apps = self._types.get(client_type)
         if apps is None:
             raise NotFound(f"没有登记的客户端类型：{client_type}", code="CLIENT_TYPE_UNKNOWN")

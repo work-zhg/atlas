@@ -1,5 +1,3 @@
-"""客户端库：缓存 5 分钟、KMS 不可用时用旧值、被拒时丢掉旧值、seal / open、换新、HTTP 错误映射。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,8 +29,6 @@ class Clock:
 
 
 class FlakyApi:
-    """包一层 LocalKms：可以让它「连不上」。"""
-
     def __init__(self) -> None:
         self.local = LocalKms()
         self.down = False
@@ -78,7 +74,7 @@ async def test_round_trip_and_format() -> None:
     kms = KmsClient(LocalKms())
     ct = await kms.encrypt("model.account", "demo-ds-7f3a-a1f3")
     assert ct.startswith("kms:v1:model.account:1:")
-    assert ct != await kms.encrypt("model.account", "demo-ds-7f3a-a1f3")  # 随机数不同
+    assert ct != await kms.encrypt("model.account", "demo-ds-7f3a-a1f3")
     secret = await kms.decrypt(ct)
     assert isinstance(secret, SecretStr)
     assert secret.get_secret_value() == "demo-ds-7f3a-a1f3"
@@ -103,23 +99,22 @@ async def test_cache_five_minutes_then_stale_on_outage() -> None:
     ct = await kms.encrypt("model.account", "k1")
 
     assert (await kms.decrypt(ct)).get_secret_value() == "k1"
-    clock.now += 192  # 10:03:12
+    clock.now += 192
     await kms.decrypt(ct)
-    assert _decrypts(api) == 1  # 缓存命中，不问 KMS
+    assert _decrypts(api) == 1
 
-    clock.now += 208  # 10:06:40：到期，KMS 正好连不上 → 用旧值
+    clock.now += 208
     api.down = True
     assert (await kms.decrypt(ct)).get_secret_value() == "k1"
-    clock.now += 30  # 1 分钟内不再试
+    clock.now += 30
     await kms.decrypt(ct)
 
-    # 从没解过的：手上没有旧值，这次失败
     other = await api.local.encrypt("model.account", b"b2")
     with pytest.raises(KmsError) as e:
         await kms.decrypt(other)
     assert e.value.kind is KmsErrorKind.UNAVAILABLE
 
-    clock.now += 60  # KMS 恢复：重新解，刷新缓存
+    clock.now += 60
     api.down = False
     before = _decrypts(api)
     await kms.decrypt(ct)
@@ -133,12 +128,12 @@ async def test_denied_after_expiry_drops_old_value() -> None:
     ct = await kms.encrypt("model.account", "k1")
     await kms.decrypt(ct)
     api.local.disable("model.account", 1)
-    await kms.decrypt(ct)  # 5 分钟内照样用缓存
+    await kms.decrypt(ct)
     clock.now += 301
     with pytest.raises(KmsError) as e:
         await kms.decrypt(ct)
     assert e.value.kind is KmsErrorKind.DENIED
-    api.down = True  # 被拒之后旧值作废：KMS 再连不上也不能用
+    api.down = True
     with pytest.raises(KmsError):
         await kms.decrypt(ct)
 
@@ -153,7 +148,6 @@ async def test_concurrent_decrypts_ask_once() -> None:
 
 
 async def test_decrypt_many_asks_once_for_what_is_missing() -> None:
-    """几条一次解完：缓存里有的不再问；一条解不开不影响别的；KMS 连不上时有旧值的用旧值。"""
     clock = Clock()
     api = FlakyApi()
     kms = KmsClient(api, cache=SecretCache(clock=clock))
@@ -165,10 +159,10 @@ async def test_decrypt_many_asks_once_for_what_is_missing() -> None:
     assert [_value(out[ct]) for ct in cts] == ["k0", "k1", "k2", "k3"]
     assert isinstance(out["坏的"], KmsError)
     assert out["坏的"].kind is KmsErrorKind.DECRYPT_FAILED
-    assert api.local.calls == [("decrypt_many", "4 条")]  # 没缓存的 3 条 + 坏的，一次
+    assert api.local.calls == [("decrypt_many", "4 条")]
 
     await kms.decrypt_many(cts)
-    assert len(api.local.calls) == 1  # 都在缓存里
+    assert len(api.local.calls) == 1
 
     clock.now += 301
     fresh = await api.local.encrypt("atlas.credential", b"new")
@@ -180,7 +174,6 @@ async def test_decrypt_many_asks_once_for_what_is_missing() -> None:
 
 
 async def test_overlapping_batches_share_the_same_request() -> None:
-    """两批同时要同一条：只问一次；先问的那次中途被取消，等着的那次按连不上处理，不会跟着被取消。"""
     api = FlakyApi()
     kms = KmsClient(api)
     a, b, c = [await kms.encrypt("atlas.credential", x) for x in "abc"]
@@ -215,7 +208,7 @@ def _value(outcome: SecretStr | KmsError) -> str:
 async def test_seal_open_large_data() -> None:
     local = LocalKms()
     kms = KmsClient(local)
-    data = bytes(range(256)) * 4096  # 1 MB
+    data = bytes(range(256)) * 4096
     with pytest.raises(KmsError) as e:
         await kms.encrypt("atlas.browser-state", data)
     assert e.value.kind is KmsErrorKind.INVALID
@@ -226,7 +219,7 @@ async def test_seal_open_large_data() -> None:
     with pytest.raises(KmsError) as e:
         await kms.open(tampered)
     assert e.value.kind is KmsErrorKind.DECRYPT_FAILED
-    local.disable("atlas.browser-state", 1)  # 停用数据密钥的版本，大文件也跟着解不开
+    local.disable("atlas.browser-state", 1)
     with pytest.raises(KmsError) as e:
         await kms.open(blob)
     assert e.value.kind is KmsErrorKind.DENIED
@@ -237,7 +230,7 @@ async def test_rewrap_job_only_saves_changed_rows() -> None:
     kms = KmsClient(local)
     rows = {i: await kms.encrypt("model.account", f"key-{i}") for i in range(5)}
     assert local.rotate("model.account") == 2
-    rows[5] = await kms.encrypt("model.account", "key-5")  # 已经是 v2
+    rows[5] = await kms.encrypt("model.account", "key-5")
     saved: dict[int, str] = {}
 
     def save(i: int, ct: str) -> None:
@@ -250,11 +243,10 @@ async def test_rewrap_job_only_saves_changed_rows() -> None:
     assert [(await kms.decrypt(rows[i])).get_secret_value() for i in range(6)] == [
         f"key-{i}" for i in range(6)
     ]
-    assert await RewrapJob(kms).run(list(rows.items()), save) == 0  # 再跑一次什么都不写
+    assert await RewrapJob(kms).run(list(rows.items()), save) == 0
 
 
 async def test_rewrap_job_skips_the_ones_it_cannot_change() -> None:
-    """一条换不了不挡住别的；一批一次请求；KMS 连不上整个任务失败。"""
     api = FlakyApi()
     kms = KmsClient(api)
     rows = {i: await kms.encrypt("model.account", f"key-{i}") for i in range(4)}
@@ -272,9 +264,6 @@ async def test_rewrap_job_skips_the_ones_it_cannot_change() -> None:
     api.down = True
     with pytest.raises(KmsError):
         await RewrapJob(kms).run(list(rows.items()), save)
-
-
-# ───────────────────────────── HTTP
 
 
 def _transport(handler):  # type: ignore[no-untyped-def]
@@ -302,7 +291,7 @@ async def test_http_api_wire_and_headers() -> None:
     assert await kms.encrypt("a.b", "秘密") == "kms:v1:a.b:1:xx"
     assert (await kms.decrypt("kms:v1:a.b:1:xx")).get_secret_value() == "ok"
     h = seen[0].headers
-    assert h["x-caller-app"] == "mcp-gateway"  # 调用方永远是本进程，透传的头改不了它
+    assert h["x-caller-app"] == "mcp-gateway"
     assert h["x-tenant-id"] == "t1" and h["x-uid"] == "u1"
     await kms.aclose()
 

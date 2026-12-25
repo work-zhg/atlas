@@ -1,37 +1,3 @@
-"""模型平台的入口与运维命令。
-
-    python -m atlas_modelgateway serve                     管理平台（默认 :8090）
-    python -m atlas_modelgateway gateway                   模型网关（默认 :8091）
-    python -m atlas_modelgateway migrate                   升级平台库（含运营接口、应用配置的表）
-    python -m atlas_modelgateway params | config | openapi    见 atlas_servicekit/service.py
-
-  下面的命令都在一个租户里做（--tenant 租户 uuid），操作人用 --actor（uid）或 --actor-account：
-    account list | account add --name 公司账号 --provider deepseek --secret-env DEEPSEEK_API_KEY \
-                [--endpoint anthropic=https://… ...] [--egress proxy]
-    model list | model add deepseek-v4-pro --route 公司账号[:上游模型[:优先级[:权重]]] ... \
-                [--display-name …] [--visibility public] [--interface chat ...] [--price 4,0.4,16]
-                [--params '[{"key":"thinking","choices":["adaptive","off"],"default":"adaptive"}]']
-    client-key ensure --type Service --code session-title [--name 会话标题] \
-                [--models a,b] [--if-pending]
-    smoke --client Service:session-title --model deepseek-flash [--url http://127.0.0.1:8091]
-                                     用这把客户端 Key 经网关的通用接口（Atlas 用的那个）调一次模型
-                                     （最多 16 个 token），看通不通
-
-  模型市场：
-    market-from-own --tenant … qwen4-35b-a3b [--default-adopt] [--rpm 20] [--concurrency 2]
-                                     把这个企业自己登记的模型转成同名的市场模型（上游取它的第一条
-                                     线路），这个企业改为「转来」添加；名字不变，Key、智能体照常用
-
-  全部租户：
-    encrypt-secrets                  客户端 Key 的明文原文改成加密存；
-                                     用户 Key 的原文删掉（只留摘要）
-    kms-migrate                      账号密钥、客户端 Key 原文从旧列搬到 KMS 密文的新列
-                                     （只做新列还空着的，可以重复跑；见 design-kms.html 接入 3）
-    refresh-keys                     重算全部用户 Key 的有效模型（平时由定时任务做）
-
-★ 命令行和管理接口调同一套 AccountService / ModelRegistry / KeyService：规则只有一份实现。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -99,13 +65,9 @@ def serve() -> Any:
     options=lambda s: {"graceful_s": s.drain_timeout_s},
 )
 def gateway() -> Any:
-    """库由管理平台迁移，这里只检查。"""
     from .gateway.app import create_gateway_app
 
     return create_gateway_app()
-
-
-# ───────────────────────────────────────────── 参数
 
 
 def _actor_args(p: argparse.ArgumentParser) -> None:
@@ -185,12 +147,7 @@ def _smoke_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--timeout", type=float, default=600.0)
 
 
-# ───────────────────────────────────────────── 命令
-
-
 class _Tools:
-    """命令行用的一套依赖：库会话、用户中心、KMS（调用方同管理平台）。"""
-
     def __init__(self) -> None:
         s = get_settings()
         self.uc = user_center(s, outbound_headers)
@@ -230,7 +187,6 @@ class _Tools:
         )
 
     async def actor(self, uid: str | None, account: str | None) -> str:
-        """命令行里的操作人：直接给 uid，或给用户中心账号（部署脚本只知道账号）。"""
         if uid:
             use_outbound({"X-Uid": uid})
             return uid
@@ -405,12 +361,6 @@ def encrypt_secrets_command(_: argparse.Namespace) -> int:
 
 
 async def kms_migrate(secrets: ModelSecrets) -> dict[str, tuple[int, int]]:
-    """旧列 → 新列：账号密钥、客户端 Key 原文逐行交 KMS 加密，写进 secret_kms。
-
-    只做新列还空着的行，可以重复跑、中途停了接着跑；旧列先留着，下个版本删。账号搬完递增那个租户的
-    配置版本号：网关重新加载，转发时改走 KMS。返回 {种类: (成功条数, 失败条数)}。
-    """
-
     async def fetch_accounts() -> list[tuple[UUID, UUID]]:
         async with get_sessionmaker()() as session:
             rows = await session.execute(
@@ -470,7 +420,6 @@ def kms_migrate_command(_: argparse.Namespace) -> int:
         from atlas_notices import Notices
         from atlas_redis import RedisConfig, RedisRuntime
 
-        # 网关看 Redis 里的配置版本号：搬完账号要递增它
         redis_rt = (
             RedisRuntime(
                 RedisConfig(
@@ -510,12 +459,6 @@ def refresh_keys_command(_: argparse.Namespace) -> int:
 
 @service.command("market-from-own", help="把企业自己的模型转成同名的市场模型", args=_market_args)
 def market_from_own_command(args: argparse.Namespace) -> int:
-    """企业自己的模型 → 同名的市场模型 + 这个企业的「转来」添加（MIGRATED）。
-
-    上游取第一条线路（优先级最小）的账号地址、密钥、出网方式和上游模型名；能力、价格、说明照搬。
-    删掉企业自己的模型和它的线路（账号留着：可能还有别的模型在用）；用户中心里的数据对象和授权不动
-    （授权后可选时照常生效）。名字不变：Key 勾选的、智能体用的都不用改。
-    """
     from sqlalchemy import delete as sa_delete
 
     from .db.models import GwMarketAdoption, GwRoute
@@ -596,7 +539,6 @@ def market_from_own_command(args: argparse.Namespace) -> int:
 
 @service.command("smoke", help="用一把客户端 Key 经网关调一次模型", args=_smoke_args)
 def smoke_command(args: argparse.Namespace) -> int:
-    """部署后确认通路：Key 认得、模型有线路、上游回得了话。不打印 Key 原文。"""
     import httpx
 
     client_type, _, code = args.client.partition(":")

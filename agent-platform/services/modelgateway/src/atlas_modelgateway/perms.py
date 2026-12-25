@@ -1,19 +1,3 @@
-"""私有模型的授权 = 用户中心数据权限（数据编码 Model，属于本服务这个应用，方案第 4 章）。
-
-一个平台登记的模型是一条数据，数据标识就是模型名。公有模型也登记（改成私有时不用补），只是不写授权。
-级别：
-    READ   「使用」：能把这个私有模型选进自己的用户 Key
-    OWNER  登记人（用户中心要求数据至少有一个所有者）；管理员靠「全部模型 · Owner」这条编码级授权
-用户能用哪些私有模型由用户中心计算：授给本人 ∪ 授给所在部门 ∪ 授给上级部门且含下级 ∪ 编码级授权。
-
-★ 都是一次问一批（几百把 Key 的持有人、一页私有模型的授权各一次请求），不逐个问。
-★ 授权只管用户 Key：客户端 Key 由管理员直接分配，不看授权。
-★ 结果短时缓存（SubjectsCache）；用户中心不可用时沿用上一次的结果并告警，超过 perm_stale_max_s
-  仍然查不到才按暂时不可用处理。
-
-两个实现：UCPermissions（用户中心）；测试里的内存实现（tests/modelgw_testkit.py）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -47,15 +31,12 @@ __all__ = [
     "subject_info",
 ]
 
-#: 数据编码：只表达语义，不带应用名
 DATA_CODE = "Model"
 LEVEL_RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 
 
 @dataclass(frozen=True)
 class SubjectModels:
-    """用户能用（≥ READ）的私有模型。all_models = 有「全部模型」这类编码级授权。"""
-
     names: frozenset[str]
     all_models: bool = False
 
@@ -65,46 +46,32 @@ class SubjectModels:
 
 @dataclass(frozen=True)
 class SubjectInfo:
-    """用户中心里的用户：Key 上记名字；被停用的人，他的用户 Key 一并停用。"""
-
     uid: str
     name: str
     active: bool
 
 
 class Permissions(Protocol):
-    async def usable(self, subjects: Collection[str]) -> dict[str, SubjectModels]:
-        """每个用户能用哪些私有模型。没有任何权限的（含查不到、停用的）是空的 SubjectModels。"""
-        ...
+    async def usable(self, subjects: Collection[str]) -> dict[str, SubjectModels]: ...
 
-    async def register(self, model: str, display_name: str, owner: str) -> None:
-        """登记数据对象，登记人成为所有者。已登记过（有授权）不算错：重新登记同名模型时沿用。"""
-        ...
+    async def register(self, model: str, display_name: str, owner: str) -> None: ...
 
     async def rename(self, model: str, display_name: str) -> None: ...
 
-    async def remove(self, model: str) -> None:
-        """删除数据对象和它的全部授权（删除模型时）。"""
-        ...
+    async def remove(self, model: str) -> None: ...
 
-    async def acl(self, models: Collection[str]) -> dict[str, list[GrantInfo]]:
-        """每个模型的授权；没登记的是空列表。"""
-        ...
+    async def acl(self, models: Collection[str]) -> dict[str, list[GrantInfo]]: ...
 
     async def grant(self, model: str, operator: str, grants: list[Grant]) -> None: ...
 
     async def revoke(self, acl_id: str, operator: str) -> None: ...
 
-    async def users(self, user_ids: Collection[str]) -> dict[str, UserInfo]:
-        """{用户 id: 用户}；不存在的不在结果里。"""
-        ...
+    async def users(self, user_ids: Collection[str]) -> dict[str, UserInfo]: ...
 
     async def user_by_account(self, account: str) -> UserDetail | None: ...
 
 
 class UCPermissions:
-    """用户中心里的数据权限和用户（经 usercenter.py 的客户端）。"""
-
     def __init__(self, client: UserCenterClient) -> None:
         self._client = client
 
@@ -118,7 +85,6 @@ class UCPermissions:
         except Forbidden as exc:
             if exc.code != "OWNER_REQUIRED":
                 raise
-            # 这条数据已经有授权（之前登记过同名模型，又删掉重登）。沿用原来的授权
             logger.info("用户中心里已经登记过模型 %s，沿用原来的授权", model)
             await self.rename(model, display_name or model)
 
@@ -163,11 +129,6 @@ def subject_info(uid: str, user: UserInfo | None) -> SubjectInfo | None:
 
 
 class _TtlRows[T]:
-    """按用户缓存一种结果：没过期的直接用，剩下的一次取回来。
-
-    ★ 用户中心不可用时：上一次的结果不超过 stale_max_s 就继续用（告警），否则 Unavailable 往上抛。
-    """
-
     def __init__(
         self, load: Callable[[Collection[str]], Awaitable[dict[str, T]]], ttl: float, stale: float
     ) -> None:
@@ -209,8 +170,6 @@ class _TtlRows[T]:
 
 
 class SubjectsCache:
-    """「用户 → 能用的私有模型」「用户 → 是谁」的短时缓存。"""
-
     def __init__(self, inner: Permissions, ttl_s: float, stale_max_s: float) -> None:
         self.inner = inner
 
@@ -229,7 +188,6 @@ class SubjectsCache:
     async def infos(
         self, subjects: Collection[str], *, fresh: bool = False
     ) -> dict[str, SubjectInfo | None]:
-        """查不到的是 None。"""
         return await self._infos.get(subjects, fresh=fresh)
 
     async def usable(self, subject: str, *, fresh: bool = False) -> SubjectModels:
@@ -239,5 +197,4 @@ class SubjectsCache:
         return (await self.infos([subject], fresh=fresh))[subject]
 
     def forget(self) -> None:
-        """本进程里刚改过授权：立即生效（别的副本仍要等缓存过期）。"""
         self._models.clear()

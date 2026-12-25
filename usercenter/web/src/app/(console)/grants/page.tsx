@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 旧地址（权限管理）：页签拆成了「权限」下的二级菜单。这里只为旧书签跳转。
- */
 import { Spin } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";

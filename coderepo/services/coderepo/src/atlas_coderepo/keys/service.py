@@ -1,17 +1,3 @@
-"""KeyService：公钥的唯一入口。
-
-c4-model/coderepo/code-keys.html 的 KeyService、RemoteKey、KeyPolicy。
-
-只做转交：把一把公钥加到某个成员在某台实例上的账号、删掉、列出来。公钥存在实例上，本系统一把也不存；
-私钥更不经过这里。
-
-    加    解析（拒收私钥）→ 先看账号上有没有同指纹的，有就直接返回它的 id（重试幂等）→ 加到实例，
-          实例返回的公钥 id 交回调用方（Agent 平台存在自己那条 SSH 凭据上，删凭据时带着它来删）
-    删    实例上已经没了就当成功
-    列    每次从实例现取，本人直接在实例上加的也在；标题以「Atlas · 」开头的是 Agent 平台登记的
-          （标题能被人改，只用来提醒，不当删除依据）
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,14 +11,11 @@ from .openssh import OpenSshPublicKey
 
 __all__ = ["ATLAS_TITLE_PREFIX", "KeyPolicy", "KeyService", "RemoteKey"]
 
-#: Agent 平台登记的公钥标题都以它开头
 ATLAS_TITLE_PREFIX = "Atlas · "
 
 
 @dataclass(frozen=True)
 class RemoteKey:
-    """实例上的一把公钥，每次现取，不落库。"""
-
     id: str
     title: str
     fingerprint: str | None
@@ -56,8 +39,6 @@ class RemoteKey:
 
 
 class KeyPolicy:
-    """能不能加：实例能代管公钥（GitHub 不能）；账号已关联。"""
-
     @staticmethod
     def check(instance: Instance, account: Account | None) -> Account:
         if not instance.can(Capability.MANAGE_KEYS):
@@ -117,6 +98,6 @@ class KeyService:
             raise NotSupported(instance.host_kind.cannot_reason(Capability.MANAGE_KEYS))
         account = await self._account(instance.instance_uuid, subject_uid)
         if account is None:
-            return  # 没有账号就没有要删的
+            return
         host = await self.registry.host(instance, write=True)
         await host.delete_key(account.remote_user_id, remote_key_id)

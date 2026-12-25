@@ -11,8 +11,6 @@ __all__ = ["ServiceParams"]
 
 
 class ServiceParams(LiveParams):
-    """系统参数的刷新（atlas_appconfig 的 LiveParams），加上「日志级别改了马上用上」。"""
-
     def __init__(
         self, settings: ServiceSettings, config: AppConfig, *, poll_s: float = 5.0
     ) -> None:

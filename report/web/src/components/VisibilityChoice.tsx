@@ -1,6 +1,5 @@
 "use client";
 
-/** 新建数据集时选谁能看 */
 import { Radio } from "antd";
 
 import type { Visibility } from "@/lib/types";

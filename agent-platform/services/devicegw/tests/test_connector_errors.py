@@ -1,5 +1,3 @@
-"""连接器回的错误翻成平台的统一格式。"""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,6 @@ from atlas_devicegw.relay import _refused
             "没有这个目录",
             {"kind": "not_found"},
         ),
-        # 没按约定回的：不能让平台这边跟着出错
         ({"error": "boom"}, "电脑没有说明原因", {}),
         ({}, "电脑没有说明原因", {}),
         (None, "电脑没有说明原因", {}),

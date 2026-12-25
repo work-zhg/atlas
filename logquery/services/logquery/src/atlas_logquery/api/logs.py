@@ -1,8 +1,3 @@
-"""/ops/v1/logs：查日志、看每段时间有多少、有哪些服务；翻查询记录。
-
-★ 都是 GET：查日志不改任何东西，在运营中心里有「只读」就能查。每查一次记一笔。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -45,7 +40,6 @@ class LogLineOut(TypedDict):
 
 class LogsOut(TypedDict):
     data: list[LogLineOut]
-    #: 到了行数上限，后面还有：缩短时间范围或加条件
     truncated: bool
 
 
@@ -83,7 +77,6 @@ class QueryRecordsOut(TypedDict):
 
 
 async def _operator(request: Request) -> OperatorStamp:
-    """验签名，拿到运营中心带来的「谁操作的」。guard 由 app.py 放在 app.state。"""
     stamp: OperatorStamp = await request.app.state.ops_guard.verify(request)
     return stamp
 

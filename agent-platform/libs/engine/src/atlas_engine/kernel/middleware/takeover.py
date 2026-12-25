@@ -1,20 +1,3 @@
-"""请人接管浏览器（c4-model/agent/browser/code-browser-takeover.html）。
-
-模型遇到登录、短信码、图形验证码这类自己做不了、也不该做的地方，调 request_takeover 写一句给人看的话
-和要打开的地址，然后停下。接管是「等人决定的事项」的一种，走审批同一条路（approval.kind = takeover）：
-首次调用时登记、在 state.waiting_on 里登记一项、不写结果，本段随即挂起；人在实时画面里操作完点「交还」
-（或「不处理」）后续跑，结果从 state.decisions 取出，换成工具结果交给模型 —— 同一轮继续。不设超时。
-
-    TakeoverAsk         模型的请求：给人看的一句话、要打开的地址（只能是 http(s)）
-    TakeoverResult     决定 → 给模型的工具结果。原生和 CLI 共用这一份（CLI 经 runtime 转出）
-    TakeoverMiddleware  提供 request_takeover：登记、挂起，续跑时把结果交给模型
-
-★ 参数里没有会话和窗口：它们由平台带上，模型指定不了别人的会话。
-★ 装在 PermissionMiddleware 外层，自己处理自己的工具（同提问）：请人接管在任何审批模式下都允许，
-  续跑时这个调用的等待项不能落到 PermissionMiddleware 手里（它会把「没有处理」当成「拒绝执行工具」）。
-★ 决定只能由人经接口做出（交还会触发保存登录态和续跑），模型替不了。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
@@ -52,9 +35,6 @@ TAKEOVER_DESCRIPTION = """请用户接管浏览器：遇到要用户本人操作
 - 用户没有处理：不要再为同一件事请求接管，换一种做法，或告诉用户做不了。
 - 单独调用这个工具，不要和其它工具放在同一批。"""
 
-#: ★ 人是在单独的接管窗口里操作的（browserd 的 TakeoverWindows），交还时那个窗口关掉，模型自己的
-#:   页面不刷新：不先刷新，看到的还是接管前的登录框、验证页（2026-11-18 Cloudflare 验证人已通过，
-#:   模型截自己的旧页面判成「还没通过」）
 HANDED_BACK = (
     "用户已在浏览器里操作完并交还。用户是在单独的接管窗口里操作的，你自己的页面没有跟着刷新，"
     "还停在接管前的样子：先刷新页面（快照方式 browser reload，computer use 方式 browser key F5），"
@@ -96,14 +76,8 @@ class TakeoverAsk(BaseModel):
 
 
 class TakeoverResult:
-    """决定 → 给模型的工具结果。原生和 CLI 共用一份。"""
-
     @staticmethod
     def of(outcome: Mapping[str, Any] | str) -> tuple[str, bool]:
-        """决定 → (给模型的工具结果, 是不是错误)。原生和 CLI 共用。
-
-        outcome 是审批的结果（ApprovalOutcome）：status，加上人写的说明（feedback）、登录态存没存下来（login）。
-        """
         if isinstance(outcome, str):
             outcome = {"status": outcome}
         status = outcome.get("status")
@@ -120,13 +94,10 @@ class TakeoverResult:
             return DECLINED.format(why=f"，原因：「{note}」" if note else ""), False
         if status == "expired":
             return EXPIRED, True
-        # failed 或认不出的值：门禁故障。★ 不能当成 pending 再登记一次（来回跳到 GraphRecursionError）
         return GATE_FAILED, True
 
 
 def _request_takeover_tool() -> BaseTool:
-    """只提供 schema 与描述，函数体永远不会被执行 —— 行为全在 awrap_tool_call 里（同提问）。"""
-
     def request_takeover(reason: str, url: str) -> str:
         msg = "request_takeover 不会被直接执行：TakeoverMiddleware 在 awrap_tool_call 里接管"
         raise RuntimeError(msg)
@@ -145,12 +116,9 @@ def _request_takeover_tool() -> BaseTool:
 
 
 class TakeoverMiddleware(AgentMiddleware):
-    """提供 request_takeover：登记接管、挂起，续跑时把结果交给模型。"""
-
     state_schema = SuspensionState
 
     def __init__(self, *, gate: ApprovalGate | None) -> None:
-        """gate 为 None（单测、没有门禁）时不挂起：回一条「没有人能处理」—— 不能卡住一轮。"""
         super().__init__()
         self._gate = gate
         self.tools = [_request_takeover_tool()]
@@ -166,17 +134,14 @@ class TakeoverMiddleware(AgentMiddleware):
         call_id = str(call.get("id") or "")
         state = getattr(request, "state", None) or {}
 
-        # ① 续跑：这个调用登记过等待项，结果在 decisions 里
         wait = (state.get("waiting_on") or {}).get(call_id)
         if wait is not None:
             token = str(wait.get("token") or "")
             outcome = (state.get("decisions") or {}).get(token)
             if outcome is None:
-                # barrier 只在有结果时续跑，走不到这里；真走到了就保持登记，不重复登记
                 return Command(update={"waiting_on": {call_id: wait}})
             return release_wait(self._settle(call_id, token, outcome), call_id)
 
-        # ② 首次调用：先校验（模型给的参数不合法就让它改，不登记）
         try:
             ask = TakeoverAsk.parse(call.get("args"))
         except ValidationError as exc:
@@ -195,12 +160,10 @@ class TakeoverMiddleware(AgentMiddleware):
             tool_call_id=call_id,
         )
         if status != "pending":
-            # 已经有结果（接管后重放到这里）或门禁故障：按结果处理，不再挂起
             return self._settle(call_id, approval_id, {"status": status})
 
         from langgraph.config import get_stream_writer
 
-        # ★ 事件必须发 —— 前端的接管卡片由它驱动。tool_call_id 让前端把对应的工具行收起来
         get_stream_writer()(
             {
                 "kind": "approval.required",
@@ -221,7 +184,6 @@ class TakeoverMiddleware(AgentMiddleware):
     def _settle(
         self, call_id: str, approval_id: str, outcome: Mapping[str, Any] | str
     ) -> ToolMessage:
-        """按决定生成工具结果，并发 takeover.settled（卡片据此显示结果，刷新后也在）。"""
         from langgraph.config import get_stream_writer
 
         if isinstance(outcome, str):
@@ -242,7 +204,6 @@ class TakeoverMiddleware(AgentMiddleware):
 
 
 def _brief(exc: ValidationError) -> str:
-    """校验错误 → 给模型看的一行（最多三条）。"""
     parts = []
     for err in exc.errors()[:3]:
         where = ".".join(str(x) for x in err.get("loc", ()))

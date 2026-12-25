@@ -1,14 +1,3 @@
-"""AlertService：把 Alertmanager 说的记成「一个对象的一次」。
-
-receive   它转来一批，或者主动去问来的
-settle    它说恢复了的，核对过才算完
-silence   静默、取消静默
-groups    现在在响的，同一条配置的归在一起
-
-★ 「这一次」要亲眼看到数回到上限以下才算完。数断了、平台自己停过，Prometheus 那边也会说恢复；
-  信了它，数一回来又是一条新的，同一件事就通知了两遍。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -36,15 +25,12 @@ __all__ = ["AlertGroup", "AlertService"]
 
 logger = logging.getLogger(__name__)
 
-#: 规则文件里给业务告警打的标签（release/rulefile.py 的 ORIGIN）
 BUSINESS_ORIGIN = "business"
 OPEN_BATCH = 500
 
 
 @dataclass(frozen=True)
 class AlertGroup:
-    """同一条配置（或同名的基础告警）现在在响的全部对象。"""
-
     kind: AlertKind
     name: str
     config_uuid: UUID | None
@@ -53,8 +39,6 @@ class AlertGroup:
 
 @dataclass(frozen=True)
 class _Seen:
-    """认出来的一条：是谁的、哪个对象。"""
-
     key: str
     values: dict[str, Any]
 
@@ -77,10 +61,7 @@ class AlertService:
         self._alertmanager = alertmanager
         self._clock = clock
 
-    # ───────────────────────────── 收
-
     async def receive(self, incoming: Sequence[Incoming]) -> None:
-        """同一条重复转来多少次，结果都一样。"""
         live = await self._configs.live()
         firing: dict[str, _Seen] = {}
         resolved: set[str] = set()
@@ -100,7 +81,6 @@ class AlertService:
             return
         now = utcnow()
         async with self._sessions() as s, s.begin():
-            # 已经有没恢复的那一行，就只清掉「说恢复了」。分批插：一句 SQL 的参数个数有上限
             for start in range(0, len(seen), OPEN_BATCH):
                 stmt = insert(Alert).values(
                     [
@@ -126,10 +106,6 @@ class AlertService:
             )
 
     async def reconcile(self) -> None:
-        """问一遍现在在响的：补上没收到的，漏掉的「恢复了」也补上。
-
-        ★ 静默着的恢复时 Alertmanager 不会转来，只有问才知道。
-        """
         firing = await self._alertmanager.firing()
         await self.receive(firing)
         live = await self._configs.live()
@@ -138,10 +114,7 @@ class AlertService:
             open_keys = set(await s.scalars(select(Alert.open_key).where(_IS_OPEN)))
         await self._mark_resolved({k for k in open_keys if k is not None} - known)
 
-    # ───────────────────────────── 核对恢复
-
     async def settle(self) -> None:
-        """更新在响的那几条的数；说恢复了的，核对过才结束。"""
         async with self._sessions() as s:
             alerts = [*await s.scalars(select(Alert).where(_IS_OPEN))]
         if not alerts:
@@ -160,16 +133,15 @@ class AlertService:
             definition = live.get(config_uuid)
             metric = metrics.get(config_uuid)
             if definition is None:
-                ended += group  # 停用了、删了：规则已经不算了
+                ended += group
                 continue
             rows = await self._rows(definition, metric.snapshot() if metric else None, now)
             if rows is None:
-                continue  # 数断着：什么都不能说，等它回来
+                continue
             for alert in group:
                 row = rows.get(object_key([d.column for d in definition.dimensions], alert.labels))
                 if row is not None:
                     numbers = _numbers(definition, row)
-                    # 无穷大、NaN 存不进 JSON
                     fresh[alert.alert_uuid] = {
                         k: v if v is not None and math.isfinite(v) else None
                         for k, v in numbers.items()
@@ -181,10 +153,8 @@ class AlertService:
     async def _rows(
         self, definition: Definition, snapshot: Snapshot | None, now: datetime
     ) -> dict[str, Row] | None:
-        """每个对象现在的数。None = 现在没有可信的数。"""
         dimensions = [d.column for d in definition.dimensions]
         if definition.source is Source.SQL:
-            # ★ 只认刚跑成的，不认「顶着用」的旧数
             if snapshot is None or snapshot.failures or not snapshot.usable(now, 0):
                 return None
             return {object_key(dimensions, r): r for r in snapshot.rows}
@@ -219,12 +189,9 @@ class AlertService:
             if alert.silence_id and alert.silenced(now):
                 await self._alertmanager.unsilence(alert.silence_id)
 
-    # ───────────────────────────── 静默
-
     async def silence(
         self, alert_uuids: Collection[UUID], *, hours: int, reason: str, who: str
     ) -> None:
-        """期间不发消息，页面上照样看得到。到点了、恢复了就自动结束。"""
         alerts = await self._open_ones(alert_uuids)
         now = self._clock()
         until = now + timedelta(hours=hours)
@@ -262,10 +229,7 @@ class AlertService:
             raise Conflict("ALERT_ENDED", "告警已经恢复，不用静默")
         return rows
 
-    # ───────────────────────────── 看
-
     async def groups(self) -> list[AlertGroup]:
-        """现在在响的，最近开始的在前。总数有上限：每个对象至少占一条时间序列。"""
         async with self._sessions() as s:
             rows = await s.scalars(
                 select(Alert).where(_IS_OPEN).order_by(Alert.started_at.desc(), Alert.id.desc())
@@ -293,7 +257,6 @@ class AlertService:
             return [*rows], total or 0
 
     async def counts(self, since: datetime) -> tuple[dict[UUID, int], dict[str, int]]:
-        """这段时间各触发了几次 → (业务告警按配置, 基础告警按名字)。"""
         async with self._sessions() as s:
             rows = await s.execute(
                 select(Alert.config_uuid, Alert.name, func.count())
@@ -306,7 +269,6 @@ class AlertService:
                 if config_uuid is None:
                     names[name] = count
                 else:
-                    # 配置改过名字，会按新旧名字分成两行
                     configs[config_uuid] = configs.get(config_uuid, 0) + count
             return configs, names
 
@@ -315,10 +277,6 @@ _IS_OPEN = Alert.open_key.is_not(None)
 
 
 def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
-    """live：启用着的配置。None = 认不出来。
-
-    ★ 刚停用的也算认不出来：Prometheus 过一两分钟才换上新规则，这期间不能又记成一条新的。
-    """
     name = one.labels.get("alertname", "")
     common = {
         "started_at": one.started_at,
@@ -366,7 +324,6 @@ def _numbers(definition: Definition, row: Row) -> dict[str, float | None]:
 
 
 def _still_over(definition: Definition, rule_id: str | None, row: Row | None) -> bool:
-    """这个对象现在还超着吗。没有这一行、规则已经删了，都算不超了。"""
     rule = definition.rule(rule_id or "")
     if rule is None or row is None:
         return False

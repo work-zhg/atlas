@@ -1,9 +1,3 @@
-"""假的 docker：评测代码拼好的 docker 命令，落到一个临时目录里执行。
-
-容器里的 /workspace、/verifier、/tmp 换成临时目录下的同名目录（命令和拷进来的文本文件里的都换）。
-没有隔离：只用来跑仓库里自带的题目、参考答案和校验脚本，不跑模型写的代码。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +30,6 @@ class FakeDocker:
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
 
-    # ── 子命令：返回 (真正执行的命令, 工作目录)
-
     def _run(self, args: list[str]) -> tuple[list[str], Path]:
         opts, rest = self._options(args, flags={"-d", "--rm"})
         name = opts["--name"][0]
@@ -69,8 +61,6 @@ class FakeDocker:
         self.running.discard(args[-1])
         return ["true"], self._root
 
-    # ──
-
     def _up(self, name: str) -> str:
         assert name in self.running, f"容器没在运行：{name}"
         return name
@@ -87,7 +77,6 @@ class FakeDocker:
         return _PATHS.sub(lambda m: f"{self._root / name}/{m.group(1)}", text)
 
     def _in(self, name: str, argv: list[str]) -> tuple[list[str], Path]:
-        """在容器里执行：python3 用跑测试的这个解释器。"""
         python = f'python3() {{ "{sys.executable}" "$@"; }}; python() {{ python3 "$@"; }}; '
         script = [self._local(name, a) for a in argv]
         if script[:2] == ["sh", "-c"]:

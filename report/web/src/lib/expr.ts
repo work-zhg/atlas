@@ -1,8 +1,3 @@
-/**
- * 指标表达式在浏览器里的解析：编辑器边写边核对、着色、给提示。规则和报错文字和服务端
- * （atlas_report/datasets/expr.py）一样：两边都跑 report/testdata/expr-cases.json，改规则先改那里。
- * 保存时以服务端为准。
- */
 import type { FieldKind } from "./types";
 
 export const AGG_FNS: Record<string, string> = {
@@ -39,7 +34,6 @@ export class ExprError extends Error {
 const OPS: Record<string, string> = { "×": "*", "÷": "/", "（": "(", "）": ")", "−": "-" };
 const isCjk = (ch: string) => ch >= "一" && ch <= "鿿";
 const isWord = (ch: string) => /[A-Za-z0-9_]/.test(ch);
-/** 中文输入法打出来的全角数字也认 */
 const isNum = (ch: string) => /[0-9０-９.]/.test(ch);
 
 export function lex(src: string): Token[] {
@@ -101,7 +95,6 @@ export interface Parsed {
   cols: string[];
 }
 
-/** 只核对，不出语法树（SQL 在服务端生成） */
 export function check(src: string, fields: ExprField[]): Parsed {
   const out: Parsed = { ok: false, warnings: [], cols: [] };
   if (!src.trim()) return { ...out, error: "还没写表达式", pos: 0 };
@@ -245,7 +238,6 @@ export function check(src: string, fields: ExprField[]): Parsed {
   }
 }
 
-/** 着色用的片段：函数、字段、数字、运算符、其余原样 */
 export function segments(src: string): { text: string; cls: string }[] {
   let toks: Token[];
   try {
@@ -267,7 +259,6 @@ export function segments(src: string): { text: string; cls: string }[] {
   return out;
 }
 
-/** 打字提示：输入「求和」能找到 SUM，输入「毛」能找到「毛利」 */
 export function suggest(word: string, fields: ExprField[]): { text: string; insert: string; note: string }[] {
   const w = word.trim().toLowerCase();
   if (!w) return [];
@@ -280,7 +271,6 @@ export function suggest(word: string, fields: ExprField[]): { text: string; inse
   return [...fns, ...fs].slice(0, 8);
 }
 
-/** 光标在不在某个函数的括号里 */
 export function insideAgg(src: string, cursor: number): boolean {
   let depth = 0;
   let open: number[] = [];

@@ -1,5 +1,3 @@
-"""工作空间（一个人的全部文件，{user}/files/）的接口模型。路径一律相对 files/，根目录是空串。"""
-
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -11,11 +9,9 @@ from pydantic import BaseModel, Field
 class WorkspaceOut(BaseModel):
     """概况：占用、配额、单个文件上传上限（运行期配置 workspace.*）。"""
 
-    #: False = 没配对象存储：这个部署没有文件能力
     configured: bool
     used_bytes: int = 0
     files: int = 0
-    #: 0 = 不限
     quota_bytes: int = 0
     upload_max_bytes: int = 0
 
@@ -23,7 +19,6 @@ class WorkspaceOut(BaseModel):
 class WorkspaceFolder(BaseModel):
     name: str
     path: str
-    #: 里面的文件数（递归，不含隐藏的，除非要了隐藏文件）
     files: int
     size: int
     modified_at: str | None = None
@@ -41,7 +36,6 @@ class WorkspaceDirOut(BaseModel):
     dir: str
     dirs: list[WorkspaceFolder]
     files: list[WorkspaceEntryFile]
-    #: 对象太多，只统计了前一部分
     truncated: bool = False
 
 
@@ -60,7 +54,6 @@ class WorkspaceRefThread(BaseModel):
     id: UUID
     title: str
     workspace_dir: str
-    #: 有没有没结束的 run（整棵会话树）
     running: bool
 
 
@@ -100,9 +93,6 @@ class WorkspaceMoveIn(BaseModel):
 class WorkspacePathOut(BaseModel):
     path: str
     size: int | None = None
-
-
-# ---------------------------------------------------------------------------- 应用工作空间
 
 
 class AppWorkspaceIn(BaseModel):

@@ -1,19 +1,3 @@
-"""RewrapJob：轮换以后，把旧版本的密文换成主版本加密的（c4-model/kms/design-kms.html 原理 5）。
-
-KMS 不知道密文存在哪些表里，所以换新由持有密文的应用做：每天跑一次，分批读出自己表里的密文，
-调 KMS 的换新接口（明文不出 KMS），只写回变了的行。要换新授权，不需要解密授权。
-
-    rows = {a.uuid: a for a in await repo.all_accounts()}
-
-    def save(uuid, ciphertext):
-        rows[uuid].secret_kms = ciphertext
-
-    n = await RewrapJob(kms).run([(u, a.secret_kms) for u, a in rows.items()], save)
-    await session.commit()
-
-可以重复跑、中途停了接着跑：已经是主版本的 KMS 原样返回，不会再写。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -40,12 +24,6 @@ class RewrapJob:
         save: Callable[[K, str], None],
         batch: int = 100,
     ) -> int:
-        """rows：（行的标识，密文）；save：把新密文写到内存里的这一行。返回换了几条。
-
-        ★ save 不碰库：全部换完由调用方一次提交，不是换一条写一条。
-        一批一次请求。某一条换不了（那个版本停用了、密文坏了）记日志跳过，不挡住别的；KMS 连不上
-        整个任务失败，下次再跑。
-        """
         changed = 0
         chunk: list[tuple[K, str]] = []
 

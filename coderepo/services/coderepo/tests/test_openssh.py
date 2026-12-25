@@ -1,5 +1,3 @@
-"""OpenSshPublicKey：解析、指纹和 ssh-keygen 一致、拒收私钥。"""
-
 from __future__ import annotations
 
 import base64
@@ -41,7 +39,6 @@ def test_rsa_label_has_bits() -> None:
         ("ssh-ed25519", "INVALID_PUBLIC_KEY"),
         ("ssh-dss AAAAB3NzaC1kc3M=", "UNSUPPORTED_KEY_TYPE"),
         ("ssh-ed25519 !!!notbase64", "INVALID_PUBLIC_KEY"),
-        # 类型写的是 rsa，正文其实是 ed25519
         (f"ssh-rsa {new_keypair()[0].split()[1]}", "INVALID_PUBLIC_KEY"),
     ],
 )

@@ -9,7 +9,6 @@ import type { User } from "@/lib/types";
 
 import { showOnce, useLoginInfo } from "./common";
 
-/** 停用 / 启用 / 解锁 / 重置密码：列表与详情共用。 */
 export function useUserActions() {
   const qc = useQueryClient();
   const { message, modal } = App.useApp();

@@ -1,9 +1,3 @@
-"""DataExport：导出看板的数据，每张图一个工作表（c4-model/report/code-dashboards.html）。
-
-按导出人当前的筛选和权限逐张图取数（和看板上看到的一样）；没权限、字段已变的图那一页写一句说明；
-行数上限和取数一样。PDF、图片在浏览器里导出（浏览器里已经按导出人的权限画好了图）。
-"""
-
 from __future__ import annotations
 
 import io
@@ -34,8 +28,6 @@ def _sheet_name(title: str, used: set[str]) -> str:
 
 
 class DataExport:
-    """按导出人当前的筛选和权限逐张图取数，一张图一个工作表。"""
-
     def __init__(self, dashboards: DashboardService, query: QueryService) -> None:
         self._dashboards = dashboards
         self._query = query
@@ -47,7 +39,6 @@ class DataExport:
         values: dict[str, Any],
         now: datetime,
     ) -> tuple[str, bytes]:
-        """→ (文件名, xlsx 内容)。"""
         d = await self._dashboards.get(caller, dashboard_uuid)
         wb = Workbook(write_only=True)
         used: set[str] = set()

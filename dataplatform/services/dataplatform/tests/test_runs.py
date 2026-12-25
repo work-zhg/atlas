@@ -1,5 +1,3 @@
-"""运行队列：领取、租约、接手、重试。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,7 +49,6 @@ async def _run(queue: RunQueue, lease: Lease) -> TaskRun:
 async def test_only_one_worker_gets_it(queue: RunQueue) -> None:
     await _batch(queue, NewRun(T1, None))
     got = []
-    # 逐个：没抢到锁的下一轮再来
     for _ in range(3):
         got += await asyncio.gather(*(queue.claim(f"w{i}", 5) for i in range(5)))
     assert sum(len(g) for g in got) == 1
@@ -87,7 +84,6 @@ async def test_takeover_invalidates_the_old_attempt(queue: RunQueue) -> None:
     assert new.prior is not None
     assert (new.prior.staging, new.prior.external_ref, new.prior.rows_read) == ("tp_1", "pod-1", 7)
     assert await queue.in_use() == ({"tp_1"}, {"pod-1"}), "还没来得及用，也不能被清掉"
-    # 逐个：旧的醒过来，什么都做不了
     for late in (
         queue.renew(old),
         queue.note(old, staging="x"),
@@ -109,7 +105,6 @@ async def test_publishing_survives_two_takeovers(queue: RunQueue) -> None:
     (one,) = await queue.claim("w1", 1)
     await queue.note(one, staging="tp_1")
     await queue.begin_publish(one, rows_read=5, rows_written=5, borrowed_from=D)
-    # 逐个：接手的也断了
     for _ in range(2):
         await _expire(queue)
         (lease,) = await queue.claim("w2", 1)
@@ -122,7 +117,6 @@ async def test_publishing_survives_two_takeovers(queue: RunQueue) -> None:
 async def test_retries_then_gives_up(queue: RunQueue) -> None:
     await _batch(queue, NewRun(T1, None))
     waits = []
-    # 逐个：一次次失败
     for _ in range(3):
         (lease,) = await queue.claim("w", 1)
         before = utcnow()
@@ -138,7 +132,6 @@ async def test_retries_then_gives_up(queue: RunQueue) -> None:
     assert not await queue.fail(lease, FailureKind.TRANSIENT, "还是不行", copied=False)
     run = await _run(queue, lease)
     assert (run.status, run.attempt_no) == ("failed", 4)
-    # 人工重跑：重试次数从头算，尝试号接着往上
     async with queue._sessions() as s, s.begin():
         await queue.reset(s, lease.run_uuid, with_downstream=False)
     run, _ = await queue.get(lease.run_uuid)

@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 看板编辑（概要设计 §7.1、§7.2）：所见即所得。12 栏排版，按顺序往下排；拖卡片标题换位置，拖右下角调宽度
- * （按栏吸附）和高度，拖的时候图就按新大小重画；画布可以缩放看全貌。右边是属性面板：点空白处改看板、
- * 点卡片改卡片、点筛选器后面的齿轮改筛选器。
- *
- * ★ 整份一起存（带版本号）：两人同时改，后保存的收到冲突，不会悄悄覆盖。
- * ★ 加图、改图去图表编辑器；没保存的排版先存一下再去。
- */
 import { usePathParams } from "@atlas/site";
 import { errorText, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
@@ -46,7 +38,6 @@ import {
   type TimeGrain,
 } from "@/lib/types";
 
-/** 时间筛选刚加上时选哪个范围 */
 const DEFAULT_RANGE: Record<TimeGrain, string> = { month: "ytd", day: "l14", minute: "1h" };
 
 interface Draft {
@@ -59,7 +50,6 @@ interface Draft {
   filters: DraftFilter[];
 }
 
-/** 还没存过的筛选器：先给一个临时 id 用来选中、关联，存的时候不带 id（服务端分配） */
 type DraftFilter = BoardFilter & { unsaved?: boolean };
 
 type Sel = { kind: "board" } | { kind: "card"; id: string } | { kind: "filter"; id: string };
@@ -110,7 +100,6 @@ export default function EditDashboardPage() {
   if (error || !board || !draft || !view) return <Result status="404" title="看板不存在" subTitle={errorText(error)} />;
   if (!board.editable) return <Result status="403" title="没有编辑权限" />;
 
-  /** 存：整份替换，带版本号；发布开关变了再调一次发布 */
   const save = async (): Promise<Dashboard | null> => {
     setSaving(true);
     try {
@@ -180,8 +169,6 @@ export default function EditDashboardPage() {
     draft.filters.map((f) => [f.filter_uuid, f.props.default ?? (f.kind === "time" ? "all" : [])]),
   );
 
-  // ── 排版：拖标题换位、拖右下角调大小
-
   const move = (from: string, to: string) =>
     edit((d) => {
       const list = [...d.charts];
@@ -218,8 +205,6 @@ export default function EditDashboardPage() {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };
-
-  // ── 筛选器
 
   const addFilter = (kind: "time" | "dimension", arg: string) => {
     const fid = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -427,7 +412,6 @@ export default function EditDashboardPage() {
   );
 }
 
-/** 看板上所有数据集的维度字段（按编码合并）：添加维度筛选器时选 */
 function useFieldsOf(board: Dashboard | undefined): { code: string; label: string }[] {
   return useMemo(() => {
     const m = new Map<string, string>();

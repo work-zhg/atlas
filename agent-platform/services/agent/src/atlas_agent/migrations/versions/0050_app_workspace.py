@@ -55,7 +55,6 @@ def upgrade() -> None:
         op.f("ck_thread_owner_kind_enum"), "thread", "owner_kind IN ('user','agent')"
     )
     op.add_column("thread", sa.Column("app_workspace_uuid", UUID_COL, nullable=True))
-    # 工作空间里改名、删目录前按文件主体查「哪些会话在用它」
     op.drop_index("ix_thread_workspace_dir", table_name="thread")
     op.create_index("ix_thread_workspace_dir", "thread", ["owner_uuid", "workspace_dir"])
 

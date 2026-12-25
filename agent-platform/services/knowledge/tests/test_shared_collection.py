@@ -1,5 +1,3 @@
-"""一个企业、一个向量模型共用一张向量表，按索引版本分区（doc/design/knowledge-shared-collection-design.html）。"""
-
 from __future__ import annotations
 
 import json
@@ -48,7 +46,6 @@ async def _rebuild_same_model(client: Any, rt: Any, ds_id: str) -> dict[str, Any
 
 
 async def _old_style(client: Any, rt: Any, *texts: str) -> dict[str, Any]:
-    """共用之前建的库：版本用自己的表。"""
     ds = await _dataset(client)
     async with get_sessionmaker()() as s:
         await s.execute(
@@ -83,11 +80,9 @@ async def test_one_collection_per_tenant_and_model(client: Any, rt: Any) -> None
     await _upload(client, rt, one["id"], LEAVE, "a.txt")
     await _upload(client, rt, two["id"], EXPENSE, "a.txt")
     assert len(await _collections(rt)) == 1
-    # 各查各的：问的是另一个库里的内容，也只回自己的
     assert await _hit(client, one["id"], EXPENSE) == [LEAVE]
     assert await _hit(client, two["id"], LEAVE) == [EXPENSE]
 
-    # 另一个企业、另一个模型各一张
     r = await client.post(
         "/v1/datasets", json={"name": "制度库", "embedding_model": "fake-embedding"}, headers=BOB
     )
@@ -137,7 +132,6 @@ async def test_shared_collection_is_partitioned_and_compressed(
 async def test_field_index_is_added_to_a_collection_another_dataset_made(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """字段定义时表还没有，表又是别的库先建的：自己第一次写入时补上。"""
     keys: list[str] = []
     q = rt.vectors._client
     index = q.create_payload_index
@@ -162,7 +156,6 @@ async def test_field_index_is_added_to_a_collection_another_dataset_made(
 
 
 async def test_same_model_versions_live_side_by_side(client: Any, rt: Any) -> None:
-    """同一个模型的新旧版本在同一张表里、分段是同一批：互不覆盖，删一个不影响另一个。"""
     ds = await _dataset(client)
     await _upload(client, rt, ds["id"], f"{LEAVE}\n\n{EXPENSE}", "a.txt")
     v2 = await _rebuild_same_model(client, rt, ds["id"])
@@ -177,7 +170,6 @@ async def test_same_model_versions_live_side_by_side(client: Any, rt: Any) -> No
     assert not {"index_version", "point"} & hits[0].payload.keys(), "分区字段不往上带"
     assert (await new.vectors(ids[:1])).keys() == set(ids[:1])
 
-    # 改一个版本的 payload、删一个版本，另一个不动
     await new.set_enabled(ids, False)
     assert await new.search_by_vector(vec, top_k=10) == []
     assert len(await old.search_by_vector(vec, top_k=10)) == 2
@@ -187,7 +179,6 @@ async def test_same_model_versions_live_side_by_side(client: Any, rt: Any) -> No
 
 
 async def test_disabling_a_segment_reaches_every_version(client: Any, rt: Any) -> None:
-    """重建还没开始（表里还没有新版本的点）时停用分段：不报错；已有的版本都改到。"""
     ds = await _dataset(client)
     doc = await _upload(client, rt, ds["id"], LEAVE, "a.txt")
     base = f"/v1/datasets/{ds['id']}"
@@ -210,7 +201,6 @@ async def test_disabling_a_segment_reaches_every_version(client: Any, rt: Any) -
 async def test_many_datasets_are_searched_in_one_request(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
-    """20 个库、一个模型：一次批量请求，结果和逐个查一样。"""
     texts = [f"第{i}号制度：请假需要提前{i}天申请。" for i in range(1, 21)]
     ids = []
     for i, text in enumerate(texts):
@@ -282,9 +272,6 @@ async def test_batch_failure_reaches_every_caller(client: Any, rt: Any, monkeypa
     assert r.status_code == 200 and r.json()["records"] == [], "表没了当作没有结果"
 
 
-# ───────────────────────────────────────────── 搬已有的库
-
-
 async def test_share_copies_vectors_switches_and_can_roll_back(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -296,9 +283,7 @@ async def test_share_copies_vectors_switches_and_can_roll_back(
     with TenantScope.isolated():
         assert await share_collections(rt, get_sessionmaker()) == (1, 0)
         assert await share_collections(rt, get_sessionmaker()) == (0, 0), "正在搬的跳过"
-    # 搬的期间新入库的双写
     await _upload(client, rt, ds["id"], "加班需要部门经理审批。", "late.txt")
-    # 库里的向量缓存也不看：真的是从旧表拷的
     monkeypatch.setattr(
         "atlas_knowledge.index.loader.VectorIndex.index_segments",
         lambda *a, **k: pytest.fail("搬的时候不该重新向量化"),
@@ -318,7 +303,6 @@ async def test_share_copies_vectors_switches_and_can_roll_back(
     assert all(p.sparse_indices for p in words), "关键词检索的向量也拷了"
     assert (await _hit(client, ds["id"], "请假"))[0] == LEAVE
 
-    # 切回去：旧表一直双写，数据是全的
     await _upload(client, rt, ds["id"], "出差住宿每晚五百元。", "after.txt")
     r = await client.post(
         f"/v1/datasets/{ds['id']}/index-versions/{versions[1]['id']}/activate", headers=ALICE
@@ -342,7 +326,7 @@ async def test_old_collections_are_dropped_only_when_told_to(client: Any, rt: An
     with TenantScope.isolated():
         await share_collections(rt, get_sessionmaker())
     await run_rebuilds(rt)
-    still = await _old_style(client, rt, EXPENSE)  # 还没搬的
+    still = await _old_style(client, rt, EXPENSE)
     name, other = (f"kb_{d['id'].replace('-', '')}" for d in (moved, still))
     with TenantScope.isolated():
         assert await drop_old_collections(rt, get_sessionmaker(), execute=False) == ([name], 0)
@@ -355,13 +339,9 @@ async def test_old_collections_are_dropped_only_when_told_to(client: Any, rt: An
     assert await _hit(client, moved["id"], "请假") == [LEAVE]
 
 
-# ───────────────────────────────────────────── 不留残余
-
-
 async def test_points_written_after_the_version_was_deleted_are_removed(
     client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """重建写到一半版本被删：之后又写进共用表的点要清掉（表还在，不会跟着没）。"""
     from atlas_knowledge.index.rebuild import Rebuilder
 
     ds = await _dataset(client)
@@ -396,7 +376,6 @@ async def test_deleting_a_dataset_clears_failed_versions_too(client: Any, rt: An
 
 
 async def test_drop_shared_finds_collections_without_any_dataset_left(client: Any, rt: Any) -> None:
-    """库都删光了，版本行也没了：删企业时照样找得到它的表，别的企业的不动。"""
     ds = await _dataset(client)
     await _upload(client, rt, ds["id"], LEAVE, "a.txt")
     await client.delete(f"/v1/datasets/{ds['id']}", headers=ALICE)

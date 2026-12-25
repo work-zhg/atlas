@@ -1,16 +1,3 @@
-"""校验（doc/agent-eval-design.html §8.1）：Agent 结束后跑任务自带的校验脚本。
-
-container（verify_workspace）
-  把最终工作区拷进隔离容器跑。
-  ★ 不在评测机本地直接跑：工作区里是模型写的代码，校验常常要执行它 —— 一律进容器，且无网络。
-  ★ 校验脚本挂到 /verifier（只读），Agent 从头到尾看不到它。
-  ★ 结果 = 退出码（0 通过）；脚本可在 stdout 最后一行写 `SCORE=<0~1>` 给部分得分。
-
-sandbox（verify_in_sandbox）
-  在 Agent 用过的评测档沙箱里原地跑（Terminal-Bench：校验的是环境状态 —— 装了什么、
-  服务起没起、工作区以外的文件）。同 Harbor：Agent 结束后才把校验脚本送进去，结果是得分文件。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -59,7 +46,7 @@ async def verify_workspace(task: Task, files: dict[str, bytes]) -> VerifyResult:
         ws.mkdir()
         for rel, data in files.items():
             target = (ws / rel).resolve()
-            if not str(target).startswith(str(ws.resolve())):  # 防止 ../ 越界
+            if not str(target).startswith(str(ws.resolve())):
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
@@ -84,7 +71,7 @@ async def verify_workspace(task: Task, files: dict[str, bytes]) -> VerifyResult:
                 await kill.wait()
             return VerifyResult(False, 0.0, f"校验超过 {task.verifier.timeout_s:.0f} 秒")
         text = out.decode(errors="replace")
-        if proc.returncode == 125:  # docker 自身的错误（镜像、挂载），不是校验失败
+        if proc.returncode == 125:
             return VerifyResult(False, 0.0, text[-_TAIL:], infra_error="校验容器启动失败")
         passed = proc.returncode == 0
         return VerifyResult(passed, _score(text, passed), text[-_TAIL:])
@@ -100,11 +87,6 @@ def _tar(directory: Path) -> bytes:
 
 
 async def verify_in_sandbox(platform: AtlasAgentPlatform, tr: TrialRun, task: Task) -> VerifyResult:
-    """sandbox 模式：verifier/ 打包送进沙箱、解到 dest，在 cwd 里执行 command，再读得分文件。
-
-    ★ 会话没有正在运行的沙箱 = Agent 一条命令都没执行过：现场还是初始状态，记不通过
-      （不是评测侧的问题）。执行途中沙箱没了、平台报错才算 infra_error。
-    """
     from .platforms.atlas import AtlasError
 
     v = task.verifier

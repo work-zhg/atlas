@@ -1,5 +1,3 @@
-"""验证 atlas_agent 接入 atlas_redis：EventRelay 快跳 / EVALSHA，跨副本通知。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -117,7 +115,6 @@ async def test_event_relay_uses_evalsha_fast_skip_and_skips_corrupt_entries() ->
         assert stamped.thread_seq == i
     assert raw.evalsha_calls == 3
 
-    # 1) 末尾快跳：after_seq=3 时只查 1 次 XREVRANGE，0 次 XRANGE
     ev4 = _make_event(run_id, 4).stamped(4)
     raw.xread_batches = [
         [
@@ -136,7 +133,6 @@ async def test_event_relay_uses_evalsha_fast_skip_and_skips_corrupt_entries() ->
     assert raw.xrevrange_calls == 1
     assert raw.xrange_calls == 0
 
-    # 2) 损坏条目容错：插入一条坏 JSON，回放跳过它继续产出后续合法事件
     raw.entries.insert(1, ("1-5", {"thread_seq": "2", "payload": "{not-valid-json"}))
     raw.xread_batches = []
     replayed = []
@@ -154,7 +150,6 @@ async def _until(ok: Callable[[], bool]) -> None:
 
 
 async def test_each_purpose_can_live_on_its_own_instance() -> None:
-    """REDIS_EVENTS_URL、REDIS_NOTICES_URL 各配各的：事件只写进事件那一份，别的一条不沾。"""
     base = get_settings()
     events_url, notices_url = (f"redis://{n}.invalid:6379/0" for n in ("events", "notices"))
     split = base.model_copy(
@@ -173,7 +168,6 @@ async def test_each_purpose_can_live_on_its_own_instance() -> None:
         await relay.publish(_make_event(run_id, 1), thread_id=thread_id)
         assert await relay.acquire_thread_lock(thread_id, owner=run_id, ttl_s=60)
         await relay.request_cancel(run_id)
-        # 阻塞读走的是同一个实例
         tail = EventRelay(component.event_streams).tail_thread(thread_id, after_seq=0, block_ms=50)
         first = await anext(tail)
         assert first is not None and first.run_id == run_id
@@ -186,11 +180,10 @@ async def test_each_purpose_can_live_on_its_own_instance() -> None:
             got.set()
 
         async def missed(_: Any) -> None:
-            pass  # 刚连上时也会补一次：不算收到
+            pass
 
         component.notices.on(SERVICE_MODEL_CHANGED, changed, catch_up=missed)
         component.notices.start()
-        # ★ 不测「还连着旧实例的副本收不到」：Redis 的发布订阅不分 db，换个 db 冒充不了另一个实例
         await asyncio.sleep(0.3)
         with TenantScope.enter(uuid4()):
             await component.notices.send(SERVICE_MODEL_CHANGED, "title")
@@ -210,7 +203,6 @@ async def test_purposes_share_one_pool_when_not_split() -> None:
 
 
 def test_only_the_event_relay_gets_the_events_instance() -> None:
-    """事件那一份只用来建 EventRelay；建 EventRelay 也只用那一份（RunService 的由 deps 传入）。"""
     root = Path(redisx.__file__).parent
     misuse = []
     for path in root.rglob("*.py"):
@@ -230,7 +222,6 @@ def test_only_the_event_relay_gets_the_events_instance() -> None:
 
 
 async def test_service_model_change_on_another_replica_takes_effect_here() -> None:
-    """改了系统功能的模型：别的副本只清那个企业、那一项；漏了（断线）就全清。"""
     broker = LocalBroker()
     here, other = Notices.local(broker), Notices.local(broker)
     service_models.follow_changes(here)
@@ -243,7 +234,7 @@ async def test_service_model_change_on_another_replica_takes_effect_here() -> No
         return cache.get((tenant, purpose)) is not MISS
 
     try:
-        await asyncio.sleep(0.02)  # 刚订阅好时清一次
+        await asyncio.sleep(0.02)
         for tenant in (mine, theirs):
             for purpose in ("title", "approval_judge"):
                 cache.put((tenant, purpose), None, 60)
@@ -257,7 +248,7 @@ async def test_service_model_change_on_another_replica_takes_effect_here() -> No
         with TenantScope.enter(mine):
             await other.send(SERVICE_MODEL_CHANGED, "approval_judge")
         await asyncio.sleep(0.02)
-        assert cached(mine, "approval_judge")  # 断着，没收到
+        assert cached(mine, "approval_judge")
         transport.reconnect()
         await _until(lambda: not cached(mine, "approval_judge") and not cached(theirs, "title"))
     finally:

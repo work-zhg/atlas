@@ -1,11 +1,3 @@
-"""ComparePeriod：指标卡和去年同期或上一段时间比（c4-model/report/code-query.html）。
-
-把时间条件往前挪 12 个月（去年同期），或挪一个同样长的区间（上一段时间），再取一次。
-指标库的数据只比上一段时间，它一般只留十几天。
-没有时间范围就没法比，直接说明，不给一个误导的数。金额、数量显示百分比，比率显示百分点——
-怎么显示在前端，这里只给对比期的数。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,14 +22,11 @@ def _add_months(d: date, months: int) -> date:
 
 @dataclass(frozen=True)
 class ComparePeriod:
-    """对比期：把时间条件往前挪一段，其余条件不动。"""
-
     mode: Compare
 
     def shifted(
         self, conditions: list[Condition], defn: DatasetDef
     ) -> tuple[list[Condition] | None, str | None]:
-        """→ (对比期的条件, 不能比的原因)。"""
         tf = defn.time_field
         idx = next((i for i, c in enumerate(conditions) if c.field == tf and c.op == "range"), None)
         if tf is None or idx is None:

@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 跨会话记忆的管理接口（doc/memory-design.html §7，后端 /v1/memories）。
- *
- * ★ 只操作当前用户自己的记忆 —— 身份由网关写入，前端不传 user_id。
- * ★ 任何改动之后整体失效记忆相关的查询：一次写入可能同时动到几个主题（取代、移动），
- *   逐个算哪些缓存过期得不偿失。
- */
 import type { MemorySource, RevisionOut } from "@atlas/api-types/agent";
 import { PAGE_SIZE } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
@@ -28,14 +21,12 @@ export const memoryKeys = {
   backfills: (unseen: boolean) => [...ROOT, "backfills", unseen] as const,
 };
 
-/** 来源标签 → 说法（§6.3：可信度从高到低） */
 export const SOURCE_LABEL: Record<MemorySource, string> = {
   user: "用户亲自",
   agent: "Agent 写入",
   backfill: "会话后补记",
 };
 
-/** 很早以前写的没记来源 */
 export function sourceLabel(source: MemorySource | null): string {
   return source ? SOURCE_LABEL[source] : "来源未知";
 }
@@ -48,7 +39,6 @@ export const REVISION_KIND_LABEL: Record<RevisionOut["kind"], string> = {
   split: "拆分",
 };
 
-/** 503 = 服务端没接入记忆服务：重试没有意义 */
 function retry(n: number, err: Error): boolean {
   return !(err instanceof ApiError && err.status === 503) && n < 2;
 }
@@ -109,7 +99,6 @@ export function useMemoryEntry(number: number | null) {
   });
 }
 
-/** 修订历史的一页，新的在前 */
 export function useMemoryRevisions(page: number) {
   return useQuery({
     queryKey: memoryKeys.revisions(page),
@@ -128,7 +117,6 @@ export function useMemorySettings() {
   });
 }
 
-/** 会话后补记的结果（§4.3「上次会话补记了 N 条［查看］」）。unseen = 只要没看过的 */
 export function useMemoryBackfills(unseen: boolean) {
   return useQuery({
     queryKey: memoryKeys.backfills(unseen),
@@ -159,7 +147,6 @@ export const memoryApi = {
     http.post("/v1/memories/backfills/seen", ids ? { ids } : {}),
 };
 
-/** 记忆的改动：成功后整体失效记忆相关的查询 */
 export function useMemoryMutation<A, R>(fn: (arg: A) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({
@@ -170,10 +157,6 @@ export function useMemoryMutation<A, R>(fn: (arg: A) => Promise<R>) {
 
 export type { ThreadBriefOut as SourceThread } from "@atlas/api-types/agent";
 
-/**
- * 记忆的出处会话（条目 origin.thread），一页的一次取。★ 按 id 取而不是用会话列表：列表只有最近
- * 30 个，记忆可能来自更早的会话。已删除的会话不在结果里（记忆还在，出处没了）。
- */
 export function useSourceThreads(ids: string[]) {
   const wanted = [...ids].sort();
   return useQuery({

@@ -1,13 +1,3 @@
-"""配置版本号（c4-model/modelgateway/code-gateway-config.html）。
-
-★ 按租户隔离版本号，彻底消除「单租户改配置触发全集群所有租户重加载与重解密」的广播风暴：
-    modelgw:config:version          全局兜底版本（无租户调用 bump 时递增，兼容旧调用）
-    modelgw:config:keys             Key 纪元版本（改 Key / 授权时递增）
-    modelgw:config:tenant:<uuid>    单租户配置版本（改账号 / 模型 / 线路时只递增本租户）
-★ 版本号只是兜底，马上生效靠跨副本通知（shared/notices.py）：先加版本号、再发通知，网关收到后去看
-  版本号，一定看得到新的。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -37,11 +27,6 @@ def _decode(raw: Any) -> str:
 
 
 class VersionWatch:
-    """配置版本号观察器：一次 mget 同时读取全局版本、Key 版本和本实例已缓存租户的独立版本。
-
-    网关状态不可用时退回按时间：每 fallback_s 秒「变一次」，也就是定期重新加载。
-    """
-
     def __init__(
         self, redis: Any | None, *, check_s: float = 1.0, fallback_s: float = 30.0
     ) -> None:
@@ -54,7 +39,6 @@ class VersionWatch:
         self._checked = 0.0
 
     def invalidate_poll(self) -> None:
-        """收到通知后让下一次读取立刻看最新版本号，不等 check_s。"""
         self._checked = 0.0
 
     async def _refresh(self, tenants: Sequence[UUID] = ()) -> None:
@@ -90,7 +74,6 @@ class VersionWatch:
                 self._tenant_vers[t] = tick
 
     async def current(self) -> str:
-        """全局 + Key 复合版本号（供 Key 认证与兼容调用）。"""
         await self._refresh()
         return f"{self._global}:{self._keys_ver}"
 
@@ -111,7 +94,6 @@ class VersionWatch:
         all_tenants: bool = False,
         keys: bool = False,
     ) -> None:
-        """改完配置加版本号，一次发完：给了哪几个企业就加哪几个的，别的企业不重新加载。"""
         names = [f"{TENANT_VERSION_PREFIX}{t}" for t in dict.fromkeys(tenants)]
         if all_tenants:
             names.append(VERSION_KEY)

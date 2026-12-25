@@ -1,8 +1,3 @@
-"""DatasetRepository：读写 rp_dataset、rp_dataset_field、rp_dataset_metric（按当前企业自动过滤）。
-
-也是分析库领域扩展点 ConnectionUsage 的实现：某个分析库上有几个数据集。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,12 +15,9 @@ __all__ = ["DatasetFilter", "DatasetRepository", "DatasetUsage"]
 
 @dataclass(frozen=True)
 class DatasetFilter:
-    """数据集列表的筛选条件，全部在库里过滤：翻页、总数才对得上。"""
-
     conn_uuid: UUID | None = None
     visibility: Visibility | None = None
     q: str = ""
-    #: 只要这个人能看数据的：公开的，加上授权给 TA 的私有数据集
     readable_by: Caller | None = None
 
     def where(self) -> list[ColumnElement[bool]]:
@@ -82,7 +74,6 @@ class DatasetRepository:
         return list(rows), int(total or 0)
 
     async def per_connection(self) -> dict[UUID, int]:
-        """每个分析库上有几个数据集；没有数据集的分析库不在结果里。"""
         rows = await self.session.execute(
             select(Dataset.conn_uuid, func.count()).group_by(Dataset.conn_uuid)
         )
@@ -102,7 +93,6 @@ class DatasetRepository:
         await self.session.flush()
 
     async def record_schema(self, dataset_uuid: UUID, missing: list[str], added: list[str]) -> None:
-        """核对结果：不动版本号，不和管理员的编辑抢。"""
         await self.session.execute(
             update(Dataset)
             .where(Dataset.dataset_uuid == dataset_uuid)
@@ -120,7 +110,5 @@ class DatasetRepository:
 
 
 class DatasetUsage:
-    """ConnectionUsage 的实现：删分析库前问还有几个数据集建在上面。"""
-
     async def datasets_on(self, session: AsyncSession, conn_uuid: UUID) -> int:
         return await DatasetRepository(session).count_on(conn_uuid)

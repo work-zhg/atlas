@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 编排器的「表单」页签：左边字段列表和添加字段，中间预览 / 规则 / JSON，右边字段设置。
- *
- * ★ 表单 = 字段 + 规则。字段只管取值；哪一步必填、哪一步能改都在「规则」里按阶段配，步骤页签不配表单。
- * ★ 和步骤一起自动保存进草稿、一起发布；问题由后端校验（「检查」），点问题跳到对应字段。
- */
 import { Button, Checkbox, Input, InputNumber, Popconfirm, Segmented, Select } from "antd";
 import { useEffect, useState } from "react";
 
@@ -46,7 +40,6 @@ export function FormEditor({
 }: {
   s: Structure;
   onChange: (s: Structure) => void;
-  /** 「检查」出来的表单问题（只在点过检查后给） */
   issues: Issue[] | null;
   sel?: string;
   onSel: (key?: string) => void;
@@ -312,7 +305,6 @@ function JsonView({ form, onApply }: { form: FormDef; onApply: (f: FormDef) => v
   const [draft, setDraft] = useState(text);
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState("");
-  // 别处改了表单、这里没在改：跟着更新
   useEffect(() => {
     if (!dirty) setDraft(text);
   }, [text, dirty]);
@@ -560,7 +552,6 @@ function Options({ f, onChange }: { f: FormField; onChange: (options: string[], 
             onChange={(e) => {
               const next = [...opts];
               next[i] = e.target.value;
-              // 改了默认值那个选项的文字：默认值跟着改
               onChange(next, f.default === o ? e.target.value : undefined);
             }}
           />

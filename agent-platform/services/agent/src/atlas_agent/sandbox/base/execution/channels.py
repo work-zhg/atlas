@@ -1,16 +1,3 @@
-"""SandboxChannels：沙箱里某个端口的 WebSocket 通道，和「记一次活动」。
-
-c4-model/agent/sandbox/code-sandbox-base-execution.html（浏览器的画面通道，
-c4-model/agent/browser/code-browser-view.html）。
-
-    open_ws(sandbox_uuid, port, …)   按 sandbox_uuid 找到沙箱里这个端口的集群内地址，连上 WebSocket
-    keep_alive(sandbox_uuid)         记一次活动：推迟闲置回收（连着画面的人在慢慢登录）
-
-★ 和执行命令、读写文件一样只收 sandbox_uuid：沙箱的地址只在基座里。端口上的服务怎么鉴权由调用方
-  带请求头（如画面服务的口令），基座不认识。
-★ 不走代理：对端永远是集群里的 Pod（macOS 的系统代理设置会把内网地址也拐进 SOCKS）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -29,12 +16,10 @@ __all__ = ["ChannelUnavailable", "EndpointProvider", "SandboxChannels"]
 
 
 class ChannelUnavailable(ConnectionError):
-    """连不上沙箱里的这个端口（服务没起来、拒绝了握手）。沙箱已经不在抛的是 SandboxGone。"""
+    pass
 
 
 class EndpointProvider(Protocol):
-    """生命周期领域的 endpoint：这里只依赖这一个基座内部方法。"""
-
     async def endpoint(self, sandbox_uuid: UUID, port: int) -> Endpoint: ...
 
 
@@ -56,8 +41,6 @@ class SandboxChannels:
         headers: Mapping[str, str] | None = None,
         subprotocols: Sequence[str] = (),
     ) -> AsyncIterator[ClientConnection]:
-        """连上沙箱里 port 端口的 WebSocket，退出时关掉。沙箱不在抛 SandboxGone，连不上抛
-        ChannelUnavailable。"""
         ep = await self._runtime.endpoint(sandbox_uuid, port)
         url = "ws://" + ep.url.removeprefix("http://").rstrip("/") + path
         try:
@@ -78,5 +61,4 @@ class SandboxChannels:
             await ws.close()
 
     async def keep_alive(self, sandbox_uuid: UUID) -> None:
-        """记一次活动。只推迟闲置回收，不是占着沙箱：不再记了，沙箱照常按闲置时限回收。"""
         await self._ledger.touch(sandbox_uuid)

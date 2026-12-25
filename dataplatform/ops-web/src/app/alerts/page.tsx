@@ -1,6 +1,5 @@
 "use client";
 
-/** 数据平台 · 告警：晚了、停住了、行数和平时差很多、业务库变了。点一条去看那个批次。 */
 import { DataTable, PageHead, usePaging } from "@atlas/ui";
 import { Tag } from "antd";
 import { useRouter } from "next/navigation";

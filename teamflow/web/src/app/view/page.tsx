@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 流程文件的预览页：从各页点文件在新标签页打开，整页都给文件（不带应用外壳的菜单）。
- * 地址：/view?flow=流程&path=文件路径
- */
 import { Button } from "antd";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";

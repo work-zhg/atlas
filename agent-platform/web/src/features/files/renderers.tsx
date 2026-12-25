@@ -11,14 +11,6 @@ import { formatBytes } from "./format";
 import { TEXT_MAX_BYTES } from "./previewKind";
 import styles from "./files.module.css";
 
-/**
- * ★ 与后端 api/v1/previews.py 的 SANDBOX 是同一份清单。
- *
- *   **永远不要加 allow-same-origin。** 预览的 HTML 是模型写的，一律不可信；
- *   allow-same-origin 与 allow-scripts 同时出现时，页面里的脚本可以把自己的
- *   sandbox 属性删掉，隔离形同虚设。没有它，文档运行在不透明 origin，读不到
- *   平台页面，也不能借用户身份调 API。
- */
 const SANDBOX = "allow-scripts allow-forms allow-modals allow-popups allow-downloads";
 
 export function HtmlFrame({ url, title }: { url: string; title: string }) {
@@ -33,7 +25,6 @@ export function HtmlFrame({ url, title }: { url: string; title: string }) {
   );
 }
 
-/** PDF：Chrome 的查看器在 sandbox 里不工作（§13 #3），后端对 PDF 也不下发 sandbox。 */
 export function PdfFrame({ url, title }: { url: string; title: string }) {
   return <iframe className={styles.frame} src={url} title={title} referrerPolicy="no-referrer" />;
 }
@@ -55,12 +46,6 @@ export function ImageView({ url, alt }: { url: string; alt: string }) {
   );
 }
 
-/**
- * 读取文本（前 1 MiB）。
- *
- * ★ queryKey 里有 url（含令牌）与 etag：令牌换了、文件变了都会重新取。
- *   运行中文件在变 —— 文本类自动刷新是想要的效果（§09）。
- */
 export function usePreviewText(url: string | undefined, etag: string | null | undefined) {
   return useQuery({
     queryKey: ["preview", "text", url ?? "", etag ?? ""],
@@ -97,10 +82,9 @@ export function TextView({
     try {
       return JSON.stringify(JSON.parse(data.text), null, 2);
     } catch {
-      return data.text; // 不是合法 JSON 就原样显示
+      return data.text;
     }
   }, [data, formatJson]);
-  // 行号只在不换行时显示：换行后一行正文会占多行，行号就对不上了
   const gutter = useMemo(() => {
     if (wrap) return "";
     const n = text.split("\n").length;
@@ -122,7 +106,6 @@ export function MarkdownView({ data }: { data: PreviewText }) {
     <>
       <TruncatedNote data={data} />
       <div className={styles.markdown}>
-        {/* ★ 复用对话里的 Markdown：已 sanitize、禁 img、外链强制 noopener */}
         <Markdown className={chatStyles.prose}>{data.text}</Markdown>
       </div>
     </>

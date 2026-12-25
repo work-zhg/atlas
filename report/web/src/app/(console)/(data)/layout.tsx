@@ -1,6 +1,5 @@
 "use client";
 
-/** 数据集这一区的左侧：数据集、分析库（分析库只有报表管理员看得到）。 */
 import { Icon } from "@atlas/ui";
 import Link from "next/link";
 import { usePathname } from "next/navigation";

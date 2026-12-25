@@ -1,10 +1,3 @@
-"""给数据平台的导出视图（c4-model/dataplatform/code-catalog.html）：调用记录、API Key 是谁的。
-
-视图在每次迁移时照这里重建（migrations/env.py），改了声明重新部署就生效。
-★ 只加不改：改名、改含义、删列会让下游算错。新旧一起放一段时间。
-★ 不放：Key 原文、摘要、末几位；每次尝试的上游账号；单价快照。
-"""
-
 from __future__ import annotations
 
 from atlas_dataexport import ExportColumn as C
@@ -14,7 +7,6 @@ from .shared.kernel import ErrorCategory
 
 __all__ = ["EXPORTS"]
 
-#: 类别 → 中文名；没登记过名字的原样给代码
 _ERROR_NAME = (
     "CASE error_category "
     + " ".join(f"WHEN '{c.value}' THEN '{c.label}'" for c in ErrorCategory)

@@ -1,14 +1,3 @@
-"""日志：一件事一行，写到标准输出；收集、保存都在外面，日志库坏了不影响服务。
-
-每行都有：时间（毫秒、UTC）、级别、服务、版本、哪个副本、哪个模块、说明；在请求里还有请求号，
-后台活还有任务名、是哪次请求引起的。logger.info("…", extra={"rows": 3}) 里的 extra 也会写进去。
-
-级别的意思固定：ERROR 要有人处理；WARNING 自己恢复了，多了就有问题；INFO 发生了一件业务上的事；
-DEBUG 平时不开。用户填错了不算错误。
-
-★ 不记口令、令牌、请求正文、用户和智能体说了什么。机密用 SecretStr，打出来就是 ***。
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,13 +17,10 @@ from .settings import ServiceSettings
 
 __all__ = ["LogFields", "ServiceIdentity", "apply_levels", "build_version", "setup_logging"]
 
-#: 每行日志另外带上的字段（比如现在是哪个企业）：由服务交进来，底座不认识租户
 LogFields = Callable[[], Mapping[str, Any]]
 
-#: 镜像里的版本文件（构建时写：日期 + 提交号）
 _VERSION_FILE = Path("/etc/atlas-release")
 
-#: 默认就调低的：httpx 每次调用打一行 INFO，次数、耗时已经在指标里
 _QUIET = {
     "httpx": "WARNING",
     "httpcore": "WARNING",
@@ -42,12 +28,11 @@ _QUIET = {
     "botocore": "WARNING",
 }
 
-#: LogRecord 自带的属性；其余的是调用方用 extra 给的
 _STANDARD = frozenset(vars(logging.makeLogRecord({}))) | {
     "message",
     "asctime",
     "taskName",
-    "color_message",  # uvicorn 给终端准备的带颜色的那一份
+    "color_message",
 }
 
 _TRACEBACK_LIMIT = 16_000
@@ -64,14 +49,12 @@ def build_version() -> str:
 @dataclass(frozen=True)
 class ServiceIdentity:
     service: str
-    #: 哪种进程：serve、worker……
     process: str = "serve"
     version: str = "dev"
     instance: str = ""
 
     @classmethod
     def here(cls, service: str, process: str = "serve") -> ServiceIdentity:
-        # K8s 里主机名就是 Pod 名
         return cls(service, process, build_version(), socket.gethostname())
 
 
@@ -99,7 +82,6 @@ class _Formatter(logging.Formatter):
         if not record.exc_info:
             return ""
         text = self.formatException(record.exc_info)
-        # 留头也留尾：最外层在哪里进来、最里层是什么错，两头都有用
         if len(text) > _TRACEBACK_LIMIT:
             half = _TRACEBACK_LIMIT // 2
             text = f"{text[:half]}\n…（省略 {len(text) - 2 * half} 个字）…\n{text[-half:]}"
@@ -143,7 +125,6 @@ def setup_logging(
     fields: LogFields | None = None,
     stream: TextIO | None = None,
 ) -> None:
-    """进程一起来就调：之后每一步失败都看得到。重复调用以最后一次为准。stream 默认标准输出。"""
     stream = stream or sys.stdout
     as_text = settings.log_format == "text" or (settings.log_format == "auto" and stream.isatty())
     handler = logging.StreamHandler(stream)
@@ -152,7 +133,6 @@ def setup_logging(
     for old in list(root.handlers):
         root.removeHandler(old)
     root.addHandler(handler)
-    # uvicorn 自己的日志也走这一个出口，同一种格式
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         logger = logging.getLogger(name)
         logger.handlers.clear()
@@ -164,10 +144,9 @@ _tuned: set[str] = set()
 
 
 def apply_levels(settings: ServiceSettings) -> None:
-    """把系统参数 log.level、log.modules 用上。改了以后几秒内由 params.ServiceParams 再调一次。"""
     logging.getLogger().setLevel(settings.log_level)
     wanted = {**_QUIET, **settings.log_modules}
-    for name in _tuned - set(wanted):  # 上次单独调过、这次不调了的：跟回上级
+    for name in _tuned - set(wanted):
         logging.getLogger(name).setLevel(logging.NOTSET)
     for name, level in wanted.items():
         if level.upper() in logging.getLevelNamesMapping():

@@ -1,6 +1,3 @@
-/**
- * 搜索工作空间里的文件（按名字，含子目录；同网页 /v1/workspace/search）。边输入边出结果。
- */
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -11,7 +8,6 @@ import { Empty, Icon, IconButton, Loading } from "@/components/ui";
 import { FileIcon, fmtSize } from "@/features/files/look";
 import { C, F, R } from "@/theme";
 
-/** 最近搜索（这次打开 App 期间） */
 const recent: string[] = [];
 
 export function Search() {

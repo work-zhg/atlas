@@ -1,20 +1,3 @@
-"""检索范围与过滤（doc/knowledge-enterprise-design.html §7.2 / §7.5）→ Qdrant Filter。
-
-    版本         默认只要当前版本（is_current 不为 false）；
-                 as_of 按时间点检索，include_superseded 连历史版本一起查
-    时效         t 落在 [valid_from, valid_to)（没有的键 = 不限）；t = as_of 或现在
-    元数据       过滤表达式（and / or / 叶子），只作用于业务元数据 meta.*
-
-过滤表达式：
-    {"and": [expr, ...]}   {"or": [expr, ...]}
-    {"field": "year", "op": "eq" | "ne" | "in" | "gt" | "gte" | "lt" | "lte" | "range" | "exists",
-     "value": ...}        range 的 value = {"gte": .., "lt": ..}；exists 的 value = true / false
-
-★ 多库检索时，叶子引用了某库没定义的字段：这个叶子在该库视为「不限」（§7.2）。
-★ 版本由服务端强制附加，与调用方传的过滤表达式、LLM 抽取的条件无关。
-★ 没有文档级权限：能读这个库就能检索库里的全部文档（库级权限见 access/permission.py）。
-"""
-
 from __future__ import annotations
 
 import time
@@ -36,24 +19,16 @@ _MAX_LEAVES = 30
 
 @dataclass
 class Scope:
-    """一次检索的范围。"""
-
     as_of: datetime | None = None
     include_superseded: bool = False
-    #: 元数据过滤表达式（已校验）
     filter: dict[str, Any] | None = None
-    #: 查询理解抽出的过滤条件（只收窄：与 filter 取与）
     extracted: dict[str, Any] | None = None
-    #: 记录用：本次附加了哪些范围条件
     notes: dict[str, Any] = field(default_factory=dict)
 
 
 class RetrievalScope:
-    """检索范围 → 向量库过滤。版本由服务端强制附加，调用方的过滤、抽取的条件只能收窄。"""
-
     @staticmethod
     def validate(expr: Any, fields: dict[str, FieldDef]) -> dict[str, Any] | None:
-        """校验并规范化过滤表达式。fields = 所有相关库的字段并集（含内置字段）。"""
         if expr in (None, {}):
             return None
         leaves = 0
@@ -105,7 +80,6 @@ class RetrievalScope:
 
     @staticmethod
     def compile(expr: dict[str, Any] | None, fields: dict[str, FieldDef]) -> Any:
-        """表达式 → Qdrant 条件；None = 不限。fields = 这个库的字段（含内置）。"""
         if not expr:
             return None
         if "and" in expr:
@@ -119,7 +93,7 @@ class RetrievalScope:
                 return None
             return models.Filter(should=parts)
         f = fields.get(expr["field"])
-        if f is None:  # 本库没定义这个字段：不限
+        if f is None:
             return None
         key, op, value = f"meta.{f.name}", expr["op"], expr["value"]
         if op == "exists":
@@ -128,7 +102,7 @@ class RetrievalScope:
         if op == "range":
             rng: Any = models.DatetimeRange(**value) if f.type == "date" else models.Range(**value)
             return models.FieldCondition(key=key, range=rng)
-        if f.type == "number":  # 数字的相等用区间表示（Qdrant 只能精确匹配整数与字符串）
+        if f.type == "number":
             values = value if op == "in" else [value]
             conds: list[models.Condition] = [
                 models.FieldCondition(key=key, range=models.Range(gte=v, lte=v)) for v in values
@@ -142,9 +116,7 @@ class RetrievalScope:
 
     @staticmethod
     def of(scope: Scope, fields: dict[str, FieldDef]) -> Any:
-        """检索范围 → 附加到召回上的 Qdrant Filter（与 enabled / doc_ok 取与）。"""
         must: list[Any] = []
-        # 按时间点检索时看生效区间（被取代的旧版本入库时已写了 valid_to）；否则只要当前版本
         if scope.as_of is None and not scope.include_superseded:
             must.append(
                 models.Filter(

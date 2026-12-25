@@ -1,13 +1,3 @@
-"""CredentialBinding：一份凭据和它适用的主机，以及翻成 Credential Vault 请求体的 vault_body。
-
-请求发往这些主机时，egress 按 auth 指定的方式注入：basic（Authorization: Basic）、bearer
-（Authorization: Bearer）、api_key（凭据放进一个请求头）、custom_headers（同时放进几个请求头，
-如 GitLab 的 git 要 Basic、接口认 PRIVATE-TOKEN）。凭据值只出现在这里和写入请求里，egress 的
-读接口不返回它。
-
-★ 同一台主机只能有一个绑定：egress 拒收「能匹配同一个请求」的两个绑定。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -27,9 +17,7 @@ class CredentialBinding:
     hosts: tuple[str, ...]
     auth: BindingAuth
     secret: SecretStr = field(repr=False)
-    #: api_key 注入到哪个请求头
     header: str | None = None
-    #: custom_headers：(请求头, 整个值)；第一个也放在 secret 里
     headers: tuple[tuple[str, SecretStr], ...] = field(default=(), repr=False)
 
     def __post_init__(self) -> None:
@@ -44,7 +32,6 @@ class CredentialBinding:
     def basic(
         cls, name: str, hosts: list[str], username: str, token: SecretStr
     ) -> CredentialBinding:
-        """git over HTTPS 就是这一种。Vault 要预先 base64 编码的 user:password。"""
         return cls(name, tuple(hosts), "basic", SecretStr(_basic(username, token)))
 
     @classmethod
@@ -61,12 +48,10 @@ class CredentialBinding:
     def custom_headers(
         cls, name: str, hosts: list[str], headers: list[tuple[str, SecretStr]]
     ) -> CredentialBinding:
-        """几个请求头一起注入，值是整个请求头的值（Basic 要自己拼好 "Basic …"）。"""
         return cls(name, tuple(hosts), "custom_headers", headers[0][1], headers=tuple(headers))
 
     @staticmethod
     def basic_value(username: str, token: SecretStr) -> SecretStr:
-        """custom_headers 里的 Authorization: Basic 整个值。"""
         return SecretStr(f"Basic {_basic(username, token)}")
 
     def credentials_json(self) -> list[dict[str, Any]]:
@@ -102,7 +87,6 @@ def _credential(name: str, value: SecretStr) -> dict[str, Any]:
 
 
 def vault_body(bindings: list[CredentialBinding]) -> dict[str, Any]:
-    """整份写入 Credential Vault 的请求体（POST /credential-vault）。"""
     return {
         "credentials": [c for b in bindings for c in b.credentials_json()],
         "bindings": [b.binding_json() for b in bindings],

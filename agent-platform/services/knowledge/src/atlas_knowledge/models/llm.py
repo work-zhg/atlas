@@ -1,16 +1,3 @@
-"""知识库用到的 LLM（doc/knowledge-enterprise-design.html §5.3 / §5.5 / §7.1）。
-
-上下文补全、表格摘要、查询理解都只要一次「消息进、文本出」的调用：
-
-    OpenAICompatibleChat    OpenAI 兼容的 chat/completions（直连 DeepSeek、vLLM 等）
-    AnthropicMessagesChat   Anthropic Messages 格式（经模型平台时连模型网关的通用入口
-                            /universal/v1/messages：网关按线路转换格式，
-                            只有 Anthropic 线路的模型也能用）
-
-★ 没配 LLM 时 Runtime.llm 为 None：所有依赖 LLM 的增强都降级为不做，入库与检索不受影响。
-★ 失败自己兜：429 / 5xx / 超时按指数退避重试，仍失败就抛 —— 由调用方决定降级。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,9 +18,6 @@ _RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 
 
 class Breaker:
-    """熔断：连续失败 threshold 次后，cooldown_s 秒内 is_open（调用方直接跳过，不再等一次失败）。
-    冷却过后放行，下一次成功就恢复、失败就再冷却一轮。进程内状态，多进程各管各的。"""
-
     def __init__(
         self,
         threshold: int = 3,
@@ -76,7 +60,6 @@ class ChatModel(Protocol):
 async def _post_json(
     client: httpx.AsyncClient, path: str, body: dict[str, Any], retries: int
 ) -> Any:
-    """429 / 5xx / 超时按指数退避重试，仍失败就抛（HTTPStatusError / TransportError）。"""
     delay = 1.0
     for attempt in range(retries + 1):
         try:
@@ -110,7 +93,6 @@ class OpenAICompatibleChat:
         self._retries = max_retries
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
-            # headers：额外的请求头
             headers={
                 **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
                 **(headers or {}),
@@ -123,7 +105,6 @@ class OpenAICompatibleChat:
         await self._client.aclose()
 
     def set_api_key(self, api_key: str) -> None:
-        """换 Key（经模型管理平台时，客户端 Key 随时可能被重置）。"""
         if api_key:
             self._client.headers["Authorization"] = f"Bearer {api_key}"
         else:
@@ -150,16 +131,6 @@ class OpenAICompatibleChat:
 
 
 class AnthropicMessagesChat:
-    """Anthropic Messages 格式的一次调用（模型网关的 /universal/v1/messages）。
-
-    ★ 正文只取 text 块：会思考的模型，思考单独在 thinking 块里。
-    ★ 思考也算在 max_tokens 里。thinking（模型能力，来自模型平台）：
-        optional   能关：请求里关掉，不白花 token
-        always_on  关不掉：max_tokens 再加 thinking_tokens，否则正文会被思考挤没
-        none       不传 thinking 参数（有的上游不认）
-    ★ 没有 json_mode（Anthropic 格式没有 response_format）：靠提示词约束 + parse_json 容错。
-    """
-
     def __init__(
         self,
         base_url: str,
@@ -223,7 +194,6 @@ class AnthropicMessagesChat:
 
 
 def parse_json(text: str) -> Any:
-    """模型输出 → JSON。容忍 ```json 代码块包裹与前后的说明文字。"""
     text = text.strip()
     if m := re.search(r"```(?:json)?\s*(.*?)```", text, re.S):
         text = m.group(1).strip()

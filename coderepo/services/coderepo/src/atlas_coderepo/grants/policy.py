@@ -1,13 +1,3 @@
-"""ManagePolicy：能否管这个项目的成员、最多能授到哪一级（c4-model/coderepo/code-grants.html）。
-
-    实例读写的人      不限（实例管理员）
-    其他人            向实例取他在这个项目上的有效角色（一次调用）：到了「能管成员」那一级就能管，
-                     授出的不高于自己 —— 和在实例上本来能做的一致，不多给也不收紧
-    能不能看          实例只读以上；或者在这个项目上有任何有效角色
-
-★ 管理权在本领域判（要用账号和项目角色），实例级别由入口算好传进来（ActorRef）。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,8 +13,6 @@ __all__ = ["ActorRef", "ManageDecision", "ManagePolicy"]
 
 @dataclass(frozen=True)
 class ActorRef:
-    """入口传进来的操作人：uid 和他对这个实例的级别（由身份与权限算好）。"""
-
     uid: str
     instance_level: Level
 
@@ -33,9 +21,7 @@ class ActorRef:
 class ManageDecision:
     can_view: bool
     can_manage: bool
-    #: 最多能授到哪一级（不能管时为空）
     max_role: str | None
-    #: 他自己在这个项目上的有效角色（实例读写的人不去查，为空）
     my_role: str | None
 
     def require_manage(self, roles: RoleSet) -> None:

@@ -1,16 +1,3 @@
-"""BridgeApp：装配全部组件，按启动顺序运行（代码设计 §6.3）。
-
-1. 读配置、读 token 文件、生成 bridge 实例 id
-2. 启动 UpstreamServer（此时 /readyz 返回 503）
-3. SessionHost.boot()：拉起 agent、完成 initialize（预热）
-4. 进入 IDLE，/readyz 返回 200
-5. 等待，直到会话结束或收到 SIGTERM：
-     · 会话结束（session.close、session.ended，不论原因）→ 把剩下的消息发完、以 4410 关闭连接，
-       退出进程。Pod 的重启策略是 Never：进程退出 Pod 就进终态，下一轮确保 Pod 时通用供给退役它、
-       重建一个，CLI 从持久化的 HOME 接着跑（c4-model/agent/bridge/code-bridge-session.html）
-     · SIGTERM → 排空：当前一轮以 pod_terminating 取消、结束状态送出，再关闭 CLI，然后同上退出
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,14 +25,10 @@ __all__ = ["BridgeApp", "cli_env"]
 logger = logging.getLogger(__name__)
 
 
-#: CLI（Claude Code）调 MCP 工具的两个时限放开：平台工具 request_takeover 一直等到人交还，不设期限。
-#: Claude Code 2.1 的 HTTP 型 MCP 默认请求 60 秒超时、5 分钟没动静就断。CLI 真卡住时由这一轮的静默
-#: 计时兜底（等人处理期间暂停）
 UNLIMITED_MCP_TOOLS = {"MCP_TOOL_TIMEOUT": "2147483647", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": "0"}
 
 
 def cli_env(config: BridgeConfig, environ: dict[str, str]) -> dict[str, str]:
-    """交给 CLI 的环境：白名单里的，再加上放开 MCP 工具时限的两个。"""
     return {**config.agent_env(environ), **UNLIMITED_MCP_TOOLS}
 
 
@@ -109,11 +92,9 @@ class BridgeApp:
         self._stop = asyncio.Event()
 
     def stop(self) -> None:
-        """请求退出（与 SIGTERM 相同）。"""
         self._stop.set()
 
     async def run(self) -> int:
-        """运行到会话结束或收到终止信号。返回进程退出码。"""
         stop = self._stop
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -140,11 +121,8 @@ class BridgeApp:
             if not self.host.ended.is_set():
                 logger.info("收到终止信号，排空后退出")
                 await self.host.drain()
-            # ★ 会话结束就退出进程：留着的话 /readyz 仍回 200，下一轮连上就被 4410 关掉，
-            #   闲置回收之前每一轮都失败。退出前把剩下的消息（结束状态）发完，再以 4410 关闭
             await self.server.close_current_after_drain(CloseCode.SESSION_GONE, "session ended")
             if self.host.end_cause is not None:
-                # bridge 自己结束的（CLI 起不来、反复崩溃）：以非零退出，Pod 的终态如实显示失败
                 logger.error("会话因 %s 结束，bridge 退出", self.host.end_cause)
                 return 1
             logger.info("会话已结束，bridge 退出")
@@ -159,11 +137,6 @@ class BridgeApp:
                     await task
 
     async def _watch_outbox(self) -> None:
-        """缓冲持续满：判定上游不健康，以 1011 断开，转入断线处理（淘汰旧数据、等重连）。
-
-        背压未必能让 agent 慢下来（Node 写管道不阻塞，积压只是挪到 agent 的内存里），
-        所以需要这条兜底（§6.6）。
-        """
         limit = self.config.outbox_full_limit_s
         while True:
             await asyncio.sleep(1.0)

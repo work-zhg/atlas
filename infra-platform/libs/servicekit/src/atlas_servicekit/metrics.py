@@ -1,10 +1,3 @@
-"""指标：每个服务自动有的那些，和自己另加的，都从 /metrics（单独的端口）取走。
-
-★ 分类只用「有限几个」的东西：接口、状态码、对方是谁。企业、用户、各种编号不做分类 ——
-  每多一个取值就多一条线，指标库会先垮掉。要按企业看，去日志里搜，或者用报表平台。
-★ 接口记的是路由模板（/v1/boards/{board}），不是真实路径，同一个道理。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -34,7 +27,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 接口耗时、调用耗时共用的档位（秒）。告警看的是 2 秒，所以 1～5 秒之间分得细一些
 _BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 3, 5, 10, 30, 60)
 
 REQUESTS = Counter("http_requests_total", "收到的请求数", ["method", "route", "status"])
@@ -58,14 +50,10 @@ _INFO = Gauge("atlas_service_info", "服务的版本；值恒为 1", ["service",
 
 
 class _JobSource(Protocol):
-    """atlas_jobs 的 JobScheduler。只认这一个方法，底座不依赖定时任务库。"""
-
     def metrics(self) -> Iterable[Any]: ...
 
 
 class _Watched(Collector):
-    """取指标的那一刻才去看的：连接池用了多少、后台任务上次成功是什么时候。"""
-
     def __init__(self) -> None:
         self._engines: weakref.WeakSet[Any] = weakref.WeakSet()
         self._jobs: weakref.WeakSet[Any] = weakref.WeakSet()
@@ -93,7 +81,7 @@ class _Watched(Collector):
         used = limit = 0
         for engine in engines:
             pool = engine.sync_engine.pool
-            if not hasattr(pool, "checkedout"):  # NullPool：迁移、命令行用完就断，没有池
+            if not hasattr(pool, "checkedout"):
                 continue
             used += pool.checkedout()
             limit += pool.size() + max(0, pool._max_overflow)
@@ -122,17 +110,14 @@ REGISTRY.register(_watched)
 
 
 def watch_engine(engine: Any) -> None:
-    """连接池的使用情况进指标。db.make_engine 会调。"""
     _watched.add_engine(engine)
 
 
 def watch_jobs(jobs: _JobSource) -> None:
-    """后台任务的情况进指标：没人在等的活，坏了最容易没人知道。"""
     _watched.add_jobs(jobs)
 
 
 def serve_metrics(port: int, identity: ServiceIdentity) -> bool:
-    """在单独的端口上开 /metrics（一个后台线程）。开不了只打一行警告：没有指标也要照常服务。"""
     _INFO.labels(identity.service, identity.process, identity.version).set(1)
     if port <= 0:
         return False
@@ -149,12 +134,10 @@ class _MetricsServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
     def server_bind(self) -> None:
-        # ★ 标准库在这里反查本机的域名，DNS 慢的时候启动会卡几十秒；指标用不到它
         TCPServer.server_bind(self)
         self.server_name, self.server_port = "metrics", self.server_address[1]
         self.setup_environ()
 
 
 class _Quiet(WSGIRequestHandler):
-    def log_message(self, format: str, *args: Any) -> None:
-        """每 15 秒取一次，不记。"""
+    def log_message(self, format: str, *args: Any) -> None: ...

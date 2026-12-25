@@ -37,7 +37,6 @@ def downgrade() -> None:
         "uc_tenant",
         sa.Column("kind", sa.String(16), nullable=False, server_default="customer"),
     )
-    # 最早的租户当回平台租户（升级前它就是迁移 u0004 建的 default）
     op.execute("UPDATE uc_tenant SET kind = 'platform' WHERE id = (SELECT min(id) FROM uc_tenant)")
     op.alter_column("uc_tenant", "kind", server_default=None)
     op.create_check_constraint(

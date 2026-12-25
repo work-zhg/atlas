@@ -1,5 +1,3 @@
-/* 管理台骨架：顶部一级菜单 + 左侧二级菜单（可收缩）+ 内容区 —— 与 Atlas 的 shell.module.css 同一套 */
-
 .app {
   height: 100vh;
   display: flex;
@@ -7,7 +5,6 @@
   overflow: hidden;
 }
 
-/* ---------- 顶栏 ---------- */
 .top {
   height: var(--top-h);
   flex: none;
@@ -124,7 +121,6 @@
   cursor: pointer;
 }
 
-/* ---------- 左侧 ---------- */
 .body {
   flex: 1;
   min-height: 0;
@@ -192,7 +188,6 @@
   display: none;
 }
 
-/* 应用平台：左侧直接列出各应用（同 Atlas 智能平台的「最近对话」） */
 .list {
   flex: 1;
   min-height: 0;
@@ -263,9 +258,6 @@
   overflow-y: auto;
 }
 
-/* ---------- 运营中心补的 ---------- */
-
-/* 品牌旁的「平台」：浅色之后和 Atlas 长得像，提醒这里管的是整个平台 */
 .brandTag {
   height: 18px;
   padding: 0 6px;
@@ -278,7 +270,6 @@
   align-items: center;
 }
 
-/* 顶栏的环境名：生产、测试的运营中心长得一样，靠它分 */
 .env {
   display: inline-flex;
   align-items: center;

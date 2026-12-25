@@ -1,5 +1,3 @@
-"""Celery 任务队列可以单独放一个 Redis 实例；不配就和 redis_url 同一个。"""
-
 from __future__ import annotations
 
 import os
@@ -24,7 +22,6 @@ print(celery_app.conf.broker_url)
     [("", "redis://cache:6379/3"), ("redis://queue:6379/0", "redis://queue:6379/0")],
 )
 def test_broker_can_live_on_its_own_instance(broker: str, expected: str) -> None:
-    # 另起进程：broker 在模块导入时就定了
     env = {
         **os.environ,
         "ATLAS_KB_REDIS_URL": "redis://cache:6379/3",
@@ -48,8 +45,6 @@ with celery_app.connection_for_write() as c:
 
 
 class _Commands(socketserver.StreamRequestHandler):
-    """听得懂 Redis 协议的一头：记下收到的命令，一律答 OK。"""
-
     seen: ClassVar[list[list[str]]] = []
 
     def handle(self) -> None:
@@ -73,7 +68,6 @@ def broker() -> Iterator[str]:
 
 
 def test_broker_logs_in_with_the_mounted_account(tmp_path: Path, broker: str) -> None:
-    """换口令以后新建的连接要用新的：账号口令不写进 broker 地址，连接时现读。"""
     folder = tmp_path / "knowledge.secrets"
     folder.mkdir()
     (folder / "redis_user").write_text("kb-broker")

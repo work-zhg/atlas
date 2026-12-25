@@ -1,5 +1,3 @@
-"""cli_session：CLI 会话的接续信息按会话一行（迁移 0031，code-cli-runtime-link.html）。"""
-
 from __future__ import annotations
 
 from uuid import uuid4
@@ -21,7 +19,6 @@ async def thread_id():
 
 
 async def test_session_id_and_progress_share_one_row_per_thread(thread_id) -> None:
-    """★ 会话 id 和确认点都是会话级的：跨 run、跨实例都读同一行，接管的实例据此 attach。"""
     async with get_sessionmaker()() as session:
         await CliSessionRepository(session).remember(thread_id, "agent-session-1")
         await session.commit()

@@ -1,10 +1,3 @@
-"""安全回归：一个请求进来，网关怎么处理（真配置 + 真 Lua，进程里跑，见 gw_harness）。
-
-覆盖设计里的几条线：边界（清头、畸形路径、禁区段、默认拒绝）、认证（JWT、CSRF、改密限制）、
-路由（去前缀、Host、旧路径、跳转）、转发档位（SSE 不缓冲、WebSocket、请求体上限）、
-透传站点、80 端口、登录失败封禁。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -36,9 +29,6 @@ def assert_error(r: Resp, status: int, code: str) -> dict:
     assert body["message"] and set(body) == {"code", "message", "details", "request_id"}
     assert body["details"] == {}, "没有明细也要给空对象，不能是空数组或缺着"
     return body
-
-
-# ─────────────────────────────────────────────── 边界
 
 
 def test_forged_identity_headers_scrubbed_on_public_route(gw: Gateway) -> None:
@@ -103,7 +93,6 @@ def test_percent_in_query_is_fine(gw: Gateway) -> None:
         "/atlas/v1/a/../internal/y",
         "/knowledge/OPS/v1/jobs",
         "/opscenter/api/systems/mcp/ops/configs",
-        # 应用取客户端 Key 原文的接口（模型平台）
         "/model-gateway/api/v1/keys/clients/Agent/a1/credential",
         "/model-gateway/api/v1/keys/%63lients/Agent/a1",
     ],
@@ -113,7 +102,6 @@ def test_forbidden_segments_are_404(gw: Gateway, path: str) -> None:
 
 
 def test_forbidden_word_at_path_end_is_not_forbidden(gw: Gateway) -> None:
-    # Atlas 的接管接口 /v1/runs/{id}/takeovers/{id}/open：以禁区词结尾，照常走认证
     assert_error(gw.post("/atlas/v1/runs/r1/takeovers/a1/open"), 401, "UNAUTHENTICATED")
 
 
@@ -127,11 +115,9 @@ def test_unregistered_is_404(gw: Gateway, path: str) -> None:
 def test_root_redirect_and_bare_ui_root(gw: Gateway) -> None:
     r = gw.get("/")
     assert (r.status, r.header("location")) == (302, "/atlas-ui")
-    # 不带斜杠的前端根原样转给前端（它把 /atlas-ui/ 跳到这里；网关再 301 回去就成了死循环）
     r = gw.get("/atlas-ui?x=1")
     assert r.status == 200 and r.json()["uri"] == "/atlas-ui?x=1"
     assert r.json()["host"] == "atlas-ui.internal.techstz.com"
-    # 首页的数据：站内点回首页时取它
     r = gw.get("/atlas-ui.txt?_rsc=1")
     assert r.status == 200 and r.json()["uri"] == "/atlas-ui.txt?_rsc=1"
 
@@ -148,9 +134,6 @@ def test_root_redirect_and_bare_ui_root(gw: Gateway) -> None:
 def test_old_page_paths_redirect(gw: Gateway, old: str, new: str) -> None:
     r = gw.get(old)
     assert (r.status, r.header("location")) == (301, new)
-
-
-# ─────────────────────────────────────────────── 认证
 
 
 def test_no_token_is_401(gw: Gateway) -> None:
@@ -232,7 +215,7 @@ def test_algorithm_confusion_and_forged_signature(gw: Gateway) -> None:
     hs_sig = b64(
         hmac.new(gw.key.jwk()["x"].encode(), f"{hs_hdr}.{p}".encode(), hashlib.sha256).digest()
     )
-    other = SigningKey("k-1").token()  # 同一个 kid，别人的私钥
+    other = SigningKey("k-1").token()
     tampered = f"{h}.{b64(json.dumps({'sub': str(uuid.uuid4())}).encode())}.{good.split('.')[2]}"
     for token in (
         f"{none_hdr}.{p}.",
@@ -260,9 +243,6 @@ def test_must_change_password(gw: Gateway) -> None:
     assert_error(gw.get("/atlas/v1/threads", headers=auth), 403, "PASSWORD_CHANGE_REQUIRED")
     r = gw.get("/uc/api/v1/me/apps", headers=auth)
     assert r.status == 200 and r.json()["uri"] == "/api/v1/me/apps"
-
-
-# ─────────────────────────────────────────────── 路由与转发
 
 
 def test_passthrough_keeps_cookie_and_drops_identity(gw: Gateway) -> None:
@@ -304,7 +284,7 @@ def test_legacy_names_and_paths(gw: Gateway) -> None:
         echo = gw.get(path, headers=auth).json()
         assert (echo["uri"], echo["host"]) == (uri, f"{host}.internal.techstz.com"), path
     for path in ("/v1/previews/tok/index.html", "/atlas/v1/previews/tok/index.html"):
-        echo = gw.get(path).json()  # 预览站点：public，不要令牌
+        echo = gw.get(path).json()
         assert echo["uri"] == "/v1/previews/tok/index.html"
     assert gw.get("/device-api/pair?code=1").json()["uri"] == "/pair?code=1"
     assert gw.get("/device/u/up-1/v1/messages").json()["uri"] == "/u/up-1/v1/messages"
@@ -317,7 +297,6 @@ def test_sse_is_not_buffered(gw: Gateway) -> None:
         "/atlas/v1/threads/t1/events?after_seq=3", headers={"Cookie": cookie(gw.key.token())}
     )
     assert r.json()["uri"] == "/v1/threads/t1/events?after_seq=3"
-    # 普通接口照常缓冲
     assert "proxy_buffering" not in gw.location("/atlas/v1/threads/t1/runs")
 
 
@@ -331,11 +310,9 @@ def test_websocket_only_on_declared_route(gw: Gateway) -> None:
     }
     h = gw.get("/atlas/v1/threads/t1/browser/view", headers=headers).json()["headers"]
     assert (h["upgrade"], h["connection"], h["x-uid"]) == ("websocket", "upgrade", sub)
-    # 握手靠 Cookie：跨站页面发起的要挡住（浏览器会带 Origin）
     evil = {**headers, "Origin": "https://evil.test"}
     r = gw.get("/atlas/v1/threads/t1/browser/view", headers=evil)
     assert_error(r, 403, "CSRF_FAILED")
-    # 没声明 WEBSOCKET 的路由不转成升级：Connection 被清掉，上游看到的是普通请求
     h = gw.get("/atlas/v1/threads/t1/other", headers=headers).json()["headers"]
     assert "connection" not in h
 
@@ -370,7 +347,7 @@ def test_port_80(gw: Gateway) -> None:
     assert (r.status, r.body) == (200, b"acme-proof")
     r = gw.get("/atlas-ui/x?y=1", port=80)
     assert (r.status, r.header("location")) == (301, f"https://{ATLAS}/atlas-ui/x?y=1")
-    assert gw.get("/", host="evil.test", port=80).status == 444  # Nginx 的 444：直接关连接
+    assert gw.get("/", host="evil.test", port=80).status == 444
 
 
 def test_readyz(gw: Gateway) -> None:
@@ -391,7 +368,6 @@ def _metrics(gw: Gateway) -> dict[str, float]:
 
 
 def test_metrics(gw: Gateway) -> None:
-    """每条路由、每种结果一笔；没登记的地址、乱写的方法合成一类，不会越攒越多。"""
     before = _metrics(gw)
     assert gw.get("/atlas-ui/a").status == 200
     assert gw.get("/atlas/v1/threads").status == 401
@@ -411,10 +387,8 @@ def test_metrics(gw: Gateway) -> None:
     assert grew("http_requests_total{method=GET,route=-,status=404}") == 2
     assert grew("http_request_duration_seconds_count{method=GET,route=atlas-ui:/}") == 1
     assert grew("http_request_duration_seconds_bucket{le=+Inf,method=GET,route=atlas-ui:/}") == 1
-    # 网关自己拒绝的不算转发
     assert grew("http_client_requests_total{outcome=ok,target=atlas-ui}") == 1
     assert grew("http_client_requests_total{outcome=client_error,target=atlas}") == 0
-    # 事件流只数个数，不算耗时
     stream = "method=GET,route=atlas:/v1/threads/*/events"
     assert f"http_request_duration_seconds_count{{{stream}}}" not in after
     assert after["gateway_keys_ready{}"] == 1
@@ -424,32 +398,22 @@ def test_metrics(gw: Gateway) -> None:
     assert "BREW" not in str(after)
 
 
-# ─────────────────────────────────────────────── 登录失败封禁
-
-
 def test_login_failures_block_login_only(gw: Gateway) -> None:
-    """同一 IP 上同一账号失败太多 → 只封这个账号的登录；同一 IP 失败太多 → 封这个 IP 的登录。
-    已登录的请求、别的站点一律不拦（公司共用出口 IP，多人验证 2026-12-14 #5）。"""
-
     def login(account: str, password: str, path: str = "/uc/api/v1/auth/login") -> Resp:
         return gw.post(path, body=f'{{"account":"{account}","password":"{password}"}}'.encode())
 
-    # 别的 401（没登录、令牌过期）不数
     for _ in range(5):
         assert gw.get("/atlas/v1/threads").status == 401
     assert login("zhang", "bad").status == 401
     assert login("zhang", "bad", "/uc/api/v1/auth/token").status == 401
-    # 第 2 次（测试里账号阈值是 2）→ 这个 IP 上张三不能登录，密码对也不行；别人照常
     body = assert_error(login("zhang", "good"), 403, "LOGIN_BLOCKED")
     assert "2 分钟" in body["message"]
-    assert login("Zhang ", "good").status == 403  # 账号不分大小写、去空白
+    assert login("Zhang ", "good").status == 403
     assert login("li", "good").status == 200
-    # 登录成功不清零：IP 上第 3 次失败（IP 阈值是 3）→ 这个 IP 不能登录
     assert login("li", "bad").status == 401
     assert_error(login("wang", "good"), 403, "IP_BLOCKED")
-    # 已登录的请求、页面、别的站点都不拦
     assert gw.get("/atlas-ui/").status == 200
-    assert gw.get("/atlas/v1/threads").status == 401  # 照常走认证，不是 403
+    assert gw.get("/atlas/v1/threads").status == 401
     assert gw.get("/", host=LANGFUSE).status == 200
     listed = gw.admin("GET", "/bans").json()
     assert listed["shared"] == "off"
@@ -466,10 +430,10 @@ def test_bans_and_counts_expire(gw: Gateway) -> None:
         return gw.post("/uc/api/v1/auth/login", body=body).status
 
     assert login("bad") == 401
-    gw.advance(61)  # 计数窗口 60 秒：上一次不算了
+    gw.advance(61)
     assert login("bad") == 401 and login("good") == 200
     assert login("bad") == 401 and login("good") == 403
-    gw.advance(121)  # 封 120 秒
+    gw.advance(121)
     assert login("good") == 200
 
 

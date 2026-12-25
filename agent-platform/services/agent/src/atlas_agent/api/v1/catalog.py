@@ -1,12 +1,3 @@
-"""技能 / MCP 的只读视图（技能 / MCP 设计 §13.3）。
-
-技能的内容、审查、发布在技能应用（atlas-skill 的 /api/v1/*）；这里只有运行时
-才知道的那一半：被谁引用、用得怎样、MCP server 此刻的工具定义。
-
-★ 角色检查（builder+）还没加：这几个接口只要登录即可。
-★ 重新拉取某个服务的工具定义在 MCP 网关（它管注册表和拉取），这里不再转一道。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated

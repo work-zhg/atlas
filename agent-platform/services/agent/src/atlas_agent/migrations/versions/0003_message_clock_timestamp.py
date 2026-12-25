@@ -33,7 +33,6 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 去掉服务端默认值：时间改由应用侧逐行生成，两个方言上都能保证互不相同
     op.alter_column(
         "message",
         "created_at",

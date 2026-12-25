@@ -29,7 +29,6 @@ _TABLE = "ops_tenant_operation"
 _JSON = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
 _TS = sa.DateTime(timezone=True)
 
-#: 默认的注册方案和上限（和 atlas_opscenter.signup 里的默认值一致）
 _PLAN = {
     "apps": ["atlas"],
     "apps_for_everyone": True,

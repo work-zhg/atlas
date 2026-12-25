@@ -1,17 +1,3 @@
-"""gRPC 转换：一个方法 = 一个工具。
-
-    发现   服务端反射（grpc.reflection.v1alpha）或上传描述文件（FileDescriptorSet，
-           protoc --include_imports --descriptor_set_out）→ 存库（mcp_service.descriptor）
-    参数   请求消息的字段 → JSON Schema（按 proto3 JSON 映射），参数名用 proto 的字段名
-    调用   动态构造请求消息；一元直接返回，服务端流把消息合并成数组（最多 100 条）
-
-映射（mcp_tool.mapping）：{method: "包.服务/方法", stream, request, response}
-
-★ 只支持一元和服务端流：客户端流、双向流标成「不支持」，不能选。
-★ 调用时只用库里的描述，不再反射：服务端改了接口，要管理员「重新发现」。
-★ 连接按（地址, 传输安全, 证书）在进程内复用；描述按服务缓存。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +9,7 @@ from typing import Any
 
 import grpc
 from atlas_netguard import AddressGuard, IPAddress, host_port
-from google.protobuf import (  # noqa: F401  加载常用类型，描述文件没带它们时从默认池取
+from google.protobuf import (  # noqa: F401
     any_pb2,
     descriptor_pb2,
     descriptor_pool,
@@ -88,7 +74,6 @@ _SCALARS = {
     FieldDescriptor.TYPE_STRING: "string",
     FieldDescriptor.TYPE_BYTES: "string",
 }
-#: 常用类型（Well-Known Types）的 JSON 形状
 _WELL_KNOWN: dict[str, dict[str, Any]] = {
     "google.protobuf.Timestamp": {"type": "string", "format": "date-time"},
     "google.protobuf.Duration": {"type": "string", "description": "如 1.5s"},
@@ -126,8 +111,6 @@ def _snake(text: str) -> str:
 
 @dataclass
 class Method:
-    """描述里的一个方法（发现结果，登记前给管理员挑）。"""
-
     service: str
     method: str
     stream: GrpcStream
@@ -154,16 +137,7 @@ class Method:
         }
 
 
-# ───────────────────────────── 连接
-
-
 class Channels:
-    """进程内复用 gRPC 连接。
-
-    pinned：检查过的 IP。给了就连这个 IP，authority（:authority 头）和 TLS 校验的主机名仍是原地址的
-    —— gRPC 自己不再解析域名，检查完 DNS 改了也连不到别处。按 IP 分开复用：域名换了 IP 就建新的。
-    """
-
     def __init__(self) -> None:
         self._rows: dict[tuple[str, str, str, str], grpc.aio.Channel] = {}
 
@@ -210,13 +184,9 @@ class Channels:
         self._rows.clear()
 
 
-# ───────────────────────────── 发现
-
-
 async def reflect(
     channel: grpc.aio.Channel, *, metadata: Sequence[tuple[str, str]], timeout_s: float
 ) -> bytes:
-    """服务端反射 → 序列化的 FileDescriptorSet（含依赖）。"""
     stub = reflection_pb2_grpc.ServerReflectionStub(channel)
     files: dict[str, descriptor_pb2.FileDescriptorProto] = {}
     try:
@@ -302,7 +272,6 @@ def load_pool(data: bytes) -> descriptor_pool.DescriptorPool:
 
 
 def methods(data: bytes) -> list[Method]:
-    """描述里的全部方法（跳过反射、健康检查这类系统服务）。"""
     pool = load_pool(data)
     fds = descriptor_pb2.FileDescriptorSet.FromString(data)
     out: list[Method] = []
@@ -383,12 +352,7 @@ def _single(f: FieldDescriptor, depth: int) -> dict[str, Any]:
     return schema
 
 
-# ───────────────────────────── 调用
-
-
 class Pools:
-    """服务的描述 → DescriptorPool（按描述的哈希缓存）。"""
-
     def __init__(self) -> None:
         self._rows: dict[str, descriptor_pool.DescriptorPool] = {}
 
@@ -410,8 +374,6 @@ async def call(
     *,
     metadata: Sequence[tuple[str, str]],
 ) -> dict[str, Any]:
-    """调一次方法 → MCP 线上格式的 CallToolResult。连不上抛 UpstreamUnavailable，
-    参数不对抛 InvalidArguments；其余 gRPC 错误作为工具错误返回。"""
     request_cls = message_factory.GetMessageClass(pool.FindMessageTypeByName(mapping["request"]))
     response_cls = message_factory.GetMessageClass(pool.FindMessageTypeByName(mapping["response"]))
     try:
@@ -459,8 +421,6 @@ _tracer = trace.get_tracer("atlas_mcpgateway")
 
 
 class GrpcConverter:
-    """扩展点 Upstream 的 gRPC 转换实现。连接、描述池在进程内复用。"""
-
     def __init__(self, *, guard: AddressGuard) -> None:
         self._guard = guard
         self.channels = Channels()
@@ -470,10 +430,6 @@ class GrpcConverter:
         await self.channels.aclose()
 
     async def _channel(self, spec: UpstreamSpec) -> grpc.aio.Channel:
-        """租户的上游：先解析、检查，按检查过的 IP 建连接（地址不行抛 AddressError）。
-
-        平台服务不查。
-        """
         cred = spec.credential
         mtls = cred.type == "mtls"
         address = str(spec.connection["address"])
@@ -492,7 +448,6 @@ class GrpcConverter:
     async def discover(
         self, spec: UpstreamSpec, auth: UpstreamAuth, *, timeout_s: float
     ) -> Discovered:
-        """给了描述文件就解析它，否则服务端反射。"""
         data = spec.descriptor
         if data is None:
             data = await reflect(

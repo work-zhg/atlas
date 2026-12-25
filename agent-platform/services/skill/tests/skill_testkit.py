@@ -1,5 +1,3 @@
-"""技能应用测试的构造工具（不叫 helpers：避免与别处同名模块撞车）。"""
-
 from __future__ import annotations
 
 import io
@@ -38,17 +36,12 @@ def write_dir(tmp: Path, files: dict[str, bytes]) -> Path:
     return tmp
 
 
-# ───────────────────────────────────────────── 租户、运营中心
-
-#: 没指定租户的都在这个租户里（conftest 的夹具默认进入它、HTTP 客户端默认带它）
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
-#: 运营接口的签名密钥（conftest 写进 ATLAS_SKILL_OPS_API_KEY）
 OPS_KEY = "test-ops-key"
 
 
 def ops_signed(request: Any) -> Any:
-    """给一个已构造好的 httpx.Request 加上运营中心的签名和操作人（请求体按实际字节签）。"""
     from uuid import uuid4
 
     from atlas_opsapi import OperatorStamp, sign

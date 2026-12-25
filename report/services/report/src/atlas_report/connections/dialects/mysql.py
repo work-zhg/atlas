@@ -1,16 +1,3 @@
-"""走 MySQL 协议连 FE 查询端口的分析库（aiomysql）：Doris、StarRocks 共用的部分。
-
-    连接、连接池、逐条执行        一样
-    只读                          都没有只读事务：靠只读账号，加上这里只发平台生成的 SELECT；
-                                  每次查询前 SET query_timeout
-    读表结构                      都有 information_schema（带注释）
-    写法                          %s 参数（驱动转义，不由我们拼）；DATE_FORMAT
-
-各自不同的在子类里：怎么认版本、账号能不能写（SHOW GRANTS 的写法）、周的算法、报错怎么认。
-
-★ 驱动会对整条语句做一次 % 格式化（总是传参数元组），所以语句里写死的 % 一律写成 %%。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,7 +15,6 @@ from .base import ColumnInfo, DbError, DbErrorKind, Dialect, Rows, SqlWriter, Ta
 
 __all__ = ["MySqlProtocolDialect", "MySqlWriter"]
 
-#: 时间分组的写法；子类有不同的改自己那份
 BUCKETS = {
     "day": "DATE_FORMAT({c}, '%%Y-%%m-%%d')",
     "week": "DATE_FORMAT(DATE_SUB({c}, INTERVAL WEEKDAY({c}) DAY), '%%Y-%%m-%%d')",
@@ -188,7 +174,6 @@ class MySqlProtocolDialect(Dialect):
         return [ColumnInfo(str(n), str(t), str(c or "")) for n, t, c in rows.rows]
 
     async def grants(self, session: Any) -> list[str]:
-        """SHOW GRANTS 的每一行，拼成一段大写的文本。查不了就当没有。"""
         try:
             rows = await session.fetch("SHOW GRANTS", ())
         except DbError:

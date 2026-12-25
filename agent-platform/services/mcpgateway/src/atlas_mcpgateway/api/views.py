@@ -1,5 +1,3 @@
-"""库里的行 → 接口里的形状。"""
-
 from __future__ import annotations
 
 from ..access.authorization import GrantedScope, GrantScope
@@ -29,7 +27,6 @@ from .schemas import (
     ToolOut,
 )
 
-#: 停用的工具在给 Atlas 的元数据里以这条 issue 出现：Atlas 按「有 issue = 不可用」处理
 DISABLED_ISSUE = "MCP 管理员已停用这个工具"
 
 

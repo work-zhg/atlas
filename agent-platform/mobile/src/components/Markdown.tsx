@@ -1,9 +1,3 @@
-/**
- * Markdown（回答正文、计划、预览）。
- *
- * ★ 用 useMarkdown 拿元素、自己放进 View：默认的 <Markdown> 是一个 FlatList，放进对话列表里会嵌套滚动。
- * ★ 代码块：深色底、横向滑动、右上角复制（同原型）。表格本身可以横向滑动，不撑破屏幕。
- */
 import * as Clipboard from "expo-clipboard";
 import { memo, useMemo, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
@@ -60,9 +54,6 @@ const asideStyles: MarkedStyles = {
   li: { ...styles.li, color: C.ink3, fontSize: F.md, lineHeight: 22 },
 };
 
-/**
- * aside：过程性发言（后面还跟着工具、委派的那段话），弱化显示；最后一段是结论，正常显示。
- */
 export const Markdown = memo(function Markdown({ children, aside = false }: { children: string; aside?: boolean }) {
   const toast = useToast();
   const renderer = useMemo(

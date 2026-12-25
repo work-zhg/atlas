@@ -1,7 +1,3 @@
-/**
- * 输入框里的选择：执行前确认、模型、智能体、电脑和项目目录；回答下面的操作（复制、重新生成、反馈）。
- * 规则同网页（chat-ui 的 ModePicker / ModelPicker，web 的 AgentPicker / DevicePickers / MessageActions）。
- */
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -15,8 +11,6 @@ import { useDeviceChoices, useDeviceProjects, type DeviceChoice } from "@/api/qu
 import { Avatar, Button, IconButton, Sheet, SheetGroup, SheetRow, Tag, useToast } from "@/components/ui";
 import { C, F, MONO, R } from "@/theme";
 import { Pill } from "./Composer";
-
-// ── 执行前确认（审批模式）
 
 export function ModePill({
   value,
@@ -54,8 +48,6 @@ export function ModePill({
     </>
   );
 }
-
-// ── 模型（只换主智能体的模型；列表 = 这个智能体的 Key 能用的模型）
 
 export function ModelPill({
   agentId,
@@ -100,8 +92,6 @@ export function ModelPill({
   );
 }
 
-// ── 智能体（只选，不建不改）
-
 export function AgentSheet({
   open,
   onClose,
@@ -122,7 +112,6 @@ export function AgentSheet({
     const k = q.trim().toLowerCase();
     return k ? agents.filter((a) => a.name.toLowerCase().includes(k) || a.description.toLowerCase().includes(k)) : agents;
   }, [agents, q]);
-  // 最近用过的排前面（last_used_at），默认智能体总在最近使用里
   const recent = filtered
     .filter((a) => a.last_used_at || a.id === defaultId)
     .sort((a, b) => (b.last_used_at ?? "").localeCompare(a.last_used_at ?? ""))
@@ -166,9 +155,6 @@ export function AgentSheet({
   );
 }
 
-// ── 本机 CLI：电脑和项目目录（同网页 DevicePickers）
-
-/** dir 为空 = 新目录（默认项目地址 / 对话 id） */
 export interface DevicePick {
   deviceId?: string;
   dir?: string;
@@ -181,7 +167,6 @@ export function preferredDevice(choices: DeviceChoice[]): DeviceChoice | undefin
 export function useDevicePick(cliType: string | undefined, value: DevicePick, onChange: (p: DevicePick) => void) {
   const choicesQ = useDeviceChoices(cliType);
   const device = choicesQ.data?.find((c) => c.id === value.deviceId);
-  // 还没选、或选的那台不能用了：换成首选
   useEffect(() => {
     if (choicesQ.data && !device?.selectable) {
       const next = preferredDevice(choicesQ.data);
@@ -262,8 +247,6 @@ export function DeviceSheet({
   );
 }
 
-// ── 回答下面的操作
-
 export function MessageActions({
   threadId,
   messageId,
@@ -297,7 +280,6 @@ export function MessageActions({
         color={mine?.rating === "down" ? C.primary : C.ink4}
         onPress={() => {
           if (mine?.rating === "down") return rate(null);
-          // 先记下「没帮助」，原因可选：直接关掉也不丢这次反馈
           rate("down");
           setReasons([]);
           setComment("");

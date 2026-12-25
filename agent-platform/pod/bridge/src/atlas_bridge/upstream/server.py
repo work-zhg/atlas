@@ -1,15 +1,3 @@
-"""UpstreamServer：监听、握手鉴权、健康检查、连接取代（Bridge 设计 §4.3 · §8.2 · §8.5）。
-
-握手前（``process_request``）按顺序检查，全部在升级之前完成：
-  /healthz、/readyz  → 直接回 HTTP，不升级（健康检查不在日志里留下连接噪音）。
-                       响应头带 X-Session-Id：一个 Pod 里按会话起多个 bridge，
-                       拉起方据此确认端口上的是不是自己会话的那个
-  路径               → 只有 /host 可以升级，其余 404
-  token              → 常数时间比较，失败 401
-  X-Session-Id       → 必须等于本 Pod 的会话，失败 403（旧名 X-Atlas-Session 过渡一个版本）
-  子协议             → server 报出的版本里没有 bridge 支持的，426
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -52,7 +40,6 @@ class UpstreamServer:
         self._listen = (listen_host, listen_port)
         self._max_message_bytes = max_message_bytes
         self._server: Server | None = None
-        #: 当前连接。一个会话同一时刻只有一条（§4.3）
         self.current: UpstreamConnection | None = None
 
     @property
@@ -66,7 +53,7 @@ class UpstreamServer:
             *self._listen,
             subprotocols=[SUBPROTOCOL_V1],  # type: ignore[list-item]
             process_request=self._process_request,
-            compression=None,  # 集群内带宽充足，压缩只增加 CPU 与内存
+            compression=None,
             max_size=self._max_message_bytes,
             server_header=None,
         )
@@ -78,8 +65,6 @@ class UpstreamServer:
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
-
-    # ------------------------------------------------------------------ 握手
 
     def _process_request(self, conn: ServerConnection, request: Request) -> Response | None:
         path = request.path.split("?", 1)[0]
@@ -120,8 +105,6 @@ class UpstreamServer:
         if scheme.lower() != "bearer" or not token:
             return False
         return hmac.compare_digest(token.strip().encode(), self._token)
-
-    # ------------------------------------------------------------------ 连接
 
     async def _handler(self, ws: ServerConnection) -> None:
         conn = UpstreamConnection(ws, self._host, self._outbox)

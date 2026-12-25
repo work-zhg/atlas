@@ -1,16 +1,3 @@
-"""可插拔 Redis 中间件拦截器链（c4-model/infra-platform/code-redis.html）。
-
-参考 Go go-redis 的 Hook 链设计：每次单命令、Pipeline 或脚本执行都封装成 CommandContext，
-按「外 → 内」顺序穿过中间件栈：
-
-    GuardMiddleware → TelemetryMiddleware → ResilienceMiddleware → 底层连接池
-
-★ 为什么按这个顺序：
-  1. Guard 在最外层：危险命令 / 超大写入立刻拒绝，既不记入慢日志，也不触发熔断器计数；
-  2. Telemetry 包着 Resilience：指标和 Span 记录的是调用方感知到的真实端到端耗时与成败；
-  3. Resilience 在最内层：最贴近网络传输，负责幂等读瞬断重试与熔断短路。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,10 +26,8 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: Fail-Open 短路或降级时返回的哨兵：由上层原语识别并转为各自安全的降级值
 FAIL_OPEN_FALLBACK: Any = object()
 
-#: 禁止在业务路径执行的危险命令
 DEFAULT_FORBIDDEN_COMMANDS: frozenset[str] = frozenset(
     {
         "KEYS",
@@ -57,7 +42,6 @@ DEFAULT_FORBIDDEN_COMMANDS: frozenset[str] = frozenset(
     }
 )
 
-#: 明确幂等、且可在瞬时断连时安全重试一次的只读命令
 IDEMPOTENT_READ_COMMANDS: frozenset[str] = frozenset(
     {
         "GET",
@@ -80,7 +64,6 @@ IDEMPOTENT_READ_COMMANDS: frozenset[str] = frozenset(
     }
 )
 
-#: 判定为传输层故障、计入熔断器的异常集合
 _TRANSPORT_ERRORS = (RedisConnectionError, RedisTimeoutError, TimeoutError, OSError)
 
 
@@ -93,7 +76,6 @@ def _arg_bytes(value: Any) -> int:
 
 
 def estimate_payload_bytes(command: str, args: Sequence[Any]) -> int:
-    """估算单次命令写入载荷大小（只统计可能带大 value 的写命令，避免读路径白算）。"""
     if command in IDEMPOTENT_READ_COMMANDS:
         return 0
     return sum(_arg_bytes(a) for a in args)
@@ -101,8 +83,6 @@ def estimate_payload_bytes(command: str, args: Sequence[Any]) -> int:
 
 @dataclass(slots=True)
 class CommandContext:
-    """穿过拦截器链的命令上下文。"""
-
     service: str
     command: str
     args: tuple[Any, ...] = ()
@@ -119,14 +99,10 @@ NextCall = Callable[[CommandContext], Awaitable[Any]]
 
 
 class RedisMiddleware(Protocol):
-    """中间件协议：接收上下文和下游回调，返回执行结果。"""
-
     async def __call__(self, ctx: CommandContext, call_next: NextCall) -> Any: ...
 
 
 class GuardMiddleware:
-    """执行前护栏：拦截危险命令、对大写入告警或硬拒绝。"""
-
     def __init__(
         self,
         *,
@@ -180,11 +156,6 @@ def _try_get_tracer() -> Any | None:
 
 
 class TelemetryMiddleware:
-    """统一可观测：OTel Span（可选）、慢命令日志与进程内指标计数。
-
-    ★ 只记脱敏后的 key_pattern，绝不把 args / value 放进日志或 Span，避免敏感凭据泄露与基数爆炸。
-    """
-
     def __init__(self, *, slow_ms: float = 50.0, enable_otel: bool = True) -> None:
         self._slow_ms = slow_ms
         self._tracer = _try_get_tracer() if enable_otel else None
@@ -238,12 +209,6 @@ class TelemetryMiddleware:
 
 
 class CircuitBreaker:
-    """轻量单进程熔断器（CLOSED → OPEN → HALF_OPEN）。
-
-    ★ 目的不是替 Redis 做 HA，而是在 Redis 不可达时避免所有软状态请求（限流、缓存、广播）
-      全部卡满 2s 超时，拖垮整个 FastAPI 工作进程。
-    """
-
     def __init__(
         self,
         *,
@@ -268,7 +233,6 @@ class CircuitBreaker:
         return self._state
 
     def before_call(self) -> None:
-        """判断是否放行；开启期间直接抛 CircuitOpen。"""
         now = self._clock()
         if self._state == "open":
             elapsed = now - self._opened_at
@@ -305,8 +269,6 @@ class CircuitBreaker:
 
 
 class ResilienceMiddleware:
-    """故障韧性：幂等读瞬断单次重试 + 熔断器 + Fail-Open / Fail-Closed 分流。"""
-
     def __init__(
         self,
         breaker: CircuitBreaker,
@@ -356,6 +318,5 @@ class ResilienceMiddleware:
                 self.breaker.on_success()
                 return result
 
-        # 理论上不可达，兜底满足类型检查
         assert last_exc is not None
         raise RedisUnavailable(f"Redis {ctx.command} 失败：{last_exc}") from last_exc

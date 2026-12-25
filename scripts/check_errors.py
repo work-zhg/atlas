@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""错误码的检查，进 CI：代码里抛的、登记的、前端判断的，三边一致。
-
-    python scripts/check_errors.py
-
-每个后端服务会回哪些错误码登记在它的 errors.py 的 CATALOG 里（atlas_servicekit.ErrorCatalog）。
-
-    抛了没登记      前端不知道有这个码，接口说明里也没有
-    登记了没人抛    删掉
-    前端判断的码    哪个服务都没登记：名字写错了，或后端已经改名，那段处理永远走不到
-
-只看代码、不运行。由别处传进来的码（转发另一个服务的）看不出来，那些由单元测试发现：
-回了没登记的码，用例失败（infra-platform/testing/unit_env.py）。
-"""
 
 from __future__ import annotations
 
@@ -27,12 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 CODE = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)*")
-#: 错误类里写错误码的类属性
 _CODE_ATTRS = {"code", "default_code"}
-#: 前端：error.code === "X"、e.code !== "X"。failure.code 是一张图、一项结果自己的失败原因，
-#: 写在成功的响应里，不是接口的错误码
 _COMPARED = re.compile(r"(?<!failure)\.code\s*[!=]==\s*\"([A-Z][A-Z0-9_]+)\"")
-#: 前端自己造的，不是服务回的
 _MADE_BY_FRONTEND = {"SSE_REJECTED"}
 
 _KIT = Path("infra-platform/libs/servicekit/src/atlas_servicekit/errors.py")
@@ -58,7 +41,6 @@ def _text(node: ast.AST | None) -> str:
 
 
 def _keys(tree: ast.Module, variable: str) -> dict[str, int]:
-    """模块里叫这个名字的字典（或 ErrorCatalog({...})）写了哪些键：键 → 行号。"""
     for node in tree.body:
         if isinstance(node, ast.Assign):
             target, value = node.targets[0], node.value
@@ -90,7 +72,6 @@ class Source:
 
 
 def error_classes(sources: list[Source]) -> set[str]:
-    """名字：直接或间接继承 Exception 的类。"""
     parents = {c.name: {_name(b) for b in c.bases} for s in sources for c in s.classes}
     known = {"Exception", "RuntimeError", "ValueError", "AppError", "LookupError"}
     while found := {name for name, bases in parents.items() if bases & known} - known:
@@ -99,7 +80,6 @@ def error_classes(sources: list[Source]) -> set[str]:
 
 
 def raised(source: Source, errors: set[str]) -> Iterator[tuple[str, int]]:
-    """这个文件里写出来的错误码：错误类的属性、造错误时给的参数、直接写的响应体。"""
     for cls in source.classes:
         if cls.name not in errors:
             continue
@@ -108,7 +88,6 @@ def raised(source: Source, errors: set[str]) -> Iterator[tuple[str, int]]:
                 target = stmt.targets[0] if isinstance(stmt, ast.Assign) else stmt.target
                 if _name(target) in _CODE_ATTRS:
                     yield _text(stmt.value), stmt.lineno
-    # raise 后面的一律算：类是变量的（raise cls("X", …)）按名字认不出来
     thrown = {id(n.exc) for n in ast.walk(source.tree) if isinstance(n, ast.Raise)}
     for node in ast.walk(source.tree):
         if not isinstance(node, ast.Call):
@@ -149,7 +128,6 @@ def services(errors: set[str], sources: list[Source]) -> list[Service]:
 
 
 def _mentions(sources: list[Source]) -> dict[str, set[Path]]:
-    """每个词在哪些文件里出现过（不分大小写）：判断登记的码还有没有人用。"""
     out: dict[str, set[Path]] = {}
     for source in sources:
         for node in ast.walk(source.tree):
@@ -159,7 +137,6 @@ def _mentions(sources: list[Source]) -> dict[str, set[Path]]:
 
 
 def _kinds(sources: list[Source]) -> set[str]:
-    """错误类的 kind（运行事件里用的小写原因）：在请求里抛出来时，换成大写当错误码。"""
     return {
         _text(stmt.value).upper()
         for source in sources
@@ -170,7 +147,6 @@ def _kinds(sources: list[Source]) -> set[str]:
 
 
 def backend_problems(found: list[Service], sources: list[Source], shared: set[str]) -> list[str]:
-    """shared：每个服务都能回、不用自己登记的。"""
     out: list[str] = []
     mentions, kinds = _mentions(sources), _kinds(sources)
     for service in found:

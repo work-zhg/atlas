@@ -1,13 +1,3 @@
-"""一个 OpenSandbox lifecycle server 的 HTTP 客户端和翻译（防腐层）。
-
-CreateSpec → 创建请求体（secret_env 和令牌并进 env、timeout 写 null、PVC 不自动建），返回的 JSON
-→ 状态和 id；404 在查询里翻成「不在」、在删除里算成功；列表自动翻页。
-
-★ 不用官方 SDK：接口少、版本固定、语义可控；SDK 的执行路径是前台 SSE，而命令必须走后台模式。
-★ 每个请求一个 AsyncClient：lifecycle 调用都在建、回收这种低频路径上，连接池的收益不抵「进程级
-  共享客户端在多事件循环下」的麻烦。
-"""
-
 from __future__ import annotations
 
 import urllib.parse
@@ -33,13 +23,10 @@ __all__ = [
 ]
 
 API_KEY_HEADER = "OPEN-SANDBOX-API-KEY"
-#: execd 读访问令牌的环境变量（每个沙箱都会注入 execd，不设令牌就是无鉴权的命令执行入口）
 EXECD_TOKEN_ENV = "EXECD_ACCESS_TOKEN"
 
 
 class LifecycleError(RuntimeError):
-    """lifecycle server 不可达，或拒绝了请求。消息原样带给模型和用户（配额、镜像这类原因）。"""
-
     def __init__(self, message: str, *, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
@@ -47,19 +34,12 @@ class LifecycleError(RuntimeError):
 
 @dataclass(frozen=True)
 class Endpoint:
-    """沙箱里某个端口的地址，加访问它必须带的请求头（如 egress 的 OPENSANDBOX-EGRESS-AUTH）。
-
-    不含令牌。
-    """
-
     url: str
     headers: Mapping[str, str]
 
 
 @dataclass(frozen=True)
 class RemoteSandbox:
-    """OpenSandbox 上的一个沙箱，按它报的样子。"""
-
     external_id: str
     state: SandboxState
     labels: Mapping[str, str]
@@ -87,22 +67,15 @@ class LifecycleServer:
     def base_url(self) -> str:
         return self._base
 
-    # ------------------------------------------------------------------ 沙箱
-
     async def create(
         self, spec: CreateSpec, *, access_token: SecretStr, service_token: SecretStr | None
     ) -> RemoteSandbox:
-        """建沙箱。server 等到可用（或失败）才返回。
-
-        所以超时要盖过它的 sandbox_create_timeout_seconds。
-        """
         body = await self._json(
             "POST", "/sandboxes", json=request_body(spec, access_token, service_token)
         )
         return _remote(body)
 
     async def get(self, external_id: str) -> RemoteSandbox | None:
-        """None = 已经不在（删除完成后 GET 回 404）。"""
         try:
             return _remote(await self._json("GET", f"/sandboxes/{external_id}"))
         except LifecycleError as exc:
@@ -111,7 +84,6 @@ class LifecycleServer:
             raise
 
     async def list(self, labels: Mapping[str, str]) -> list[RemoteSandbox]:
-        """按标签过滤（它们就是 BatchSandbox / Pod 的 label），自动翻页。"""
         query = urllib.parse.quote(urllib.parse.urlencode(dict(labels)))
         items: list[RemoteSandbox] = []
         page = 1
@@ -123,7 +95,6 @@ class LifecycleServer:
             page += 1
 
     async def delete(self, external_id: str) -> None:
-        """幂等：已经不在也算成功。"""
         try:
             await self._call("DELETE", f"/sandboxes/{external_id}")
         except LifecycleError as exc:
@@ -131,13 +102,10 @@ class LifecycleServer:
                 raise
 
     async def endpoint(self, external_id: str, port: int) -> Endpoint:
-        """集群内直连的地址（Pod IP:端口）和访问它要带的请求头。"""
         body = await self._json("GET", f"/sandboxes/{external_id}/endpoints/{port}")
         address = str(body["endpoint"])
         url = address if "://" in address else f"http://{address}"
         return Endpoint(url, {str(k): str(v) for k, v in (body.get("headers") or {}).items()})
-
-    # ------------------------------------------------------------------ 内部
 
     async def _json(self, method: str, path: str, **kw: Any) -> dict[str, Any]:
         return (await self._call(method, path, **kw)).json()
@@ -165,7 +133,6 @@ class LifecycleServer:
 def request_body(
     spec: CreateSpec, access_token: SecretStr, service_token: SecretStr | None
 ) -> dict[str, Any]:
-    """CreateSpec + 令牌 → POST /v1/sandboxes 的请求体。"""
     env = dict(spec.env)
     env.update({k: v.get_secret_value() for k, v in spec.secret_env.items()})
     env[EXECD_TOKEN_ENV] = access_token.get_secret_value()
@@ -177,13 +144,12 @@ def request_body(
     limits = {"cpu": r.cpu_limit, "memory": r.memory_limit}
     requests = {"cpu": r.cpu_request, "memory": r.memory_request}
     if r.ephemeral_storage_limit:
-        # 请求给 0：只防写满节点、不占调度（不给的话 K8s 把请求补成等于上限）
         limits["ephemeral-storage"] = r.ephemeral_storage_limit
         requests["ephemeral-storage"] = "0"
     return {
         "image": {"uri": spec.image},
         "entrypoint": list(spec.entrypoint),
-        "timeout": None,  # 不自动过期：回收由 Atlas 做
+        "timeout": None,
         "resourceLimits": limits,
         "resourceRequests": requests,
         "env": env,

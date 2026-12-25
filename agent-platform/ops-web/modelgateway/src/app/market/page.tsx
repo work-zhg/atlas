@@ -1,19 +1,5 @@
 "use client";
 
-/**
- * 模型市场（agent-platform/doc/design/model-market-design.html）：平台提供给企业的模型。上游（地址、
- * 密钥）只在这里，企业只看得到模型名和能力；企业的模型管理员从市场添加，标了「开通时默认添加」的，
- * 新开通的企业自动添加。
- *
- *   下架   不再给新企业，已添加的照常用（同技能市场）
- *   停用   所有企业马上不能用：上游出问题、紧急止损
- *   撤回   只收回一个企业的：在「企业添加的模型」页
- *
- * ★ 模型是引用不是拷贝：换上游改一处，所有企业马上走新的上游；没有版本，换代用「上架新模型 + 下架旧的」。
- * ★ 模型名全平台唯一：已有企业登记了同名模型时不能上架。
- * ★ 参数要登记：登记了什么，企业的调用方就能传什么；上游是哪家厂商、用哪种写法写成它的字段，
- *   在「上游」里选参数写法（写法本身在「参数写法」页维护）。
- */
 import { DataTable, ErrorBox, errorText, Icon, PageHead, useDebounced } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Drawer, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Tag, Tooltip } from "antd";
@@ -555,7 +541,6 @@ function MarketForm({ system, model: m, onClose, onSaved }: { system: string; mo
       provider: v.provider,
       endpoints: v.format ? { [v.format]: (v.endpoint ?? "").trim() } : {},
       upstream_model: v.upstream_model.trim(),
-      // 编辑时留空 = 不改
       ...(v.secret ? { secret: v.secret } : m ? {} : { secret: "" }),
       egress: v.egress,
       first_content_timeout_s: m?.upstream.first_content_timeout_s ?? null,

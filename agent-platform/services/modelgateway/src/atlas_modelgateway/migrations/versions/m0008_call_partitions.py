@@ -20,7 +20,6 @@ down_revision = "m0007"
 branch_labels = None
 depends_on = None
 
-# ★ SECURITY DEFINER：以函数属主的身份跑。search_path 写死，调用的人改不了它去找别处的同名表
 _ENSURE = """
 CREATE FUNCTION gw_call_partitions_ensure(p_from date, p_months int) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$

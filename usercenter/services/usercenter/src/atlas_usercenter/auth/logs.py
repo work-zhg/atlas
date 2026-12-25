@@ -1,5 +1,3 @@
-"""登录记录（uc_login_log）：每次尝试都记，企业代码不对的也记（这时没有企业）。"""
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -35,7 +33,6 @@ class LoginLogs:
         )
 
     async def of(self, uuid: UUID, page: Page) -> tuple[list[LoginLog], int]:
-        """最近 90 天的登录记录、一共多少条。"""
         since = utcnow() - timedelta(days=90)
         mine = (LoginLog.user_uuid == uuid, LoginLog.occurred_at >= since)
         total = await self.session.scalar(select(func.count()).select_from(LoginLog).where(*mine))

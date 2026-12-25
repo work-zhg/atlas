@@ -1,18 +1,3 @@
-"""ResultCache：取数结果缓存和查询合并（c4-model/report/code-query.html）。
-
-    atlas:report:t:{企业}:q:{数据集}:v{版本}:{摘要}    结果，留 query.cache_ttl_s 秒
-    atlas:report:t:{企业}:qf:{数据集}:v{版本}:{摘要}   合并锁：同一条查询同时只有一个人去查
-
-摘要 = 取数定义 + 条件 + 对比方式 + 条数上限的 sha256。键带数据集版本：改了口径，
-下一次取数就换了键。
-
-★ 第一期没有行级权限：能看这个数据集的人，同样的条件查出来的数一定一样，所以本企业里共用；
-  缓存只在判过「这个人能看」之后才用（取数服务保证顺序）。
-★ 光有缓存挡不住同时到达的请求：9 点 100 人一起打开，大家同时没命中会一起打到库上。拿不到合并锁的
-  等拿到锁的人把结果放进来；等到超时还没有就自己查。进程里也先合并一次，少打几次 Redis。
-★ Redis 不可用时当作没命中、不合并：取数照常，只是多查几次库。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,7 +19,6 @@ from .model import Scalar
 
 __all__ = ["ResultCache", "digest", "jsonable"]
 
-#: 只放开自己拿的锁（锁过期后被别人拿了就不动）
 _RELEASE = (
     "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
 )
@@ -45,7 +29,6 @@ T = TypeVar("T")
 
 
 def jsonable(v: Any) -> Scalar:
-    """库里取回来的值 → JSON 能放的值（金额 Decimal 变小数，日期变 ISO 文本）。"""
     if v is None or isinstance(v, bool | int | str):
         return v
     if isinstance(v, float):
@@ -85,7 +68,6 @@ class ResultCache:
         dump: Callable[[T], Any],
         load: Callable[[Any], T],
     ) -> tuple[T, bool]:
-        """→ (结果, 是否命中缓存)。refresh：跳过缓存重新查（「刷新」），查完照样放进去。"""
         d = digest(key_payload)
         key = self._keys.key(dataset, f"v{version}", d, tenant=tenant)
         if ttl_s <= 0 or self._redis is None:
@@ -94,7 +76,6 @@ class ResultCache:
             hit = await self._get(key)
             if hit is not None:
                 return load(hit), True
-        # 进程里同一个键已经有人在查：等它
         mine = self._inflight.get(key)
         if mine is not None:
             return load(await asyncio.shield(mine)), True
@@ -146,7 +127,6 @@ class ResultCache:
                 hit = await self._get(key)
                 if hit is not None:
                     return load(hit), True
-            # 拿锁的人没放进来（失败了、超时了）：自己查
         try:
             value = await run()
             await self._put(key, dump(value), ttl_s)

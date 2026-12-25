@@ -1,13 +1,3 @@
-"""沙箱基座 · 生命周期（改造计划 B2，c4-model/agent/sandbox/code-sandbox-base-lifecycle.html）。
-
-值对象      CreateSpec / Labels 构造时校验、policy_json 总是写出 defaultAction、状态分组
-模板        TemplatePolicy 的准入规则；SandboxTemplates 新建、修订、发布、查漂移
-实例        OpenSandboxRuntime 对着假 OpenSandbox 和真数据库：先登记再建、同一 uuid 只建一次、
-            崩在「建好」和「回填」之间按标签找回、建失败清理、刷新状态只在变化时记事件、
-            destroy 必须带原因、对账删掉没有登记的实例（存量沙箱也在其中）
-令牌        交 KMS 加密存、用时才解、迁移命令搬旧列、轮换后换新
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -64,8 +54,6 @@ spec:
         - name: sandbox
 """
 
-# ──────────────────────────────────────────────── 值对象
-
 
 def _spec(template: str = "t", **kw: Any) -> CreateSpec:
     base: dict[str, Any] = {
@@ -101,7 +89,6 @@ def test_create_spec_requires_a_network_policy_and_distinct_env_names() -> None:
 
 
 def test_policy_json_always_writes_the_default_action() -> None:
-    """★ sidecar 把 networkPolicy: {} 当全拒绝，规范却写着全放行：默认动作必须显式。"""
     assert policy_json(NetworkPolicy.allow_all()) == {"networkPolicy": {"defaultAction": "allow"}}
     body = policy_json(NetworkPolicy.deny_all().allowing("pypi.org").with_credentials())
     assert body == {
@@ -135,13 +122,11 @@ def test_request_body_merges_secrets_and_both_tokens_into_env() -> None:
 
 
 def test_request_body_caps_ephemeral_storage_without_reserving_it() -> None:
-    """根可写：容器层设上限防写满节点；请求给 0，否则 K8s 把请求补成等于上限、沙箱多了调度不上。"""
     body = request_body(
         _spec(resources=Resources("100m", "2", "512Mi", "4Gi", "10Gi")), SecretStr("exec"), None
     )
     assert body["resourceLimits"] == {"cpu": "2", "memory": "4Gi", "ephemeral-storage": "10Gi"}
     assert body["resourceRequests"] == {"cpu": "100m", "memory": "512Mi", "ephemeral-storage": "0"}
-    # 不设就不带：和以前的请求体一样
     plain = request_body(_spec(), SecretStr("exec"), None)
     assert "ephemeral-storage" not in plain["resourceLimits"]
 
@@ -153,9 +138,6 @@ def test_state_groups_keep_unknown_states_out_of_every_group() -> None:
     weird = SandboxState.parse("Hibernating")
     assert weird is SandboxState.UNKNOWN
     assert not (weird.usable or weird.settling or weird.leaving or weird.broken)
-
-
-# ──────────────────────────────────────────────── 模板
 
 
 @pytest.mark.parametrize(
@@ -183,7 +165,6 @@ def test_template_policy_requires_one_sandbox_container_with_seccomp() -> None:
 
 
 def test_seeded_templates_pass_the_policy() -> None:
-    """迁移 0035 的种子（也是首次部署写 ConfigMap 的来源）本身得合规。"""
     from importlib import resources
 
     seed = resources.files("atlas_agent.sandbox.base.lifecycle").joinpath("seed")
@@ -206,7 +187,6 @@ class FakePublisher:
 
 @pytest.fixture
 async def scratch_templates() -> AsyncIterator[list[str]]:
-    """用例自己建的模板 code：结束时删掉（种子模板不动）。"""
     codes: list[str] = []
     yield codes
     async with get_sessionmaker()() as session:
@@ -231,7 +211,7 @@ async def test_templates_are_revised_in_the_db_and_published_explicitly(
         assert (
             await templates.revise(code, GOOD + "      enableServiceLinks: false\n", by=ADMIN) == 2
         )
-        assert publisher.published == []  # 修订只改数据库
+        assert publisher.published == []
 
         published = await templates.publish(code, by=ADMIN)
         assert published.published_version == 2
@@ -285,9 +265,6 @@ async def test_kube_publisher_writes_the_configmap_and_rolls_the_server() -> Non
     assert await publisher.live_sha("sbx") == template.sha()
 
 
-# ──────────────────────────────────────────────── 实例
-
-
 @pytest.fixture
 def fake(tmp_path: Path) -> Iterator[FakeOpenSandbox]:
     f = FakeOpenSandbox(tmp_path)
@@ -304,7 +281,6 @@ async def redis() -> AsyncIterator[Any]:
 
 @pytest.fixture
 async def template() -> AsyncIterator[SandboxTemplate]:
-    """一个已发布的模板，绑定到假 OpenSandbox 那个 server。"""
     code = f"t-{uuid4().hex[:8]}"
     row = SandboxTemplate(
         code=code,
@@ -356,9 +332,8 @@ async def test_launch_registers_first_then_creates_with_the_sandbox_label(
     inst = await rt.launch(sid, _spec(template.code, service_token_env="BRIDGE_TOKEN"))
     [sb] = fake.created
     assert inst.external_id == sb.id and inst.usable()
-    assert inst.template_version == 3  # 建时模板的已发布版本
+    assert inst.template_version == 3
     assert sb.metadata["atlas.sandbox"] == str(sid) and sb.metadata["atlas.managed"] == "true"
-    # ★ 两个令牌分开：execd 令牌不出基座，交出去的只有服务令牌
     service = await rt.service_token(sid)
     assert service is not None and sb.spec["env"]["BRIDGE_TOKEN"] == service.get_secret_value()
     access = await rt.access(sid)
@@ -383,7 +358,6 @@ async def test_the_same_uuid_creates_only_once(
 async def test_a_crash_between_create_and_backfill_is_adopted_by_label(
     fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
 ) -> None:
-    """验收（B2）：进程崩在「建好」和「回填」之间，下一次用同一个 uuid 只建一个。"""
     rt = _runtime(fake, redis, template)
     sid = uuid7()
     original = rt._created
@@ -396,7 +370,7 @@ async def test_a_crash_between_create_and_backfill_is_adopted_by_label(
         await rt.launch(sid, _spec(template.code))
     assert len(fake.created) == 1
     row = await rt.get(sid)
-    assert row is not None and row.external_id is None  # 登记在，id 没回填
+    assert row is not None and row.external_id is None
 
     rt._created = original  # type: ignore[method-assign]
     inst = await rt.launch(sid, _spec(template.code))
@@ -434,7 +408,7 @@ async def test_refresh_records_only_state_changes_and_forgets_vanished_sandboxes
     inst = await rt.launch(sid, _spec(template.code))
     await rt.get(sid)
     await rt.get(sid)
-    assert await _events(sid) == ["registered", "created"]  # 状态没变：不记
+    assert await _events(sid) == ["registered", "created"]
     fake.sandboxes[inst.external_id or ""].state = "Failed"
     refreshed = await rt.get(sid)
     assert refreshed is not None and refreshed.sandbox_state is SandboxState.FAILED
@@ -450,7 +424,6 @@ async def test_refresh_records_only_state_changes_and_forgets_vanished_sandboxes
 async def test_list_asks_each_server_once(
     fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
 ) -> None:
-    """列全部登记：每个 server 列一次；列表里没有的才单独确认，确认不在了去掉登记。"""
     rt = _runtime(fake, redis, template)
     rows = [await rt.launch(uuid7(), _spec(template.code)) for _ in range(4)]
     fake.sandboxes[rows[1].external_id or ""].state = "Failed"
@@ -485,10 +458,6 @@ async def test_destroy_takes_a_reason_and_is_idempotent(
 async def test_reconcile_deletes_unregistered_sandboxes_including_legacy_ones(
     fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
 ) -> None:
-    """验收（B2）：对账删掉没有登记的实例，存量沙箱（旧标签、没有 atlas.sandbox）也在其中。
-
-    生命周期日志是租户表：带租户标签的孤儿记一条；多租户之前建的存量沙箱不知道租户，照删、不记。
-    """
     rt = _runtime(fake, redis, template)
     keep = await rt.launch(uuid7(), _spec(template.code))
     assert fake.sandboxes[keep.external_id].metadata["atlas.tenant"] == TEST_TENANT
@@ -506,7 +475,7 @@ async def test_reconcile_deletes_unregistered_sandboxes_including_legacy_ones(
     )
     other = fake.add({"metadata": {"app": "not-ours"}})
 
-    with TenantScope.system(SystemReason.SWEEP):  # 维护者在系统范围里对账
+    with TenantScope.system(SystemReason.SWEEP):
         report = await rt.reconcile()
     assert sorted(report.removed_remote) == sorted([legacy.id, stray.id])
     assert set(fake.sandboxes) == {keep.external_id, other.id}
@@ -534,7 +503,7 @@ async def test_reconcile_adopts_a_registration_whose_sandbox_was_built(
     with pytest.raises(RuntimeError):
         await rt.launch(built, _spec(template.code))
     rt._created = original  # type: ignore[method-assign]
-    async with get_sessionmaker()() as session:  # 登记了、根本没建出来的
+    async with get_sessionmaker()() as session:
         session.add(
             SandboxInstance.register(
                 lost,
@@ -548,7 +517,7 @@ async def test_reconcile_adopts_a_registration_whose_sandbox_was_built(
 
     report = await rt.reconcile()
     assert report.adopted == [built]
-    assert lost not in report.removed_registrations  # 还年轻：可能正在建
+    assert lost not in report.removed_registrations
     clock["now"] += timedelta(minutes=5)
     report = await rt.reconcile()
     assert report.removed_registrations == [lost]
@@ -567,10 +536,6 @@ async def test_purge_history_drops_old_events_only(
     assert await rt.history(sid) == []
 
 
-# ──────────────────────────────────────────────── 令牌交 KMS（design-kms.html 接入 3、4）
-# KMS 是 conftest 里的 LOCAL_KMS：登记时加密、用时才解、迁移命令搬旧列、轮换后换新
-
-
 async def _token_row(sandbox_uuid: UUID) -> SandboxInstance:
     async with get_sessionmaker()() as session:
         row = await session.scalar(
@@ -586,7 +551,6 @@ async def _kms_plain(ciphertext: str | None) -> str:
 
 
 def _kms_version(ciphertext: str | None) -> int:
-    """kms:v1:<编码>:<版本>:<正文>"""
     assert ciphertext
     return int(ciphertext.split(":")[3])
 
@@ -600,12 +564,10 @@ async def test_tokens_are_sealed_and_revealed_when_used(
     [sb] = fake.created
 
     row = await _token_row(sid)
-    # 登记里只有 KMS 密文
     prefix = f"kms:v1:{SANDBOX_TOKEN_KEY}:"
     assert row.access_token_kms and row.access_token_kms.startswith(prefix)
     assert row.service_token_kms and row.service_token_kms.startswith(prefix)
     assert row.legacy_access_token is None and row.legacy_service_token is None
-    # 建沙箱、取令牌时解开：和 OpenSandbox 拿到的一致
     assert await _kms_plain(row.access_token_kms) == sb.token
     service = await rt.service_token(sid)
     assert service is not None and service.get_secret_value() == sb.spec["env"]["BRIDGE_TOKEN"]
@@ -615,13 +577,11 @@ async def test_tokens_are_sealed_and_revealed_when_used(
 async def test_kms_denied_fails_the_access(
     fake: FakeOpenSandbox, redis: Any, template: SandboxTemplate
 ) -> None:
-    # 这个测试单独用一个版本：停用它不影响别的测试
     version = LOCAL_KMS.rotate(SANDBOX_TOKEN_KEY)
     sid = uuid7()
     await _runtime(fake, redis, template).launch(sid, _spec(template.code))
     LOCAL_KMS.disable(SANDBOX_TOKEN_KEY, version)
     try:
-        # 新的运行时：缓存里还没有解过的
         with pytest.raises(LifecycleError, match="沙箱令牌取不到"):
             await _runtime(fake, redis, template, kms=KmsClient(LOCAL_KMS)).access(sid)
     finally:
@@ -636,7 +596,6 @@ async def test_kms_migrate_moves_legacy_columns(
     await rt.launch(sid, _spec(template.code, service_token_env="BRIDGE_TOKEN"))
     [sb] = fake.created
     bridge = sb.spec["env"]["BRIDGE_TOKEN"]
-    # 回到迁移前：两个令牌都是旧列里的明文
     async with get_sessionmaker()() as session:
         await session.execute(
             update(SandboxInstance)
@@ -650,16 +609,15 @@ async def test_kms_migrate_moves_legacy_columns(
         )
         await session.commit()
 
-    # 新代码在新列为空时读旧列：先发版、后跑命令，沙箱照常用
     assert (await rt.access(sid)).token.get_secret_value() == sb.token
 
     kms = KmsClient(LOCAL_KMS)
     assert await migrate_sandbox_tokens(kms, get_sessionmaker()) == (1, 0)
-    assert await migrate_sandbox_tokens(kms, get_sessionmaker()) == (0, 0)  # 可以重复跑
+    assert await migrate_sandbox_tokens(kms, get_sessionmaker()) == (0, 0)
     row = await _token_row(sid)
     assert await _kms_plain(row.access_token_kms) == sb.token
     assert await _kms_plain(row.service_token_kms) == bridge
-    assert row.legacy_access_token is not None  # 旧列先留着，下个版本删
+    assert row.legacy_access_token is not None
     assert (await rt.access(sid)).token.get_secret_value() == sb.token
     service = await rt.service_token(sid)
     assert service is not None and service.get_secret_value() == bridge

@@ -1,8 +1,3 @@
-"""DataObjectRegistry：读写 mcp_data_object —— 在用户中心登记过哪些数据对象。
-
-授权据此知道某个工具要先登记还是直接授权、增删所有者时要同步哪些对象，不用逐个问用户中心。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
@@ -21,7 +16,6 @@ class DataObjectRegistry:
         self._s = session
 
     async def tools_of(self, services: Collection[UUID]) -> list[McpDataObject]:
-        """这些服务登记过的工具对象（McpTool）。"""
         return list(
             await self._s.scalars(
                 select(McpDataObject)
@@ -42,7 +36,6 @@ class DataObjectRegistry:
         )
 
     async def add(self, data_code: str, objects: Mapping[str, UUID]) -> None:
-        """记下登记过的数据对象：{数据标识: 服务}。已经记过的跳过。"""
         known = {o.data_id for o in await self.find(data_code, objects)}
         self._s.add_all(
             McpDataObject(data_code=data_code, data_id=data_id, service_uuid=service)

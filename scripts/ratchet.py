@@ -24,12 +24,10 @@ from coverage import Coverage
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "scripts/ratchet.json"
-#: 允许的浮动（百分点）：有的用例看环境跳过，本机和流水线会差一点
 TOLERANCE = 1.0
 
 
 def _package(path: str) -> str | None:
-    """agent-platform/services/agent/src/atlas_agent/x.py → atlas_agent"""
     m = re.search(r"(?:^|/)src/([^/]+)/", path)
     return m[1] if m else None
 

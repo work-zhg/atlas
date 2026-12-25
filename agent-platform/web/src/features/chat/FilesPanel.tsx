@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * 会话右侧：只看文件（会话工作区里实际有的东西）。
- *
- * ★ 数据直接来自对象存储（GET /v1/threads/{id}/files），不再由 file.written
- *   事件拼：acp 子智能体的 CLI 在 Pod 里直接写工作区，平台侧没有事件 ——
- *   此前那类产物在这里永远是空的。
- * ★ 点文件名在新标签打开预览页（/files/{threadId}?path=…）。
- * ★ 按目录层级展示，目录默认收起。接口只列文件，目录是从路径推出来的 —— 空目录不显示。
- * ★ 不放计划 / 工具 / token：计划与工具调用已经按发生顺序出现在对话里，
- *   这里只回答「这个会话产出了什么、怎么拿走」。
- * ★ 工作目录常是几个对话共用的：默认只列「这次对话」开始之后新建或改过的，整个目录放第二个页签；
- *   缓存目录、隐藏文件默认不列（产品走查 2026-12-17 #3）。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Drawer, Empty, Segmented, Skeleton } from "antd";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -28,13 +15,11 @@ import styles from "@atlas/chat-ui/src/chat/chat.module.css";
 
 type FileItem = WorkspaceFilesOut["data"][number];
 
-/** 目录树的一层 */
 interface DirNode {
   name: string;
   path: string;
   dirs: Map<string, DirNode>;
   files: FileItem[];
-  /** 下面（含子目录）一共几个文件 */
   count: number;
 }
 
@@ -58,14 +43,9 @@ function buildTree(files: FileItem[]): DirNode {
   return root;
 }
 
-/** 开发工具的缓存、隐藏文件：一般用户用不上 */
 const CLUTTER_DIRS = new Set(["__pycache__", "node_modules"]);
 const isClutter = (path: string) => path.split("/").some((part) => part.startsWith(".") || CLUTTER_DIRS.has(part));
 
-/**
- * 这次对话新建或改过的文件：修改时间不早于对话开始。工作目录是共享的，同时在跑的别的对话写的
- * 也会算进来 —— 比列整个目录准得多，又不用逐个工具调用去收集（CLI 在沙箱里写的平台看不到）。
- */
 export function threadFiles(files: FileItem[], since: string | undefined): FileItem[] {
   const from = since ? Date.parse(since) : Number.NaN;
   return files.filter((f) => {
@@ -78,14 +58,9 @@ export function threadFiles(files: FileItem[], since: string | undefined): FileI
 const byName = (a: string, b: string) => a.localeCompare(b, "zh-CN", { numeric: true });
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** 每深一层缩进 = 展开箭头 + 间距：子级的箭头正好对着父级的文件夹图标 */
 const STEP = 19;
 const indent = (depth: number) => 7 + depth * STEP;
 
-/**
- * 会话的文件：按需打开的抽屉（不再常驻一栏，对话区更宽）。
- * 文件数显示在对话头部的按钮上，所以这里的列表关着时也照常刷新。
- */
 export function FilesDrawer({
   threadId,
   workspaceDir,
@@ -96,12 +71,9 @@ export function FilesDrawer({
   onClose,
 }: {
   threadId: string;
-  /** 对话的工作目录（工作空间里的一个目录） */
   workspaceDir?: string;
-  /** 对话开始的时间：「这次对话」只列这之后新建或改过的 */
   since?: string;
   running: boolean;
-  /** 本轮 file.written 的条数：变了就立刻刷新，不等定时器 */
   writtenCount: number;
   open: boolean;
   onClose: () => void;
@@ -113,7 +85,6 @@ export function FilesDrawer({
 
   useEffect(() => {
     if (threadId) void refetch();
-    // 一轮结束时也刷新一次：最后一批产物往往在收尾时才写完
   }, [threadId, writtenCount, running, refetch]);
 
   const [tab, setTab] = useState<"thread" | "all">("thread");
@@ -122,7 +93,6 @@ export function FilesDrawer({
   const mine = useMemo(() => threadFiles(all ?? [], since), [all, since]);
   const files = tab === "thread" ? mine : showHidden ? all : all?.filter((f) => !isClutter(f.path));
   const tree = useMemo(() => buildTree(files ?? []), [files]);
-  // ★ 展开状态按目录路径记：列表定时刷新时不会被收起
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (path: string) =>
     setExpanded((prev) => {
@@ -166,7 +136,6 @@ export function FilesDrawer({
       title={f.path}
     >
       <Icon name="file" size={14} style={{ color: "var(--fg-3)", flex: "none" }} />
-      {/* ★ 新标签打开预览页：对话还在原标签，边看产物边说话 */}
       <a
         className={`${styles.fileName} ${styles.fileLink}`}
         href={`${BASE_PATH}/files/${threadId}?path=${encodeURIComponent(f.path)}`}
@@ -190,7 +159,6 @@ export function FilesDrawer({
     </div>
   );
 
-  /** 一层：目录在前、文件在后，展开的目录接着列它下面的 */
   const renderDir = (node: DirNode, depth: number): ReactNode[] => [
     ...[...node.dirs.values()]
       .sort((a, b) => byName(a.name, b.name))
@@ -203,7 +171,7 @@ export function FilesDrawer({
             className={styles.fileRow}
             style={{
               paddingLeft: indent(depth),
-              minHeight: 34, // 和文件行（带下载按钮）一样高，行距才齐
+              minHeight: 34,
               border: 0,
               background: "none",
               color: "inherit",
@@ -329,7 +297,6 @@ export function FilesDrawer({
   );
 }
 
-/** 头部按钮上的文件数（只数这次对话的）：和抽屉里的列表同一个查询，抽屉关着也能看到有几个 */
 export function useFileCount(threadId: string, running: boolean, since: string | undefined): number {
   const data = useThreadFiles(threadId, running).data?.data;
   return useMemo(() => threadFiles(data ?? [], since).length, [data, since]);

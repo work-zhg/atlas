@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 新建数据集：指标库的只有一步，写第一个指标的 PromQL。结果带哪些标签，数据集就有哪些字段；
- * 其余指标建好以后在详情里加。
- */
 import { errorText, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Input, Spin } from "antd";
@@ -24,7 +20,6 @@ export interface PromqlDataset {
 
 export const NEW_PROMQL_DATASET: PromqlDataset = { name: "", description: "", visibility: "private", metric: NEW_PROMQL };
 
-/** 能不能创建：写得对不对创建时服务端还会再查一次 */
 export const promqlDatasetReady = (d: PromqlDataset) => !!(d.name.trim() && d.metric.name.trim() && d.metric.expr.trim());
 
 export function PromqlDatasetForm({ conn, value, onChange }: { conn: string; value: PromqlDataset; onChange: (v: PromqlDataset) => void }) {
@@ -48,7 +43,6 @@ export function PromqlDatasetForm({ conn, value, onChange }: { conn: string; val
   );
 }
 
-/** 查一次：有几条线、带哪些标签；写错了是什么错 */
 function PromqlCheck({ conn, expr }: { conn: string; expr: string }) {
   const settled = useDebounced(expr.trim(), 500);
   const { data, error, isFetching } = useQuery({

@@ -1,17 +1,3 @@
-"""运营接口 /ops/v1（c4-model/opscenter/code-gateway.html 的 UserCenterOpsApi）：只给运营中心。
-
-    租户目录   列、按 uuid 幂等建（含根部门、首个管理员、开通的应用）、改名字 / 名额 / 到期、
-              挡住 / 放开入口、删除（只删已停用的）、补发首个管理员的临时密码、列已过期的、
-              问企业代码有没有被占用（自助注册填表时用，只回答是或否）
-    应用目录   接入应用、凭据、启停；操作码、菜单、数据编码、应用内置角色；给租户开通应用
-
-★ 只认运营中心：每个请求核对签名和时间窗（access/resolver.py）；网关不转发 /ops/*。
-★ 看不到租户内容（租户隔离设计 §3.5）：管租户只碰租户本身；管应用目录的请求整个在
-  catalog_scope 里 —— 角色只看得到应用内置的，碰人、授权、数据权限这些租户表直接报错。
-  影响面只给数字（几条授权、几个岗位），不给租户里的名字。
-★ 数据留在用户中心（运营中心不存租户名单和应用目录），运营中心只是界面和编排。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -60,7 +46,6 @@ router = APIRouter(prefix="/ops/v1", tags=["ops"])
 
 
 async def _catalog(session: SessionDep, _actor: OpsDep) -> AsyncSession:
-    """管应用目录的请求：先验签名，再把会话切到应用目录范围。"""
     set_catalog(session)
     return session
 
@@ -68,27 +53,20 @@ async def _catalog(session: SessionDep, _actor: OpsDep) -> AsyncSession:
 CatalogDep = Annotated[AsyncSession, Depends(_catalog)]
 
 
-# ───────────────────────────── 请求体
-
-
 class AdminIn(BaseModel):
     account: str
     name: str
-    #: 运营开通必填；自助注册（带了 password）可以不填
     email: str | None = None
-    #: 自助注册时注册人自己设的密码：用它，不生成临时密码，登录不要求改密。不进审计、不写日志
     password: SecretStr | None = None
 
 
 class TenantCreate(BaseModel):
-    #: 运营中心先生成：超时重做时用同一个 uuid，不会建出两个租户
     uuid: UUID
     code: str
     name: str
     admin: AdminIn
     max_users: int | None = None
     expires_at: datetime | None = None
-    #: 开通的应用编码
     apps: list[str] = []
 
 
@@ -104,13 +82,10 @@ class AppSwitch(BaseModel):
 
 class AppCreate(BaseModel):
     name: str
-    #: 应用编码：内网调用开放接口时 X-Caller-App 写它（如 atlas、teamflow）
     code: str | None = None
     description: str | None = None
     icon: str | None = None
-    #: 入口地址：「应用切换」「我的应用」点开去这里
     home_url: str | None = None
-    #: 仅系统租户（运营中心）
     system_only: bool = False
 
 
@@ -121,7 +96,6 @@ class AppUpdate(BaseModel):
     icon: str | None = None
     home_url: str | None = None
     system_only: bool | None = None
-    #: 租户管理员角色：本应用的一个内置角色，给租户开通本应用时授给首个管理员；null = 不授
     tenant_admin_role_id: UUID | None = None
     version: int | None = None
 
@@ -166,22 +140,17 @@ class DataTypeUpdate(BaseModel):
     description: str | None = None
 
 
-# ───────────────────────────── 租户目录
-
-
 class TenantOut(TypedDict):
     id: str
     code: str
     name: str
     status: TenantStatus
-    #: 没停用、没到期
     usable: bool
     max_users: int | None
     expires_at: str | None
     is_system: bool
     created_at: str
     version: int
-    #: 首个管理员
     admin_id: str | None
 
 
@@ -197,13 +166,11 @@ def tenant_view(t: Tenant) -> TenantOut:
         "is_system": t.is_system,
         "created_at": iso(t.created_at),
         "version": t.version,
-        # 首个管理员（运营中心建的租户才有）：补做初始化时各系统以他的名义建默认数据
         "admin_id": str(t.admin_uuid) if t.admin_uuid else None,
     }
 
 
 class TenantRow(TenantOut):
-    #: 没停用的人数
     users: int
 
 
@@ -419,15 +386,11 @@ async def switch_app(
     return {"ok": True}
 
 
-# ───────────────────────────── 应用目录：应用
-
-
 class CatalogAppOut(AppOut, AppCounts):
     pass
 
 
 class OpsAppOut(CatalogAppOut):
-    #: 几个企业开通了
     tenants: int
 
 
@@ -504,7 +467,6 @@ class CatalogRole(BaseModel):
     code: str
     name: str
     description: str | None = None
-    #: 操作码编码（本应用的）
     operations: list[str] = []
 
 
@@ -545,9 +507,6 @@ async def sync_catalog(
     return {**app_view(app), **await AppCatalog(session, actor).counts_of(app.uuid)}
 
 
-# ───────────────────────────── 应用目录：操作码
-
-
 @router.get("/apps/{app_id}/operations")
 async def list_ops(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[OperationRow]:
     """roles：绑了这个操作码的应用内置角色（租户自定义的角色看不到）。"""
@@ -581,9 +540,6 @@ async def delete_op(
 ) -> RolesAffectedOut:
     """删除后各租户角色上的这个操作码一并去掉；roles 只列应用内置角色。"""
     return await AppCatalog(session, actor).delete_operation(op_id, dry_run)
-
-
-# ───────────────────────────── 应用目录：菜单
 
 
 @router.get("/apps/{app_id}/menus")
@@ -627,9 +583,6 @@ async def delete_menu(
     return await AppCatalog(session, actor).delete_menu(menu_id, dry_run)
 
 
-# ───────────────────────────── 应用目录：数据编码
-
-
 @router.get("/apps/{app_id}/data-types")
 async def list_data_types(app_id: UUID, session: CatalogDep, actor: OpsDep) -> list[DataTypeRow]:
     """data_count：所有租户用这个编码登记的数据条数（只有数字）。"""
@@ -661,14 +614,10 @@ async def update_data_type(
 @router.delete("/data-types/{dt_id}")
 async def delete_data_type(dt_id: UUID, session: CatalogDep, actor: OpsDep) -> dict[str, bool]:
     """还有任何租户的数据在用这个编码就拒绝。"""
-    # 数据编码是应用目录里的：要看所有租户都没有用它的数据了
     with platform_scope(session):
         in_use = (await DataObjects(session).counts_by_type([dt_id])).get(dt_id, 0)
     await AppCatalog(session, actor).delete_data_type(dt_id, in_use)
     return {"ok": True}
-
-
-# ───────────────────────────── 应用目录：应用内置角色
 
 
 class OpsRoleOut(RoleOut):

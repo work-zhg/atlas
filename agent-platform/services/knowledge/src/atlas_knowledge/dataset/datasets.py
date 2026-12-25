@@ -1,9 +1,3 @@
-"""知识库的增删改查（同 Dify services/dataset_service.py 的 DatasetService 部分）。
-
-★ 不存向量模型和 collection：建库时发 DatasetCreated，由向量索引登记第 1 个索引版本。
-★ 删库、加字段只发事件（dataset/events.py），各领域删、建自己的数据。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,23 +33,17 @@ __all__ = ["DatasetService"]
 
 logger = logging.getLogger(__name__)
 
-#: 建库时的共享预设（同 Dify DatasetPermissionEnum 的取值）：只在新建时用来写用户中心的初始授权，
-#: 之后的共享以用户中心为准。all_team 是旧调用方的「全员可见」= 公有
 type SharingPresetName = Literal["only_me", "all_team", "partial_members"]
 
 
-#: 元数据字段名
 _FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 class SharingPreset:
-    """建私有库时的共享预设 → 用户中心的初始授权。只在新建时用，之后的共享以用户中心为准。"""
-
     _LEVEL: ClassVar[dict[str, str]] = {"read": "READ", "write": "WRITE"}
 
     @classmethod
     def grants(cls, owner: str, preset: SharingPresetName, members: Any) -> list[Grant]:
-        """Owner 给建库的人；partial_members 再加上指定的成员。"""
         out = [Grant("OWNER", "user", owner)]
         if preset == "partial_members":
             out += [
@@ -67,7 +55,6 @@ class SharingPreset:
 
     @staticmethod
     def _members(raw: Any) -> list[tuple[str, str]]:
-        """新建时 partial_members 预设的成员：[{id, level: read|write}] 或 [id]。"""
         out: list[tuple[str, str]] = []
         for item in raw or []:
             if isinstance(item, str):
@@ -94,13 +81,10 @@ class DatasetService:
         self._s = session
         self._rt = rt
         self._repo = DatasetRepository(session)
-        #: 最近一次 list 的可见性（接口层据此给每行标上「我的权限」，不必再问用户中心）
         self.last_visibility: Visibility | None = None
 
     async def access(self, dataset_uuid: UUID, p: Principal) -> DatasetAccess:
         return await self._rt.access.dataset(self._s, dataset_uuid, p)
-
-    # ------------------------------------------------------------------ 查询
 
     async def list(
         self,
@@ -121,8 +105,6 @@ class DatasetService:
         found = await self._repo.stats(dataset_uuids)
         return {u: {"document_count": c, "word_count": w} for u, (c, w) in found.items()}
 
-    # ------------------------------------------------------------------ 共享（用户中心数据权限）
-
     async def grants(self, access: DatasetAccess) -> builtins.list[GrantInfo]:
         return await self._rt.perms.acl(str(access.ds.uuid))
 
@@ -134,7 +116,6 @@ class DatasetService:
         await self._rt.perms.grant(str(access.ds.uuid), self._operator(access), grants)
 
     async def _own_acl(self, access: DatasetAccess, acl_id: str) -> None:
-        """授权行必须属于这个库 —— 用户中心只校验它属于本应用的数据编码。"""
         if acl_id not in {a["id"] for a in await self.grants(access)}:
             raise NotFound("授权不存在")
 
@@ -150,8 +131,6 @@ class DatasetService:
         await self._own_acl(access, acl_id)
         await self._rt.perms.revoke(acl_id, operator)
 
-    # ------------------------------------------------------------------ 写
-
     async def create(self, p: Principal, body: dict[str, Any]) -> Dataset:
         if not p.has("kb:create"):
             raise Forbidden("没有新建知识库的权限")
@@ -159,13 +138,11 @@ class DatasetService:
         if not name:
             raise Invalid("请填写知识库名称")
         permission: SharingPresetName = body.get("permission") or "only_me"
-        # 公有 = 任何人可读（不再给根部门授只读）；旧调用方的「全员可见」就是公有
         vis = body.get("visibility") or ("public" if permission == "all_team" else "private")
         doc_form = body.get("doc_form") or "text_model"
         provider = body.get("embedding_provider") or "fastembed"
         model_name = body.get("embedding_model")
         if not model_name:
-            # 没指定：用系统参数定的默认模型（模型平台上的），没定就用镜像里的本地模型
             remote = await self._rt.storage_capacity.config.get(DEFAULT_EMBEDDING_MODEL)
             if remote:
                 provider, model_name = "openai_compatible", remote
@@ -177,7 +154,6 @@ class DatasetService:
         if body.get("set_id"):
             set_uuid = (await sets.manageable(_uuid(body["set_id"], "知识集"), p)).uuid
         else:
-            # 没指定知识集（旧调用方）：配一个同名、同 id 的
             set_uuid = (await sets.create(p, {"name": name}, set_uuid=dataset_uuid)).uuid
         ds = Dataset(
             uuid=dataset_uuid,
@@ -193,30 +169,23 @@ class DatasetService:
             ),
             enhancements=normalize_enhancements(body.get("enhancements")),
             doc_form=doc_form,
-            # 第一层目录是租户：删租户时整个目录一起删
             storage_prefix=TenantNaming.object_prefix(
                 self._rt.settings.oss_prefix, str(dataset_uuid)
             ),
             created_by=p.uid,
         )
         await self._repo.add(ds)
-        # 向量索引登记第 1 个索引版本（建库时选的模型）
         await self._rt.events.publish(
             self._s,
             self._rt,
             DatasetCreated(ds, provider, model_name, model.dim, actor=p.uid),
         )
-        # 用户中心的初始授权：OWNER = 按谁判的那个人（auth-uid；人直接操作时就是建库人），
-        # 再加预设（全员只读 / 指定成员）。
-        # ★ 在本事务提交前写：用户中心失败则整个新建回滚；反过来本地提交失败只会
-        #   在用户中心留下一条没有库的授权，删库清理时一并清掉
         await self._rt.perms.create(
             str(ds.uuid), ds.name, SharingPreset.grants(p.auth_uid, permission, body.get("members"))
         )
         return ds
 
     async def update(self, access: DatasetAccess, body: dict[str, Any]) -> Dataset:
-        """改库的设置。换向量模型不在这里：那是新建一个索引版本（IndexVersions.change_model）。"""
         ds = access.ds
         access.require_write()
         if "name" in body:
@@ -233,7 +202,6 @@ class DatasetService:
         if "retrieval_config" in body:
             ds.retrieval_config = RetrievalConfig.normalize(body["retrieval_config"])
         if "enhancements" in body:
-            # 只影响之后入库（或重新入库）的文档
             ds.enhancements = {**normalize_enhancements(body["enhancements"])}
         if body.get("doc_form") not in (None, ds.doc_form):
             if await self._repo.stats([ds.uuid]):
@@ -243,7 +211,6 @@ class DatasetService:
             access.require_admin()
             ds.visibility = body["visibility"]
         if "set_id" in body and _uuid(body["set_id"], "知识集") != ds.set_uuid:
-            # 移到别的知识集：库的 Owner，且是目标知识集的维护人
             access.require_admin()
             target = await KnowledgeSetService(self._s, self._rt).manageable(
                 _uuid(body["set_id"], "知识集"), access.p, doing="往里面移知识库"
@@ -255,14 +222,11 @@ class DatasetService:
         return ds
 
     async def delete(self, access: DatasetAccess) -> None:
-        """发 DatasetDeleted，各领域删自己的数据（wiring.py）；最后清用户中心里的授权。"""
         access.require_admin()
         ds = access.ds
         await self._rt.events.publish(self._s, self._rt, DatasetDeleted(ds))
         await self._repo.delete(ds)
         await self._rt.perms.cleanup(str(ds.uuid))
-
-    # ------------------------------------------------------------------ 元数据字段
 
     async def list_fields(self, access: DatasetAccess) -> builtins.list[MetadataField]:
         return await self._repo.fields([access.ds.uuid])
@@ -296,7 +260,6 @@ class DatasetService:
         return row
 
     async def delete_field(self, access: DatasetAccess, name: str) -> None:
-        """只删定义；文档上已赋的值留着（不再参与过滤），重新定义同名字段即恢复。"""
         access.require_admin()
         if not await self._repo.drop_field(access.ds.uuid, name):
             raise NotFound("字段不存在")

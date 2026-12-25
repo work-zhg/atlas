@@ -1,9 +1,3 @@
-"""流程表单的值（FormValues）：存在流程行上，按发起时锁定版本的表单定义解释。
-
-★ 必填、可改都是表单规则（structure/form.py）：这里只组装「在做什么、在哪个阶段、各阶段走到哪」
-  的表单事件交给规则查，有一条违规整次都不改。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -31,7 +25,6 @@ from .status import NodeStatus
 
 __all__ = ["FormValues", "FormView", "People", "raise_violations"]
 
-#: 节点状态 → 表单规则里的阶段进度：交过 = 准出评审中、待下游准入、已通过
 _PROGRESS: dict[str, Progress] = {
     NodeStatus.WORKING: "active",
     NodeStatus.EXIT_REVIEW: "submitted",
@@ -42,25 +35,18 @@ _PROGRESS: dict[str, Progress] = {
 
 @dataclass
 class People:
-    """团队里能选的人：成员字段按账号换用户 id，记录和开工指令里按用户 id 写名字。"""
-
     by_account: dict[str, str] = field(default_factory=dict)
     names: dict[str, str] = field(default_factory=dict)
     accounts: dict[str, str] = field(default_factory=dict)
 
 
 class FormFieldOut(FieldOut):
-    #: 存的值
     value: Any
-    #: 改的时候的写法（成员写账号、是否写「是 / 否」）
     input: Any
-    #: 给人看的
     text: str | None
 
 
 class StageFields(TypedDict):
-    """这个阶段要填和能改的字段（标识）；editable 为空 = 不限。"""
-
     required: list[str]
     editable: list[str] | None
 
@@ -79,19 +65,13 @@ type FormStageOut = StartFormStage | NodeFormStage
 class FormOut(TypedDict):
     fields: list[FormFieldOut]
     rules: list[RuleOut]
-    #: 进行中的节点还没填的必填字段：{节点: [字段标识]}
     missing: dict[str, list[str]]
-    #: 交过的必填字段，能改不能清空：{字段标识: 哪个阶段交过}
     locked: dict[str, str]
-    #: 带了阶段才有
     stage: FormStageOut | None
 
 
 @dataclass
 class FormView:
-    """读表单、改表单的返回：定义、值（存的、接口写法、给人看的）、进行中的节点还缺什么、
-    哪些字段交过不能清空；带了阶段就再给这个阶段要填和能改的字段。"""
-
     spec: FormSpec
     values: dict[str, Any]
     people: People
@@ -138,8 +118,6 @@ def raise_violations(bad: list[Violation]) -> None:
 
 
 class FormValues:
-    """一条流程的表单值：{字段标识: 存的值}，和解释它的定义。"""
-
     def __init__(self, structure: dict[str, Any], values: Mapping[str, Any] | None = None) -> None:
         self.spec = FormSpec(structure.get("form"))
         self.values = dict(values or {})
@@ -149,16 +127,12 @@ class FormValues:
 
     @property
     def needs_people(self) -> bool:
-        """有成员字段：写出来要用到人的名字。"""
         return any(f.type == "member" for f in self.spec.fields)
-
-    # ───────────────────────────── 发起、修改、提交
 
     @classmethod
     def at_start(
         cls, structure: dict[str, Any], raw: Mapping[str, Any], people: People
     ) -> FormValues:
-        """发起时的表单：按名称换算 → 默认值（发起阶段能填的）→ 按发起事件查规则。"""
         form = cls(structure)
         spec = form.spec
         values, bad = spec.resolve(raw, people=people.by_account)
@@ -179,7 +153,6 @@ class FormValues:
         return form
 
     def files_in(self, changes: Mapping[str, Any]) -> list[str]:
-        """这些修改里文件字段选的路径。"""
         return [
             p
             for k, v in changes.items()
@@ -195,7 +168,6 @@ class FormValues:
         nodes: Mapping[str, ProcessNode],
         names: Mapping[str, str],
     ) -> list[dict[str, Any]]:
-        """按字段合并（changes 按标识，已换算过），返回改了什么（改前改后）；违规整次不改。"""
         before, after = self.values, {**self.values, **changes}
         self._check("edit", stage, before, after, nodes)
         diff = []
@@ -216,7 +188,6 @@ class FormValues:
         return diff
 
     def check_submit(self, stage: Stage, nodes: Mapping[str, ProcessNode]) -> None:
-        """这个阶段提交评审：必填的都填了没有。"""
         self._check("submit", stage, self.values, self.values, nodes)
 
     def _check(
@@ -230,10 +201,7 @@ class FormValues:
         event = FormEvent(kind, stage, before, after, _progress(nodes), self._names)
         raise_violations(self.spec.check(event))
 
-    # ───────────────────────────── 读
-
     def filled(self, names: Mapping[str, str]) -> list[tuple[str, str]]:
-        """填了的字段：[(名称, 给人看的值)]。"""
         return [
             (f.label, self.spec.text(f, self.values[f.key], names))
             for f in self.spec.fields
@@ -241,7 +209,6 @@ class FormValues:
         ]
 
     def missing_at(self, stage: Stage) -> list[FieldSpec]:
-        """这个阶段提交前还要填的字段。"""
         return [f for f in self.spec.required_at(stage) if empty(self.values.get(f.key))]
 
     def view(

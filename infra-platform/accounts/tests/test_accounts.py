@@ -42,7 +42,6 @@ async def test_runtime_account_reads_and_writes_but_cannot_change_tables(world: 
     assert not cluster.roles[owner].login
 
     app = world.vault.items[database_secret(world.a)].username
-    # 只有这四样：没有 TRUNCATE，也不是属主（删表、改表要是属主）
     assert world.rights(app, "note") == READ_WRITE
     assert cluster.member_of(app) == {app, f"{world.a}_app"}, "变不成属主"
     for role in (app, f"{world.a}_app"):
@@ -58,7 +57,6 @@ async def test_an_account_reaches_only_its_own_database(world: World) -> None:
 
 
 async def test_existing_database_is_taken_over(world: World) -> None:
-    """已经在跑的库：表都是管理员账号建的。接管以后归属主，运行账号照常能用。"""
     database = world.specs[world.a].database
     world.cluster.databases[database] = db = Database(ADMIN)
     db.schemas["export"] = ADMIN
@@ -78,7 +76,6 @@ async def test_reader_sees_the_export_views_and_nothing_else(world: World) -> No
     await _apply(world)
     migrate, database = f"{world.a}_migrate", world.specs[world.a].database
     world.cluster.create_table(migrate, database, "person")
-    # 导出视图每次迁移都撤掉重建：重建后不用再授权
     for _ in range(2):
         world.cluster.create_table(migrate, database, "person", "export", drop=True)
     reader = Credential(f"export_{world.a}", new_password())
@@ -138,14 +135,14 @@ async def test_rotation_never_breaks_a_running_connection(world: World) -> None:
     new = world.vault.items[database_secret(world.a)]
     assert (old.username, new.username) == (f"{world.a}_app_a", f"{world.a}_app_b")
     assert await busy.fetchval("SELECT 1") == 1, "旧连接照常用完"
-    await (await world.login(old)).close()  # 还没停用：文件没来得及换的副本照样连得上
+    await (await world.login(old)).close()
     await (await world.login(new)).close()
 
     with pytest.raises(RuntimeError, match="还没收尾"):
         await world.manager.rotate([world.a])
 
     await busy.close()
-    await world.manager.apply()  # 旧账号的连接归零以后，重跑一次就收尾
+    await world.manager.apply()
     with pytest.raises(asyncpg.PostgresError):
         await world.login(old)
     await world.manager.rotate([world.a])
@@ -153,7 +150,6 @@ async def test_rotation_never_breaks_a_running_connection(world: World) -> None:
 
 
 async def test_only_one_job_changes_accounts_at_a_time(world: World) -> None:
-    """部署时的核对赶上换口令：等它换完，不会把刚启用的账号当成闲着的停掉。"""
     await _apply(world)
     async with world.pg.exclusive(lambda: None):
         waiting = asyncio.create_task(world.manager.apply())
@@ -190,7 +186,6 @@ async def test_redis_account_only_touches_its_own_keys(
         with pytest.raises(NoPermissionError):
             await call()
     await redis.aclose()
-    # 清库、列全部键、改配置：假 Redis 不认命令的类别，核对发过去的规则（先全给，再去掉）
     rules = [r for r in next(c for c in sent if c[:3] == ("ACL", "SETUSER", world.a)) if "@" in r]
     assert rules == ["+@all", "-@dangerous", "-@admin"]
     assert any("-scan" in c for c in sent)
@@ -207,7 +202,6 @@ async def test_redis_rotation_retires_the_old_password_last(world: World) -> Non
 
 
 def test_verifier_matches_the_rfc_example() -> None:
-    """RFC 7677 第 3 节的例子（口令 pencil）。"""
     import base64
 
     salt = base64.b64decode("W22ZaJ0SNY7soEsUEjb6gQ==")

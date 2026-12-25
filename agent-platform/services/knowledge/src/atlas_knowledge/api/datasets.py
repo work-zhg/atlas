@@ -1,7 +1,3 @@
-"""管理接口（c4-model/knowledge/component-api.html · 管理接口）：/v1 下的知识库、文档、分段、共享、
-索引版本、元数据和存储用量（路径形状贴近 Dify 知识库 API）。检索相关的在检索接口（api/search.py）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -75,7 +71,6 @@ from .serializers import (
     segment_out,
 )
 
-# ★ 先核对租户、进入它（auth.verified_tenant），之后的读写都按它自动过滤
 router = APIRouter(prefix="/v1", dependencies=[Depends(verified_tenant)])
 logger = logging.getLogger(__name__)
 
@@ -83,11 +78,7 @@ Page = Annotated[int, Query(ge=1)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 
 
-# ───────────────────────────────────────────── 元信息
-
-
 async def _key_models(keys: ServiceKeys, spec: str | None) -> list[str]:
-    """服务级客户端 Key 此刻可用的模型；没配、不可用、平台暂时不可用都给空（只列本地模型）。"""
     client = parse_client(spec)
     if client is None:
         return []
@@ -100,8 +91,6 @@ async def _key_models(keys: ServiceKeys, spec: str | None) -> list[str]:
 
 
 async def _remote_options(rt: Runtime) -> tuple[list[str], list[str]]:
-    """可选的远程嵌入、重排模型：embedding_client / rerank_client 这两把服务级客户端 Key 的
-    可用模型。没接模型平台就没有远程模型。"""
     keys = rt.service_keys
     if keys is None:
         return [], []
@@ -136,7 +125,6 @@ class KnowledgeMetaOut(TypedDict):
 async def meta(rt: RuntimeDep, p: PrincipalDep) -> KnowledgeMetaOut:
     embeddings, rerankers = await _remote_options(rt)
     limits = await UploadLimits.load(rt.config)
-    # 模型网关的 /v1/rerank 是 Cohere 形状
     rerank_provider = "cohere_compatible"
     return {
         "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
@@ -159,14 +147,10 @@ async def meta(rt: RuntimeDep, p: PrincipalDep) -> KnowledgeMetaOut:
     }
 
 
-# ───────────────────────────────────────────── 知识库
-
-
 class DatasetBody(BaseModel):
     name: str | None = None
     description: str | None = None
     icon: str | None = None
-    #: 所属知识集（新建时必须是它的维护人；改 = 移到别的知识集）
     set_id: UUID | None = None
     visibility: Visibility | None = None
     permission: SharingPresetName | None = None
@@ -301,9 +285,6 @@ async def delete_dataset(
     await svc.delete(await svc.access(dataset_id, p))
 
 
-# ───────────────────────────────────────────── 共享（用户中心数据权限 AtlasKnowledgeBase）
-
-
 class DatasetGrantsOut(TypedDict):
     data: list[GrantInfo]
     my_level: LevelName
@@ -363,13 +344,9 @@ async def revoke_grant(
     await svc.revoke_grant(await svc.access(dataset_id, p), acl_id)
 
 
-# ───────────────────────────────────────────── 索引版本（换向量模型，§6.2）
-
-
 class IndexVersionBody(BaseModel):
     embedding_provider: str = "fastembed"
     embedding_model: str
-    #: 构建完成后自动切换；否则构建完成（ready）后手动切换（可先用 hit-testing 对比）
     auto_activate: bool = False
 
 
@@ -417,9 +394,6 @@ async def delete_index_version(
     access = await DatasetService(session, rt).access(dataset_id, p)
     svc = IndexVersions(session, rt)
     await svc.delete(access, await svc.get(access.ds, version_id))
-
-
-# ───────────────────────────────────────────── 元数据字段（§7.2）
 
 
 class MetadataFieldBody(BaseModel):
@@ -472,9 +446,6 @@ async def delete_metadata_field(
 ) -> None:
     access = await DatasetService(session, rt).access(dataset_id, p)
     await DatasetService(session, rt).delete_field(access, name)
-
-
-# ───────────────────────────────────────────── 文档
 
 
 def _json_form(raw: str | None, label: str) -> dict[str, Any] | None:
@@ -557,9 +528,7 @@ async def upload_documents(
     return {
         "batch": batch,
         "documents": [document_out(d) for d in docs],
-        # 名字和库里的只差年份、年份更新的：前端问上传的人要不要设为新版本
         "version_hints": await svc.version_hints(access.ds.uuid, docs),
-        # 内容和库里已有的完全相同的：前端提示，删不删由上传的人定
         "duplicate_hints": await svc.duplicate_hints(access.ds.uuid, docs),
     }
 
@@ -658,7 +627,6 @@ async def get_document(
     svc = DocumentService(session, rt)
     doc = await svc.get(access, document_id)
     counts = await svc.segment_counts([doc.uuid])
-    # 被引用次数只在详情里算（要展开检索记录），列表不带
     days = await rt.config.get(RETRIEVAL_LOG_DAYS)
     return {
         **document_out(doc, segments=counts.get(doc.uuid)),
@@ -781,7 +749,6 @@ async def delete_document(
 
 
 class ResegmentBody(BaseModel):
-    #: {mode, rules}，同上传；不给 = 自动
     process_rule: dict[str, Any] | None = None
 
 
@@ -808,7 +775,6 @@ async def resegment_document(
 
 class SupersedePair(BaseModel):
     document_id: UUID
-    #: 被它取代的旧版本（同一个库里的文档）
     older: list[UUID] = Field(min_length=1, max_length=20)
 
 
@@ -921,9 +887,6 @@ async def documents_status(
     return {"result": "success", "documents": [document_out(d) for d in docs]}
 
 
-# ───────────────────────────────────────────── 分段
-
-
 async def _doc(
     session: SessionDep, rt: RuntimeDep, p: PrincipalDep, dataset_id: UUID, document_id: UUID
 ) -> tuple[DatasetAccess, Document]:
@@ -979,7 +942,6 @@ async def list_segments(
 class SegmentBody(BaseModel):
     content: str | None = None
     enabled: bool | None = None
-    #: 分段级元数据覆盖（§7.2）；null = 去掉覆盖
     metadata: dict[str, Any] | None = None
 
 
@@ -1106,6 +1068,3 @@ async def delete_child(
     access, doc = await _doc(session, rt, p, dataset_id, document_id)
     svc = SegmentService(session, rt)
     await svc.delete_child(access, doc, await svc.get(doc, segment_id), child_id)
-
-
-# 召回测试、检索、检索记录与漏斗在检索接口（api/search.py）

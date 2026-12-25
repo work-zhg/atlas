@@ -1,15 +1,3 @@
-"""Atlas 知识库的适配器：只用知识库服务的公开接口（/v1）。
-
-    入库    POST /v1/datasets → POST /v1/datasets/{id}/documents（multipart，分批）
-    等待    GET  /v1/datasets/{id}/documents，直到没有入库中的文档
-    检索    POST /v1/datasets/{id}/hit-testing（可逐次指定检索设置：同一个库能评多种检索方式）
-    清理    DELETE /v1/datasets/{id}
-
-身份：内网免令牌（内网身份传递 §12）—— 请求头 X-Uid = 评测用户 atlas-bench（需 kb:create），
-X-Caller-App: bench。建的库 OWNER 是它，库名 bench:<数据集>:<语料与入库配置的指纹>，评测完
-可以按前缀整体清理。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -77,8 +65,6 @@ class AtlasPlatform:
         meta = await self._req("GET", "/v1/meta")
         return {"base_url": self._base, "embedding_models": meta.get("embedding_models")}
 
-    # ------------------------------------------------------------------ 入库
-
     async def _find(self, name: str) -> dict[str, Any] | None:
         page = await self._req("GET", "/v1/datasets", params={"keyword": name, "limit": 100})
         return next((d for d in page["data"] if d["name"] == name), None)
@@ -104,7 +90,6 @@ class AtlasPlatform:
             ok = all(d["indexing_status"] in (*_RUNNING, "completed") for d in docs)
             if ok and names == {d.doc_id for d in corpus.documents}:
                 return KbHandle(self.name, existing["id"], name, reused=True)
-            # 不完整（上次中断或有失败）：删掉重建，保证可复现
             await self._req("DELETE", f"/v1/datasets/{existing['id']}")
 
         doc_form = ingest.get("doc_form", "hierarchical_model")
@@ -118,7 +103,7 @@ class AtlasPlatform:
         }
         if ingest.get("embedding_model"):
             body["embedding_model"] = ingest["embedding_model"]
-        if ingest.get("enhancements"):  # 入库增强：上下文补全 L2、表格摘要
+        if ingest.get("enhancements"):
             body["enhancements"] = ingest["enhancements"]
         ds = await self._req("POST", "/v1/datasets", json=body)
 
@@ -153,8 +138,6 @@ class AtlasPlatform:
                 raise AtlasError(f"等待入库超过 {timeout_s:.0f} 秒，仍有 {running} 份文档在入库")
             await asyncio.sleep(2)
 
-    # ------------------------------------------------------------------ 检索
-
     async def retrieve(
         self, kb: KbHandle, question: str, *, top_k: int, retrieval: dict[str, Any]
     ) -> list[Chunk]:
@@ -178,7 +161,6 @@ class AtlasPlatform:
         await self._req("DELETE", f"/v1/datasets/{kb.kb_id}")
 
     async def cleanup_all(self) -> list[str]:
-        """删除评测建的全部库（库名前缀 bench:）。"""
         removed = []
         page = await self._req("GET", "/v1/datasets", params={"keyword": KB_PREFIX, "limit": 100})
         for d in page["data"]:

@@ -1,28 +1,3 @@
-"""一个服务的命令行：每个服务都有的命令只写一次，自己的命令登记进来。
-
-    service = Service("report", settings=get_settings, schema=SCHEMA, keys=lambda _: CONFIG_KEYS)
-
-    @service.server()                                    # python -m atlas_report serve
-    def serve() -> Any:
-        from .api.app import create_app                  # ★ 在函数里 import：迁移不用装载整个应用
-        return create_app()
-
-    @service.command("bootstrap", help="…", args=lambda p: p.add_argument("--account"))
-    def bootstrap(args: argparse.Namespace) -> int: ...
-
-    if __name__ == "__main__":
-        raise SystemExit(service.main())
-
-都有的命令：
-    migrate [版本]        升级自己的库
-    params list | seed    系统参数：列出声明；写部署时的初始值（只写还没覆盖的）
-    config                现在用的启动配置是什么（机密显示成 ***）
-    openapi               接口定义（JSON），给前端生成类型
-
-★ 常驻进程的启动顺序固定：读配置 → 开日志 → 库的版本对不对 → 读系统参数 → 开指标端口 → 建应用 →
-  收请求。前面任何一步不对都说清楚原因、退出，不带着错误的配置起来。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -50,7 +25,6 @@ __all__ = ["Service"]
 
 logger = logging.getLogger(__name__)
 
-#: 建一个 ASGI 应用
 AppFactory = Callable[[], Any]
 Handler = Callable[[argparse.Namespace], "int | None"]
 
@@ -60,9 +34,7 @@ class _Command:
     handler: Handler
     help: str
     arguments: Callable[[argparse.ArgumentParser], Any] | None
-    #: 常驻的：日志走标准输出、开指标端口、先核对库的版本
     resident: bool
-    #: 先把系统参数读进 settings
     params: bool
 
 
@@ -77,9 +49,6 @@ class Service[S: ServiceSettings]:
         log_fields: LogFields | None = None,
         after_migrate: Callable[[AsyncEngine], Awaitable[None]] | None = None,
     ) -> None:
-        """keys：登记进应用配置库的全部 key（默认值可以取自设置）。
-        log_fields：每行日志另外带上的字段（如现在是哪个企业）。
-        after_migrate：库升级完、锁还没放时再做的事（把代码里定的内容同步进库），用给它的连接做。"""
         self.name = name
         self.schema = schema
         self._settings = settings
@@ -99,8 +68,6 @@ class Service[S: ServiceSettings]:
         self._command("config", self._config, "现在用的启动配置（机密显示成 ***）", params=False)
         self._command("openapi", self._openapi, "接口定义（JSON）", params=False)
 
-    # ------------------------------------------------------------ 登记
-
     def server(
         self,
         command: str = "serve",
@@ -109,8 +76,6 @@ class Service[S: ServiceSettings]:
         port: Callable[[S], int] | None = None,
         options: Callable[[S], Mapping[str, Any]] | None = None,
     ) -> Callable[[AppFactory], AppFactory]:
-        """一种常驻的 HTTP 进程。options：atlas_lifecycle.serve 的其余参数（停机等多久……）。"""
-
         def register(factory: AppFactory) -> AppFactory:
             def run(_: argparse.Namespace) -> None:
                 settings = self._settings()
@@ -119,8 +84,8 @@ class Service[S: ServiceSettings]:
                     host=settings.http_host,
                     port=port(settings) if port else settings.http_port,
                     **{
-                        "access_log": False,  # 访问日志由 web.RequestTelemetry 记，带请求号
-                        "log_config": None,  # uvicorn 自己的日志也走 logs.py 那一个出口
+                        "access_log": False,
+                        "log_config": None,
                         **(options(settings) if options else {}),
                     },
                 )
@@ -141,9 +106,6 @@ class Service[S: ServiceSettings]:
         resident: bool = False,
         params: bool = True,
     ) -> Callable[[Handler], Handler]:
-        """服务自己的命令。resident：常驻的（如任务队列的 worker），和 serve 一样核对库、开指标。
-        params=False：不用先读系统参数（不连库的命令）。"""
-
         def register(handler: Handler) -> Handler:
             self._command(name, handler, help, args, resident=resident, params=params)
             return handler
@@ -162,8 +124,6 @@ class Service[S: ServiceSettings]:
     ) -> None:
         self._commands[name] = _Command(handler, help, arguments, resident, params)
 
-    # ------------------------------------------------------------ 运行
-
     def main(self, argv: list[str] | None = None) -> int:
         parser = argparse.ArgumentParser(
             prog=f"python -m atlas_{self.name}",
@@ -178,7 +138,7 @@ class Service[S: ServiceSettings]:
             return self._run(args.command, self._commands[args.command], args)
         except (ConfigFileError, SchemaBehind) as exc:
             return self._refuse(str(exc))
-        except AppError as exc:  # 命令做不成（名字被占了、东西不存在）：说清楚，不打堆栈
+        except AppError as exc:
             print(f"✗ {exc.message}", file=sys.stderr)
             return 1
 
@@ -186,14 +146,12 @@ class Service[S: ServiceSettings]:
         try:
             settings = self._settings()
         except ValidationError as exc:
-            # ★ 不带上写错的值：可能是口令
             wrong = "；".join(
                 f"{'.'.join(map(str, e['loc']))}：{e['msg']}"
                 for e in exc.errors(include_input=False)
             )
             return self._refuse(f"启动配置不对：{wrong}")
         identity = ServiceIdentity.here(self.name, name)
-        # 一次性的命令把结果打在标准输出，日志走标准错误，互不掺杂
         setup_logging(
             identity,
             settings,
@@ -214,11 +172,9 @@ class Service[S: ServiceSettings]:
     def _refuse(reason: str) -> int:
         if logging.getLogger().handlers:
             logger.error("起不来：%s", reason)
-        else:  # 配置都没读成，日志还没开
+        else:
             print(f"起不来：{reason}", file=sys.stderr)
         return 1
-
-    # ------------------------------------------------------------ 都有的命令
 
     def migrate(self, revision: str = "head") -> None:
         self.schema.migrate(self._settings().migration_dsn(), revision, after=self._after_migrate)
@@ -260,7 +216,6 @@ class Service[S: ServiceSettings]:
 
 
 def _hidden(value: Any) -> Any:
-    """连接地址里的口令换成 ***。"""
     if not isinstance(value, str) or "://" not in value:
         return value
     try:

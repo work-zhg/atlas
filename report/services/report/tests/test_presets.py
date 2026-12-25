@@ -1,5 +1,3 @@
-"""系统预置的看板：能重复装、内容没变就不动；谁都不能改，能复制。"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -43,14 +41,12 @@ async def test_install_twice_changes_nothing(env: Env) -> None:
     assert await install(env) == []
     again = await board(env)
     assert (again["version"], again["updated_at"]) == (first["version"], first["updated_at"])
-    # 普通成员就能看：数据集是公开的
     assert all(d["readable"] for d in again["datasets"].values())
     (conn,) = (await env.http.get("/v1/connections", headers=env.as_(env.lina))).json()
     assert (conn["source"], conn["host"]) == ("provided", None)
 
 
 async def test_upgrade_keeps_ids(env: Env) -> None:
-    """改了预置再装：看板、没改的图还是原来的编号，收藏和链接不断。"""
     await install(env)
     before = await board(env)
     fewer = replace(
@@ -94,7 +90,6 @@ async def test_readonly_but_copyable(env: Env) -> None:
     assert (d["preset"], d["editable"]) == (True, False)
     r = await env.http.get("/v1/dashboards?editable=true", headers=headers)
     assert r.json()["total"] == 0
-    # 逐个：改、发布、删
     for method, path, body in (
         ("PUT", url, {"name": "改名", "version": d["version"]}),
         ("POST", f"{url}/publish", {"published": False, "version": d["version"]}),
@@ -118,7 +113,6 @@ async def test_every_chart_gets_data(env: Env, prom: FakePrometheus) -> None:
     prom.lines = [({**labels, "__metric__": str(i)}, lambda _: 0.5) for i in range(5)]
     await install(env)
     d = await board(env)
-    # 逐个：看板上每张图各取一次数，和浏览器一样
     for c in d["charts"]:
         body = {"dashboard": d["dashboard_uuid"], "chart": c["chart_uuid"], "filters": {}}
         out = (await env.http.post("/v1/query", json=body, headers=env.as_(env.wang))).json()
@@ -128,12 +122,10 @@ async def test_every_chart_gets_data(env: Env, prom: FakePrometheus) -> None:
 
 @pytest.mark.parametrize("span", MINUTE_PRESETS)
 async def test_top_five_really_draws_five(env: Env, prom: FakePrometheus, span: str) -> None:
-    """标题写着「最高的 5 个」，看多久都得是 5 条：看得久格子多，曾经被默认的 1000 行截成 3 条。"""
     prom.lines = [({"service": f"s{i}"}, lambda _, v=i: v / 10) for i in range(8)]
     await install(env)
     d = await board(env)
     (when,) = [f["filter_uuid"] for f in d["filters"] if f["kind"] == "time"]
-    # 逐个：有「最高几个」的图各取一次数
     for c in [c for c in d["charts"] if c["query"]["top"] and len(c["query"]["dims"]) == 2]:
         body = {"dashboard": d["dashboard_uuid"], "chart": c["chart_uuid"], "filters": {when: span}}
         out = (await env.http.post("/v1/query", json=body, headers=env.as_(env.wang))).json()
@@ -143,7 +135,6 @@ async def test_top_five_really_draws_five(env: Env, prom: FakePrometheus, span: 
 
 
 def test_lines_match_base_alerts() -> None:
-    """看板上的告警线和真正会响的告警是同一个数。"""
     rules = {
         r["alert"]: r["expr"]
         for g in yaml.safe_load(BASE_RULES.read_text())["groups"]

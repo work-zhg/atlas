@@ -1,13 +1,3 @@
-"""用户中心、Agent 平台的内存实现：和 usercenter.UserCenter、agentplatform.AgentPlatform
-的方法签名一致。
-
-规则按真实行为简化：
-- 用户中心：授权快照 = 用户直接带的操作码；数据权限只有授给人的；有效级别 = max(单条, 编码级)；
-  数据已有授权时写入要带 operator 且他是 Owner；至少保留一个 Owner。
-- Agent 平台：智能体的 Owner 是建它的人；授权要当前出站身份（X-Uid）是 Owner；
-  会话串行（有没结束的 run 时开新 run → RunBusy）；开 run 按幂等键去重；应用工作空间按编号幂等。
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -24,7 +14,6 @@ from atlas_ucclient import AuthzSnapshot, Grant
 LEVELS = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 NAMES = {v: k for k, v in LEVELS.items()}
 
-#: 测试用的系统角色 → 操作码（代码不登记角色；运营人员按 README 在运营中心录入）
 TEAM_ADMIN_OPS = {"team:create", "team:config", "flow:config", "process:run", "process:view"}
 TEAM_MEMBER_OPS = {"process:run", "process:view"}
 
@@ -34,7 +23,6 @@ def _me() -> str:
 
 
 def _need_tenant() -> None:
-    """真的用户中心、Agent 平台按请求头 X-Tenant-Id 进入租户：出站调用时必须已经在某个租户里。"""
     assert TenantScope.current() is not None, "出站调用没有租户上下文（X-Tenant-Id）"
 
 
@@ -43,13 +31,10 @@ class FakeUC:
         self.users: dict[str, dict[str, Any]] = {}
         self.ops: dict[str, set[str]] = {}
         self.tenant_list: list[dict[str, Any]] = []
-        #: (编码, 数据 id) → [{id, subject: {type, id, name}, permission}]
         self.acls: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        #: (编码, 用户) → 级别
         self.type_grants: dict[tuple[str, str], str] = {}
         self.calls: list[tuple[str, Any]] = []
 
-    # ── 造数据
     def add_tenant(self, name: str, *, system: bool = False) -> UUID:
         tid = uuid.uuid4()
         self.tenant_list.append(
@@ -72,7 +57,6 @@ class FakeUC:
     def grant_type(self, code: str, uid: UUID, level: str) -> None:
         self.type_grants[(code, str(uid))] = level
 
-    # ── 人、租户、快照
     async def authz(self, uid: UUID) -> AuthzSnapshot:
         _need_tenant()
         u = self.users.get(str(uid))
@@ -95,7 +79,6 @@ class FakeUC:
     async def tenants(self) -> list[dict[str, Any]]:
         return [dict(t) for t in self.tenant_list]
 
-    # ── 数据权限
     def _level(self, code: str, data_id: str, uid: str) -> str:
         best = LEVELS[self.type_grants.get((code, uid), "NONE")]
         for g in self.acls.get((code, data_id), []):
@@ -224,12 +207,9 @@ class FakeAtlas:
         self.runs: dict[str, dict[str, Any]] = {}
         self.idem: dict[tuple[str, str], str] = {}
         self.calls: list[tuple[str, Any]] = []
-        #: 下一次开 run 直接失败（模拟 Agent 平台不可用）
         self.fail_next_run: TFError | None = None
-        #: 取消要一会儿才收尾：取消后 run 还算没结束，要 finish 才结束
         self.slow_cancel = False
 
-    # ── 造数据
     def add_agent(
         self,
         name: str,
@@ -248,7 +228,6 @@ class FakeAtlas:
             "auth_subject": auth_subject,
             "description": f"{name}的说明",
             "skills": list(skills or []),
-            # 数字员工在用户中心的用户 id
             "digital_employee_uid": str(uuid.uuid4()) if auth_subject == "agent" else None,
             "owner": str(owner),
             "grants": [
@@ -271,10 +250,8 @@ class FakeAtlas:
                 best = max(best, LEVELS[g["level"]])
         return NAMES[best]
 
-    # ── 智能体
     async def list_agents(self, q: str | None = None) -> list[dict[str, Any]]:
         _need_tenant()
-        # 列表不带技能，按 id 批量取才带
         return [
             {k: v for k, v in a.items() if k != "skills"}
             for a in self._visible(self.agents)
@@ -309,7 +286,6 @@ class FakeAtlas:
                 for u in todo
             ]
 
-    # ── 应用工作空间
     async def open_workspace(self, space_uuid: UUID, title: str) -> dict[str, Any]:
         _need_tenant()
         self.workspaces.setdefault(
@@ -366,7 +342,6 @@ class FakeAtlas:
 
         return len(data), body()
 
-    # ── 会话
     async def create_thread(
         self, agent_id: str, *, title: str, app_workspace: UUID, platform_services: Sequence[str]
     ) -> str:

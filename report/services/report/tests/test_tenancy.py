@@ -1,5 +1,3 @@
-"""多企业：每一层都只看得到本企业；请求头的企业要和用户中心核对；运营接口删企业只删这个企业的。"""
-
 from __future__ import annotations
 
 import json
@@ -52,21 +50,18 @@ async def test_everything_stays_in_its_tenant(env: Env) -> None:
     assert (await env.http.get("/v1/dashboards", headers=env.as_(boss))).json()["total"] == 0
     r = await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(boss))
     assert r.status_code == 404
-    # 建不到别人的分析库上
     r = await env.http.post(
         "/v1/datasets",
         json={"conn_uuid": conn["conn_uuid"], "table": "dws_sales_m"},
         headers=env.as_(boss),
     )
     assert r.status_code == 404
-    # 取不到别人数据集的数（公开的也只在本企业内）
     r = await env.http.post(
         "/v1/query",
         json={"query": {"dataset": ds["dataset_uuid"], "metrics": [env.metric(ds, "销售额")]}},
         headers=env.as_(boss),
     )
     assert r.json()["failure"]["code"] == "DATASET_DELETED"
-    # 名字企业内唯一：别的企业可以同名
     other = await env.add_dw(person=boss)
     assert other["name"] == conn["name"]
 
@@ -84,7 +79,6 @@ async def test_ops_delete_purges_only_this_tenant(env: Env) -> None:
     raw = env.rp.redis.raw
     mine = [k async for k in raw.scan_iter(match=f"atlas:{REDIS_SERVICE}:t:{TENANT}:*")]
     assert mine, "取过数，缓存里应该有本企业的键"
-    # ★ 删企业不清 Redis：账号没有 SCAN，靠每个键自己过期
     assert [k for k in mine if await raw.pttl(k) <= 0] == []
 
     path = f"/ops/v1/tenants/{TENANT}"
@@ -95,7 +89,6 @@ async def test_ops_delete_purges_only_this_tenant(env: Env) -> None:
             break
     assert [r["tenant_uuid"] for r in mock_pg.rows("rp_connection")] == [OTHER_TENANT]
     assert mock_pg.rows("rp_dataset") == []
-    # 创建：什么都不用准备
     path = f"/ops/v1/tenants/{uuid4()}"
     r = await env.http.request("PUT", path, **ops_request("PUT", path, {}))
     assert r.status_code == 200, r.text

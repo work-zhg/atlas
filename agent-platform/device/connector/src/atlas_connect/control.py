@@ -1,12 +1,3 @@
-"""本机控制：命令行经 Unix socket（~/.atlas/run/connect.sock）问正在跑的连接器。
-
-    {"cmd": "status"}                   → 连接状态、正在跑的会话
-    {"cmd": "stop", "thread": "前缀"}   → 结束会话
-    {"cmd": "browser.ensure"}           → 本机浏览器没在跑就拉起，记一次使用（browser 命令）
-
-★ socket 只有本人可读写（0600）：电脑主人随时能看到、能停，别人不行。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -76,7 +67,6 @@ class ControlServer:
 
 
 async def ask(path: Path, req: dict[str, Any]) -> dict[str, Any] | None:
-    """问正在跑的连接器；没在跑返回 None。"""
     try:
         reader, writer = await asyncio.open_unix_connection(str(path))
     except (FileNotFoundError, ConnectionRefusedError):

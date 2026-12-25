@@ -1,5 +1,3 @@
-"""授权的表。"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -16,13 +14,9 @@ __all__ = ["Grant"]
 
 
 class Grant(Base):
-    """授权：一行一种操作。调用方没有表，直接存编码。"""
-
     __tablename__ = "kms_grant"
     __table_args__ = (
-        # 加解密时按它查，一次唯一索引查询
         UniqueConstraint("key_uuid", "caller_code", "operation", name="uk_grant"),
-        # 按调用方编码搜：它能用哪些密钥
         Index("ix_grant_caller", "caller_code"),
     )
 

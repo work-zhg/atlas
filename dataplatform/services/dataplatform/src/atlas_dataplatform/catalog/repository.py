@@ -1,6 +1,3 @@
-"""CatalogRepository：读写目录的表（dp_source、dp_topic、dp_table、dp_table_column、dp_task、
-dp_task_upstream）。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -31,8 +28,7 @@ from .model import (
 
 __all__ = ["CatalogRepository"]
 
-#: 装载定义、刷新清单在全集群同一时刻只有一个在做
-_LOAD_LOCK = 0x64705F636174  # "dp_cat"
+_LOAD_LOCK = 0x64705F636174
 
 
 class CatalogRepository:
@@ -40,10 +36,7 @@ class CatalogRepository:
         self.session = session
 
     async def lock_for_load(self) -> None:
-        """到事务结束为止。"""
         await self.session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOAD_LOCK})
-
-    # ── 业务库
 
     async def sources(self) -> list[DataSource]:
         return list(await self.session.scalars(select(DataSource).order_by(DataSource.id)))
@@ -70,8 +63,6 @@ class CatalogRepository:
             .where(DataSource.source_uuid == source_uuid)
             .values(status=status, status_reason=reason, checked_at=utcnow())
         )
-
-    # ── 主题
 
     async def save_topics(self, topics: Sequence[TopicDef]) -> dict[str, UUID]:
         if topics:
@@ -105,8 +96,6 @@ class CatalogRepository:
     async def topics(self) -> list[Topic]:
         return list(await self.session.scalars(select(Topic).order_by(Topic.id)))
 
-    # ── 表和任务
-
     async def tables(self, codes: Iterable[str] | None = None) -> dict[str, TableInfo]:
         stmt = select(WarehouseTable)
         if codes is not None:
@@ -139,7 +128,6 @@ class CatalogRepository:
         }
 
     async def save_table(self, table: TableInfo) -> UUID:
-        """按表名覆盖：列整个换成给的这一组。返回表的编号（新表用给的，已有的不变）。"""
         now = utcnow()
         values = {
             "layer": table.layer.value,
@@ -191,7 +179,6 @@ class CatalogRepository:
     async def disable_others(
         self, kind: TaskKind, keep: Iterable[str], *, source_uuid: UUID | None = None
     ) -> list[str]:
-        """清单或仓库里撤掉的任务停用，返回这次停用的。"""
         stmt = (
             update(Task)
             .where(Task.kind == kind.value, Task.enabled, Task.code.notin_(list(keep)))
@@ -202,7 +189,6 @@ class CatalogRepository:
         return list(await self.session.scalars(stmt.returning(Task.code)))
 
     async def relink(self) -> None:
-        """按 SQL 里用到的表名重算上下游。"""
         tasks = list(await self.session.scalars(select(Task).where(Task.enabled)))
         by_code = {t.code: t.task_uuid for t in tasks}
         now = utcnow()

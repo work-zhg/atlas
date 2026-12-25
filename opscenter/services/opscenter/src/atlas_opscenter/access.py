@@ -1,19 +1,3 @@
-"""权限与审计（c4-model/opscenter/code-access.html、design-opscenter.html）。
-
-运营中心不再有自己的账号和登录。运营人员是用户中心里「系统租户」的人：统一登录，请求经 API 网关验过
-访问 JWT、写上 X-Uid、X-Tenant-Id 才进来。
-
-    能不能进   用户中心的授权快照（运营中心这个应用标了「仅系统租户」：普通租户的人一律不可访问）
-    能做什么   按模块：租户模块，加上每个登记的系统一个模块；每个模块在用户中心里是一个数据编码，
-               系统租户的管理员给人授它的「全部」级别 —— 只读（READ）能看，读写（WRITE）能改，
-               OWNER 还能做不可恢复的操作（关闭租户、补发临时密码、轮换应用凭据、删目录里的东西）
-    跨模块的   只有查运营审计，要操作码 ops:audit（内置角色「运营审计员」）
-
-★ 用户中心的结果按 (用户, 租户) 缓存 authz_cache_s 秒：收回授权、停用账号最长这么久生效。
-★ 运营中心自己的应用目录（应用 opscenter、每个模块的数据编码、操作码、内置角色）随代码同步进用户中心
-  （CatalogSync），授权仍由人在用户中心里做。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -63,27 +47,19 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 运营中心在用户中心里的应用编码（内网调开放接口时 X-Caller-App 写它）
 APP_CODE = "opscenter"
-#: 租户模块的数据编码（开通、停用、恢复、关闭租户，给租户开通应用）
 TENANT_MODULE = "OpsTenant"
-#: 跨模块的功能：查运营审计
 AUDIT_OP = "ops:audit"
 
 
 @dataclass(frozen=True)
 class OpsModule:
-    """运营中心的一个模块，也是用户中心里的一个数据编码。"""
-
     code: str
     name: str
-    #: 对应的系统；租户模块为空
     system: str | None = None
 
 
 class ModuleCatalog:
-    """有哪些模块：租户模块，加上系统登记里的每个系统一个（数据编码写在登记里）。"""
-
     def __init__(self, registry: SystemRegistry) -> None:
         self._tenant = OpsModule(TENANT_MODULE, "租户运营")
         self._systems = {
@@ -103,12 +79,10 @@ class ModuleCatalog:
         return self._systems[code]
 
     def for_proxy(self, entry: SystemEntry, rule: ProxyRule) -> OpsModule:
-        """系统代理的请求属于哪个模块：放行它的那条规则上写明了（gateway.ProxyRule）。"""
         return self._tenant if rule.tenant_module else self.of_system(entry.code)
 
 
 def required_level(entry: SystemEntry, method: str, path: str) -> Level:
-    """系统代理的一个请求要什么级别：看要只读，改要读写；不可恢复的要 Owner。"""
     from .gateway import owner_only
 
     if method.upper() == "GET":
@@ -118,9 +92,6 @@ def required_level(entry: SystemEntry, method: str, path: str) -> Level:
 
 @dataclass(frozen=True)
 class ModuleGrants:
-    """这个人在每个模块上的级别。没授的是 NONE：控制台不显示，接口 403。"""
-
-    #: 模块的数据编码 → 级别
     levels: Mapping[str, Level] = field(default_factory=dict)
 
     def level(self, module: OpsModule) -> Level:
@@ -132,8 +103,6 @@ class ModuleGrants:
 
 @dataclass(frozen=True)
 class OpsPrincipal:
-    """一个请求的运营人员：用户中心里系统租户的一个人。随调用写进 OperatorStamp 带给业务系统。"""
-
     user_uuid: UUID
     tenant_uuid: UUID
     name: str
@@ -146,8 +115,6 @@ class OpsPrincipal:
 
 
 class AccessPolicy:
-    """唯一的判断规则：模块级别 ≥ 这个动作要的级别。跨模块的只有查运营审计，判操作码。"""
-
     @classmethod
     def require(cls, principal: OpsPrincipal, module: OpsModule, need: Level) -> None:
         if principal.grants.level(module) < need:
@@ -167,7 +134,6 @@ class AccessPolicy:
 def _error(fault: UserCenterFault) -> Exception:
     if fault.kind is Fault.UNAVAILABLE:
         return Upstream("UC_UNAVAILABLE", "用户中心暂时不可用")
-    # 没开通运营中心、租户不对、人不存在：一律当作「不是运营人员」
     return _not_operator()
 
 
@@ -176,8 +142,6 @@ def _not_operator() -> Forbidden:
 
 
 class AuthzSnapshotClient:
-    """用户中心开放接口的客户端（和 Atlas、知识库同一套：内网请求头，调用方是运营中心这个应用）。"""
-
     def __init__(
         self,
         address: Callable[[], str],
@@ -185,7 +149,6 @@ class AuthzSnapshotClient:
         timeout: float,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        #: 地址每次现取（系统参数改了不用重启）
         self._client = UserCenterClient(
             address, app_name="运营中心", to_error=_error, timeout=timeout, transport=transport
         )
@@ -202,15 +165,11 @@ class AuthzSnapshotClient:
     async def type_levels(
         self, uid: UUID, tid: UUID, data_codes: Collection[str]
     ) -> dict[str, Level]:
-        """这个人在每个编码上的「全部」级别，一次问全。还没同步进用户中心的编码（新登记的系统）
-        当作没有授权。"""
         found = await self._as(uid, tid).type_levels(data_codes, uid)
         return {code: Level.of(level) for code, level in found.items()}
 
 
 class PrincipalResolver:
-    """每个请求解析出运营人员：网关写的身份头 → 用户中心的授权快照和各模块的级别（缓存）。"""
-
     def __init__(self, uc: AuthzSnapshotClient, catalog: ModuleCatalog, cache_s: float) -> None:
         self.uc = uc
         self.catalog = catalog
@@ -222,7 +181,6 @@ class PrincipalResolver:
             uid = UUID(headers.get("x-uid") or "")
             tid = UUID(headers.get("x-tenant-id") or "")
         except ValueError as exc:
-            # 没有身份头 = 没经网关登录：控制台跳统一登录页
             raise Unauthorized("NOT_LOGGED_IN", "请先登录") from exc
         hit = self._cache.get((uid, tid))
         if hit and hit[0] > time.monotonic():
@@ -239,10 +197,6 @@ class PrincipalResolver:
 
 
 class CatalogSync(Job):
-    """把运营中心自己的应用目录同步进用户中心，再给每个系统租户开通（只在还没开通时：开成全员可访问；
-    之后范围由系统租户的管理员自己调）。按编码幂等，定时重跑：用户中心晚起来、新建了系统租户、
-    新登记了系统，都会补上。只写目录，不写授权。"""
-
     type = "opscenter.catalog_sync"
     description = "把运营中心的应用目录（模块的数据编码等）同步进用户中心，给系统租户开通"
 
@@ -293,5 +247,5 @@ class CatalogSync(Job):
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         try:
             await self.run()
-        except CallFailed as exc:  # 用户中心还没起来、拒绝了：下一轮再来
+        except CallFailed as exc:
             logger.warning("同步运营中心的应用目录失败：%s", exc.message)

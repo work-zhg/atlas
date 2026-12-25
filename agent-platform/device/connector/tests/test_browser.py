@@ -1,8 +1,3 @@
-"""本机浏览器：本机策略、上线报告、交给 CLI 的环境、闲置关停、浏览器请求、画面流。
-
-不起真的浏览器：守护的命令和「在不在跑」换成替身；画面服务是一个本机的 Unix 套接字。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -73,9 +68,6 @@ async def ask(gw: Mux, head: dict[str, Any]) -> dict[str, Any]:
     return json.loads(first)  # type: ignore[no-any-return]
 
 
-# ------------------------------------------------------------------ 策略、报告、环境
-
-
 def test_browser_section_defaults_and_parsing() -> None:
     assert LocalPolicy().browser == BrowserSettings()
     parsed = LocalPolicy.parse({"browser": {"remote_view": False, "idle_stop_s": 60, "slots": 0}})
@@ -102,7 +94,6 @@ def test_cli_env_only_for_sessions_that_use_the_browser(tmp_path: Path) -> None:
     assert env["ATLAS_BROWSER_DIR"] == str(tmp_path / ".atlas" / "browser")
     assert env["ATLAS_BROWSER_VNC_UNIX"] == "1"
     assert env["PATH"].startswith(str(tmp_path / ".atlas" / "bin"))
-    # 没装组件：不给（browser 命令不在，模型看到的是「没有这个命令」）
     assert (
         desk(tmp_path, missing=["Xvfb"]).cli_env(SessionOpen.of({"thread": "t1", "browser": {}}))
         == {}
@@ -117,15 +108,12 @@ async def test_idle_reaper_waits_for_commands_views_and_takeovers() -> None:
     assert await reaper.tick() is False
     reaper.views = 1
     now[0] = 1000
-    assert await reaper.tick() is False  # 有人在看画面
+    assert await reaper.tick() is False
     reaper.views, reaper.takeovers = 0, {"a1"}
-    assert await reaper.tick() is False  # 接管窗口还开着
+    assert await reaper.tick() is False
     reaper.takeovers.clear()
     assert await reaper.tick() is True and launcher.stopped == 1
-    assert await reaper.tick() is False  # 已经关了
-
-
-# ------------------------------------------------------------------ 浏览器请求
+    assert await reaper.tick() is False
 
 
 async def test_takeover_open_and_close_go_through_the_policy(tmp_path: Path) -> None:
@@ -190,15 +178,10 @@ async def test_clipboard_and_status(tmp_path: Path) -> None:
         assert got["body"] == {"text": "复制的文字"}
         status = await ask(gw, {"op": "status", "screen": "root-1"})
         assert status["body"]["running"] is True and status["body"]["slot"] == 2
-    # 文字经文件进出，用完就删
     assert not list((tmp_path / ".atlas" / "browser").glob("clip-*"))
 
 
-# ------------------------------------------------------------------ 画面流
-
-
 async def test_view_splices_to_the_conversation_block() -> None:
-    # ★ AF_UNIX 的路径不能太长（macOS 104 字节）：pytest 的临时目录装不下，换成 /tmp 下的短路径
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="cn-") as tmp:
         home = Path(tmp)
         d = desk(home)

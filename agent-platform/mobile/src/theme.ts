@@ -1,7 +1,3 @@
-/**
- * 设计 token：与网页原型同一套浅色 token（agent-platform/doc/prototype/mobile.html）。
- * 字号、间距按原型的手机界面取；颜色只从这里拿，不在组件里写色值。
- */
 export const C = {
   bg: "#f6f7f9",
   surface: "#ffffff",
@@ -38,12 +34,10 @@ export const C = {
 
 export const R = { xs: 6, sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
 
-/** 字号：正文 15，次要 13，辅助 12；标题 16/17；输入框 16（iOS 聚焦时不放大页面） */
 export const F = { xs: 12, sm: 13, md: 14, body: 15, input: 16, title: 16, h1: 26 } as const;
 
 export const MONO = "monospace";
 
-/** 头像配色（同 chat-ui 的 avatar_key 取值；RN 不支持渐变，取渐变的起始色） */
 const AVATAR: Record<string, string> = {
   analyst: "#0EA5E9",
   review: "#8B5CF6",

@@ -1,22 +1,15 @@
-"""记忆服务测试的构造工具（不叫 helpers：避免与别处同名模块撞车）。"""
-
 from __future__ import annotations
 
 from atlas_memory.db.session import get_sessionmaker
 
 _RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 
-#: 没指定租户的请求都在这个租户里（conftest 的客户端默认带它）
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
-#: 用户 → 所属租户：登记在这里的人不在测试租户里（用户中心替身在别的租户里找不到他）
 USERS_ELSEWHERE: dict[str, str] = {}
-#: 已停用或到期的租户：用户中心对这些租户的人回答「无权限」（can_access 为假）
 BLOCKED_TENANTS: set[str] = set()
 
 
 class FakePermissions:
-    """用户中心数据权限的内存替身：(数据编码, 数据标识) → {用户: 级别}。"""
-
     def __init__(self) -> None:
         self.grants: dict[tuple[str, str], dict[str, str]] = {}
         self.type_levels: dict[tuple[str, str], str] = {}
@@ -81,7 +74,6 @@ async def add_scope(
 
 
 def ops_request(method: str, path: str, body: object = None) -> dict[str, object]:
-    """运营中心的签名请求：→ httpx 的 request 参数（content、headers）。"""
     import json
     from uuid import uuid4
 

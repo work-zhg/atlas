@@ -1,10 +1,3 @@
-"""应用接入接口（租户视角）：已开通的应用，操作 / 菜单 / 数据编码（只读），角色。
-
-★ 应用目录（接入应用、凭据、启停、操作、菜单、数据编码、应用内置角色）归运营中心，
-  经运营接口维护（api/ops.py，租户隔离设计 §3.3）；这里只读，租户里谁都改不了。
-  租户能改的只有本租户自定义的角色。
-"""
-
 from __future__ import annotations
 
 from typing import TypedDict
@@ -43,7 +36,6 @@ router = APIRouter(prefix="/api/v1", tags=["apps"])
 
 
 def _can_view_meta(p: Principal) -> None:
-    """操作目录、菜单、角色：role:view 可看（维护角色需要看到它们）。"""
     if not p.has("role:view"):
         raise Forbidden("PERMISSION_DENIED", "缺少操作权限：role:view")
 
@@ -62,9 +54,6 @@ class RoleUpdate(BaseModel):
 
 class IdsBody(BaseModel):
     ids: list[UUID]
-
-
-# ───────────────────────────── 应用
 
 
 class TenantAppOut(AppOut, AppCounts):
@@ -95,15 +84,11 @@ async def get_app(app_id: UUID, session: SessionDep, p: PrincipalDep) -> TenantA
 
 
 def _public(app: App) -> AppOut:
-    """应用凭据只给运营中心。"""
     return {**app_view(app), "app_key": None, "secret_tail": None}
 
 
 def _tenant_view(app: App, counts: AppCounts) -> TenantAppOut:
     return {**_public(app), **counts, "enabled": True}
-
-
-# ───────────────────────────── 操作
 
 
 @router.get("/apps/{app_id}/operations")
@@ -113,9 +98,6 @@ async def list_ops(app_id: UUID, session: SessionDep, p: PrincipalDep) -> list[O
     ops = await svc.operations(app_id)
     roles = await svc.op_roles(o.uuid for o in ops)
     return [{**op_view(o), "roles": roles.get(o.uuid, [])} for o in ops]
-
-
-# ───────────────────────────── 菜单
 
 
 @router.get("/apps/{app_id}/menus")
@@ -155,19 +137,14 @@ async def preview_menus(
     }
 
 
-# ───────────────────────────── 角色
-
-
 class RoleRowOut(RoleOut):
     operation_count: int
-    #: 没停用的持有人有几个
     holder_count: int
 
 
 async def _role_views(
     svc: RoleService, session: SessionDep, app_ids: list[UUID]
 ) -> dict[UUID, list[RoleRowOut]]:
-    """这些应用的角色，带操作数和未停用的持有人数 → {应用: [角色]}。"""
     roles = await svc.of_apps(app_ids)
     ids = [r.uuid for r in roles]
     ops = await svc.operations_of(ids)
@@ -267,9 +244,6 @@ async def delete_role(
     return impact
 
 
-# ───────────────────────────── 数据编码
-
-
 @router.get("/apps/{app_id}/data-types")
 async def list_data_types(app_id: UUID, session: SessionDep, p: PrincipalDep) -> list[DataTypeRow]:
     _can_view_meta(p)
@@ -280,7 +254,6 @@ async def list_data_types(app_id: UUID, session: SessionDep, p: PrincipalDep) ->
 
 
 class AppDataTypeOut(DataTypeOut):
-    #: 所属应用的名字
     app: str
 
 

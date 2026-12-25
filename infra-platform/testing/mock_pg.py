@@ -1,17 +1,3 @@
-"""假的 PostgreSQL 驱动：单元测试不连数据库，表放在内存的字典里。
-
-被测代码一行不改：SQLAlchemy 照常建会话、过滤租户、编译语句、管事务，到了「把语句发给驱动」这一步
-才落到这里 —— 不解析 SQL 文本，直接按 SQLAlchemy 的语句结构算出结果。
-
-★ 全仓的单元测试都用它：unit_env（pytest 插件）装上，每个用例前 reset。
-★ 地址里库名不同就是不同的库，各存各的。
-★ 只实现用到的写法；遇到没见过的抛 NotImplementedError，不猜。
-★ 照数据库的规矩管：非空、唯一、外键（含级联删除、置空），不合规抛 IntegrityError；回滚、
-  保存点都真的退回去。
-★ 管不到的：并发时的锁、执行计划、真实库里的排序规则、数据库视图、迁移脚本里的 SQL
-  （迁移里的 Python 逻辑用 mock_alembic 测）。
-"""
-
 from __future__ import annotations
 
 import copy
@@ -43,16 +29,10 @@ from sqlalchemy.util import await_only
 
 __all__ = ["URL", "down", "install", "keep_as_seed", "on_sql", "reset", "rows", "table"]
 
-#: 测试里要写数据库地址时用它；主机名不存在，真去连会失败
 URL = "postgresql+asyncpg://unit-test.invalid/atlas_test"
 
 type Row = dict[str, Any]
-#: 一行里每个 FROM 元素（按名字）各自的值；外连接没对上的是 None。
-#: 用名字不用对象：加租户条件时语句会被复制，同一张表的别名就成了不同的对象
 type Env = dict[str, Row | None]
-
-
-# ───────────────────────────── 驱动的门面（DBAPI）
 
 
 class Error(Exception):
@@ -73,8 +53,6 @@ class UniqueViolation(IntegrityError):
 
 
 class _Driver:
-    """SQLAlchemy 当成 DBAPI 模块用的东西。"""
-
     paramstyle = "numeric_dollar"
     Error = Error
     IntegrityError = IntegrityError
@@ -97,9 +75,7 @@ class _Driver:
 class _Connection:
     def __init__(self, database: str) -> None:
         self.database = database
-        #: 自动提交：每条语句做完就算数
         self.autocommit = False
-        #: 撤销用：按发生的次序记下怎么退回去
         self.undo: list[Callable[[], None]] = []
         self.savepoints: dict[str, int] = {}
 
@@ -121,13 +97,12 @@ class _Connection:
 
     def close(self) -> None:
         self.rollback()
-        with _LOCK_FREED:  # 连接一断，它占的会话级锁就放开
+        with _LOCK_FREED:
             for name in [n for n, owner in _LOCKS.items() if owner is self]:
                 del _LOCKS[name]
             _LOCK_FREED.notify_all()
 
     def lock(self, name: str, *, wait: bool) -> bool:
-        """会话级的锁（pg_advisory_lock）：真的互斥，等到别的连接放开。"""
         with _LOCK_FREED:
             free = lambda: _LOCKS.get(name) in (None, self)  # noqa: E731
             if not free() and not (wait and _LOCK_FREED.wait_for(free, timeout=30)):
@@ -158,9 +133,8 @@ class _Cursor:
         if isinstance(compiled.statement, sa.schema.ExecutableDDLElement):
             if isinstance(compiled.statement, sa.schema.CreateTable):
                 _store().of(compiled.statement.element)
-            return  # 建索引、改列：用到时照模型来
+            return
         many = context.execute_style.name == "INSERTMANYVALUES"
-        # IN 的列表在 compiled_parameters 里已经拆成了一个个，要用没拆的：拿执行时给的参数重算
         for given, params in zip(context.given, context.compiled_parameters, strict=True):
             whole = compiled.construct_params(
                 given,
@@ -187,21 +161,18 @@ class _Cursor:
     def close(self) -> None:
         self.rows = []
 
-    async def _async_soft_close(self) -> None:
-        """结果已经取回来了，只是游标不再用：行要留着。"""
+    async def _async_soft_close(self) -> None: ...
 
 
 async def _instant() -> None: ...
 
 
 class _Context(PGExecutionContext_asyncpg):
-    #: 执行时给的参数（一组一项）
     given: list[dict[str, Any]]
     extracted_parameters: Any = None
 
     @classmethod
     def _init_compiled(cls, *args: Any, **kw: Any) -> Any:  # type: ignore[override]
-        # 位置参数的第 6 个是 parameters，见 DefaultExecutionContext._init_compiled
         cls.given = list(args[5]) or [{}]
         self = super()._init_compiled(*args, **kw)
         self.given = cls.given
@@ -212,7 +183,6 @@ class MockDialect(PGDialect_asyncpg):
     execution_ctx_cls = _Context
     driver = "asyncpg"
     supports_statement_cache = True
-    # 一次插多行是一条语句，不分批
     insertmanyvalues_page_size = 10**9
     insertmanyvalues_max_parameters = 10**9
     server_version_info = (17, 0)
@@ -245,7 +215,7 @@ class MockDialect(PGDialect_asyncpg):
 
     def do_execute(self, cursor: Any, statement: str, parameters: Any, context: Any = None) -> None:
         if getattr(getcurrent(), "__sqlalchemy_greenlet_provider__", False):
-            await_only(_instant())  # 异步连接要求中间等过一次；马上返回，不让出事件循环
+            await_only(_instant())
         cursor.run(context)
 
     def do_executemany(
@@ -255,11 +225,7 @@ class MockDialect(PGDialect_asyncpg):
 
 
 def install() -> None:
-    """从现在起，postgresql+asyncpg://… 的引擎都用这个驱动，不连数据库。"""
     registry.register("postgresql.asyncpg", __name__, "MockDialect")
-
-
-# ───────────────────────────── 表里的数据
 
 
 class _Store:
@@ -283,22 +249,15 @@ class _Store:
         return n
 
 
-#: 库名 → 这个库里的表。地址不同的库各存各的
 _STORES: dict[str, _Store] = {}
-#: 正在执行的语句是在哪个库上
 _CURRENT: ContextVar[_Store] = ContextVar("mock_pg_store")
-#: 连不上的库
 _DOWN: set[str] = set()
-#: 会话级的锁：锁名 → 占着它的连接
 _LOCKS: dict[str, _Connection] = {}
 _LOCK_FREED = threading.Condition()
 
-#: 结果列的类型编号：只有数值类型的列会看它，一律当 numeric
 _NUMERIC = 1700
 
-#: 直接写的 SQL 由用例给出的回答
 _ANSWERS: dict[str, Callable[[dict[str, Any]], tuple[list[str], list[Any]]]] = {}
-#: 每个用例开始时表里就有的行（相当于迁移写进去的种子数据）
 _SEEDS: dict[str, _Store] = {}
 
 
@@ -311,7 +270,6 @@ def _database(name: str) -> _Store:
 
 
 def reset() -> None:
-    """全部库回到种子数据的样子；没有种子就是空表。"""
     _STORES.clear()
     _ANSWERS.clear()
     _DOWN.clear()
@@ -320,40 +278,31 @@ def reset() -> None:
 
 
 def keep_as_seed() -> None:
-    """把现在表里的内容定为种子：之后每次 reset 都回到这里。"""
     _SEEDS.clear()
     _SEEDS.update({name: store.copy() for name, store in _STORES.items()})
 
 
 def on_sql(part: str, answer: Callable[[dict[str, Any]], tuple[list[str], list[Any]]]) -> None:
-    """直接写的 SQL（text()）里有 part 这段字时怎么回答：answer(参数) → (列名, 各行)。
-
-    reset 后失效。
-    """
     _ANSWERS[part] = answer
 
 
 def down(database: str) -> None:
-    """这个库从现在起连不上（测数据库故障时用）。reset 后恢复。"""
     _DOWN.add(database)
 
 
 def table(model: Any, database: str = "atlas_test") -> list[Row]:
-    """一张表里的行本身（不是拷贝）：on_sql 的回答要改数据时用。"""
     if isinstance(model, str):
         return _database(database).rows[model]
     return _database(database).of(getattr(model, "__table__", model))
 
 
 def rows(table: Any, database: str | None = None) -> list[Row]:
-    """直接看一张表里存了什么（断言用）。表可以给模型、Table 或表名；只有一个库时不用给库名。"""
     name = table if isinstance(table, str) else getattr(table, "__table__", table).name
     stores = [_STORES[database]] if database else list(_STORES.values())
     return [dict(r) for s in stores for r in s.rows.get(name, [])]
 
 
 def _hashable(value: Any) -> Any:
-    """去重用的键：jsonb、数组的值是字典、列表，不能直接放进集合。"""
     if isinstance(value, dict):
         return frozenset((k, _hashable(v)) for k, v in value.items())
     if isinstance(value, list | tuple):
@@ -362,7 +311,6 @@ def _hashable(value: Any) -> Any:
 
 
 def _plain(value: Any) -> Any:
-    """存进库里的样子：枚举变成它的值，列表是一份拷贝。"""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, dict | list):
@@ -370,9 +318,6 @@ def _plain(value: Any) -> Any:
     if isinstance(value, datetime) and value.tzinfo is not None:
         return value.astimezone(UTC)
     return value
-
-
-# ───────────────────────────── 约束
 
 
 def _expr(e: Any) -> Callable[[Row], Any]:
@@ -395,13 +340,10 @@ def _names(items: Any) -> frozenset[str]:
 class _Unique:
     name: str
     columns: frozenset[str]
-    #: 哪几样合起来唯一
     parts: list[Callable[[Row], Any]]
-    #: 只管哪些行；None = 全部
     only: Callable[[Row], Any] | None = None
 
     def other(self, table: sa.Table, row: Row) -> Row | None:
-        """库里和这一行撞了的那一行。"""
         only = self.only or (lambda _r: True)
         key = [p(row) for p in self.parts]
         if None in key or not only(row):
@@ -455,7 +397,6 @@ def _check_row(table: sa.Table, row: Row) -> None:
 
 def _check_values(table: sa.Table, row: Row) -> None:
     for c in table.columns:
-        # asyncpg 收到字符串写法的 uuid 会自己转
         if isinstance(c.type, sa.Uuid) and isinstance(row[c.name], str):
             row[c.name] = UUID(row[c.name])
         value = row[c.name]
@@ -493,9 +434,6 @@ def _referring(table: sa.Table) -> Iterator[tuple[sa.Table, sa.ForeignKeyConstra
                 yield t, fk
 
 
-# ───────────────────────────── 一条语句
-
-
 class _Statement:
     def __init__(
         self, cursor: _Cursor, compiled: Any, params: dict[str, Any], *, many: bool = False
@@ -509,7 +447,6 @@ class _Statement:
         self.eval = _Eval(binds, params)
 
     def run(self) -> None:
-        # ORM 的语句：加上了租户条件、展开了实体的那一份在编译结果里
         stmt = self.compiled.statement
         state = self.compiled.compile_state
         if isinstance(stmt, Insert | Update | Delete) and self.compiled.effective_returning:
@@ -533,7 +470,6 @@ class _Statement:
             raise NotImplementedError(f"语句：{stmt}")
 
     def _text(self, sql: str) -> None:
-        """直接写的 SQL 不解析：只认用例登记过的（on_sql）和锁。"""
         for part, answer in _ANSWERS.items():
             if part in sql:
                 names, rows = answer(self.params)
@@ -545,7 +481,7 @@ class _Statement:
             got = self.conn.lock(m[2], wait=not m[1])
             self._returns([("locked",)], [(got if m[1] else None,)])
         elif "pg_try_advisory" in sql:
-            self._returns([("locked",)], [(True,)])  # 用例一个接一个跑，不用真的锁
+            self._returns([("locked",)], [(True,)])
         elif "pg_advisory" in sql:
             self._returns([("lock",)], [(None,)])
         else:
@@ -561,7 +497,6 @@ class _Statement:
         self._returns([(c.name,) for c in self.compiled._result_columns], rows)
 
     def _sentinels(self) -> list[Any]:
-        """一次插多行时 SQLAlchemy 在结果末尾多要的列：拿来把结果和参数对上。"""
         many = self.compiled._insertmanyvalues if self.many else None
         return [*(many.sentinel_columns or ())] if many is not None else []
 
@@ -578,18 +513,14 @@ class _Statement:
         elif not isinstance(stmt, elements.ReleaseSavepointClause):
             self.conn.savepoints[stmt.ident] = len(self.conn.undo)
 
-    # ── 写
-
     def _insert(self, stmt: Insert) -> None:
         if not stmt._multi_values:
             self._insert_row(stmt, self.params)
             return
-        # 一条语句插多行：第 i 行的参数叫「列名_m序号」
         count = sum(len(rows) for rows in stmt._multi_values)
         for i in range(count):
             end = f"_m{i}"
             row = {k.removesuffix(end): v for k, v in self.params.items() if k.endswith(end)}
-            # 第一行里取自列默认值的参数不带序号
             self._insert_row(stmt, self.params | row if i == 0 else row, i)
 
     def _insert_row(self, stmt: Insert, params: dict[str, Any], nth: int = 0) -> None:
@@ -620,7 +551,6 @@ class _Statement:
         self._returning(stmt, row)
 
     def _stored(self, column: Any, value: Any) -> Any:
-        """这一列存进去的样子。JSON 走引擎配的序列化：序列化不了的、带 NUL 的，和真库一样报错。"""
         dialect = self.compiled.dialect
         if value is None or not isinstance(column.type.dialect_impl(dialect), sa.JSON):
             return _plain(value)
@@ -631,7 +561,6 @@ class _Statement:
 
     @staticmethod
     def _conflict(table: Any, row: Row, clause: Any) -> Row | None:
-        """ON CONFLICT 认的那个唯一约束上，和这一行撞了的。撞在别的约束上照样报错。"""
         uniques = _uniques(table)
         if clause.constraint_target is not None:
             uniques = [u for u in uniques if u.name == clause.constraint_target]
@@ -648,7 +577,6 @@ class _Statement:
 
     @staticmethod
     def _given(stmt: Insert, nth: int) -> dict[Any, Any]:
-        """values(…) 里写的，第 nth 行。"""
         if not stmt._multi_values:
             return dict(stmt._values or {})
         row = [r for rows in stmt._multi_values for r in rows][nth]
@@ -657,7 +585,6 @@ class _Statement:
         return dict(zip(stmt.table.columns, row, strict=False))  # type: ignore[arg-type]
 
     def _upsert(self, stmt: Insert, clause: OnConflictDoUpdate, row: Row, new: Row) -> None:
-        """ON CONFLICT DO UPDATE：改已经在库里的那一行。"""
         table: Any = stmt.table
         env = {table.name: row, "excluded": new}
         if (only := clause.update_whereclause) is not None and self.eval.value(
@@ -729,12 +656,11 @@ class _Statement:
         self.cursor.rowcount += len(hits)
 
     def _remove(self, table: Any, hits: list[Row]) -> None:
-        """删掉这些行和级联的。外键在整条语句删完时才查。"""
         rows = _store().of(table)
         for row in hits:
             i = next((i for i, r in enumerate(rows) if r is row), None)
             if i is None:
-                continue  # 级联时已经删了
+                continue
             rows.pop(i)
             self.conn.undo.append(lambda i=i, row=row: rows.insert(i, row))
         for other, fk in _referring(table):
@@ -760,16 +686,12 @@ def _drop(rows: list[Row], row: Row) -> None:
     rows[:] = [r for r in rows if r is not row]
 
 
-# ───────────────────────────── 查询和表达式
-
-
 def _like(value: Any, pattern: Any, *, ignore_case: bool = False) -> bool:
     regex = "".join(".*" if c == "%" else "." if c == "_" else re.escape(c) for c in str(pattern))
     return bool(re.fullmatch(regex, str(value), re.S | (re.I if ignore_case else 0)))
 
 
 def _dig(value: Any, path: Any, *, as_text: bool) -> Any:
-    """JSON 里取一个值：-> 和 ->>。"""
     for key in path if isinstance(path, list | tuple) else [path]:
         if isinstance(value, dict):
             value = value.get(str(key))
@@ -783,7 +705,6 @@ def _dig(value: Any, path: Any, *, as_text: bool) -> Any:
 
 
 def _json_contains(whole: Any, part: Any) -> bool:
-    """JSONB 的 @>。"""
     if isinstance(whole, dict) and isinstance(part, dict):
         return all(k in whole and _json_contains(whole[k], v) for k, v in part.items())
     if isinstance(whole, list) and isinstance(part, list):
@@ -835,7 +756,6 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "length": len,
     "now": lambda: datetime.now(UTC),
     "date_trunc": _date_trunc,
-    # 用例一个接一个跑，事务级的锁总是拿得到
     "pg_try_advisory_xact_lock": lambda *_: True,
     "pg_advisory_xact_lock": lambda *_: None,
     "jsonb_array_elements": lambda items: items or [],
@@ -845,8 +765,6 @@ _AGGREGATES = {"count", "max", "min", "sum"}
 
 
 class _Desc:
-    """倒序排的键。"""
-
     def __init__(self, key: Any) -> None:
         self.key = key
 
@@ -858,7 +776,6 @@ class _Desc:
 
 
 def _sortable(value: Any) -> Any:
-    """空值排在最后（倒序时在最前），和 PostgreSQL 一样。"""
     return (
         (value is None, str(value) if isinstance(value, UUID) else value or 0)
         if (value is None or not isinstance(value, str))
@@ -870,10 +787,7 @@ class _Eval:
     def __init__(self, binds: dict[str, Any], params: dict[str, Any]) -> None:
         self.binds = binds
         self.params = params
-        #: 递归的 WITH 正在算的那一轮
         self.ctes: dict[str, list[tuple[Any, ...]]] = {}
-
-    # ── 查询
 
     def select(self, stmt: Any, outer: Env) -> list[tuple[Any, ...]]:
         if isinstance(stmt, selectable.SelectStatementGrouping | elements.Grouping):
@@ -884,7 +798,6 @@ class _Eval:
             raise NotImplementedError(f"查询：{type(stmt).__name__}")
         envs: list[Env] = [dict(outer)]
         sources = stmt.get_final_froms()
-        # 子查询里出现外层的表 = 关联到外层那一行；全都是外层的表时就是自己另查一遍
         own = [s for s in sources if isinstance(s, sa.Join) or s.name not in outer]
         for source in own or sources:
             envs = [e | s for e in envs for s in self._source(source, e)]
@@ -930,7 +843,6 @@ class _Eval:
         return out
 
     def _cte(self, cte: Any) -> list[tuple[Any, ...]]:
-        """WITH 的一段；递归的反复算到没有新行。"""
         if cte.name in self.ctes:
             return self.ctes[cte.name]
         if not cte.recursive:
@@ -993,7 +905,6 @@ class _Eval:
     def _source(self, source: Any, outer: Env) -> list[Env]:
         if isinstance(source, sa.Join):
             if isinstance(source.right, sa.TableValuedAlias):
-                # 函数的参数取自左边那一行：一行一行展开
                 return [
                     left | r
                     for left in self._source(source.left, outer)
@@ -1025,7 +936,6 @@ class _Eval:
         return [{source.name: dict(zip(names, r, strict=True))} for r in self.select(inner, {})]
 
     def _index(self, source: Any, right: list[Env]) -> Callable[[Env], list[Env]]:
-        """「左列 = 右列」的连接先按右列分好组，不用两两比。返回：左边一行 → 右边哪些行。"""
         on = source.onclause
         names = set(self._leaves(source.right))
         for part in on.clauses if isinstance(on, elements.BooleanClauseList) else [on]:
@@ -1052,10 +962,7 @@ class _Eval:
             return self._leaves(source.left) + self._leaves(source.right)
         return [source.name]
 
-    # ── 表达式
-
     def _bound(self, e: Any) -> Any:
-        """这次执行时的参数值。★ 语句会被缓存复用，写在语句里的是第一次的值，不能拿来用。"""
         if e.key not in self.binds:
             raise NotImplementedError(f"找不到参数 {e.key}")
         return self.binds[e.key]
@@ -1138,7 +1045,6 @@ class _Eval:
 
     @staticmethod
     def _boolean(op: Any, values: list[Any]) -> Any:
-        """SQL 的三值逻辑：空值既不真也不假。"""
         decisive = op is operators.or_
         if any(v is decisive for v in values):
             return decisive
@@ -1198,7 +1104,6 @@ class _Eval:
         if e.name == "count" and (not args or str(next(iter(args))) == "*"):
             return len(group)
         arg = next(iter(args))
-        # DISTINCT 两种写法：x.distinct()、func.distinct(x)，到 SQL 里是同一句
         unique = isinstance(arg, elements.UnaryExpression) and arg.operator is operators.distinct_op
         if isinstance(arg, sa.func.distinct().__class__) and arg.name == "distinct":
             unique, arg = True, next(iter(arg.clauses))
@@ -1211,7 +1116,6 @@ class _Eval:
 
 
 def _typed(kind: Any, value: Any) -> Any:
-    """asyncpg 收到字符串写法的 uuid 会自己转。"""
     return UUID(value) if isinstance(kind, sa.Uuid) and isinstance(value, str) else value
 
 

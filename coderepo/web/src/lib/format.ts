@@ -1,6 +1,5 @@
 import type { HostKind, Instance, LinkState, MemberRow, Role } from "./types";
 
-/** 实例类型的标志色和缩写（原型 coderepo.html 的 KINDS）。 */
 export const KIND_LOOK: Record<HostKind, { logo: string; color: string }> = {
   gitlab: { logo: "GL", color: "#fc6d26" },
   github: { logo: "GH", color: "#24292f" },
@@ -17,7 +16,6 @@ export function roleOf(roles: Role[], key: string | null | undefined): Role | un
   return roles.find((r) => r.key === key);
 }
 
-/** 角色用实例原生叫法：中文名 + 英文名 */
 export function roleText(roles: Role[], key: string | null | undefined): string {
   if (!key) return "—";
   const r = roleOf(roles, key);
@@ -42,12 +40,10 @@ export function fmtTime(v: string | null | undefined): string {
   return d.toLocaleString("zh-CN", { hour12: false });
 }
 
-/** 在实例上打开这个项目 / 群组 */
 export function projectUrl(instance: Instance, path: string, webUrl?: string): string {
   return webUrl || `${instance.base_url}/${path}`;
 }
 
-/** 到期选项：N 天后的日期 */
 export function daysLater(n: number): string {
   const d = new Date();
   d.setDate(d.getDate() + n);

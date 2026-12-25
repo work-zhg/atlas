@@ -1,18 +1,3 @@
-/**
- * 对真实后端验证 SSE 解析与事件归约 —— 默认不跑，需要后端在 :8000。
- *
- *     make web-verify        （或 cd web && pnpm verify:stream）
- *
- * 为什么需要它：events.ts / run-reducer.ts 是前端最吃契约的两个模块，
- * 而 tsc 只能保证字段名拼对，保证不了「后端真的这么发」。这里用真实
- * 模型跑一轮带工具的对话，断言：
- *   · seq 严格递增无空洞（契约规则 2）
- *   · todos 全量快照替换（规则 1）
- *   · 断线后带 Last-Event-ID 续传，归约结果与不断线时一致
- *
- * 这几个模块刻意不依赖 window/document，所以能脱离浏览器跑 ——
- * 这也是没有采用 @microsoft/fetch-event-source 的原因（它引用 window）。
- */
 import { parseTraceEvent, type AnyTraceEvent } from "../src/lib/events";
 import { applyEvent, initialRunState, type RunState } from "../src/lib/run-reducer";
 import { atlasClient } from "../src/lib/http";
@@ -35,7 +20,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** 读 SSE 流，最多读 maxEvents 条后主动断开。返回收到的事件。 */
 async function readStream(
   runId: string,
   opts: { lastSeq?: number; maxEvents?: number } = {},
@@ -61,7 +45,6 @@ async function readStream(
       if (done) break;
       buf += decoder.decode(value, { stream: true });
 
-      // SSE 以空行分帧
       let idx: number;
       while ((idx = buf.indexOf("\n\n")) !== -1) {
         const frame = buf.slice(0, idx);
@@ -95,7 +78,6 @@ async function main(): Promise<void> {
   const agent = agents.data.find((a) => a.slug === "e2e-analyst") ?? agents.data[0];
   if (!agent) throw new Error("没有可用智能体");
 
-  // ---------- 场景 1：完整流 ----------
   console.log("场景 1 · 完整流（带工具调用）");
   const t1 = await api<{ id: string }>("/v1/threads", {
     method: "POST",
@@ -139,7 +121,6 @@ async function main(): Promise<void> {
     `${todoEvents.length} 次快照`,
   );
 
-  // ---------- 场景 2：断线续传 ----------
   console.log("\n场景 2 · 断线续传（Last-Event-ID）");
   const t2 = await api<{ id: string }>("/v1/threads", {
     method: "POST",
@@ -152,12 +133,10 @@ async function main(): Promise<void> {
     }),
   });
 
-  // 读 4 条就断
   const part1 = await readStream(r2.run_id, { maxEvents: 4 });
   const mid = reduceAll(part1);
   check(part1.length === 4, "已读取前 4 条后断开", `lastSeq=${mid.lastSeq}`);
 
-  // 带 Last-Event-ID 续传
   const part2 = await readStream(r2.run_id, { lastSeq: mid.lastSeq });
   check(
     part2.length > 0 && part2[0]!.seq === mid.lastSeq + 1,
@@ -179,7 +158,6 @@ async function main(): Promise<void> {
     "续传后文件完整",
   );
 
-  // ---------- 场景 3：重放幂等 ----------
   console.log("\n场景 3 · 重复事件不污染状态（规则 2 去重）");
   const doubled = reduceAll([...part1, ...part1, ...part2], initialRunState);
   check(
@@ -187,11 +165,6 @@ async function main(): Promise<void> {
     "同一批事件重放两遍，归约结果不变",
   );
 
-  // ---------- 场景 4：lib/sse.ts 封装本身 ----------
-  // 前面三个场景验的是协议和归约，这里验封装里最容易写错的部分。
-  //
-  // ★ 会话流的纪律与 run 流相反：它**永不自己结束**，所以调用方必须在一轮
-  //   结束时主动 abort，否则 await 永远不返回。写错的表现是脚本挂死。
   console.log("\n场景 4 · streamThreadEvents 封装");
   const t3 = await api<{ id: string }>("/v1/threads", {
     method: "POST",
@@ -219,7 +192,7 @@ async function main(): Promise<void> {
     },
     onTurnEnd: () => {
       turnEnded = true;
-      ctrl.abort(); // ★ 会话流不自己结束 —— 一轮跑完由调用方决定是否继续听
+      ctrl.abort();
     },
     onError: (e: Error) => {
       wrapError = e;
@@ -233,12 +206,6 @@ async function main(): Promise<void> {
   check(wrapped.status === "succeeded", "封装归约出终态", wrapped.status);
   check(elapsed < 60_000, "abort 后立即返回，未挂在重连里", `${(elapsed / 1000).toFixed(1)}s`);
 
-  // ---------- 场景 5：断线续传走封装 ----------
-  // 场景 2 验的是协议层。这里验封装是否真的把 lastSeq 变成了 Last-Event-ID ——
-  // 这是"刷新页面不丢消息"的实现基础，写错了只会表现为消息重复，很隐蔽。
-  //
-  // ★ 游标是 thread_seq（会话内单调），不是 run 内的 seq。两者都是小整数，
-  //   混了不报错，只是补发范围整个错位。
   console.log("\n场景 5 · streamThreadEvents 断线续传");
   const t4 = await api<{ id: string }>("/v1/threads", {
     method: "POST",
@@ -251,7 +218,6 @@ async function main(): Promise<void> {
     }),
   });
 
-  // 第一段：收满 3 条就 abort，模拟用户刷新页面
   let half: RunState = initialRunState;
   const ctrlA = new AbortController();
   await streamThreadEvents({
@@ -265,7 +231,6 @@ async function main(): Promise<void> {
   });
   check(half.lastSeq >= 3, "第一段收到至少 3 条后中断", `lastSeq=${half.lastSeq}`);
 
-  // 第二段：带上游标续传，一轮结束即 abort
   const seen: number[] = [];
   let full: RunState = half;
   const ctrlB = new AbortController();

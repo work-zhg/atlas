@@ -1,12 +1,3 @@
-"""CatalogEventHandler：授权对目录事件的实现（服务目录的扩展点 CatalogEvents）。
-
-    service_registered   在用户中心登记 McpServer，登记人成为所有者
-    service_renamed      同步改名
-    tools_removed        删掉 McpTool 对象和它的工具级授权
-
-★ 同一个事务里同步分发：这里失败，目录的操作整个回滚。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -34,8 +25,6 @@ class CatalogEventHandler:
         try:
             await self._uc.register(DATA_SERVER, [this])
         except Conflict:
-            # ★ 网关库里没有这个服务，用户中心里却有：旧版本或登记到一半失败留下的。
-            #   网关库是服务是否存在的事实源，清掉重来
             logger.warning("用户中心里有没人管的 McpServer %s，清掉后重新登记", service.name)
             await self._uc.drop(DATA_SERVER, [service.name])
             await self._uc.register(DATA_SERVER, [this])
@@ -45,7 +34,6 @@ class CatalogEventHandler:
         await self._uc.rename(DATA_SERVER, service.name, service.display_name)
 
     async def tools_removed(self, service: AnyService, names: Sequence[str]) -> None:
-        # 只有授过工具级权限的才登记过
         rows = await self._objects.find(DATA_TOOL, [tool_data_id(service.name, n) for n in names])
         if rows:
             await self._uc.drop(DATA_TOOL, [r.data_id for r in rows])

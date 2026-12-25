@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 数据集详情的五个页签：字段、指标、数据预览、谁能看、使用情况。
- * 改动都带 version（乐观锁），接口返回改完的数据集，交给 onChange 放回缓存。
- * 指标库的数据集（source = promql）：字段是 PromQL 结果的标签，类型固定，只能改显示名和隐藏。
- */
 import { DataTable, errorText, Icon, ListToolbar, RowActions, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip, type TableColumnsType } from "antd";
@@ -24,9 +19,6 @@ type OnChange = (d: Dataset) => void;
 
 const KIND_TEXT: Record<FieldKind, string> = { time: "时间", dimension: "维度", number: "数值" };
 
-// ── 字段
-
-/** 库里的类型写短一点：character varying(16) → varchar(16) */
 function shortType(t: string): string {
   return t
     .replace("character varying", "varchar")
@@ -57,7 +49,6 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   const setField = (code: string, patch: Partial<DatasetField>) =>
     setDraft((d) => {
       const fields = d.fields.map((f) => (f.code === code ? { ...f, ...patch } : f));
-      // 时间字段改成别的类型，就不再是看板的时间筛选字段
       const tf = d.time_field && fields.find((f) => f.code === d.time_field)?.kind !== "time" ? null : d.time_field;
       return { ...d, fields, time_field: tf, time_grain: tf ? d.time_grain : null };
     });
@@ -95,7 +86,6 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 
   const others = (code: string) => draft.fields.filter((f) => f.code !== code && !f.missing).map((f) => ({ value: f.code, label: f.label }));
 
-  /** 从表建的才有：库里的类型和注释、按另一个字段排序 */
   const tableOnly: TableColumnsType<DatasetField> = [
     {
       title: "库中类型",
@@ -177,7 +167,6 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                     删除字段
                   </Button>
                 ) : null;
-              // 指标库的时间就是采样时间，不用选
               if (f.kind === "time" && promql) return null;
               if (f.kind === "time")
                 return (
@@ -259,7 +248,6 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   );
 }
 
-/** 删字段前列出影响面：连带删的指标、用到它们的图（图不自动改，显示「字段已变」由图的主人改） */
 function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: string | null; onClose: () => void; onChange: OnChange }) {
   const { message } = App.useApp();
   const [busy, setBusy] = useState(false);
@@ -320,8 +308,6 @@ function DropFieldModal({ ds, code, onClose, onChange }: { ds: Dataset; code: st
     </Modal>
   );
 }
-
-// ── 指标
 
 export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: boolean; onChange: OnChange }) {
   const { message, modal } = App.useApp();
@@ -421,8 +407,6 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
   );
 }
 
-// ── 数据预览
-
 export function PreviewTab({ ds }: { ds: Dataset }) {
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["ds-preview", ds.dataset_uuid, ds.version],
@@ -468,7 +452,6 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
           title: (
             <span>
               {c.label}
-              {/* 指标库的指标没有编码，名字已经写在上面了 */}
               {c.key !== c.label && <div className="rp-xs rp-muted rp-mono" style={{ fontWeight: 400 }}>{c.key}</div>}
             </span>
           ),
@@ -480,9 +463,6 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
   );
 }
 
-// ── 权限
-
-/** 用户中心的数据权限页（和报表在同一个网关下） */
 const UC_DATA_PERM = "/uc-ui/perm/data";
 
 export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boolean; onChange: OnChange }) {
@@ -535,8 +515,6 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
     </div>
   );
 }
-
-// ── 使用情况
 
 export function UsageTab({ ds }: { ds: Dataset }) {
   const paging = usePaging();

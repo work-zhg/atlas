@@ -1,16 +1,3 @@
-"""本机会话（c4-model/agent/connector/code-connector-session.html）。
-
-    SessionHost       设备网关开的会话流：核对本机策略 → 解析项目目录 → 确保 bridge → 接上
-    ProjectDir        项目目录：展开 ~、解析符号链接，必须在允许的目录里
-    BridgeSupervisor  按会话管 bridge：在跑就复用，不在就拉起（python -m atlas_bridge），闲置停掉
-    Splice            把会话流接到 bridge：原样对转，只看一眼 turn.start 的权限模式
-
-★ bridge 就是会话 Pod 里的那个程序：计时、取消、CLI 重启、断线补发都由它处理。
-★ bridge 只监听本机回环，令牌每次拉起随机生成：别的电脑连不到，本机别的程序没有令牌也接不上。
-★ 启动什么命令由本机配置决定（按 cli_type 取），平台给不了。环境变量按白名单，再加上模型接入；
-  开了浏览器的会话再加上本机浏览器的（会话名、对话、守护的位置，browser.py 的 BrowserEnv）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -42,7 +29,6 @@ __all__ = ["BridgeSupervisor", "ProjectDir", "Rejected", "SessionHost", "Splice"
 
 logger = logging.getLogger(__name__)
 
-#: 本机拒绝：不可重连并带原因，原路回到网页
 DEVICE_REJECTED = CloseCode.DEVICE_REJECTED
 SUPERSEDED = CloseCode.SUPERSEDED
 SESSION_GONE = CloseCode.SESSION_GONE
@@ -65,10 +51,6 @@ class Rejected(Exception):
 class ProjectDir:
     @staticmethod
     def resolve(raw: str, policy: LocalPolicy, *, create: bool) -> Path:
-        """展开 ~、解析符号链接，结果必须在允许的目录内。
-
-        不存在：create=True（默认目录）就建，否则拒绝。
-        """
         if not raw.strip():
             raise Rejected("dir_not_allowed", "没有给项目目录")
         path = Path(raw.strip()).expanduser()
@@ -114,7 +96,6 @@ class BridgeProcess:
         return self.proc.returncode is None
 
     async def stop(self, grace_s: float = 10.0) -> None:
-        """SIGTERM：bridge 排空（当前一轮以 pod_terminating 收尾、关掉 CLI）后退出。"""
         if not self.alive():
             return
         with contextlib.suppress(ProcessLookupError):
@@ -136,7 +117,6 @@ class BridgeStartFailed(Exception):
     pass
 
 
-#: 开会话的启动参数 → 额外交给 CLI 的环境变量（本机浏览器）
 ExtraEnv = Callable[[SessionOpen], dict[str, str]]
 
 
@@ -191,7 +171,6 @@ class BridgeSupervisor:
             "ATLAS_BRIDGE_AGENT_CMD": json.dumps(list(command)),
             "ATLAS_BRIDGE_WORKSPACE": str(project),
             "ATLAS_BRIDGE_AGENT_ENV_ALLOW": ",".join(sorted(allow | set(agent_env))),
-            # 本机：不切换用户、不调 OOM 优先级
             "ATLAS_BRIDGE_AGENT_UID": "",
             "ATLAS_BRIDGE_AGENT_GID": "",
             "ATLAS_BRIDGE_AGENT_OOM_SCORE_ADJ": "",
@@ -231,7 +210,6 @@ class BridgeSupervisor:
             await self.stop(thread)
 
     async def reap_idle(self) -> list[str]:
-        """闲置超过 idle_stop_s、没有接着会话流的 bridge 停掉；自己退出的清掉记录。"""
         now, stopped = time.monotonic(), []
         for thread, bridge in list(self._bridges.items()):
             if not bridge.alive():
@@ -244,7 +222,6 @@ class BridgeSupervisor:
         return stopped
 
     def kill_stale(self) -> None:
-        """连接器上次异常退出留下的 bridge：按 pid 文件停掉（启动时调用）。"""
         if not self._paths.run.exists():
             return
         for pid_file in self._paths.run.glob("*.pid"):
@@ -262,11 +239,6 @@ def _cleanup(paths: Paths, thread: str) -> None:
 def _agent_env(
     model_env: dict[str, Any] | None, policy: LocalPolicy
 ) -> tuple[dict[str, str], set[str]]:
-    """→ (要额外设的变量, 允许从连接器环境继承的变量名)。
-
-    平台的模型：指向设备网关上的地址，凭证是会话令牌。本机登录（没有 model_env）：不设模型变量，
-    CLI 用电脑上自己的登录；这时才允许继承电脑上原有的 ANTHROPIC_API_KEY 之类。
-    """
     allow = set(BASE_ENV) | set(policy.env_allow)
     if not model_env:
         allow |= {
@@ -282,7 +254,6 @@ def _agent_env(
         "ANTHROPIC_AUTH_TOKEN": str(model_env["token"]),
         "ANTHROPIC_MODEL": model,
         "ANTHROPIC_SMALL_FAST_MODEL": small,
-        # 新版 Claude Code 按别名找模型：不指的话它会用内置的模型名，网关里没有
         "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
         "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": small,
@@ -298,7 +269,6 @@ def _agent_env(
 
 
 async def _probe(port: int) -> tuple[int, str | None]:
-    """GET /readyz → (状态码, X-Session-Id)。连不上返回 (0, None)。"""
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 2)
     except (OSError, TimeoutError):
@@ -328,7 +298,6 @@ async def _probe(port: int) -> tuple[int, str | None]:
 
 
 async def _await_ready(bridge: BridgeProcess) -> None:
-    """/readyz 回 200（拉起 CLI 并完成初始化）。bridge 或 CLI 起不来时进程退出，不用等满时限。"""
     deadline = time.monotonic() + BRIDGE_READY_TIMEOUT_S
     while True:
         if not bridge.alive():
@@ -344,10 +313,6 @@ async def _await_ready(bridge: BridgeProcess) -> None:
 
 
 async def reject(channel: Channel, reason: str, message: str) -> None:
-    """本机拒绝：先把完整原因作为一条通知发给 Agent 服务，再以 4403 关闭。
-
-    关闭原因最多只能有 123 字节，装不下完整原因。
-    """
     notice = {
         "jsonrpc": "2.0",
         "method": methods.DEVICE_REJECTED,
@@ -359,9 +324,6 @@ async def reject(channel: Channel, reason: str, message: str) -> None:
 
 
 class Splice:
-    """把会话流接到 bridge：按 bridge 的规矩握手（令牌、会话头、子协议），之后两边原样对转，只看一眼
-    turn.start 的权限模式；任何一端关了，关闭原因原样传给另一端。"""
-
     def __init__(self, policy: LocalPolicy) -> None:
         self._policy = policy
 
@@ -413,7 +375,6 @@ class Splice:
             await reject(channel, rejected[0].reason, rejected[0].message)
             return
         if up in done:
-            # 平台那边断了：bridge 照常运行，等下一条会话流接上（attach、补发）
             await ws.close()
             return
         await self._close_like_bridge(channel, ws)
@@ -428,7 +389,6 @@ class Splice:
             await channel.close(INTERNAL_ERROR, reason or "本机的 bridge 断开了")
 
     def _mode_check(self, message: str) -> Rejection | None:
-        """只看 turn.start：本机的权限模式上限优先。其余消息不解读。"""
         try:
             obj = json.loads(message)
         except json.JSONDecodeError:
@@ -501,7 +461,6 @@ class SessionHost:
         ]
 
     async def stop(self, prefix: str) -> builtins.list[str]:
-        """按会话 id 前缀结束会话（bridge 排空后退出，这一轮在网页上显示为结束）。"""
         matched = [b.thread for b in self.bridges.running if b.thread.startswith(prefix)]
         for thread in matched:
             await self.bridges.stop(thread)

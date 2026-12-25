@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 本机 CLI 会话的文件（agent-platform/doc/design/device-cli-design.html §5）：项目目录在使用者自己的
- * 电脑上，打开时经设备网关现读，不同步到平台。只读：能看、能下载，不能上传、删除。
- *
- *   改动   git 仓库里还没提交的改动（新增、修改、删除），git 仓库时默认打开；一轮进行中定时刷新。
- *          是工作区相对最近一次提交的改动，包括用户自己改的，不精确对应这个会话做了什么
- *   全部   按目录一层层加载（展开时才读），一层太多时只给前面一部分
- *
- * ★ 电脑不在线时显示原因（不说「系统忙」）；电脑重新连上后自动恢复。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Drawer, Empty, Segmented, Skeleton, Tag } from "antd";
 import { type ReactNode, useEffect, useState } from "react";
@@ -51,7 +41,6 @@ export function DeviceFilesDrawer({
   const changesQ = useDeviceChanges(threadId, true, running);
   const isRepo = changesQ.data?.is_repo ?? false;
   const [tab, setTab] = useState<Tab>("changes");
-  // 不是 git 仓库只有「全部」
   useEffect(() => {
     if (changesQ.isSuccess && !isRepo) setTab("all");
   }, [changesQ.isSuccess, isRepo]);
@@ -177,7 +166,7 @@ export function DeviceFilesDrawer({
                       {e.size !== undefined && `${compactNumber(e.size)}B`}
                     </>,
                     -1,
-                    e.status !== "D", // 删除的只列出，不能预览
+                    e.status !== "D",
                   );
                 })
               )}
@@ -199,7 +188,6 @@ export function DeviceFilesDrawer({
   );
 }
 
-/** 一层目录：展开时才读 */
 function DirLevel({
   threadId,
   dir,

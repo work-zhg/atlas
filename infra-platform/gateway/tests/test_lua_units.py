@@ -1,5 +1,3 @@
-"""Lua 模块单独的用例：网段匹配（tests/lua 里的 Lua 脚本）、拉公钥用的最小 HTTP 客户端。"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -23,7 +21,7 @@ def _worker(upstream: Upstream = lambda _: b"") -> LuaWorker:
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=[p.stem for p in SCRIPTS])
 def test_lua(script: Path) -> None:
-    _worker().run(script.read_text(encoding="utf-8"))  # 不对就在 Lua 里 error
+    _worker().run(script.read_text(encoding="utf-8"))
 
 
 def _get(answer: bytes) -> object:
@@ -43,7 +41,7 @@ def _get(answer: bytes) -> object:
     [
         b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello+more",
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n",
-        b"HTTP/1.0 200 OK\r\n\r\nhello",  # 没说多长：读到关连接
+        b"HTTP/1.0 200 OK\r\n\r\nhello",
     ],
     ids=["length", "chunked", "until-close"],
 )

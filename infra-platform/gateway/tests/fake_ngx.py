@@ -1,9 +1,3 @@
-"""在测试进程里跑网关的 Lua 模块：真的 LuaJIT（lupa）+ 假的 OpenResty 接口。
-
-假的只有 OpenResty 给的东西：ngx.*、cjson、bit、ngx.base64、resty.redis、LuaJIT FFI 背后的 OpenSSL。
-atlas_gw/*.lua 原样载入，一行不改。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -21,16 +15,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 try:
     from lupa import luajit21 as lua
-except ImportError:  # lupa 的 macOS arm64 包没带 LuaJIT；网关只用 5.1 的语法，换成 5.1 一样跑
+except ImportError:
     from lupa import lua51 as lua
 
-#: 发请求的人：收下原始请求，返回原始响应；抛 OSError = 连不上
 Upstream = Callable[[bytes], bytes]
 
 
 class Clock:
-    """测试自己拨的钟：从现在起，advance 往前走。"""
-
     def __init__(self) -> None:
         self._ahead = 0.0
 
@@ -42,8 +33,6 @@ class Clock:
 
 
 class SharedDict:
-    """lua_shared_dict：带过期时间的共享内存。reload 不丢，换一个就是 restart。"""
-
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
         self._items: dict[bytes, tuple[Any, float | None]] = {}
@@ -79,7 +68,7 @@ class SharedDict:
         init_ttl: float | None = None,
     ) -> Any:
         if self._live(key):
-            value, until = self._items[key]  # 已有的不续期
+            value, until = self._items[key]
         elif init is None:
             return None, b"not found"
         else:
@@ -95,8 +84,6 @@ class SharedDict:
 
 
 class RedisHosts:
-    """网关连得到的 Redis：登记地址和密码，down 之后连不上。数据在 unit_env 的假 Redis 里。"""
-
     def __init__(self) -> None:
         self._passwords: dict[tuple[str, int], str] = {}
 
@@ -111,7 +98,7 @@ class RedisHosts:
 
 
 class _Null:
-    """cjson.null：在 Lua 里是 userdata，不是 nil。"""
+    pass
 
 
 def _text(value: Any) -> str:
@@ -123,8 +110,6 @@ def _text(value: Any) -> str:
 
 
 class LuaWorker:
-    """一个 worker：载入模块、在各个阶段跑配置里的 Lua 块。"""
-
     def __init__(
         self,
         *,
@@ -143,7 +128,6 @@ class LuaWorker:
         self._lua = lua.LuaRuntime(encoding=None, unpack_returned_tuples=True, register_eval=False)
         g = self._lua.globals()
         self._is_array = self._lua.eval(b"function(t, mt) return getmetatable(t) == mt end")
-        #: 元方法要是 Lua 函数，不能直接放 Python 的
         self._lua_function = self._lua.eval(
             b"function(f) return function(...) return f(...) end end"
         )
@@ -161,30 +145,22 @@ class LuaWorker:
         ):
             loaded[name.encode()] = module
 
-    # ── 给用例用
-
     def require(self, name: str) -> Any:
         return self._lua.globals()[b"require"](name.encode())
 
     def table(self, value: Any) -> Any:
-        """Python 的字典、列表 → Lua 表。"""
         return self._to_lua(value)
 
     def run(self, code: str) -> None:
         self._lua.execute(code.encode())
 
     def run_due_timers(self) -> None:
-        """到点的定时器都跑掉（包括跑的过程里新加的、也到点的）。"""
         while due := [t for t in self._timers if t[0] <= self._clock.now()]:
             timer = min(due, key=lambda t: t[0])
             self._timers.remove(timer)
             timer[1](False, *timer[2])
 
-    # ── 一个请求
-
     def begin(self, variables: MutableMapping[str, str], method: str, body: bytes) -> None:
-        """换上这个请求的变量：ngx.var 读写 variables，ngx.ctx 清空。"""
-
         def read(_t: Any, key: bytes) -> bytes | None:
             value = variables.get(key.decode())
             return None if value is None else value.encode("latin-1")
@@ -207,7 +183,6 @@ class LuaWorker:
         )
 
     def phase(self, code: str) -> tuple[int, dict[str, str], bytes] | None:
-        """跑一段配置里的 Lua；它结束了请求（ngx.exit）就返回响应。"""
         self._said: list[bytes] = []
         self._exited: int | None = None
         self._ngx[b"header"] = self._table({})
@@ -219,14 +194,11 @@ class LuaWorker:
         return int(self._ngx[b"status"]) or self._exited, headers, b"".join(self._said)
 
     def log_phase(self, code: str, status: int, headers: Mapping[str, str]) -> None:
-        """响应发完之后的那一段：看得到最后的状态码和响应头。"""
         self._ngx[b"header"] = self._table(
             {k.replace("-", "_"): v.encode() for k, v in headers.items()}
         )
         self._ngx[b"status"] = status
         self.run(code)
-
-    # ── ngx.*
 
     def _make_ngx(self, shared: Mapping[str, SharedDict]) -> Any:
         def exit_(status: float) -> None:
@@ -313,8 +285,6 @@ class LuaWorker:
             }
         )
 
-    # ── 模块
-
     def _cjson(self) -> Any:
         def decode(text: bytes) -> Any:
             try:
@@ -337,8 +307,6 @@ class LuaWorker:
         )
 
     def _bit(self) -> Any:
-        """LuaJIT 自带的位运算（lupa 编译时没带上）。网关只拿它算字节，不涉及符号位。"""
-
         def of(op: Callable[[int, int], int]) -> Callable[[float, float], int]:
             return lambda a, b: op(int(a), int(b))
 
@@ -361,8 +329,6 @@ class LuaWorker:
             return None
 
     def _ffi(self) -> Any:
-        """ed25519.lua 经 FFI 调的那几个 OpenSSL 函数，由 cryptography 来答。"""
-
         def new_key(_type: Any, _e: Any, raw: bytes, _len: Any) -> Any:
             return Ed25519PublicKey.from_public_bytes(raw)
 
@@ -393,7 +359,6 @@ class LuaWorker:
         )
 
     def _redis_client(self, _module: Any) -> Any:
-        """resty.redis 的一个连接：先 connect，再 auth、select，然后才能 eval。"""
         where, password, authed, db = ("", 0), "", False, 0
 
         def connect(_self: Any, host: bytes, port: float) -> Any:
@@ -437,8 +402,6 @@ class LuaWorker:
                 "set_keepalive": lambda _self, *_a: True,
             }
         )
-
-    # ── 类型转换
 
     def _table(self, values: Mapping[str, Any]) -> Any:
         return self._lua.table_from({k.encode(): v for k, v in values.items()})

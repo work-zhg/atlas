@@ -46,11 +46,6 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """★ 后台任务从「没有租户」开始：它们处理哪个租户的数据，就自己进入哪个租户（atlas_tenancy）。
-
-    测试里 lifespan 可能跑在带着测试租户的任务里，不清掉的话后台任务会继承它，漏设租户的
-    后台路径就测不出来。
-    """
     with TenantScope.isolated():
         async with _lifespan(app):
             yield
@@ -58,40 +53,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """执行器、维护者与各后台任务的生命周期（横向扩展设计 §3 · §6 · §7）。
-
-    ★ 启动时不再做「本进程专属」的回收：在途 run 由各实例的兜底任务按租约接管，
-      孤儿 Pod 由维护者（全局一个）定期回收 —— 多副本下每个副本启动各跑一遍
-      reap 会与别的副本正在建的 Pod 竞态。
-    """
     settings = get_settings()
     executes = settings.server_role != "api"
     logger.info("atlas-server 启动：角色=%s 实例=%s", settings.server_role, instance_id())
-    # ★ 遥测要在任何 span 产生之前装好。装不上不拦着进程起（它是旁路），
-    #   但会把失败喊出来 —— 否则就成了「以为在采集其实没有」。
     setup_telemetry(settings)
-    # 运行期配置（支线 C）：把 Atlas 声明的 key 登记到库里。★ 类型和库里的对不上直接启动失败 ——
-    #   要改类型就换 key 名（滚动发布时新旧两版同时读同一行）
     await app.state.runtime_config.config.register()
-    # 系统参数（config.py 的 param 字段）：读一次库里的值，之后每隔几秒看一眼有没有改过
     live_params = ServiceParams(settings, app.state.runtime_config.config)
     await live_params.start()
-    # CLI 智能体的执行环境：沙箱组件的会话 Pod（c4-model/agent/sandbox/
-    # code-sandbox-session-pod.html），由 OpenSandbox 的 opensandbox-cli 建。
-    # 建沙箱的效率锁在 Redis：用进程级的共享连接（redisx.RedisComponent）
     pods_sandbox = SandboxComponent.build(settings, shared_redis())
-    # 浏览器的附加件：开了浏览器的 CLI 智能体，会话 Pod 建好时导入登录态、拉起守护
     BrowserComponent.attach(settings, pods_sandbox)
     pods = pods_sandbox.pods
-    # 跨会话记忆（doc/memory-design.html）。★ 没接入记忆服务就是 None —— 执行器、管理接口、
-    #   补记据此完全跳过，不回落任何假实现。
     memory = make_memory_runtime(settings, get_sessionmaker())
     app.state.memory = memory
-    # 沙箱模板的发布（改造计划 B2）：只在集群里才有 ServiceAccount；不在集群里（本机 make serve）
-    #   模板照样能查、能修订，发布时报「没有配置」
     app.state.template_publisher = template_publisher(settings)
-    # 本机 CLI（agent-platform/doc/design/device-cli-design.html）：经设备网关连到使用者电脑上的
-    # bridge。没部署设备网关时为 None，本机 CLI 智能体的一轮明确报错
     devices = (
         DeviceSessions(get_sessionmaker(), DeviceGateway(settings))
         if settings.device_gateway_url
@@ -100,25 +74,19 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.executor = build_executor(
         get_sessionmaker(),
         settings,
-        # CLI 智能体的执行：经会话 Pod（或使用者电脑）上的 bridge（上游协议 atlas.host.v1）
         cli_runtime=CliRuntime(get_sessionmaker(), settings, pods, devices=devices),
         memory=memory,
     )
 
     executor = app.state.executor
-    # 跨副本通知（notices.py）：先登记收到怎么办，再开始收
     notices = shared_notices()
     follow_service_models(notices)
     notices.start()
-    # 兜底与续租是定时任务库的实例任务（design-run-dispatch.html）：满了没接的、发版交出来的、
-    # 崩溃后租约过期的、续跑信号丢了的 run 都由兜底任务接走。★ 停机时先交接、再停它 ——
-    # 交接期间在跑的 run 还要续租
     jobs: JobScheduler = app.state.jobs
     register_jobs(jobs, executor, settings)
     jobs.start()
     watch_jobs(jobs)
 
-    # ★ 停机交接：信号到达即开始（atlas_lifecycle 的 Drain），lifespan 的收尾只是等它做完
     gate: StreamGate = app.state.stream_gate
 
     def hand_over() -> None:
@@ -129,7 +97,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     background: list[asyncio.Task[None]] = []
     maintainer = None
     if executes:
-        # 全局单例任务（Pod 回收、会话后补记）：所有执行器竞选，一个在做（§7.1）
         maintainer = Maintainer(
             settings,
             get_sessionmaker(),
@@ -165,32 +132,22 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await maintainer.stop()
             await maintainer.release()
         await app.state.uc.aclose()
-        # Redis 的共享连接池最后关：上面的交接、让位都还要用它
         with contextlib.suppress(Exception):
             await get_redis_component().aclose()
         get_redis_component.cache_clear()
-        # ★ executor 停完再 flush：最后那批 span 往往正是收尾阶段产生的，
-        #   顺序反过来就会把它们丢在缓冲里。
         shutdown_telemetry()
 
 
 def create_app() -> FastAPI:
-    """★ 系统参数已经读过一次（python -m atlas_agent serve 在调这里之前读）：下面建的用户中心
-    客户端、SSE 闸门用的就是库里的值（重启生效的那些）。"""
     app = FastAPI(title="Atlas", version="0.1.0", lifespan=lifespan)
-    # 用户中心客户端（权限设计 §4）：每个请求按 X-Auth-Uid 取授权快照；内网免令牌，不需要应用凭据。
-    # ★ 建在这里而不是 lifespan：app 一建出来鉴权就可用（lifespan 结束时关闭）
     app.state.uc = UCClient(get_settings())
 
-    # web 前端跨源直连（含 SSE）。allow_headers 必须显式列出自定义头 ——
-    # 尤其 Last-Event-ID：断线续传靠它，漏了会静默退化成"每次重连都从头拉"。
     settings = get_settings()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        # Range：文件预览按前 1 MiB 取文本（doc/detail/file-preview.html §08）
         allow_headers=[
             "Content-Type",
             "X-Uid",
@@ -199,36 +156,21 @@ def create_app() -> FastAPI:
             "Range",
         ],
     )
-    # 每个请求一个干净的出站身份（主体解析时设置，见 outbound.py）
     app.add_middleware(IdentityScopeMiddleware)
 
     app.include_router(v1_router)
-    # 集群内接口（设备网关核对设备令牌）。API 网关挡掉 /internal/
     app.include_router(internal_router)
-    # 运行期配置（应用配置库）：租户设置的管理接口给租户管理员（settings:manage），系统参数的
-    # 只给运营中心（运营接口）；lifespan 里登记 key
     app.state.runtime_config = RuntimeConfig(settings, get_sessionmaker())
     app.state.capacity = CapacityService(app.state.runtime_config)
     app.state.tenant_settings = TenantSettings(app.state.runtime_config, app.state.capacity)
     app.include_router(tenant_config_router(app.state.runtime_config.config))
-    # 定时任务（兜底、续租）：lifespan 里注册任务并启动；只读的管理接口在运营接口里
-    app.state.jobs = JobScheduler(instance=instance_id())  # 和 run 租约的 owner 一致
-    # 运营接口（/ops/v1）：租户的创建、删除，份额，沙箱模板，系统参数，系统任务。
-    # ★ 没有停用、恢复：Atlas 不知道租户状态，停用后用户中心对这个租户的人回答无权限
+    app.state.jobs = JobScheduler(instance=instance_id())
     mount_ops(app, settings)
 
-    # ★ SSE 并发闸门。会话流的寿命是「用户开着这个会话多久」，而不是「一轮
-    #   多久」—— 每条占一个 Redis 连接，不设限的表现是**所有** HTTP 请求一起
-    #   变慢（池耗尽后新命令排队）。见 stream/gate.py。
-    #
-    #   放在 create_app 而不是 lifespan：它是进程级资源计数器，测试里直接
-    #   construct app 也要能用。
     app.state.stream_gate = StreamGate(settings.sse_max_connections)
 
-    # 就绪探针、停机摘流：停机交接期间 /readyz 回 503，负载均衡摘掉本实例（横向扩展设计 §3.1）
     app.state.drain = drain = Drain()
     drain.mount(app)
     install_errors(app)
-    # 每个请求从「没有租户」开始，由主体解析进入
     app.add_middleware(TenantIsolation)
     return app

@@ -49,7 +49,6 @@ def _table(name: str, *cols: sa.Column[Any], unique: Sequence[str] = ()) -> None
 
 
 def upgrade() -> None:
-    # 业务库：怎么连、密码的 KMS 密文、最近一次读清单的结果
     _table(
         "dp_source",
         _c("source_uuid", sa.Uuid()),
@@ -65,7 +64,6 @@ def upgrade() -> None:
         unique=("code", "source_uuid"),
     )
 
-    # 主题：一组一起发布的表，最晚几点发布
     _table(
         "dp_topic",
         _c("topic_uuid", sa.Uuid()),
@@ -75,7 +73,6 @@ def upgrade() -> None:
         unique=("code", "topic_uuid"),
     )
 
-    # 分析库里的表
     _table(
         "dp_table",
         _c("table_uuid", sa.Uuid()),
@@ -92,7 +89,6 @@ def upgrade() -> None:
         unique=("code", "table_uuid"),
     )
 
-    # 表的列：类型、中文名、单位
     _table(
         "dp_table_column",
         _c("table_uuid", sa.Uuid()),
@@ -104,7 +100,6 @@ def upgrade() -> None:
     )
     op.create_index("uk_dp_table_column", "dp_table_column", ["table_uuid", "name"], unique=True)
 
-    # 产出一张表的任务
     _table(
         "dp_task",
         _c("task_uuid", sa.Uuid()),
@@ -122,7 +117,6 @@ def upgrade() -> None:
         unique=("code", "table_uuid", "task_uuid"),
     )
 
-    # 任务的上下游
     _table(
         "dp_task_upstream",
         _c("task_uuid", sa.Uuid()),
@@ -132,7 +126,6 @@ def upgrade() -> None:
         "uk_dp_task_upstream", "dp_task_upstream", ["task_uuid", "upstream_task_uuid"], unique=True
     )
 
-    # 批次：一个业务日期的全部运行
     _table(
         "dp_batch",
         _c("batch_uuid", sa.Uuid()),
@@ -155,7 +148,6 @@ def upgrade() -> None:
         postgresql_where=sa.text("kind = 'daily'"),
     )
 
-    # 一次补数据
     _table(
         "dp_backfill",
         _c("backfill_uuid", sa.Uuid()),
@@ -170,7 +162,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_dp_backfill_status", "dp_backfill", ["status"])
 
-    # 这次补哪些任务
     _table(
         "dp_backfill_task",
         _c("backfill_uuid", sa.Uuid()),
@@ -180,7 +171,6 @@ def upgrade() -> None:
         "uk_dp_backfill_task", "dp_backfill_task", ["backfill_uuid", "task_uuid"], unique=True
     )
 
-    # 运行，同时就是任务队列
     _table(
         "dp_run",
         _c("run_uuid", sa.Uuid()),
@@ -206,7 +196,6 @@ def upgrade() -> None:
     op.create_index("ix_dp_run_task", "dp_run", ["task_uuid", "status"])
     op.create_index("uk_dp_run_batch_task", "dp_run", ["batch_uuid", "task_uuid"], unique=True)
 
-    # 这条运行等哪几条
     _table(
         "dp_run_upstream",
         _c("run_uuid", sa.Uuid()),
@@ -219,7 +208,6 @@ def upgrade() -> None:
         "uk_dp_run_upstream", "dp_run_upstream", ["run_uuid", "upstream_run_uuid"], unique=True
     )
 
-    # 每领一次多一条
     _table(
         "dp_run_attempt",
         _c("attempt_uuid", sa.Uuid()),
@@ -238,7 +226,6 @@ def upgrade() -> None:
     )
     op.create_index("uk_dp_run_attempt", "dp_run_attempt", ["run_uuid", "attempt_no"], unique=True)
 
-    # 某张表的某一天，现在是哪次运行的结果
     _table(
         "dp_release",
         _c("release_uuid", sa.Uuid()),
@@ -254,7 +241,6 @@ def upgrade() -> None:
         "uk_dp_release_table_date", "dp_release", ["table_uuid", "biz_date"], unique=True
     )
 
-    # 发布前每项检查的结果
     _table(
         "dp_check_result",
         _c("check_uuid", sa.Uuid()),
@@ -270,7 +256,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_dp_check_result_run", "dp_check_result", ["run_uuid", "attempt_no"])
 
-    # 企业的发布库（唯一按企业分的表）
     _table(
         "dp_outlet",
         _c("outlet_uuid", sa.Uuid()),
@@ -285,7 +270,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_dp_outlet_status", "dp_outlet", ["status"])
 
-    # 已关闭企业的名单
     _table(
         "dp_closed_tenant",
         _c("tenant_uuid", sa.Uuid()),
@@ -296,7 +280,6 @@ def upgrade() -> None:
         unique=("tenant_uuid",),
     )
 
-    # 分析库平台账号，密码只存 KMS 密文
     _table(
         "dp_warehouse_account",
         _c("account_uuid", sa.Uuid()),
@@ -306,7 +289,6 @@ def upgrade() -> None:
         unique=("account_uuid", "role"),
     )
 
-    # 告警
     _table(
         "dp_alert",
         _c("alert_uuid", sa.Uuid()),
@@ -321,7 +303,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 逐个：建了哪些表就删哪些
     for name in (
         "dp_alert",
         "dp_warehouse_account",

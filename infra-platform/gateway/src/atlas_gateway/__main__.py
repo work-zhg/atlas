@@ -1,13 +1,3 @@
-"""python -m atlas_gateway --check | --out DIR
-
---check                 只校验硬规则（CI）；不查证书
---hosts                 列出各站点的域名（一行一个；deploy/server/gateway.sh 申请证书用）
---out DIR               校验后渲染到 DIR（部署：deploy/server/gateway.sh）
---install-dir DIR       配置最终放在哪（Lua 路径、include 用绝对路径）；默认同 --out
---allow-missing-certs   证书还没签好的站点只生成 80（给 certbot 验证用），不算违规
---env KEY=VALUE         覆盖环境变量（routes.yaml 里的 ${KEY}），可重复
-"""
-
 from __future__ import annotations
 
 import argparse

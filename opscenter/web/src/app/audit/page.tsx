@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 运营审计：谁在什么时候对哪个模块做了什么。只追加，不记任何密码、临时密码、密钥。
- * 要操作码 ops:audit（内置角色「运营审计员」），看全部模块。
- * 有哪些动作、叫什么、归哪一类、算成功还是还在做，都由后端给；下面小字是原始编码，方便对日志。
- * ★ 登录、改密、开账号这些在用户中心（运营人员是系统租户里的人），那边有自己的审计。
- */
 import { DataTable, ListToolbar, PageHead, PersonAvatar, SearchInput } from "@atlas/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Button, Drawer, Segmented, Select } from "antd";

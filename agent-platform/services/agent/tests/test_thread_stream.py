@@ -1,18 +1,3 @@
-"""会话级事件流 `GET /v1/threads/{id}/events`（S3）。
-
-订阅单位从 run 换成 thread。这解决的是一个结构性缺陷：前端只订阅父 run 那
-一条流，而子 run 的过程活在它自己的流上 —— 父 run 在委派处挂起之后，父流
-再不产出任何事件，于是审批弹窗永远不出现
-（doc/detail/suspension.html §04/§06）。
-
-这里测四件容易出错的事：
-
-  永不自动结束   终态事件不再是关闭信号 —— 一轮跑完后面还有下一轮
-  游标口径       id 写 thread_seq，不是 run 内的 seq。混了就会整段错位
-  首连限量       一条会话可以有几百轮，从 0 回放会把前端灌死
-  归档接力       Redis 的流有 maxlen，早期事件只在 Postgres 里
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -80,7 +65,6 @@ async def run_once(c: httpx.AsyncClient, thread_id: str, text: str = "hi") -> st
 
 
 def parse_sse(text: str) -> list[tuple[str, str, dict]]:
-    """→ [(id, event, data)]。"""
     out: list[tuple[str, str, dict]] = []
     for block in text.split("\n\n"):
         if not block.strip() or block.startswith(":"):
@@ -105,22 +89,6 @@ async def read_stream(
     seconds: float = 1.5,
     settings: Settings | None = None,
 ) -> tuple[list[TraceEvent], bool]:
-    """直接迭代 service 的会话流生成器。返回 (事件, 生成器是否自行结束)。
-
-    ★ 为什么不走 HTTP。httpx 的 ASGITransport 在请求体读完后就让 `receive`
-      返回 `http.disconnect`，而 Starlette 的 StreamingResponse 有一个
-      listen_for_disconnect 任务盯着它 —— 收到就取消整个响应。对**会自然结束**
-      的 run 流没影响（回放完就 return，赶在取消之前），但会话流**永不结束**，
-      于是一帧都发不出来（实测 0 chunks，测试直接挂死）。
-      这是测试传输层的限制，不是产品行为 —— 真实的 uvicorn 只在客户端真的断开
-      时才发 disconnect。
-
-    ★ HTTP 层的接线另有覆盖：路由注册（openapi）、404 走非流式 GET、并发闸门
-      是纯逻辑单测。这里测的是流本身的语义。
-
-    ★ 「生成器自行结束」= StopAsyncIteration。会话流正确的行为是**不**结束，
-      所以它为 True 反而说明出了问题。
-    """
     from atlas_agent.redisx import make_redis
     from atlas_agent.services.thread_stream import ThreadStream
     from atlas_agent.stream.gate import StreamGate
@@ -138,7 +106,7 @@ async def read_stream(
                 async with asyncio.timeout(seconds):
                     async for frame in gen:
                         if frame.startswith(":"):
-                            continue  # 心跳
+                            continue
                         events.append(_event_of(frame))
                     finished = True
             except (TimeoutError, asyncio.CancelledError):
@@ -151,7 +119,6 @@ async def read_stream(
 
 
 def _event_of(frame: str) -> TraceEvent:
-    """一个 SSE 帧 → TraceEvent，顺带校验 id 行与 payload 自洽。"""
     parsed = parse_sse(frame)
     assert len(parsed) == 1, frame
     eid, _etype, data = parsed[0]
@@ -161,11 +128,6 @@ def _event_of(frame: str) -> TraceEvent:
 
 
 async def iter_stream(thread_id: str, *, after_seq: int | None, seconds: float = 5.0):
-    """逐个产出会话流上的事件，直到调用方 break 或超时。
-
-    ★ 与 read_stream 的差别是「能提前停」—— 测「收到某个事件的**那一刻**
-      DB 是什么状态」必须能在事件到达时立刻跳出，而不是等流读完。
-    """
     from atlas_agent.redisx import make_redis
     from atlas_agent.services.thread_stream import ThreadStream
     from atlas_agent.stream.gate import StreamGate
@@ -191,14 +153,10 @@ async def iter_stream(thread_id: str, *, after_seq: int | None, seconds: float =
         await redis.aclose()
 
 
-# ──────────────────────────────────────────────── 基本形状
-
-
 async def test_thread_stream_replays_a_finished_run(client) -> None:
     tid = await setup_thread(client)
     await run_once(client, tid)
 
-    # 会话流不自动结束 —— 用 asyncio.timeout 掐断，拿到已回放的部分
     events, _finished = await read_stream(tid, after_seq=None)
 
     types = [e.type for e in events]
@@ -207,62 +165,33 @@ async def test_thread_stream_replays_a_finished_run(client) -> None:
 
 
 async def test_the_cursor_is_thread_seq_not_run_seq(client) -> None:
-    """★ id 必须写 thread_seq。
-
-    两个序号都是小整数，混了不会报错 —— 只是重连时游标被拿到另一个体系里
-    比较，补发范围整个错位（重复一大段或静默丢一大段）。
-    """
     tid = await setup_thread(client)
     await run_once(client, tid)
 
     events, _finished = await read_stream(tid, after_seq=None)
 
-    # id 行与 thread_seq 的一致性由 _event_of 逐帧断言
     assert events
     assert all(e.thread_seq > 0 for e in events)
 
 
 async def test_terminal_event_does_not_close_the_thread_stream(client) -> None:
-    """★ 核心性质：run.finished 之后流还开着。
-
-    关掉的后果是用户发第二句话时流已经断了 —— 而会话流的全部意义就是跨轮次
-    存在（子 run 的过程、挂起期间的审批都在别的 run 上）。
-    """
     tid = await setup_thread(client)
     await run_once(client, tid)
 
     events, finished = await read_stream(tid, after_seq=None, seconds=2.0)
 
     assert "run.finished" in [e.type for e in events]
-    # ★ 判据：生成器**没有**自行结束。结束了就意味着下一轮的事件再也收不到。
     assert not finished, "会话流在终态事件后结束了 —— 它本该跟着会话一直活着"
 
 
 async def test_404_is_json_not_an_empty_stream(client) -> None:
-    """不存在的会话要给 JSON 404，而不是一个 200 的空流。
-
-    ★ 生成器里抛的异常已经在响应体里了 —— 必须在构造流**之前**探一次。
-    """
     missing = "11111111-2222-3333-4444-555555555555"
     r = await client.get(f"/v1/threads/{missing}/events")
     assert r.status_code == 404
     assert r.json()["code"] == "NOT_FOUND"
 
 
-# ──────────────────────────────────────────────── 顺序保证
-
-
 async def test_terminal_event_is_published_after_persist(client) -> None:
-    """★ 看到终止事件 ⇒ DB 已是最终状态。
-
-    前端收到 run.finished 会立刻回查最终用量。曾经的顺序是「先发布终止事件、
-    后落库」，于是这一查读到 status=running、tokens=0、last_seq=0。
-
-    ★ 这条性质在挂起改造后更要紧：收尾事件的**序号**要在落库前盖好（归档按
-      thread_seq 落，它是主键的一半），而**发布**要在落库之后 —— 分配与发布
-      因此被拆成两步（relay.next_thread_seq + relay.emit）。拆错任何一边，
-      要么归档撞主键，要么这个断言红。
-    """
     tid = await setup_thread(client)
     rid = (
         await client.post(
@@ -277,13 +206,9 @@ async def test_terminal_event_is_published_after_persist(client) -> None:
             break
     assert saw_terminal, "没等到终止事件"
 
-    # 不做任何等待，立刻回查
     run = (await client.get(f"/v1/runs/{rid}")).json()
     assert run["status"] == "succeeded", run
     assert run["last_seq"] > 0
-
-
-# ──────────────────────────────────────────────── 游标与限量
 
 
 async def test_resume_with_last_event_id_skips_delivered_events(client) -> None:
@@ -301,11 +226,6 @@ async def test_resume_with_last_event_id_skips_delivered_events(client) -> None:
 
 
 async def test_first_connect_is_capped() -> None:
-    """★ 首连只回放最近 N 条 —— 否则打开老会话会把前端灌死。
-
-    这是 thread 流相对 run 流**新增**的风险：run 流天然只有一轮的量，而一条
-    会话可以横跨几百轮。
-    """
     capped = get_settings().model_copy(update={"sse_thread_replay_events": 3})
     app = create_app()
     model = text_model("好")
@@ -322,18 +242,12 @@ async def test_first_connect_is_capped() -> None:
         full, _ = await read_stream(tid, after_seq=0)
         capped_events, _ = await read_stream(tid, after_seq=None, settings=capped)
 
-    # 三轮 run 产出的事件远多于 3 条 —— 首连被窗口截断，显式 after_seq=0 不受限
     assert len(full) > 3, f"三轮应当产出多于 3 条归档事件，实际 {len(full)}"
     assert 0 < len(capped_events) <= 4, f"首连回放没有被限量：{len(capped_events)} 条"
     assert len(capped_events) < len(full)
 
 
 async def test_explicit_after_seq_zero_means_from_the_beginning(client) -> None:
-    """★ after_seq=0 与「没有游标」是**不同**的语义。
-
-    0 = 从头给我；None = 给我默认窗口。用 0 当缺省值会让每次打开老会话都
-    全量回放 —— 那正是限量要防的事。
-    """
     tid = await setup_thread(client)
     await run_once(client, tid)
 
@@ -343,14 +257,7 @@ async def test_explicit_after_seq_zero_means_from_the_beginning(client) -> None:
     assert events[0].thread_seq == 1, "显式 after_seq=0 应当从第一条开始"
 
 
-# ──────────────────────────────────────────────── 归档接力
-
-
 async def test_replay_falls_back_to_the_archive_when_redis_is_gone(client) -> None:
-    """★ Redis 的流有 maxlen 裁剪，而会话流可以很长 —— 早期事件只在 Postgres。
-
-    所以回放是「先归档、再 Redis」接力。Redis 整个没了也要能读出历史。
-    """
     from atlas_agent.redisx import make_redis
     from atlas_agent.stream.relay import thread_stream_key
 
@@ -370,9 +277,6 @@ async def test_replay_falls_back_to_the_archive_when_redis_is_gone(client) -> No
     assert "run.finished" in types
 
 
-# ──────────────────────────────────────────────── 并发闸门
-
-
 def test_the_gate_refuses_beyond_the_limit() -> None:
     gate = StreamGate(2)
     with gate, gate:
@@ -383,11 +287,6 @@ def test_the_gate_refuses_beyond_the_limit() -> None:
 
 
 async def test_the_gate_releases_when_the_stream_ends() -> None:
-    """★ 占用必须随**迭代**结束而释放，不是随路由函数返回。
-
-    路由在 StreamingResponse 构造完就返回了，而流还要跑几小时 —— 在路由里
-    占用的话计数会在第一帧之前就归零，闸门形同虚设。
-    """
     gate = StreamGate(1)
 
     async def gen():
@@ -402,7 +301,6 @@ async def test_the_gate_releases_when_the_stream_ends() -> None:
 
 
 async def test_the_gate_releases_on_client_disconnect() -> None:
-    """客户端中途断开（生成器被 aclose）同样要释放，否则槽位泄漏。"""
     gate = StreamGate(1)
 
     async def gen():
@@ -418,11 +316,6 @@ async def test_the_gate_releases_on_client_disconnect() -> None:
 
 
 async def test_a_full_gate_answers_503_before_the_stream_starts() -> None:
-    """★ 超限要是 503 + Retry-After，不能是 200 然后断流。
-
-    以前占用（以及超限的拒绝）都在生成器里：生成器开始迭代时响应头已经发出去了，异常处理器给不出
-    503 —— 客户端看到的是 200 然后连接断掉，分不清该重试还是放弃。
-    """
     app = make_app()
     app.state.stream_gate = StreamGate(0)
     transport = ASGITransport(app=app)
@@ -435,7 +328,6 @@ async def test_a_full_gate_answers_503_before_the_stream_starts() -> None:
 
 
 def test_admit_only_asks() -> None:
-    """路由里只问、不占：占用随迭代开始（见 StreamGate.admit 的说明）。"""
     gate = StreamGate(1)
     gate.admit()
     assert gate.active == 0
@@ -447,10 +339,6 @@ def test_admit_only_asks() -> None:
 
 
 async def test_replay_from_redis_reads_in_pages_and_misses_nothing() -> None:
-    """重连时流里已有的事件分页读（一页 500 条）：跨页的、游标之后的一条不少、一条不重。
-
-    以前一次 XRANGE 把整条流（最多一万条）读进内存，再丢掉游标之前的。
-    """
     from datetime import UTC, datetime
     from uuid import uuid4
 
@@ -471,7 +359,7 @@ async def test_replay_from_redis_reads_in_pages_and_misses_nothing() -> None:
         seen: list[int] = []
         tail = relay.tail_thread(thread_id, after_seq=600, block_ms=10)
         async for event in tail:
-            if event is None:  # 读完已有的、开始等新事件了
+            if event is None:
                 break
             seen.append(event.thread_seq)
         await tail.aclose()

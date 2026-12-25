@@ -1,9 +1,3 @@
-"""读渲染出来的 Nginx 配置，并按它处理一个请求：选 server、选 location、改写、转发头。
-
-只认网关配置里用到的指令，遇到没见过的直接报错：配置里加了新东西，这里要跟着补，不能悄悄放过。
-★ 它不是 Nginx：缓冲、TLS 握手、连接这些行为测不到，用例只核对对应的指令写了没有。
-"""
-
 from __future__ import annotations
 
 import re
@@ -44,16 +38,13 @@ class _Parser:
             if c == "\\":
                 self.at += 1
                 following = self.text[self.at]
-                c = _ESCAPES.get(
-                    following, "\\" + following
-                )  # 不认识的转义原样留着（正则里的 \x5c）
+                c = _ESCAPES.get(following, "\\" + following)
             out.append(c)
             self.at += 1
         self.at += 1
         return "".join(out)
 
     def _lua(self) -> str:
-        """from { 到配对的 }：网关的 Lua 块里没有带花括号的字符串。"""
         start, depth = self.at + 1, 0
         while True:
             depth += {"{": 1, "}": -1}.get(self.text[self.at], 0)
@@ -95,8 +86,6 @@ class _Parser:
 
 
 def load(path: Path) -> list[Directive]:
-    """读一个配置文件，include 就地展开。"""
-
     def expand(items: list[Directive]) -> Iterator[Directive]:
         for d in items:
             if d.name == "include":
@@ -116,9 +105,6 @@ def every(items: list[Directive], name: str) -> list[Directive]:
     return [d for d in items if d.name == name]
 
 
-# ─────────────────────────────────────────────── 变量、路径
-
-
 def expand(text: str, variables: Mapping[str, str]) -> str:
     return re.sub(
         r"\$(?:\{(\w+)\}|(\w+))", lambda m: variables.get(m.group(1) or m.group(2), ""), text
@@ -130,7 +116,6 @@ def _regex(pattern: str) -> str:
 
 
 def map_value(directive: Directive, variables: Mapping[str, str]) -> str:
-    """map $源 $名 { 默认；字面量；~* 正则 }"""
     source = expand(directive.args[0], variables)
     default = ""
     for case in directive.block:
@@ -145,7 +130,6 @@ def map_value(directive: Directive, variables: Mapping[str, str]) -> str:
 
 
 def normalize(raw_path: str) -> str:
-    """$uri：解一次 %XX，合并斜杠，去掉 . 和 .. 。"""
     path = unquote_to_bytes(raw_path).decode("utf-8", "replace")
     parts: list[str] = []
     for part in path.split("/")[1:]:
@@ -163,9 +147,6 @@ def escape(path: str) -> str:
 
 
 def pick_location(server: list[Directive], uri: str) -> tuple[Directive, dict[str, str]]:
-    """Nginx 的规则：= 精确 → 最长前缀（^~ 就此打住）→ 正则按先后 → 回到最长前缀。
-
-    返回选中的 location 和正则的命名分组。"""
     best: Directive | None = None
     best_len, final = -1, False
     regexes = []

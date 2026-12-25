@@ -1,5 +1,3 @@
-"""帧的解析与编码。"""
-
 from __future__ import annotations
 
 import json
@@ -42,12 +40,10 @@ def test_error_response_roundtrip() -> None:
 
 
 def test_null_result_is_a_valid_response() -> None:
-    # result 为 null 仍是成功响应，不能与「缺 result」混淆
     assert parse_frame('{"jsonrpc":"2.0","id":1,"result":null}') == Response(1, result=None)
 
 
 def test_encoding_is_single_line_even_with_newlines_in_content() -> None:
-    """★ ACP 的 stdio 以换行分帧，消息内部不得有真正的换行。"""
     text = encode(Notification("x", {"code": "line1\nline2\r\n"}))
     assert "\n" not in text and "\r" not in text
     assert json.loads(text)["params"]["code"] == "line1\nline2\r\n"
@@ -72,7 +68,6 @@ def test_missing_params_defaults_to_empty_object() -> None:
         ('{"jsonrpc":"2.0","method":"x","params":3}', ErrorCode.INVALID_REQUEST, True),
         ('{"jsonrpc":"2.0","method":"x","id":true}', ErrorCode.INVALID_REQUEST, True),
         ('{"jsonrpc":"2.0"}', ErrorCode.INVALID_REQUEST, True),
-        # 形状像响应的坏帧：不回错误，避免两个端点来回互发
         ('{"jsonrpc":"2.0","id":1}', ErrorCode.INVALID_REQUEST, False),
         (
             '{"jsonrpc":"2.0","id":1,"result":1,"error":{"code":1}}',

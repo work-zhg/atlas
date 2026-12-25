@@ -1,9 +1,3 @@
-"""HostFactory：按类型选适配器，凭据经 KMS 客户端解开（客户端库缓存 5 分钟）。
-
-★ httpx 客户端整个进程共用一个（连接池）；GitHub 的安装令牌也在这里缓存。
-★ trust_env=True：部署时可以用 HTTPS_PROXY 访问 github.com 这类外网实例（内网实例写进 NO_PROXY）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -24,7 +18,6 @@ __all__ = ["HealthSink", "HostFactory"]
 
 logger = logging.getLogger(__name__)
 
-#: 把连接状态写回 cr_instance（独立事务）
 HealthSink = Callable[[UUID, Health, str | None], Awaitable[None]]
 
 
@@ -81,7 +74,6 @@ class HostFactory:
         health: Health = Health.OK,
         on_health: Callable[[Health, str | None], Awaitable[None]] | None = None,
     ) -> CodeHost:
-        """接入前测试连接也用它（凭据还是明文、实例还没存）。"""
         common = {"health": health, "on_health": on_health, "max_pages": self._max_pages}
         if kind is HostKind.GITLAB:
             return GitLabHost(self._http, base_url=base_url, token=secret, **common)

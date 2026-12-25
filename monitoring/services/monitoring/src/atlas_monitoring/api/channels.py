@@ -1,5 +1,3 @@
-"""/ops/v1/monitoring/channels：通知渠道。群机器人的地址只进不出。"""
-
 from __future__ import annotations
 
 from typing import Annotated, TypedDict
@@ -19,7 +17,6 @@ __all__ = ["ChannelRoutes"]
 class ChannelBody(BaseModel):
     name: Annotated[str, Field(max_length=60)]
     kind: ChannelKind
-    #: 群机器人的地址。改的时候不填 = 不换
     url: SecretStr | None = None
     addresses: Annotated[list[str], Field(max_length=100)] = []
 
@@ -33,7 +30,6 @@ class ChannelOut(TypedDict):
     name: str
     kind: ChannelKind
     bot_format: BotFormat | None
-    #: 群机器人地址的最后几位，看得出是哪一个
     url_hint: str
     addresses: list[str]
     fixed: bool
@@ -48,7 +44,6 @@ class ChannelsOut(TypedDict):
 
 
 class ChannelTestOut(TypedDict):
-    #: 没发出去的原因；空 = 发出去了
     error: str | None
 
 

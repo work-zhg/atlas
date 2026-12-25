@@ -1,18 +1,3 @@
-"""SqlInspector：把加工 SQL 解析成语法树，读出用到哪些表，检查隔离规则。
-
-中间层里所有企业的数据是混在一起的。漏一个企业编号，就可能把乙的人名带进甲的数据，而且结果看上去
-完全正常，后面的视图也拦不住。所以：
-
-    每个 SELECT 都要原样带出 tenant_uuid（不能是算出来的）
-    每个 JOIN 都要有「两边 tenant_uuid 相等」，而且是必须成立的条件（不能放在 OR 里）
-    GROUP BY 要含 tenant_uuid；有聚合就要有 GROUP BY；窗口函数的 PARTITION BY 也一样
-    只能从表和 FROM 里的子查询取数：条件里的子查询没法保证企业编号对得上，一律改写成 JOIN
-    不许用表函数（FILES 能直接读对象存储和机器上的文件，不看表权限）
-    表名不带库名：在哪个库由平台决定
-
-★ 只看语法树，不靠找字符串。代码合并前（测试里）和服务启动时各查一次。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -42,7 +27,6 @@ class Violation:
 
 
 def _tenant_of(node: exp.Expr) -> str | None:
-    """是企业编号这一列时，它写在哪张表（别名）名下；不是时 None。"""
     return node.table if isinstance(node, exp.Column) and node.name == TENANT else None
 
 
@@ -62,15 +46,10 @@ class SqlInspector:
         self._many = len(statements) != 1
         self.tree: exp.Expr = statements[0] if statements else exp.Select()
 
-    # ── 用到哪些表
-
     def tables(self) -> list[str]:
-        """读了哪些表（不含 WITH 起的名字和自己）。自己读自己是「在上一版上累加」，不算上游。"""
         ctes = {c.alias for c in self.tree.find_all(exp.CTE)}
         names = {t.name for t in self.tree.find_all(exp.Table)}
         return sorted(names - ctes - {self.definition.code})
-
-    # ── 检查
 
     def check(self) -> list[Violation]:
         code = self.definition.code
@@ -149,10 +128,7 @@ class SqlInspector:
         if params != {DATE_PARAM}:
             yield Violation(code, f"要用 :{DATE_PARAM} 限定业务日期，不能有别的参数")
 
-    # ── 填上业务日期和库名
-
     def render(self, biz_date: date, zone_of: Callable[[str], Zone]) -> str:
-        """zone_of：一张表在平台原始库还是加工库。"""
         tree = self.tree.copy()
         ctes = {c.alias for c in tree.find_all(exp.CTE)}
         for t in tree.find_all(exp.Table):
@@ -164,13 +140,11 @@ class SqlInspector:
 
 
 def _all_of(on: exp.Expr) -> list[exp.Expr]:
-    """必须同时成立的条件：只拆 AND，OR 里的不算。"""
     node = on.unnest()
     return list(node.flatten()) if isinstance(node, exp.And) else [node]
 
 
 def _own(select: exp.Select) -> Iterator[exp.Expr]:
-    """这个 SELECT 自己的表达式，不含 FROM 里子查询的。"""
     for node in select.walk():
         if node is not select and node.find_ancestor(exp.Select) is select:
             yield node

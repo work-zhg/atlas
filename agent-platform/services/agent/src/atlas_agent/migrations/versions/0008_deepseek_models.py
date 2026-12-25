@@ -54,8 +54,6 @@ depends_on = None
 _MODELS: tuple[dict[str, object], ...] = (
     {
         "model": "deepseek-flash",
-        # ★ provider 是**线协议方言**（anthropic / openai），不是厂商。
-        #   DeepSeek 这个端点说的就是 Anthropic 协议。
         "provider": "anthropic",
         "display_name": "DeepSeek Flash",
         "context_window": 64_000,
@@ -98,8 +96,6 @@ def upgrade() -> None:
         sa.column("supports_temperature", sa.Boolean),
         sa.column("min_cacheable_tokens", sa.Integer),
     )
-    # ★ 先删后插：本迁移在某些开发库上是"补插"（那两行已被手工加过）。
-    #   直接 insert 会撞主键，而 bulk_insert 没有 upsert 语义。
     op.execute(
         sa.text("DELETE FROM model_catalog WHERE model IN ('deepseek-flash', 'deepseek-v4-pro')")
     )

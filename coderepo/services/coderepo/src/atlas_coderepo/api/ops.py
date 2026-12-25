@@ -1,13 +1,3 @@
-"""运营接口（/ops/v1）：租户的创建、删除。只给运营中心（先验签名）。
-
-    PUT    /ops/v1/tenants/{tenant}   创建：不用准备任何数据（实例由租户的管理员自己接入）
-    DELETE /ops/v1/tenants/{tenant}   删除：分批删本租户的账号对应和实例（子表在前）；
-                                      实例上的东西一样不动。
-                                      用户中心里「代码仓库实例」的数据对象随用户中心删租户一起删
-
-★ 业务系统不知道租户状态：租户停用、到期后，用户中心对这个租户的人一律返回无权限。
-"""
-
 from __future__ import annotations
 
 from typing import Any

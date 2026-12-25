@@ -1,12 +1,3 @@
-"""/ops/v1/pipeline：数据平台运营（dataplatform/ops-web）用的运维接口。
-
-看   现在的情况 · 批次 · 一次运行（尝试、检查结果） · 有哪些表 · 业务库 · 告警 · 补数据
-做   重跑一条 · 补数据 · 停掉补数据
-
-★ 只有运行情况，没有业务数据：行数、耗时、报错；表里的内容一行都不给。
-★ 列表统一 {data, total}，参数 limit、offset（和运营中心别的列表一样）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -195,7 +186,6 @@ class BackfillOut(TypedDict):
 
 class PipelineRoutes:
     def __init__(self, platform: DataPlatform, operator: Callable[..., Any]) -> None:
-        """operator：验签名的依赖，给出是哪个运营人员。"""
         self._dp = platform
         self.router = APIRouter(prefix="/pipeline", dependencies=[Depends(operator)])
         add = self.router.add_api_route
@@ -214,8 +204,6 @@ class PipelineRoutes:
             return await self._create_backfill(body, stamp)
 
         add("/backfills", create, methods=["POST"], status_code=201)
-
-    # ───────────────────────────── 看
 
     async def overview(self) -> OverviewOut:
         """每个主题的数据到哪天、几点发布的、该不该着急；最近一个每日批次。"""
@@ -281,7 +269,6 @@ class PipelineRoutes:
         graph = await dp.catalog.graph()
         runs = (await dp.queue.of_batches([batch_uuid])).get(batch_uuid, [])
         waits = await dp.queue.waits_for([r.run_uuid for r in runs])
-        # 按数据流过的先后排：原始 → 维度 → 明细 → 汇总；撤掉的任务放最后
         order = {uid: (layers.index(t.table.layer), t.code) for uid, t in graph.tasks.items()}
         runs = sorted(runs, key=lambda r: order.get(r.task_uuid, (len(layers), "")))
         (out,) = await self._batches_out([batch])
@@ -419,8 +406,6 @@ class PipelineRoutes:
             "status": BackfillStatus(b.status),
             "created_at": b.created_at.isoformat(),
         }
-
-    # ───────────────────────────── 做
 
     async def rerun(self, run_uuid: UUID, body: RerunIn) -> None:
         await self._dp.schedule.rerun(run_uuid, with_downstream=body.with_downstream)

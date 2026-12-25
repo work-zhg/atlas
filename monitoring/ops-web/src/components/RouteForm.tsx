@@ -20,7 +20,6 @@ const HOURS = [
   { value: "day", label: "只在白天" },
 ] as const;
 
-/** 第三块：超了通知谁。对上几条发几条 */
 export function RouteForm({ draft: d, change, problems }: { draft: Draft; change: (part: Partial<Draft>) => void; problems: Problem[] }) {
   const channels = useChannels();
   const rules = d.rules.map((r) => ({ value: r.id, label: r.name || "（没起名字）" }));

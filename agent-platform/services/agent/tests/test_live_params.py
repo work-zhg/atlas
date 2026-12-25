@@ -1,5 +1,3 @@
-"""系统参数（config.py 的 param 字段）：不从环境变量读，运营中心改了几秒内生效。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -13,7 +11,6 @@ from atlas_appconfig import LiveParams, params_of
 
 
 def test_params_ignore_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """运维只管部署配置：MAX_CONCURRENT_RUNS 这类环境变量不再认，部署配置照常读。"""
     monkeypatch.setenv("MAX_CONCURRENT_RUNS", "999")
     monkeypatch.setenv("SANDBOX_ENABLED", "true")
     monkeypatch.setenv("DB_POOL_SIZE", "7")
@@ -45,7 +42,6 @@ async def test_a_changed_param_reaches_the_running_process() -> None:
         await live.refresh()
         assert admission.max_concurrent == 2 and before != 2
         assert admission.reserve() and admission.reserve() and not admission.reserve()
-        # 不合规的值改不进去（字段上的 ge=0）
         with pytest.raises(Exception, match="不合规"):
             await config.set(
                 "run.max_concurrent", -1, expected_version=entry.item.version + 1, by="ops"
@@ -62,8 +58,6 @@ class _Preloaded(Exception):
 
 
 def test_cli_commands_read_params_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    """命令行（kms-migrate、service-model……）和 serve 一样先读库里的系统参数，否则 KMS、模型平台的
-    地址都是代码默认值 127.0.0.1（12-20 部署时 kms-migrate 就这样连不上 KMS）。params 自己不读。"""
     from atlas_agent.__main__ import main
     from atlas_servicekit import service
 

@@ -1,5 +1,3 @@
-"""数据编码、数据对象的查找：应用只碰得到登记在自己名下的编码。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -19,7 +17,6 @@ class DataObjects:
         self.session = session
 
     async def types_of(self, app: App, data_codes: Iterable[str]) -> dict[str, DataType]:
-        """{编码: 数据编码}；没登记的不在结果里，登记在别的应用名下的报错。"""
         rows = {
             t.code: t
             for t in await self.session.scalars(
@@ -37,7 +34,6 @@ class DataObjects:
         return dt
 
     async def many(self, dt: DataType, data_ids: Iterable[str]) -> dict[str, DataObject]:
-        """{data_id: 数据}；还没登记的不在结果里。"""
         rows = await self.session.scalars(
             select(DataObject).where(
                 DataObject.data_type_uuid == dt.uuid, DataObject.data_id.in_(set(data_ids))
@@ -56,7 +52,6 @@ class DataObjects:
         return obj
 
     async def labels(self, objects: Iterable[DataObject]) -> dict[UUID, str]:
-        """审计里显示的名字：编码 · 数据名。"""
         rows = list(objects)
         codes = dict(
             (
@@ -75,7 +70,6 @@ class DataObjects:
         return (await self.labels([obj]))[obj.uuid]
 
     async def counts_by_type(self, dt_uuids: Iterable[UUID]) -> dict[UUID, int]:
-        """{数据编码: 登记了多少条数据}；没有数据的不在结果里。"""
         rows = await self.session.execute(
             select(DataObject.data_type_uuid, func.count())
             .where(DataObject.data_type_uuid.in_(list(dt_uuids)))

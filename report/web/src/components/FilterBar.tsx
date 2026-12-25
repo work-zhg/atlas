@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 看板最上面一排筛选器（概要设计 §7.2）：对下面所有图同时生效。时间给几个常用范围，也能自己选起止
- * （按月、按日，指标库的到分钟）；
- * 维度可以多选或单选，可选项是字段的全部取值（或筛选器属性里限定的几个）。
- *
- * ★ 看的人改了只在这次浏览里生效；编辑看板时设的是默认值。
- */
 import { Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Checkbox, DatePicker, Input, Popover, Radio, Spin } from "antd";
@@ -25,7 +18,6 @@ export function defaultValues(filters: BoardFilter[]): FilterValues {
   );
 }
 
-/** 维度筛选的可选项从哪个数据集取：第一张有这个字段的图的数据集 */
 export function valueSource(board: Pick<Dashboard, "charts" | "datasets">, field: string | null): string | null {
   if (!field) return null;
   for (const c of board.charts) {
@@ -51,7 +43,6 @@ export function useFieldValues(dataset: string | null, field: string | null) {
 export function timeText(value: unknown, presets: { id: string; label: string }[]): string {
   if (value && typeof value === "object") {
     const v = value as { from?: string; to?: string };
-    // 到分钟的存成 2026-12-25T10:30
     return `${v.from ?? "…"} ~ ${v.to ?? "…"}`.replaceAll("T", " ");
   }
   return presets.find((p) => p.id === value)?.label ?? "全部";
@@ -72,7 +63,6 @@ export function FilterBar({
   extra?: ReactNode;
   right?: ReactNode;
   chipProps?: (f: BoardFilter) => Record<string, unknown>;
-  /** 看板编辑：每个筛选器后面的属性按钮 */
   after?: (f: BoardFilter) => ReactNode;
 }) {
   if (!board.filters.length && !extra) return null;

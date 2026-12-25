@@ -1,5 +1,3 @@
-"""删企业时清掉它的登录记录。登录会话随人级联删除。"""
-
 from __future__ import annotations
 
 from uuid import UUID

@@ -1,5 +1,3 @@
-"""配置、日志、命令行、连库。"""
-
 from __future__ import annotations
 
 import io
@@ -61,16 +59,12 @@ def _restore_logging() -> Iterator[None]:
 
 @pytest.fixture
 def mounted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """集群里的样子：配置和机密都是挂载的文件。"""
     monkeypatch.setattr(config_file, "DEPLOYED_DIR", tmp_path)
     (tmp_path / "demo.yaml").write_text("database_url: postgresql+asyncpg://db:5432/demo\n")
     (tmp_path / "demo.secrets").mkdir()
     (tmp_path / "demo.secrets/database_user").write_text("demo_a\n")
     (tmp_path / "demo.secrets/database_password").write_text("p@ss/1\n")
     return tmp_path
-
-
-# ───────────────────────────── 日志
 
 
 def _logged(settings: ServiceSettings, **options: Any) -> io.StringIO:
@@ -131,7 +125,6 @@ def test_levels_can_be_changed_and_put_back() -> None:
 
 
 def test_http_client_logs_are_quiet_by_default() -> None:
-    """INFO 时每个出站请求一行，压测几分钟就把容器日志轮转掉，报错的堆栈跟着丢了。"""
     _logged(DemoSettings())
     assert logging.getLogger("httpx").level == logging.WARNING
     assert logging.getLogger("httpcore").level == logging.WARNING
@@ -139,9 +132,6 @@ def test_http_client_logs_are_quiet_by_default() -> None:
 
 def test_log_parameters_belong_to_every_service() -> None:
     assert {"log.level", "log.modules"} <= {k.name for k in param_keys(DemoSettings)}
-
-
-# ───────────────────────────── 连库
 
 
 def test_the_login_is_read_from_the_mounted_files_every_time(mounted: Path) -> None:
@@ -156,7 +146,6 @@ def test_the_login_is_read_from_the_mounted_files_every_time(mounted: Path) -> N
 def test_user_and_password_always_come_from_the_same_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """K8s 换 Secret：新内容放进新目录，再把软链接指过去。读到一半赶上切换，也不会新旧混着用。"""
     monkeypatch.setattr(config_file, "DEPLOYED_DIR", tmp_path)
 
     def publish(version: str) -> None:
@@ -203,7 +192,6 @@ def test_without_a_secret_the_address_is_used_as_is() -> None:
 
 
 async def test_new_connections_use_the_current_login(monkeypatch: pytest.MonkeyPatch) -> None:
-    """换口令不用重启：旧的连接接着用，新建的连接用新口令。"""
     from atlas_servicekit.settings import Login
 
     logins = [Login("demo_a", SecretStr("p1"))]
@@ -255,9 +243,6 @@ def test_times_are_utc_on_both_sides() -> None:
     assert column.process_result_value(None, postgresql.dialect()) is None
 
 
-# ───────────────────────────── 命令行
-
-
 class _Schema:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
@@ -287,7 +272,6 @@ def test_migrate_logs_in_with_the_mounted_account(mounted: Path) -> None:
 
 
 def test_migrate_uses_its_own_account_when_mounted(mounted: Path) -> None:
-    """建表的账号单独挂在配置目录旁边，只有迁移的容器有；常驻的容器碰不到它。"""
     folder = mounted.parent / "atlas-migrate"
     folder.mkdir()
     (folder / "username").write_text("demo_migrate")
@@ -365,9 +349,6 @@ def test_own_commands_print_results_apart_from_logs(
     assert schema.calls == [], "一次性的命令不核对库的版本"
 
 
-# ───────────────────────────── 指标
-
-
 def test_a_taken_metrics_port_does_not_stop_the_service(caplog: pytest.LogCaptureFixture) -> None:
     with socket.socket() as taken:
         taken.bind(("0.0.0.0", 0))
@@ -381,7 +362,6 @@ def test_a_taken_metrics_port_does_not_stop_the_service(caplog: pytest.LogCaptur
 def test_metrics_are_served_without_looking_up_the_host_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """标准库的 HTTP 服务器绑端口时会反查域名，DNS 慢就卡住启动。"""
     monkeypatch.setattr(socket, "getfqdn", lambda *_: pytest.fail("不该查"))
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

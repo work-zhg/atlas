@@ -1,15 +1,7 @@
-"""会话后补记用的提示词（doc/memory-design.html §4.5、§4.6、§6.3）。
-
-★ 补记时用户不在场，标准比过程中存更严：只记有明确依据的，拿不准就不记。
-★ 取代限制（§6.3）在提示词里说明，代码里还会再挡一次（backfill.py）——
-  提示词只是让模型少做无用功。
-"""
-
 from __future__ import annotations
 
 __all__ = ["EXTRACT_PROMPT", "SOURCE_LABELS", "SPLIT_PROMPT"]
 
-#: 来源标签 → 给模型看的说法
 SOURCE_LABELS = {"user": "用户亲自", "agent": "Agent 写入", "backfill": "会话后补记"}
 
 EXTRACT_PROMPT = """\

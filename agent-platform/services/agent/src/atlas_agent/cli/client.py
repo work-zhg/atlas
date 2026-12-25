@@ -1,11 +1,3 @@
-"""HostClient：server 到 bridge 的一条上游连接（Bridge 设计 §4.3；代码设计 §11）。
-
-基于 atlas_jsonrpc.RpcEndpoint。server 方向不需要补发：它发出的都是短请求，失败重试即可，
-turnId 保证幂等（§4.1）。bridge 发来的通知与请求（permission.ask）交给回调。
-
-连接与会话接续（session.attach、按序号去重、重连退避）在 link.py 的 SessionLink，一轮一条连接。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,17 +14,14 @@ __all__ = ["HostClient", "HostUnreachable"]
 
 logger = logging.getLogger(__name__)
 
-#: 与 bridge 的单条消息上限一致（Bridge 设计 §4.10）
 MAX_MESSAGE_BYTES = 32 * 1024 * 1024
 
 
 class HostUnreachable(RuntimeError):
-    """连不上 bridge（握手失败、网络不通、鉴权被拒）。"""
+    pass
 
 
 class _WsChannel:
-    """把 websockets 的连接适配成 MessageChannel。"""
-
     def __init__(self, ws: ClientConnection) -> None:
         self._ws = ws
 
@@ -51,8 +40,6 @@ class _WsChannel:
 
 
 class HostClient:
-    """用作 async context manager。"""
-
     def __init__(
         self,
         url: str,
@@ -81,7 +68,6 @@ class HostClient:
                     additional_headers={
                         "Authorization": f"Bearer {self._token}",
                         HEADER_SESSION: self._session_id,
-                        # 旧镜像的 bridge 只认旧名，过渡一个版本后删
                         LEGACY_HEADER_SESSION: self._session_id,
                     },
                     subprotocols=[SUBPROTOCOL_V1],  # type: ignore[list-item]
@@ -89,8 +75,6 @@ class HostClient:
                     max_size=MAX_MESSAGE_BYTES,
                     ping_interval=20,
                     ping_timeout=20,
-                    # ★ 绝不走代理：对端永远是会话 Pod。原因见 acp/channel.py 的同名注释
-                    #   （macOS 的系统代理设置会把 127.0.0.1 也拐进 SOCKS）。
                     proxy=None,
                 )
         except Exception as exc:
@@ -113,8 +97,6 @@ class HostClient:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await asyncio.wait_for(self._reader, 5)
 
-    # ------------------------------------------------------------------ 收发
-
     @property
     def closed(self) -> bool:
         return self._endpoint is None or self._endpoint.closed
@@ -128,7 +110,6 @@ class HostClient:
             await asyncio.shield(self._reader)
 
     async def request(self, method: str, params: dict[str, Any], *, timeout: float) -> Any:
-        """失败抛 RpcFault（bridge 回了错误）、ChannelClosed、TimeoutError。"""
         assert self._endpoint is not None, "先进入 async with"
         return await self._endpoint.request(method, params, timeout=timeout)
 

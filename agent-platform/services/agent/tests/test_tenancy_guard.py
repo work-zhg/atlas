@@ -1,12 +1,3 @@
-"""租户隔离的守卫（c4-model/infra-platform/code-tenancy.html）：业务代码不能绕过自动过滤。
-
-自动过滤挂在 ORM 上，绕过 ORM 的语句不受过滤：
-  · 原生 SQL（text()）—— 业务代码里一律不许写；
-  · 拿 Model.__table__ 拼的 Core 语句（批量 upsert）—— 只许出现在下面登记过的几处，而且这几处
-    必须自己写上 tenant_uuid（Core 语句不经过 flush，不会自动填）。
-新加一处就要在这里登记，评审时一眼看到。
-"""
-
 from __future__ import annotations
 
 import re
@@ -14,7 +5,6 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "atlas_agent"
 
-#: 允许用 Model.__table__ 拼 Core 语句的文件（都是批量 upsert），必须显式写 tenant_uuid
 CORE_ALLOWED = {
     "repositories/carried_state.py",
     "repositories/skill_usage.py",

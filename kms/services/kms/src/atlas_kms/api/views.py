@@ -1,5 +1,3 @@
-"""管理接口的返回形状（kms-ui 用）。时间一律 ISO 8601（UTC）。"""
-
 from __future__ import annotations
 
 from typing import Any, TypedDict
@@ -34,7 +32,6 @@ class KeySummaryOut(TypedDict):
     pending_destroy: list[KeySummaryPendingDestroy]
     callers: dict[str, list[Operation]]
     last24h: UsageCounts
-    #: 我对这把密钥的有效级别
     level: LevelName
 
 
@@ -92,7 +89,6 @@ class KeyDetailDeniedCaller(TypedDict):
     caller: str
     count: int
     last: str | None
-    #: 最近一次想做什么
     action: str | None
 
 
@@ -123,7 +119,6 @@ def key_detail(
                 "destroy_after": iso(v.destroy_after),
                 "destroyed_at": iso(v.destroyed_at),
                 "last_read": iso(usage.last_read.get(v.version)),
-                # 停用（待销毁）以来被拒几次：被拒过就说明还有人在用
                 "denied_since_disabled": usage.denied_since.get(v.version, 0),
             }
             for v in key.versions
@@ -137,7 +132,6 @@ def key_detail(
             }
             for c, ops in callers.items()
         ],
-        # 近 24 小时不在调用方里、来调被拒的（例如评测脚本）：页签顶部一条红色横幅
         "denied_callers": [
             {
                 "caller": c,
@@ -195,9 +189,7 @@ class AdminOut(TypedDict):
     name: str
     account: str
     tenant_id: str
-    #: 「全部密钥」的级别
     key_all: LevelName
-    #: 授给单把密钥的级别：密钥 → 级别
     key_levels: dict[str, LevelName]
     can_audit: bool
 

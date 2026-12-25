@@ -1,8 +1,3 @@
-"""评测报告（doc/rag-eval-design.html §13）：report.md + report.html。
-
-配置 → 总表（含 95% 置信区间）→ 与基线的配对比较 → 分题型 → 错题归因 → 错题清单
-"""
-
 from __future__ import annotations
 
 import html
@@ -145,7 +140,6 @@ def _sections(
         )
     )
 
-    # 同一数据集内，各配置与第一个配置（基线）配对比较
     by_ds: dict[str, list[str]] = {}
     for key in keys:
         by_ds.setdefault(key.split("/")[0], []).append(key)
@@ -164,7 +158,7 @@ def _sections(
                 a = {q: getter(r) for q, r in base.items()}
                 b = {q: getter(r) for q, r in other.items()}
                 diff, sig = paired_diff(a, b)
-                if diff.n == 0:  # 这项没有可配对的分数（如只评检索时的 CRAG 分）
+                if diff.n == 0:
                     continue
                 comp_rows.append(
                     [f"{k} 对比 {ks[0]}", label, diff.fmt(pct), "显著" if sig else "无显著差异"]
@@ -227,7 +221,6 @@ def _sections(
         )
     )
 
-    # 错题清单
     fail_rows = []
     for key in keys:
         ds_name = key.split("/")[0]

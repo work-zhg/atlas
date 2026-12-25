@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 审计记录表 + 点行看抽屉。审计页、密钥详情的「审计」页签都用它。
- * 不在任何密钥调用方里的编码标红；被拒、失败的行下面写原因。不记明文，也不记密文。
- */
 import { DataTable, type DataTableProps, Icon, PersonAvatar } from "@atlas/ui";
 import { Alert, Drawer, Tag } from "antd";
 import Link from "next/link";
@@ -25,9 +21,7 @@ export function AuditTable({
 }: {
   rows: AuditEvent[];
   loading?: boolean;
-  /** 各密钥上写着的调用方：不在里面的标红 */
   listedCallers: Set<string>;
-  /** 密钥详情里用：不显示「密钥」列 */
   compact?: boolean;
   error?: unknown;
   onRetry?: () => void;
@@ -117,7 +111,6 @@ export function AuditTable({
   );
 }
 
-/** 没有 kms:audit 的人看到的是锁定说明，不是空表 */
 export function AuditLocked() {
   return (
     <div className="kms-lock">

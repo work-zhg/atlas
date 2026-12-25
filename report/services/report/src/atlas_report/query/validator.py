@@ -1,9 +1,3 @@
-"""QueryValidator：拿数据集定义核对一份查询（c4-model/report/code-query.html）。
-
-字段在不在、有没有失效（字段已变），指标在不在（指标已删除）、算不算得出来，维度和时间放对了没有，
-粒度合不合法，条数不超过系统上限。失效的直接回原因，不为一张注定画错的图去碰库。
-"""
-
 from __future__ import annotations
 
 from ..datasets import DatasetDef, DatasetSource, FieldKind, TimeGrain
@@ -17,11 +11,8 @@ _GRAIN_TEXT = {"day": "日", "week": "周", "month": "月", "quarter": "季", "y
 
 
 class QueryValidator:
-    """画之前先对一遍定义；第一处不对就回原因。"""
-
     @staticmethod
     def allowed_grains(defn: DatasetDef, code: str) -> tuple[str, ...]:
-        """按月更新的数据集不能按日、周分组；指标库的不能选，一格多宽按时间范围自动定。"""
         if defn.source is DatasetSource.PROMQL:
             return ()
         if code == defn.time_field and defn.time_grain == TimeGrain.MONTH.value:

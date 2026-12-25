@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 一个 PromQL 指标要填的：名称、数据类型、汇总方式、PromQL。新建数据集的第一个指标和指标编辑共用。
- * 写得对不对由指标库说：停下来半秒就查一次，写错了显示它报的错和位置。
- */
 import { Input, Select } from "antd";
 
 import { TYPE_TEXT } from "@/lib/format";

@@ -1,16 +1,3 @@
-"""供应商账号（c4-model/modelgateway/code-accounts.html）。改动要 model:manage。
-
-GET    /api/v1/providers                   供应商预置：格式、默认地址、能不能查余额和拉模型列表
-GET    /api/v1/accounts                    列表（含状态：正常 / 冷却中 / 异常 / 已停用、余额）
-POST   /api/v1/accounts                    添加
-POST   /api/v1/accounts/test               保存前测试连接
-GET    /api/v1/accounts/{id}
-PUT    /api/v1/accounts/{id}               修改（密钥不传 = 不改）
-POST   /api/v1/accounts/{id}/test          测试连接（通过了顺带解除异常）
-POST   /api/v1/accounts/{id}/enable|disable
-DELETE /api/v1/accounts/{id}               还有线路在用的不能删
-"""
-
 from __future__ import annotations
 
 from typing import Any

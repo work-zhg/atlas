@@ -1,10 +1,3 @@
-"""★ P1 完成标准（文档 §16）：给一个 spec，能拿到
-run.started → message.delta* → run.finished —— 且**不碰 DB、不碰网络**。
-
-模型由外部注入，所以这里塞一个假模型即可跑完整条链路。
-如果哪天这些测试需要起 Postgres 或联网，说明分层破了。
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -51,11 +44,6 @@ async def collect(**kwargs: Any) -> list[Any]:
     return [e async for e in run(**kwargs)]
 
 
-# ---------------------------------------------------------------------------
-# 主路径 —— 这条就是 P1 的验收
-# ---------------------------------------------------------------------------
-
-
 async def test_p1_acceptance_event_sequence() -> None:
     events = await collect(
         spec=make_spec(),
@@ -79,7 +67,6 @@ async def test_p1_acceptance_event_sequence() -> None:
 
 
 async def test_seq_is_strictly_increasing_without_gaps() -> None:
-    """契约规则 2：seq 从 1 严格递增无空洞 —— 前端靠它去重补齐。"""
     events = await collect(
         spec=make_spec(),
         run_id=RUN_ID,
@@ -104,13 +91,7 @@ async def test_run_started_carries_model_config() -> None:
     assert data["agent_slug"] == "data-analyst"
     assert data["model"] == "claude-opus-5"
     assert data["effort"] == "low" and data["params"] == {"effort": "low"}
-    # 没设思考：由模型平台按登记补，这里记 auto
     assert data["thinking"] == "auto"
-
-
-# ---------------------------------------------------------------------------
-# usage
-# ---------------------------------------------------------------------------
 
 
 async def test_usage_event_emitted_with_token_counts() -> None:
@@ -137,7 +118,6 @@ async def test_usage_event_emitted_with_token_counts() -> None:
 
 
 async def test_no_token_usage_when_model_reports_none() -> None:
-    """模型没报用量：usage.updated 里只有步数（run.step_count 要记），没有编出来的 token。"""
     events = await collect(
         spec=make_spec(),
         run_id=RUN_ID,
@@ -147,11 +127,6 @@ async def test_no_token_usage_when_model_reports_none() -> None:
     )
     usage = next(e for e in events if e.type == EventType.USAGE_UPDATED).data
     assert usage == {"steps": 1, "thinking_occurred": False}
-
-
-# ---------------------------------------------------------------------------
-# 失败路径 —— 失败也是事件，不是异常（server 的 SSE 中继只需一条路径）
-# ---------------------------------------------------------------------------
 
 
 async def test_cancellation_yields_run_cancelled() -> None:
@@ -168,7 +143,6 @@ async def test_cancellation_yields_run_cancelled() -> None:
 
 
 async def test_a_run_has_no_time_limit() -> None:
-    """★ 在干活就不中断：spec 的 timeout_s 不再限制一轮（2.5s 的模型输出远超 1s 照样跑完）。"""
     events = await collect(
         spec=make_spec(timeout_s=1),
         run_id=RUN_ID,
@@ -191,13 +165,11 @@ async def test_model_exception_becomes_run_failed() -> None:
     last = events[-1]
     assert last.type == EventType.RUN_FAILED
     assert last.data["error_kind"] == "model_unavailable"
-    # 用户处理不了：只说系统忙，原文进日志
     assert last.data["message"] == "系统忙不过来了，请稍后再试"
     assert "gateway exploded" not in last.data["message"]
 
 
 async def test_token_limit_does_not_fail_a_completed_answer() -> None:
-    """token 上限在每次调模型之前查（RunBudgetMiddleware）：答完了就是答完了，不事后改判。"""
     usage = {"input_tokens": 999_990, "output_tokens": 10, "total_tokens": 1_000_000}
     events = await collect(
         spec=make_spec(max_total_tokens=100),
@@ -212,7 +184,6 @@ async def test_token_limit_does_not_fail_a_completed_answer() -> None:
 
 
 async def test_invalid_spec_raises_before_any_event() -> None:
-    """spec 不合法应当在发起模型调用前就炸 —— 不产生半截事件流。"""
     from atlas_engine.contracts import InvalidSpec
 
     bad = AgentSpec(
@@ -231,13 +202,7 @@ async def test_invalid_spec_raises_before_any_event() -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# 结构化 content blocks（thinking 与 text 混排）
-# ---------------------------------------------------------------------------
-
-
 async def test_thinking_blocks_are_not_treated_as_visible_text() -> None:
-    """经网关时 thinking 文本恒为空，但不能把它当正文吐给用户。"""
     chunks = [
         [{"type": "thinking", "thinking": "", "signature": "abc"}],
         [{"type": "text", "text": "答案是 42"}],
@@ -254,7 +219,6 @@ async def test_thinking_blocks_are_not_treated_as_visible_text() -> None:
 
 
 def _ticking() -> Any:
-    """每取一次时间往后走一秒：用时算得出来，又是确定的。"""
     from datetime import timedelta
 
     n = 0
@@ -276,7 +240,6 @@ def _thinking_events(events: list[Any]) -> list[tuple[str, Any]]:
 
 
 async def test_thinking_streams_then_seals_before_the_answer() -> None:
-    """思考正文流出来（thinking.delta），签名到了就封口（thinking.completed 带用时），再出正文。"""
     chunks = [
         [{"type": "thinking", "thinking": "先想", "index": 0}],
         [{"type": "thinking", "thinking": "一想", "index": 0}],
@@ -298,18 +261,17 @@ async def test_thinking_streams_then_seals_before_the_answer() -> None:
     assert done["redacted"] is False and done["duration_ms"] > 0
     assert types.index(EventType.THINKING_COMPLETED) < types.index(EventType.MESSAGE_DELTA)
     deltas = [e.data["text"] for e in events if e.type == EventType.MESSAGE_DELTA]
-    assert deltas == ["答案是 42"]  # 思考不进正文
+    assert deltas == ["答案是 42"]
 
 
 async def test_thinking_deltas_are_batched_but_the_first_goes_out_at_once() -> None:
-    """一个字一个 chunk 的思考：第一条立刻发，之后攒着，封口前发完（事件少、内容不丢）。"""
     pieces = [[{"type": "thinking", "thinking": c, "index": 0}] for c in "这是一段很长的思考"]
     events = await collect(
         spec=make_spec(),
         run_id=RUN_ID,
         model=blocks_model([*pieces, [{"type": "text", "text": "好", "index": 1}]]),
         input_content="hi",
-        clock=_clock,  # 时间不动：只按字数攒
+        clock=_clock,
     )
     deltas = [d["text"] for t, d in _thinking_events(events) if t == "thinking.delta"]
     assert deltas[0] == "这" and "".join(deltas) == "这是一段很长的思考"
@@ -317,7 +279,6 @@ async def test_thinking_deltas_are_batched_but_the_first_goes_out_at_once() -> N
 
 
 async def test_omitted_or_redacted_thinking_still_reports_how_long() -> None:
-    """只有签名、没有思考正文（display=omitted）或加密的思考：没有 delta，completed 标 redacted。"""
     for block in (
         {"type": "thinking", "thinking": "", "signature": "sig", "index": 0},
         {"type": "redacted_thinking", "data": "xxx", "index": 0},
@@ -335,8 +296,6 @@ async def test_omitted_or_redacted_thinking_still_reports_how_long() -> None:
 
 
 async def test_a_late_signature_after_the_answer_is_not_another_thinking_block() -> None:
-    """llama.cpp 的顺序：思考 → 正文 → 末尾才补思考块的签名。迟到的签名属于已经封口的那块，
-    不能再报一块「没有正文的思考」（前端会把回答夹在两块思考中间、当成过程弱化显示）。"""
     chunks = [
         [{"type": "thinking", "thinking": "打个招呼", "index": 0}],
         [{"type": "text", "text": "你好", "index": 1}],
@@ -358,7 +317,6 @@ async def test_a_late_signature_after_the_answer_is_not_another_thinking_block()
 
 
 async def test_each_model_call_thinks_in_its_own_block_sealed_before_the_tool() -> None:
-    """工具循环里每次模型调用一块思考（block 0、1）；思考在工具调用之前封口，不算写参数的时间。"""
     from langchain_core.messages import AIMessageChunk
 
     from tests.fakes import TurnModel, tool_call_chunk
@@ -388,7 +346,6 @@ async def test_each_model_call_thinks_in_its_own_block_sealed_before_the_tool() 
 
 
 async def test_thinking_is_sealed_when_the_run_fails_mid_thought() -> None:
-    """思考到一半模型调用失败：先封口（前端停表），再 run.failed。"""
     from langchain_core.messages import AIMessageChunk
     from langchain_core.outputs import ChatGenerationChunk
 
@@ -414,8 +371,6 @@ async def test_thinking_is_sealed_when_the_run_fails_mid_thought() -> None:
 
 
 async def test_usage_is_reported_even_when_the_run_fails() -> None:
-    """★ 失败前已经花掉的 token 也要入账：执行器只从 usage.updated 取用量，
-    失败分支提前 return 的话失败 run 记成 0（评测 atlas-eng/long-read 撞到）。"""
     from langchain_core.messages import AIMessageChunk
     from langchain_core.outputs import ChatGenerationChunk
 

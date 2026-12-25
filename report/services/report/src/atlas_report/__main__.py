@@ -1,12 +1,3 @@
-"""报表平台的入口与运维命令（kubectl exec 进 Pod 里跑）。
-
-python -m atlas_report serve       起 HTTP 服务（默认 :8130）
-python -m atlas_report migrate     升级元数据库（本服务的表，再加运营接口库、应用配置库的迁移）
-python -m atlas_report presets --prometheus http://主机:9090
-                                   把系统预置的看板（主机与容器）装进平台企业；可以重复跑
-python -m atlas_report params | config | openapi    见 atlas_servicekit/service.py
-"""
-
 from __future__ import annotations
 
 import argparse

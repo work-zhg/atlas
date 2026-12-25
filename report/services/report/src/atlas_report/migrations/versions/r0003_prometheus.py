@@ -54,7 +54,6 @@ def upgrade() -> None:
         "rollup IS NULL OR rollup IN ('max','avg','sum')",
     )
     _check("rp_dataset_metric", "type_enum", "data_type IN ('integer','decimal','percent','bytes')")
-    # 逐个：两张表各加一列
     for table in ("rp_dataset", "rp_dashboard"):
         op.add_column(table, sa.Column("preset", sa.String(64), nullable=True))
         op.create_index(f"uk_{table}_preset", table, ["tenant_uuid", "preset"], unique=True)
@@ -65,7 +64,6 @@ def downgrade() -> None:
         "DELETE FROM rp_dashboard_star WHERE dashboard_uuid IN"
         " (SELECT dashboard_uuid FROM rp_dashboard WHERE preset IS NOT NULL)"
     )
-    # 逐个：先删看板里的，再删看板
     for table in ("rp_filter", "rp_chart"):
         op.execute(
             f"DELETE FROM {table} WHERE dashboard_uuid IN"

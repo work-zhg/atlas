@@ -1,8 +1,3 @@
-"""几个网关实例共用网关状态（Redis）：一个实例撞上限流，别的实例马上知道；花费、配置版本号共用。
-
-Redis 是进程内的假的（unit_env）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -61,7 +56,6 @@ async def test_cooling_and_spend_are_shared(redis: aioredis.Redis) -> None:
             await c1.post("/v1/messages", headers={"x-api-key": s.secret}, json=body)
         ).status_code == 200
         assert len(upstream.hits("a.test")) == 1
-        # 实例 2 没撞过 429，但知道线路 1 在冷却
         assert (
             await c2.post("/v1/messages", headers={"x-api-key": s.secret}, json=body)
         ).status_code == 200
@@ -74,7 +68,7 @@ async def test_cooling_and_spend_are_shared(redis: aioredis.Redis) -> None:
 
         await asyncio.sleep(0.05)
         spent = await rt2.admission.quota.spent(s.key_uuid)
-        assert spent == Decimal("6")  # 两次各 3 token × 100 万/百万
+        assert spent == Decimal("6")
     for rt in (rt1, rt2):
         await rt.upstream.aclose()
 
@@ -92,7 +86,6 @@ async def test_config_version_bump_reloads(redis: aioredis.Redis) -> None:
         assert (
             await c.post("/v1/messages", headers={"x-api-key": s.secret}, json=body)
         ).status_code == 200
-        # 管理平台停用这把 Key：改库 + 版本号加一
         from atlas_modelgateway.db.models import GwApiKey
         from atlas_modelgateway.db.session import get_sessionmaker
         from atlas_tenancy import TenantScope
@@ -103,7 +96,6 @@ async def test_config_version_bump_reloads(redis: aioredis.Redis) -> None:
                 await session.execute(update(GwApiKey).values(status="blocked"))
                 await session.commit()
         await VersionWatch.bump(redis, keys=True)
-        # 后台重新加载：第一次可能还用旧的，很快就拦住
         import asyncio
 
         for _ in range(20):

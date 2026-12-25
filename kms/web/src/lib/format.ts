@@ -2,21 +2,18 @@ import type { Op, VersionState } from "./types";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** 2026-11-29 */
 export function date(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** 11-29 10:42:13 */
 export function dateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/** 多久以前：刚刚 / 5 分钟前 / 3 小时前 / 12 天前 */
 export function ago(iso: string | null | undefined): string {
   if (!iso) return "";
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -41,7 +38,6 @@ export const fmtN = (n: number) => n.toLocaleString("en-US");
 export const OP_ORDER: Op[] = ["encrypt", "decrypt", "rewrap", "data_key"];
 export const OP_TEXT: Record<Op, string> = { encrypt: "加密", decrypt: "解密", rewrap: "换新", data_key: "数据密钥" };
 
-/** 版本状态：名字、颜色、这个状态能做什么 */
 export const VSTATE: Record<VersionState, { text: string; color: string; can: string }> = {
   primary: { text: "主版本", color: "purple", can: "加密、解密" },
   enabled: { text: "可解密", color: "blue", can: "只解密、换新" },
@@ -50,7 +46,6 @@ export const VSTATE: Record<VersionState, { text: string; color: string; can: st
   destroyed: { text: "已销毁", color: "default", can: "材料已删，永远解不开" },
 };
 
-/** 审计的操作：中文说法 */
 export const ACTION_TEXT: Record<string, string> = {
   encrypt: "加密",
   decrypt: "解密",
@@ -76,7 +71,6 @@ export const OUTCOME: Record<string, { text: string; color: string }> = {
   failed: { text: "失败", color: "warning" },
 };
 
-/** 被拒、失败的内部原因：给人看的说法 */
 export const REASON_TEXT: Record<string, string> = {
   not_granted: "调用方不在这把密钥上，或没有这一项操作",
   key_not_found: "没有这个编码的密钥（拼错了？）",
@@ -96,12 +90,9 @@ export const REASON_TEXT: Record<string, string> = {
   material_unwrap_failed: "根密钥解不开材料",
 };
 
-/** 调用方编码：小写字母、数字、连字符（= X-Caller-App） */
 export const CALLER_RE = /^[a-z][a-z0-9-]*$/;
-/** 密钥编码：小写字母、数字、点、连字符 */
 export const KEY_RE = /^[a-z][a-z0-9]*([.-][a-z0-9]+)*$/;
 
-/** 加调用方时的校验：格式、保留编码、重复 */
 export function callerProblem(code: string, existing: string[]): string {
   if (!code) return "";
   if (code === "gateway") return "gateway 是人经 API 网关来的请求，不能加解密";

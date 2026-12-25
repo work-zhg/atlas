@@ -1,8 +1,3 @@
-"""控制台改版（P1）的后端：默认智能体、回答反馈、知识库「使用者能查阅的全部」。
-
-★ 默认智能体只是平台配置里的一个指针：智能体本身是普通智能体，能不能看到照常按共享判。
-"""
-
 from __future__ import annotations
 
 import json
@@ -23,7 +18,6 @@ from tests.fake_uc import AS_USER
 @pytest.fixture
 async def client() -> httpx.AsyncClient:
     app = create_app()
-    # 运行期配置的 key 在 lifespan 里登记；ASGITransport 不跑 lifespan，这里补上
     await app.state.runtime_config.config.register()
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=AS_USER) as c:
@@ -47,9 +41,6 @@ async def _agent(client: httpx.AsyncClient, slug: str = "general", *, enable: bo
     return agent_id
 
 
-# ───────────────────────────────────────────── 默认智能体
-
-
 async def test_no_default_agent_is_404(client: httpx.AsyncClient) -> None:
     await client.put("/v1/agents/default", json={"agent_id": None})
     r = await client.get("/v1/agents/default")
@@ -63,7 +54,6 @@ async def test_set_then_get_default_agent(client: httpx.AsyncClient) -> None:
     r = await client.get("/v1/agents/default")
     assert r.status_code == 200, r.text
     assert r.json()["id"] == agent_id
-    # 取消默认
     assert (await client.put("/v1/agents/default", json={"agent_id": None})).status_code == 200
     assert (await client.get("/v1/agents/default")).status_code == 404
 
@@ -75,15 +65,11 @@ async def test_only_enabled_agent_can_be_default(client: httpx.AsyncClient) -> N
 
 
 async def test_archived_default_falls_back_to_404(client: httpx.AsyncClient) -> None:
-    """默认智能体后来被归档：首页不该再用它（前端退回让用户自己选）。"""
     agent_id = await _agent(client)
     await client.put("/v1/agents/default", json={"agent_id": agent_id})
     await client.post(f"/v1/agents/{agent_id}/status", json={"status": "archived"})
     assert (await client.get("/v1/agents/default")).status_code == 404
     await client.put("/v1/agents/default", json={"agent_id": None})
-
-
-# ───────────────────────────────────────────── 回答反馈
 
 
 async def _thread_with_answer(client: httpx.AsyncClient) -> tuple[str, str, str]:
@@ -107,7 +93,6 @@ async def test_feedback_upsert_list_and_remove(client: httpx.AsyncClient) -> Non
 
     r = await client.put(url, json={"rating": "up"})
     assert r.status_code == 200, r.text
-    # 再点就是改：同一个人对同一条回答只有一条
     r = await client.put(
         url, json={"rating": "down", "reasons": ["inaccurate"], "comment": "数字错了"}
     )
@@ -129,18 +114,13 @@ async def test_feedback_only_on_assistant_messages(client: httpx.AsyncClient) ->
     assert r.status_code == 404
 
 
-# ───────────────────────────────────────────── 知识库「使用者能查阅的全部」
-
-
 def _kb(readable: list[str] | None, seen: list[str]) -> kb.KnowledgeClient:
-    """readable：能读的库 id，每个库一个知识集（同 id）。"""
-
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
         if readable is None:
             return httpx.Response(503, json={"code": "DEPENDENCY_UNAVAILABLE", "message": "down"})
         body = json.loads(request.content)
-        assert body == {"set_ids": None}  # 不带知识集 id = 全部能用的
+        assert body == {"set_ids": None}
         return httpx.Response(
             200,
             json={
@@ -165,7 +145,6 @@ async def test_no_knowledge_sets_asks_nothing(monkeypatch: pytest.MonkeyPatch) -
 
 
 async def test_all_readable_expands_to_readable_sets(monkeypatch: pytest.MonkeyPatch) -> None:
-    """「使用者能读的全部知识集」展开成这个人能用的全部知识集：不截断（知识集方案 §7）。"""
     seen: list[str] = []
     ids = [f"ds-{i:02d}" for i in range(25)]
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: _kb(ids, seen))
@@ -184,7 +163,6 @@ async def test_all_readable_with_nothing_readable_disables_retrieval(
 
 
 async def test_all_readable_without_knowledge_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    """没接知识库 = 没有能读的库：不检索、不报错（默认智能体在没部署知识库的环境也能用）。"""
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: None)
     got = await kb.KnowledgeService(object()).resolve(EVERYONE)
     assert got.turn is None and got.notices() == []
@@ -193,7 +171,6 @@ async def test_all_readable_without_knowledge_service(monkeypatch: pytest.Monkey
 async def test_all_readable_when_knowledge_down_tells_user(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """知识库不可用：这一轮照常进行，但要告诉用户没用知识库（不静默少一种能力）。"""
     monkeypatch.setattr(kb, "make_knowledge_client", lambda _s: _kb(None, []))
     got = await kb.KnowledgeService(object()).resolve(EVERYONE)
     assert got.turn is None
@@ -212,12 +189,8 @@ def test_spec_round_trip_keeps_scope() -> None:
     assert engine.knowledge == KnowledgeSpec(scope="all_readable") and engine.knowledge.enabled
 
 
-# ───────────────────────────────────────────── P2：列表、草稿 / 发布、调试预览
-
-
 @pytest.fixture
 async def run_client() -> httpx.AsyncClient:
-    """带假模型执行器的 app：调试预览要真的建 run。"""
     from tests.test_runs_api import make_app
 
     app = make_app()
@@ -236,7 +209,7 @@ async def test_list_scope_and_my_fields(client: httpx.AsyncClient) -> None:
     row = next(a for a in mine if a["id"] == agent_id)
     assert row["mine"] is True
     assert row["my_level"] == "OWNER"
-    assert row["last_used_at"] is not None  # 我在它上面开过会话
+    assert row["last_used_at"] is not None
     assert row["has_draft"] is False
 
     shared = (await client.get("/v1/agents", params={"scope": "shared"})).json()["data"]
@@ -244,7 +217,6 @@ async def test_list_scope_and_my_fields(client: httpx.AsyncClient) -> None:
 
 
 async def test_list_pages_with_cursor(client: httpx.AsyncClient) -> None:
-    """看得到的超过一页时跟着游标取完（原先只有 limit，超出的看不到；多人验证 2026-12-14 #9）。"""
     made = {await _agent(client, f"page-{i}") for i in range(5)}
     seen: list[str] = []
     cursor = None
@@ -268,7 +240,7 @@ async def test_draft_then_publish(client: httpx.AsyncClient) -> None:
     r = await client.put(f"/v1/agents/{agent_id}/draft", json={"spec": spec})
     assert r.status_code == 200, r.text
     detail = (await client.get(f"/v1/agents/{agent_id}")).json()
-    assert detail["version"] == 1  # 草稿不产生版本
+    assert detail["version"] == 1
     assert detail["has_draft"] and detail["draft_spec"]["system_prompt"] == "改过的提示词"
     assert detail["spec"]["system_prompt"] == "p"
 
@@ -298,8 +270,6 @@ async def test_discard_draft(client: httpx.AsyncClient) -> None:
 
 
 async def test_two_editors_do_not_overwrite_each_other(client: httpx.AsyncClient) -> None:
-    """两个人同时打开编辑器：后存的带着旧的编辑版本 → 409，说是谁改的；发布出去的是自己看到的那份
-    （原先后存的悄悄盖掉先存的，发布了别人的草稿；多人验证 2026-12-14 #8）。"""
     agent_id = await _agent(client, "co-edit")
     other = httpx.AsyncClient(
         transport=client._transport,  # type: ignore[attr-defined]
@@ -328,7 +298,6 @@ async def test_two_editors_do_not_overwrite_each_other(client: httpx.AsyncClient
     r = await client.post(f"{url}/publish", json={"note": "我的", "rev": rev})
     assert r.status_code == 200, r.text
     assert r.json()["spec"]["system_prompt"] == "我改的"
-    # 载入最新的再改就行；不带编辑版本的旧客户端照旧不核对
     latest = (await other.get(url)).json()["draft_rev"]
     r = await other.put(f"{url}/draft", json={"spec": theirs, "rev": latest})
     assert r.status_code == 200, r.text
@@ -337,7 +306,6 @@ async def test_two_editors_do_not_overwrite_each_other(client: httpx.AsyncClient
 
 
 async def test_editor_shows_who_else_is_editing(client: httpx.AsyncClient) -> None:
-    """两个人开着同一个智能体的编辑器：心跳时各自看到对方；关掉的马上消失（多人验证 #8）。"""
     agent_id = await _agent(client, "presence")
     bob = "00000000-0000-0000-0000-0000000000b2"
     other = httpx.AsyncClient(
@@ -377,7 +345,7 @@ async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
     assert r.status_code == 201, r.text
     thread_id = r.json()["id"]
     listed = (await client.get("/v1/threads")).json()["data"]
-    assert all(t["id"] != thread_id for t in listed)  # 调试预览不进会话列表
+    assert all(t["id"] != thread_id for t in listed)
 
     r = await client.post(
         f"/v1/threads/{thread_id}/runs", json={"content": [{"type": "text", "text": "hi"}]}
@@ -396,7 +364,6 @@ async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
         ).scalar_one()
     assert version.kind == "preview" and version.version < 0
     assert version.spec["system_prompt"] == "草稿"
-    # 预览快照不进版本历史
     versions = (await client.get(f"/v1/agents/{agent_id}/versions")).json()["data"]
     assert [v["version"] for v in versions] == [1]
 
@@ -419,8 +386,6 @@ async def test_cli_agent_gets_default_adapter(client: httpx.AsyncClient) -> None
 
 
 async def test_a_dependency_that_is_down_answers_503_not_500() -> None:
-    """依赖的服务连不上（模型平台等）：503 + Retry-After、一行日志，不是 500 + 一屏堆栈
-    （运营中心重试开通初始化时刷满日志；多人验证 2026-12-14「顺带看到的」）。"""
     from atlas_agent.providers.llm.model_platform import ModelPlatformUnavailable
     from atlas_engine.contracts import SYSTEM_BUSY
 

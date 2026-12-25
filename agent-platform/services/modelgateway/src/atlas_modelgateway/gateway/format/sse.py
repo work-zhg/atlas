@@ -1,5 +1,3 @@
-"""SSE（server-sent events）的读和写：按行读，空行分隔一个事件，冒号开头的是注释。"""
-
 from __future__ import annotations
 
 import json
@@ -9,7 +7,6 @@ from typing import Any
 
 __all__ = ["KEEPALIVE", "SSEEvent", "iter_sse"]
 
-#: 保活注释：SSE 规定接收方忽略冒号开头的行，只让中间的代理别因为太久没动静断开连接
 KEEPALIVE = b": keepalive\n\n"
 
 
@@ -26,7 +23,6 @@ class SSEEvent:
 
     @property
     def done(self) -> bool:
-        """OpenAI 格式的结束标记。"""
         return self.data.strip() == "[DONE]"
 
     def encode(self) -> bytes:

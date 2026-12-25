@@ -31,7 +31,6 @@ DEFAULT_USER_ID = "00000000-0000-0000-0000-000000000001"
 BUILTIN_AGENT_ID = "00000000-0000-0000-0000-0000000000a1"
 BUILTIN_VERSION_ID = "00000000-0000-0000-0000-0000000000a2"
 
-# claude-sonnet-5：effort/thinking 留 auto，由 engine 按模型能力解析（§3 D3）
 _SPEC = {
     "system_prompt": (
         "你是 Atlas 的通用助手。回答简洁、直接，不确定时明确说明。\n"
@@ -67,13 +66,6 @@ _SPEC = {
 
 
 def upgrade() -> None:
-    """用 SQLAlchemy 表达式而不是手写 SQL。
-
-    原来的写法里 `CAST(... AS uuid)`、`CAST(... AS jsonb)`、`ON CONFLICT`
-    三样都是 PG 专有的。改成表达式之后，UUID 与 JSON 的存储形式交给
-    UUID_COL / JSON_COL 去按方言处理，「已存在则跳过」改为先查后插 ——
-    迁移是单次执行的，这点开销换来的是同一份脚本两个库都能跑。
-    """
     conn = op.get_bind()
     agent = sa.table(
         "agent",

@@ -1,5 +1,3 @@
-"""接口的输出形状：表行 → JSON。uuid 一律转字符串，时间是 ISO 8601（UTC）。"""
-
 from __future__ import annotations
 
 from typing import Any, NotRequired, TypedDict
@@ -173,7 +171,6 @@ def template_out(
     *,
     published: dict[str, Any] | None = None,
 ) -> TemplateOut:
-    """published：最新发布版的结构，给了就算草稿有没有改过（changed）。"""
     out: TemplateOut = {
         "id": str(t.uuid),
         "team_id": str(t.team_uuid),
@@ -199,7 +196,6 @@ def template_out(
             "base_version_no": draft.base_version_no,
             "editor": _u(draft.editor),
             "updated_at": iso(draft.updated_at),
-            # 和最新发布版不一样（没发布过的一律算改过）：页面据此显示「有未发布的修改」
             "changed": published is None or draft.structure != published,
         }
     if versions is not None:
@@ -504,6 +500,5 @@ def notification_out(n: Notification) -> NotificationOut:
         "text": n.text,
         "link": n.link,
         "read": n.read_at is not None,
-        #: 最近一次更新的时间（同一条流程的通知合成一条，显示最新的状态）
         "at": iso(n.updated_at),
     }

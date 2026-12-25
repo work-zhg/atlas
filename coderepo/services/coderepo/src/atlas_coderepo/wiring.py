@@ -1,11 +1,3 @@
-"""组合根：进程级共享的东西
-（用户中心网关、授权快照和成员目录的缓存、KMS 客户端、调实例的 HTTP 连接池），
-以及按一个会话装出各领域的服务。入口（接口、运维命令）都从这里取。
-
-★ 领域之间的事件在这里接：实例断开（InstanceDisconnected）→ 账号领域删本实例的对应关系。
-★ 适配器回报的连接状态用独立会话写回 cr_instance：请求本身失败回滚了，「令牌失效」也要留下。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -28,7 +20,6 @@ __all__ = ["CodeRepo"]
 
 
 def _kms_headers() -> dict[str, str]:
-    """透传租户：只进 KMS 的审计。"""
     return tenant_headers() if TenantScope.current() else {}
 
 
@@ -52,7 +43,6 @@ class CodeRepo:
         kms: KmsClient | None = None,
         sessions: async_sessionmaker[AsyncSession] | None = None,
     ) -> CodeRepo:
-        """uc_transport、host_transport、kms 可注入（测试）。"""
         uc = UserCenterGateway(
             settings.uc_base_url,
             app_code=settings.uc_app_code,
@@ -91,8 +81,6 @@ class CodeRepo:
         async with self.sessions() as session:
             await InstanceRepository(session).set_health(instance_uuid, health, reason)
             await session.commit()
-
-    # ── 按会话装出各领域
 
     def registry(self, session: AsyncSession) -> InstanceRegistry:
         return InstanceRegistry(

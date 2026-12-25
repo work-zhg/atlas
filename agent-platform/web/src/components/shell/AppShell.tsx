@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 控制台骨架：顶部一级菜单（平台）+ 左侧二级菜单（可收缩）+ 内容区。
- *
- * ★ 智能平台的左侧额外放「新对话」和「最近对话」（同 ChatGPT / Claude）。
- * ★ 收起状态记在本机（localStorage）；编辑智能体时默认收起，在那里展开只对编辑页生效。
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { Dropdown } from "antd";
 import Link from "next/link";
@@ -29,7 +23,6 @@ import styles from "./shell.module.css";
 
 const MIN_KEY = "atlas.sider.min";
 
-/** 没有骨架的整页：文件预览、会话浏览器在新标签里打开，登录页只做跳转 */
 const BARE = (p: string) => p.startsWith("/files/") || p.startsWith("/browser/") || p === "/login";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -43,14 +36,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const access: Access = { me, sk, gw, mg };
 
   const [collapsed, setCollapsed] = useState(false);
-  // 全局快捷键（产品走查 2026-12-17 #17）：⌘/Ctrl + K 搜对话，⌘/Ctrl + Shift + O 新对话
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === "k" && !e.shiftKey) {
         e.preventDefault();
-        // 搜索框在智能平台的侧栏里：不在那儿就先回首页，收起了就展开
         if (platformOf(pathname) !== "ai" || isEditorPath(pathname)) router.push("/");
         setCollapsed(false);
         openThreadSearch();
@@ -69,8 +60,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => setEditorExpand(false), [pathname]);
   const min = inEditor ? !editorExpand : collapsed;
 
-  // ★ 没有骨架也要给一个占满视口的 flex 容器：页面靠 flex: 1 撑满（文件预览的 iframe 是 height: 100%，
-  //   父级没有确定高度时会塌成浏览器默认的 150px）
   if (BARE(pathname)) return <div className={styles.bare}>{children}</div>;
 
   const current = platformOf(pathname);
@@ -88,7 +77,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
   };
 
-  /** 登出在用户中心（几个前端共用一个登录态）：作废这次登录后去统一登录页 */
   async function logout() {
     qc.clear();
     await ucLogout();
@@ -169,7 +157,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <div className={styles.body}>
-        {/* 只有一个菜单项的平台（知识库）不要侧栏：一项菜单不用选 */}
         {(items.length > 1 || current === "ai" || current === "cred") && (
         <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${platform.label}菜单`}>
           <div className={styles.siderTop}>

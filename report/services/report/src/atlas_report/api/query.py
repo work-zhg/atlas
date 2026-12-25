@@ -1,18 +1,3 @@
-"""取数接口。看板上每张图各发一次，浏览器并行；取不到数回 200 和原因，看板其他部分照常。
-
-    POST /v1/query          取一张图的数
-        看板上已保存的图     {dashboard, chart, filters}
-        编辑器里没保存的图   {query, dashboard?, chart?, filters, compare?}
-        variant              main（默认）/ spark（指标卡的迷你趋势：第一个指标按时间）
-        refresh              跳过缓存重新查（看板上的「刷新」）
-        → {ok: true, result, skipped} 或 {ok: false, failure, skipped}
-    POST /v1/query/trial    指标试算（报表管理员）：{dataset, expr, by?, rollup?}
-    POST /v1/query/values   一个维度的取值（筛选器的可选项）：{dataset, field, q?}
-    POST /v1/query/preview  数据集预览：前 50 行明细；指标库的是每组标签现在的值：{dataset}
-
-★ 同一套权限、口径、上限：编辑器预览、看板、导出、第二期智能体都走 QueryService.run。
-"""
-
 from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
@@ -40,7 +25,6 @@ from .deps import CallerDep, ReportDep, SessionDep
 
 router = APIRouter(prefix="/v1", tags=["取数"])
 
-#: 筛选器可选项最多列多少个
 VALUES_LIMIT = 500
 
 
@@ -58,7 +42,6 @@ class TrialIn(BaseModel):
     dataset: UUID
     expr: str = Field(max_length=4000)
     by: str | None = None
-    #: PromQL 的指标怎么汇总
     rollup: Rollup | None = None
 
 
@@ -85,7 +68,6 @@ class ChartFailedOut(FailedOut):
 
 class ChartDataOut(TypedDict):
     ok: Literal[True]
-    #: 迷你趋势画不出来时为空
     result: QueryResult | None
     skipped: list[SkippedFilter]
 

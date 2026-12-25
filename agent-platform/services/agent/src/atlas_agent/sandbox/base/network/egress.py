@@ -1,15 +1,3 @@
-"""EgressControl：运行期管一个沙箱的出站（写凭据、改策略），直接调沙箱的 egress sidecar。
-
-    EgressLocator        找到沙箱里 egress 的地址和鉴权头。由生命周期领域实现
-                         （OpenSandboxRuntime.locate），网络领域因此不依赖生命周期
-    OpenSandboxEgress    EgressControl 的 OpenSandbox 实现：/credential-vault、/policy（18080 端口）
-
-★ egress 是普通容器，排在主容器后面：沙箱报 Running 时它可能还没监听，所以写入要重试到它回话。
-★ 每次整份覆盖，空列表等于清空：建沙箱的进程崩在「建好」和「写凭据」之间、档案换了令牌、权限被收回，
-  都在下一轮补上，不用先读再判断。Vault 的 POST 只能建一次（已存在回 409），覆盖用 PATCH 一次
-  原子地增、换、删。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,11 +24,11 @@ logger = logging.getLogger(__name__)
 
 
 class EgressError(RuntimeError):
-    """egress 没有就绪，或拒绝了写入。"""
+    pass
 
 
 class CredentialProxyOff(EgressError):
-    """这个沙箱建的时候没打开凭据代理：Credential Vault 永远写不进去，重试也没用。"""
+    pass
 
 
 class EgressLocator(Protocol):
@@ -67,7 +55,6 @@ class OpenSandboxEgress:
         self._transport = transport
 
     async def bind(self, sandbox_uuid: UUID, bindings: list[CredentialBinding]) -> None:
-        """整份覆盖 Credential Vault 里的绑定；空列表等于清空。"""
         ep = await self._locator.locate(sandbox_uuid)
         async with self._client(ep) as client:
             if not bindings:
@@ -79,7 +66,7 @@ class OpenSandboxEgress:
             resp = await self._until_listening(
                 sandbox_uuid, lambda: client.post("/credential-vault", json=body), ok=(201, 409)
             )
-            if resp.status_code == 409:  # 已经有了：一次 PATCH 换成这一份
+            if resp.status_code == 409:
                 current = (await client.get("/credential-vault")).json() or {}
                 patch = _replacement(current, body)
                 resp = await client.patch("/credential-vault", json=patch)
@@ -94,10 +81,6 @@ class OpenSandboxEgress:
         )
 
     async def update_policy(self, sandbox_uuid: UUID, policy: NetworkPolicy) -> None:
-        """整表换成新策略。egress 重建 nft 规则，DNS 学到的放行 IP 会清空，已建立的连接不断。
-
-        ★ 未接入：现在没有调用方。凭据注入只能在建沙箱时开，这里改不了 inject_credentials。
-        """
         ep = await self._locator.locate(sandbox_uuid)
         body = policy_json(policy)["networkPolicy"]
         async with self._client(ep) as client:
@@ -117,7 +100,6 @@ class OpenSandboxEgress:
     async def _until_listening(
         self, sandbox_uuid: UUID, call: Any, *, ok: tuple[int, ...]
     ) -> httpx.Response:
-        """egress 晚于主容器起来：连不上、或回 412（Vault 还没就绪）就重试到时限。"""
         deadline = time.monotonic() + self._ready_timeout
         while True:
             try:
@@ -137,17 +119,10 @@ class OpenSandboxEgress:
 
 
 def _proxy_off(resp: httpx.Response) -> bool:
-    """412 有两种：凭据代理还没起来（等一会儿就好），和这个沙箱根本没开凭据代理（永远不好）。
-
-    ★ egress 只用回应正文区分这两种（credentialvault.Store.Ready）：没开时说的是
-      「credential vault requires …」，还没起来时是「credential proxy is not ready」。
-    """
     return "credential vault requires" in resp.text
 
 
 def _replacement(current: dict[str, Any], desired: dict[str, Any]) -> dict[str, Any]:
-    """现状 → 目标的一次 PATCH：同名的换、新的加、多的删。"""
-
     def names(items: list[dict[str, Any]]) -> set[str]:
         return {str(i.get("name")) for i in items or []}
 

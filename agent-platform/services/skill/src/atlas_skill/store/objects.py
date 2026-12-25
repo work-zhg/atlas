@@ -1,9 +1,3 @@
-"""对象存储（防腐层）：S3 兼容（MinIO、OSS）的读写、按前缀列、拷、删。
-
-★ 同步接口：boto3 是同步的。调用方（技能仓库 store.py）用 asyncio.to_thread 包。
-★ 布局（哪个前缀放什么）不在这里：见 layout.py。
-"""
-
 from __future__ import annotations
 
 from typing import Any, Protocol
@@ -16,7 +10,7 @@ _DELETE_BATCH = 1000
 
 
 class StorageNotConfigured(RuntimeError):
-    """没配对象存储。技能的发布与查看都依赖它，不回落任何本地实现。"""
+    pass
 
 
 class SkillStorage(Protocol):

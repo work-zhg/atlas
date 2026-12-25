@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 记忆页的弹窗：添加、更正、移动条目，修改主题（doc/memory-design.html §7）。
- *
- * ★ 添加、更正的来源都记为「用户亲自」：会话后补记不能改动这类记忆（§6.3）。
- */
 import { errorText } from "@atlas/ui";
 import { App, Form, Input, Modal, Radio, Select, Switch } from "antd";
 import { useEffect, useState } from "react";

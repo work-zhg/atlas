@@ -1,6 +1,3 @@
-"""账号密钥、客户端 Key 原文交 KMS（c4-model/kms/design-kms.html 接入 3、4）：保存时加密、
-转发时才解密、迁移命令搬旧列、轮换后换新。KMS 是 conftest 里的 LOCAL_KMS。"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -54,7 +51,6 @@ def _decrypts() -> int:
 
 
 def _version(ciphertext: str) -> int:
-    """kms:v1:<编码>:<版本>:<正文>"""
     return int(ciphertext.split(":")[3])
 
 
@@ -97,13 +93,11 @@ async def test_secrets_are_sealed_by_kms(client: httpx.AsyncClient) -> None:
     assert created["status"] == "active"
 
     [account], [key] = await _rows(UUID(TENANT))
-    # 库里只有 KMS 密文，旧列空着
     assert account.secret_kms and account.secret_kms.startswith(f"kms:v1:{ACCOUNT_KEY}:")
     assert account.secret_cipher is None and "sk-upstream" not in account.secret_kms
     assert account.secret_tail == "1234"
     assert key.secret_kms and key.secret_kms.startswith(f"kms:v1:{CLIENT_KEY}:")
     assert key.secret is None
-    # 应用再来取，经 KMS 解出同一把
     again = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert again.json()["key"] == created["key"]
 
@@ -119,7 +113,6 @@ async def test_gateway_decrypts_at_call_time_and_caches(
         r = await gw.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
         assert r.status_code == 200, r.text
     assert upstream.hits("a.test")[-1].headers["x-api-key"] == "upstream-secret-a.test"
-    # 5 分钟缓存：两次调用只问了一次 KMS
     assert _decrypts() - before == 1
 
 
@@ -127,7 +120,6 @@ async def test_gateway_kms_denied_fails_route_not_account(
     gateway: tuple[httpx.AsyncClient, GatewayRuntime], upstream: FakeUpstream
 ) -> None:
     gw, runtime = gateway
-    # 这个测试单独用一个版本：停用它不影响别的测试
     version = LOCAL_KMS.rotate(ACCOUNT_KEY)
     s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
     upstream.on("a.test", anthropic_json("hi"))
@@ -136,11 +128,9 @@ async def test_gateway_kms_denied_fails_route_not_account(
         r = await gw.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     finally:
         LOCAL_KMS.enable(ACCOUNT_KEY, version)
-    # 这条线路算失败（只有一条线路时交给 SDK 退避重试），按「系统忙不过来了」报给调用方
     assert r.status_code == 502, r.text
     assert r.json()["error"]["category"] == "upstream_error"
     assert not upstream.hits("a.test")
-    # 不是供应商的问题：不标账号异常
     _, issues = await runtime.health.lookup([], [s.accounts["a.test"]])
     assert issues == {}
 
@@ -151,7 +141,6 @@ async def test_kms_migrate_moves_legacy_columns(
     gw, runtime = gateway
     s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
     legacy = SecretCipher([SECRET_KEY])
-    # 回到迁移前：账号密钥在旧列（本地信封加密），客户端 Key 原文是旧列里的 v1:…
     with TenantScope.enter(TENANT_A):
         async with get_sessionmaker()() as session:
             await session.execute(
@@ -165,7 +154,6 @@ async def test_kms_migrate_moves_legacy_columns(
             await session.commit()
     upstream.on("a.test", anthropic_json("迁移前"), anthropic_json("迁移后"))
 
-    # 新代码在新列为空时读旧列：先发版、后跑命令，调用不断
     runtime.config.forget()
     r = await gw.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())
     assert r.status_code == 200, r.text
@@ -173,16 +161,14 @@ async def test_kms_migrate_moves_legacy_columns(
 
     secrets = ModelSecrets(KmsClient(LOCAL_KMS), legacy)
     assert await kms_migrate(secrets) == {"账号密钥": (1, 0), "客户端 Key 原文": (1, 0)}
-    # 可以重复跑：新列有了就不再动
     assert await kms_migrate(secrets) == {"账号密钥": (0, 0), "客户端 Key 原文": (0, 0)}
 
     [account], [key] = await _rows(TENANT_A)
-    assert account.secret_kms and account.secret_cipher  # 旧列先留着，下个版本删
+    assert account.secret_kms and account.secret_cipher
     kms = KmsClient(LOCAL_KMS)
     assert (await kms.decrypt(account.secret_kms)).get_secret_value() == "upstream-secret-a.test"
     assert key.secret_kms and (await kms.decrypt(key.secret_kms)).get_secret_value() == s.secret
 
-    # 网关重新加载后改走 KMS
     runtime.config.forget()
     before = _decrypts()
     r = await gw.post("/v1/messages", headers={"x-api-key": s.secret}, json=_msg())

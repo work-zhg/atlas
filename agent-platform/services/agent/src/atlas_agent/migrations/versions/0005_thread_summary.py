@@ -40,7 +40,6 @@ def upgrade() -> None:
         "thread",
         sa.Column("summary_upto", TS_COL, nullable=True),
     )
-    # 摘要要么两者都有、要么都没有：只有其一时无从判断该保留哪些消息
     op.create_check_constraint(
         "thread_summary_pair",
         "thread",

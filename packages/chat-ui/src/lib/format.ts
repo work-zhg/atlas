@@ -1,13 +1,7 @@
-/** 展示格式化工具。刻意不引 dayjs 之外的库 —— antd 已经带了 dayjs。 */
-
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/**
- * 相对时间。跨天后直接显示日期，因为"3 天前"对定位一次运行没有帮助。
- * 注意后端返回的是 UTC ISO 串，Date 会正确按本地时区渲染。
- */
 export function relativeTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const t = new Date(iso).getTime();
@@ -26,7 +20,6 @@ export function relativeTime(iso: string | null | undefined): string {
   return sameYear ? `${mm}-${dd}` : `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-/** token 数：1234 → 1.2k。Inspector 里空间紧张。 */
 export function compactNumber(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   if (n < 1000) return String(n);
@@ -41,9 +34,6 @@ export function durationMs(ms: number | null | undefined): string {
   return `${Math.floor(ms / 60_000)}m${Math.round((ms % 60_000) / 1000)}s`;
 }
 
-/**
- * 思考用时：不到 1 秒说「不到 1 秒」（「0 秒」显得奇怪），一分钟以内按秒，再长「M 分 S 秒」。
- */
 export function thinkingDuration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || ms < 1000) return "不到 1 秒";
   const secs = Math.round(ms / 1000);

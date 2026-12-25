@@ -1,5 +1,3 @@
-"""客户端每个请求现取口令：换口令不用重启。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -9,7 +7,6 @@ from moto import mock_aws
 
 
 def _signers(client: Any) -> list[str]:
-    """记下每个请求是用哪个账号签的。"""
     seen: list[str] = []
 
     def note(request: Any, **_: Any) -> None:

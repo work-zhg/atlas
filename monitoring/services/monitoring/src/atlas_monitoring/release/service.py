@@ -1,13 +1,3 @@
-"""ReleaseService：发布、回滚、停用、启用。四件事都是同一套动作：
-
-    占位（同时只许一次）→ 生成整份文件 → promtool 检查 → 改库 → 写文件 → 等 Prometheus 换上
-                                                                  └ 3 分钟没换上：放回上一版
-
-★ 检查没通过的，什么都没改。
-★ 改库在写文件之前：写完文件服务就停了，重启以后 watch() 接着等，不会忘。
-★ 放回去时，这次的修改留成草稿，写明原因。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -58,8 +48,6 @@ class ReleaseService:
         self._settings = settings
         self._clock = clock
 
-    # ───────────────────────────── 四件事
-
     async def publish(self, config_uuid: UUID, channels: Collection[UUID], who: str) -> Release:
         config = await self._configs.get(config_uuid)
         draft = config.draft_definition
@@ -74,7 +62,6 @@ class ReleaseService:
     async def rollback(
         self, config_uuid: UUID, version: int, channels: Collection[UUID], who: str
     ) -> Release:
-        """拿以前的一版再发布一次：版本号接着往上加，记录里看得出回滚过。"""
         config = await self._configs.get(config_uuid)
         if config.live_version == version and config.state == ConfigState.ON.value:
             raise Conflict("CONFIG_STATE", f"现在用的就是第 {version} 版")
@@ -100,7 +87,6 @@ class ReleaseService:
     async def _ready(
         self, config_uuid: UUID, definition: Definition, channels: Collection[UUID]
     ) -> None:
-        """能不能发布：都填对了；真的跑一次，列对得上、没超过总上限。"""
         if found := problems(definition, channels):
             raise Invalid(
                 "CONFIG_INVALID",
@@ -110,7 +96,6 @@ class ReleaseService:
         value = definition.values[0].column
         result = await self._runner.run(definition.source, definition.query, value_column=value)
         if definition.source is Source.PROMQL and not result.rows:
-            # 没有数时看不出带哪些标签；「某个指标没了」这种本来就可能查不到
             return
         rows = spec_of(definition).shape(result)
         if definition.source is Source.SQL:
@@ -122,8 +107,6 @@ class ReleaseService:
                     f"加上这条一共 {total:,} 条时间序列，超过总上限 {self._settings.max_series:,}",
                 )
 
-    # ───────────────────────────── 同一套动作
-
     async def _apply(
         self,
         config: Config,
@@ -133,7 +116,6 @@ class ReleaseService:
         *,
         summary: str | None = None,
     ) -> Release:
-        """definition：生效以后用哪一份；None = 停用。summary：给了就存成新的一版。"""
         release = await self._hold(config, action, who)
         try:
             file = await self._file_with(config.config_uuid, definition)
@@ -149,13 +131,11 @@ class ReleaseService:
             await self._drop(release.release_uuid)
             raise Conflict("NAME_TAKEN", "那一版的名称现在被别的告警配置用着") from exc
         except BaseException:
-            # 库里什么都没改：把占位撤掉，当没有发生过
             await self._drop(release.release_uuid)
             raise
         try:
             await self._store.write(file.text)
         except MonitoringError as exc:
-            # 文件没写进去，Prometheus 上还是原来那份：只恢复库
             await self._restore(release.release_uuid, exc.message)
             raise
         return await self._get(release.release_uuid)
@@ -222,7 +202,6 @@ class ReleaseService:
                     author=who,
                 )
             )
-            # 发布途中又存了草稿、回滚时手上还有草稿：都留着
             if row.draft == definition.model_dump(mode="json"):
                 row.draft = None
             if row.draft is None:
@@ -250,10 +229,7 @@ class ReleaseService:
         else:
             await self._metrics.disable(s, config_uuid)
 
-    # ───────────────────────────── 等它生效
-
     async def watch(self) -> None:
-        """有正在进行的就看一眼：换上了记成功，太久没换上就放回去。"""
         async with self._sessions() as s:
             release = await s.scalar(select(Release).where(Release.lock == IN_PROGRESS))
         if release is None:
@@ -261,7 +237,6 @@ class ReleaseService:
         age = self._clock() - release.created_at
         overdue = age > timedelta(seconds=self._settings.release_timeout_s)
         if not release.revision:
-            # 占了位、还没改库就停了
             if overdue:
                 await self._drop(release.release_uuid)
             return
@@ -277,7 +252,6 @@ class ReleaseService:
             await self._revert(release, why)
 
     async def loaded_revision(self) -> str | None:
-        """Prometheus 现在算的是哪一版业务规则；一份都没加载是 None。"""
         for group in await self._runner.prometheus.rule_groups():
             for rule in group.rules:
                 if rule.get("name") == REVISION_RULE:
@@ -291,19 +265,17 @@ class ReleaseService:
             version = await self._configs.version(release.config_uuid, before["live_version"])
             old = version.read()
         file = await self._file_with(release.config_uuid, old)
-        # 先写文件再改库：写不进去就下一次再来，占位还在，这期间不会有新的发布
         await self._store.write(file.text)
         await self._restore(release.release_uuid, why)
         logger.error("告警规则没有生效，已放回上一版：%s", why)
 
     async def _restore(self, release_uuid: UUID, why: str) -> None:
-        """库里恢复成发布之前的样子；这次的修改留成草稿。"""
         async with self._sessions() as s, s.begin():
             release = await s.scalar(
                 select(Release).where(Release.release_uuid == release_uuid).with_for_update()
             )
             if release is None or release.lock is None:
-                return  # 别的副本已经放回去了
+                return
             config_uuid, before = release.config_uuid, release.before
             row = await s.scalar(
                 select(Config).where(Config.config_uuid == config_uuid).with_for_update()
@@ -350,7 +322,6 @@ class ReleaseService:
         return row
 
     async def latest(self, config_uuids: Collection[UUID]) -> dict[UUID, Release]:
-        """每条配置最近一次发布。"""
         newest = (
             select(Release.id)
             .where(Release.config_uuid.in_(config_uuids))
@@ -361,10 +332,7 @@ class ReleaseService:
             rows = await s.scalars(select(Release).where(Release.id.in_(newest)))
             return {r.config_uuid: r for r in rows}
 
-    # ───────────────────────────── 对一遍
-
     async def keep(self) -> None:
-        """Prometheus 上的不是现在这一版就重写一遍：重装过、ConfigMap 被人删改过。"""
         async with self._sessions() as s:
             if await s.scalar(select(Release.id).where(Release.lock == IN_PROGRESS)):
                 return

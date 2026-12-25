@@ -1,9 +1,3 @@
-"""每个接入运营中心的系统都有自己的运营应用，该登记的地方没有漏。
-
-运营中心按「系统编码」拼出地址跳过去（packages/ops-ui/src/links.ts），所以编码、站点名、页面前缀
-必须对得上；漏了一处，线上才会发现是 404。
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,7 +40,6 @@ def test_its_menu_matches_what_the_system_can_do(system: SystemSpec) -> None:
     nav = _nav(system)
     for href in nav:
         assert (_folder(system) / f"src/app{href}/page.tsx").is_file(), href
-    # 三个通用页：系统有这种能力才有，有就不能漏
     for capability, href in {
         "settings": "/params",
         "jobs": "/jobs",
@@ -56,7 +49,6 @@ def test_its_menu_matches_what_the_system_can_do(system: SystemSpec) -> None:
 
 
 def test_dev_ports_do_not_clash() -> None:
-    """本地开发常常几个站点一起开。"""
     sites = _yaml("deploy/images.yaml")["sites"].values()
     manifests = [json.loads((ROOT / s["path"] / "package.json").read_text("utf-8")) for s in sites]
     ports = [re.search(r"-p (\d+)$", m["scripts"]["dev"]) for m in manifests]
@@ -64,7 +56,6 @@ def test_dev_ports_do_not_clash() -> None:
 
 
 def test_links_between_apps_lead_to_a_page() -> None:
-    """opsUrl("编码", "/路径")：写死的路径要真有这一页（换了应用，编译器查不出来）。"""
     setup = (ROOT / "opscenter/web/src/app/setup/page.tsx").read_text("utf-8")
     pages = {href for s in OTHERS if s.code in ("atlas", "modelgateway") for href in _nav(s)}
     assert set(re.findall(r'path: "(/[^"]*)"', setup)) <= pages

@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 监控告警 · 告警：现在哪些在触发、以前触发过哪些、消息发给了谁。
- */
 import { dateTime, OBSERVER_TIP, opsUrl } from "@atlas/ops-ui";
 import { DataTable, EmptyState, ErrorBox, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { Button, Card, Segmented, Select, Skeleton, Tag, Tooltip } from "antd";
@@ -20,7 +17,6 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["value"];
 
-/** useSearchParams 要包在 Suspense 里 */
 export default function Page() {
   return (
     <Suspense>

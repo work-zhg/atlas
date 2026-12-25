@@ -1,9 +1,3 @@
-"""记忆库的 alembic 环境。
-
-★ 版本表 alembic_version 在 atlas_memory 库里，与其它服务的库互不干扰。
-★ URL 只有一个来源：MemorySettings。
-"""
-
 from __future__ import annotations
 
 import asyncio

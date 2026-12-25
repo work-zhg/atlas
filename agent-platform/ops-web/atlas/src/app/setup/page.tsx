@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 新企业初始化（c4-model/opscenter/design-tenant-setup.html）：开通企业时 Atlas 给它准备什么 ——
- * 要装的技能、要登记的 MCP 服务、通用助手。各系统的初始化项总览、逐项勾选在运营中心。
- *
- * ★ 通用助手的配置全平台一份（系统参数 setup.general_agent）：改了只影响以后建的；
- *   已经建好的是企业自己的，不跟着变。企业引导里的「一键创建通用助手」也用这一份。
- * ★ 开通时 Atlas 按配置装技能、在 MCP 网关替企业登记服务，再建通用助手带上它们；装不上、登记不上的
- *   写进初始化结果，不卡住开通。
- */
 import { KindTag } from "@atlas/mcp-forms-ui";
 import { OBSERVER_TIP, SystemIcon, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
 import { DataTable, ErrorBox, errorText, PageHead, RowActions } from "@atlas/ui";
@@ -49,7 +40,6 @@ function GeneralAgentCard({ system }: { system: string }) {
   const q = useQuery({ queryKey: key, queryFn: () => agentOps(system).get("/tenant-setup/general-agent") });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  // 技能、MCP 工具从上面两块配置里选：新企业里只有它们
   const skillsCfg = useSetupSkills(system);
   const mcpCfg = useSetupMcp(system);
   const installed = (skillsCfg.data?.skills ?? []).map((r) => r.split("@")[0]);
@@ -178,8 +168,6 @@ function GeneralAgentCard({ system }: { system: string }) {
   );
 }
 
-// ───────────────────────────── 新企业的技能、MCP 服务（Atlas 的配置）
-
 function useSetupSkills(system: string) {
   return useQuery({
     queryKey: ["setup-skills", system],
@@ -203,7 +191,6 @@ function SkillsCard({ system }: { system: string }) {
   const [value, setValue] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  // 从技能市场选（和「技能市场」页同一份缓存）；也可以写 slug@版本 钉版本
   const { data: systems } = useSystems();
   const marketCode = withCapability(systems, "skill_market")[0]?.code;
   const market = useQuery({
@@ -276,7 +263,6 @@ function McpServicesCard({ system }: { system: string }) {
   const { message, modal } = App.useApp();
   const q = useSetupMcp(system);
   const services = q.data?.services ?? [];
-  // 编辑中的：下标（-1 = 新加）
   const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -285,7 +271,6 @@ function McpServicesCard({ system }: { system: string }) {
     setBusy(true);
     setError(null);
     try {
-      // 读出来的只有密钥末 4 位：不传 secret = 沿用原来的
       const body = next.map((svc) => ({ ...svc, secret_tail: undefined }));
       const out = await agentOps(system).put("/tenant-setup/mcp-services", { services: body });
       qc.setQueryData(["setup-mcp-services", system], out);

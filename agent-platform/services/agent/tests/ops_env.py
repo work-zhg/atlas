@@ -1,9 +1,3 @@
-"""运营接口的测试工具：给应用配上运营密钥，按运营中心的方式签名调用（c4-model/agent/code-ops.html）。
-
-def test_x(ops_key: str) -> None:        # 夹具：配上密钥（create_app 之前）
-    r = await ops_call(client, "PUT", "/ops/v1/quotas/...", {"sandboxes": 2})
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,7 +31,6 @@ async def ops_call(
     idempotency_key: UUID | None = None,
     key: str = OPS_KEY,
 ) -> httpx.Response:
-    """签好名的运营请求。写请求不给幂等键就每次新生成一个（不同的请求）。"""
     raw = b"" if body is None else json.dumps(body).encode()
     stamp = OperatorStamp(
         operator_uuid=OPERATOR,

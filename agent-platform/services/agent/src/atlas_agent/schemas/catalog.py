@@ -1,5 +1,3 @@
-"""技能 / MCP 只读视图的响应体（技能 / MCP 设计 §13.3）。"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -11,9 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..providers.mcp.review import ReviewStatus
 
-#: 工具的定义和上一版比，变了哪里
 type McpToolChange = Literal["added", "description", "schema"]
-#: 服务现在怎样；stale = 最近一次刷新失败，用的是上次的结果
 type McpServerState = Literal["ok", "changed", "stale", "error", "disabled"]
 
 
@@ -22,10 +18,8 @@ class SkillReference(BaseModel):
     agent_slug: str
     agent_name: str
     agent_version: int
-    #: None = 主智能体自己引用；否则是子智能体名
     subagent: str | None = None
     skill_version: int
-    #: 该 agent 未归档的会话数（下架时「受影响的会话」）
     active_threads: int = 0
 
 
@@ -41,7 +35,6 @@ class SkillListItem(BaseModel):
 
 
 class SkillListOut(BaseModel):
-    #: False = 没接技能应用：列表为空，技能引用需手写版本号
     directory_configured: bool
     data: list[SkillListItem]
 
@@ -65,14 +58,12 @@ class SkillUsageOut(BaseModel):
 
 class McpToolOut(BaseModel):
     name: str
-    #: spec 标识 mcp:server:tool
     id: str
     model_name: str | None
     description: str
     digest: str
     issues: list[str] = Field(default_factory=list)
     review_status: ReviewStatus
-    #: 与上一版定义相比：None = 没变
     change: McpToolChange | None = None
     previous_description: str | None = None
 
@@ -82,7 +73,6 @@ class McpServerSummary(BaseModel):
     url: str
     transport: str
     credential_scope: str
-    #: 只回显占位符；看起来含明文的值显示为 "••••"
     headers: dict[str, str]
     call_timeout_s: float | None
     enabled: bool

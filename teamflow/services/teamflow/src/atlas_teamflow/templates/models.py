@@ -1,5 +1,3 @@
-"""流程模板领域的表：tf_flow_template、tf_flow_template_draft、tf_flow_template_version。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,15 +18,11 @@ __all__ = ["FlowTemplate", "TemplateDraft", "TemplateOrigin", "TemplateVersion"]
 
 @dataclass(frozen=True)
 class TemplateOrigin:
-    """只用来显示来源，不跟着市场变。"""
-
     market_template_uuid: UUID
     market_version: int
 
 
 class FlowTemplate(TenantOwned, Keys, Audited, Base):
-    """团队的一个流程模板：名字在租户内唯一；从流程市场拷来的记着来源。"""
-
     __tablename__ = "tf_flow_template"
 
     team_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False, index=True)
@@ -38,7 +32,6 @@ class FlowTemplate(TenantOwned, Keys, Audited, Base):
     status: Mapped[ArchiveStatus] = mapped_column(String(16), default="active", nullable=False)
     origin_market_uuid: Mapped[UUID | None] = mapped_column(UUIDType)
     origin_market_version: Mapped[int | None] = mapped_column(Integer)
-    #: 0 = 还没发布过
     latest_version_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[UUID | None] = mapped_column(UUIDType)
 
@@ -49,7 +42,6 @@ class FlowTemplate(TenantOwned, Keys, Audited, Base):
 
     @property
     def origin(self) -> TemplateOrigin | None:
-        """拷自流程市场的哪个模板、哪一版；自己建的没有。"""
         if self.origin_market_uuid is None:
             return None
         return TemplateOrigin(self.origin_market_uuid, self.origin_market_version or 0)
@@ -61,8 +53,6 @@ class FlowTemplate(TenantOwned, Keys, Audited, Base):
 
 
 class TemplateDraft(TenantOwned, Keys, Base):
-    """一个模板一份草稿；rev 是乐观锁。"""
-
     __tablename__ = "tf_flow_template_draft"
 
     template_uuid: Mapped[UUID] = mapped_column(
@@ -78,8 +68,6 @@ class TemplateDraft(TenantOwned, Keys, Base):
 
 
 class TemplateVersion(TenantOwned, Keys, Stamped, Base):
-    """发布出来的一版，之后不再改；流程发起时锁定其中一版。"""
-
     __tablename__ = "tf_flow_template_version"
 
     template_uuid: Mapped[UUID] = mapped_column(ForeignKey("tf_flow_template.uuid"), nullable=False)

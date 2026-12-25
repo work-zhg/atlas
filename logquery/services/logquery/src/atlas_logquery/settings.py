@@ -1,10 +1,3 @@
-"""日志查询的设置（环境变量前缀 ATLAS_LOGQUERY_）。
-
-部署配置   库、运营接口的签名密钥
-系统参数   日志库的地址、一次最多查多长时间、多少行。★ 不从环境变量读；部署时的初始值见
-           deploy/local/params/logquery.json
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -23,14 +16,10 @@ class LogQuerySettings(ServiceSettings):
 
     http_port: int = 8160
 
-    # ══════════════════════════════════════════ 部署配置
-
     #: 日志查询库：只记谁、什么时候、查了什么
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_logquery"
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
-
-    # ══════════════════════════════════════════ 系统参数
 
     logs_url: str = param(
         "http://127.0.0.1:9428",

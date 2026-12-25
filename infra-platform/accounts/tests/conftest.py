@@ -1,5 +1,3 @@
-"""两个服务的账号：PostgreSQL 是内存里的假集群（fake_pg），Redis 是 unit_env 的假 Redis。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -33,8 +31,6 @@ class MemoryVault:
 
 
 class World:
-    """两个服务：a 有导出视图、用 Redis；b 是「别人」。"""
-
     def __init__(self) -> None:
         self.cluster = Cluster()
         self.a, self.b = "accta", "acctb"

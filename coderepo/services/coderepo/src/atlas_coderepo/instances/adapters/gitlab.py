@@ -1,14 +1,3 @@
-"""GitLabHost：自建 GitLab，REST v4，管理员令牌（要带 api 和 sudo）。
-
-    账号     /users（管理员看得到邮箱、状态、是否外部用户）；
-             建用户 external、随机密码、免邮件确认；block
-    公钥     /users/:id/keys（管理员能给任何用户加）；/keys?fingerprint= 查一把公钥挂在谁身上
-    项目     /projects、/groups；按某人筛「能管成员的」用 Sudo 头 + min_access_level=40
-    成员     /members/all 是 GitLab 算好的有效成员（含继承、群组共享）；/members 是直接成员；带到期
-
-★ 只接自建 GitLab，不接 GitLab.com：它不能用接口建用户，群组令牌也不能给用户加公钥。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -41,7 +30,6 @@ __all__ = ["GITLAB_LEVELS", "GitLabHost"]
 
 logger = logging.getLogger(__name__)
 
-#: GitLab 的 access_level ↔ 角色（原生叫法）
 GITLAB_LEVELS = {
     5: "minimal_access",
     10: "guest",
@@ -52,7 +40,6 @@ GITLAB_LEVELS = {
     50: "owner",
 }
 _LEVEL_OF = {v: k for k, v in GITLAB_LEVELS.items()}
-#: 能管成员的那一级（维护者）
 MANAGE_LEVEL = 40
 _BLOCKED_STATES = {"blocked", "ldap_blocked", "deactivated", "banned", "blocked_pending_approval"}
 
@@ -108,7 +95,6 @@ def _member(m: dict[str, Any]) -> HostMember:
 
 
 def _ssh_endpoint(ssh_url: str | None, fallback_host: str) -> str:
-    """git@host:group/p.git → host:22；ssh://git@host:2222/group/p.git → host:2222。"""
     if ssh_url:
         if ssh_url.startswith("ssh://"):
             parts = urlsplit(ssh_url)
@@ -138,8 +124,6 @@ class GitLabHost(HttpHost):
             f"/{'groups' if ref.kind is ProjectKind.GROUP else 'projects'}/{quote(ref.id, safe='')}"
         )
 
-    # ── 连接
-
     async def info(self) -> HostInfo:
         version = await self.get_json("/version")
         me = await self.get_json("/user")
@@ -150,7 +134,6 @@ class GitLabHost(HttpHost):
             body = r.json()
             scopes = list(body.get("scopes") or [])
             expires = _date(body.get("expires_at"))
-        # SSH 地址从任意一个项目的 ssh_url_to_repo 识别；取不到就用网页地址的主机名
         sample = await self.request(
             "GET",
             "/projects",
@@ -183,8 +166,6 @@ class GitLabHost(HttpHost):
             problems=problems,
             warnings=warnings,
         )
-
-    # ── 账号
 
     async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
         rows = await self.page(
@@ -242,12 +223,9 @@ class GitLabHost(HttpHost):
         if r.status_code == 404:
             raise NotFound("REMOTE_USER_NOT_FOUND", "GitLab 上没有这个用户")
         if r.status_code == 403:
-            # 管理员令牌被拒停用：多半是 LDAP 停用的、或停用的是管理员本人
             raise Conflict("BLOCK_REJECTED", f"GitLab 不让停用这个用户：{error_text(r)}")
         if r.status_code >= 400:
             raise self.rejected(r)
-
-    # ── 公钥
 
     async def keys(self, user_id: str) -> list[HostKey]:
         rows = await self.all_pages(f"/users/{quote(user_id, safe='')}/keys")
@@ -296,8 +274,6 @@ class GitLabHost(HttpHost):
         user = (r.json() or {}).get("user")
         return _user(user) if user else None
 
-    # ── 项目
-
     async def projects(
         self,
         kind: ProjectKind,
@@ -308,7 +284,6 @@ class GitLabHost(HttpHost):
         params: dict[str, Any] = {"search": q or None, "order_by": "path", "sort": "asc"}
         headers: dict[str, str] = {}
         if manageable_by:
-            # 按他的身份请 GitLab 筛：他自己是维护者以上的（含继承来的）
             headers["Sudo"] = manageable_by
             params["min_access_level"] = MANAGE_LEVEL
         if kind is ProjectKind.GROUP:
@@ -384,8 +359,6 @@ class GitLabHost(HttpHost):
             ],
         )
 
-    # ── 成员
-
     async def members(self, ref: ProjectRef, *, effective: bool) -> list[HostMember]:
         suffix = "/members/all" if effective else "/members"
         return [_member(m) for m in await self.all_pages(self._base(ref) + suffix)]
@@ -418,7 +391,6 @@ class GitLabHost(HttpHost):
             "POST", self._base(ref) + "/members", json={"user_id": int(user_id), **body}
         )
         if r.status_code == 409:
-            # 已经是直接成员：改角色和到期
             r = await self.request(
                 "PUT", self._base(ref) + f"/members/{quote(user_id, safe='')}", json=body
             )

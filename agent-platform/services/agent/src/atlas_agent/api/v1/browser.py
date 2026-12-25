@@ -1,23 +1,3 @@
-"""浏览器的接口（c4-model/agent/browser/design-browser.html）。
-
-    POST   /v1/runs/{run}/takeovers/{id}/open        打开接管：确保浏览器在，开接管窗口
-    POST   /v1/runs/{run}/takeovers/{id}/hand-back   交还：先存这次登录的站点，再唤醒
-    POST   /v1/runs/{run}/takeovers/{id}/decline     不处理
-    GET    /v1/threads/{thread}/browser              这个会话的浏览器在不在跑（有没有画面）
-    PUT    /v1/threads/{thread}/browser/clipboard    人在画面里粘贴：文字先放进浏览器的剪贴板
-    GET    /v1/threads/{thread}/browser/clipboard    人在画面里复制：取浏览器剪贴板里的文字
-    WS     /v1/threads/{thread}/browser/view         实时画面（noVNC 连这里；同源，
-                                                     网关照常校验登录）
-    GET    /v1/browser/logins                        我的登录：存了哪些站点
-    DELETE /v1/browser/logins/{site}                 删一个站点（正在跑的浏览器里也尽力清掉）
-
-★ 接管和画面只给会话的创建人：浏览器里是他登录后的网页，接管时还在输他的密码。
-★ 按会话的浏览器在哪选路：沙箱（原生、CLI 智能体）或使用者自己的电脑（本机 CLI 智能体，经设备网关，
-  browser/device.py）。网页这一头不变。
-★ 画面是 WebSocket：挂在不带请求依赖的路由上，身份按同一套请求头、用短会话解析（长连接不占着
-  请求作用域的数据库会话）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -62,7 +42,6 @@ from ...settings import get_settings
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["browser"])
-#: 画面（WebSocket）：不带 router 级的请求依赖（它们按 HTTP 请求取身份）
 ws_router = APIRouter(tags=["browser"])
 
 
@@ -71,7 +50,6 @@ class BrowserDisabled(Conflict):
 
 
 async def get_browser(settings: SettingsDep, redis: RedisDep) -> BrowserComponent | None:
-    """沙箱里的浏览器；这个部署没配浏览器能力时为 None（电脑上的浏览器不需要它）。"""
     if not settings.sandbox_enabled:
         return None
     return BrowserComponent.attach(settings, SandboxComponent.build(settings, redis))
@@ -87,7 +65,6 @@ def _sandbox(browser: BrowserComponent | None) -> BrowserComponent:
 
 
 def _device(session: SessionDep, settings: SettingsDep) -> DeviceBrowserHost | None:
-    """电脑上的浏览器；没部署设备网关时为 None。"""
     gateway = DeviceGateway(settings)
     return DeviceBrowserHost(session, gateway) if gateway.configured else None
 
@@ -108,15 +85,12 @@ def _desk(
 DeskDep = Annotated[TakeoverDesk, Depends(_desk)]
 
 
-# ---------------------------------------------------------------------------- 接管
-
-
 @router.post("/runs/{run_id}/takeovers/{approval_id}/open", response_model=TakeoverOut)
 async def open_takeover(
     run_id: UUID, approval_id: UUID, session: SessionDep, principal: PrincipalDep, desk: DeskDep
 ) -> TakeoverOut:
     """可以重复点：同一个接管只开一个窗口。浏览器被闲置回收了，这里重建并导入登录态（要几十秒）。"""
-    await ensure_run_owner(session, run_id, principal)  # 看得到就能接管（前端直连）
+    await ensure_run_owner(session, run_id, principal)
     _same_run((await desk.get(approval_id)).run.run_uuid, run_id)
     takeover = await desk.open(principal.uid, approval_id)
     return TakeoverOut(
@@ -136,7 +110,7 @@ async def hand_back_takeover(
     principal: PrincipalDep,
     desk: DeskDep,
 ) -> TakeoverOut:
-    await ensure_run_owner(session, run_id, principal)  # 看得到就能接管（前端直连）
+    await ensure_run_owner(session, run_id, principal)
     takeover = await desk.get(approval_id)
     _same_run(takeover.run.run_uuid, run_id)
     result = await desk.hand_back(principal.uid, approval_id, payload.note)
@@ -158,7 +132,7 @@ async def decline_takeover(
     principal: PrincipalDep,
     desk: DeskDep,
 ) -> TakeoverOut:
-    await ensure_run_owner(session, run_id, principal)  # 看得到就能接管（前端直连）
+    await ensure_run_owner(session, run_id, principal)
     takeover = await desk.get(approval_id)
     _same_run(takeover.run.run_uuid, run_id)
     await desk.decline(principal.uid, approval_id, payload.note)
@@ -175,9 +149,6 @@ def _same_run(actual: UUID, run_id: UUID) -> None:
         raise NotFound("接管不存在", run_id=str(run_id))
 
 
-# ---------------------------------------------------------------------------- 浏览器状态
-
-
 @router.get("/threads/{thread_id}/browser", response_model=BrowserStatusOut)
 async def browser_status(
     thread_id: UUID,
@@ -191,7 +162,6 @@ async def browser_status(
     if thread is None or not _operates(thread, principal):
         return BrowserStatusOut(running=False)
     if on_device(thread):
-        # 电脑上：浏览器在跑、这个对话用过它（有自己那一块）才有画面
         return BrowserStatusOut(running=device is not None and await device.running(thread))
     if browser is None:
         return BrowserStatusOut(running=False)
@@ -203,13 +173,10 @@ class BrowserNotRunning(Conflict):
 
 
 def _operates(thread: Thread, principal: Principal) -> bool:
-    """能不能看、操作这个会话的浏览器（调用方已判过看得到这个会话）。以人为权限只有创建人：浏览器里
-    是他登录后的网页；以数字员工为权限，有使用权的人都行：浏览器和登录态都归数字员工。"""
     return thread.owned_by_agent or thread.created_by_uuid == principal.uid
 
 
 async def _owned(session: SessionDep, thread_id: UUID, principal: PrincipalDep) -> Thread:
-    """能操作这个浏览器的人（同画面）。"""
     await ensure_thread_owner(session, thread_id, principal, write=True)
     thread = await fetch_one(session, Thread, Thread.thread_uuid == thread_id)
     if thread is None or not _operates(thread, principal):
@@ -218,7 +185,6 @@ async def _owned(session: SessionDep, thread_id: UUID, principal: PrincipalDep) 
 
 
 async def _running(thread: Thread, browser: BrowserComponent | None) -> SandboxRef:
-    """正在跑的沙箱浏览器。不为此新建沙箱。"""
     ref = await _sandbox(browser).hosts.current(thread)
     if ref is None:
         raise BrowserNotRunning("浏览器没在运行")
@@ -273,9 +239,6 @@ async def get_clipboard(
         raise BrowserNotRunning(f"复制失败：{exc}") from exc
 
 
-# ---------------------------------------------------------------------------- 我的登录
-
-
 @router.get("/browser/logins", response_model=BrowserLoginList)
 async def list_logins(principal: PrincipalDep, browser: BrowserDep) -> BrowserLoginList:
     """平台保管的登录态（沙箱浏览器）。电脑上的浏览器的登录留在那台电脑上，不在这里。"""
@@ -308,9 +271,6 @@ async def forget_login(site: str, principal: PrincipalDep, browser: BrowserDep) 
     return Response(status_code=204)
 
 
-# ---------------------------------------------------------------------------- 画面
-
-
 @ws_router.websocket("/threads/{thread_id}/browser/view")
 async def browser_view(websocket: WebSocket, thread_id: UUID) -> None:
     """只给会话的创建人；浏览器没在运行就带着原因关掉，不为看画面建沙箱；连着的时候算沙箱的活动。
@@ -322,7 +282,7 @@ async def browser_view(websocket: WebSocket, thread_id: UUID) -> None:
     try:
         async with get_sessionmaker()() as session:
             principal = await principal_of(websocket, session, settings)
-            await ensure_thread_owner(session, thread_id, principal)  # 看不到的按 NOT_OWNER 关
+            await ensure_thread_owner(session, thread_id, principal)
             thread = await fetch_one(session, Thread, Thread.thread_uuid == thread_id)
             if thread is None or not _operates(thread, principal):
                 await close(websocket, CloseReason.NOT_OWNER)
@@ -349,7 +309,6 @@ async def browser_view(websocket: WebSocket, thread_id: UUID) -> None:
     await _sandbox_view(websocket, thread_id, subprotocols)
 
 
-#: 电脑上的浏览器用不了的原因 → 画面的关闭原因（关闭原因最多 123 字节：话要短）
 _DEVICE_CLOSE = {
     DeviceUnavailable.OFFLINE: CloseReason.DEVICE_OFFLINE,
     DeviceUnavailable.NOT_INSTALLED: CloseReason.NO_BROWSER,

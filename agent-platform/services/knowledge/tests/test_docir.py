@@ -1,6 +1,3 @@
-"""文档理解（doc/knowledge-enterprise-design.html §4）：DocIR、PDF 版面分析、Office 解析、
-结构分段的原子块与引用定位、解析预览与图片接口。"""
-
 from __future__ import annotations
 
 import io
@@ -27,9 +24,6 @@ def _texts(ir: DocIR) -> list[str]:
     return [b.text for b in ir.blocks]
 
 
-# ───────────────────────────────────────────── PDF 版面分析
-
-
 def test_pdf_strips_headers_footers_and_page_numbers(handbook: DocIR) -> None:
     joined = "\n".join(_texts(handbook))
     assert "内部资料" not in joined and "第 2 页" not in joined
@@ -41,14 +35,12 @@ def test_pdf_reading_order_is_left_column_then_right(handbook: DocIR) -> None:
     left = next(i for i, t in enumerate(texts) if t.startswith("左栏甲"))
     right = next(i for i, t in enumerate(texts) if t.startswith("右栏乙"))
     assert left < right
-    # 左栏的正文都排在右栏之前（不是按行左右交错）
     assert all(handbook.blocks[i].bbox[0] < 300 for i in range(left, right))
     assert handbook.report["two_column_pages"] == 1
 
 
 def test_pdf_heading_levels_from_font_size_and_numbering(handbook: DocIR) -> None:
     heads = [(b.text, b.level) for b in handbook.blocks if b.type == "heading"]
-    # 「第二章 考勤」与正文同字号：按「同一编号模式 = 同一级别」认出来，与「第一章 总则」同级
     assert heads == [("员工手册", 1), ("第一章 总则", 2), ("1.1 适用范围", 3), ("第二章 考勤", 2)]
 
 
@@ -56,7 +48,7 @@ def test_pdf_cross_page_table_is_merged(handbook: DocIR) -> None:
     (table,) = [b for b in handbook.blocks if b.type == "table"]
     rows = table.table["rows"]
     assert rows[0] == ["假期类型", "天数", "审批人"]
-    assert [r[0] for r in rows[1:]] == ["年假", "病假", "婚假", "产假"]  # 续页重复的表头没进来
+    assert [r[0] for r in rows[1:]] == ["年假", "病假", "婚假", "产假"]
     assert table.attrs["pages"] == [2, 3]
 
 
@@ -78,8 +70,6 @@ def test_scanned_pdf_is_flagged_not_ocrd() -> None:
 def test_pdf_pages_are_released_as_soon_as_they_are_analyzed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """★ 每页分析完就 close：pdfplumber 把每个字符缓存成一个 dict，不关的话要等整份解析完才释放，
-    内存随页数涨（500 页峰值 2 GB，关了以后约 100 MB）。关了之后结果一样。"""
     from atlas_knowledge.parse import pdf_layout
     from pdfplumber.page import Page
 
@@ -99,12 +89,8 @@ def test_pdf_pages_are_released_as_soon_as_they_are_analyzed(
     monkeypatch.setattr(Page, "close", closing)
     after = ParserRouter.parse("员工手册.pdf", employee_handbook())
     n = after.meta["page_count"]
-    # 分析一页、关一页，而不是全部分析完才关（pdf 退出时还会再关一遍，那一遍不算）
     assert events[: 2 * n] == [e for i in range(1, n + 1) for e in (("analyze", i), ("close", i))]
     assert [b.text for b in after.blocks] == [b.text for b in before.blocks]
-
-
-# ───────────────────────────────────────────── Office / 表格
 
 
 def _png() -> bytes:
@@ -164,7 +150,6 @@ def test_pptx_blocks() -> None:
 
 
 def test_tabular_page_documents_match_legacy_format() -> None:
-    """XLSX / CSV 走 DocIR 后，普通分段的输入与原解析器一字不差（老知识库行为不变）。"""
     data = "名称,价格\n苹果,3\n香蕉,\n".encode()
     (legacy,) = extract("a.csv", data)
     (doc,) = ParserRouter.parse("a.csv", data).page_documents()
@@ -181,9 +166,6 @@ def test_docir_json_roundtrip(handbook: DocIR) -> None:
     assert [(b.type, b.text, b.page) for b in again.blocks] == [
         (b.type, b.text, b.page) for b in handbook.blocks
     ]
-
-
-# ───────────────────────────────────────────── 结构分段：原子块与引用定位
 
 
 def _rules(**structure: Any) -> dict[str, Any]:
@@ -213,7 +195,6 @@ def test_structure_nodes_carry_locator_and_table_header_context(handbook: DocIR)
 
 
 def test_table_is_an_atomic_block() -> None:
-    """表格放得进一个父块时不被拆开：放不进当前父块的剩余空间就整体移到下一块。"""
     rows = [["名称", "说明"], *[[f"项目{i}", "说明文字" * 3] for i in range(8)]]
     ir = DocIR(
         blocks=[
@@ -233,9 +214,6 @@ def test_non_structure_modes_get_page_locator(handbook: DocIR) -> None:
     nodes = ip.Chunker.transform(handbook, doc_form="text_model", rules=rules)
     assert nodes and all(n.metadata["source_locator"]["pages"] for n in nodes)
     assert not any(n.page_content.startswith("#") for n in nodes)
-
-
-# ───────────────────────────────────────────── 接口：入库 → 解析预览 → 图片 → 分段定位
 
 
 async def test_pdf_ingest_preview_asset_and_segment_locator(client: Any, rt: Any) -> None:
@@ -281,7 +259,6 @@ async def test_pdf_ingest_preview_asset_and_segment_locator(client: Any, rt: Any
 
 
 def test_article_paragraphs_become_sections() -> None:
-    """Word 里只有章是标题样式、条是普通段落：条号和正文在同一行的段落接在章之下成为小节。"""
     ir = DocIR(
         blocks=[
             Block(type="heading", text="第一章 总则", level=1, page=1),

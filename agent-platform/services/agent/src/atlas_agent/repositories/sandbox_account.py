@@ -1,11 +1,3 @@
-"""沙箱账户的三张表：sandbox_account、user_sandbox、sandbox_binding（通用供给的仓储）。
-
-c4-model/agent/sandbox/code-sandbox-provisioning.html。按人整体加载、整体保存，保存时校验并递增
-账户的版本号；并发修改的一方拿到 AccountConflict，重读后再判。
-
-★ by_biz 是热路径（工作区每次读写文件都要问）：只读，进程内缓存 2 秒；本进程的写入立刻作废缓存。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -31,14 +23,12 @@ from ..sandbox.provisioning.model import (
 
 __all__ = ["AccountConflict", "SandboxAccountRepository", "forget_cached"]
 
-#: (biz_type, biz_id) → 沙箱或 None。会话越多键越多：有容量上限，过期的读到时删掉
 _CACHE: ExpiringCache[tuple[str, UUID], UserSandbox | None] = ExpiringCache(10_000)
-#: (人, biz_type) → 这个人服务这类业务的、已就绪的沙箱
 _USER_CACHE: ExpiringCache[tuple[UUID, str], UserSandbox | None] = ExpiringCache(10_000)
 
 
 class AccountConflict(RuntimeError):
-    """保存时版本号对不上（别人先改了这个人的账户），或一个业务已经绑在别的沙箱上。"""
+    pass
 
 
 def forget_cached(*bizs: BizRef) -> None:
@@ -52,8 +42,6 @@ class SandboxAccountRepository:
         self._session = session
         self._cache_s = cache_s
 
-    # ------------------------------------------------------------------ 聚合
-
     async def load(self, user_uuid: UUID) -> SandboxAccount:
         row = await fetch_one(
             self._session, SandboxAccountRow, SandboxAccountRow.user_uuid == user_uuid
@@ -64,10 +52,6 @@ class SandboxAccountRepository:
         return SandboxAccount(user_uuid, version=row.version, sandboxes=sandboxes, persisted=True)
 
     async def save(self, account: SandboxAccount) -> None:
-        """版本号 CAS，再把沙箱和绑定同步成聚合里的样子。
-
-        冲突抛 AccountConflict（调用方回滚、重读）。
-        """
         now = datetime.now(UTC)
         if not account.persisted:
             self._session.add(SandboxAccountRow(user_uuid=account.user_uuid, version=1))
@@ -157,10 +141,7 @@ class SandboxAccountRepository:
         account.persisted = True
         forget_cached(*(b.biz for sb in account.sandboxes for b in sb.bindings))
 
-    # ------------------------------------------------------------------ 查询
-
     async def by_biz(self, biz: BizRef, *, fresh: bool = False) -> UserSandbox | None:
-        """这个业务绑着的沙箱。热路径：进程内缓存 cache_s 秒（fresh=True 直接读库）。"""
         key = (biz.biz_type.value, biz.biz_id)
         if not fresh and (hit := _CACHE.get(key)) is not MISS:
             return hit
@@ -178,7 +159,6 @@ class SandboxAccountRepository:
         return found
 
     async def ready_of_user(self, user_uuid: UUID, biz_type: BizType) -> UserSandbox | None:
-        """这个人名下、服务着这类业务的一个已就绪的沙箱（最早建的）。热路径：同 by_biz 缓存。"""
         key = (user_uuid, biz_type.value)
         if (hit := _USER_CACHE.get(key)) is not MISS:
             return hit
@@ -207,7 +187,6 @@ class SandboxAccountRepository:
         return row.user_uuid if row is not None else None
 
     async def bindings(self, biz_type: BizType) -> builtins.list[tuple[BizRef, UserSandbox]]:
-        """这个业务类型的全部绑定和它们的沙箱。直接读库，不经缓存。"""
         rows = await self._session.execute(
             select(SandboxBindingRow, UserSandboxRow)
             .join(UserSandboxRow, UserSandboxRow.sandbox_uuid == SandboxBindingRow.sandbox_uuid)
@@ -225,8 +204,6 @@ class SandboxAccountRepository:
 
     async def sandbox_uuids(self) -> set[UUID]:
         return set(await self._session.scalars(select(UserSandboxRow.sandbox_uuid)))
-
-    # ------------------------------------------------------------------ 内部
 
     async def _sandboxes(self, *where: ColumnElement[bool]) -> builtins.list[UserSandbox]:
         rows = builtins.list(

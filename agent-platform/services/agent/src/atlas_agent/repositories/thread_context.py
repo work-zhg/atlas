@@ -1,11 +1,3 @@
-"""thread_context 表：会话的上下文状态（原生运行时 · 上下文管理）。
-
-见 c4-model/agent/code-native-runtime-context.html。
-
-摘要和覆盖边界、压缩次数、自动压缩连续失败次数。Run 执行器重建历史时读它：摘要替换掉边界
-之前的消息；压缩（自动或手动）写它。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -23,11 +15,9 @@ class ThreadContextRepository:
         self._session = session
 
     async def get(self, thread_id: UUID) -> ThreadContext | None:
-        """没压缩过、也没失败过的会话没有这一行。"""
         return await fetch_one(self._session, ThreadContext, ThreadContext.thread_uuid == thread_id)
 
     async def compact_counts(self, thread_ids: list[UUID]) -> dict[UUID, int]:
-        """会话列表一次取齐压缩次数（没有行的就是 0）。"""
         if not thread_ids:
             return {}
         rows = await self._session.execute(
@@ -38,11 +28,9 @@ class ThreadContextRepository:
         return {thread_id: count for thread_id, count in rows.all()}
 
     async def save_summary(self, thread_id: UUID, *, summary: str, upto: datetime) -> None:
-        """压缩成功：摘要覆盖到 upto，次数加一，熔断计数清零。"""
         (await self._row(thread_id)).record_compaction(summary, upto)
 
     async def record_failure(self, thread_id: UUID, failures: int) -> None:
-        """自动压缩连续失败了几次（熔断用）。"""
         (await self._row(thread_id)).record_failure(failures)
 
     async def _row(self, thread_id: UUID) -> ThreadContext:

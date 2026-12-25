@@ -46,12 +46,6 @@ _NEW_STATUSES = f"{_OLD_STATUSES},'suspended'"
 _OLD_ACTIVE = "'queued','running','awaiting_approval'"
 _NEW_ACTIVE = f"{_OLD_ACTIVE},'suspended'"
 
-#: ★ 约束的**真名**，不是 models.py 里那个 `name="status_enum"`。
-#:
-#:   naming_convention 会给它加一次 `ck_<table>_` 前缀，而 0001 建表时传进去
-#:   的名字本身已经带着一层 —— 实际落在库里的是双前缀的这一串。
-#:   `op.drop_constraint("status_enum", ...)` 会去找 `ck_run_status_enum`
-#:   然后报「约束不存在」（踩过一次）。写死真名，不让 convention 再插手。
 _CK = "ck_run_ck_run_status_enum"
 
 
@@ -66,7 +60,7 @@ def _swap_check(statuses: str) -> None:
 
 def _swap_index(statuses: str) -> None:
     if _dialect() in ("mysql", "mariadb"):
-        return  # MySQL 无分部索引，那边的 ix_run_active 本来就没有 WHERE
+        return
     op.execute("DROP INDEX ix_run_active")
     op.execute(f"CREATE INDEX ix_run_active ON run (status) WHERE status IN ({statuses})")
 
@@ -77,8 +71,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 回滚前必须先把 suspended 的 run 归位，否则新的 CHECK 建不上 ——
-    # 它们是「没跑完」的 run，按中断处理与 reap_orphans 的口径一致。
     op.execute(
         "UPDATE run SET status = 'interrupted', error_kind = 'interrupted', "
         "error_message = '回滚 0010 时中断' WHERE status = 'suspended'"

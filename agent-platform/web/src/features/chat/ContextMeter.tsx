@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 会话头部的上下文用量条（doc/context-management-design.html §16）。
- *
- * 数据来源：运行中用流里最新的 context.usage；打开老会话时取 GET /v1/threads/{id}/context
- * （最近一次归档的 context.usage）。点开看构成（系统提示词 / 工具定义 / 摘要 / 对话 / 工具结果 /
- * 附件各占多少），并可以手动压缩（可附「重点保留什么」）。
- */
 import type { ContextUsageData } from "@atlas/chat-ui/src/lib/events";
 import { errorText } from "@atlas/ui";
 import {
@@ -55,7 +48,6 @@ export function ContextMeter({
   threadId: string;
   live?: ContextUsageData;
   running: boolean;
-  /** 用量低于它就不显示：1M 窗口下长期 0%，常驻只是噪音，接近上限时才提示 */
   minPercent?: number;
 }) {
   const { message } = App.useApp();

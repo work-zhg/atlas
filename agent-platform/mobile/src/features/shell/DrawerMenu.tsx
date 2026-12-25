@@ -1,10 +1,3 @@
-/**
- * 侧边菜单：只有三样 —— 新对话、工作空间、最近对话。
- * 智能体管理、知识库、技能、MCP、模型、个性化、系统都不放进手机（底部账户里有「打开电脑版」）。
- *
- * ★ 最近对话的状态点：绿色 = 运行中，橙色 = 等你确认（审批或提问）。手机上最常做的事就是「回来批一下」。
- * ★ 本机 CLI 对话后面有电脑图标。
- */
 import type { Drawer } from "expo-router/drawer";
 import { useRouter } from "expo-router";
 import * as Linking from "expo-linking";
@@ -18,7 +11,6 @@ import { Avatar, Icon, Loading, Sheet, SheetRow, type IconName } from "@/compone
 import { useSession } from "@/lib/session";
 import { C, F, R } from "@/theme";
 
-/** 抽屉传给自定义内容的 props（expo-router 没有单独导出这个类型） */
 type DrawerContentComponentProps = Parameters<NonNullable<ComponentProps<typeof Drawer>["drawerContent"]>>[0];
 
 const RUNNING = new Set(["queued", "running", "suspended"]);
@@ -52,7 +44,6 @@ export function DrawerMenu({ state, navigation }: DrawerContentComponentProps) {
   const [q, setQ] = useState("");
   const [account, setAccount] = useState(false);
 
-  // 当前在哪一页（高亮用）
   const route = state.routes[state.index];
   const current = route?.name;
   const currentThread = (route?.params as { threadId?: string } | undefined)?.threadId;

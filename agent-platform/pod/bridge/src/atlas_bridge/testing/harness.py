@@ -1,5 +1,3 @@
-"""session 层组件测试的脚手架：SessionHost + 进程内 FakeAgent + FakeClock + RecordingOutbox。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -18,8 +16,6 @@ __all__ = ["SessionHarness", "until"]
 
 
 async def until(pred: Callable[[], bool], timeout: float = 2) -> None:
-    """让出事件循环，直到条件成立。"""
-
     async def poll() -> None:
         while not pred():
             await asyncio.sleep(0)
@@ -51,7 +47,6 @@ class SessionHarness:
         )
 
     def ended(self, turn_id: str = "t1") -> dict[str, Any]:
-        """这一轮的 turn.state(ended)。agent 的原始 prompt 响应从 outcome 拆到顶层 response。"""
         params = next(
             p
             for p in self.outbox.of("turn.state")
@@ -61,7 +56,6 @@ class SessionHarness:
         return {**params, "outcome": outcome, "response": outcome.pop("response", None)}
 
     async def turn_over(self, turn_id: str = "t1") -> dict[str, Any]:
-        """等这一轮结束，返回它的 turn.state(ended)。"""
         await until(lambda: turn_id in self.host.ledger)
         return self.ended(turn_id)
 

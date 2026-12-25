@@ -1,5 +1,3 @@
-"""CLAUDE.md、开发指南、各服务的 README 里链接的文件都要在。文件改名、搬走时在这里就会发现。"""
-
 from __future__ import annotations
 
 import re

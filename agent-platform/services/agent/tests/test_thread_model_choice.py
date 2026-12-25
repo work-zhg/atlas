@@ -1,10 +1,3 @@
-"""对话框的模型选择器：会话记住用户选的主模型，开跑时换进智能体的配置。
-
-★ 可选的模型按智能体的 Key 列出（GET /v1/models），能不能用在开跑时按同一把 Key 检查 ——
-  这里只测「选了什么、记住了什么、这一轮实际用了什么」。
-★ CLI 智能体的模型在拉起 CLI 时就定了，对话里不能换（要换去智能体配置里改）。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -28,7 +21,6 @@ PICKED = "claude-sonnet-5"
 
 @pytest.fixture
 def built() -> list[str]:
-    """每次装配模型时的模型名（主模型；没有标题的会话还会多一次标题模型）。"""
     return []
 
 
@@ -91,7 +83,6 @@ async def test_picked_model_is_used_and_remembered(
     assert detail["model_choice"]["model"] == PICKED
     assert detail["model_choice"]["default_model"] == AGENT_MODEL
 
-    # 不传 = 沿用会话记住的
     built.clear()
     await _run(client, thread_id)
     assert built == [PICKED]
@@ -107,7 +98,7 @@ async def test_picking_the_agent_model_follows_the_agent_again(
     await _run(client, thread_id, model=AGENT_MODEL)
     assert built == [AGENT_MODEL]
     detail = (await client.get(f"/v1/threads/{thread_id}")).json()
-    assert detail["model"] is None  # 记成「跟随智能体」：智能体以后改了模型，会话跟着变
+    assert detail["model"] is None
     assert detail["model_choice"]["model"] == AGENT_MODEL
 
 
@@ -125,5 +116,4 @@ async def test_cli_agent_cannot_switch_model_in_chat(client: httpx.AsyncClient) 
     r = await _send(client, thread_id, model=PICKED)
     assert r.status_code == 400, r.text
     assert r.json()["code"] == "INVALID_MODEL_CHOICE"
-    # 被拒的请求不留下用户消息
     assert (await client.get(f"/v1/threads/{thread_id}/messages")).json()["data"] == []

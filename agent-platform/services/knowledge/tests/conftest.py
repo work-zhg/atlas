@@ -1,12 +1,3 @@
-"""知识库服务测试的夹具。
-
-★ 数据库、Redis 是内存里的假的（unit_env），每个用例从空的开始；Qdrant 用 qdrant-client 的内存模式；
-  向量模型用确定性的假实现（字符 bigram 哈希），不下载模型；对象存储用内存字典。
-★ 投递器只记录要入库的文档；测试显式调 run_indexing() 跑 runner —— 与 worker 执行的是同一段代码。
-★ 多租户：每个用例默认在 TEST_TENANT 里（_in_test_tenant）；HTTP 请求由应用自己按请求头进入租户，
-  客户端默认带 TEST_TENANT。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -26,10 +17,8 @@ from atlas_tenancy import TenantScope
 TEST_DB = "atlas_knowledge_test"
 TEST_URL = f"postgresql+asyncpg://unit-test.invalid/{TEST_DB}"
 TEST_REDIS = "redis://unit-test.invalid:6379/12"
-#: 没指定租户的都在这个租户里
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
-#: 运营接口的签名密钥
 OPS_KEY = "test-ops-key"
 
 
@@ -39,13 +28,11 @@ def _test_env() -> Iterator[None]:
         "ATLAS_KB_DATABASE_URL": TEST_URL,
         "ATLAS_KB_REDIS_URL": TEST_REDIS,
         "ATLAS_KB_OPS_API_KEY": OPS_KEY,
-        # 迁移 k0009 把多租户之前的行归到哪个租户
         "TENANT_BACKFILL_UUID": TEST_TENANT,
     }
     saved = {k: os.environ.get(k) for k in overrides}
     os.environ.update(overrides)
     get_settings.cache_clear()
-    # 入库巡检不在后台跑：用例显式调 StallSweeper（系统参数不读环境变量，直接改设置）
     get_settings().ingest_sweep_interval_s = 0
 
     try:
@@ -60,8 +47,6 @@ def _test_env() -> Iterator[None]:
 
 
 class FakeEmbedding:
-    """确定性的假向量：字符 bigram 哈希到 256 维再归一化。字面越像，余弦越高。"""
-
     provider = "fastembed"
     model = "fake-embedding"
     dim = 256
@@ -83,8 +68,6 @@ class FakeEmbedding:
 
 
 class FakeReranker:
-    """按查询与候选的公共字符数打分（够判断顺序就行）。"""
-
     model = "fake-reranker"
 
     def rerank(self, query: str, texts: list[str]) -> list[float]:
@@ -129,17 +112,9 @@ _NAME = {v: k for k, v in _RANK.items()}
 
 
 class FakeDataPermissions:
-    """内存版用户中心数据权限（AtlasKnowledgeBase）。
-
-    规则按用户中心简化：用户直授 + 部门授权（只有一个根部门 root，所有人都在里面）+ 全部数据
-    授权（type_levels）；有效级别取最高；改授权须操作人有效级别为 OWNER；至少保留一个 OWNER。
-    """
-
     def __init__(self) -> None:
         self.rows: dict[str, list[dict[str, Any]]] = {}
-        #: 用户 → 对全部知识库的级别（数据编码级授权）
         self.type_levels: dict[str, str] = {}
-        #: 各方法被调了几次（测「调用次数不随库数增长」）
         self.calls: Counter[str] = Counter()
         self._seq = 0
 
@@ -266,15 +241,10 @@ class FakeDataPermissions:
 
 @pytest.fixture(autouse=True)
 def _in_test_tenant() -> Iterator[None]:
-    """直接调 service、runner 的用例默认在测试租户里。
-
-    应用的每个请求会先清掉它，再按请求头进入。
-    """
     with TenantScope.enter(UUID(TEST_TENANT)):
         yield
 
 
-#: 用户中心授权快照的替身：没有免鉴权模式（dev 模式已删），谁都能用、操作码全有
 _ANYONE = {
     "can_access": True,
     "permissions": ["kb:create", "chat:use", "agent:create"],
@@ -282,11 +252,6 @@ _ANYONE = {
 
 
 def fake_user_center(handler: Any = None) -> Any:
-    """用户中心的替身（UserCenterGateway + MockTransport）：授权快照里人都在请求头写的租户里、
-    操作码全有；用户名 = 「用户」+ id。数据权限另用 FakeDataPermissions。
-
-    测权限的用例传自己的 handler，再赋给 rt.user_center_gateway。
-    """
     import httpx
     from atlas_knowledge.access.usercenter import UserCenterGateway
 
@@ -309,10 +274,8 @@ async def rt() -> AsyncIterator[Any]:
     from atlas_redis import RedisConfig, RedisRuntime
     from qdrant_client import AsyncQdrantClient
 
-    # 和生产一样经公共库的客户端：它没有的命令，测试里也用不了
     redis_runtime = RedisRuntime(RedisConfig(url=TEST_REDIS, service="knowledge"))
     redis = redis_runtime.commands
-    # 清上一条测试留下的键：线上的账号没有 SCAN，只有这里用原生客户端
     async for key in redis_runtime.commands.raw.scan_iter("kb:*"):
         await redis.delete(key)
 
@@ -335,7 +298,6 @@ async def rt() -> AsyncIterator[Any]:
         yield runtime
     finally:
         await runtime.aclose()
-        # 引擎绑定 event loop；每个测试一个 loop，所以每个测试结束都要重建（同运行时 conftest）
         await get_engine().dispose()
         get_engine.cache_clear()
         get_sessionmaker.cache_clear()
@@ -356,7 +318,6 @@ async def client(rt: Any) -> AsyncIterator[Any]:
 
 
 async def run_rebuilds(rt: Any) -> None:
-    """把投递器记下的索引版本重建跑一遍。"""
     from atlas_knowledge.index.rebuild import Rebuilder
 
     queued, rt.dispatcher.rebuilds = list(rt.dispatcher.rebuilds), []
@@ -365,7 +326,6 @@ async def run_rebuilds(rt: Any) -> None:
 
 
 async def run_indexing(rt: Any) -> None:
-    """把投递器记下的文档跑一遍（worker 跑的就是这段：按文档行进入它的租户）。"""
     from atlas_knowledge.document.runner import IngestionPipeline
 
     queued, rt.dispatcher.queued = list(rt.dispatcher.queued), []
@@ -374,7 +334,6 @@ async def run_indexing(rt: Any) -> None:
 
 
 def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:
-    """运营中心的签名请求：→ httpx 的 request 参数（content、headers）。"""
     import json
     from uuid import uuid4
 
@@ -389,7 +348,6 @@ def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:
 
 
 async def version_store(rt: Any, dataset_id: str, version: int = 1) -> Any:
-    """一个索引版本在向量库里的读写对象（共用表里它的分区，或它自己的表）。"""
     from atlas_knowledge.db.models import IndexVersion
     from sqlalchemy import select
 

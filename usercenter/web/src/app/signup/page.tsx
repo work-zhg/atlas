@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 注册新企业（c4-model/opscenter/design-tenant-signup.html）：一张表单 + 一张注册成功卡片，和登录页同一张卡片。
- *
- * - 办注册的是运营中心（lib/signup.ts，不用登录）：按运营人员定好的注册方案开通，提交即开通，不做验证。
- *   注册人就是这个企业的管理员。
- * - 企业代码离开输入框就问能不能用；密码按用户中心的规则逐条打勾（不用登录也能取规则）。
- * - 成功后用刚填的账号密码登录（和平时登录一样），记住这个企业；第一步没等到确认时凭回执隔几秒查一次结果。
- * ★ 密码只在内存里：登录用完就丢，不写进 localStorage、地址栏。
- */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Form, Input, Spin } from "antd";
 import Link from "next/link";
@@ -25,9 +16,7 @@ import { goNext, nextTarget, rememberTenant, withNext } from "@/lib/session";
 import { signupApi, type SignupForm } from "@/lib/signup";
 import type { AppInfo } from "@/lib/types";
 
-/** 和用户中心的企业代码规则一致 */
 const CODE_RE = /^[a-z][a-z0-9-]{1,31}$/;
-/** 表单字段（后端按这些名字标出错的地方） */
 const FIELDS = ["company_name", "code", "admin_name", "account", "password", "accept_terms"] as const;
 
 interface Values extends SignupForm {
@@ -38,7 +27,6 @@ interface Done {
   tenantName: string;
   code: string;
   account: string;
-  /** 登录没成功（极少见）：让他自己去登录页 */
   loggedIn: boolean;
   atlas: string | null;
 }
@@ -71,7 +59,6 @@ export default function SignupPage() {
       setCode({ code: raw, ok: r.available, reason: r.reason });
       form.setFields([{ name: "code", errors: r.available ? [] : [r.reason ?? "不能用"] }]);
     } catch (e) {
-      // 查不了（限频等）不挡提交：提交时还会再查一次
       setCode(null);
       if (e instanceof ApiError && e.status === 429) form.setFields([{ name: "code", errors: [e.message] }]);
     } finally {
@@ -79,7 +66,6 @@ export default function SignupPage() {
     }
   }
 
-  /** 企业建好了：用刚填的账号密码登录，像登录成功时一样记住这个企业 */
   async function enter(v: Values, tenantCode: string) {
     let loggedIn = false;
     let atlas: string | null = null;
@@ -91,7 +77,6 @@ export default function SignupPage() {
       const apps = await api.get("/me/apps").catch(() => [] as AppInfo[]);
       atlas = apps.find((a) => a.code === "atlas")?.home_url ?? apps.find((a) => a.home_url)?.home_url ?? null;
     } catch {
-      /* 登录没成功：成功卡片上让他去登录页 */
     }
     form.resetFields();
     setPw("");
@@ -121,7 +106,6 @@ export default function SignupPage() {
     }
   }
 
-  // 第一步没等到用户中心回答：后台在确认，隔几秒查一次结果
   useEffect(() => {
     if (!waiting) return;
     let stop = false;
@@ -140,7 +124,6 @@ export default function SignupPage() {
           return;
         }
       } catch {
-        /* 暂时查不到：接着等 */
       }
       if (!stop) timer = setTimeout(() => void tick(), 3000);
     };
@@ -149,7 +132,6 @@ export default function SignupPage() {
       stop = true;
       clearTimeout(timer);
     };
-    // enter 每次渲染都是新的，只按 waiting 起停
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting]);
 
@@ -261,7 +243,6 @@ export default function SignupPage() {
         >
           <Input size="large" className="uc-mono" placeholder="如 xinghe" onBlur={() => void checkCode()}
             onChange={() => {
-              // 改了就作废上一次的结论，离开输入框时再查
               setCode(null);
               form.setFields([{ name: "code", errors: [] }]);
             }}

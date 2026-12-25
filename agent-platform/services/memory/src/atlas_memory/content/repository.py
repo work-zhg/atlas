@@ -1,5 +1,3 @@
-"""读写 mem_topic、mem_entry。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -19,7 +17,6 @@ __all__ = ["ContentRepository", "pick"]
 
 
 def pick(known: Mapping[int, Entry], numbers: Iterable[int]) -> list[Entry]:
-    """按编号取条目；有一个不存在就报错。"""
     out: list[Entry] = []
     for number in numbers:
         if (entry := known.get(number)) is None:
@@ -42,8 +39,6 @@ class ContentRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
-    # ── 主题
-
     async def catalog(self, inst: MemoryInstance) -> list[Topic]:
         rows = await self._session.scalars(
             select(Topic)
@@ -53,7 +48,6 @@ class ContentRepository:
         return list(rows)
 
     async def all_topics(self, inst: MemoryInstance) -> list[Topic]:
-        """含已拆分、已删除的（一个人几十个），先建的在前。"""
         rows = await self._session.scalars(
             select(Topic).where(Topic.instance_uuid == inst.uuid).order_by(Topic.id)
         )
@@ -88,7 +82,6 @@ class ContentRepository:
         )
 
     async def require_topic(self, inst: MemoryInstance | None, code: str) -> Topic:
-        """有效主题；不存在 / 已拆分时报错并带上当前主题目录（§3.6）。"""
         if inst is None:
             raise _topic_not_found(code, [])
         found = await self.active_topic(inst, code)
@@ -115,7 +108,6 @@ class ContentRepository:
         return list(rows)
 
     async def sizes(self, topics: Iterable[Topic]) -> dict[UUID, tuple[int, int]]:
-        """主题 uuid → (有效条目数, 字符数)；没有条目的不在里面。"""
         await self._session.flush()
         rows = await self._session.execute(
             select(
@@ -128,14 +120,11 @@ class ContentRepository:
         )
         return {u: (int(n), int(c)) for u, n, c in rows.all()}
 
-    # ── 条目
-
     async def entry(self, inst: MemoryInstance, number: int) -> Entry:
         [entry] = await self.entries(inst, [number])
         return entry
 
     async def entries(self, inst: MemoryInstance, numbers: Iterable[int]) -> list[Entry]:
-        """这些编号的条目（去重，按给的顺序），一次查完；有一个不存在就报错。"""
         wanted = list(dict.fromkeys(numbers))
         if not wanted:
             return []
@@ -145,7 +134,6 @@ class ContentRepository:
         return pick({e.number: e for e in rows}, wanted)
 
     async def active_entries(self, topics: Iterable[Topic]) -> dict[UUID, list[Entry]]:
-        """主题 uuid → 有效条目（按编号排）；没有条目的主题不在里面。"""
         ids = [t.uuid for t in topics]
         if not ids:
             return {}
@@ -161,10 +149,6 @@ class ContentRepository:
     async def linked(
         self, inst: MemoryInstance, numbers: Iterable[int], *, both_ways: bool = False
     ) -> dict[int, Entry]:
-        """编号 → 条目：给出的条目，加上沿取代关系能走到的全部条目。递归查询，一次查完。
-
-        both_ways：前驱也要（整条取代链）；默认只往后继走。
-        """
         mine = Entry.instance_uuid == inst.uuid
         link = (
             select(Entry.number, Entry.superseded_by)
@@ -174,7 +158,6 @@ class ContentRepository:
         step: Any = Entry.number == link.c.superseded_by
         if both_ways:
             step = sa.or_(step, Entry.superseded_by == link.c.number)
-        # ★ union（去重）而不是 union_all：取代关系万一成环，也不会一直递归下去
         link = link.union(select(Entry.number, Entry.superseded_by).join(link, step).where(mine))
         rows = await self._session.scalars(
             select(Entry).where(mine, Entry.number.in_(select(link.c.number)))
@@ -184,7 +167,6 @@ class ContentRepository:
     async def search(
         self, inst: MemoryInstance, want: EntryFilter
     ) -> tuple[list[tuple[Entry, str]], int]:
-        """[(条目, 所在主题的编码)]，编号大的在前；第二项是符合条件的总数。"""
         stmt = (
             select(Entry, Topic.code)
             .join(Topic, Topic.uuid == Entry.topic_uuid)
@@ -207,8 +189,6 @@ class ContentRepository:
             stmt.order_by(Entry.number.desc()).offset(want.offset).limit(want.limit)
         )
         return [(e, c) for e, c in rows.all()], total
-
-    # ── 彻底删除
 
     async def delete_entries(self, inst: MemoryInstance, numbers: Iterable[int]) -> None:
         await self._session.execute(

@@ -1,5 +1,3 @@
-"""接口返回的形状：表里的行 → JSON。密码一律不出现。"""
-
 from __future__ import annotations
 
 from typing import Any, TypedDict
@@ -60,7 +58,6 @@ class ConnectionOut(TypedDict):
 
 
 def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut:
-    """平台提供的：地址、端口、库、账号都不给（一律 null），企业只用它看表、建数据集。"""
     hidden = c.provided
     return {
         "conn_uuid": str(c.conn_uuid),
@@ -90,17 +87,13 @@ def connection_view(c: Connection, datasets: int | None = None) -> ConnectionOut
 
 
 class DatasetHead(TypedDict):
-    """列表和详情都有的几项。"""
-
     dataset_uuid: str
     name: str
     description: str | None
     conn_uuid: str
     conn_name: str | None
     source: DatasetSource
-    #: 指标库的没有表：空串
     table: str
-    #: 系统预置的：不能改、不能删
     preset: bool
     visibility: Visibility
     readable: bool
@@ -112,7 +105,6 @@ class DatasetHead(TypedDict):
 
 
 class DatasetBriefOut(DatasetHead):
-    #: 各有几个
     fields: int
     metrics: int
 
@@ -153,10 +145,8 @@ class DatasetMetric(TypedDict):
     metric_uuid: str
     name: str
     data_type: DataType
-    #: 用字段编码写的表达式，和给人看的（字段换成显示名）
     expr: str
     display: str
-    #: 只有 PromQL 的有
     rollup: Rollup | None
     description: str | None
     cols: list[str]
@@ -278,7 +268,6 @@ class DefinitionOut(TypedDict):
 
 
 def definition_view(defn: DatasetDef, readable: bool) -> DefinitionOut:
-    """看板、编辑器用的数据集定义（不含表结构快照）。"""
     return {
         "dataset_uuid": str(defn.dataset_uuid),
         "name": defn.name,
@@ -313,7 +302,6 @@ class ChartOut(TypedDict):
     chart_uuid: str
     title: str
     query: StructuredQuery
-    #: 形式、显示选项、指标的名字和格式：前端定、前端用，这里原样存取（card_style、看板的 style 同）
     view: dict[str, Any]
     width: int
     height: int
@@ -344,7 +332,6 @@ class DashboardBriefOut(TypedDict):
     owner_name: str
     mine: bool
     editable: bool
-    #: 系统预置的：谁都不能改，可以复制
     preset: bool
     starred: bool
     charts_count: int
@@ -361,7 +348,6 @@ def dashboard_view(
     starred: bool = False,
     owner_name: str | None = None,
 ) -> DashboardBriefOut:
-    """charts：列表不取图表本身，把数好的张数传进来。"""
     return {
         "dashboard_uuid": str(d.dashboard_uuid),
         "name": d.name,
@@ -387,7 +373,6 @@ class BoardFilterOut(TypedDict):
     title: str
     field_code: str | None
     props: dict[str, Any]
-    #: 图 → 它的哪个字段受这个筛选器影响（空：不受影响）
     links: dict[str, str | None]
 
 
@@ -406,7 +391,6 @@ def dashboard_detail(
     starred: bool = False,
     owner_name: str | None = None,
 ) -> DashboardOut:
-    """打开一个看板要的全部内容：图表、筛选器、样式，和图上用到的数据集定义。"""
     return {
         **dashboard_view(d, caller, starred=starred, owner_name=owner_name),
         "style": d.style or {},

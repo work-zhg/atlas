@@ -1,5 +1,3 @@
-"""批量接口：结果和单条接口一致、一起成功一起失败、列表的查询次数不随行数增长。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -18,7 +16,6 @@ H = {"X-Caller-App": "atlas"}
 
 @contextmanager
 def queries() -> Iterator[list[str]]:
-    """这段时间里发给数据库的语句（不含事务控制）。"""
     seen: list[str] = []
 
     def on(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
@@ -77,7 +74,6 @@ async def test_batch_reads_equal_single_reads() -> None:
         "Agent",
         [
             {"data_id": "a1", "grants": [_user(owner, "OWNER"), {**dept, "include_sub": True}]},
-            # 不含下级：技术中心的人看不到
             {"data_id": "a2", "grants": [_user(owner, "OWNER"), {**dept, "include_sub": False}]},
             {"data_id": "a3", "grants": [_user(owner, "OWNER"), _user(chen)]},
         ],
@@ -124,7 +120,6 @@ async def test_batch_reads_equal_single_reads() -> None:
         "Agent": {"items": {"a1": "WRITE", "a3": "READ"}, "type_permission": "NONE"},
         "Kb": {"items": {"k1": "READ"}, "type_permission": "NONE"},
     }
-    # 整类授权不展开成一条条数据
     assert got["users"][boss]["Agent"] == {"items": {}, "type_permission": "OWNER"}
     assert got["users"][gone]["Agent"] == {"items": {}, "type_permission": "NONE"}
     assert len(got["users"]) == 3
@@ -146,7 +141,6 @@ async def test_batch_reads_equal_single_reads() -> None:
 
     people = await _post(c, "/users/batch", {"ids": [chen, gone, str(uuid4())]})
     assert {p["account"]: p["status"] for p in people} == {"chen.yun": "active", "gone": "disabled"}
-    # 数量有上限；别的应用的编码不能问
     r = await c.http.post(
         "/open/v1/users/batch", json={"ids": [str(uuid4()) for _ in range(501)]}, headers=H
     )
@@ -172,7 +166,6 @@ async def test_batch_writes_all_or_nothing() -> None:
         body = {"data_code": "Agent", "data_ids": list(ids)}
         return (await _post(c, "/data-permissions/acl/batch", body))["items"]
 
-    # 有一条没有 OWNER：都不写
     r = await c.http.post(
         "/open/v1/data-permissions/objects/batch",
         json={
@@ -191,7 +184,6 @@ async def test_batch_writes_all_or_nothing() -> None:
         c, "Agent", [{"data_id": i, "grants": [_user(a, "OWNER")]} for i in ("x1", "x2", "x3")]
     )
     assert r["added"] == 3 and [i["created"] for i in r["items"]] == [True] * 3
-    # 已有授权：要带 operator，而且是每一条的 Owner；同一批里还能登记新的
     more = [{"data_id": i, "grants": [_user(b)]} for i in ("x1", "x2")]
     r = await c.http.post(
         "/open/v1/data-permissions/objects/batch",
@@ -210,7 +202,6 @@ async def test_batch_writes_all_or_nothing() -> None:
     rows = await acls("x1", "x2", "x3")
     of_b = [e["id"] for i in ("x1", "x2") for e in rows[i] if e["subject"]["id"] == b]
     owner_x3 = rows["x3"][0]["id"]
-    # 收回里有 x3 唯一的 Owner：一条都不收
     r = await c.http.post(
         "/open/v1/data-permissions/acl/revoke",
         json={"acl_ids": [*of_b, owner_x3], "operator_id": a},
@@ -220,7 +211,7 @@ async def test_batch_writes_all_or_nothing() -> None:
     assert len((await acls("x1"))["x1"]) == 2
     body = {"acl_ids": [*of_b, str(uuid4())], "operator_id": a}
     assert await _post(c, "/data-permissions/acl/revoke", body) == {"revoked": 2}
-    assert await _post(c, "/data-permissions/acl/revoke", body) == {"revoked": 0}  # 重试不报错
+    assert await _post(c, "/data-permissions/acl/revoke", body) == {"revoked": 0}
 
     gone = await _post(
         c,
@@ -237,7 +228,6 @@ async def test_batch_writes_all_or_nothing() -> None:
 
 
 async def _seed(owner: str, n: int, code: str, *, start: int = 0) -> None:
-    """直接写库造 n 条数据（每条一名 Owner + 一个部门授权）：经接口造太慢。"""
     async with get_sessionmaker()() as s:
         from atlas_usercenter.kernel.tenancy import platform_scope
 
@@ -262,7 +252,6 @@ async def _seed(owner: str, n: int, code: str, *, start: int = 0) -> None:
 
 
 async def test_accessible_page_of_500_is_not_cut_to_200() -> None:
-    """接口声明 size 最多 500，按 500 翻页的调用方（报表、TeamFlow）不能漏掉 200 之后的。"""
     c = await admin_client()
     owner, _ = await make_user(c, "owner", await root_id(c))
     await _app("Agent")
@@ -273,14 +262,12 @@ async def test_accessible_page_of_500_is_not_cut_to_200() -> None:
         headers=H,
     )
     assert r.json()["total"] == 450 and len(r.json()["items"]) == 450
-    # 用户详情「权限」分页：服务端分页，不把 450 条一次给出去
     r = (await c.get(f"/api/v1/users/{owner}/data", params={"size": 20})).json()
     assert r["total"] == 450 and len(r["items"]) == 20 and r["items"][0]["level"] == "OWNER"
     await c.close()
 
 
 async def test_query_count_does_not_grow_with_rows() -> None:
-    """页面、授权快照的查询条数固定：行数翻几倍，发给库的语句一条都不多。"""
     c = await admin_client()
     root = await root_id(c)
     admin = (await c.get("/api/v1/auth/me")).json()["user"]["id"]
@@ -348,11 +335,9 @@ async def test_query_count_does_not_grow_with_rows() -> None:
     await grow("b", 3, 100)
     after = await measure()
     assert {p: n for p, (n, _) in after.items()} == {p: n for p, (n, _) in before.items()}
-    # 确认这几页确实变大了，不是空页
     assert all(after[p][1] > before[p][1] for p in pages if p not in _fixed(app_id, admin))
     await c.close()
 
 
 def _fixed(app_id: str, admin: str) -> set[str]:
-    """这几页的内容不随上面造的数据变多。"""
     return {"/api/v1/data-type-acl", "/api/v1/apps", f"/api/v1/users/{admin}/apps"}

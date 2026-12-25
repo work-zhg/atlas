@@ -1,10 +1,3 @@
-"""接口依赖：会话、各领域的应用服务（经组合根 wiring.py 拼），以及管理端的租户和操作人。
-
-X-Tenant-Id   租户（必填）：带了 X-Uid 的经授权核对「这个人在这个租户里」，然后进入这个租户，
-              数据按它自动过滤（atlas_tenancy）。数据面不看它：按 Key 认出租户
-X-Uid         谁在用；X-Auth-Uid 按谁的权限判，缺省 = X-Uid
-"""
-
 from __future__ import annotations
 
 from typing import Annotated
@@ -40,13 +33,11 @@ __all__ = [
     "verified_tenant",
 ]
 
-#: scope="function"：请求事务在响应发出之前提交（不然调用方拿到 200 时库里可能还没写）
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 SettingsDep = Annotated[GatewaySettings, Depends(get_settings)]
 
 
 def get_uc(request: Request) -> UserCenter:
-    """进程内单例（app 生命周期里建好；测试注入内存实现）。"""
     return request.app.state.uc
 
 
@@ -94,9 +85,6 @@ KeysDep = Annotated[ApiKeys, Depends(get_keys)]
 PolicyDep = Annotated[ClientTypePolicy, Depends(get_policy)]
 
 
-# ───────────────────────────── 租户与操作人
-
-
 def _identity(request: Request) -> tuple[str, str] | None:
     h = request.headers
     uid = (h.get("x-uid") or "").strip()
@@ -106,11 +94,6 @@ def _identity(request: Request) -> tuple[str, str] | None:
 
 
 async def verified_tenant(request: Request, authz: AuthzDep) -> UUID:
-    """管理接口、内部接口的入口：取请求头里的租户，核对后进入它（之后的读写按它自动过滤）。
-
-    带了用户的经授权核对他在这个租户里；没带的（应用替自己的租户调内部接口）按请求头。
-    不知道租户状态：租户停用、到期后，用户中心给的授权快照里没有操作码，私有服务的授权也为空。
-    """
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
         raise Unauthorized("缺少租户（X-Tenant-Id）")

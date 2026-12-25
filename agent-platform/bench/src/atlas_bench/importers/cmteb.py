@@ -1,19 +1,3 @@
-"""C-MTEB 检索子集导入器（doc/rag-eval-review.html §5.1）：语料、查询全量，nDCG@10 可对照榜单。
-
-    C-MTEB/<子集>          corpus / queries 两个划分（id, text）
-    C-MTEB/<子集>-qrels    dev 划分（qid, pid, score）
-
-python -m atlas_bench import cmteb EcomRetrieval  →  var/bench/datasets/cmteb-ecom/
-
-★ 打包入库：10 万段一段一个文档，平台要跑 10 万个入库任务、向量按文档分批，比的就成了入库开销。
-  改为每个文件放 per_file 段、段与段之间空一行；实验配置用通用分段 + 分隔符 "\\n\\n"，
-  一段正好入库成一个分段。为此段内的连续空行压成一个换行。
-★ 超过 max_chars 的段截断：平台按分段长度上限（默认 4000 字）会把它再切开，就和标注对不上了。
-  bge 系列向量模型只看前 512 个 token，截断不影响稠密检索。
-★ 出处 = 整段原文，清单写 evidence_match: passage（按相等判命中，scoring/matching.py）。
-  语料里文字相同的段会互相算命中，条数记在清单 stats.duplicate_passages。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -40,7 +24,6 @@ SUBSETS = (
     "MedicalRetrieval",
     "VideoRetrieval",
 )
-#: 知识库通用分段的长度上限（atlas_knowledge 的 max_segmentation_length）
 MAX_CHARS = 4000
 PER_FILE = 1000
 
@@ -68,14 +51,13 @@ def write_dataset(
     per_file: int = PER_FILE,
     max_chars: int = MAX_CHARS,
 ) -> dict[str, int]:
-    """（pid, 原文）、（qid, 查询）、（qid, pid, 分数）→ 统一格式的数据集目录。返回统计。"""
     if root.exists():
         raise FileExistsError(f"{root} 已存在：要重新导入先删掉它")
     docs_dir = root / "docs"
     docs_dir.mkdir(parents=True)
 
     stats: Counter[str] = Counter()
-    where: dict[str, tuple[str, str]] = {}  # pid → (文件, 写进文件的原文)
+    where: dict[str, tuple[str, str]] = {}
     seen: Counter[str] = Counter()
     documents: list[dict[str, str]] = []
     batch: list[str] = []
@@ -96,7 +78,7 @@ def write_dataset(
             text = text[:max_chars].rstrip()
             stats["truncated_passages"] += 1
         key = normalize(text)
-        if not key:  # 空段或只有标点：平台不会入库，也无从判命中
+        if not key:
             stats["empty_passages"] += 1
             continue
         seen[key] += 1
@@ -165,10 +147,9 @@ def write_dataset(
 
 
 def import_cmteb(subset: str, out_root: Path, *, per_file: int = PER_FILE) -> tuple[Path, dict]:
-    """从 HuggingFace 下载（按当时的 revision 固定，记进清单）→ 写到 out_root/<数据集名>。"""
     if subset not in SUBSETS:
         raise ValueError(f"没有这个子集：{subset}（可选：{', '.join(SUBSETS)}）")
-    try:  # 只有导入时用到；ragas 已经依赖它，不单独声明
+    try:
         from datasets import load_dataset
         from huggingface_hub import HfApi
     except ImportError as exc:

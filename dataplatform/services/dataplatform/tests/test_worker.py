@@ -1,5 +1,3 @@
-"""执行器：把一条任务带到尾；检查不过不换；挂了怎么接手；过去的快照怎么来。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +34,6 @@ async def _seed(world: World) -> None:
 
 
 def _seatunnel(world: World) -> None:
-    """Pod 里的 SeaTunnel：按配置去业务库读，写进临时块。"""
-
     async def run(config: dict[str, Any]) -> str:
         (source,), (sink,) = config["source"], config["sink"]
         name = sink["starrocks.config"]["temporary_partitions"]
@@ -48,8 +44,6 @@ def _seatunnel(world: World) -> None:
 
 
 def _transforms(world: World) -> None:
-    """加工的结果：分析库是假的，行数、合计和原始数据对得上就行。"""
-
     def calls(day: date) -> list[dict[str, Any]]:
         return [
             r | {"call_count": 1, "biz_date": day}
@@ -141,7 +135,6 @@ async def test_bad_rows_are_not_published(world: World) -> None:
 async def test_total_mismatch_stops_the_transform(world: World) -> None:
     await _ready(world)
     fine = world.warehouse.results["dwd_model_call"]
-    # 一行变两行：主键改过了看不出重复，但总额对不上
     world.warehouse.results["dwd_model_call"] = lambda day: [
         r | {"call_uuid": f"{r['call_uuid']}-{i}"} for r in fine(day) for i in range(2)
     ]
@@ -175,7 +168,6 @@ async def _expire(world: World) -> None:
 
 
 async def _only(world: World, code: str) -> None:
-    """只留一个任务可跑，上游都算成功。"""
     run = (await world.runs())[code]
     async with world.dp.sessions() as s, s.begin():
         await s.execute(
@@ -242,7 +234,6 @@ async def test_lost_lease_stops_without_cleaning_up(world: World) -> None:
     while not world.warehouse.labels:
         await asyncio.sleep(0.01)
     taken: list[Any] = []
-    # 过期和领取之间可能又被续上：领到为止
     while not taken:
         await _expire(world)
         taken = await world.dp.queue.claim("other", 5)
@@ -259,7 +250,6 @@ async def test_crash_in_the_middle_of_publishing(world: World) -> None:
     await _ready(world)
     await _only(world, "dim_agent")
     dp, wh = world.dp, world.warehouse
-    # 逐个：换之前断、换之后断
     for swapped in (False, True):
         await _only(world, "dim_agent")
         (lease,) = await dp.queue.claim("dead", 1)
@@ -362,14 +352,12 @@ async def test_past_snapshot_borrows_the_nearest_later_one(world: World) -> None
     (row,) = world.warehouse.day("ods_user", past)
     assert (row["biz_date"], row["user_name"]) == (past, "小王")
     assert len(world.kube.launched) == launched, "不去业务库读现在的"
-    # 再补一次同一天：用它自己，仍然写着当初借的是哪天
     await _backfill(world, past, past, "ods_user")
     await world.drive()
     assert (await world.dp.releases.get(table, past)).borrowed_from == D
 
 
 async def test_borrowed_snapshot_is_not_lent_again(world: World) -> None:
-    """借来的只是复制品：原件重跑过之后再补，前面几天都要跟着换成新的。"""
     await _ready(world)
     await world.drive()
     table = await world.table("ods_user")
@@ -379,7 +367,6 @@ async def test_borrowed_snapshot_is_not_lent_again(world: World) -> None:
     world.warehouse.day("ods_user", D)[0]["user_name"] = "改过名的小王"
     await _backfill(world, first, last, "ods_user")
     await world.drive()
-    # 逐个：就两天
     for day in (first, last):
         assert (await world.dp.releases.get(table, day)).borrowed_from == D
         assert [r["user_name"] for r in world.warehouse.day("ods_user", day)] == ["改过名的小王"]
@@ -443,7 +430,6 @@ async def test_fluctuation_warns_but_publishes(world: World) -> None:
     await _ready(world)
     table = await world.table("ods_model_call")
     async with world.dp.sessions() as s, s.begin():
-        # 逐个：造前几天的发布记录
         for n in range(1, 5):
             await world.dp.releases.register(
                 s, table, D - timedelta(days=n), run_uuid=uuid4(), rows=1000, borrowed_from=None
@@ -456,7 +442,6 @@ async def test_fluctuation_warns_but_publishes(world: World) -> None:
 
 
 async def test_sweep(world: World) -> None:
-    """过期的日期块、没人要的临时块和 Pod；正在用的不动。"""
     from atlas_dataplatform.release import Retention
     from atlas_dataplatform.release.retention import expired
 
@@ -465,7 +450,6 @@ async def test_sweep(world: World) -> None:
     table = await world.table("ods_model_call")
     old = date(2025, 10, 31)
     async with dp.sessions() as s, s.begin():
-        # 逐个：两天
         for d in (old, date(2025, 11, 1)):
             await dp.releases.register(s, table, d, run_uuid=uuid4(), rows=1, borrowed_from=None)
             wh.live[table.code, f"p{d:%Y%m%d}"] = [{}]
@@ -492,7 +476,6 @@ async def test_sweep(world: World) -> None:
 
 
 async def test_new_source_column_reaches_backfills_and_reruns(world: World) -> None:
-    """业务库当天发版加了列：不等明天的批次，补数据和重跑就用上。"""
     from dataclasses import replace
 
     from atlas_dataexport import ExportColumn

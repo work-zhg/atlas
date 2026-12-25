@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 一条记忆的演变过程（doc/memory-design.html §6.5、§7「查看」）：取代链上的全部条目，
- * 旧的在前。删除的条目不再加载，但留在这里可以追溯、可以恢复。
- */
 import { errorText } from "@atlas/ui";
 import { Drawer, Empty, Skeleton, Tag, Timeline } from "antd";
 

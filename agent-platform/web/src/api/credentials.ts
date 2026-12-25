@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 凭据管理（c4-model/agent/credentials/design-credentials.html）。
- *
- * 五种凭据（SSH 密钥、令牌、账号密码、环境变量、文件），三级归属：我的（owner=me）、数字员工的
- * （owner=agent:<智能体 id>，只有智能体的所有者能管）、共享的（owner=shared，人人能看、管理员能改）。
- * 同一个位置（变量名、文件路径、网站）自己的覆盖共享的。代码仓库账号归 coderepo，这里每次现问。
- * ★ 接口里没有原文：不能下载，改原文就重新填一份。
- */
 import type { AgentRepoAccountIn, CredentialIn, CredentialOut, CredentialPatchIn, SiteRefIn, SshInspectIn } from "@atlas/api-types/agent";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -27,7 +19,6 @@ export type {
   RepoInstanceOut as RepoInstance,
   RepoOverviewOut as RepoOverview,
   SharedCredentialOut as SharedCredential,
-  /** 凭据用于哪个网站：来源 + 来源里的编号（常见站点的名字 / 代码仓库实例 id / 主机[:端口]） */
   SiteRefIn as SiteRef,
   SshInspectOut as SshInspect,
 } from "@atlas/api-types/agent";
@@ -35,7 +26,6 @@ export type {
 export type CredentialKind = CredentialOut["kind"];
 export type OwnerRef = "me" | "shared" | `agent:${string}`;
 
-/** 页面里当 React key、选中集合的标识用。★ 只拿来比相等，不要拆开解析 */
 export function siteKey(s: SiteRefIn): string {
   return JSON.stringify([s.source, s.ref]);
 }
@@ -85,7 +75,6 @@ export function useCredentialSummary(agentId: string, enabled = true) {
   });
 }
 
-/** 当场认私钥（不保存）：设了口令的回 400 private_key_passphrase_required */
 export function useInspectSsh() {
   return useMutation({
     mutationFn: (body: SshInspectIn) =>
@@ -149,7 +138,6 @@ export function useCredentialActions(owner: OwnerRef) {
   };
 }
 
-/** 页面路径 ↔ 主体（接口给的 ref 原样传进来） */
 export function ownerHref(owner: string): string {
   if (owner === "me") return "/credentials";
   if (owner === "shared") return "/credentials/shared";

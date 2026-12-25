@@ -6,7 +6,6 @@ import { App, Drawer, Tag } from "antd";
 
 import { useAct, useConfig, useMonitoring, useVersions, type Version } from "@/lib/monitoring";
 
-/** 发布过的每一版：谁、什么时候、改了什么；可以回到以前的一版。 */
 export function VersionsDrawer({ config, onClose }: { config: { config_uuid: string; name: string }; onClose: () => void }) {
   const id = config.config_uuid;
   const paging = usePaging(id);

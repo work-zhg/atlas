@@ -1,12 +1,3 @@
-"""组合根：按一个会话拼出各领域的应用服务（接口依赖、运维命令行、维护任务共用）。
-
-    服务目录 ← CatalogEventHandler（授权实现目录事件）
-    授权     ← 用户中心防腐层、判权缓存、服务目录的仓储（校验工具名）
-    API Key  ← 授权（登记、停用主体）
-
-★ 依赖只往下：API Key → 授权 → 服务目录 → 上游接入；目录经 CatalogEvents 让授权改用户中心。
-"""
-
 from __future__ import annotations
 
 from atlas_kmsclient import KmsClient
@@ -33,7 +24,6 @@ def catalog(
     *,
     platform: bool = False,
 ) -> ServiceCatalog:
-    """platform=True：平台服务的目录（只有运维命令行用）。"""
     return ServiceCatalog(
         session, settings, upstream, CatalogEventHandler(session, uc), platform=platform
     )

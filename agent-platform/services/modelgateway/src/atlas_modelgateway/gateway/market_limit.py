@@ -1,17 +1,3 @@
-"""市场模型按企业限流（c4-model/modelgateway/code-gateway-admission.html · MarketLimiter）。
-
-所有企业共用一份推理算力：每个企业每分钟最多几次、同时最多几个请求（默认值在市场模型上，运营人员
-可以给单个企业调）。在预算之后、扣 Key 的 RPM 之前判：超了直接拒绝（429，不排队），也不扣 Key 的
-RPM。
-
-    分钟计数   modelgw:market:rpm:{租户}:{模型}:{分钟}
-    并发格     modelgw:market:conc:{租户}:{模型}（有序集合：成员 = 这次调用，分数 = 开始时间）
-
-★ 两个判断和计入在一条 Lua 里做完：超了的那一项、另一项都不计。
-★ 并发格带过期时间（_LEASE_MS）：网关进程崩了、调用没走到结束，过一会儿也会自己释放。
-★ 网关状态不可用时放行（同 QuotaGuard 的 Fail-Open）：限流是保护，不该因为 Redis 抖动挡住业务。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -30,7 +16,6 @@ __all__ = ["Lease", "MarketLimiter"]
 
 logger = logging.getLogger(__name__)
 
-#: 并发格最长占多久（毫秒）：长流式回答也够用；崩了的调用最多占这么久
 _LEASE_MS = 15 * 60 * 1000
 _SCRIPT = "modelgw.market.acquire"
 _LUA = """
@@ -62,8 +47,6 @@ return {1, 'ok'}
 
 @dataclass(frozen=True)
 class Lease:
-    """占着的一个并发格（没有并发上限时为空）。调用结束时 release。"""
-
     key: str
     member: str
 
@@ -79,10 +62,6 @@ class MarketLimiter:
             self._client = redis.with_policy(fail_open=True)
 
     async def acquire(self, tenant: UUID, model: ModelEntry) -> Lease | None:
-        """市场模型才判；超了抛 MODEL_BUSY（429）。
-
-        → 占着的并发格（没有并发上限、不是市场模型为空）。
-        """
         quota = model.market_quota
         if model.origin != "market" or quota is None or self._redis is None:
             return None

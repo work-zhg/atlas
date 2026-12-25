@@ -1,12 +1,3 @@
-"""给集群内其他服务用的接口（c4-model/agent/device/code-device-registry.html · DeviceAuthRoutes）。
-
-    POST /internal/devices/redeem         设备网关：连接器拿配对码换设备令牌
-    POST /internal/devices/authenticate   设备网关：核对设备令牌（每次建立控制连接）
-
-★ 只走集群内地址：API 网关对含 /internal/ 段的路径一律 404。
-★ 不需要登录：凭据就是请求体里的配对码、设备令牌。
-"""
-
 from __future__ import annotations
 
 from typing import Any

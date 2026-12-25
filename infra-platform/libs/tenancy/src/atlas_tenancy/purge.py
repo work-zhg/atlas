@@ -1,12 +1,3 @@
-"""删除一个租户在本服务数据库里的全部数据：按宿主给的顺序（子表在前），分批。
-
-★ 只能在 OPS 系统范围里调用：由运营接口库在删完外部资源（文件、向量、Pod）之后调。
-  数据库里的行是找到外部资源的线索，所以数据库最后删。
-★ 本仓不建外键，顺序没法从元数据推出来，由宿主显式给出：子表先删，中途停下也不会留下
-  指向已删父行的孤儿。漏了哪张租户表，构造时就报错。
-★ 这里用 Core 的 DELETE（不受自动过滤），条件显式写租户 —— 这是本库允许的少数几处之一。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -26,8 +17,6 @@ __all__ = ["PurgeReport", "TenantDataPurge"]
 
 @dataclass
 class PurgeReport:
-    """一批删除的结果：各表删了多少行、还有没有剩。只有数字，不含任何租户内容。"""
-
     deleted: dict[str, int] = field(default_factory=dict)
     remaining: bool = False
 
@@ -44,7 +33,6 @@ def _table(model: type[TenantOwned]) -> sa.Table:
 
 class TenantDataPurge:
     def __init__(self, order: Sequence[type[TenantOwned]], *, base: type | None = None) -> None:
-        """order：全部租户表的模型类，子表在前。给了 base 就核对 order 没有漏掉任何租户表。"""
         tables = [_table(m) for m in order]
         if len({t.name for t in tables}) != len(tables):
             raise ValueError("删除顺序里有重复的表")
@@ -62,7 +50,6 @@ class TenantDataPurge:
     async def batch(
         self, session: AsyncSession, tenant_uuid: UUID, limit: int = 5000
     ) -> PurgeReport:
-        """按顺序删，最多删 limit 行；调用方提交事务。删不完 remaining = True，再调一次接着删。"""
         if TenantScope.system_reason() is not SystemReason.OPS:
             raise TenantViolation(TenantViolation.MISSING, "删除租户数据只能在 OPS 系统范围里做")
         report = PurgeReport()
@@ -71,8 +58,6 @@ class TenantDataPurge:
         for table in self._tables:
             if budget <= 0:
                 break
-            # ★ 按主键第一列分批：复合主键（分区表的主键要带分区键，如 gw_model_call）的第一列
-            #   不保证跨租户唯一，外层也带上租户条件，删不到别的租户
             pk = next(iter(table.primary_key.columns))
             mine = table.c.tenant_uuid == tenant_uuid
             ids = sa.select(pk).where(mine).limit(budget)

@@ -1,17 +1,3 @@
-"""FlowSpaces：流程空间的唯一入口（c4-model/teamflow/code-space.html）。
-
-    申请      TeamFlow 自己生成编号、先登记（申请中）并提交，再拿编号向 Agent 平台申请（同一个编号
-              重复申请得到同一个）；失败就标已释放、不发起；成功但建流程失败的不回收，删租户时一起释放
-    绑定      建流程的事务里绑上流程
-    转只读    流程完成或终止：不再放行上传（节点协作也不再开 run）；文件都留着
-    文件      列、读、上传、查文件在不在：都转给 Agent 平台，这里只做路径校验和状态判断
-    释放      删租户时释放本租户的全部空间
-
-★ 文件的内容和历史都不在 TeamFlow：没有快照，也没有版本。
-★ 谁能看、谁能传由入口按团队级别判（只读以上看，读写以上传）；上传记流程事件也由入口做
-  （流程空间不依赖流程运行）。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -35,8 +21,6 @@ PATH_MAX = 512
 
 
 class SpacePath:
-    """空间里的路径：相对路径，不含 ..，没有以 . 开头的段（.atlas 这类是 Agent 平台自己用的）。"""
-
     @staticmethod
     def of(raw: str, *, allow_root: bool = False) -> str:
         p = (raw or "").replace("\\", "/").strip().strip("/")
@@ -59,7 +43,6 @@ class SpaceEntry:
     is_dir: bool
     size: int | None
     modified_at: str | None
-    #: 属于哪个节点：按第一层目录推
     node: str | None
 
 
@@ -67,7 +50,6 @@ class SpaceEntry:
 class SpaceListing:
     dir: str
     entries: list[SpaceEntry]
-    #: 太多了，只列了前面的
     truncated: bool
 
 
@@ -83,11 +65,7 @@ class FlowSpaces:
             raise NotFound("SPACE_NOT_FOUND", "流程空间不存在")
         return s
 
-    # ───────────────────────────── 申请、绑定、只读、释放
-
     async def open(self, *, title: str, actor: UUID) -> FlowSpace:
-        """先登记并提交，再向 Agent 平台申请。提交会把调用方这之前的写一起提交：调用方要在这之前
-        只做读（发起流程时就是这样）。"""
         space = FlowSpace(title=title[:100], created_by=actor)
         self.repo.add(space)
         await self.session.commit()
@@ -115,16 +93,12 @@ class FlowSpaces:
             s.status = SpaceStatus.READONLY
 
     async def release_tenant(self, budget: int) -> int:
-        """删租户时调（在这个租户的上下文里）：到 Agent 平台一起释放，标已释放。
-        返回这次释放了几个。"""
         rows = await self.repo.of_tenant(budget)
         await self.atlas.release([s.uuid for s in rows])
         for s in rows:
             s.status, s.released_at, s.release_reason = SpaceStatus.RELEASED, utcnow(), "tenant"
         await self.session.flush()
         return len(rows)
-
-    # ───────────────────────────── 文件
 
     def _readable(self, s: FlowSpace) -> None:
         if not SpaceStatus(s.status).readable:
@@ -169,7 +143,6 @@ class FlowSpaces:
         return await self.atlas.write(s.uuid, SpacePath.of(path), data)
 
     async def exists(self, space_uuid: UUID, paths: builtins.list[str]) -> builtins.list[str]:
-        """→ 不存在的路径。"""
         s = await self.get(space_uuid)
         self._readable(s)
         return await self.atlas.missing(s.uuid, [SpacePath.of(p) for p in paths])

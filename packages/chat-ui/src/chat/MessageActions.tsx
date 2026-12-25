@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 每条回答下的操作：复制 / 重新生成 / 有帮助 / 没帮助。
- *
- * ★ 只挂在**已落库**的助手消息上：反馈要指向一条消息 id，实时区的回答还没有 id。
- * ★ 重新生成只在最后一条回答上、这一轮结束后出现：用同一个问题再问一次（新的一轮）。
- */
 import { copyText, errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Input, Popover, Tooltip } from "antd";
 import { useState } from "react";
@@ -18,9 +12,7 @@ export interface MessageActionsProps {
   threadId: string;
   messageId: string;
   text: string;
-  /** 打开反馈按钮（嵌入方没有反馈接口时关掉） */
   feedback: boolean;
-  /** 只在最后一条回答、且这一轮已结束时给 */
   onRegenerate?: () => void;
 }
 
@@ -130,7 +122,6 @@ export function MessageActions({ threadId, messageId, text, feedback, onRegenera
                 aria-pressed={mine?.rating === "down"}
                 onClick={() => {
                   if (mine?.rating === "down") return rate(null);
-                  // 先记下「没帮助」，原因可选：用户直接关掉弹层也不丢这次反馈
                   rate("down");
                   setReasons([]);
                   setComment("");

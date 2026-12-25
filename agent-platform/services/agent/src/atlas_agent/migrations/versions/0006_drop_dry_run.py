@@ -39,16 +39,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 先清存量试跑 —— 它们的两个目标列都为 NULL，收紧非空之前必须走掉。
-    # 顺序要紧：约束还在时删行是安全的，反过来会被 CHECK 挡住。
     op.execute("DELETE FROM run WHERE agent_version_id IS NULL OR thread_id IS NULL")
 
     op.drop_constraint("run_spec_source", "run", type_="check")
     op.drop_column("run", "input_snapshot")
     op.drop_column("run", "spec_snapshot")
 
-    # ★ MySQL 的 alter_column 必须重述完整类型，否则会丢掉原类型定义。
-    #   existing_type 在两种方言上都需要显式给出。
     op.alter_column("run", "agent_version_id", existing_type=UUID_COL, nullable=False)
     op.alter_column("run", "thread_id", existing_type=UUID_COL, nullable=False)
 

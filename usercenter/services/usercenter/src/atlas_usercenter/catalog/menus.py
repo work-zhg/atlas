@@ -1,5 +1,3 @@
-"""可见菜单：公共菜单 ∪ 角色绑定的菜单，再补上级目录。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -28,7 +26,6 @@ class MenuNode(TypedDict):
 async def visible_menus(
     session: AsyncSession, app_uuids: Iterable[UUID], role_uuids: Iterable[UUID]
 ) -> dict[UUID, tuple[list[MenuNode], set[UUID]]]:
-    """每个应用的可见菜单 → {应用: (菜单树, 可见的菜单 id)}。"""
     apps = list(app_uuids)
     rids = list(role_uuids)
     by_app: dict[UUID, list[Menu]] = {a: [] for a in apps}
@@ -46,7 +43,6 @@ async def visible_menus(
 
 
 def _menu_tree(menus: list[Menu], bound: set[UUID]) -> tuple[list[MenuNode], set[UUID]]:
-    """可见菜单 = 公共菜单 ∪ 角色绑定的菜单，再补上级目录（目录只在有可见子菜单时出现）。"""
     by_uuid = {m.uuid: m for m in menus}
     visible: set[UUID] = set()
     for m in menus:

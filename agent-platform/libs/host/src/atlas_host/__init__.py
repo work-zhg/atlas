@@ -1,8 +1,3 @@
-"""Atlas 上游协议：server ⇄ bridge 之间的消息、错误码、关闭码与时限（Bridge 设计 §4）。
-
-★ 本包不得导入 atlas_acp（代码设计 §1.3）：上游协议运送 ACP 内容，但不理解它。
-"""
-
 from . import methods
 from ._model import JsonObject, Model
 from .codes import (

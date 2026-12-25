@@ -1,8 +1,3 @@
-"""进程级依赖：模型、向量库、Redis、对象存储、任务投递。api 与 worker 各建一份。
-
-测试用 Runtime(...) 直接注入假实现（内存 Qdrant、假向量模型、内联投递）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -35,13 +30,6 @@ logger = logging.getLogger(__name__)
 
 
 class IngestionQueue(Protocol):
-    """异步任务投递。生产是 Celery；测试记下来或内联执行。
-
-    ★ 入库一个文档一条消息：分散到各个 worker，Pod 被杀时只有正在跑的那一个停在中间状态
-      （由巡检续上），不会有整批还没轮到的文档永远停在 waiting。
-    ★ bulk：大批量导入、重建索引走另一个队列（tasks/celery_app.py），别人传一两篇不用排在后面。
-    """
-
     def indexing(self, document_uuid: str, *, bulk: bool = False) -> None: ...
 
     def rebuild_index(self, version_uuid: str) -> None: ...
@@ -70,32 +58,20 @@ class Runtime:
     dispatcher: IngestionQueue
     storage_factory: Callable[[], FileStorage] | None = None
     _storage: FileStorage | None = field(default=None, repr=False)
-    #: 经模型平台时的对话模型：按当前的系统参数取（改了模型几秒内生效）。None = 没接平台
     chats: PlatformChats | None = None
-    #: 测试直接给的 LLM（rt.llm = …），优先于 chats
     _llm: ChatModel | None = field(default=None, repr=False)
     _query_llm: ChatModel | None = field(default=None, repr=False)
-    #: 查询理解的熔断：模型连续失败后一段时间内不再调用（进程内）
     query_breaker: Breaker = field(default_factory=Breaker)
-    #: 经模型管理平台时取服务级客户端 Key（建库时可选的远程嵌入、重排模型 = Key 的可用模型）。
-    #: None = 没接平台
     service_keys: ServiceKeys | None = None
-    #: 调用户中心的唯一客户端（授权快照、数据权限、用户姓名）。None = 按 settings 建
     user_center_gateway: UserCenterGateway | None = None
-    #: 库级权限。None = 用户中心数据权限（就是 user_center）；测试里换成内存实现
     data_permissions: DataPermissions | None = None
-    #: 知识库文件的存储份额（ops/capacity.py）。None = 按库建
     capacity: KnowledgeCapacity | None = None
-    #: 入库增强的结果缓存（segment/enhance_cache.py，在知识库的库里）。None = 按库建
     enhance_results: EnhanceCache | None = None
-    #: 知识库的生命周期事件与订阅方。None = 按 wiring.py 建
     dataset_events: DatasetEvents | None = None
-    #: 进程级 Redis 中间件运行时（负责关闭底层连接池；测试传入假 redis 时为 None）
     redis_runtime: RedisRuntime | None = field(default=None, repr=False)
 
     @property
     def llm(self) -> ChatModel | None:
-        """上下文补全、表格摘要、查询理解用的 LLM。None = 没配，相关增强降级为不做。"""
         if self._llm is not None or self.chats is None:
             return self._llm
         return self.chats.enrich()
@@ -106,7 +82,6 @@ class Runtime:
 
     @property
     def query_llm(self) -> ChatModel | None:
-        """查询理解单独用的 LLM（不重试、超时短，可配单独的模型）。None = 和 llm 共用。"""
         if self._query_llm is not None or self.chats is None:
             return self._query_llm
         return self.chats.query()
@@ -143,7 +118,6 @@ class Runtime:
 
     @property
     def config(self) -> AppConfig:
-        """系统参数（应用配置库；本服务的 key 都登记在 params.py 的 CONFIG_KEYS）。"""
         return self.storage_capacity.config
 
     @property
@@ -158,7 +132,6 @@ class Runtime:
 
     @property
     def access(self) -> AccessControl:
-        """库级权限的入口。"""
         return AccessControl(self.perms)
 
     @property
@@ -205,8 +178,6 @@ def build_runtime(
     )
     if settings.model_platform_url:
         return _platform_runtime(settings, qdrant, dispatcher)
-    # 没接模型平台（本机开发）：只有镜像里的本地模型；没有对话模型，增强和查询理解降级为不做。
-    # ★ 远程模型一律经模型平台，本服务不持有供应商 Key
     redis_rt = RedisRuntime(
         RedisConfig(url=settings.redis_url, service="knowledge", login=settings.redis_login)
     )
@@ -223,11 +194,6 @@ def build_runtime(
 def _platform_runtime(
     settings: KnowledgeSettings, qdrant: Any, dispatcher: IngestionQueue | None
 ) -> Runtime:
-    """经模型平台（agent-platform/doc/design/model-gateway-design.html）：各用途带着平台上
-    事先建好的服务级客户端 Key 调模型网关的 OpenAI 格式入口。不持有供应商 Key。
-
-    哪项没配客户端 Key，哪项就不可用（LLM 增强降级为不做；远程嵌入、重排不出现在建库选项里）。
-    """
     if not settings.model_gateway_url:
         raise ValueError("经模型平台时要配模型网关地址（系统参数 model.gateway_url）")
     gateway = settings.model_gateway_url.rstrip("/")

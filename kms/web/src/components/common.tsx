@@ -1,7 +1,5 @@
 "use client";
 
-/** kms-ui 各页共用的小件：方形图标、头像、版本状态、操作标签、调用方标签、确认输入。
- *  样子对着原型 agent-platform/doc/prototype/kms.html。 */
 import { Icon, type IconName } from "@atlas/ui";
 import { Input, Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
@@ -9,7 +7,6 @@ import type { ReactNode } from "react";
 import { OP_ORDER, OP_TEXT, VSTATE } from "@/lib/format";
 import type { Op, VersionState } from "@/lib/types";
 
-/** 方形图标（密钥、指标卡） */
 export function Sq({ icon, color = "#0f766e", size = 36 }: { icon: IconName; color?: string; size?: number }) {
   return (
     <span
@@ -49,7 +46,6 @@ export function Mono({ children }: { children: ReactNode }) {
   return <span className="kms-mono">{children}</span>;
 }
 
-/** 不可恢复的操作：输入密钥编码确认 */
 export function ConfirmInput({ code, value, onChange }: { code: string; value: string; onChange: (v: string) => void }) {
   return (
     <div style={{ marginTop: 14 }}>
@@ -61,7 +57,6 @@ export function ConfirmInput({ code, value, onChange }: { code: string; value: s
   );
 }
 
-/** 一句提示（绿：可以做；黄：要当心；红：有问题） */
 export function Hint({ tone, children }: { tone: "ok" | "warn" | "bad"; children: ReactNode }) {
   const icon: IconName = tone === "ok" ? "checkCircle" : tone === "bad" ? "alert" : "alert";
   return (

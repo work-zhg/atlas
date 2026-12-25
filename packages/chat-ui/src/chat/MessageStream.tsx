@@ -37,41 +37,22 @@ interface Props {
   hasMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
-  /** 当前 run 的实时状态；无进行中的 run 时为 undefined */
   live?: RunState;
-  /** 实时块对应的 run —— 用于判断持久化消息是否已覆盖它，避免重复渲染 */
   liveRunId?: string;
   agentName: string;
   agentAvatarKey: string;
-  /** 智能体 id：没挑过头像的按它取一个固定颜色 */
   agentId?: string;
   reconnecting: boolean;
   streamError: Error | null;
-  /** 会话 id：回答下的反馈要用 */
   threadId: string;
-  /** 回答下的反馈按钮（嵌入方没有反馈接口时关掉） */
   feedback?: boolean;
-  /** 重新生成：用最后一个问题再问一次。不给 = 不显示这个按钮 */
   onRegenerate?: () => void;
-  /** 这一轮失败时的「重试」（让它接着做）。不给 = 不显示 */
   onRetry?: () => void;
-  /** 用户消息的「改了再发」：把这条填回输入框。不给 = 不显示 */
   onReuse?: (text: string) => void;
-  /** 失败提示下面的一句话：嵌入方告诉用户还能找谁（如 TeamFlow 里模型由团队管理员配） */
   failureHint?: ReactNode;
-  /**
-   * 嵌入方自己画某些用户消息（如 AI TeamFlow 把退回后的重做画成一行）。返回 undefined = 照常画气泡；
-   * null = 不显示这条（如 TeamFlow 的开工说明，是给数字员工的）。
-   * runId = 这条消息开的 run（用户消息落库时不带 run，见 startedRuns）；认不出是 null。
-   */
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
 }
 
-/**
- * 每条用户消息开的是哪个 run。用户消息落库时 run 还没建，不带 run_id；
- * ★ 同一会话的 run 串行，所以紧跟着的助手消息属于哪个 run，这条用户消息开的就是哪个；
- *   最后一条用户消息后面还在跑的，就是实时区的 run。那个 run 没留下回答（失败）就认不出，不会认错。
- */
 function startedRuns(entries: ConversationEntry[], showLive: boolean, liveRunId: string | undefined): Map<string, string> {
   const out = new Map<string, string>();
   entries.forEach((e, i) => {
@@ -83,10 +64,8 @@ function startedRuns(entries: ConversationEntry[], showLive: boolean, liveRunId:
   return out;
 }
 
-/** 助手正文：末段是结论，之前的都是过程性发言，弱化显示。 */
 function AssistantText({ blocks }: { blocks: string[] }) {
   if (blocks.length === 0) return null;
-  // ★ ?? ""：noUncheckedIndexedAccess 下下标访问是 string | undefined
   const answer = blocks[blocks.length - 1] ?? "";
   const aside = blocks.slice(0, -1);
   return (
@@ -100,14 +79,6 @@ function AssistantText({ blocks }: { blocks: string[] }) {
   );
 }
 
-/**
- * 实时区的一项。按出现顺序排（reducer 的 timeline），不按类型分组。
- *
- * ★ 正文段落要区分「过程」与「结论」：后面还跟着工具、委派、审批的那段话是
- *   过程（弱化显示）；排在最后、后面什么都没有的那段才是结论。
- * ★ live 是这一项所属 run 的状态（主轮次或某个子 run），root 是主轮次的：
- *   子 run 的过程（subRuns）与「审批还在等」（pendingApprovals）只在 root 上有。
- */
 function LiveItem({
   item,
   live,
@@ -119,7 +90,6 @@ function LiveItem({
   live: RunState;
   root: RunState;
   isLast: boolean;
-  /** 这一轮还在进行（实时区）；历史轮次为 false */
   streaming: boolean;
 }) {
   switch (item.kind) {
@@ -137,7 +107,6 @@ function LiveItem({
       return block ? <ThinkingBlock block={block} live={streaming} /> : null;
     }
     case "tool":
-      // 工具调用由 TurnTimeline 把连续的几个归成一组「步骤」，不走这里
       return null;
     case "subagent": {
       const run = live.subagents.find((s) => s.runId === item.runId);
@@ -186,12 +155,6 @@ function LiveItem({
   }
 }
 
-/**
- * 技能 / MCP 的一行式提示（技能 / MCP 设计 §12）。
- *
- * ★ 被跳过、被拦下的必须显眼：静默少一个技能 / 工具的表现是模型「照常」做事，
- *   只是不按技能做、或换了条路 —— 用户不知道为什么结果变了。
- */
 function NoticeRow({ notice }: { notice: Notice }) {
   if (notice.type === "skill.loaded") {
     return (
@@ -214,14 +177,12 @@ function NoticeRow({ notice }: { notice: Notice }) {
     );
   }
   if (notice.type === "knowledge.skipped") {
-    // 旧事件（知识集归知识库之前）跳过的是库
     const [what, skipped] = notice.data.set_ids
       ? ["知识集", notice.data.set_ids]
       : ["知识库", notice.data.dataset_ids ?? []];
     return (
       <div className={styles.modeBadge}>
         <Icon name="book" size={13} />
-        {/* 没有 id = 整个知识库这一轮没用上（服务不可用），不是跳过了某几个 */}
         {skipped.length > 0 && (
           <>
             {what} <Tag color="warning" style={{ marginInlineEnd: 0 }}>跳过 {skipped.length} 个</Tag>
@@ -250,14 +211,7 @@ function NoticeRow({ notice }: { notice: Notice }) {
   );
 }
 
-/**
- * CLI 这一轮实际生效的权限模式。
- *
- * ★ 降级必须显眼：要的是「自动」、实际却是「接受编辑」时，命令仍会逐条请示 ——
- *   不说清楚，用户会以为自动模式坏了。
- */
 function ModeBadge({ mode }: { mode: AgentModeData }) {
-  // native：计划获批，换成用户选的执行模式（doc/native-approval-mode-design.html §7）
   if (mode.source === "plan_approved") {
     return (
       <div className={styles.modeBadge}>
@@ -291,7 +245,6 @@ function ModeBadge({ mode }: { mode: AgentModeData }) {
   );
 }
 
-/** 委派卡片，里面是子 run 自己的时间线（它再委派的卡片也在里面，层层嵌套）。 */
 function SubRun({
   run,
   sub,
@@ -310,10 +263,6 @@ function SubRun({
   );
 }
 
-/**
- * 一个 run 的过程时间线。实时区与历史轮次共用，子 run 的卡片里也是它。
- * 摆法（步骤怎么分组、孤儿子 run 放哪）见 lib/conversation.ts 的 timelineEntries。
- */
 function TurnTimeline({
   state,
   root = state,
@@ -335,15 +284,6 @@ function TurnTimeline({
   );
 }
 
-/**
- * 历史轮次的助手消息：有归档轨迹就按时间线重现过程（工具、委派、审批、待办），
- * 没有就退回只显示正文。
- *
- * ★ 轨迹来自 run_event 归档（GET /runs/{id}/trace）。归档被清理后返回空，
- *   timeline 为空 —— 这就是「数据清理后不再展示过程」的落点，不需要额外判断。
- * ★ 刚结束的那一轮先用实时状态顶上（fallback），轨迹取回后再替换 ——
- *   否则一轮结束的瞬间过程会先消失、再闪回来。
- */
 function AssistantTurnBody({
   message,
   blocks,
@@ -351,18 +291,14 @@ function AssistantTurnBody({
   fallback,
 }: {
   message: Message;
-  /** 这一轮所有助手消息的正文段（挂起续跑的一轮会落下好几条，合成一块显示） */
   blocks: string[];
   traceEnabled: boolean;
   fallback?: RunState;
 }) {
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
-  // ★ 只认 enabled 时的数据：同一个 key 的缓存在 enabled=false 时照样会返回，拿来用就会把整段过程画两遍
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
   if (!state || state.timeline.length === 0) return <AssistantText blocks={blocks} />;
-  // ★ 历史轮次里不会再有待决定的审批：卡片一律显示「已结束」，也不去查库核对
   const settled: RunState = { ...state, pendingApprovals: [] };
-  // acp 等拿不到 message.completed 的轮次，时间线里没有正文段 —— 用落库的正文补上
   const hasText = state.timeline.some((t) => t.kind === "text");
   return (
     <>
@@ -384,10 +320,6 @@ function AssistantTurnBody({
   );
 }
 
-/**
- * 用户的一条消息。custom：嵌入方自己画的（undefined = 照常画气泡；null = 不显示这条）。
- * 悬停时能复制、「改了再发」（填回输入框，改完作为新的一轮发出 —— 产品走查 2026-12-17 #8）。
- */
 function UserMessage({
   text,
   custom,
@@ -448,9 +380,6 @@ export function MessageStream({
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // 贴底：打开时在最新一条，之后内容变多（新消息、流式正文、历史轮次的过程取回来）也跟着滚到底。
-  // ★ 用户往上翻了（离底部超过 160px）就不再跟，免得把正在看历史的人拽下来；翻回底部又接着跟。
-  // ★ 看 DOM 变化而不是数消息条数：历史轮次的过程是打开后才异步取回的，条数不变高度却变了。
   const bodyRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useEffect(() => {
@@ -470,7 +399,6 @@ export function MessageStream({
     };
   }, []);
 
-  // 哪几条要画、实时区让不让位：规则在 lib/conversation.ts（与手机 App 共用）
   const { entries, showLive } = planConversation(messages, live, liveRunId);
   const runOfUser = renderUserMessage ? startedRuns(entries, showLive, liveRunId) : undefined;
 
@@ -546,7 +474,6 @@ export function MessageStream({
             )}
           </div>
 
-          {/* §13.2：请求了但未接入的工具必须报出来，不能静默忽略 */}
           {live.meta?.unsupported_tools && live.meta.unsupported_tools.length > 0 && (
             <Alert
               type="warning"
@@ -556,12 +483,8 @@ export function MessageStream({
             />
           )}
 
-          {/* ★ 按发生的先后排：先说的话、再发起的委派、中途的审批，各在各的位置。
-              压缩（§7.5）、待办也在其中 —— 它们同样有「在哪一步发生」的含义。 */}
           <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
 
-          {/* 等模型开口时一行「正在思考… N 秒」；正在思考、等人决定、工具在跑时不显示（各有各的样子）。
-              方块光标只在正文流着的时候出现 */}
           {live.status === "running" &&
             (waitingSince(live) !== undefined ? (
               <ThinkingWait sinceMs={waitingSince(live)!} thinkingOff={live.meta?.thinking === "off"} />
@@ -569,10 +492,6 @@ export function MessageStream({
               !live.thinking.some((b) => b.active) && <span className={styles.cursor} aria-hidden="true" />
             ))}
 
-          {/*
-            等子智能体。★ 必须说出来：一次委派可以跑一小时，这段时间里事件流
-            一个字都不产出 —— 不提示的话用户分不清「在等」和「挂了」。
-          */}
           {live.status === "suspended" && live.pendingApprovals.length === 0 && (
             <Alert
               type="info"

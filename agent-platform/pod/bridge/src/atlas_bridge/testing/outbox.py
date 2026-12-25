@@ -1,5 +1,3 @@
-"""RecordingOutbox：只记录、不发送的 Outbox，用于 session 层的测试。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -19,7 +17,6 @@ class Recorded:
     method: str
     kind: MessageKind
     params: Model
-    #: 请求才有
     request_id: int | None = None
 
     @property

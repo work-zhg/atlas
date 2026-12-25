@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 当前实例设置：连接信息、测试连接（只读以上）；改名称和新账号规则、换令牌、断开（这个实例的 Owner）。
- * ★ 断开只删本系统里关于这个实例的数据（账号对应），实例上的账号、项目一样不动；重新接入后要重新确认对应。
- */
 import { errorText } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Divider, Form, Input, InputNumber, Modal, Select, Space, Tag } from "antd";

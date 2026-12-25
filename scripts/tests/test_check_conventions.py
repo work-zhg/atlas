@@ -1,5 +1,3 @@
-"""约定检查脚本自己的测试：该拦的拦住，写了理由的、本来就不算的放过；全仓现在是干净的。"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -83,7 +81,6 @@ def test_web_rules() -> None:
     )
     assert conventions.check(TSX, ok) == []
     assert conventions.check("x/web/src/theme/tokens.ts", "export {}")
-    # 共享包里就是封装它们的地方
     assert conventions.check("packages/ui/src/DataTable.tsx", bad) == []
 
 
@@ -120,9 +117,7 @@ def test_other_messages_are_fine(line: str) -> None:
     ("file", "source", "clean"),
     [
         ("(console)/keys/[id]/page.tsx", 'usePathParams("/keys/[id]")', True),
-        # 两处共用的页面：前一段是什么都行
         ("(console)/users/[id]/page.tsx", 'usePathParams("/[list]/[id]")', True),
-        # 外层的布局看里面的编号
         ("boards/layout.tsx", 'usePathParams("/boards/[id]")', True),
         ("flows/[id]/n/[node]/layout.tsx", 'dynamicSegment("/flows/[id]/n/[node]")', True),
         ("(console)/keys/[id]/page.tsx", 'usePathParams("/key/[id]")', False),
@@ -172,7 +167,6 @@ def test_services_use_the_shared_code(source: str, why: str) -> None:
         (SERVICE, "from os import path"),
         (SERVICE, 'S = Depends(get_session, scope="function")'),
         (SERVICE, "S = Depends(get_principal)"),
-        # 公共库自己要写这些；迁移、测试不管
         ("infra-platform/libs/x/src/atlas_x/db.py", "create_async_engine(url)"),
         ("x/services/x/src/atlas_x/migrations/env.py", "create_async_engine(url)"),
         ("x/services/x/tests/conftest.py", 'import os\nos.environ["A"] = "1"'),

@@ -1,24 +1,3 @@
-"""会话后补记（doc/memory-design.html §4.5）：补上 Agent 漏记的，最后把超限的主题拆小。
-
-    维护者每 memory_backfill_scan_s 扫一次需要补记的会话：
-      开启记忆的用户会话（不含 SubAgent 会话），空闲超过 memory_backfill_idle_s 或已归档，
-      之后有过变化（updated_at 晚于上次补记时记下的），且没有在跑的 run
-    每个会话（加会话级锁，避免交接维护者时两边同时做）：
-      1. 只取上次补记之后新增的用户 / 助手正文（不含工具输出）
-      2. 一次 LLM 调用：输入新增正文 + 现有记忆 + 本会话 Agent 已写入的记忆，输出要写入的条目
-      3. 按取代限制过滤后写入：来源 backfill，时间取所依据的那条用户消息的时间（§6.4）
-      4. 拆分超限的主题：每个主题一次 LLM 调用分组（锁外），记忆服务加锁提交、确认分组期间没变
-      5. 记下处理到哪条消息；写入或拆分了东西就留一条结果，下次会话开始时提示用户
-
-★ 宁缺毋滥：补记时用户不在场，拿不准就不记（提示词）。
-★ 取代限制（§6.3）在代码里执行，不只靠提示词：
-      用户亲自写的不能取代；本会话 Agent 刚写的不能取代；会话后补记写的可以取代。
-  与受保护条目冲突的那一条整体放弃（只做新增会留下两条矛盾的记忆）。
-★ 暂停期间不写入，进度照样推进：暂停期间说的话，恢复后也不补。
-★ 失败不推进进度，下一轮扫描重试；连续失败 memory_backfill_max_failures 次就等会话有新变化再试，
-  不反复烧 LLM。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -51,9 +30,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["BackfillResult", "Backfiller"]
 
-#: 补记时送给模型的现有记忆上限（字符）。超出的主题只列目录、不展开条目 —— 也不往里写
 _MEMORY_CHARS = 16_000
-#: 只看最近这么多天有过变化的会话（再早的不会突然需要补记）
 _HORIZON_DAYS = 14
 _LOCK_PREFIX = "atlas:memory:backfill:"
 
@@ -85,10 +62,7 @@ class Backfiller:
         self._build_model = model_builder
         self._redis_factory = redis_factory
 
-    # ── 扫描
-
     async def due_threads(self) -> list[tuple[UUID, UUID]]:
-        """到期的会话和它们的租户（跨租户：在系统范围里查，处理时逐个进入租户）。"""
         from ..repositories.run import _UNFINISHED
 
         s = self.settings
@@ -100,7 +74,6 @@ class Backfiller:
             .where(
                 Thread.memory == "on",
                 Thread.parent_thread_uuid.is_(None),
-                # 编辑页的调试预览是试用，不从里面补记关于用户的记忆
                 Thread.status != "preview",
                 Thread.updated_at > now - timedelta(days=_HORIZON_DAYS),
                 or_(
@@ -121,7 +94,6 @@ class Backfiller:
                 return [(t, tenant) for t, tenant in (await session.execute(stmt)).all()]
 
     async def run_due(self) -> int:
-        """处理一批到期的会话，返回处理了几个。维护者调用；单个会话失败不影响其它。"""
         threads = await self.due_threads()
         if not threads:
             return 0
@@ -143,8 +115,6 @@ class Backfiller:
             await redis.aclose()
         return done
 
-    # ── 一个会话
-
     async def process(self, thread_id: UUID) -> BackfillResult:
         async with self.runtime.sessionmaker() as session:
             thread = await fetch_one(session, Thread, Thread.thread_uuid == thread_id)
@@ -164,7 +134,6 @@ class Backfiller:
                 "backfill_error": str(exc)[:500],
             }
             if failures >= self.settings.memory_backfill_max_failures:
-                # 等会话有新变化再试（下一次变化会让 updated_at 晚于这里记下的）
                 values.update(backfill_seen=seen, backfill_failures=0)
                 logger.warning("会话 %s 补记连续失败 %d 次，等有新消息再试", thread_id, failures)
             await self.runtime.update_state(thread_id, **values)
@@ -211,14 +180,12 @@ class Backfiller:
             result.skipped = "no_new_content"
         else:
             result.written = await self._extract(thread, scope, lines)
-        # ★ 抽取被跳过时也照常检查超限的主题（不管是谁写满的，都在这一步处理）
         result.split = await self._split_oversized(scope, owner)
         return result
 
     async def _new_lines(
         self, thread_id: UUID, *, after: datetime | None
     ) -> tuple[list[_Line], datetime | None]:
-        """上次补记之后新增的用户 / 助手正文。工具调用与结果一律不进（体量大、信噪比低）。"""
         stmt = select(Message).where(Message.thread_uuid == thread_id, Message.kind == KIND_CHAT)
         if after is not None:
             stmt = stmt.where(Message.created_at > after)
@@ -231,7 +198,6 @@ class Backfiller:
             text = extract_text(row.content).strip()
             if text:
                 lines.append(_Line(len(lines) + 1, row.role, row.created_at, text))
-        # 正文太长时只留最近的部分（进度照样推进到最后一条）
         budget = self.settings.memory_backfill_input_chars
         kept: list[_Line] = []
         for line in reversed(lines):
@@ -240,8 +206,6 @@ class Backfiller:
             budget -= len(line.text)
             kept.append(line)
         return list(reversed(kept)), rows[-1].created_at
-
-    # ── 抽取
 
     async def _extract(
         self, thread: Thread, scope: ScopeRef, lines: list[_Line]
@@ -306,7 +270,6 @@ class Backfiller:
             logger.info("补记：丢弃不完整的条目 %r", op)
             return None
         if code in topics and code not in shown:
-            # 现有内容没给模型看，判断不了重复与冲突 —— 不写
             logger.info("补记：主题 %s 内容未展开，跳过 %r", code, content)
             return None
         replaces: list[int] = []
@@ -356,7 +319,6 @@ class Backfiller:
             logger.info("补记：记忆服务拒绝 %s（%s），跳过 %r", exc.code, exc.message, content)
             return None
         if result.get("outcome") != "applied" or not result.get("added"):
-            # 已有更新的信息：直接放弃这一条（§6.4）
             logger.info("补记：%r 被丢弃（%s）", content, result.get("conflicts"))
             return None
         added = result["added"]
@@ -368,8 +330,6 @@ class Backfiller:
             "removed": list(result.get("removed") or []),
             "revision": result.get("revision"),
         }
-
-    # ── 拆分（§4.5 最后一步）
 
     async def _split_oversized(self, scope: ScopeRef, owner: UUID) -> list[dict[str, Any]]:
         limit = self.settings.memory_topic_max_chars
@@ -406,7 +366,6 @@ class Backfiller:
             description=current.description or "（无）",
             entries="\n".join(f"- #{e.number} {e.content}" for e in entries),
         )
-        # ★ 分组在锁外进行：调 LLM 期间不挡对话中的写入；提交时记忆服务确认主题没变
         data = await self._ask_json(prompt)
         groups = data.get("groups") if isinstance(data, dict) else None
         valid = _valid_groups(groups, {e.number for e in entries})
@@ -422,16 +381,12 @@ class Backfiller:
                 as_user=owner,
             )
         except MemoryRejected as exc:
-            # 分组期间有新的写入，或别的会话已经拆了：本次放弃，下次补记再拆
             logger.info("补记：拆分主题 %s 被拒绝（%s），下次再拆", topic.code, exc.code)
             return None
         return {"scope": scope.name, "topic": current.code, "into": [g["code"] for g in valid]}
 
-    # ── 模型
-
     async def _ask_json(self, prompt: str) -> Any:
         s = self.settings
-        # 按平台服务模型配置（service_model「记忆补记」）取 Key 和模型
         found = await ModelResolver(s).for_purpose("memory_backfill")
         if found is None:
             raise RuntimeError("平台服务「记忆补记」没有可用的模型")
@@ -461,7 +416,6 @@ def _key(thread_id: UUID, code: str, content: str, replaces: list[int]) -> str:
 
 
 def _parse_json(text: str) -> Any:
-    """取出第一个 { 到最后一个 } 之间的 JSON（模型偶尔会包一层代码块）。"""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError(f"模型没有输出 JSON：{text[:200]!r}")

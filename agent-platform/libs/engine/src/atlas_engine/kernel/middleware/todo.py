@@ -1,24 +1,3 @@
-"""待办清单（`write_todos`）—— 拷自 langchain 1.4.7 的 `langchain/agents/middleware/todo.py`。
-
-上游版权：Copyright (c) LangChain, Inc.，MIT 许可。
-
-★ 与上游只有一处不同：`PlanningState.todos` 去掉了 `OmitFromInput`。
-  上游加这个标注只为让 trace 里的输入更清爽（langchain-ai/langchain#33842），前提是接了
-  checkpointer、todos 由它跨调用保留。Atlas 不用 checkpointer，每段从 message 表重建
-  state —— 带着这个标注，调用方没有任何办法把计划交回图，续跑后 state.todos 恒为空。
-
-★ 拷过来而不是子类化：子类要覆盖 TypedDict 字段，上游以后改 todos 的声明（比如加 reducer）
-  会被静默盖掉。拷过来之后升级 langchain 不再影响它；代价是上游对这个文件的修复要按上面
-  的版本号手动比对。代码与提示词逐行保留上游原样，就是为了比对方便。
-
-★ 类名保持 `TodoListMiddleware`：图里的节点名（`TodoListMiddleware.after_model`）不变；
-  同时装了上游那份的话，create_agent 会因中间件重名直接报错，而不是装两套。
-
-上游模块级的 `write_todos` 工具没有拷：中间件不用它（用的是下面的 `_write_todos`）。
-
-★ 文件末尾的 `todo_reminder` 是 Atlas 加的（待办提醒的内容），与上游比对时跳过。
-"""
-
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal, cast
 
@@ -45,27 +24,13 @@ class Todo(TypedDict):
     """A single todo item with content and status."""
 
     content: str
-    """The content/description of the todo item."""
 
     status: Literal["pending", "in_progress", "completed"]
-    """The current status of the todo item."""
-
 
 class PlanningState(AgentState[ResponseT]):
-    """State schema for the todo middleware.
-
-    Type Parameters:
-        ResponseT: The type of the structured response. Defaults to `Any`.
-    """
-
-    #: ★ 不加 OmitFromInput（见模块文档）：续跑时由 runner 把上一段的计划交回图
     todos: NotRequired[list[Todo]]
-    """List of todo items for tracking task progress."""
-
 
 class WriteTodosInput(BaseModel):
-    """Input schema for the `write_todos` tool."""
-
     todos: list[Todo]
 
 
@@ -159,7 +124,6 @@ When you finish all work, write your final answer in the message AFTER your last
 def _write_todos(
     runtime: ToolRuntime[ContextT, PlanningState[ResponseT]], todos: list[Todo]
 ) -> Command[Any]:
-    """Create and manage a structured task list for your current work session."""
     return Command(
         update={
             "todos": todos,
@@ -173,24 +137,10 @@ def _write_todos(
 async def _awrite_todos(
     runtime: ToolRuntime[ContextT, PlanningState[ResponseT]], todos: list[Todo]
 ) -> Command[Any]:
-    """Create and manage a structured task list for your current work session."""
     return _write_todos(runtime, todos)
 
 
 class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, ResponseT]):
-    """Middleware that provides todo list management capabilities to agents.
-
-    This middleware adds a `write_todos` tool that allows agents to create and manage
-    structured task lists for complex multi-step operations. It's designed to help
-    agents track progress, organize complex tasks, and provide users with visibility
-    into task completion status.
-
-    The middleware automatically injects system prompts that guide the agent on when
-    and how to use the todo functionality effectively. It also enforces that the
-    `write_todos` tool is called at most once per model turn, since the tool replaces
-    the entire todo list and parallel calls would create ambiguity about precedence.
-    """
-
     state_schema = PlanningState  # type: ignore[assignment]
 
     def __init__(
@@ -199,13 +149,6 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
         system_prompt: str = WRITE_TODOS_SYSTEM_PROMPT,
         tool_description: str = WRITE_TODOS_TOOL_DESCRIPTION,
     ) -> None:
-        """Initialize the `TodoListMiddleware` with optional custom prompts.
-
-        Args:
-            system_prompt: Custom system prompt to guide the agent on using the todo
-                tool.
-            tool_description: Custom description for the `write_todos` tool.
-        """
         super().__init__()
         self.system_prompt = system_prompt
         self.tool_description = tool_description
@@ -226,16 +169,6 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
         request: ModelRequest[ContextT],
         handler: Callable[[ModelRequest[ContextT]], ModelResponse[ResponseT]],
     ) -> ModelResponse[ResponseT] | AIMessage:
-        """Update the system message to include the todo system prompt.
-
-        Args:
-            request: Model request to execute (includes state and runtime).
-            handler: Async callback that executes the model request and returns
-                `ModelResponse`.
-
-        Returns:
-            The model call result.
-        """
         if request.system_message is not None:
             new_system_content = [
                 *request.system_message.content_blocks,
@@ -253,16 +186,6 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
         request: ModelRequest[ContextT],
         handler: Callable[[ModelRequest[ContextT]], Awaitable[ModelResponse[ResponseT]]],
     ) -> ModelResponse[ResponseT] | AIMessage:
-        """Update the system message to include the todo system prompt.
-
-        Args:
-            request: Model request to execute (includes state and runtime).
-            handler: Async callback that executes the model request and returns
-                `ModelResponse`.
-
-        Returns:
-            The model call result.
-        """
         if request.system_message is not None:
             new_system_content = [
                 *request.system_message.content_blocks,
@@ -279,22 +202,6 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
     def after_model(
         self, state: PlanningState[ResponseT], runtime: Runtime[ContextT]
     ) -> dict[str, Any] | None:
-        """Check for parallel write_todos tool calls and return errors if detected.
-
-        The todo list is designed to be updated at most once per model turn. Since
-        the `write_todos` tool replaces the entire todo list with each call, making
-        multiple parallel calls would create ambiguity about which update should take
-        precedence. This method prevents such conflicts by rejecting any response that
-        contains multiple write_todos tool calls.
-
-        Args:
-            state: The current agent state containing messages.
-            runtime: The LangGraph runtime instance.
-
-        Returns:
-            A dict containing error ToolMessages for each write_todos call if multiple
-            parallel calls are detected, otherwise None to allow normal execution.
-        """
         messages = state["messages"]
         if not messages:
             return None
@@ -303,11 +210,9 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
         if not last_ai_msg or not last_ai_msg.tool_calls:
             return None
 
-        # Count write_todos tool calls
         write_todos_calls = [tc for tc in last_ai_msg.tool_calls if tc["name"] == "write_todos"]
 
         if len(write_todos_calls) > 1:
-            # Create error tool messages for all write_todos calls
             error_messages = [
                 ToolMessage(
                     content=(
@@ -321,8 +226,6 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
                 for tc in write_todos_calls
             ]
 
-            # Keep the tool calls in the AI message but return error messages
-            # This follows the same pattern as HumanInTheLoopMiddleware
             return {"messages": error_messages}
 
         return None
@@ -331,37 +234,13 @@ class TodoListMiddleware(AgentMiddleware[PlanningState[ResponseT], ContextT, Res
     async def aafter_model(
         self, state: PlanningState[ResponseT], runtime: Runtime[ContextT]
     ) -> dict[str, Any] | None:
-        """Check for parallel write_todos tool calls and return errors if detected.
-
-        Async version of `after_model`. The todo list is designed to be updated at
-        most once per model turn. Since the `write_todos` tool replaces the entire
-        todo list with each call, making multiple parallel calls would create ambiguity
-        about which update should take precedence. This method prevents such conflicts
-        by rejecting any response that contains multiple write_todos tool calls.
-
-        Args:
-            state: The current agent state containing messages.
-            runtime: The LangGraph runtime instance.
-
-        Returns:
-            A dict containing error ToolMessages for each write_todos call if multiple
-            parallel calls are detected, otherwise None to allow normal execution.
-        """
         return self.after_model(state, runtime)
 
 
-# ───────────────────────────────────────── 以下是 Atlas 加的，上游没有
-
-
-#: 好几步（模型调用）没更新待办时提醒
 TODO_REMINDER_AFTER = 8
 
 
 def todo_reminder(state: Any, *, after: int = TODO_REMINDER_AFTER) -> str | None:
-    """待办提醒的内容（c4-model/agent/native-runtime/code-native-runtime-tools.html · TodoList）。
-
-    有没完成的事项、且已经 after 步没调 write_todos 时给出；上下文管理负责追加和控制总量。
-    """
     if not isinstance(state, dict):
         return None
     todos = state.get("todos")

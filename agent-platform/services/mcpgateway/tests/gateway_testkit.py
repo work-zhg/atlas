@@ -1,5 +1,3 @@
-"""MCP 网关测试的构造工具（不叫 helpers：避免与别处同名模块撞车）。"""
-
 from __future__ import annotations
 
 import itertools
@@ -25,17 +23,14 @@ from atlas_mcpgateway.errors import (
 )
 from atlas_ucclient import AuthzSnapshot
 
-#: 测试里的人（用户中心的 uid）
 ADMIN = "00000000-0000-7000-8000-00000000000a"
 ALICE = "00000000-0000-7000-8000-0000000000a1"
 BOB = "00000000-0000-7000-8000-0000000000b0"
 CAROL = "00000000-0000-7000-8000-0000000000c0"
 
 
-#: 没指定租户的请求都在这个租户里（conftest 的客户端默认带它）
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
-#: 用户 → 所属租户：登记在这里的人不在测试租户里（用户中心替身在别的租户里找不到他）
 USERS_ELSEWHERE: dict[str, str] = {}
 OPS_KEY = "test-ops-key"
 
@@ -49,7 +44,6 @@ def in_tenant(tenant: str, **headers: str) -> dict[str, str]:
 
 
 def ops_request(method: str, path: str, body: object = None) -> dict[str, Any]:
-    """运营中心的签名请求：→ httpx 的 request 参数（content、headers）。"""
     import json
     from uuid import uuid4
 
@@ -74,19 +68,8 @@ class _Row:
 
 
 class FakePermissions:
-    """用户中心的内存替身（实现 access/usercenter.py 的 UserCenter）。规则照用户中心：
-
-    - 数据对象第一次写授权不需要操作人，但必须至少有一条 OWNER；已经有授权再「第一次写」= 冲突
-    - 之后改授权，操作人要是这条数据的 Owner（或有这个编码的编码级 Owner）
-    - 批量写整批一起成功或失败；收回时已经不在的授权跳过
-    - 主体停用后对它一律「无权限」
-    - 授权快照：ADMIN 有 mcp:manage，其他人没有；人都在请求的租户里，除了 USERS_ELSEWHERE 里
-      登记过的（用户中心在别的租户里找不到他）。不受 down 影响、不计入 calls
-    """
-
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], list[_Row]] = {}
-        #: 编码级 OWNER（管理员）
         self.type_owners: dict[str, set[str]] = {DATA_SERVER: {ADMIN}, DATA_TOOL: {ADMIN}}
         self.users: dict[str, dict[str, Any]] = {
             ADMIN: {
@@ -118,7 +101,6 @@ class FakePermissions:
                 "status": "active",
             },
         }
-        #: 外部引用 → 主体 uid（Key 的主体，数字员工）
         self.subjects: dict[str, str] = {}
         self.down = False
         self.calls = 0
@@ -147,8 +129,6 @@ class FakePermissions:
             if c == code
             and any(r.subject == subject and rank[r.level] >= rank[level] for r in rows)
         )
-
-    # ── Permissions
 
     async def key_access(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
         self._check()
@@ -287,16 +267,11 @@ class FakePermissions:
         if uid in self.users:
             self.users[uid]["status"] = "active" if active else "disabled"
 
-    # ── 断言用
-
     def readers(self, code: str, data_id: str) -> set[str]:
         return {r.subject for r in self.objects.get((code, data_id), []) if r.level == "READ"}
 
     def owners_of(self, code: str, data_id: str) -> set[str]:
         return {r.subject for r in self.objects.get((code, data_id), []) if r.level == "OWNER"}
-
-
-# ───────────────────────────── 场景
 
 
 async def apply_user_key(client: Any, uid: str) -> dict[str, Any]:
@@ -344,7 +319,6 @@ async def grant(
 
 
 def mcp_client(app: Any, service: str, key: str | None, **headers: str) -> Any:
-    """FastMCP 客户端，经 ASGITransport 连进程内的网关（和 Atlas / Pod 里的 CLI 同一种客户端）。"""
     import httpx2
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport

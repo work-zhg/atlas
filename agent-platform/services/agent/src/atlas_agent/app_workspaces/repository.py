@@ -1,5 +1,3 @@
-"""AppWorkspaceRepository：app_workspace 表（c4-model/agent/code-workspace-app.html）。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -29,7 +27,6 @@ class AppWorkspaceRepository:
         )
 
     async def unreleased(self, space_uuids: Collection[UUID], app: str) -> list[AppWorkspace]:
-        """这几个里，这个应用登记的、还没释放的。"""
         return list(
             await self._session.scalars(
                 select(AppWorkspace).where(
@@ -41,7 +38,6 @@ class AppWorkspaceRepository:
         )
 
     async def add(self, space: AppWorkspace) -> bool:
-        """→ 登记上了没有；编号已被用（唯一约束）返回 False，调用方的事务不受影响。"""
         try:
             async with self._session.begin_nested():
                 self._session.add(space)

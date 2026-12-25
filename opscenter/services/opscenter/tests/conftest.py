@@ -1,12 +1,3 @@
-"""运营中心测试夹具。
-
-★ 不连数据库：mock_pg（infra-platform/testing）顶替 asyncpg 这一层，表放在内存里，每个用例前清空。
-★ 用户中心是真的（进程内的 ASGI 应用），验签名、建租户都走真实契约。
-★ 另有两个假的业务系统 alpha（租户生命周期 + 容量）、beta（租户生命周期）：用 atlas_opsapi 的
-  OpsGuard 验签名，记下被调了什么，可以让某一步失败几次、删除分几批。
-★ 后台任务不起（background=False）：测试里手动 sweeper.tick()，时间也由测试拨。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +16,6 @@ from atlas_servicekit import ErrorCatalog, install
 from fastapi import FastAPI, HTTPException, Request
 
 KEYS = {"usercenter": "key-uc", "alpha": "key-alpha", "beta": "key-beta", "opscenter": "key-ops"}
-#: 测试里登记的系统各自的运营模块
 MODULES = {"usercenter": "OpsUserCenter", "alpha": "OpsAlpha", "beta": "OpsBeta"}
 ALL_MODULES = ("OpsTenant", *MODULES.values())
 
@@ -61,7 +51,6 @@ async def _clean(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     monkeypatch.setenv("ATLAS_OPS_DATABASE_URL", mock_pg.URL)
     monkeypatch.setenv("ATLAS_UC_DATABASE_URL", mock_pg.URL)
     monkeypatch.setenv("ATLAS_UC_OPS_API_KEY", KEYS["usercenter"])
-    # 密码哈希故意做得慢；用例里只要算法对，不要慢
     monkeypatch.setattr(
         security, "_hasher", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
     )
@@ -78,9 +67,6 @@ async def _clean(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     _forget()
 
 
-# ───────────────────────────── 假的业务系统
-
-
 class Down(AppError):
     status_code = 503
     public = True
@@ -91,23 +77,15 @@ class Down(AppError):
 
 @dataclass
 class FakeSystem:
-    """一个声明了租户生命周期的业务系统（运营接口库的契约：创建、删除）：验签名，记下被调了什么。"""
-
     code: str
     calls: list[tuple[str, str]] = field(default_factory=list)
-    #: 某个动作先失败几次（503）：create / delete
     fail: dict[str, int] = field(default_factory=dict)
-    #: 某个动作被明确拒绝（409）
     reject: set[str] = field(default_factory=set)
-    #: 删除要几批才删完
     purge_batches: int = 1
-    #: 每一批删多久（秒）
     purge_takes_s: float = 0.0
-    #: 创建时收到的参数：{租户: 参数}
     created: dict[str, dict[str, Any]] = field(default_factory=dict)
     quotas: dict[str, dict[str, Any]] = field(default_factory=dict)
     idempotency: list[str | None] = field(default_factory=list)
-    #: 初始化项：[{code, name, default_on}]；做过的记在 setup_done（{租户: {项}}）
     setup_items: list[dict[str, Any]] = field(default_factory=list)
     setup_done: dict[str, set[str]] = field(default_factory=dict)
 
@@ -178,8 +156,6 @@ class FakeSystem:
 
 
 class Router(httpx.AsyncBaseTransport):
-    """按主机名把请求交给对应的进程内应用。"""
-
     def __init__(self, apps: dict[str, Any]) -> None:
         self._t = {host: httpx.ASGITransport(app=app) for host, app in apps.items()}
 
@@ -189,7 +165,7 @@ class Router(httpx.AsyncBaseTransport):
 
 @dataclass
 class World:
-    ops: Any  # FastAPI
+    ops: Any
     alpha: FakeSystem
     beta: FakeSystem
     sweeper: Any
@@ -228,11 +204,6 @@ async def world() -> AsyncIterator[World]:
 
 
 class Console:
-    """模拟经 API 网关进来的运营控制台：带网关验过访问 JWT 后写的身份头。
-
-    登录、CSRF 都在网关和用户中心，运营中心不管。
-    """
-
     def __init__(self, app: Any, user: UUID | None = None, tenant: UUID | None = None) -> None:
         headers = {"X-Caller-App": "gateway"}
         if user is not None and tenant is not None:
@@ -256,7 +227,6 @@ class Console:
 
 
 async def system_tenant() -> tuple[UUID, UUID]:
-    """用户中心里的系统租户（platform）和它的首个管理员 → (租户, 管理员)。已经有了就直接返回。"""
     from atlas_usercenter.db.models import Tenant, User
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
     from atlas_usercenter.kernel.audit import Actor
@@ -282,7 +252,6 @@ async def system_tenant() -> tuple[UUID, UUID]:
 
 
 async def uc_user(tenant: UUID, account: str) -> UUID:
-    """在用户中心的某个租户里建一个人。"""
     from atlas_usercenter import assembly
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
     from atlas_usercenter.kernel.audit import Actor
@@ -306,7 +275,6 @@ async def uc_user(tenant: UUID, account: str) -> UUID:
 
 
 async def grant(tenant: UUID, user: UUID, levels: dict[str, str], *, auditor: bool = False) -> None:
-    """在用户中心给人授运营模块（数据编码的「全部」级别），auditor 再授内置角色「运营审计员」。"""
     from atlas_usercenter.db.models import DataType, DataTypeAcl, Grant, Role
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
     from atlas_usercenter.kernel.tenancy import platform_scope, tenant_scope
@@ -335,14 +303,12 @@ async def grant(tenant: UUID, user: UUID, levels: dict[str, str], *, auditor: bo
 async def operator(
     app: Any, levels: dict[str, str], *, account: str | None = None, auditor: bool = False
 ) -> Console:
-    """系统租户里的一个运营人员（account 为空 = 首个管理员），授好模块后的控制台。"""
     tenant, admin = await system_tenant()
-    await app.state.catalog_sync.run()  # 运营中心的应用目录同步进用户中心，并给系统租户开通
+    await app.state.catalog_sync.run()
     user = await uc_user(tenant, account) if account else admin
     await grant(tenant, user, levels, auditor=auditor)
     return Console(app, user, tenant)
 
 
 async def admin_console(app: Any) -> Console:
-    """全部模块 Owner、能看审计的运营负责人（系统租户的首个管理员）。"""
     return await operator(app, dict.fromkeys(ALL_MODULES, "OWNER"), auditor=True)

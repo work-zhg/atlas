@@ -1,6 +1,5 @@
 "use client";
 
-/** 首页：去第一个有权限的菜单（每个人能看的模块不一样） */
 import { useAccess } from "@atlas/ops-ui";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";

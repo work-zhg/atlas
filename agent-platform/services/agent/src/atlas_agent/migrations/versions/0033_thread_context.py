@@ -24,7 +24,6 @@ down_revision: str | Sequence[str] | None = "0032_approval_call_key"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: thread 上那条「摘要与边界同时有或同时没有」的约束（迁移 0005 建的，名字带一层命名约定前缀）
 _THREAD_PAIR = "ck_thread_thread_summary_pair"
 _PAIR = "(summary IS NULL) = (summary_upto IS NULL)"
 
@@ -46,7 +45,6 @@ def upgrade() -> None:
         sa.Column("updated_at", TS_COL, nullable=False, server_default=now_default()),
         sa.PrimaryKeyConstraint("id", name="pk_thread_context"),
         sa.UniqueConstraint("thread_uuid", name="uk_thread_context_thread"),
-        # 命名约定会拼成 ck_thread_context_summary_pair（与模型一致），这里只给短名
         sa.CheckConstraint(_PAIR, name="summary_pair"),
     )
     failures = (
@@ -60,7 +58,6 @@ def upgrade() -> None:
         f"failure_count) SELECT thread_uuid, summary, summary_upto, compact_count, {failures} "
         f"FROM thread WHERE summary IS NOT NULL OR compact_count > 0 OR {failures} > 0"
     )
-    # 原生 SQL 按真名删：drop_constraint 会再套一层命名约定（见 0010）
     op.execute(f"ALTER TABLE thread DROP CONSTRAINT {_THREAD_PAIR}")
     op.drop_column("thread", "context_state")
     op.drop_column("thread", "summary_upto")

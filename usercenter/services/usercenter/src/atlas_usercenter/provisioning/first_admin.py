@@ -1,8 +1,3 @@
-"""首个管理员：建根部门、建人、授超级管理员、设为负责人；开通应用时授应用登记的管理员角色。
-
-运营开通、自助注册、首次部署、系统租户都走这一份，几条路开出来的首个管理员一样。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -36,10 +31,6 @@ class FirstAdmin:
     async def create(
         self, t: Tenant, spec: AdminSpec, *, root_name: str, **detail: Any
     ) -> tuple[User, str | None]:
-        """→ (他, 临时密码)；自己设了密码的没有临时密码。
-
-        detail 记进授权的审计，标出是哪条路建的。
-        """
         with tenant_scope(self.session, t.uuid):
             org = assembly.org(self.session, self.actor)
             root = await org.root() or await org.create_root(root_name)
@@ -72,7 +63,6 @@ class FirstAdmin:
 
     @staticmethod
     def activated(user: User) -> bool:
-        """激活了 = 密码已经是他自己的（改过临时密码，或自助注册时自己设的）：补发会替掉它。"""
         return user.last_login_at is not None or user.activated_at is not None
 
     async def reissue(self, t: Tenant, user: User) -> str:
@@ -81,8 +71,6 @@ class FirstAdmin:
         return temp
 
     async def grant_app_roles(self, t: Tenant, apps: Sequence[App]) -> None:
-        """把应用登记的「租户管理员角色」授给他。应用没登记、他已经不在或停用了，就不授；
-        已经授过不重复授。"""
         role_ids = [a.tenant_admin_role_uuid for a in apps if a.tenant_admin_role_uuid is not None]
         if not role_ids or t.admin_uuid is None:
             return

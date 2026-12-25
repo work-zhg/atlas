@@ -1,10 +1,3 @@
-"""日志查询的入口与运维命令（kubectl exec 进 Pod 里跑）。
-
-python -m atlas_logquery serve       查日志、运营接口（默认 :8160）
-python -m atlas_logquery migrate     升级日志查询库（本服务的表，和运营接口库、应用配置库的表）
-python -m atlas_logquery params | config | openapi    见 atlas_servicekit/service.py
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

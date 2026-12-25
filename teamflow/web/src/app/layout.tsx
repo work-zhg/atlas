@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import "@ant-design/v5-patch-for-react-19";
 
 import { Providers } from "@/lib/providers";
-// Atlas 的设计变量（和 Atlas 同一套浅色）：页面和对话组件共用
 import "@atlas/ui/src/theme/tokens.css";
 import "./globals.css";
 

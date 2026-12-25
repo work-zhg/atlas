@@ -1,10 +1,3 @@
-"""沙箱回收的「活会话」口径（ThreadRepository.live_ids，维护者的孤儿回收用）。
-
-★ 归档的会话不算活：task 的 fresh=true 丢弃的子会话不会再被复用，它的 ACP Pod 不回收就一直占着
-  配额（2026-10-20 服务器上试跑时一轮留下了 3 个）。但归档了还有 run 没跑完的要算活 —— 回收它的
-  沙箱等于把正在跑的那一轮掐掉。
-"""
-
 from __future__ import annotations
 
 from atlas_agent.db.models import Agent, AgentVersion
@@ -33,9 +26,7 @@ async def test_archived_threads_are_not_live_unless_a_run_is_unfinished() -> Non
         done = await threads.create(agent_id=aid, title="归档且跑完了", created_by=USER)
         for t in (dropped, busy, done):
             await threads.archive_subagent(t)
-        await runs.create(
-            thread_id=busy.thread_uuid, agent_version_id=version
-        )  # 新建的 run 是 queued
+        await runs.create(thread_id=busy.thread_uuid, agent_version_id=version)
         finished = await runs.create(thread_id=done.thread_uuid, agent_version_id=version)
         finished.status = "succeeded"
         await s.commit()

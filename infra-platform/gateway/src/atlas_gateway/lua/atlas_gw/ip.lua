@@ -1,4 +1,3 @@
--- 网段匹配（登录失败封禁的白名单）：IPv4 / IPv6 的 CIDR。白名单只在要封、要记的时候才查，不在热路径上。
 local bit = require "bit"
 
 local _M = {}
@@ -23,7 +22,6 @@ local function v6(s)
   if not s:find(":", 1, true) then
     return nil
   end
-  -- 末尾是 IPv4（::ffff:1.2.3.4）：先换成两组十六进制
   local head, tail4 = s:match("^(.*:)(%d+%.%d+%.%d+%.%d+)$")
   if head then
     local b = v4(tail4)
@@ -79,12 +77,10 @@ local function v6(s)
   return out
 end
 
--- "1.2.3.4" / "::1" → 字节数组（4 或 16 个），不合法返回 nil
 function _M.parse(s)
   return v4(s) or v6(s)
 end
 
--- ["10.0.0.0/8", "2001:db8::/32", "203.0.113.7"] → 编译好的网段；有不合法的直接报错（渲染时已校验过）
 function _M.compile(list)
   local nets = {}
   for _, cidr in ipairs(list or {}) do

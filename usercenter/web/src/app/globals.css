@@ -1,5 +1,3 @@
-/* 设计变量（:root）在共享包 @atlas/ui 的 theme/tokens.css，由 layout.tsx 引入。 */
-
 *,
 *::before,
 *::after {
@@ -42,7 +40,6 @@ body {
   border-radius: var(--r-sm);
 }
 
-/* ---------- 页面骨架：标题 + 右侧主操作，内容最宽 1280 居中（同 Atlas） ---------- */
 .uc-page {
   max-width: 1280px;
   margin: 0 auto;
@@ -79,7 +76,6 @@ body {
   font-size: 12px;
 }
 
-/* 左栏（树 / 列表）+ 右侧详情 */
 .uc-split {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -113,7 +109,6 @@ body {
   flex: 1;
 }
 
-/* 列表项（角色、选人） */
 .uc-li {
   display: flex;
   align-items: center;
@@ -150,11 +145,6 @@ body {
   padding: 10px 10px 4px;
 }
 
-/*
- * 勾选项（授予角色 / 岗位、岗位的默认角色）：整行可点、悬停有底色。
- * ★ antd 的复选框是 align-self: center，说明一换行就对着整块居中、跟名称错开 —— 改为对齐第一行。
- * ★ 已授予的项禁用，但文字不置灰（antd 默认置灰），靠「已授予」标签区分。
- */
 .uc-opt.ant-checkbox-wrapper {
   display: flex;
   align-items: flex-start;
@@ -179,7 +169,6 @@ body {
   color: inherit;
 }
 
-/* 三格摘要（部门信息） */
 .uc-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -209,12 +198,10 @@ body {
   font-weight: 600;
 }
 
-/* 部门名长的时候折行，不撑出卡片 */
 .uc-stat .v .ant-tag {
   white-space: normal;
 }
 
-/* 方形图标（应用、部门、数字员工） */
 .uc-sq {
   display: inline-grid;
   place-items: center;
@@ -223,8 +210,6 @@ body {
   color: var(--primary);
 }
 
-/* 人：圆形头像 */
-/* 只显示一次的凭据 */
 .uc-once {
   background: var(--bg-side);
   border: 1px solid var(--line);

@@ -1,11 +1,3 @@
-"""表的公共部分：DeclarativeBase、主键约定、时间戳。各领域的表在自己的包里（teams/models.py …）。
-
-主键约定：`id` 自增主键只在库内使用；`uuid` 逻辑主键（Python 侧生成 uuid7），表间引用的列叫
-xxx_uuid，对外（接口、链接）一律用 uuid。
-★ 业务表都继承 atlas_tenancy.TenantOwned（多一列 tenant_uuid，查询按当前租户自动过滤）；
-  流程市场的表和通知器的游标不属于任何租户，不继承。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -19,7 +11,6 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 __all__ = ["ArchiveStatus", "Audited", "Base", "Keys", "Stamped"]
 
-#: 团队、项目、模板：在用 / 归档了（列表里不显示，数据都在）
 type ArchiveStatus = Literal["active", "archived"]
 
 NAMING_CONVENTION = {
@@ -45,8 +36,6 @@ class Stamped:
 
 
 class Audited(Stamped):
-    """可改的表：谁最后改的、什么时候，加乐观锁版本。"""
-
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow, nullable=False
     )

@@ -1,8 +1,3 @@
-"""持久指令（doc/context-management-design.html §10）：个人 / 租户两层，运行时每轮读取。
-
-★ 开发与测试共用一个库：个人指令用一次性的用户、测完删掉；租户指令每个租户一份，测完恢复原样。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -32,7 +27,6 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
 
 @pytest.fixture
 async def users(fake_user_center: FakeUC) -> AsyncIterator[dict[str, str]]:
-    """一次性的用户：member 只能对话，admin 另有 settings:manage。测完删掉他们的个人指令。"""
     made = {
         "member": fake_user_center.add("member", ["chat:use"]),
         "admin": fake_user_center.add("admin", ["chat:use", "settings:manage"]),
@@ -78,7 +72,6 @@ async def test_personal_instructions_are_per_user(
     assert (await client.get("/v1/instructions/me", headers=admin)).json()["content"] == ""
     r = await client.put("/v1/instructions/me", json={"content": "  改了  "}, headers=member)
     assert r.json()["content"] == "改了"
-    # 每层有长度上限
     r = await client.put("/v1/instructions/me", json={"content": "x" * 10_001}, headers=member)
     assert r.status_code == 422
 
@@ -92,13 +85,11 @@ async def test_tenant_needs_settings_manage_and_reaches_runtime(
     assert r.status_code == 403
     r = await client.put("/v1/instructions/tenant", json={"content": "遵守合规"}, headers=admin)
     assert r.status_code == 200, r.text
-    # 租户指令本租户的人都可读
     assert (await client.get("/v1/instructions/tenant", headers=member)).json()[
         "content"
     ] == "遵守合规"
     await client.put("/v1/instructions/me", json={"content": "简洁回答"}, headers=member)
 
-    # 运行时：租户在前、个人在后（后面的优先）；别人的个人指令不会混进来
     text = await load_instructions(get_sessionmaker(), None, UUID(users["member"]))
     assert text.index("遵守合规") < text.index("简洁回答")
     text = await load_instructions(get_sessionmaker(), None, users["admin"])

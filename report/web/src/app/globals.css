@@ -1,6 +1,3 @@
-/* 设计变量（:root）在共享包 @atlas/ui 的 theme/tokens.css，由 layout.tsx 引入。
- * 样子对着原型 agent-platform/doc/prototype/report.html。类名都以 rp- 开头。 */
-
 *,
 *::before,
 *::after {
@@ -43,7 +40,6 @@ a {
   text-decoration: none;
 }
 
-/* ---------- 骨架：顶栏 + 下面（左侧栏 + 内容） ---------- */
 .rp-app {
   height: 100vh;
   display: flex;
@@ -325,7 +321,6 @@ a {
   color: var(--primary-text);
 }
 
-/* ---------- 看板 ---------- */
 .rp-filterbar {
   display: flex;
   align-items: center;
@@ -491,7 +486,6 @@ a {
   cursor: help;
 }
 
-/* ---------- 编辑器 ---------- */
 .rp-editor {
   display: grid;
   grid-template-columns: 240px 300px minmax(0, 1fr) 316px;
@@ -664,7 +658,6 @@ a {
   color: var(--fg-3);
 }
 
-/* 开关、色块不要被网格拉满一行 */
 .rp-props > .ant-switch,
 .rp-props > .ant-segmented {
   justify-self: start;
@@ -690,7 +683,6 @@ a {
   outline-offset: 1px;
 }
 
-/* ---------- 数据集、分析库 ---------- */
 .rp-ds-row {
   display: flex;
   align-items: center;
@@ -716,7 +708,6 @@ a {
   flex: none;
 }
 
-/* ---------- 指标表达式编辑器 ---------- */
 .rp-expr {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr) 230px;
@@ -857,7 +848,6 @@ a {
   display: inline-block;
 }
 
-/* ---------- 数据集详情 ---------- */
 .rp-row-bad > td {
   background: var(--danger-soft) !important;
 }
@@ -890,7 +880,6 @@ a {
   color: #92400e;
 }
 
-/* ---------- 打印 / 存成 PDF：只留看板本身 ---------- */
 @media print {
   .rp-top,
   .rp-side,
@@ -917,7 +906,6 @@ a {
   }
 }
 
-/* 图标按钮（标题旁的收藏、侧栏收起） */
 .rp-icon-btn {
   border: 0;
   background: none;
@@ -943,7 +931,6 @@ a {
   color: var(--primary);
 }
 
-/* 侧栏收起后留一条窄栏放展开按钮 */
 .rp-side-rail {
   width: 44px;
   flex: none;
@@ -962,7 +949,6 @@ a {
   max-width: 560px;
 }
 
-/* 看板编辑：标题直接在工具栏里改 */
 .rp-title-input {
   font-size: 18px;
   font-weight: 650;
@@ -975,7 +961,6 @@ a {
   background: var(--bg-1);
 }
 
-/* 指标编辑器的函数列表：点一下插入 */
 .rp-fn {
   display: flex;
   flex-direction: column;
@@ -995,7 +980,6 @@ a {
   background: var(--primary-soft);
 }
 
-/* 分析库：左边列表、右边详情 */
 .rp-master {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);

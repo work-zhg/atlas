@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * MCP 服务列表：按「和我的关系」筛（我能用的 / 我管理的 / 全部），卡片点进详情页。
- *
- * ★ 公开服务谁都能用；私有服务要有人给你的 Key 授权（可以细到工具）。管理员能接入新服务。
- */
 import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, Icon, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Input, Modal, Radio, Segmented, Skeleton, Tag } from "antd";
 import { useRouter } from "next/navigation";
@@ -40,7 +35,6 @@ import {
   emptyConnection,
 } from "./McpForms";
 
-/** MCP 各页共用：先拿到「我」在网关上的身份，拿不到就整页报错 */
 export function GwGate({ children }: { children: (me: GwMe) => ReactNode }) {
   const meQ = useGwMe();
   if (meQ.error) {
@@ -64,7 +58,6 @@ export function McpPage() {
   return <GwGate>{(me) => <ServicesList me={me} />}</GwGate>;
 }
 
-/** 当前用户的权限：所有者；或他的 Key 能用到什么 */
 export function MyAccess({ s }: { s: GwService }) {
   if (s.my.owner) return <Tag color="gold">我管理的</Tag>;
   switch (s.my.scope) {
@@ -183,8 +176,6 @@ function ServicesList({ me }: { me: GwMe }) {
   );
 }
 
-// ═══════════════════════════════════════════════ 登记
-
 const DISCOVER_LABEL: Record<GwKind, { button: string; hint: string; first: string }> = {
   mcp: { button: "连接并读取工具", hint: "连上服务，读取它提供的工具", first: "请先连接并读取工具" },
   rest: { button: "解析 OpenAPI", hint: "读取接口定义，每个操作转成一个工具", first: "请先解析 OpenAPI" },
@@ -208,7 +199,6 @@ function RegisterModal({ onClose, onCreated }: { onClose: () => void; onCreated:
   const [picked, setPicked] = useState<string[]>([]);
   const manual = kind === "rest" && connection.source === "manual";
 
-  // 连接、凭据、描述文件变了：之前的发现结果作废
   const stale = () => {
     setFound(null);
     setPicked([]);

@@ -1,6 +1,5 @@
 "use client";
 
-/** 默认智能体：首页输入框默认用它（租户设置 tenant.default_agent，改要 settings:manage）。 */
 import { errorText } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Card, Modal, Select, Space } from "antd";
 import Link from "next/link";
@@ -13,7 +12,6 @@ import { avatarBackground, avatarLetter } from "@/features/agents/avatar";
 import { seedGeneralAgent, type SeedResult } from "@/features/settings/seedGeneral";
 import { useQueryClient } from "@tanstack/react-query";
 
-/** 一键创建通用助手（租户设置、新租户引导共用） */
 export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: SeedResult) => void }) {
   const { message } = AntdApp.useApp();
   const modelsQ = useModels();
@@ -21,7 +19,6 @@ export function SeedModal({ open, onClose }: { open: boolean; onClose: (r?: Seed
   const models = (modelsQ.data?.data ?? []).filter((m) => m.selectable !== false);
   const [model, setModel] = useState<string>();
   const [busy, setBusy] = useState(false);
-  // 默认选此刻能用的（排第一的可能线路全挂了）
   const picked = model ?? (models.find((m) => m.is_available) ?? models[0])?.model;
   return (
     <Modal
@@ -68,7 +65,6 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
   const [seeding, setSeeding] = useState(false);
   const [result, setResult] = useState<SeedResult>();
   const current = defaultQ.data;
-  // 默认智能体的模型此刻用不了：首页第一句话就会失败（产品走查 2026-12-17 #1），在这里提醒管理员
   const currentModels = useModels({ agentId: current?.id });
   const currentModel = current ? currentModels.data?.data.find((m) => m.model === current.model) : undefined;
   const modelDown = canManage && currentModel !== undefined && !currentModel.is_available;

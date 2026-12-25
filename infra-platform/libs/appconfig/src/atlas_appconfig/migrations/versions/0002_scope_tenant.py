@@ -37,7 +37,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 租户的值（不是系统值的那些行）和它们的修订都丢掉：旧版本没有地方放它们
     t = sa.table(
         "app_config", sa.column("config_uuid", UUIDType), sa.column("tenant_uuid", UUIDType)
     )

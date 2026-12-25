@@ -1,9 +1,3 @@
-"""大模型客户端：OpenAI 兼容接口 + 结果缓存。
-
-★ 裁判调用按（模型, 消息, 参数）的哈希缓存在 SQLite：重新判分、调整报告时不重复花钱。
-  生成调用不缓存 —— 生成结果已经落在运行目录的原始结果里，断点续跑靠那份文件。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -104,7 +98,6 @@ class LlmClient:
     async def chat_json(
         self, model: str, messages: list[dict[str, str]], **kw: Any
     ) -> dict[str, Any]:
-        """要求返回 JSON；解析失败重试一次。"""
         for attempt in range(2):
             res = await self.chat(model, messages, json_mode=True, cache=attempt == 0, **kw)
             text = (

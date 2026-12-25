@@ -1,17 +1,3 @@
-"""调用编排（c4-model/modelgateway/code-gateway-invocation.html）：一次调用的流程，自己不含规则。
-
-    读共同信息 → 准入与预算 → 查能力 → 按入口筛线路 → 扣每分钟配额 → 选线路 → 按线路算参数 → 发出
-    → 等第一段内容（提交点）→ 读一段写一段 → 记用量、累加花费
-
-★ 提交点是「第一段内容到了」，不是上游返回 200：之前出的错（包括 200 之后流里来的过载）照样换线路，
-  调用方只看到保活注释；之后出的错只能在流里报错结束。
-★ 跨多次尝试设有总首字截止时间（total_first_content_s），防止 4 条慢线路叠加挂住数十分钟；
-  提交之后两段之间若上游长考（如拼大工具参数），按 keepalive_s 持续写保活注释防反向代理断连，
-  超过 idle_s 才判卡住中断。
-★ 网关已经换过线路仍然失败时，告诉 SDK 不要再重试（官方 SDK 认 x-should-retry: false）；
-  只有一条线路（没换成）时不说，交给 SDK 重试。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -62,7 +48,6 @@ MSG_INTERRUPTED = "回答中断了，请重试"
 @dataclass(frozen=True)
 class Timeouts:
     first_content_s: float = 600.0
-    #: 跨多次换线路等待第一段内容的总上限；None = 默认按 1.5 倍 first_content_s 封顶
     total_first_content_s: float | None = None
     idle_s: float = 300.0
     keepalive_s: float = 15.0
@@ -85,7 +70,6 @@ class Attempt:
     message: str = ""
     first_content_ms: int | None = None
     dropped: list[str] = field(default_factory=list)
-    #: 按写法渲染参数时的说明、实际写进上游请求的参数字段
     param_notes: tuple[str, ...] = ()
     sent_params: dict[str, Any] = field(default_factory=dict)
 
@@ -105,8 +89,6 @@ class Attempt:
 
 @dataclass
 class Call:
-    """一次调用从进门到结束的全部事实；计量按它算费用、写调用记录。"""
-
     entry: Entry
     interface: Interface
     call_uuid: UUID = field(default_factory=uuid7)
@@ -114,7 +96,6 @@ class Call:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     summary: RequestSummary | None = None
     grant: Grant | None = None
-    #: 这个入口能走的线路（不转换的入口只留同格式的）
     routes: list[Route] = field(default_factory=list)
     attempts: list[Attempt] = field(default_factory=list)
     committed: bool = False
@@ -136,8 +117,6 @@ class Call:
 
     @property
     def session_key(self) -> str | None:
-        """对话带了会话标识按会话粘连；个人 Key 未带标识时按 Key 粘连；
-        客户端无会话调用与向量、重排返回 None，走加权随机负载均衡。"""
         if self.interface is not Interface.CHAT:
             return None
         if self.summary and self.summary.session_key:
@@ -149,8 +128,6 @@ class Call:
 
 @dataclass
 class Answer:
-    """给入口的结果：流式时是逐段的字节，非流式时是整个回答体。"""
-
     status: int = 200
     body: bytes | None = None
     stream: AsyncGenerator[bytes] | None = None
@@ -158,8 +135,6 @@ class Answer:
 
 
 class ErrorMapper:
-    """把各种失败归成统一的类别和给用户的话。"""
-
     @staticmethod
     def from_failures(
         call: Call,
@@ -205,9 +180,6 @@ class ErrorMapper:
             return GatewayError(
                 ErrorCategory.NO_ROUTE, MSG_NO_ROUTE, no_retry=True, detail=last.message
             )
-        # ★ 只有真的换过线路才叫 SDK 别重试：只有一条线路时网关一次也没换成，
-        #   同一线路的偶发失败（空流、过载）交给 SDK 退避重试
-        #   （2026-11-20 MiniMax 偶发空流，单线路直接回「别重试」，长任务整个失败）
         switched = len(failures) > 1
         if last.outcome == "timeout":
             return GatewayError(
@@ -219,7 +191,6 @@ class ErrorMapper:
 
     @staticmethod
     def rejected(failure: UpstreamFailure) -> GatewayError:
-        """上游说这个请求不行（换线路也没用）：太长的单独一类，其余原样返回上游的错误体。"""
         _, message = _upstream_message(failure)
         if failure.kind is FailureKind.CONTEXT_LENGTH_EXCEEDED:
             return GatewayError.context_length_exceeded(
@@ -251,22 +222,15 @@ def _outcome(failure: UpstreamFailure) -> str:
 
 
 class StreamCommitPump:
-    """流式回答的提交点：第一段正文、思考或工具调用出现之前，一个字节的内容都不写出去——这时失败还能换
-    线路；之后读一段写一段，不能再换。两边空等时都定期发 `: keepalive`。"""
-
     def __init__(self, call: Call, upstream: UpstreamCall, timeouts: Timeouts) -> None:
         self._call = call
         self._pieces = upstream.pieces().__aiter__()
         self._t = timeouts
-        #: 提交前压着的段（message_start 等），提交时一起写出
         self._held: list[bytes] = []
-        #: 提交前失败了：由调用方决定换不换线路
         self.failure: UpstreamFailure | None = None
-        #: 提交后断了：只能在流里发错误事件
         self.error: GatewayError | None = None
 
     async def wait_before_commit(self, timeout_s: float) -> AsyncGenerator[bytes]:
-        """等到第一段内容，或者 failure。只会写出保活注释。"""
         deadline = time.monotonic() + timeout_s
         while self.failure is None:
             task = asyncio.ensure_future(self._pieces.__anext__())
@@ -309,7 +273,6 @@ class StreamCommitPump:
                 break
 
     async def pump_after_commit(self) -> AsyncGenerator[bytes]:
-        """压着的先写出，再把剩下的逐段透传；断了看 error。"""
         for data in self._held:
             yield data
         while True:
@@ -343,7 +306,7 @@ class StreamCommitPump:
             self._absorb(piece)
             if piece.info.failure is not None:
                 self.error = ErrorMapper.interrupted(piece.info.failure.message)
-                if piece.data:  # 上游的错误事件本身已经是入口格式，原样转出
+                if piece.data:
                     yield piece.data
                     self.error.detail += "（已转给调用方）"
                     self._call.error, self._call.status = self.error, "interrupted"
@@ -371,8 +334,6 @@ class Invocation:
         timeouts: Timeouts | Callable[[], Timeouts] | None = None,
         background: Background | None = None,
     ) -> None:
-        """timeouts 给函数时每次调用都取一次：超时是系统参数，运营中心改了下一次调用就用新的。
-        background：记花费、释放并发格在这里面做，停机时等它们做完。"""
         self.admission = admission
         self.capability = capability
         self.routing = routing
@@ -386,8 +347,6 @@ class Invocation:
         t = self._timeouts
         return t() if callable(t) else t
 
-    # ── 入口 ───────────────────────────────────────────────────────────
-
     async def call(
         self,
         entry: Entry,
@@ -396,7 +355,6 @@ class Invocation:
         body: Mapping[str, Any],
         headers: Mapping[str, str],
     ) -> Answer:
-        """跑一次调用。流式时返回逐段的字节（第一段之前的错误直接抛 GatewayError）。"""
         call = Call(entry, interface)
         call.summary = self.fmt.read(entry, body, headers, interface)
         try:
@@ -419,8 +377,6 @@ class Invocation:
         if call.summary.stream:
             return Answer(stream=self._stream(call, body, headers), headers=_stream_headers())
         return await self._once(call, body, headers)
-
-    # ── 非流式 ─────────────────────────────────────────────────────────
 
     async def _once(
         self, call: Call, body: Mapping[str, Any], headers: Mapping[str, str]
@@ -472,13 +428,9 @@ class Invocation:
             self._finish(call, err)
             raise
 
-    # ── 流式 ───────────────────────────────────────────────────────────
-
     async def _stream(
         self, call: Call, body: Mapping[str, Any], headers: Mapping[str, str]
     ) -> AsyncGenerator[bytes]:
-        """逐段的字节。还没写出任何东西时出错就抛 GatewayError（入口回正常的错误状态码），
-        写出过（哪怕只是保活注释）就只能在流里发错误事件。"""
         assert call.grant and call.summary
         routes = call.routes
         tried: set[UUID] = set()
@@ -525,7 +477,6 @@ class Invocation:
                     error = ErrorMapper.rejected(exc.failure)
                     break
 
-                # ── 提交点之前：压住不含内容的段，等第一段内容；定期发保活注释
                 pump = StreamCommitPump(call, upstream, self.t)
                 async with aclosing(pump.wait_before_commit(attempt_timeout)) as waiting:
                     async for data in waiting:
@@ -539,7 +490,6 @@ class Invocation:
                     error = ErrorMapper.rejected(pump.failure)
                     break
 
-                # ── 提交：压着的连同第一段一起写出，之后读一段写一段（长间隔期间持续发保活注释）
                 call.commit(attempt)
                 attempt.outcome = "ok"
                 sent = True
@@ -564,7 +514,6 @@ class Invocation:
             raise
         finally:
             if not completed and call.error is None:
-                # 调用方断开（写失败、生成器被关掉）：不再计费，记成中途中断
                 call.error = ErrorMapper.interrupted("调用方断开了")
                 call.status = "interrupted" if call.committed else "error"
             if upstream is not None:
@@ -574,12 +523,9 @@ class Invocation:
                     logger.debug("关上游连接失败", exc_info=True)
             self._finish(call, call.error)
 
-    # ── 数 token（Claude Code 会调） ───────────────────────────────────
-
     async def count_tokens(
         self, entry: Entry, secret: str | None, body: Mapping[str, Any], headers: Mapping[str, str]
     ) -> dict[str, Any]:
-        """有 Anthropic 地址的线路转给上游数；没有就按字符估算。不计费、不扣 RPM、不写记录。"""
         summary = self.fmt.read(entry, body, headers, Interface.CHAT)
         grant = await self.admission.admit(secret, summary.model, Interface.CHAT, consume_rpm=False)
         TenantScope.bind(grant.tenant_uuid)
@@ -595,8 +541,6 @@ class Invocation:
             except UpstreamError:
                 logger.info("上游数 token 失败，改为估算", exc_info=True)
         return {"input_tokens": summary.approx_input_tokens, "estimated": True}
-
-    # ── 小步骤 ─────────────────────────────────────────────────────────
 
     def _first_timeout(self, route: Route) -> float:
         return route.account.first_content_timeout_s or self.t.first_content_s
@@ -631,7 +575,6 @@ class Invocation:
         return upstream
 
     async def _failed(self, attempt: Attempt, failure: UpstreamFailure) -> bool:
-        """记下这次尝试失败、交给线路判断；返回要不要换下一条线路。"""
         attempt.outcome = _outcome(failure)
         attempt.message = failure.message
         verdict = await self.routing.report(attempt.route, failure)
@@ -645,7 +588,6 @@ class Invocation:
         return verdict.switch
 
     def _finish(self, call: Call, error: GatewayError | None = None) -> None:
-        """记用量、累加花费、写调用记录。不 await 数据库：记录进队列，花费在后台加。"""
         if error is not None and call.error is None:
             call.error = error
             call.status = "interrupted" if call.committed else "error"
@@ -661,7 +603,7 @@ class Invocation:
         price = grant.model.price if grant else None
         cost = self.metering.settle(usage, price) if price else Decimal(0)
         if grant is None:
-            return  # 没认出是谁（Key 无效）：没有租户可记
+            return
         if grant.market_lease is not None:
             with TenantScope.isolated():
                 self._background.spawn(self.admission.release(grant), name="释放市场模型的并发格")
@@ -692,7 +634,6 @@ class Invocation:
 
 
 def _notes(call: Call) -> dict[str, Any]:
-    """调用记录里的说明：收到的参数、实际发出的参数字段、去掉了哪些以及原因（排查「为什么没关思考」）。"""
     notes: dict[str, Any] = {}
     if call.summary is not None and call.summary.params:
         notes["params_in"] = dict(call.summary.params)

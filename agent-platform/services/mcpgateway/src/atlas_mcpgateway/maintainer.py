@@ -1,12 +1,3 @@
-"""维护任务：定期重新拉取 MCP 代理的工具定义；KMS 轮换以后把旧版本的密文换新。
-
-多实例各跑一个；谁领到（服务目录 claim_due 写租约）谁拉，一个服务同一时间只有一个实例在拉。
-定时是定时任务库 atlas_jobs 的实例任务（ToolRefresh、KmsRewrap）：循环、出错隔离、停机交给库，
-运行情况在运营接口 /ops/v1/jobs 看。
-
-★ 换新（KmsRewrap）每天一次、每个副本都跑：已经是主版本的 KMS 原样返回，重复跑只是多问几次 KMS。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -36,10 +27,6 @@ async def refresh_due(
     uc: UserCenter,
     upstream: UpstreamGateway,
 ) -> list[str]:
-    """拉一轮到期的服务，返回拉了哪些。每个服务一个事务：一个出错不影响别的。
-
-    ★ 跨租户巡检的固定写法：在系统范围里领（只拿服务名和租户），逐个进入服务所属的租户去拉。
-    """
     sessionmaker = get_sessionmaker()
     with TenantScope.system(SystemReason.SWEEP):
         async with sessionmaker() as session:
@@ -77,7 +64,6 @@ class ToolRefresh(Job):
 
 
 async def rewrap_secrets(kms: KmsClient) -> int:
-    """上游凭据、智能体 Key 原文：旧版本加密的换成主版本的（明文不出 KMS）。→ 换了几条。"""
     job = RewrapJob(kms)
     sessionmaker = get_sessionmaker()
     changed = 0
@@ -106,7 +92,7 @@ async def rewrap_secrets(kms: KmsClient) -> int:
             await session.commit()
 
     await TenantSweep.each(fetch, handle)
-    async with sessionmaker() as session:  # 平台服务不属于任何租户
+    async with sessionmaker() as session:
         changed += await _rewrap(job, session, McpPlatformService, "credential_secret_kms")
         await session.commit()
     return changed

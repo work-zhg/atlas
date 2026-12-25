@@ -1,8 +1,3 @@
-"""技能列表的摘要：最新一版、待审查的上传、是不是我的。
-
-不连数据库：仓储用假的；目录里建库、清表的夹具在这里换成空的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator

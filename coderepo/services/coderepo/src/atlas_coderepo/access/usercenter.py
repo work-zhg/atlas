@@ -1,14 +1,3 @@
-"""UserCenterGateway：本服务里唯一调用户中心的地方（防腐层，c4-model/coderepo/code-access.html）。
-
-    授权快照     能不能用「代码仓库」、所属租户、是否停用
-    实例级别     「代码仓库实例」编码级 + 逐个实例
-    成员目录     人、数字员工、部门；一批人（含已停用的）一次取
-    数据对象     接入实例时登记（接入人是 Owner）、断开时删掉
-
-★ 以本应用的身份调（X-Caller-App: coderepo），带上租户和操作人（X-Tenant-Id、X-Uid）。内网免令牌。
-★ 错误口径：不在这个租户 / 不存在 → 401；企业没开通 → 403；不可达、5xx → 503，一律不放行。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -67,8 +56,6 @@ class UserCenterGateway:
     def _as(self, tenant: UUID, uid: str | None = None) -> UserCenterClient:
         return self._client.acting(identity_headers(self.app_code, tenant, uid))
 
-    # ── 授权快照与实例级别
-
     async def snapshot(self, uid: str, tenant: UUID) -> AuthSnapshot:
         client = self._as(tenant, uid)
         try:
@@ -91,7 +78,6 @@ class UserCenterGateway:
         )
 
     async def _levels(self, client: UserCenterClient, uid: str) -> tuple[Level, dict[UUID, Level]]:
-        """一次取齐：编码级授权（「全部实例」）+ 授给单个实例的。"""
         found = await client.accessible_by(self.data_code, uid)
         levels: dict[UUID, Level] = {}
         for data_id, level in found.items.items():
@@ -101,35 +87,25 @@ class UserCenterGateway:
                 logger.warning("「代码仓库实例」里有不是实例编号的数据：%s", data_id)
         return Level.of(found.type_level), levels
 
-    # ── 成员目录
-
     async def users(self, tenant: UUID) -> list[UserInfo]:
-        """本租户（应用范围内）未停用的人和数字员工。"""
         return await self._as(tenant).all_users(types="human,digital")
 
     async def user(self, uid: str, tenant: UUID) -> UserDetail | None:
-        """单个用户（含已停用的）。不存在、不在这个租户 → None。"""
         return await self._as(tenant).user(uid)
 
     async def users_by_ids(self, tenant: UUID, uids: list[str]) -> list[UserInfo]:
-        """一批用户（含已停用的），一次取回；查不到的不在结果里。没有部门路径，只有部门 id。"""
         return list((await self._as(tenant).users(uids)).values())
 
     async def depts(self, tenant: UUID) -> list[DeptInfo]:
-        """部门名只是给人看的：取不到就不显示，不挡成员列表。"""
         try:
             return await self._as(tenant).depts()
         except CodeRepoError:
             logger.warning("取部门树失败", exc_info=True)
             return []
 
-    # ── 数据对象：一个实例一条
-
     async def register_instance(
         self, uid: str, tenant: UUID, instance_uuid: UUID, name: str
     ) -> None:
-        """登记成「代码仓库实例」的一条数据，接入的人是它的 Owner —— 之后才能按单个实例授权
-        （用户中心规定数据的第一条授权必须有 Owner）。"""
         try:
             await self._as(tenant, uid).register(self.data_code, str(instance_uuid), name, uid)
         except Unavailable:
@@ -148,7 +124,6 @@ class UserCenterGateway:
             logger.warning("用户中心改实例名失败", exc_info=True)
 
     async def drop_instance(self, tenant: UUID, instance_uuid: UUID) -> None:
-        """删掉这条数据和它上面的全部授权（没有就算了）。"""
         try:
             await self._as(tenant).drop(self.data_code, [str(instance_uuid)])
         except Unavailable:

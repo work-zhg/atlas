@@ -1,5 +1,3 @@
-"""RedisRuntime 装配、舱壁池隔离、DistributedLock 集成与生命周期单测。"""
-
 from __future__ import annotations
 
 import secrets
@@ -11,8 +9,6 @@ from redis.asyncio import Redis
 
 
 class _LockFakeRaw:
-    """支持 RedisLock（SET NX PX + Lua 续租/释放）与 PING 的内存假客户端。"""
-
     def __init__(self) -> None:
         self.kv: dict[str, str] = {}
         self.closed = False
@@ -61,14 +57,12 @@ async def test_runtime_wires_bulkhead_pools_and_distributed_lock() -> None:
     async with rt.lifespan():
         assert await rt.ping() is True
 
-        # 分布式锁复用 atlas_redislock，同时天然经过 commands 拦截链与遥测统计
         lock_key = rt.keyspace("lock").key("doc-1")
         lock = rt.lock(lock_key, ttl_s=10.0)
         async with lock.hold():
             assert raw_cmd.kv[lock_key] == lock.owner
         assert lock_key not in raw_cmd.kv
 
-        # 护栏在 Runtime 上默认生效
         with pytest.raises(CommandForbidden):
             await rt.commands.execute("KEYS", "*")
 
@@ -79,7 +73,6 @@ async def test_runtime_wires_bulkhead_pools_and_distributed_lock() -> None:
 
 
 def test_real_pool_timeouts_are_physically_isolated() -> None:
-    """验证真实构造的两个 BlockingConnectionPool 超时与容量参数严格隔离。"""
     cfg = RedisConfig(
         url="redis://unit-test.invalid:6379/15",
         service="modelgw",
@@ -99,7 +92,6 @@ def test_real_pool_timeouts_are_physically_isolated() -> None:
 
 
 async def test_every_new_connection_asks_for_the_current_password() -> None:
-    """换口令不用重启：旧连接接着用，新建的连接用新口令。"""
     admin = Redis.from_url("redis://localhost:6380/15")
     name = f"login-test-{secrets.token_hex(4)}"
     current = [(name, "p1")]

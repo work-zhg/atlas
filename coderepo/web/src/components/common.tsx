@@ -1,7 +1,5 @@
 "use client";
 
-/** coderepo-ui 各页共用的小件：头像、成员单元格、实例标志、提示。样子对着原型
- *  agent-platform/doc/prototype/coderepo.html。 */
 import { Icon, type IconName, PersonAvatar } from "@atlas/ui";
 import { Tag, Tooltip } from "antd";
 import type { ReactNode } from "react";
@@ -9,7 +7,6 @@ import type { ReactNode } from "react";
 import { KIND_LOOK } from "@/lib/format";
 import type { HostKind, Subject } from "@/lib/types";
 
-/** 成员单元格：头像、名字、数字员工 / 已离职标签，下面一行写所有者或邮箱 */
 export function Who({ s, size = 28, sub }: { s: Subject; size?: number; sub?: ReactNode }) {
   return (
     <div className="cr-who">
@@ -47,7 +44,6 @@ export function KindLogo({ kind, size = 22 }: { kind: HostKind; size?: number })
   );
 }
 
-/** 一句提示（绿：可以做；黄：要当心；红：有问题） */
 export function Hint({ tone, children }: { tone: "ok" | "warn" | "bad"; children: ReactNode }) {
   const icon: IconName = tone === "ok" ? "checkCircle" : "alert";
   return (
@@ -58,7 +54,6 @@ export function Hint({ tone, children }: { tone: "ok" | "warn" | "bad"; children
   );
 }
 
-/** 置灰的按钮外面包一层：悬停说明为什么不能点 */
 export function Tip({ title, children }: { title?: string; children: ReactNode }) {
   return title ? (
     <Tooltip title={title}>

@@ -1,7 +1,3 @@
-/**
- * 页面上用的名字 —— 形状全部由后端生成（@atlas/api-types/agent），这里不写字段。
- * 后端改了接口：uv run python scripts/api_types.py write agent，对不上的地方编译时就报错。
- */
 import type { AgentOut, RunOut } from "@atlas/api-types/agent";
 
 export type {
@@ -31,17 +27,14 @@ export type {
 } from "@atlas/api-types/agent";
 
 export type AgentStatus = AgentOut["status"];
-/** 以谁的权限运行：user = 发起的人，agent = 智能体自己 */
 export type AuthSubject = AgentOut["auth_subject"];
 export type RunStatus = RunOut["status"];
 
-/** 游标分页的一页 */
 export interface Page<T> {
   data: T[];
   next_cursor?: string | null;
 }
 
-/** run 是否已进入终态 —— SSE 要不要继续连、能不能取消，都看它 */
 export const TERMINAL_RUN_STATUSES = [
   "succeeded",
   "failed",
@@ -52,8 +45,6 @@ export const TERMINAL_RUN_STATUSES = [
 export function isTerminal(status: RunStatus): boolean {
   return (TERMINAL_RUN_STATUSES as readonly string[]).includes(status);
 }
-
-// ---------- 技能 / MCP（运行时侧的只读视图）
 
 export type {
   McpServerDetailOut as McpServerDetail,
@@ -66,8 +57,6 @@ export type {
   SkillRefIn,
   SkillUsageOut,
 } from "@atlas/api-types/agent";
-
-// ---------- 记忆
 
 export type {
   BackfillOut as MemoryBackfill,

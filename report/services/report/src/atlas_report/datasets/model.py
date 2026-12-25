@@ -1,14 +1,3 @@
-"""Dataset、DatasetField、Metric（c4-model/report/code-datasets.html；表 rp_dataset、
-rp_dataset_field、rp_dataset_metric），以及给取数的只读定义 DatasetDef。
-
-★ 一个数据集只对应本企业一个分析库里的一张表；数值字段只能经指标聚合后使用。
-★ 指标库没有表：数据集是几句 PromQL（source = promql），字段是结果带的标签，加上采样时间。
-★ 系统预置的（preset 有值）由部署装进来，页面上不能改、不能删。
-★ 整个聚合一起存；版本号只在 rp_dataset 上（version_id_col，由代码显式加一）：口径变了取数的
-  缓存键就换了。表结构核对的结果（缺了、多了的列）不动版本号——失效字段在取数核对时就挡下，
-  不需要换缓存。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -54,18 +43,14 @@ class DatasetSource(StrEnum):
 
 
 class FieldKind(StrEnum):
-    #: 按日 / 周 / 月 / 季 / 年分组；看板的时间筛选作用在它上面
     TIME = "time"
-    #: 分组、筛选、分颜色
     DIMENSION = "dimension"
-    #: 不能直接出图，只能经指标聚合
     NUMBER = "number"
 
 
 class TimeGrain(StrEnum):
     """数据按什么粒度更新：决定看板的时间筛选给按日、按月，还是到分钟的范围。"""
 
-    #: 指标库的：选到分钟，画图时一格多宽按范围自动定
     MINUTE = "minute"
     DAY = "day"
     MONTH = "month"
@@ -77,12 +62,10 @@ class DataType(StrEnum):
     INTEGER = "integer"
     DECIMAL = "decimal"
     PERCENT = "percent"
-    #: 字节数，显示成 KB、MB、GB
     BYTES = "bytes"
 
 
 def kind_of(db_type: str) -> FieldKind:
-    """按库里的类型预填字段类型：日期类是时间、数字类是数值，其余是维度。"""
     t = db_type.lower()
     if t.startswith(("date", "timestamp")) or t in ("datetime", "datev2", "datetimev2"):
         return FieldKind.TIME
@@ -115,31 +98,22 @@ class Dataset(TenantOwned, Timestamps, Base):
 
     id: Mapped[int] = pk()
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
-    #: 所属分析库（分析库领域 rp_connection.conn_uuid）
     conn_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    #: table 从一张表建 / promql 从指标库建
     source: Mapped[str] = mapped_column(
         String(16), nullable=False, default=DatasetSource.TABLE.value, server_default="table"
     )
-    #: 系统预置的编码；企业自己建的为空
     preset: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    #: 指标库没有表：存空串
     table_name: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    #: public / private；新建默认私有；private 的才在用户中心有数据对象（id = dataset_uuid）
     visibility: Mapped[str] = mapped_column(Text, nullable=False, default=Visibility.PRIVATE.value)
     time_field: Mapped[str | None] = mapped_column(Text, nullable=True)
     time_grain: Mapped[str | None] = mapped_column(Text, nullable=True)
-    #: 建数据集（或加入新列）时记下的表结构：[{name, db_type, comment}]
     schema_snapshot: Mapped[list[ColumnSnapshot]] = mapped_column(
         JSONB, nullable=False, default=list
     )
-    #: 库里找不到的列（字段已变）
     schema_missing: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    #: 库里新出现、还没加入的列
     schema_added: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    #: 管理员选了「忽略」的列
     schema_ignored: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     schema_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -158,13 +132,12 @@ class Dataset(TenantOwned, Timestamps, Base):
         lazy="selectin",
     )
 
-    __mapper_args__ = {  # noqa: RUF012 —— SQLAlchemy 规定的名字
+    __mapper_args__ = {  # noqa: RUF012
         "version_id_col": row_version,
         "version_id_generator": False,
     }
 
     def touch(self) -> None:
-        """口径或设置变了：版本号加一（保存时比对旧版本）。"""
         self.row_version = (self.row_version or 0) + 1
 
     def field(self, code: str) -> DatasetField | None:
@@ -190,13 +163,10 @@ class DatasetField(TenantOwned, Timestamps, Base):
 
     id: Mapped[int] = pk()
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
-    #: 库里的列名
     code: Mapped[str] = mapped_column(Text, nullable=False)
     label: Mapped[str] = mapped_column(Text, nullable=False)
     kind: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 隐藏：不能直接出图，能在指标里用
     hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    #: 按另一个字段排序（阶段按阶段序号）
     order_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     db_type: Mapped[str] = mapped_column(Text, nullable=False, default="")
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -211,26 +181,19 @@ class Metric(TenantOwned, Timestamps, Base):
     )
 
     id: Mapped[int] = pk()
-    #: 图表按它引用指标
     metric_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
     dataset_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     data_type: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 表达式文本，字段写编码（列名 expr）；指标库的是一句 PromQL
     expr_text: Mapped[str] = mapped_column("expr", Text, nullable=False)
-    #: 只有 PromQL 的指标有：几条线、几个采样怎么合成一个数
     rollup: Mapped[str | None] = mapped_column(String(8), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     def expr(self, fields: Sequence[FieldLike]) -> MetricExpr | PromExpr:
-        """解析成语法树；字段已删、写法不对抛 ExprError。"""
         if self.rollup is not None:
             return PromExpr.parse(self.expr_text, Rollup(self.rollup))
         return MetricExpr.parse(self.expr_text, fields)
-
-
-# ── 给取数、看板的只读定义（带版本）
 
 
 @dataclass(frozen=True)
@@ -249,7 +212,6 @@ class MetricDef:
     name: str
     data_type: DataType
     description: str | None
-    #: 解析不了（比如用到的字段被改成了维度）时为空，error 写原因
     expr: MetricExpr | PromExpr | None
     error: str | None = None
 
@@ -267,7 +229,6 @@ class DatasetDef:
     time_grain: TimeGrain | None
     fields: dict[str, FieldDef]
     metrics: dict[UUID, MetricDef]
-    #: 库里找不到的列
     missing: frozenset[str]
 
     def ref(self) -> DatasetRef:

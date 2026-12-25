@@ -1,10 +1,3 @@
-"""分析库的替身：代替 asyncpg，表放在内存里。
-
-★ 平台发给分析库的只有两种语句：读表结构的几条（认语句里的特征），和 SqlCompiler 生成的 SELECT
-  （用 sqlglot 解析成语法树，按下面这几种写法算）。没见过的写法抛 NotImplementedError。
-★ 账号、密码、库名、字段不对时抛的是 asyncpg 真的那几种异常，方言的翻译照常走。
-"""
-
 from __future__ import annotations
 
 import operator
@@ -27,7 +20,6 @@ type Row = dict[str, Any]
 @dataclass
 class Table:
     comment: str
-    #: (列名, 类型, 说明)
     columns: list[tuple[str, str, str]]
     rows: list[Row] = field(default_factory=list)
 
@@ -50,7 +42,6 @@ class Table:
 class FakeWarehouse:
     def __init__(self, database: str, accounts: dict[str, tuple[str, bool]]) -> None:
         self.database = database
-        #: 账号 → (密码, 能不能写)
         self.accounts = accounts
         self.tables: dict[str, Table] = {}
 
@@ -152,8 +143,6 @@ _AGGREGATES: dict[type[exp.Expression], Callable[[list[Any]], Any]] = {
 
 
 class _Query:
-    """SqlCompiler 生成的一条 SELECT。"""
-
     def __init__(self, tables: dict[str, Table], sql: str, params: tuple[Any, ...]) -> None:
         self.params = params
         self.tree = sqlglot.parse_one(sql, read="postgres")
@@ -182,7 +171,6 @@ class _Query:
         order = self.tree.args.get("order")
         for item in reversed(order.expressions if order else []):
             at = self._position(item.this, names)
-            # 空值升序时在最后、降序时在最前，和 PostgreSQL 一样
             out.sort(key=lambda r, at=at: (r[at] is None, r[at]), reverse=bool(item.args["desc"]))
         limit = self.tree.args.get("limit")
         return names, out[: int(limit.expression.this)] if limit else out
@@ -254,5 +242,4 @@ def _as_float(value: Any) -> Any:
 
 
 def _pg_format(pattern: str) -> str:
-    """sqlglot 会把格式串换成 strftime 的写法，换回来。"""
     return pattern.replace("%Y", "YYYY").replace("%m", "MM").replace("%d", "DD")

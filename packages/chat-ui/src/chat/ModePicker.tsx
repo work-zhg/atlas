@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 执行前确认（审批模式）的选择：输入框底栏里的一个胶囊，点开是三个选项各带一句说明。
- * 首页与对话页共用（doc/native-approval-mode-design.html §11）。
- */
 import { Icon } from "@atlas/ui";
 import { Dropdown } from "antd";
 

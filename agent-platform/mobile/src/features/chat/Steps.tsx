@@ -1,10 +1,3 @@
-/**
- * 一组连续的工具调用，按「步骤」呈现（同网页 chat-ui 的 Steps）。
- *
- * ★ 进行中默认展开、结束自动收起；用户点过就按用户的来。
- * ★ 点某一步从底部弹出参数和结果（手机上不在原地展开长 JSON）。
- * ★ 手机端新增：写入 / 修改的文件在工作目录里能找到时，右侧有「预览」。
- */
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -15,10 +8,8 @@ import { Button, Icon, iconOf, Sheet, Spin } from "@/components/ui";
 import { C, F, MONO } from "@/theme";
 import { useChat } from "./context";
 
-/** 自动模式拦下的不算失败（它是在保护用户） */
 const isAutoDenied = (c: ToolCall) => c.status === "error" && c.errorKind === "auto_mode_denied";
 
-/** 写入、修改文件的工具：参数里的路径就是产出的文件 */
 const WRITES_FILE = new Set(["write_file", "edit_file"]);
 
 function filePathOf(call: ToolCall): string | undefined {
@@ -98,7 +89,6 @@ function json(v: unknown): string {
   }
 }
 
-/** 某一步的参数和结果（底部面板） */
 export function StepSheet({ call, onClose }: { call: ToolCall | null; onClose: () => void }) {
   const { openFile, resolveFile } = useChat();
   const vocab = useToolSteps();

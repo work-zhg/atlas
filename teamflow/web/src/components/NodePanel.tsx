@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * 步骤页上对话以外的几块：评审卡片（轮到我评审时固定在对话上方），其余在顶栏按钮打开的抽屉里——
- * 工作空间 · 提交评审（负责人）· 交付（别人看）· 评审记录。
- *
- * ★ 工作空间：这条流程的文件（后端叫流程空间，数字员工的会话里挂在 /space）。上一步交的文件在它的文件夹里，
- *   成员上传的在「资料」里；文件标出已交付 / 评审中 / 草稿。
- * ★ 提交评审：负责人在这里填这一步要填的信息（按表单规则：要填的、能改的）、勾文件、提交（默认勾上这一步
- *   文件夹里的文件；别的文件夹的另外选）。要填的没填齐、没勾文件不能提交，按钮下面说还差什么。
- *   只记这一轮交了哪些文件，文件本身不做版本管理。
- * ★ 准出评审：审这一步交的文件和填的信息 → 同意 / 退回修改（这一步再做一轮）。
- *   准入评审：审上一步交的文件 → 同意，开始这一步 / 退回上一步（上一步重做）。退回必须写意见，意见就是下一轮的要求。
- * ★ 文件点了都在新标签页打开。
- */
 import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Empty as AntEmpty, Button, Checkbox, Input, Select, Skeleton, Upload } from "antd";
@@ -44,7 +31,6 @@ export interface PanelProps {
 }
 type Props = PanelProps;
 
-/** 一行文件：点名字在新标签页打开。label 不给就显示完整路径 */
 function FileRow({ processId, path, label, extra, check }: { processId: string; path: string; label?: string; extra?: ReactNode; check?: ReactNode }) {
   return (
     <div className="pickrow" style={{ cursor: "default" }}>
@@ -58,21 +44,17 @@ function FileRow({ processId, path, label, extra, check }: { processId: string; 
   );
 }
 
-// ───────────────────────────── 评审卡片（固定在对话上方）
-
 export function Decide({ process, node, detail, nameOf, agent, stage }: Props & { stage: "admit" | "exit" }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const s = process.structure;
   const review = detail?.reviews.find((r) => r.status === "open" && r.stage === stage);
   const ups = (upstreams(s)[node.id] ?? []).map((u) => process.nodes.find((n) => n.id === u)!).filter(Boolean);
-  // 退回目标：直接的上一步在前，也能退到更早的步骤（测试发现缺陷时退回开发）
   const backs = ancestors(s, node.id).map((u) => process.nodes.find((n) => n.id === u)!).filter(Boolean);
   const subs = stage === "exit" ? [node.latest_submission] : ups.map((u) => u.latest_submission);
   const files = review?.files ?? subs.flatMap((x) => x?.paths ?? []);
   const by = subs.find((x) => x)?.submitted_by;
   const at = subs.find((x) => x)?.submitted_at;
-  // 准出评审连同这一步填的信息一起看
   const form = useProcessForm(process.id, node.id).data;
   const info = stage === "exit" && form?.stage ? form.fields.filter((f) => form.stage!.required.includes(f.key) || form.stage!.editable?.includes(f.key)) : [];
   const [folded, setFolded] = useState(false);
@@ -229,9 +211,6 @@ function Decision({ v }: { v: Review["votes"][number] }) {
   );
 }
 
-// ───────────────────────────── 抽屉里的几块
-
-/** 提交评审（负责人）：填这一步要填的信息、勾这一步文件夹里的文件（可以再从别的文件夹加），提交 */
 export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
@@ -243,7 +222,6 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const { missing } = useStepNeeds(process.id, node.id);
-  // 默认：上一轮交过的接着交；没交过就勾上文件夹里的全部
   useEffect(() => {
     if (sel !== null || !own.data) return;
     const last = node.latest_submission?.paths ?? [];
@@ -329,7 +307,6 @@ export function Submit({ process, node, nameOf, onDone }: Props & { onDone: () =
   );
 }
 
-/** 交付（别人看、或者不在进行中）：最近一轮交了什么，加上这一步文件夹里的文件 */
 export function Delivered({ process, node }: Props) {
   const own = useSpace(process.id, node.name);
   const files = (own.data?.entries ?? []).filter((e) => !e.is_dir);
@@ -367,11 +344,9 @@ export function Delivered({ process, node }: Props) {
   );
 }
 
-/** 每深一层缩进 = 展开箭头 + 间距（和 Agent 平台的文件抽屉一样） */
 const STEP = 19;
 const indent = (depth: number) => 7 + depth * STEP;
 
-/** 工作空间：这条流程的文件夹，目录树（照 Agent 平台的文件抽屉）；这一步的文件夹默认展开，上传进这一步的文件夹 */
 export function Workspace({ process, node }: Props) {
   const { message } = App.useApp();
   const upload = useUpload(process.id);
@@ -418,7 +393,6 @@ export function Workspace({ process, node }: Props) {
 
 export type Delivery = Record<string, "已交付" | "评审中">;
 
-/** 每个文件最近一轮的交付状态（流程「文件」页和步骤页的工作空间共用） */
 export function deliveryOf(process: ProcessDetail): Delivery {
   const out: Delivery = {};
   for (const n of process.nodes)
@@ -433,17 +407,11 @@ interface TreeProps {
   open: ReadonlySet<string>;
   toggle: (p: string) => void;
   delivered: Delivery;
-  /** 点文件名：给了就在页面里预览（流程「文件」页），不给就在新标签打开 */
   onPick?: (path: string) => void;
   picked?: string;
-  /** 文件行上的附加信息（谁写的） */
   meta?: (e: SpaceEntry) => ReactNode;
 }
 
-/**
- * 流程空间的目录树（照 Agent 平台的文件抽屉）：目录在前、文件在后；展开的目录接着列它下面的（按需加载）。
- * 流程「文件」页和步骤页的工作空间是同一份数据，用同一个树（TeamFlow 走查 2026-12-16 #9）。
- */
 export function SpaceTree({ processId, dir, depth, open, toggle, delivered, onPick, picked, meta }: TreeProps) {
   const q = useSpace(processId, dir);
   if (q.isPending) return depth ? null : <Skeleton active paragraph={{ rows: 4 }} />;
@@ -500,7 +468,6 @@ export function SpaceTree({ processId, dir, depth, open, toggle, delivered, onPi
   );
 }
 
-/** 评审记录：每一轮评审交了什么、谁怎么评的 */
 export function History({ process, detail, nameOf }: Props) {
   if (!detail?.reviews.length) return <div className="sm muted">还没有评审</div>;
   return (

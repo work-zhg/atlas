@@ -1,6 +1,5 @@
 "use client";
 
-/** 首页：有收藏的看板就打开第一个收藏，没有就到看板列表。 */
 import { ErrorBox } from "@atlas/ui";
 import { Spin } from "antd";
 import { useRouter } from "next/navigation";

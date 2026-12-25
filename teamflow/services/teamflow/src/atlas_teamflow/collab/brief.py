@@ -1,11 +1,3 @@
-"""BriefRenderer：把工作单写成给数字员工的话。
-
-流程标题和工作说明；上游最近一次提交的文件路径（不拷贝、不带上游的对话）；成员上传的参考资料；
-流程表单填了的字段、这一步还要填和能改的字段（可以用 TeamFlow 的读表单、改表单工具填）；
-约定产出写在「{节点名}/」下、不改上游提交的文件（有问题就提）；驳回或打回的意见；用中文说话（放最前）。
-怎么措辞随智能体和技能调整，和状态机无关。
-"""
-
 from __future__ import annotations
 
 from ..process.port import WorkOrder
@@ -13,14 +5,10 @@ from ..process.port import WorkOrder
 __all__ = ["BriefRenderer"]
 
 
-#: ★ 放最前面：放末尾时模型调工具前的话更容易说英文
-#:   （11-28 在 MiniMax-M3 上对比过；放最前也只是少一些，第一句常常还是英文）
 LANGUAGE = "全程用中文说话：包括每次调用工具前后说的话、过程说明和最后的回答。"
 
 
 class BriefRenderer:
-    """工作单 → 开工指令。纯函数，怎么措辞和状态机无关。"""
-
     @staticmethod
     def render(order: WorkOrder) -> str:
         parts: list[str] = [LANGUAGE]
@@ -55,7 +43,6 @@ class BriefRenderer:
 
     @staticmethod
     def _form_part(order: WorkOrder) -> str:
-        """流程表单：填了的字段、这一步还要填和能改的字段。表单是空的就不写。"""
         if not (order.form_filled or order.form_missing or order.form_editable):
             return ""
         lines = ["流程表单（这一刻的值；最新的值用 TeamFlow 的 teamflow_get_form 工具读）："]

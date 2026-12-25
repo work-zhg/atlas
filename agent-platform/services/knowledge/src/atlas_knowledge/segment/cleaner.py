@@ -1,10 +1,3 @@
-"""清洗（参考 Dify core/rag/cleaner/clean_processor.py）。
-
-总是做：去控制字符与非法标记；按规则可选：
-  remove_extra_spaces —— 3 个以上换行压成 2 个，连续空白压成 1 个
-  remove_urls_emails  —— 去邮箱与 URL，但保留 Markdown 链接与图片
-"""
-
 from __future__ import annotations
 
 import re
@@ -21,7 +14,6 @@ _SPACES = re.compile(r"[\t\f\r\x20\u00a0\u1680\u180e\u2000-\u200a\u202f\u205f\u3
 
 
 def _enabled(rules: ProcessRules | None) -> set[str]:
-    """开着的清洗规则。"""
     if not rules:
         return set()
     return {r["id"] for r in rules.get("pre_processing_rules") or () if r.get("enabled")}
@@ -44,7 +36,6 @@ def clean(text: str, rules: ProcessRules | None) -> str:
             kept.append(m.group(0))
             return f"\x00{len(kept) - 1}\x00"
 
-        # 先保护 Markdown 链接与图片（链接文字本身也可能是 URL）
         text = _MD_IMAGE.sub(_keep, text)
         text = _MD_LINK.sub(_keep, text)
         text = _EMAIL.sub("", text)

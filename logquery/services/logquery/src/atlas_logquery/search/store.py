@@ -1,5 +1,3 @@
-"""LogStore：VictoriaLogs 的 HTTP 接口。"""
-
 from __future__ import annotations
 
 import json
@@ -28,18 +26,15 @@ class LogStore:
         await self._http.aclose()
 
     async def query(self, logsql: str) -> list[dict[str, str]]:
-        """一行日志是一个对象，字段的值都是字符串。"""
         response = await self._post("query", {"query": logsql})
         return [json.loads(line) for line in response.text.splitlines() if line.strip()]
 
     async def hits(self, logsql: str, *, start: str, end: str, step: str) -> list[dict[str, Any]]:
-        """每一段时间有多少行，按级别分开。"""
         form = {"query": logsql, "start": start, "end": end, "step": step, "field": "level"}
         found: list[dict[str, Any]] = (await self._post("hits", form)).json()["hits"]
         return found
 
     async def values(self, logsql: str, field: str) -> list[str]:
-        """这些日志里，一个字段有哪些取值。"""
         form = {"query": logsql, "field": field, "limit": "200"}
         found = (await self._post("field_values", form)).json()["values"]
         return sorted(v["value"] for v in found if v["value"])

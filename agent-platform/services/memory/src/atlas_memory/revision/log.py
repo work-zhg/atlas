@@ -1,5 +1,3 @@
-"""读写 mem_revision，并替主题与条目实现修订日志（ChangeJournal）。"""
-
 from __future__ import annotations
 
 import builtins
@@ -26,7 +24,6 @@ __all__ = ["RevisionFilter", "RevisionLog", "revision_view"]
 class RevisionFilter:
     kind: str | None = None
     source: str | None = None
-    #: 出处，按包含关系匹配
     origin: Mapping[str, Any] | None = None
     since: datetime | None = None
     limit: int = 100
@@ -85,7 +82,6 @@ class RevisionLog:
     async def list(
         self, inst: MemoryInstance, want: RevisionFilter
     ) -> tuple[Sequence[Revision], int]:
-        """新的在前；第二项是符合条件的总数。"""
         stmt = select(Revision).where(Revision.instance_uuid == inst.uuid)
         if want.kind:
             stmt = stmt.where(Revision.kind == want.kind)
@@ -106,7 +102,6 @@ class RevisionLog:
     async def mentioning(
         self, inst: MemoryInstance, numbers: Collection[int]
     ) -> builtins.list[Revision]:
-        """提到这些编号的修订。修订历史随每次写入增长，不整个读出来。"""
         mentions = [
             condition
             for n in numbers

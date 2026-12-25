@@ -1,12 +1,3 @@
-"""设备网关的设置（环境变量前缀 ATLAS_DEVICEGW_），分两类（atlas_appconfig/live.py）：
-
-部署配置   运维管的、和安全有关的：连自己的库和 Redis、内部令牌、运营接口的密钥、
-           本 Pod 的地址。来自配置文件 / K8s Secret
-系统参数   其余（param 字段）：Agent 服务的地址、对外地址、连接器最低版本、过期时间。
-           值在应用配置里，运营应用「系统参数」改。★ 不从环境变量读；部署时的初始值见
-           deploy/local/params/devicegw.json
-"""
-
 from __future__ import annotations
 
 import os
@@ -26,8 +17,6 @@ class GatewaySettings(ServiceSettings):
 
     http_port: int = 8095
 
-    # ══════════════════════════════════════════ 部署配置
-
     #: 自己的库：只放系统参数（应用配置的表）。在线表、会话登记仍在 Redis
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_devicegw"
     #: 在线表、会话登记（多个实例共享）
@@ -39,8 +28,6 @@ class GatewaySettings(ServiceSettings):
     internal_token: str = ""
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
-
-    # ══════════════════════════════════════════ 系统参数（应用配置）
 
     agent_url: str = param(
         "http://127.0.0.1:8000",

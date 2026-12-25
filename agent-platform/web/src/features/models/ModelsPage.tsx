@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 模型列表：普通用户只看到自己能用的（公有的、授权给自己或所在部门的）；管理员看全部，
- * 多「添加模型」、线路和状态、行操作。调用方只传模型名，网关按线路转给对应的账号。
- *
- * ★ 从模型市场添加的模型也在这里（来源「模型市场」）：没有线路，能力、价格改不了；
- *   管理员能改谁能选、授权、在本企业停用、移除。
- */
 import { CountFilter, DataTable, errorText, Icon, ListToolbar, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Drawer, Segmented, Skeleton, Tabs, Tag } from "antd";
 import { THINKING_LABEL } from "@atlas/model-params-ui";
@@ -31,7 +24,6 @@ import styles from "@/features/catalog/catalog.module.css";
 import { GrantsModal, ModelFormModal } from "./ModelForms";
 import { FORMAT_HINT, fmtTokens, grantLabel, priceText, snippet, type SnippetKind } from "./shared";
 
-/** 模型各页共用：先拿到「我」在模型平台上的身份，拿不到就整页报错 */
 export function MgGate({ children }: { children: (me: MgMe) => ReactNode }) {
   const meQ = useMgMe();
   if (meQ.error) {
@@ -54,8 +46,6 @@ export function MgGate({ children }: { children: (me: MgMe) => ReactNode }) {
 export function ModelsPage() {
   return <MgGate>{(me) => <ModelsList manage={me.can_manage} gatewayUrl={me.gateway_url} />}</MgGate>;
 }
-
-// ═══════════════════════════════════════════════ 模型列表
 
 type RowActionItem = ComponentProps<typeof RowActions>["items"][number];
 type Filter = "all" | "public" | "private" | "off";
@@ -133,7 +123,6 @@ function ModelsList({ manage, gatewayUrl }: { manage: boolean; gatewayUrl: strin
         ),
     });
 
-  /** 从模型市场添加的：线路、能力、价格归平台，这里只管谁能选、在本企业停用、移除 */
   const marketOps = (m: MgModel, { adoption_id: id, adoption_enabled: enabled }: NonNullable<MgModel["market"]>): RowActionItem[] => {
     const done = (text: string) => ({ onSuccess: () => message.success(text), onError: (e: Error) => message.error(errorText(e)) });
     const open = m.visibility === "public";

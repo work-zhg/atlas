@@ -1,14 +1,3 @@
-"""运行期配置接进 Atlas（支线 C；c4-model/infra-platform/code-appconfig.html）。
-
-多租户以后分两份管理接口（c4-model/agent/code-tenant-settings.html、code-ops.html）：
-  · 租户设置（每人上限、默认智能体）在 /v1/tenant-settings/configs：看要登录，改要
-    settings:manage，只看得到、改得到本租户的值；没改过的用系统值；
-  · 系统参数（镜像白名单、上传上限、默认份额……）和租户设置的系统值在 /ops/v1/configs，只给
-    运营中心。
-经接口改了每人配额 / 镜像白名单，下一次分配沙箱就按新的判（读不缓存、不用重启）。库本身的行为
-（类型、CAS、回滚）见 infra-platform/libs/appconfig/tests。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
@@ -46,7 +35,6 @@ OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
 
 
 async def _reset(app: FastAPI) -> None:
-    """Atlas 自己的 key 改过就删掉（各租户的行一起），下一次登记从默认值重来。"""
     names = list(app.state.runtime_config.config.keys)
     async with get_sessionmaker()() as session:
         ids = sa.select(config_table.c.config_uuid).where(config_table.c.key.in_(names))
@@ -61,7 +49,7 @@ async def _reset(app: FastAPI) -> None:
 async def app(ops_key: str) -> AsyncIterator[FastAPI]:
     app = create_app()
     await _reset(app)
-    await app.state.runtime_config.config.register()  # lifespan 里做的那一步
+    await app.state.runtime_config.config.register()
     yield app
     await _reset(app)
 
@@ -96,7 +84,6 @@ async def redis() -> AsyncIterator[Any]:
 
 
 async def _set(client: httpx.AsyncClient, admin: dict[str, str], key: str, value: Any) -> None:
-    """租户管理员改本租户的设置。"""
     path = f"/v1/tenant-settings/configs/{key}"
     current = (await client.get(path, headers=admin)).json()
     r = await client.put(
@@ -106,7 +93,6 @@ async def _set(client: httpx.AsyncClient, admin: dict[str, str], key: str, value
 
 
 async def _set_system(client: httpx.AsyncClient, key: str, value: Any) -> None:
-    """运营中心改系统参数。"""
     path = f"/ops/v1/configs/{key}"
     current = (await ops_call(client, "GET", path)).json()
     r = await ops_call(
@@ -124,7 +110,6 @@ async def test_tenant_admins_change_their_own_tenant_settings(
     assert r.status_code == 200, r.text
     listed = {c["key"]: c for c in r.json()}
     assert set(listed) == TENANT_KEYS, "只列租户设置"
-    # 没改过的取系统值，系统值没改过的取部署配置
     assert listed[QUOTA]["effective"] == get_settings().sandbox_quota_per_user
     assert listed[QUOTA]["overridden"] is False
 
@@ -139,7 +124,6 @@ async def test_tenant_admins_change_their_own_tenant_settings(
     [latest, *_] = (await client.get(f"{base}/{QUOTA}/revisions", headers=users["admin"])).json()
     assert latest["changed_by"] == users["admin"]["X-Uid"]
 
-    # 别的租户不受影响；系统参数经这里改不了
     theirs = (await client.get(f"{base}/{QUOTA}", headers=users["outsider"])).json()
     assert theirs["effective"] == get_settings().sandbox_quota_per_user
     r = await client.get(f"{base}/{IMAGES}", headers=users["admin"])
@@ -157,7 +141,6 @@ async def test_system_params_are_for_the_ops_center_only(
     assert {IMAGES, "capacity.default_running_runs", *TENANT_KEYS} <= set(listed)
     assert listed[QUOTA]["scope"] == "tenant" and listed[IMAGES]["scope"] == "system"
 
-    # 运营中心改的是租户设置的系统值：没单独改过的租户都跟着变
     await _set_system(client, QUOTA, 3)
     mine = (
         await client.get(f"/v1/tenant-settings/configs/{QUOTA}", headers=users["member"])
@@ -177,12 +160,11 @@ async def test_a_changed_quota_applies_to_the_next_allocation(
     ws = new_workspace()
     await c.native.ensure(ws, SandboxSpec())
     await _set(client, users["admin"], QUOTA, 1)
-    # 同一个人换了镜像：要另建一个沙箱（同镜像的会共用，不占新配额）
     same_person = type(ws)(new_workspace().root_thread_uuid, ws.user_uuid)
     other_image = SandboxSpec(image="other/py:3.12")
     with pytest.raises(QuotaExceeded, match="上限 1"):
         await c.native.ensure(same_person, other_image)
-    await _set(client, users["admin"], QUOTA, None)  # 恢复系统值（部署配置的 10）
+    await _set(client, users["admin"], QUOTA, None)
     await c.native.ensure(same_person, other_image)
 
 
@@ -221,8 +203,6 @@ async def test_tenant_settings_page_shows_limits_quota_and_usage(
 
 
 async def test_browser_skill_not_installed_in_the_tenant_is_left_out() -> None:
-    """系统参数 browser.skill 指的是技能市场里的版本：当前租户没装就不带（记日志），
-    不让整轮失败。"""
     from uuid import UUID
 
     from atlas_agent.params import RuntimeConfig
@@ -247,8 +227,6 @@ async def test_browser_skill_not_installed_in_the_tenant_is_left_out() -> None:
 
 
 async def test_browser_skill_by_slug_follows_the_tenant_latest() -> None:
-    """系统参数只写 slug：各租户用自己装的最新版本（从技能市场装的版本号和老租户的不一样）；
-    没装的不带。"""
     from uuid import UUID
 
     from atlas_agent.params import RuntimeConfig

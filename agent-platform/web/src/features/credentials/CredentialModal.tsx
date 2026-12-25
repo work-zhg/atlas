@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * 添加 / 编辑一条凭据（原型 credentials.html 的 credModal）。五种类型共用这一个弹窗：
- *
- *   SSH 密钥   粘贴已有私钥（当场认出类型、指纹、备注；设了密码要输一次）或平台生成；用于哪些网站；
- *              网站是代码仓库实例、主体在上面有账号时，可以同时登记公钥
- *   令牌       用于哪些网站；代码托管网站不用选带法，其他网站选 Bearer / 用户名 + 令牌 / 自定义请求头
- *   账号密码   一个网站、用户名、密码
- *   环境变量   变量名、值、机密（名字像机密的默认勾上）
- *   文件       ~/ 下的路径、内容、备注
- *
- * ★ 原文不回显：编辑时不填 = 不改。网站取自 /v1/credential-sites，「其他地址」现填（SSH 的第一次用时
- *   服务端连过去记住主机公钥，连不上当场报错）。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Modal, Segmented, Switch, Typography } from "antd";
@@ -40,11 +27,9 @@ export interface CredentialModalProps {
   ownerLabel: string;
   kind: CredentialKind;
   editing?: Credential;
-  /** 这个主体已有的凭据：同一个网站已被占的置灰 */
   existing: Credential[];
   repo?: RepoOverview;
   onClose: () => void;
-  /** 保存成功：平台生成的 SSH 密钥要接着给出公钥 */
   onSaved: (c: Credential) => void;
 }
 
@@ -55,7 +40,6 @@ type KeyState =
   | { st: "locked" }
   | { st: "bad"; message: ReactNode };
 
-/** 用户刚填的其他地址（还没保存过，接口里没有）。hostPort：「主机」或「主机:端口」 */
 function customSite(hostPort: string, host: string): CredentialSite {
   return {
     source: "custom",
@@ -74,8 +58,6 @@ function customSite(hostPort: string, host: string): CredentialSite {
   };
 }
 
-/** 「其他地址」：去掉 ssh:// https:// git@ 和路径，只留主机（SSH 可以带端口） */
-/** 用户填的地址 → address（「主机」或「主机:端口」，端口只对 SSH 有意义）和主机名 */
 function normalizeAddress(raw: string, ssh: boolean): { address: string; host: string } | null {
   const v = raw.trim().replace(/^(ssh|https?):\/\//, "").replace(/^[^@/]+@/, "").replace(/\/.*$/, "").toLowerCase();
   const m = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/.exec(v);
@@ -94,7 +76,6 @@ export function CredentialModal(props: CredentialModalProps) {
   const [mode, setMode] = useState<"paste" | "generate">("paste");
   const [name, setName] = useState<string>(editing?.name ?? "");
   const [nameTouched, setNameTouched] = useState(edit);
-  /** 选中的网站（siteKey） */
   const [sites, setSites] = useState<string[]>(editing?.sites.map(siteKey) ?? []);
   const [extraSites, setExtraSites] = useState<CredentialSite[]>(
     editing?.sites.filter((s) => s.source === "custom") ?? [],
@@ -116,7 +97,6 @@ export function CredentialModal(props: CredentialModalProps) {
   const [register, setRegister] = useState<string[]>([]);
   const [error, setError] = useState<ReactNode>(null);
 
-  // ── 网站
   const allSites = useMemo(() => {
     const list = [...(sitesQ.data?.data ?? [])];
     for (const s of [...(editing?.sites ?? []), ...extraSites]) {
@@ -125,7 +105,6 @@ export function CredentialModal(props: CredentialModalProps) {
     return list.filter((s) => (kind === "ssh" ? !!s.ssh : s.hosts.length > 0));
   }, [sitesQ.data, editing, extraSites, kind]);
 
-  /** 这个主体里同一个网站已经被别的凭据占了（SSH 按 SSH 地址，令牌和账号密码按网址） */
   const takenBy = useMemo(() => {
     const out: Record<string, string> = {};
     const http = kind === "token" || kind === "password";
@@ -161,7 +140,6 @@ export function CredentialModal(props: CredentialModalProps) {
     setCustom({ open: false, value: "" });
   };
 
-  // ── SSH：当场认私钥（不保存）
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (kind !== "ssh" || edit || mode !== "paste") return;
@@ -189,7 +167,6 @@ export function CredentialModal(props: CredentialModalProps) {
     };
   }, [privateKey, passphrase, kind, mode, edit]);
 
-  // ── 登记到代码仓库账号：选了能代管公钥的实例、主体在上面有账号的
   const registrable = useMemo(() => {
     if (kind !== "ssh" || owner === "shared" || !repo?.enabled) return [];
     return sites
@@ -199,7 +176,6 @@ export function CredentialModal(props: CredentialModalProps) {
   }, [kind, owner, repo, sites, allSites]);
   const registered = new Set(editing?.registrations.filter((r) => r.state === "registered").map((r) => r.instance_id));
   useEffect(() => {
-    // 新选上、有账号的实例默认勾上登记
     setRegister((cur) => {
       const next = new Set(cur);
       for (const r of registrable) if (r.account && !registered.has(r.site.instance_id!)) next.add(r.site.instance_id!);
@@ -207,7 +183,6 @@ export function CredentialModal(props: CredentialModalProps) {
     });
   }, [registrable.length]);
 
-  // ── 环境变量：变量名大写，名字像机密的默认勾上
   const onEnvName = (v: string) => {
     const upper = v.toUpperCase();
     setName(upper);
@@ -215,7 +190,6 @@ export function CredentialModal(props: CredentialModalProps) {
   };
 
   const needsHow = kind === "token" && sites.some((key) => !allSites.find((s) => siteKey(s) === key)?.code_host);
-  /** 交给接口的网站 */
   const siteRefs = sites.flatMap((key) => {
     const site = allSites.find((s) => siteKey(s) === key);
     return site ? [toSiteRef(site)] : [];
@@ -298,7 +272,6 @@ export function CredentialModal(props: CredentialModalProps) {
     </span>
   );
 
-  // ── 网站选择
   const sitePicker = (
     <div className={styles.field}>
       <span className={styles.label}>{single ? "网站" : "用于哪些网站"}</span>

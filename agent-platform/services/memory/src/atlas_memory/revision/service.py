@@ -1,5 +1,3 @@
-"""修订的浏览和反向操作（§4.7、§6.5、§7）。写操作拿到的实例都已锁住。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -45,7 +43,6 @@ class RevisionService:
         source: str = "",
         origin: Mapping[str, Any] | None = None,
     ) -> tuple[Revision, list[TopicChange]]:
-        """把一次写入反向执行：删除新条目、恢复被它删除的旧条目。"""
         rev = await self._log.get(inst, revision_uuid)
         UndoGuard.check_undoable(rev)
         involved = {
@@ -91,7 +88,6 @@ class RevisionService:
         source: str = "",
         origin: Mapping[str, Any] | None = None,
     ) -> tuple[Entry, Topic, list[TopicChange]]:
-        """把已删除的条目恢复为有效。原主题已拆分 / 删除时放进拆出来的主题，或调用方指定的主题。"""
         entry = await self._content.entry(inst, number)
         if entry.status == "active":
             raise Conflict(f"条目 #{number} 已是有效状态", code="ENTRY_ACTIVE")
@@ -116,10 +112,6 @@ class RevisionService:
     async def purge_entry(
         self, inst: MemoryInstance, number: int
     ) -> tuple[list[int], list[TopicChange]]:
-        """彻底删除一条条目，连同它所在的整条取代链和修订历史里的记录，不可恢复。
-
-        ★ 整条链一起删：否则用户删掉「改用 bun」之后，旧的「用 pnpm」还留在库里。
-        """
         _, chain = await self._chain.component(inst, number)
         gone = {e.number for e in chain}
         topics = await self._content.topics(inst, [e.topic_uuid for e in chain])
@@ -130,7 +122,6 @@ class RevisionService:
         return sorted(gone), changes
 
     async def purge_instance(self, inst: MemoryInstance) -> None:
-        """彻底删除整个实例：修订历史、条目、主题，最后是实例行。用户中心的授权由访问控制先清。"""
         await self._log.delete_all(inst)
         await self._content.purge(inst)
         await self._registry.remove(inst)

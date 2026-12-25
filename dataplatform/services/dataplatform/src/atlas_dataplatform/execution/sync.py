@@ -1,10 +1,3 @@
-"""SyncExecutor：把业务库导出视图里的一天搬进原始库的临时块。
-
-按天追加的    数一遍源头 → 起 Pod 搬 → 再数一遍
-快照          最近一天：读现在的整张表。过去的日期：业务库里已经查不到那天的样子，从手上已有的
-              几份里拿最合适的一份复制成那一天，并在发布记录里写明借的是哪天
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,15 +27,8 @@ POLL_S = 5.0
 
 
 def pick_snapshot(have: Mapping[date, date], biz_date: date) -> date | None:
-    """过去某一天的快照用哪一份：它自己 → 之后最近的一份 → 之前最近的一份。
-
-    have：手上每一份 → 它其实是哪天的样子。★ 按「其实是哪天」比，不按放在哪天比：借来的那份只是
-    复制品，挑中它，等于拿当初借的旧样子接着往前传，原件后来重跑过也传不过来。
-    """
-
     def rank(day: date) -> tuple[bool, int, bool]:
         real = have[day]
-        # 同一天的样子有好几份时用原件
         return real < biz_date, abs((real - biz_date).days), day != real
 
     return min(have, key=rank, default=None)
@@ -66,7 +52,6 @@ class SyncExecutor:
         clock: Callable[[], datetime],
         poll_s: float = POLL_S,
     ) -> None:
-        """account：分析库的同步账号。closed_tenants：已关闭企业的名单，它们的行不搬。"""
         self._catalog = catalog
         self._warehouse = warehouse
         self._queue = queue
@@ -80,26 +65,20 @@ class SyncExecutor:
         self._poll = poll_s
         self._runner = StatementRunner(warehouse, poll_s=poll_s)
 
-    # ───────────────────────────── 接手
-
     async def takeover(self, work: Work, prior: PriorAttempt) -> Filled | None:
-        """Pod 有名字、能看到跑到哪，接着等它最省。"""
         name = prior.external_ref
         if name is None:
-            return None  # 还没开始搬
+            return None
         if prior.rows_read is None:
-            # 是复制快照的那条语句：停掉重来
             await self._warehouse.kill(work.staging.table.zone, name)
             return None
         if (await self._status(name)).phase is PodPhase.GONE:
-            return None  # 名字记了、Pod 还没起
+            return None
         if not await self._warehouse.exists(work.staging):
             await self._drop(name)
             return None
         source = await self._source(work.task)
         return await self._wait(work, source, name, prior.rows_read, (), self._borrowing(work))
-
-    # ───────────────────────────── 做一天
 
     async def fill(self, work: Work) -> Filled:
         mode = work.task.read_mode
@@ -112,7 +91,6 @@ class SyncExecutor:
             )
             if have is not None:
                 return await self._copy(work, have)
-            # 一份都没有：只能读现在的
         source = await self._source(work.task)
         change = await self._catalog.schema_change(work.task, source)
         if change.blocked:
@@ -124,13 +102,12 @@ class SyncExecutor:
         name = f"dp-sync-{work.lease.run_uuid.hex}-a{work.lease.attempt_no}"
         await self._queue.note(work.lease, external_ref=name, rows_read=before)
         if before == 0:
-            return self._filled(work, 0, 0, borrowed)  # 真的没有数据，不用起 Pod
+            return self._filled(work, 0, 0, borrowed)
         spec = await self._spec(work, source)
         await self._launch(name, spec)
         return await self._wait(work, source, name, before, spec.secrets, borrowed)
 
     def _borrowing(self, work: Work) -> date | None:
-        """快照、而且不是最近一天：业务库里已经查不到那天的样子了，现在读到的算最近一天的。"""
         latest = self._calendar.due(self._clock())
         past = work.lease.biz_date < latest
         return latest if work.task.read_mode is ReadMode.SNAPSHOT and past else None
@@ -174,8 +151,6 @@ class SyncExecutor:
             borrowed_from=borrowed,
         )
 
-    # ───────────────────────────── Pod
-
     async def _launch(self, name: str, spec: SyncJobSpec) -> None:
         try:
             await self._pods.launch(name, spec)
@@ -204,7 +179,6 @@ class SyncExecutor:
         secrets: tuple[str, ...],
         borrowed: date | None = None,
     ) -> Filled:
-        """★ 停机、租约丢了会从这里取消出去，那时不删 Pod：接手的人要接着等它。"""
         while True:
             status = await self._status(name)
             if status.phase is PodPhase.SUCCEEDED:
@@ -229,8 +203,6 @@ class SyncExecutor:
         await self._drop(name)
         return self._filled(work, before, await self._count(work, source), borrowed)
 
-    # ───────────────────────────── 过去的快照
-
     async def _copy(self, work: Work, have: date) -> Filled:
         table, staging = work.task.table, work.staging
         origin = await self._releases.get(table, have)
@@ -245,12 +217,10 @@ class SyncExecutor:
         )
         return Filled(
             source_rows=(rows, rows),
-            # 写它其实是哪天的样子；就是这一天的，不算借
             borrowed_from=None if real == work.lease.biz_date else real,
         )
 
 
 def _kube_failure(exc: KubeError) -> TaskFailure:
-    # 没有权限、内容不合规：重试也一样
     kind = FailureKind.CONFIG if exc.status in {400, 401, 403, 422} else FailureKind.TRANSIENT
     return TaskFailure(kind, str(exc))

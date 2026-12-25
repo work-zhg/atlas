@@ -41,4 +41,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """不恢复：被删掉的是无效残留。"""
+    ...

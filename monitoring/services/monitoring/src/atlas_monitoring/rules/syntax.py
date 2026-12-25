@@ -1,16 +1,3 @@
-"""触发条件的语法：`model_cost > 8000 and model_calls > 50000`。
-
-    条件  := 且 ("or" 且)*
-    且    := 比较 ("and" 比较)*
-    比较  := 和 (> | >= | < | <= | == | !=) 和
-    和    := 积 (("+" | "-") 积)*
-    积    := 项 (("*" | "/") 项)*
-    项    := 数字 | "-" 数字 | 列名 | "(" 条件 ")"
-
-★ 出错的话直接显示在输入框下面，所以每一句都说清哪里不对、该怎么写。
-★ 每个比较至少有一边用到查出来的列：两边都是数字的比较恒真或恒假，PromQL 也不接受。
-"""
-
 from __future__ import annotations
 
 import re
@@ -31,7 +18,6 @@ __all__ = [
 ]
 
 MAX_LENGTH = 1000
-#: 括号套太多层会把递归解析的栈用完
 MAX_DEPTH = 40
 
 _TOKEN = re.compile(r">=|<=|==|!=|[><()+\-*/]|\d+(?:\.\d+)?|[A-Za-z_][A-Za-z0-9_]*|\S")
@@ -41,7 +27,7 @@ _NUMBER = re.compile(r"\d+(?:\.\d+)?\Z")
 
 
 class ExpressionError(ValueError):
-    """条件写错了。文字给写的人看。"""
+    pass
 
 
 @dataclass(frozen=True)
@@ -88,7 +74,6 @@ def columns_of(node: Node) -> Iterator[str]:
 
 
 def constant(node: Node) -> float | None:
-    """只由数字组成的算式的值；用到了列的是 None。"""
     match node:
         case Number(value):
             return value
@@ -103,7 +88,6 @@ def constant(node: Node) -> float | None:
 
 
 def parse(source: str, columns: Collection[str]) -> Node:
-    """columns：指标里登记为「值」的列。写错了抛 ExpressionError。"""
     if len(source) > MAX_LENGTH:
         raise ExpressionError(f"触发条件最多 {MAX_LENGTH} 个字符")
     return _Parser(_TOKEN.findall(source), frozenset(columns)).run()
@@ -139,8 +123,6 @@ class _Parser:
         self._at += 1
         return token
 
-    # ── 且、或
-
     def _any(self) -> Node:
         return self._logic("or", lambda: self._logic("and", self._compare))
 
@@ -150,8 +132,6 @@ class _Parser:
             self._take()
             node = Logic(word, _condition(node), _condition(deeper()))
         return node
-
-    # ── 比较
 
     def _compare(self) -> Node:
         left = self._sum()
@@ -164,8 +144,6 @@ class _Parser:
         if not any(columns_of(node)):
             raise ExpressionError("每个比较里至少要用到一个指标")
         return node
-
-    # ── 加减乘除
 
     def _sum(self) -> Node:
         return self._arith(("+", "-"), lambda: self._arith(("*", "/"), self._atom))

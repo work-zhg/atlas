@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { placeholderPages, redirects } from "./layout.mjs";
 
-/** 照 Nginx 的 map 查：写在前面的先认 */
 function find(lines: string[], uri: string): string | undefined {
   const hit = lines.map((line) => /^"~(.*)" (\S+);$/.exec(line)!).find((m) => new RegExp(m[1]!).test(uri));
   return hit?.[2];

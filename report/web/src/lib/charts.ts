@@ -1,17 +1,8 @@
-/**
- * 12 种形式（概要设计 §6）：10 种统计图和 Atlas 智能体的图表工具（render_chart）同名、同一种「哪个字段画在
- * 哪」的叫法，另加指标卡和表格。每种形式有几个「位置」，编辑器把维度、指标放进去；取数定义里的维度、指标
- * 就按位置的先后排（不另存位置）。
- */
 import { palette } from "@atlas/ui";
 
 import { formatValue, metricLook } from "./format";
 import type { ChartType, ChartViewSpec, QueryResult, RefLine } from "./types";
 
-/**
- * 图表配色：主色打头，相邻两色色相拉开。和 Atlas 对话里的图表卡片同一组颜色，只是把绿色挪到第 6 位
- * （原来绿 #10B981 和粉 #EC4899 相邻，红绿色弱分不开）。颜色跟着取值走：同一个取值在所有图里同一个颜色。
- */
 const CATEGORY = [
   palette.primary,
   "#0EA5E9",
@@ -25,14 +16,13 @@ const CATEGORY = [
   "#64748B",
 ];
 
-/** 色觉正常也容易看混的几对（OKLab 色差不到 15）：同一张图里尽量不一起用。写的是上面的下标 */
 const NEAR: [number, number][] = [
-  [5, 7], // 绿、青绿
-  [2, 8], // 琥珀、橙
-  [6, 8], // 红、橙
-  [0, 4], // 靛、紫
-  [3, 6], // 粉、红
-  [1, 7], // 天蓝、青绿
+  [5, 7],
+  [2, 8],
+  [6, 8],
+  [0, 4],
+  [3, 6],
+  [1, 7],
 ];
 const near = (a: number, b: number) => NEAR.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
@@ -116,7 +106,6 @@ export const TYPE_INFO = Object.fromEntries(CHART_TYPES.map((t) => [t.type, t]))
   ChartTypeInfo
 >;
 
-/** 位置 → 放了什么（维度是字段编码，指标是 metric_uuid）。按位置先后从取数定义里分出来 */
 export type SlotValues = Record<string, string[]>;
 
 export function slotsOf(type: ChartType, q: { dims: { field: string }[]; metrics: string[] }): SlotValues {
@@ -130,7 +119,6 @@ export function slotsOf(type: ChartType, q: { dims: { field: string }[]; metrics
   return out;
 }
 
-/** 换形式时放不下的先收着（pool），换回来时自动放回去 */
 export function refill(type: ChartType, pool: { dims: string[]; metrics: string[] }): SlotValues {
   return slotsOf(type, { dims: pool.dims.map((field) => ({ field })), metrics: pool.metrics });
 }
@@ -147,15 +135,11 @@ export function queryParts(
   return { dims, metrics };
 }
 
-/** 少放了什么：→ 一句话；齐了 → null */
 export function missingSlot(type: ChartType, slots: SlotValues): string | null {
   const miss = TYPE_INFO[type].slots.find((s) => (slots[s.key]?.length ?? 0) < s.min);
   return miss ? `还没放「${miss.label}」` : null;
 }
 
-// ── 结果 → 图表库的配置
-
-/** 饼图里并起来的那一块：不占分类颜色，用中性的浅灰 */
 const OTHER_TEXT = "其他";
 const OTHER_COLOR = palette.borderControl;
 
@@ -165,10 +149,6 @@ function hashOf(s: string): number {
   return h;
 }
 
-/**
- * 颜色跟着取值走：同样这几个取值，在哪张图里、排第几都是同样的颜色。两个取值算到同一个颜色、或者
- * 容易看混的颜色时，后一个（按名字排）往后挪；挪不开就只求不重复，10 个以内不会一样。
- */
 export function colorScale(values: unknown[]): { domain: string[]; range: string[] } {
   const domain = [...new Set(values.map((v) => String(v)))];
   const used = new Set<number>();
@@ -185,23 +165,15 @@ export function colorScale(values: unknown[]): { domain: string[]; range: string
 }
 
 const DAY_S = 86400;
-/** 时间轴上隔多久写一个字（秒） */
 const TICK_STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, DAY_S, 2 * DAY_S, 3 * DAY_S, 5 * DAY_S, 7 * DAY_S];
-/** 时间轴上最多写几个 */
 const MAX_TICKS = 8;
-/** 横轴上多于这么多个点就不画圆点了：连成一片，反而看不清线 */
 const MAX_DOTS = 40;
 
-/** 2026-12-25 09:30(:30) → 秒（只用来算间隔，不管时区）；不是带钟点的时间 → null */
 function secondsOf(v: unknown): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(v));
   return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +(m[6] ?? 0)) / 1000 : null;
 }
 
-/**
- * 带钟点的时间轴写哪几个：落在整点、整天上的，最多 8 个。同一天里写钟点，跨天的那一格写日期。
- * 不是带钟点的（按日、按月的）→ null，照原样写。
- */
 export function timeTicks(values: unknown[]): { shown: Set<unknown>; text: (v: unknown) => string } | null {
   const at = values.map(secondsOf);
   if (at.length < 2 || at.some((s) => s === null)) return null;
@@ -220,7 +192,6 @@ export function timeTicks(values: unknown[]): { shown: Set<unknown>; text: (v: u
 
 type Row = Record<string, QueryResult["rows"][number][number]>;
 
-/** 维度没有值的那一组也要有个名字，不然图上写的是 null */
 export const EMPTY_TEXT = "（空）";
 
 function rowsOf(result: QueryResult): Row[] {
@@ -229,7 +200,6 @@ function rowsOf(result: QueryResult): Row[] {
   );
 }
 
-/** 容量的刻度按 1024 进位取整：0、5 GB、10 GB，或者 0、512 MB、1 GB；不是 4.7 GB、9.3 GB */
 export function byteTicks(min: number, max: number, count: number): number[] {
   const rough = (max - min) / Math.max(1, count);
   if (!(rough > 0)) return [min];
@@ -240,14 +210,12 @@ export function byteTicks(min: number, max: number, count: number): number[] {
   return out;
 }
 
-/** 参考线用文字的颜色画虚线：它不是哪一组数据，不占分类颜色 */
 function refLine(r: RefLine) {
   return {
     type: "lineY",
     data: [r.value],
     style: { stroke: palette.textSecondary, lineWidth: 1.5, lineDash: [6, 4] },
     labels: [
-      // 写在左下、垫上底色：右边是最新的数；数过了线就在线的上面，那时最要看清
       {
         text: r.label,
         position: "left",
@@ -269,10 +237,6 @@ function refLine(r: RefLine) {
   };
 }
 
-/**
- * 配置的写法和 render_chart 一样（xField / yField / colorField / angleField、children），
- * 交给 @ant-design/plots。数值格式按这张图里每个指标的显示名和格式。
- */
 export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<string, unknown> | null {
   const type = view.type;
   const cols = result.columns;
@@ -302,7 +266,6 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
       let tip: unknown = d1 ? { items: [{ channel: "y", valueFormatter: fmt(m0!) }] } : tooltip(m0!);
       let axisFmt = fmt(m0!, true);
       if (!d1 && metrics.length > 1) {
-        // 几个指标画在一起：拆成「系列」（显示名），共用一个刻度
         data = data.flatMap((r) =>
           metrics.map((m) => ({ [d0!]: r[d0!] ?? null, series: looks[m.key]!.label, value: r[m.key] ?? null })),
         );
@@ -321,12 +284,10 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         ...(colorField ? { colorField } : { style: { fill: CATEGORY[0], stroke: CATEGORY[0] } }),
         scale: {
           ...(colorField ? { color: colorScale(data.map((r) => r[colorField!])) } : {}),
-          // 监控的线从 0 起画：看的是高不高、离上限多远，不把一点点波动放大
           ...(clock ? { y: { zero: true, ...(looks[m0!]!.fmt.type === "bytes" ? { tickMethod: byteTicks } : {}) } } : {}),
         },
         ...(type !== "Line" && view.options?.stack && colorField ? { stack: true } : {}),
         ...(type === "Column" && !view.options?.stack && colorField ? { group: true } : {}),
-        // 横轴标签不竖起来：放不下就隔几个隐藏
         axis: {
           y: { labelFormatter: axisFmt, title: false },
           x: {
@@ -337,9 +298,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
           },
         },
         tooltip: tip,
-        // 图例的标记写明是横线：有参考线时图表库会拿参考线的样子当标记
         legend: colorField ? (legend && type === "Line" ? { color: { ...legend.color, itemMarker: "hyphen" } } : legend) : false,
-        // 折线、面积的最后一个点贴着右边，日期要多留半个标签的位置
         marginRight: type === "Column" ? 16 : 36,
         ...(type === "Line" && xs.length <= MAX_DOTS ? { point: { sizeField: 2 } } : {}),
         ...(refs.length ? { annotations: refs.map(refLine) } : {}),
@@ -350,20 +309,17 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         data,
         xField: d0,
         yField: m0,
-        // 只剩一两个分类时也不画成一大块
         style: { fill: CATEGORY[0], maxWidth: 28 },
         axis: {
           y: { labelFormatter: fmt(m0!, true), title: false, labelAutoRotate: false, labelAutoHide: true },
           x: { title: false },
         },
-        // 数字写在条的外面：条短的时候写在里面会压住分类名
         label: { text: m0, formatter: fmt(m0!, true), position: "right", style: { textAlign: "start", dx: 4 } },
         marginRight: 48,
         tooltip: tooltip(m0!),
         legend: false,
       };
     case "Pie": {
-      // 超过 6 块的并成「其他」
       const sorted = [...data].sort((a, b) => Number(b[m0!] ?? 0) - Number(a[m0!] ?? 0));
       if (sorted.length > 6) {
         const rest = sorted.slice(5).reduce((s, r) => s + Number(r[m0!] ?? 0), 0);
@@ -374,7 +330,6 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         angleField: m0,
         colorField: d0,
         innerRadius: 0.6,
-        // 外侧标签留出位置，不被卡片边裁掉
         paddingLeft: 56,
         paddingRight: 56,
         scale: { color: colorScale(data.map((r) => r[d0!])) },
@@ -399,8 +354,6 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
       };
     case "DualAxes": {
       if (!m1) return null;
-      // 两组图形的颜色直接写在样式里。图例项和柱子的提示名取的是颜色值：让它就是显示名，再用顶层的
-      // 颜色比例尺把这两个名字对上同样的颜色；线的提示名认 name，两处都写
       const n0 = looks[m0!]!.label;
       const n1 = looks[m1]!.label;
       const c0 = CATEGORY[0]!;
@@ -462,14 +415,12 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         colorField: m0,
         mark: "cell",
         style: { inset: 0.5 },
-        // ★ type 要写明：不写时图表库会把数值当分类，每个数一种颜色，深浅就不代表大小了
         scale: { color: { type: "linear", range: ["#EEF0FF", CATEGORY[0]] } },
         label: {
           text: (r: Row) => fmt(m0!, true)(r[m0!]),
           style: { fontSize: 11, fillOpacity: 1, fill: (r: Row) => (Number(r[m0!] ?? 0) > top / 2 ? palette.bgBase : palette.text) },
         },
         tooltip: { items: [{ channel: "color", valueFormatter: fmt(m0!) }] },
-        // 每一格都写着数，不用再放一条色带图例
         legend: false,
         axis: { x: { title: false }, y: { title: false, labelAutoHide: false } },
       };

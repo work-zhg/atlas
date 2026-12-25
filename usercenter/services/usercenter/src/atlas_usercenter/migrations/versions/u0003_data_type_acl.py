@@ -87,8 +87,6 @@ def upgrade() -> None:
         unique=True,
     )
 
-    # 存量换算：经角色（直接授）或岗位（岗位含该角色）持有数据管理员操作码的授权对象
-    # → 该编码的 Owner 级数据编码授权。同一对象多条来源时，含下级优先（范围取大）。
     op.execute(
         """
         INSERT INTO uc_data_type_acl
@@ -110,7 +108,6 @@ def upgrade() -> None:
          ORDER BY dt.uuid, coalesce(g.user_uuid, g.dept_uuid), g.include_sub DESC
         """
     )
-    # 这些操作码只为「数据管理员」而存在；角色上的引用随 uc_role_operation 的外键级联删除
     op.execute(
         """
         DELETE FROM uc_operation o

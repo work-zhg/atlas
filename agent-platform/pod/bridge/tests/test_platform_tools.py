@@ -1,5 +1,3 @@
-"""平台工具：本机 MCP 提供给 CLI、调用经 tool.call 交给 server、在线等、随这一轮结束作罢。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,7 +49,6 @@ async def test_tool_call_waits_online_and_pauses_the_turn(make: Any) -> None:
         "arguments": {"reason": "登录"},
         "callId": "toolu_1",
     }
-    # 等人处理：这一轮暂停静默计时（和权限询问一样）
     assert h.outbox.turn_states("t1") == ["running", "awaiting_permission"]
     h.clock.advance(10_000)
     assert not call.done()
@@ -86,9 +83,6 @@ async def test_server_error_and_no_turn_become_tool_errors(make: Any) -> None:
     h.host.answer_permission(msg.request_id, error={"code": -32603, "message": "炸了"})
     result = await call
     assert result["isError"] is True and "炸了" in result["content"]
-
-
-# ------------------------------------------------------------------ 本机 MCP（HTTP）
 
 
 async def _post(mcp: PlatformMcp, body: dict[str, Any], *, token: str | None = None) -> bytes:

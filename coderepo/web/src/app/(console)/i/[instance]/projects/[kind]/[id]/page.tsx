@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 一个项目（或群组）的成员（c4-model/coderepo/dynamic/dynamic-members.html、dynamic-grant.html）。
- *
- * 有效成员和角色由实例算好，这里标出来源：直接授权、继承自上级群组、共享自群组。只有直接授权能在这里改，
- * 继承和共享来的要到对应的群组上改。能管成员的：实例读写的人，或在项目上是维护者（管理员）以上的人，
- * 授出的角色不高于自己。对不上平台成员的账号单列。
- */
 import { usePathParams } from "@atlas/site";
 import { DataTable, errorText, Icon, LOCAL_PAGING, PageHead, type RowAction, RowActions } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -173,7 +166,6 @@ export default function ProjectMembersView() {
           error={error}
           onRetry={() => void refetch()}
           dataSource={data?.members ?? []}
-          // 有效成员由实例合并继承、共享后一次给全，没有分页可用
           pagination={LOCAL_PAGING}
           empty="还没有成员"
           columns={[

@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 流程文件的当前内容（预览页用，在新标签页打开）：
- * Markdown 渲染成文档；代码、文本等宽显示；图片、PDF 直接看；其余给下载。
- *
- * ★ 文件不做版本管理：永远是当前内容。文本最多读 2 MB。
- * ★ HTML 只显示源码，不渲染（数字员工写的东西一律当不可信内容）。
- */
 import { errorText } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Spin } from "antd";
@@ -43,7 +36,6 @@ async function fetchFile(processId: string, path: string): Promise<ArrayBuffer> 
   try {
     return await (await send(client, downloadPath(processId), { query: { path } })).arrayBuffer();
   } catch (e) {
-    // 预览页不在应用外壳里，登录过期要自己跳
     if (e instanceof ApiError && e.status === 401) window.location.assign(loginUrl());
     throw e;
   }

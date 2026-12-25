@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 项目：实例只读以上看实例上的全部项目（用实例的搜索和分页）；其他人看「我能管成员的项目」，
- * 由实例按他的身份筛（GitLab 用 sudo）。每次打开都现取，不缓存；也不显示成员数这类跨项目汇总。
- */
 import { CountFilter, DataTable, Icon, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +12,6 @@ import { roleOf } from "@/lib/format";
 import { useCurrentInstance } from "@/lib/session";
 import type { Project, ProjectKind } from "@/lib/types";
 
-/** 一页多少个由后端定（代码托管实例的接口一次最多 50） */
 const PROJECTS_PAGE = 50;
 
 export default function ProjectsPageView() {

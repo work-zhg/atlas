@@ -1,8 +1,3 @@
-"""带缓存的向量化（参考 Dify core/rag/embedding/cached_embedding.py）。
-
-文档向量查 kb_embedding_cache（模型 + 文本哈希），查询向量缓存在 Redis。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 
 def _record_usage(tokens: int, *, cached: int | None = None) -> None:
-    """向量化用量写进当前 span（入库的 load、检索的 embed_query）：累加，同一 span 多批次也对。"""
     span = trace.get_current_span()
     if not span.is_recording():
         return
@@ -46,9 +40,6 @@ def _unpack(raw: bytes) -> list[float]:
     return [float(x) for x in np.frombuffer(raw, dtype="<f4")]
 
 
-# ★ Redis 里存 Base64 文本：共享的 Redis 客户端按 UTF-8 解码回复（atlas_redis 的
-#   decode_responses）。原先存二进制，读回来解码失败，查询向量缓存从来没命中过、每次都刷告警
-#   （多人验证 2026-12-14 #13）。键带 v2：旧的二进制值不再去读，10 分钟后自然过期
 def _pack_text(vec: list[float]) -> str:
     return base64.b64encode(_pack(vec)).decode("ascii")
 
@@ -58,8 +49,6 @@ def _unpack_text(raw: str | bytes) -> list[float]:
 
 
 class CachedEmbedder:
-    """带缓存的向量化。文档向量落库（重建索引时复用），查询向量放 Redis（短期）。"""
-
     def __init__(self, model: EmbeddingModel, *, redis: Any = None, query_ttl_s: int = 600) -> None:
         self._model = model
         self._redis = redis
@@ -97,7 +86,6 @@ class CachedEmbedder:
         return [found[h] for h in hashes]
 
     def _embed(self, texts: list[str]) -> tuple[list[list[float]], int]:
-        """远程模型带用量；本地模型用量记 0。"""
         with_usage = getattr(self._model, "embed_with_usage", None)
         if with_usage is not None:
             return with_usage(texts)
@@ -107,21 +95,19 @@ class CachedEmbedder:
         return (await self.embed_queries([text]))[text]
 
     async def embed_queries(self, texts: Sequence[str]) -> dict[str, list[float]]:
-        """几个查询的向量：缓存一次取完，没命中的一次算完。"""
         found = await self._cached({text: self._query_key(text) for text in texts})
         missing = [text for text in dict.fromkeys(texts) if text not in found]
         if not missing:
             trace.get_current_span().set_attribute("knowledge.embedding.cache_hit", True)
             return found
         if getattr(self._model, "embed_with_usage", None) is not None:
-            # query=True：用户等着，远程模型少重试、间隔短
             vecs, used = await asyncio.to_thread(
                 self._model.embed_with_usage,  # type: ignore[attr-defined]
                 missing,
                 query=True,
             )
             _record_usage(used)
-        else:  # 本地模型的查询向量有专门的前缀处理（bge 的 query instruction）
+        else:
             vecs = await asyncio.to_thread(lambda: [self._model.embed_query(t) for t in missing])
         fresh = dict(zip(missing, vecs, strict=True))
         if self._redis is not None:
@@ -138,7 +124,6 @@ class CachedEmbedder:
         return f"kb:qemb:v2:{self._model.provider}:{self._model.model}:{text_hash(text)}"
 
     async def _cached(self, keys: Mapping[str, str]) -> dict[str, list[float]]:
-        """文本 → 缓存的查询向量；命中的顺带续期。缓存不可用不影响检索。"""
         if self._redis is None or not keys:
             return {}
         try:

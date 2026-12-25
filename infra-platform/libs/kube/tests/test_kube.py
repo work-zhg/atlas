@@ -11,7 +11,6 @@ def _api(handle: Any, **kw: Any) -> KubeApi:
 
 
 async def test_token_is_read_for_every_call() -> None:
-    """服务账号的令牌会轮换：记住第一次读到的，过期以后就全是 401。"""
     seen: list[str] = []
     tokens = iter(["t1", "t2"])
 

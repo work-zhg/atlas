@@ -1,6 +1,5 @@
 "use client";
 
-/** 运营中心的外壳：共享外壳 + 自己的两级菜单；在租户那一组时，左侧列出进行中的操作。 */
 import { access, Frame, type Me, OperatorGate, OPSCENTER, SideList, type SystemInfo, useTenantsInProgress } from "@atlas/ops-ui";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -37,7 +36,6 @@ function Shell({ me, systems, children }: { me: Me; systems: SystemInfo[]; child
   );
 }
 
-/** 进行中的操作（开通、停用、恢复、关闭），卡住的标红，一点直达 */
 function RunningList() {
   const { data: running = [] } = useTenantsInProgress();
   return (

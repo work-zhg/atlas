@@ -1,5 +1,3 @@
-"""C4 图和代码的比对：哪些算对不上（不连库，只看表的声明）。"""
-
 from __future__ import annotations
 
 import importlib.util

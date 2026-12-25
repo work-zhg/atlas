@@ -1,11 +1,3 @@
-"""ConnectionTester：测试连接（c4-model/report/code-connections.html）。
-
-    地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写（指标库没有后两样）
-
-前三步不过就失败；账号能写只在报告里提醒（企业可能只有这一个账号），不拦。平台登记的连接也走这一遍，
-只是不查地址（trusted）。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,7 +10,6 @@ from .model import ConnectionSpec
 
 __all__ = ["ConnectionTester", "TestFailure", "TestReport"]
 
-#: 测试连接时建连接、每条查询的超时（秒）
 TEST_TIMEOUT_S = 10.0
 
 
@@ -44,7 +35,6 @@ class TestReport:
     ok: bool
     version: str | None = None
     tables: int | None = None
-    #: 账号能不能写（能写只提醒换只读账号）
     writable: bool | None = None
     failure: TestFailure | None = None
     message: str = ""

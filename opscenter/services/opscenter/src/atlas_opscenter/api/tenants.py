@@ -1,12 +1,3 @@
-"""租户：列表、开通、停用、恢复、关闭、补发首个管理员的临时密码、补做初始化，以及操作进度
-（tenants.py）。给新登记的系统补建在 api/systems.py；初始化项的汇总、补做在 api/setup.py。
-
-★ 都属于租户模块（OpsTenant）：看要只读；开通、停用、恢复、改、立即重试要读写；关闭（删数据）、
-  补发临时密码要 Owner。自助注册的企业不补发临时密码（source = SIGNUP）。
-
-★ 租户名单、名字、状态都问用户中心；运营库只存「对租户做过什么、做到哪了」。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -45,11 +36,8 @@ class OpenIn(BaseModel):
     max_users: int | None = Field(default=None, ge=1)
     expires_at: datetime | None = None
     apps: list[str] = []
-    #: 各系统的创建参数 {系统编码: 参数}；quotas 是控制台的便捷写法，开通时并进来
     params: dict[str, dict[str, Any]] = {}
-    #: {系统编码: 份额}，如 {"atlas": {"running_runs": 20, "sandboxes": 30, "storage_bytes": …}}
     quotas: dict[str, Quota] = {}
-    #: 初始化开关 {系统编码: {初始化项: 开 / 关}}；没给的项按各项的默认值
     setup: dict[str, dict[str, bool]] = {}
 
 
@@ -67,7 +55,6 @@ class CloseIn(BaseModel):
     confirm_code: str
 
 
-#: 列表的筛选。到期 = 启用着、30 天内到期或已经过期
 type TenantState = Literal["all", "active", "expiring", "suspended", "closed"]
 
 

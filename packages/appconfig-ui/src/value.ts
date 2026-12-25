@@ -1,13 +1,3 @@
-/**
- * 配置值的类型与取值 —— 与 atlas_appconfig/types.py 一一对应。
- *
- * 接口给的类型是 ValueType.describe() 的文本（int、list<string>、map<int>……），进来时用 parseType
- * 解析成 {kind, element} 一次，之后只按属性判断。
- *
- * ★ 校验与后端一致：bool 不算数字；int 可以写进 float；list / map 的元素只能是基本类型、不能为空、
- *   不能嵌套；map 的 key 是字符串。前端校验只为就地提示，最终以后端的 422 为准。
- */
-
 export type ScalarKind = "string" | "int" | "float" | "bool";
 
 export type ValueType =
@@ -21,7 +11,6 @@ export type ConfigValue = Scalar | Scalar[] | { [key: string]: Scalar };
 const SCALAR_KINDS: readonly string[] = ["string", "int", "float", "bool"] satisfies ScalarKind[];
 const CONTAINER = /^(list|map)<(string|int|float|bool)>$/;
 
-/** 类型文本 → ValueType；不认识（库比组件新）返回 null，界面只读展示。 */
 export function parseType(text: string): ValueType | null {
   if (SCALAR_KINDS.includes(text)) return { kind: text as ScalarKind };
   const m = CONTAINER.exec(text);
@@ -36,14 +25,11 @@ export const KIND_LABEL: Record<ScalarKind, string> = {
   bool: "开关",
 };
 
-// ─────────────────────────────────────────────── 基本类型：文本 ↔ 值
-
 const INT = /^[-+]?\d+$/;
 const FLOAT = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** 编辑框里的文本 → 值。开关的文本是 "true" / "false"。 */
 export function parseScalar(kind: ScalarKind, text: string): Checked<Scalar> {
   switch (kind) {
     case "string":
@@ -64,7 +50,6 @@ export function parseScalar(kind: ScalarKind, text: string): Checked<Scalar> {
   }
 }
 
-/** 值 → 给人看的文字 */
 export function scalarLabel(kind: ScalarKind, value: Scalar): string {
   if (kind === "bool") return value ? "开" : "关";
   if (kind === "string" && value === "") return "（空）";
@@ -87,7 +72,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** 任意 JSON（JSON 编辑模式的输入）按类型校验；合规返回 null，否则返回错误文案。 */
 export function checkValue(type: ValueType, value: unknown): string | null {
   switch (type.kind) {
     case "list":
@@ -109,7 +93,6 @@ export function checkValue(type: ValueType, value: unknown): string | null {
   }
 }
 
-/** 值相等：映射不看键的顺序（PG 的 JSONB 会重排键）。 */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
   if (isRecord(a) && isRecord(b)) {
@@ -119,19 +102,15 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-// ─────────────────────────────────────────────── 修改前后的差异
-
 export interface ListOp {
   op: "keep" | "add" | "del";
   value: Scalar;
 }
 
-/** 列表按最长公共子序列对齐：删掉中间一项只标那一项，不会把后面全标成改动。 */
 export function diffList(before: readonly Scalar[], after: readonly Scalar[]): ListOp[] {
   const n = before.length;
   const m = after.length;
   const w = m + 1;
-  // lcs[i * w + j] = before[i..] 与 after[j..] 的最长公共子序列长度
   const lcs = new Uint32Array((n + 1) * w);
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
@@ -167,7 +146,6 @@ export interface MapOp {
   after?: Scalar;
 }
 
-/** 映射按键对齐：先按修改后的顺序列出保留 / 改动 / 新增的键，再列删掉的键。 */
 export function diffMap(before: Readonly<Record<string, Scalar>>, after: Readonly<Record<string, Scalar>>): MapOp[] {
   const ops: MapOp[] = [];
   for (const [key, value] of Object.entries(after)) {
@@ -181,9 +159,6 @@ export function diffMap(before: Readonly<Record<string, Scalar>>, after: Readonl
   return ops;
 }
 
-// ─────────────────────────────────────────────── 展示
-
-/** 修改时间：今年的只显示月日时分 */
 export function formatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -192,7 +167,6 @@ export function formatTime(iso: string): string {
   return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 
-/** 一行写得下的文字（列表下面的「默认：…」）：列表、映射用 JSON */
 export function compactText(type: ValueType | null, value: ConfigValue): string {
   if (type === null || type.kind === "list" || type.kind === "map") return JSON.stringify(value);
   return scalarLabel(type.kind, value as Scalar);

@@ -1,10 +1,3 @@
-"""让 CLI 会话一直有一个可用的 CLI 进程（code-bridge-session.html · CliKeeper）。
-
-启动时预热（拉起 + 握手）；按 ResumePlanner 的计划新建、恢复会话；CLI 不可用时重启它
-（有节制，超过就抛 AgentUnavailable）。会话处于什么阶段、要不要告诉 server 由 SessionHost 决定，
-这里只管 CLI 这一侧。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,15 +33,10 @@ class CliKeeper:
         self._workspace = workspace
         self._open_timeout_s = open_timeout_s
         self._request_timeout_s = request_timeout_s
-        #: CLI 进程是否仍可信（取消不响应之后不再向它发 session/close）
         self.healthy = True
-        #: 正在用 session/load 重放历史：这期间的内容更新标成 replay
         self.replaying = False
-        #: 预热（或重启）结束时 set；open 遇到还在预热就等它
         self.booted = asyncio.Event()
-        #: open 时 server 给的 MCP 配置，恢复会话时原样再用一次
         self._mcp_servers: list[JsonObject] = []
-        #: open 时 server 给的追加系统提示词（知识集目录），同样沿用
         self._system_prompt_append: str | None = None
 
     @property
@@ -64,14 +52,12 @@ class CliKeeper:
         return self._cli.client
 
     async def boot(self) -> None:
-        """预热：拉起 CLI 并完成 initialize。失败抛 AgentUnavailable。"""
         try:
             await self._cli.boot()
         finally:
             self.booted.set()
 
     async def restart(self, cause: str) -> None:
-        """终止 → 按节制等待 → 重新启动。超过节制抛 AgentUnavailable。"""
         self.healthy = False
         self.booted.clear()
         try:
@@ -85,11 +71,6 @@ class CliKeeper:
         mcp_servers: list[JsonObject] | None = None,
         system_prompt_append: str | None = None,
     ) -> tuple[str, bool, Any]:
-        """→ (CLI 的会话 id, 恢复成功了吗, 实际重放了什么)。
-
-        按能力位选方法；恢复失败不是错误 —— 新建会话并如实报告 resumed=False（§5.6）。
-        mcp_servers / system_prompt_append 不给就沿用上一次 open 的（恢复会话时原样再用一次）。
-        """
         if mcp_servers is not None:
             self._mcp_servers = mcp_servers
         if system_prompt_append is not None:
@@ -133,7 +114,6 @@ class CliKeeper:
         return session_id, False, "none"
 
     async def close_session(self, session_id: str) -> None:
-        """关掉 CLI 的会话（CLI 支持、且进程还可信时）。失败只记日志：随后就终止进程。"""
         if not self.healthy or not self._cli.negotiated.caps.close:
             return
         try:

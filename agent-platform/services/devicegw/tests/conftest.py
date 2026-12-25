@@ -1,8 +1,3 @@
-"""设备网关测试的夹具：进程内的 uvicorn。
-
-数据库、Redis 是内存里的假的（unit_env），每个用例从空的开始。
-"""
-
 from __future__ import annotations
 
 import asyncio

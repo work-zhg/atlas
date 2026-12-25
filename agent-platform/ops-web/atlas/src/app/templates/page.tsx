@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 沙箱模板（运行环境）：决定一个沙箱 Pod 能拿到多大权限，所有企业共用、只能由运营中心改。
- * 修订只是存一个新版本，发布才推到 OpenSandbox；被人在集群里手工改过会标「被手工改过」，重新发布就覆盖回去。
- */
 import { DataTable, ErrorBox, errorText, Icon, PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Empty, Form, Input, Space, Tag, Tooltip } from "antd";
@@ -27,7 +23,6 @@ export default function TemplatesPage() {
   return env ? <Templates code={env.code} /> : null;
 }
 
-/** drifted 只有详情给：要去集群里比一遍 */
 function VersionTags({ t }: { t: SandboxTemplate & { drifted?: boolean | null } }) {
   return (
     <>
@@ -49,7 +44,6 @@ function VersionTags({ t }: { t: SandboxTemplate & { drifted?: boolean | null } 
 
 function Templates({ code }: { code: string }) {
   const ops = agentOps(code);
-  // 这个系统的运营模块：改要读写
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const q = useQuery({ queryKey: ["templates", code], queryFn: () => ops.get("/sandbox-templates") });

@@ -1,8 +1,3 @@
-"""SessionOpen：设备网关开会话流时给的启动参数（c4-model/agent/connector/code-connector-session.html）。
-
-只在要拉起 bridge 时用；bridge 已经在跑就直接接上。启动什么命令不在这里：由本机配置按 cli_type 取。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,13 +11,9 @@ class SessionOpen:
     thread: str
     cli_type: str = ""
     project_dir: str = ""
-    #: 项目目录不在就建（默认目录）
     create_dir: bool = False
-    #: 智能体要求的权限模式（平台的名字）
     mode: str | None = None
-    #: 平台的模型：网关地址、会话令牌、模型名；None = 用电脑上 CLI 自己的登录
     model_env: dict[str, Any] | None = None
-    #: 开了浏览器：窗口归哪个会话、画面在哪个对话那一块
     browser: dict[str, Any] | None = None
 
     @classmethod

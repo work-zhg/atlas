@@ -1,18 +1,3 @@
-"""运营接口的路由，统一挂在 /ops/v1（网关不转发这个前缀）。
-
-    PUT    /ops/v1/tenants/{tenant_uuid}    创建：{params, setup, basics} —— 开通时给本系统
-                                            填的参数、初始化开关、企业基本信息；
-                                            返回每个初始化项的结果
-    DELETE /ops/v1/tenants/{tenant_uuid}    删一批：{deleted, remaining}；remaining 为真就再调一次
-    GET    /ops/v1/tenant-setup             本系统的初始化项（编码、名字、说明、默认开不开）
-    /ops/v1/configs                         系统参数（应用配置库的管理接口，scope=SYSTEM）
-    /ops/v1/jobs                            系统任务（定时任务库的管理接口）
-
-★ 每个请求先过 OpsGuard 验签名，只读的也验。宿主自己的运营接口用 ops.dependency() 挂进来。
-★ 被拒绝（参数错、前置条件不满足）回 409，运营中心按「要人看」处理，不反复重试。
-★ 没有停用、恢复：业务系统不知道租户状态（见 lifecycle.py）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -60,7 +45,6 @@ class OpsRoutes:
         config: AppConfig | None = None,
         jobs: JobScheduler | None = None,
     ) -> None:
-        """jobs：给了就挂系统任务接口，并接上建在宿主库里的状态板，多副本时列得出全部实例。"""
         self._guard = guard
         self._lifecycle = lifecycle
         self._setup = SetupRunner(lifecycle.setup_ledger())
@@ -86,13 +70,11 @@ class OpsRoutes:
         config: AppConfig | None = None,
         jobs: JobScheduler | None = None,
     ) -> OpsRoutes:
-        """建好并挂到宿主上；返回它，宿主自己的运营接口可以接着挂进 ops.router。"""
         ops = cls(guard, lifecycle, config=config, jobs=jobs)
         app.include_router(ops.router)
         return ops
 
     def dependency(self) -> Any:
-        """宿主自己的运营接口挂上它：先验签名，拿到 OperatorStamp。"""
         return self._guard.dependency()
 
     async def setup_items(self, request: Request) -> list[SetupItemOut]:
@@ -140,8 +122,6 @@ _CREATE_FIELDS = frozenset({"params", "setup", "basics"})
 
 
 def _create_body(body: bytes) -> _CreateBody:
-    """{params, setup, basics}，三样都可以不给。不认识的字段一律拒绝：旧格式（参数直接放在最外层）
-    会被认出来，不会悄悄丢掉参数。"""
     if not body.strip():
         return _CreateBody({}, {}, TenantBasics())
     try:

@@ -1,8 +1,3 @@
-"""沙箱内执行的两个对外接口：SandboxExec（命令、活动）和 FileSession（文件）。
-
-调用方只传 sandbox_uuid，没有地址和令牌；沙箱已不在时抛 SandboxGone。
-"""
-
 from __future__ import annotations
 
 from typing import Protocol
@@ -26,19 +21,10 @@ __all__ = ["AccessProvider", "FileSession", "SandboxExec"]
 
 
 class AccessProvider(Protocol):
-    """生命周期领域的 access：执行领域只依赖这一个基座内部方法。"""
-
     async def access(self, sandbox_uuid: UUID) -> SandboxAccess: ...
 
 
 class FileSession(Protocol):
-    """一次文件操作会话（同步，复用一个连接池）。
-
-    路径是沙箱里的绝对路径；不存在时返回 None 或空列表。
-
-    ★ 保持同步：工作区的核心是同步的、跑在线程里，包成异步到那边还得转回来。
-    """
-
     def size(self, path: str) -> int | None: ...
     def exists(self, path: str) -> bool: ...
     def download(self, path: str) -> bytes | None: ...

@@ -1,10 +1,3 @@
-"""测试替身：用户中心（进程内 ASGI）。
-
-只实现本服务用到的开放接口，行为按用户中心的规则来：授权快照里带所属企业和操作码；
-私有数据集登记成「报表数据集」的数据对象，第一条授权是 Owner；
-accessible 按人列出能看的数据对象（含编码级「全部」）。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -29,16 +22,13 @@ class Person:
     status: str = "active"
     can_access: bool = True
     manager: bool = False
-    #: 「全部报表数据集」编码级授权
     all_datasets: bool = False
-    #: 逐个授的私有数据集
     datasets: set[str] = field(default_factory=set)
 
 
 @dataclass
 class FakeUserCenter:
     people: dict[str, Person] = field(default_factory=dict)
-    #: 登记过的数据对象：data_id → (名称, Owner uid, 企业)
     objects: dict[str, tuple[str, str, UUID]] = field(default_factory=dict)
     calls: list[tuple[str, str]] = field(default_factory=list)
     down: bool = False

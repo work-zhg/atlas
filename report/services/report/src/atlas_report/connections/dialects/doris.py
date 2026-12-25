@@ -1,5 +1,3 @@
-"""Apache Doris：MySQL 协议连 FE（mysql.py 是共用部分）。"""
-
 from __future__ import annotations
 
 import re
@@ -11,7 +9,6 @@ from .mysql import MySqlProtocolDialect
 
 __all__ = ["DorisDialect"]
 
-#: 有其中任何一项就算账号能写（只提醒）
 _WRITE_PRIVS = ("LOAD_PRIV", "ALTER_PRIV", "CREATE_PRIV", "DROP_PRIV", "ADMIN_PRIV", "NODE_PRIV")
 
 

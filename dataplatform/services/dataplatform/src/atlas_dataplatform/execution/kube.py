@@ -1,9 +1,3 @@
-"""SyncPods：和 Kubernetes 打交道的唯一地方。
-
-一次同步一个 Pod，跑完就删。Pod 名由运行编号和尝试号拼成，重复起会被 K8s 拒绝。密码只在这一次的
-Secret 里，挂在 Pod 名下，Pod 一删它跟着没。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -21,12 +15,10 @@ _LABELS = {"app": "atlas-sync"}
 _CONFIG_DIR = "/etc/atlas-sync"
 _CONFIG_FILE = "job.json"
 _LOG_LINES = 60
-#: 镜像里跑 SeaTunnel 的用户（docker/seatunnel/Dockerfile）
 _USER = 10001
 
 
 class PodPhase(StrEnum):
-    #: 没有这个 Pod：没起过，或已经删了
     GONE = "gone"
     PENDING = "pending"
     RUNNING = "running"
@@ -45,7 +37,6 @@ _PHASES = {
 @dataclass(frozen=True)
 class PodStatus:
     phase: PodPhase
-    #: 起不来的原因：镜像拉不下来、没有节点放得下
     reason: str = ""
 
 
@@ -57,7 +48,6 @@ class PodTemplate:
 
 class SyncPods:
     def __init__(self, kube: KubeNamespace, template: Callable[[], PodTemplate]) -> None:
-        """template：每次现取，运营中心改了镜像、内存，下一个 Pod 就生效。"""
         self._kube = kube
         self._template = template
 
@@ -67,7 +57,6 @@ class SyncPods:
         except KubeError as exc:
             if exc.status != 409:
                 raise
-            # 上一次起完、还没建好 Secret 就断了
             pod = (await self._kube.call("GET", f"pods/{name}")).json()
         secret = {
             "apiVersion": "v1",
@@ -75,7 +64,6 @@ class SyncPods:
             "metadata": {
                 "name": name,
                 "labels": _LABELS,
-                # 挂在 Pod 名下：Pod 一删，Kubernetes 跟着删它
                 "ownerReferences": [
                     {
                         "apiVersion": "v1",
@@ -102,7 +90,6 @@ class SyncPods:
             "metadata": {"name": name, "labels": _LABELS},
             "spec": {
                 "restartPolicy": "Never",
-                # 它拿着业务库的账号，不需要碰 Kubernetes
                 "automountServiceAccountToken": False,
                 "enableServiceLinks": False,
                 "securityContext": {
@@ -118,7 +105,6 @@ class SyncPods:
                         "imagePullPolicy": "IfNotPresent",
                         "args": ["--config", f"{_CONFIG_DIR}/{_CONFIG_FILE}", "-m", "local"],
                         "env": [
-                            # 时刻都按世界标准时间算
                             {"name": "TZ", "value": "UTC"},
                             {"name": "SYNC_HEAP_MB", "value": str(template.memory_mb * 6 // 10)},
                         ],
@@ -160,7 +146,6 @@ class SyncPods:
         return PodStatus(phase, reasons[0] if reasons else "")
 
     async def tail(self, name: str, secrets: tuple[str, ...] = ()) -> str:
-        """最后几行日志，密码抹掉。"""
         try:
             text = (
                 await self._kube.call("GET", f"pods/{name}/log", tailLines=str(_LOG_LINES))

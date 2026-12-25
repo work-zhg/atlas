@@ -1,10 +1,3 @@
-"""OperatorStamp：写进每个运营请求的「谁、为了哪次操作」。
-
-运营中心签名时一起带上（签进签名原文，改不了），业务系统据此写日志，和运营中心的审计对上；
-不按幂等键去重：创建、删除本身就能重做。
-名字可能是中文，请求头只能放 latin-1，所以按 URL 编码传。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -31,17 +24,13 @@ def _uuid(raw: str | None) -> UUID | None:
 
 @dataclass(frozen=True)
 class OperatorStamp:
-    #: 运营中心的运营账号；后台任务自动发起时（如到期停用）为空
     operator_uuid: UUID | None = None
     operator_name: str = ""
-    #: 运营中心的租户操作；不属于某次租户操作的调用（改参数、看用量）为空
     operation_uuid: UUID | None = None
-    #: 步骤 uuid：重做时对方按它去重；只读请求为空
     idempotency_key: UUID | None = None
 
     @property
     def who(self) -> str:
-        """记进修订历史、运营记录里的操作人。"""
         if self.operator_name:
             return f"运营：{self.operator_name}"
         return "运营中心" if self.operator_uuid is None else f"运营：{self.operator_uuid}"

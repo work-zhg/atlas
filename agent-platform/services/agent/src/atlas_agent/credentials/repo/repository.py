@@ -1,5 +1,3 @@
-"""KeyRegistrationRepository：读写 credential_repo_key（按租户自动过滤）。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable

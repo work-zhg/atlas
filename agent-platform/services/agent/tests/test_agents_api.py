@@ -1,10 +1,3 @@
-"""★ P2 完成标准（文档 §16）：智能体列表页与编辑器可跑真数据。
-
-覆盖 §11.1 的全部路由，重点在两条语义：
-  · 保存即产生新版本（§5.4）
-  · 保存时就用 engine 的规则校验 spec（§3 D3），而不是等到 run
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -47,11 +40,6 @@ def payload(slug: str = "data-analyst", **overrides: Any) -> dict[str, Any]:
     return base
 
 
-# ---------------------------------------------------------------------------
-# 创建
-# ---------------------------------------------------------------------------
-
-
 async def test_create_agent_starts_at_version_1_draft(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/agents", json=payload())
     assert r.status_code == 201, r.text
@@ -64,7 +52,6 @@ async def test_create_agent_starts_at_version_1_draft(client: httpx.AsyncClient)
 
 
 async def test_spec_defaults_come_from_the_backend(client: httpx.AsyncClient) -> None:
-    """默认值只在后端一份（Demo 式代码排查 #1）：读出的 spec 补齐默认值，新建用的模板也由后端给。"""
     r = await client.post("/v1/agents", json=payload(spec={"model": {"model": "claude-opus-5"}}))
     body = r.json()
     assert body["spec"]["limits"]["max_steps"] == 40
@@ -73,11 +60,9 @@ async def test_spec_defaults_come_from_the_backend(client: httpx.AsyncClient) ->
 
     templates = {t["id"]: t for t in (await client.get("/v1/agents/templates")).json()}
     assert list(templates) == ["blank", "general", "coder", "kbqa", "data"]
-    # 模型留空：前端填这个企业能用的；不编模型名
     assert {t["spec"]["model"]["model"] for t in templates.values()} == {""}
     assert templates["blank"]["spec"]["tool_names"] == ["ask_user_question", "chart"]
     assert templates["coder"]["spec"]["kind"] == "cli"
-    # 通用助手和新租户初始化是同一份（运营可改）
     from atlas_agent.ops.setup import GeneralAgentTemplate
 
     general = GeneralAgentTemplate()
@@ -98,24 +83,16 @@ async def test_invalid_slug_rejected(client: httpx.AsyncClient) -> None:
     assert r.status_code == 422
 
 
-# ---------------------------------------------------------------------------
-# ★ 保存时就跑 engine 校验 —— 而不是等到某次 run 才 400
-# ---------------------------------------------------------------------------
-
-
 async def test_model_params_are_saved_whatever_the_model(client: httpx.AsyncClient) -> None:
-    """参数按 key-value 保存，不按模型名拦：模型收不收由模型网关按登记的参数整理。"""
     ok = spec(model={"model": "claude-haiku-4-5", "params": {"effort": "low", "temperature": 0.2}})
     r = await client.post("/v1/agents", json=payload(slug="summarizer", spec=ok))
     assert r.status_code == 201, r.text
     saved = r.json()["spec"]["model"]
     assert saved["params"] == {"effort": "low", "temperature": 0.2}
-    # 老格式的三个字段读成 params
     old = spec(model={"model": "claude-haiku-4-5", "thinking": "off", "effort": None})
     r = await client.post("/v1/agents", json=payload(slug="old-format", spec=old))
     assert r.status_code == 201, r.text
     assert r.json()["spec"]["model"]["params"] == {"thinking": "off"}
-    # 值只能是标量
     bad = spec(model={"model": "m", "params": {"x": {"nested": 1}}})
     r = await client.post("/v1/agents", json=payload(slug="bad-params", spec=bad))
     assert r.status_code == 422
@@ -134,11 +111,6 @@ async def test_duplicate_subagent_names_rejected(client: httpx.AsyncClient) -> N
     assert r.json()["code"] == "INVALID_SPEC"
 
 
-# ---------------------------------------------------------------------------
-# ★ 保存即产生新版本（§5.4）
-# ---------------------------------------------------------------------------
-
-
 async def test_patch_spec_creates_new_version(client: httpx.AsyncClient) -> None:
     created = (await client.post("/v1/agents", json=payload())).json()
     aid = created["id"]
@@ -151,7 +123,6 @@ async def test_patch_spec_creates_new_version(client: httpx.AsyncClient) -> None
 
     versions = (await client.get(f"/v1/agents/{aid}/versions")).json()["data"]
     assert [v["version"] for v in versions] == [2, 1]
-    # 旧版本内容原样保留 —— 历史 run 靠它解释
     old = (await client.get(f"/v1/agents/{aid}/versions/1")).json()
     assert old["spec"]["system_prompt"] == "你是一名资深数据分析师。"
 
@@ -162,22 +133,17 @@ async def test_patch_metadata_only_does_not_bump_version(client: httpx.AsyncClie
     r = await client.patch(f"/v1/agents/{aid}", json={"name": "新名字"})
     assert r.status_code == 200
     assert r.json()["name"] == "新名字"
-    assert r.json()["version"] == 1  # 未改 spec 就不该产生新版本
+    assert r.json()["version"] == 1
 
 
 async def test_patch_with_invalid_spec_does_not_create_version(client: httpx.AsyncClient) -> None:
     created = (await client.post("/v1/agents", json=payload())).json()
     aid = created["id"]
     sub = {"name": "research", "description": "d", "system_prompt": "p", "model": {"model": "m"}}
-    bad = spec(subagents=[sub, dict(sub)])  # 子智能体重名
+    bad = spec(subagents=[sub, dict(sub)])
     assert (await client.patch(f"/v1/agents/{aid}", json={"spec": bad})).status_code == 400
     versions = (await client.get(f"/v1/agents/{aid}/versions")).json()["data"]
-    assert len(versions) == 1  # 校验失败不留半截版本
-
-
-# ---------------------------------------------------------------------------
-# 列表 / 过滤
-# ---------------------------------------------------------------------------
+    assert len(versions) == 1
 
 
 async def test_list_filters(client: httpx.AsyncClient) -> None:
@@ -207,11 +173,6 @@ async def test_list_filters(client: httpx.AsyncClient) -> None:
     assert {a["slug"] for a in by_status["data"]} == {all_[0]["slug"]}
 
 
-# ---------------------------------------------------------------------------
-# 状态 / 删除
-# ---------------------------------------------------------------------------
-
-
 async def test_status_transition(client: httpx.AsyncClient) -> None:
     aid = (await client.post("/v1/agents", json=payload())).json()["id"]
     r = await client.post(f"/v1/agents/{aid}/status", json={"status": "enabled"})
@@ -220,11 +181,6 @@ async def test_status_transition(client: httpx.AsyncClient) -> None:
 
 
 async def test_delete_archives_agent_and_its_threads(client: httpx.AsyncClient) -> None:
-    """★ DELETE 是归档而非物理删除。
-
-    物理删除会级联毁掉 agent_version，而 run.agent_version_id 正靠它解释历史（§5.4）；
-    且 thread.agent_id 是 NOT NULL，有会话时物理删除直接违反外键。
-    """
     aid = (await client.post("/v1/agents", json=payload())).json()["id"]
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
 
@@ -232,7 +188,6 @@ async def test_delete_archives_agent_and_its_threads(client: httpx.AsyncClient) 
     assert r.status_code == 200
     assert r.json()["archived_threads"] == 1
 
-    # agent 仍可读取（历史可解释），但已归档
     assert (await client.get(f"/v1/agents/{aid}")).json()["status"] == "archived"
     assert (await client.get(f"/v1/threads/{tid}")).json()["status"] == "archived"
 

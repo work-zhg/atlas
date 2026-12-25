@@ -1,6 +1,3 @@
-"""组合根：进程级共享的东西（根密钥、解开的材料、会话工厂、用户中心的授权快照缓存），
-以及按一个会话装出各领域的服务。入口（接口、运维命令、定时任务）都从这里取。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -37,10 +34,6 @@ class Kms:
         uc_transport: httpx.AsyncBaseTransport | None = None,
         sessions: async_sessionmaker[AsyncSession] | None = None,
     ) -> Kms:
-        """keyring 不给就读 settings.root_keys_file。
-
-        文件里一把根密钥都没有时这里就失败，不带病运行。
-        """
         uc = UserCenterGateway(
             settings.uc_base_url,
             app_code=settings.uc_app_code,
@@ -59,13 +52,10 @@ class Kms:
 
     @property
     def policy(self) -> RotationPolicy:
-        """轮换周期是系统参数：每次按当前的值（运营改了，下一轮检查就按新的）。"""
         return RotationPolicy(self.settings.rotation_days)
 
     async def aclose(self) -> None:
         await self.uc.aclose()
-
-    # ── 按会话装出各领域
 
     def vault(self, session: AsyncSession) -> MaterialVault:
         return MaterialVault(session, self.keyring, self.materials)

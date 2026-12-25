@@ -1,14 +1,3 @@
-"""ScheduleService：调度的唯一入口（c4-model/dataplatform/code-schedule.html）。
-
-    open_daily   该开的每日批次开了没有；停机错过几天，从最早错过的那天挨个补开
-    advance      上游齐了的放行；批次跑完了、停住了；补数据该开下一天了
-    recount      隔天再对一次账：前一天的数据后来又多了，连下游重跑
-    overdue      到点了还没发布
-    backfill · rerun · cancel   运维接口用
-
-★ 每一步都能重复做，几个副本同时做也没关系：靠唯一约束和「改成功的那个算数」。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -40,7 +29,6 @@ __all__ = ["ScheduleService"]
 
 logger = logging.getLogger(__name__)
 
-#: 一次补数据最多几天：挨个跑，太长的分几次提
 MAX_BACKFILL_DAYS = 400
 
 ClosedTenants = Callable[[], Awaitable[Sequence[UUID]]]
@@ -58,7 +46,6 @@ class ScheduleService:
         alerts: Alerts,
         closed_tenants: ClosedTenants,
     ) -> None:
-        """closed_tenants：已关闭企业的名单，对账时两边都不算。"""
         self._sessions = sessions
         self._calendar = calendar
         self._catalog = catalog
@@ -66,16 +53,12 @@ class ScheduleService:
         self._releases = releases
         self._alerts = alerts
         self._closed_tenants = closed_tenants
-        self._not_yet = ""  # 上次为什么没开第一批
-
-    # ───────────────────────────── 每日批次
+        self._not_yet = ""
 
     async def open_daily(self, now: datetime) -> date | None:
-        """返回这次开了哪一天；没有该开的返回 None。"""
         due = self._calendar.due(now)
         async with self._sessions() as s:
             last = await BatchRepository(s).last_daily()
-        # 第一次启动只开最近一天，更早的用补数据
         biz_date = due if last is None else date.fromordinal(last.toordinal() + 1)
         if biz_date > due:
             return None
@@ -86,14 +69,12 @@ class ScheduleService:
             return None
         absent = sorted({t for task in graph.tasks.values() for t in task.absent})
         if last is None and absent:
-            # ★ 刚装好、业务库还没登记全：这时开出来的第一批缺着同步任务，一定停住，登记好了那天也
-            #   补不回来。只管第一批：以后某张表没了，只停用到它的任务，别的照跑
             self._log_not_yet(f"还没有业务库交出这些表：{', '.join(absent)}")
             return None
         async with self._sessions() as s, s.begin():
             batch_uuid = await BatchRepository(s).insert(biz_date, BatchKind.DAILY, now=now)
             if batch_uuid is None:
-                return None  # 别的副本开好了
+                return None
             await self._create_runs(
                 s, batch_uuid, biz_date, BatchKind.DAILY, graph, graph.tasks.values()
             )
@@ -101,7 +82,6 @@ class ScheduleService:
         return biz_date
 
     async def _refresh_sources(self, biz_date: date) -> None:
-        """开批次、重跑之前都重新读一遍业务库的导出清单：业务库发版加了列，这边马上跟上。"""
         notes = await self._catalog.refresh_sources()
         # 逐个：清单里真有变化才有，平时是空的
         for n in notes:
@@ -114,7 +94,6 @@ class ScheduleService:
             )
 
     def _log_not_yet(self, reason: str) -> None:
-        """每 5 秒看一次，原因变了才打日志。"""
         if reason != self._not_yet:
             self._not_yet = reason
             logger.warning("不开批次：%s（业务库登记了吗？）", reason)
@@ -128,7 +107,6 @@ class ScheduleService:
         graph: TaskGraph,
         tasks: Iterable[TaskDef],
     ) -> None:
-        """把任务图抄下来：这一批按现在的样子跑完，之后发版改了上下游也不影响它。"""
         picked = {t.task_uuid: t for t in tasks}
         await self._queue.create(
             session,
@@ -139,7 +117,6 @@ class ScheduleService:
                 NewRun(
                     task_uuid=t.task_uuid,
                     source_uuid=t.source_uuid,
-                    # 补数据时没选的上游不在这一批里：提交时已经查过它那天发布过
                     waits_for=graph.upstreams(t.task_uuid) & picked.keys(),
                     broken=f"用到的表没有任务产出：{', '.join(t.absent)}" if t.absent else None,
                 )
@@ -147,10 +124,7 @@ class ScheduleService:
             ],
         )
 
-    # ───────────────────────────── 推进
-
     async def advance(self) -> int:
-        """返回放行了几条。"""
         released = await self._queue.release_ready()
         await self._settle()
         await self._open_backfills()
@@ -169,8 +143,7 @@ class ScheduleService:
         async with self._sessions() as s, s.begin():
             batch = await BatchRepository(s).get(batch_uuid, lock=True)
             if batch is None or batch.status != BatchStatus.RUNNING.value:
-                return  # 别的副本结算过了
-            # ★ 锁住批次之后再看一眼：有人可能刚点了重跑（重跑也要改这一行）
+                return
             st = (await self._queue.standing(s, [batch_uuid]))[batch_uuid]
             if not st.settled:
                 return
@@ -186,7 +159,6 @@ class ScheduleService:
             session,
             AlertKind.STUCK,
             f"{batch.biz_date} 的批次停住了，{len(failed)} 个任务失败。{why}",
-            # 重跑之后又停住是另一件事：尝试次数变了
             dedupe_key=f"{batch.batch_uuid}:{sum(r.attempt_no for r in failed)}",
             biz_date=batch.biz_date,
             batch_uuid=batch.batch_uuid,
@@ -201,7 +173,7 @@ class ScheduleService:
             busy = await repo.unfinished_backfills([b.backfill_uuid for b in running])
         ready = [b for b in running if b.backfill_uuid not in busy]
         if not ready:
-            return  # 上一天还在跑或者停住了
+            return
         opening = [b.next_date for b in ready if b.next_date is not None]
         if opening:
             await self._refresh_sources(min(opening))
@@ -211,7 +183,6 @@ class ScheduleService:
             await self._next_day(b.backfill_uuid, graph)
 
     async def _next_day(self, backfill_uuid: UUID, graph: TaskGraph) -> None:
-        """上一天的批次成功了，才开下一天的；停住了就等人处理。"""
         async with self._sessions() as s, s.begin():
             repo = BatchRepository(s)
             backfill = await repo.backfill(backfill_uuid, lock=True)
@@ -226,7 +197,7 @@ class ScheduleService:
             chosen = (await repo.backfill_tasks([backfill_uuid]))[backfill_uuid]
             tasks = [graph.tasks[t] for t in chosen if t in graph.tasks]
             if not tasks:
-                backfill.status = BackfillStatus.CANCELLED.value  # 任务都撤掉了
+                backfill.status = BackfillStatus.CANCELLED.value
                 return
             batch_uuid = await repo.insert(
                 backfill.next_date, BatchKind.BACKFILL, backfill_uuid=backfill_uuid
@@ -237,11 +208,7 @@ class ScheduleService:
             )
             await repo.step(backfill)
 
-    # ───────────────────────────── 隔天再对一次账
-
     async def recount(self) -> list[date]:
-        """跨零点很久才写进业务库的行，会落在已经同步完的那一天里。第二天再数一遍，多了就连下游重跑。
-        返回重跑了哪几天。"""
         async with self._sessions() as s:
             batches = await BatchRepository(s).to_recount()
         if not batches:
@@ -255,7 +222,7 @@ class ScheduleService:
                 changed = await self._changed(batch, graph, closed)
             except SourceError as exc:
                 logger.info("%s 再对账先跳过：%s", batch.biz_date, exc)
-                continue  # 业务库连不上：下一轮再对
+                continue
             if await self._rerun_changed(batch, changed):
                 again.append(batch.biz_date)
         return again
@@ -280,7 +247,6 @@ class ScheduleService:
                 closed=closed,
             )
             got = await self._releases.rows_of(t.table, batch.biz_date)
-            # ★ 只看变多：变少是业务库清了旧数据，不能跟着清
             if want > got:
                 out[t.task_uuid] = f"{t.table.title}从 {got} 行变成 {want} 行"
         return out
@@ -306,10 +272,7 @@ class ScheduleService:
             )
         return True
 
-    # ───────────────────────────── 最晚完成时间
-
     async def topic_tables(self) -> dict[str, list[TableInfo]]:
-        """主题编码 → 它的几张表。"""
         graph = await self._catalog.graph()
         topics = {t.topic_uuid: t.code for t in await self._catalog.topic_rows()}
         out: dict[str, list[TableInfo]] = {}
@@ -318,15 +281,9 @@ class ScheduleService:
                 out.setdefault(topics[task.topic_uuid], []).append(task.table)
         return out
 
-    # ───────────────────────────── 运维接口
-
     async def backfill(
         self, plan: BackfillPlan, *, now: datetime, operator: str
     ) -> tuple[Backfill, set[UUID]]:
-        """补数据：给过去的日期开批次，一天一个、挨个跑，优先级排在每天的批次后面。
-
-        返回这次补数据和它最后要跑哪些任务（连下游）。
-        """
         if plan.date_from > plan.date_to:
             raise Invalid("DATE_RANGE", "开始日期不能晚于结束日期")
         if plan.date_to > self._calendar.due(now):
@@ -359,7 +316,6 @@ class ScheduleService:
     async def _assert_upstreams_released(
         self, graph: TaskGraph, picked: set[UUID], plan: BackfillPlan
     ) -> None:
-        """没选的上游，那几天必须发布过：没有的话这边会拿空表去算，发布出去全是 0。"""
         outside = {up for t in picked for up in graph.upstreams(t)} - picked
         missing = await self._releases.unreleased(
             [graph.tasks[u].table for u in outside], plan.date_from, plan.date_to
@@ -374,7 +330,6 @@ class ScheduleService:
             )
 
     async def cancel(self, backfill_uuid: UUID) -> None:
-        """还没跑的都取消；正在跑的让它跑完。"""
         async with self._sessions() as s, s.begin():
             repo = BatchRepository(s)
             backfill = await repo.backfill(backfill_uuid, lock=True)
@@ -389,7 +344,6 @@ class ScheduleService:
                 if b.status != BatchStatus.DONE.value
             ]
             await self._queue.cancel(s, batches)
-            # 停住的也重新结算一遍：剩下的都取消了
             # 逐个：挨个跑，没完的最多一个
             for batch_uuid in batches:
                 await repo.reopen(batch_uuid)

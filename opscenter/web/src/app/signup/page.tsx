@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 自助注册（c4-model/opscenter/design-tenant-signup.html）：来访者在统一登录页自己注册企业，注册人就是企业的首个管理员。
- *
- * - 注册设置：入口开关、注册方案（新企业的标准配置）、限频和每天封顶、保留的企业代码、服务条款链接。改了只影响以后的注册。
- * - 注册记录：每次注册一条（时间、企业、首个管理员账号、来源 IP、状态），可以按 IP 筛，点开去租户页。
- *
- * ★ 归租户模块：看要只读，改要读写。按版本号保存：别人先改过，要刷新后再改。
- * ★ 注册出来的企业和运营开通的一样：停用、延期、关闭都在租户页做；自助注册的不补发临时密码。
- */
 import { DataTable, ErrorBox, ListToolbar, PageHead, SearchInput, useDebounced } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -74,7 +65,6 @@ function SettingsTab() {
   const q = useQuery({ queryKey: ["signup-settings"], queryFn: () => api.get("/signup/settings") });
   const { data: systems } = useSystems();
   const capacity = withCapability(systems, "capacity");
-  // 应用目录归用户中心模块：没有它的级别时只显示方案里的应用编码
   const apps = useQuery({ queryKey: ["apps"], queryFn: () => uc.get("/apps"), retry: false });
   const defaults = useQuery({
     queryKey: ["quota-defaults", capacity.map((s) => s.code)],
@@ -83,7 +73,6 @@ function SettingsTab() {
   });
   const [custom, setCustom] = useState<Record<string, Quota>>({});
   const setupItems = useSetupItems();
-  /** 初始化开关：只存改过默认的项（以后新加的项按它的默认） */
   const [setup, setSetup] = useState<SetupSelection>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -278,7 +267,6 @@ function RecordsTab() {
         dataSource={rows}
         empty={filter ? "没有从这个 IP 来的注册" : "还没有人自助注册"}
         onOpen={(r) => {
-          // 作废的没有建成企业，没有可去的页面
           if (r.status !== "VOID") router.push(`/tenants/${r.tenant_id}`);
         }}
         columns={[

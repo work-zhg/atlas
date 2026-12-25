@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 指标编辑（报表管理员）：名称 + 数据类型 + 表达式 + 说明。
- *
- *   左   字段：点一下插入；不在函数里时数值字段自动套 SUM、维度套 COUNT(DISTINCT …)
- *   中   表达式：字段写成 [显示名]，着色；打字提示函数和字段（↑↓ 选、回车填入）；
- *        边写边在浏览器里核对，写对了就去服务端试算整体和按一个维度的值（不缓存）
- *   右   函数说明
- *
- * 数据类型按试算结果推荐（没手动选过才跟着推荐）；只决定图表里默认怎么显示。
- * ★ 规则以服务端为准：浏览器里的核对只是让人少等一次保存。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tooltip } from "antd";
@@ -34,7 +23,6 @@ const FN_HELP: { fn: string; text: string; sample: (n: string, d: string) => str
   { fn: "MIN", text: "这一组里最小的值", sample: (n) => `MIN([${n}])` },
 ];
 
-/** 光标前正在打的词（含开头的 [） */
 function wordBefore(src: string, cursor: number): string {
   const m = /\[?[^\s[\]()（）+\-*/×÷−,，]+$/.exec(src.slice(0, cursor));
   return m ? m[0] : "";
@@ -58,7 +46,6 @@ export function MetricEditor({
 }: {
   open: boolean;
   ds: Dataset;
-  /** null = 新建 */
   metric: DatasetMetric | null;
   onClose: () => void;
   onSaved: (d: Dataset) => void;
@@ -149,7 +136,6 @@ export function MetricEditor({
     }
   };
 
-  // 着色；出错的位置画波浪线
   const segs = useMemo(() => {
     let at = 0;
     return segments(expr).map((s) => {

@@ -1,15 +1,3 @@
-"""知识库服务的设置（doc/atlas-rag-design.html），分两类（atlas_appconfig/live.py）：
-
-    部署配置   运维管的、和安全有关的：连自己的库、Redis、向量库、对象存储（含口令）及连接池，
-               运营接口的密钥，本 Deployment 的推理线程数，遥测管道。来自配置文件 / K8s Secret
-    系统参数   其余全部（param 字段）：各服务的地址、用哪个模型、超时、入库的批量……值在应用配置里，
-               运营应用「系统参数」改，几秒内生效（标了「重启生效」的要等重启）。
-               ★ 不从环境变量读；部署时的初始值见 deploy/local/params/knowledge.json
-
-★ 对象存储、Redis 与运行时共用同一组变量名（AliasChoices）：本机开发只有一份 .env。
-  部署时可以用 `ATLAS_KB_*` 单独给。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -27,7 +15,6 @@ def _alias(*names: str) -> AliasChoices:
     return AliasChoices(*names)
 
 
-#: 服务级客户端 Key 的写法「客户端类型:编码」（models/model_platform.py parse_client）；空 = 没配
 _CLIENT = r"^([^:\s]+:[^:\s]+)?$"
 
 
@@ -36,8 +23,6 @@ class KnowledgeSettings(ServiceSettings):
     model_config = SettingsConfigDict(env_prefix="ATLAS_KB_", populate_by_name=True)
 
     http_port: int = 8050
-
-    # ══════════════════════════════════════════ 部署配置
 
     #: 知识库库。与运行时、配置服务同一实例上的另一个 database。
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_knowledge"
@@ -58,7 +43,6 @@ class KnowledgeSettings(ServiceSettings):
     )
     qdrant_api_key: SecretStr | None = None
 
-    # ── 对象存储（原始文件）────────────────────────────────────────────────
     oss_endpoint: str | None = Field(
         default=None, validation_alias=_alias("ATLAS_KB_OSS_ENDPOINT", "OSS_ENDPOINT")
     )
@@ -95,7 +79,6 @@ class KnowledgeSettings(ServiceSettings):
     #: ★ 跟着各 Deployment 的 CPU 规格走、api 和 worker 不一样，所以是部署配置
     embed_threads: int | None = None
 
-    # ── 遥测（与 atlas-server 同一套约定）───────────────────────────────
     #: 关闭时零副作用：不装 TracerProvider，埋点退化成官方保证的 no-op
     otel_enabled: bool = False
     otel_endpoint: str = "http://127.0.0.1:4318"
@@ -106,16 +89,11 @@ class KnowledgeSettings(ServiceSettings):
     otel_capture_content: Literal["off", "io", "full"] = "off"
     otel_content_max_chars: int = 32_768
 
-    # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
-
     #: 默认向量模型（fastembed，本地 ONNX）。★ 与镜像里预下载的一致，跟着镜像改
     embedding_model: str = code_default("BAAI/bge-small-zh-v1.5")
     #: 重排模型（fastembed 交叉编码）。★ 不预装（约 1GB），首次使用时下载到 model_cache_dir
     rerank_model: str = code_default("BAAI/bge-reranker-base")
 
-    # ══════════════════════════════════════════ 系统参数（应用配置）
-
-    # ── 用户中心（库级权限 = 数据编码 AtlasKnowledgeBase，见 access/perms.py；内网身份传递 §3、§8）
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
@@ -149,7 +127,6 @@ class KnowledgeSettings(ServiceSettings):
         ),
     )
 
-    # ── HTTP
     http_keep_alive_s: int = param(
         100,
         name="http.keep_alive_s",
@@ -161,8 +138,6 @@ class KnowledgeSettings(ServiceSettings):
         ),
     )
 
-    # ── 模型平台（agent-platform/doc/design/model-gateway-design.html）：各用途用平台上事先
-    #    建好的服务级客户端 Key（客户端类型:编码）调模型网关，本服务不持有供应商 Key
     model_platform_url: str = param(
         "",
         name="model.platform_url",
@@ -248,7 +223,6 @@ class KnowledgeSettings(ServiceSettings):
         ),
     )
 
-    # ── 检索
     query_timeout_s: float = param(
         5.0,
         name="retrieval.query_timeout_s",
@@ -270,7 +244,6 @@ class KnowledgeSettings(ServiceSettings):
         description="前端「查看链路」的地址模板，{trace_id} 会被替换；空 = 不显示链接",
     )
 
-    # ── 入库（单个文件大小、单库文档数、分段长度、增强并发的上限在 document/limits.py）
     embedding_batch: int = param(
         32, name="ingest.embedding_batch", ge=1, description="入库时一批向量化多少段"
     )
@@ -296,7 +269,6 @@ class KnowledgeSettings(ServiceSettings):
         return bool(self.oss_bucket)
 
     def oss_login(self) -> tuple[str, str] | None:
-        """现在该用哪个账号读写对象存储。每次现读：换口令不用重启。"""
         return self.login_pair("oss_access_key_id", "oss_access_key_secret")
 
 

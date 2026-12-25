@@ -1,5 +1,3 @@
-"""管理平台：账号、模型和线路、Key、授权、内部接口、调用记录、租户；最后接上网关走一遍。"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -49,9 +47,6 @@ async def _model(
     return r.json()
 
 
-# ── 账号 ───────────────────────────────────────────────────────────────
-
-
 async def test_account_crud_and_validation(client: httpx.AsyncClient) -> None:
     acc = await _account(client)
     assert (
@@ -59,10 +54,8 @@ async def test_account_crud_and_validation(client: httpx.AsyncClient) -> None:
         and acc["status"] == "ok"
         and acc["provider_name"] == "DeepSeek"
     )
-    # 密钥只写不读
     r = await client.get(f"/api/v1/accounts/{acc['id']}", headers=A)
     assert "secret" not in r.json()
-    # 供应商不提供的格式
     r = await client.post(
         "/api/v1/accounts",
         headers=A,
@@ -74,9 +67,7 @@ async def test_account_crud_and_validation(client: httpx.AsyncClient) -> None:
         },
     )
     assert r.status_code == 400 and "不提供" in r.json()["message"]
-    # 普通用户不能看账号
     assert (await client.get("/api/v1/accounts", headers=as_user(ALICE))).status_code == 403
-    # 改名、改地址、不改密钥
     upd = {
         **{k: acc[k] for k in ("name", "provider", "endpoints", "egress")},
         "name": "主账号",
@@ -84,7 +75,6 @@ async def test_account_crud_and_validation(client: httpx.AsyncClient) -> None:
     }
     r = await client.put(f"/api/v1/accounts/{acc['id']}", headers=A, json=upd)
     assert r.json()["name"] == "主账号" and r.json()["secret_masked"] == "…1234"
-    # 有线路在用不能删
     await _model(client, "m1", [{"account_id": acc["id"], "upstream_model": "deepseek-v4-pro"}])
     r = await client.delete(f"/api/v1/accounts/{acc['id']}", headers=A)
     assert r.status_code == 409
@@ -114,15 +104,11 @@ async def test_account_probe(client: httpx.AsyncClient, upstream: FakeUpstream) 
     assert r.json()["check_error"]
 
 
-# ── 模型和线路 ─────────────────────────────────────────────────────────
-
-
 async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
     a = await _account(client, "A")
     b = await _account(
         client, "B", "b.test", provider="anthropic", endpoints={"anthropic": "https://b.test"}
     )
-    # 不传能力：只登记对话接口，不登记参数（没有按名字猜的预置）
     m = await _model(
         client,
         "claude",
@@ -134,7 +120,6 @@ async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
     assert m["caps"]["vision"] is False
     assert m["status"] == "available" and m["routes"][0]["account_name"] == "B"
     assert m["routes"][0]["param_style"] == "standard"
-    # 登记能力和参数；线路选写法
     caps = {
         **m["caps"],
         "vision": True,
@@ -173,7 +158,6 @@ async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
     assert got["caps"]["vision"] is True and got["caps"]["off_max_effort"] == "high"
     assert [p["key"] for p in got["caps"]["params"]] == ["thinking", "effort", "enable_search"]
     assert [x["param_style"] for x in got["routes"]] == ["standard", "qwen"]
-    # 登记的参数不对、写法不存在、定制参数选了线路上没有的账号 → 400
     bad = {**caps, "params": [{"key": "thinking", "choices": ["always"]}]}
     r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json={**upd, "caps": bad})
     assert r.status_code == 400 and "思考" in r.json()["message"]
@@ -187,16 +171,13 @@ async def test_model_routes_and_caps(client: httpx.AsyncClient) -> None:
         f"/api/v1/models/{m['id']}", headers=A, json={**upd, "routes": upd["routes"][:1]}
     )
     assert r.status_code == 400 and "enable_search" in r.json()["message"]
-    # 同一账号同一上游模型出现两次
     upd["routes"] = [{"account_id": b["id"], "upstream_model": "claude-opus-5"}] * 2
     r = await client.put(f"/api/v1/models/{m['id']}", headers=A, json={**upd, "caps": m["caps"]})
     assert r.status_code == 400 and "两次" in r.json()["message"]
-    # 加线路时可选的：通用参数、内置写法
     r = await client.get("/api/v1/param-catalog", headers=A)
     catalog = r.json()
     assert {g["key"] for g in catalog["generic"]} >= {"thinking", "effort", "temperature"}
     assert {x["code"] for x in catalog["styles"]} >= {"standard", "qwen"}
-    # 名字租户内唯一、不合法的名字
     r = await client.post(
         "/api/v1/models", headers=A, json={"name": "claude", "routes": [{"account_id": a["id"]}]}
     )
@@ -213,14 +194,12 @@ async def test_private_model_grants_and_key_refresh(
     a = await _account(client)
     pub = await _model(client, "pub", [{"account_id": a["id"]}], visibility="public")
     priv = await _model(client, "priv", [{"account_id": a["id"]}], visibility="private")
-    # BOB 看不到私有模型，也选不了
     names = [m["name"] for m in (await client.get("/api/v1/models", headers=as_user(BOB))).json()]
     assert names == ["pub"]
     r = await client.post(
         "/api/v1/keys/me", headers=as_user(BOB), json={"label": "Cursor", "models": ["pub", "priv"]}
     )
     assert r.status_code == 400
-    # 授权给部门：ALICE 在部门里
     r = await client.post(
         f"/api/v1/models/{priv['id']}/grants",
         headers=A,
@@ -236,7 +215,6 @@ async def test_private_model_grants_and_key_refresh(
     key = r.json()
     assert key["secret"].startswith("sk-") and key["masked"].endswith(key["secret"][-4:])
     assert [m["state"] for m in key["models"]] == ["ok", "ok"]
-    # 收回授权：ALICE 的 Key 里这个模型划掉
     acl = next(
         g
         for g in (await client.get(f"/api/v1/models/{priv['id']}/grants", headers=A)).json()
@@ -245,18 +223,13 @@ async def test_private_model_grants_and_key_refresh(
     await client.delete(f"/api/v1/models/{priv['id']}/grants/{acl['id']}", headers=A)
     [mine] = (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json()
     assert {m["name"]: m["state"] for m in mine["models"]} == {"pub": "ok", "priv": "revoked"}
-    # 停用模型：Key 里保留、标停用
     await client.post(f"/api/v1/models/{pub['id']}/disable", headers=A)
     [mine] = (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json()
     assert {m["name"]: m["state"] for m in mine["models"]}["pub"] == "disabled"
-    # 删除模型：从 Key 里去掉
     await client.delete(f"/api/v1/models/{pub['id']}", headers=A)
     [mine] = (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json()
     assert [m["name"] for m in mine["models"]] == ["priv"]
     assert "pub" in perms.removed
-
-
-# ── Key ────────────────────────────────────────────────────────────────
 
 
 async def test_user_keys_many_and_limits(client: httpx.AsyncClient) -> None:
@@ -275,16 +248,13 @@ async def test_user_keys_many_and_limits(client: httpx.AsyncClient) -> None:
         )
     ).json()
     assert len((await client.get("/api/v1/keys/me", headers=as_user(BOB))).json()) == 2
-    # 改限额：只改传了的字段
     r = await client.put(
         f"/api/v1/keys/me/{k2['id']}", headers=as_user(BOB), json={"monthly_budget": "50"}
     )
     assert r.json()["rpm"] == 10 and Decimal(r.json()["monthly_budget"]) == 50
-    # 别人的 Key 碰不到
     assert (
         await client.post(f"/api/v1/keys/me/{k1['id']}/block", headers=as_user(ALICE))
     ).status_code == 404
-    # 管理员停用要写原因；本人不能自己解开管理员停用的
     await client.post(
         f"/api/v1/keys/{k1['id']}/block", headers=A, json={"reason": "Key 出现在公开仓库里"}
     )
@@ -296,7 +266,6 @@ async def test_user_keys_many_and_limits(client: httpx.AsyncClient) -> None:
         if k["id"] == k1["id"]
     ]
     assert first["block_reason"] == "Key 出现在公开仓库里"
-    # 管理员不能重置个人 Key、不能改它的模型
     assert (await client.post(f"/api/v1/keys/{k2['id']}/reset", headers=A)).status_code == 403
     assert (
         await client.put(f"/api/v1/keys/{k2['id']}", headers=A, json={"models": []})
@@ -317,25 +286,21 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
         [{"account_id": a["id"], "upstream_model": "deepseek-v4-flash"}],
         visibility="private",
     )
-    # Agent：建时默认分配全部公有模型，马上能用
     r = await client.put(
         "/api/v1/keys/clients/Agent/agent-1", headers=as_app(), json={"name": "编程助手"}
     )
     body = r.json()
     assert body["status"] == "active" and [m["name"] for m in body["models"]] == ["m1"]
     assert body["models"][0]["interfaces"] == ["chat"] and body["models"][0]["params"] == []
-    assert body["key"] is None  # 原文只有 credential 给
+    assert body["key"] is None
     secret = (
         await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     ).json()["key"]
     assert secret
-    # 再取一次是同一把（原文加密存，取得回来）
     r = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert r.json()["key"] == secret
-    # Service 也默认带公有对话模型（新企业初始化配系统功能模型）
     r = await client.put("/api/v1/keys/clients/Service/session-title", headers=as_app(), json={})
     assert r.json()["status"] == "active" and [m["name"] for m in r.json()["models"]] == ["m1"]
-    # 别的应用不能操作；缺租户 401
     assert (
         await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app("kb"))
     ).status_code == 403
@@ -345,7 +310,6 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
     models = (await client.get("/api/v1/models", headers=as_app())).json()
     assert {m["name"] for m in models} == {"m1", "m2"} and models[0]["provider"] == "deepseek"
     assert {m["status"] for m in models} == {"available"}
-    # 账号异常（如余额用完）：线路都不能用 → 目录和 Key 里都标不可用，应用据此置灰
     from atlas_modelgateway.shared.health import AccountIssue
 
     health = client._transport.app.state.health  # type: ignore[attr-defined]
@@ -355,7 +319,6 @@ async def test_internal_client_keys(client: httpx.AsyncClient) -> None:
     r = await client.get("/api/v1/keys/clients/Agent/agent-1/credential", headers=as_app())
     assert [m["status"] for m in r.json()["models"]] == ["unavailable"]
     await health.clear(UUID(a["id"]))
-    # 管理员重置客户端 Key：旧的再保留一会儿
     [key] = [
         k
         for k in (
@@ -373,18 +336,15 @@ async def test_only_the_owning_app_reaches_client_keys(client: httpx.AsyncClient
     await _model(client, "m1", [{"account_id": a["id"]}], visibility="public")
     url = "/api/v1/keys/clients/Agent/agent-1"
     assert (await client.put(url, headers=as_app(), json={"name": "助手"})).status_code == 200
-    # 经外网网关来的（X-Caller-App 被改写成 gateway），管理员也不行
     for who in (as_app("gateway"), {**A, "X-Caller-App": "gateway"}, A):
         assert (await client.get(f"{url}/credential", headers=who)).status_code == 403
         assert (await client.put(url, headers=who, json={})).status_code == 403
         assert (await client.patch(url, headers=who, json={"name": "x"})).status_code == 403
         assert (await client.delete(url, headers=who)).status_code == 403
-    # 目录同理：经网关的按人给，没写人的 401
     r = await client.get("/api/v1/models", headers={**A, "X-Caller-App": "gateway"})
     assert "routes" in r.json()[0]
     r = await client.get("/api/v1/models", headers=as_app("gateway"))
     assert r.status_code == 401
-    # 改名、删除；没有的
     r = await client.patch(url, headers=as_app(), json={"name": "新名字"})
     assert (r.json()["name"], r.json()["key"]) == ("新名字", None)
     assert (await client.delete(url, headers=as_app())).json() == {"deleted": True}
@@ -417,7 +377,6 @@ async def test_tenants_are_isolated(client: httpx.AsyncClient) -> None:
     other = as_user(ADMIN, OTHER_TENANT)
     assert (await client.get("/api/v1/accounts", headers=other)).json() == []
     assert (await client.get("/api/v1/models", headers=other)).json() == []
-    # 同名模型在另一个租户可以登记
     r = await client.post(
         "/api/v1/accounts",
         headers=other,
@@ -435,18 +394,13 @@ async def test_tenants_are_isolated(client: httpx.AsyncClient) -> None:
         json={"name": "m1", "routes": [{"account_id": r.json()["id"]}]},
     )
     assert r.status_code == 201
-    # 用另一个租户的账号做线路 → 账号不存在
     r = await client.post(
         "/api/v1/models",
         headers=A,
         json={"name": "m2", "routes": [{"account_id": r.json()["routes"][0]["account_id"]}]},
     )
     assert r.status_code == 400 and "账号不存在" in r.json()["message"]
-    # 缺租户
     assert (await client.get("/api/v1/models", headers={"X-Uid": ADMIN})).status_code == 401
-
-
-# ── 和网关连起来 ───────────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -499,7 +453,7 @@ async def test_platform_to_gateway_end_to_end(
     )
     assert r.status_code == 200, r.text
     sent = upstream.hits("a.test")[-1]
-    assert sent.headers["authorization"] == "Bearer sk-upstream-1234"  # 账号密钥解密后发给上游
+    assert sent.headers["authorization"] == "Bearer sk-upstream-1234"
     await runtime.records.flush()
     page = (await client.get("/api/v1/calls", headers=as_user(BOB))).json()
     [call] = page["data"]
@@ -510,11 +464,9 @@ async def test_platform_to_gateway_end_to_end(
     assert summary[0]["calls"] == 1 and "Claude Code" in summary[0]["label"]
     [mine] = (await client.get("/api/v1/keys/me", headers=as_user(BOB))).json()
     assert Decimal(mine["spent_this_month"]) == Decimal("0.012") and mine["last_used_at"]
-    # 普通用户不能看全部
     assert (
         await client.get("/api/v1/calls", headers=as_user(BOB), params={"scope": "all"})
     ).status_code == 403
-    # 停用这把 Key：网关拒绝（配置快照清掉缓存模拟版本号变了）
     await client.post(f"/api/v1/keys/me/{key['id']}/block", headers=as_user(BOB))
     runtime.config.forget()
     r = await gw.post(

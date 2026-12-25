@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 定时任务的管理面板（原型 c4-model/infra-platform/ui-jobs.html）：列表 → 点一行打开详情抽屉。
- *
- * ★ 这一版只读、只有实例任务（系统机制）：定义写在代码里，每个实例各跑一份。新建、编辑、暂停、
- *   立即触发、执行历史等集群任务实现后再加。
- * ★ 多副本时一行是一个任务在全部实例上的概况，点开看每个实例的情况。
- *
- * 页面标题、导航由宿主自己画；这里只管面板本身。
- */
 import { DataTable, errorText, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
 import { Alert, Button, type TableColumnType, Typography } from "antd";
 import { useMemo, useState } from "react";
@@ -19,7 +10,6 @@ import { JobName, JobSummary, useMono } from "./JobStatus";
 import { schedule, upcoming, useNow } from "./format";
 
 export interface JobsPanelProps {
-  /** 宿主挂 JobRoutes 的地方，同源路径 */
   endpoint: string;
 }
 

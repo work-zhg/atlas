@@ -1,13 +1,3 @@
-"""MarketService：流程市场的唯一入口（c4-model/teamflow/code-market.html）。
-
-    浏览      按分类列上架的、看详情（谁都能看）
-    维护      新建、存草稿、发布、上下架、拷贝统计（运营管理员：系统租户 + 流程市场读写，入口判）
-    给团队    导出某一版的结构、记一笔拷贝（流程模板领域 copy_from_market 调）
-
-★ 不属于任何租户：表不按租户过滤；拷贝记录带租户和团队，只用来统计。
-★ 拷贝而不是引用：市场之后发新版本、下架都不影响已经拷走的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -44,15 +34,9 @@ class MarketService:
             raise NotFound("MARKET_TEMPLATE_NOT_FOUND", "市场模板不存在")
         return t
 
-    # ───────────────────────────── 浏览
-
     async def listing(
         self, category: str | None = None, *, maintainer: bool = False
     ) -> list[MarketTemplate]:
-        """普通人只看上架的；运营管理员看全部（含草稿、下架）。
-
-        ★ 不分页：市场模板由平台运营人员逐个维护，几十个；页面按分类一屏看完。
-        """
         return await self.repo.listed(category, everything=maintainer)
 
     async def latest(self, t: MarketTemplate) -> MarketVersion | None:
@@ -67,8 +51,6 @@ class MarketService:
         if t.status != "listed" and not maintainer:
             raise NotFound("MARKET_TEMPLATE_NOT_FOUND", "市场模板不存在")
         return t, await self.latest(t)
-
-    # ───────────────────────────── 维护
 
     async def create(self, name: str, category: str, *, actor: UUID) -> MarketTemplate:
         name = (name or "").strip()
@@ -117,7 +99,6 @@ class MarketService:
         return t
 
     async def publish(self, template_uuid: UUID, note: str | None, *, actor: UUID) -> MarketVersion:
-        """发布前用流程结构校验，有错误不能发布；第一次发布即上架。"""
         t = await self.get(template_uuid)
         errors, _ = FlowStructure(t.draft).validate()
         if errors:
@@ -147,13 +128,9 @@ class MarketService:
         return t
 
     async def stats(self, template_uuids: Collection[UUID]) -> dict[UUID, tuple[int, int]]:
-        """{市场模板: （拷贝次数，租户数）}；没人拷过的是 (0, 0)。"""
         return await self.repo.count_copies(template_uuids)
 
-    # ───────────────────────────── 给团队拷贝
-
     async def export(self, template_uuid: UUID) -> MarketPackage:
-        """只能拷上架模板的最新发布版。"""
         t = await self.get(template_uuid)
         if t.status != "listed":
             raise Conflict("MARKET_TEMPLATE_UNLISTED", "这个模板已经下架，不能再拷贝")

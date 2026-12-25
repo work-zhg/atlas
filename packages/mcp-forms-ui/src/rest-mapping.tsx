@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 手工定义的 REST 接口：一个工具映射到哪个 Method + 路径、参数怎么传、结果取哪部分。
- * Atlas 服务详情里「添加接口 / 编辑工具」，运营中心「新企业的 MCP 服务」的手工接口共用。
- */
 import { DataTable } from "@atlas/ui";
 import { Button, Input, InputNumber, Select, Tooltip } from "antd";
 
@@ -14,7 +10,6 @@ export const REST_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const PARAM_IN: GwRestParam["in"][] = ["path", "query", "header", "body"];
 const PARAM_TYPES = ["string", "integer", "number", "boolean", "array", "object"];
 
-/** 存着的映射（可能缺字段）→ 表单值 */
 export function restMappingOf(raw: Record<string, unknown> | null | undefined): GwRestMapping {
   const m = (raw ?? {}) as Partial<GwRestMapping>;
   return {
@@ -26,7 +21,6 @@ export function restMappingOf(raw: Record<string, unknown> | null | undefined): 
   };
 }
 
-/** 和网关生成 tools/list 的规则一致：固定值的参数不出现在工具参数里 */
 export function previewSchema(params: GwRestParam[]): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
@@ -45,7 +39,6 @@ export function previewSchema(params: GwRestParam[]): Record<string, unknown> {
 export const annotationsOf = (effect: GwEffect) =>
   effect === "read" ? { readOnlyHint: true } : { readOnlyHint: false, destructiveHint: effect === "destructive" };
 
-/** 请求映射、参数表、结果：受控，value 就是网关要的 mapping */
 export function RestMappingFields({
   value: mapping,
   onChange: setMapping,
@@ -53,7 +46,6 @@ export function RestMappingFields({
 }: {
   value: GwRestMapping;
   onChange: (next: GwRestMapping) => void;
-  /** 服务的 Base URL：路径是相对它的 */
   baseUrl: string;
 }) {
   const setParam = (i: number, patch: Partial<GwRestParam>) =>

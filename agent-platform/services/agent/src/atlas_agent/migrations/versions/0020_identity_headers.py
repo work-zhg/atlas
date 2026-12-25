@@ -31,7 +31,6 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("thread", sa.Column("source_app", sa.String(32), nullable=True))
     conn = op.get_bind()
-    # 子会话的 created_by 继承自父会话，按 created_by 回填就同时覆盖了子会话
     for sa_id, name in conn.execute(sa.text("SELECT id, name FROM service_account")).all():
         lowered = str(name).lower()
         app = (
@@ -105,6 +104,5 @@ def downgrade() -> None:
     op.add_column(
         "thread", sa.Column("owner_kind", sa.String(8), server_default="user", nullable=False)
     )
-    # 服务账号已无从还原：有来源应用的会话一律记为 service（所有者 id 未变）
     op.execute("UPDATE thread SET owner_kind = 'service' WHERE source_app IS NOT NULL")
     op.drop_column("thread", "source_app")

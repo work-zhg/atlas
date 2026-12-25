@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 日志查询 · 查日志：贴一个请求编号就搜出这次请求在每个服务里的日志；也能按文字、服务、级别、时间查。
- *
- * ★ 条件都写在地址里：能发给别人，监控告警也能带着服务名链过来。
- */
 import { DataTable, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { Button, DatePicker, Select, Tag } from "antd";
 import dayjs from "dayjs";
@@ -25,7 +20,6 @@ const LAST = [
 ];
 const LEVELS = (Object.keys(LEVEL) as Level[]).map((l) => ({ value: l, label: LEVEL[l].label }));
 
-/** useSearchParams 要包在 Suspense 里 */
 export default function Page() {
   return (
     <Suspense>
@@ -51,7 +45,6 @@ function SearchPage() {
   const router = useRouter();
   const params = useSearchParams();
   const applied = useMemo(() => read(new URLSearchParams(params)), [params]);
-  // 地址变了（后退、点柱子、别处链过来）就把输入框换成它的
   return <Search key={params.toString()} applied={applied} apply={(f) => router.push(`/search?${write(f)}`)} asked={params.size > 0} />;
 }
 
@@ -76,12 +69,10 @@ function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter)
 
   const submit = (f: Filter) => {
     if (!asked || write(f) !== write(applied)) return apply(f);
-    // 条件没变再点一次：重新查。「最近多久」的，时间往前走到现在
     if (!f.from) return setNow(Date.now());
     void logs.refetch();
     void volume.refetch();
   };
-  /** 贴编号时多半不知道是什么时候的：查得到的都查 */
   const typed = (q: string) => set(isRequestId(q) && !form.from ? { q, last: LAST[LAST.length - 1]!.value } : { q });
 
   return (
@@ -122,7 +113,6 @@ function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter)
         )}
       </ListToolbar>
 
-      {/* 两个都没查成时，下面的表里会说 */}
       {asked && !logs.error && <Volume data={volume.data?.data} error={volume.error} onPick={(from, to) => apply({ ...applied, from, to })} />}
       {logs.data?.truncated && (
         <div className="ops-muted" style={{ marginBottom: 8 }}>
@@ -130,7 +120,6 @@ function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter)
         </div>
       )}
       <DataTable<LogLine>
-        // 日志没有编号，同一毫秒会有好几行：这一次的结果不会变，用第几行就行
         rowKey={(line) => String(logs.data!.data.indexOf(line))}
         loading={logs.isFetching}
         error={logs.error}
@@ -149,7 +138,6 @@ function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter)
   );
 }
 
-/** 一行日志的全部字段 */
 function Fields({ line, onRequest }: { line: LogLine; onRequest: (id: string) => void }) {
   return (
     <dl className={styles.fields}>

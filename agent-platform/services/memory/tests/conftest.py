@@ -1,9 +1,3 @@
-"""记忆服务测试的夹具。
-
-★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
-★ 用户中心是替身：数据权限用内存实现（FakePermissions），授权快照用 httpx.MockTransport。
-"""
-
 from __future__ import annotations
 
 import os
@@ -39,7 +33,6 @@ def _test_database() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 async def _clean_tables() -> AsyncIterator[None]:
     yield
-    # 引擎绑定 event loop；每个测试一个 loop，所以每个测试结束都要重建
     await get_engine().dispose()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
@@ -52,9 +45,6 @@ def perms() -> FakePermissions:
 
 @pytest.fixture
 def fake_uc() -> httpx.MockTransport:
-    """用户中心的授权快照：用户都在请求头写的租户里，除了 users_elsewhere 里登记过的（用户中心
-    在请求头的租户里找不到他 → 404）。"""
-
     def handler(request: httpx.Request) -> httpx.Response:
         uid = request.url.path.split("/")[-2]
         tenant = request.headers.get("x-tenant-id")

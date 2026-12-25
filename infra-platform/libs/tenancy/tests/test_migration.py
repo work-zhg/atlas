@@ -1,5 +1,3 @@
-"""给老表加租户的迁移步骤：做什么、按什么次序。"""
-
 from __future__ import annotations
 
 from uuid import UUID
@@ -40,7 +38,6 @@ def test_a_name_is_unique_within_its_tenant() -> None:
         ("drop_constraint", ("uk_agent_slug", "agent")),
         ("create_unique_constraint", (new, "agent", ["tenant_uuid", "slug"])),
     ]
-    # 原来没有约束的表只加新的
     fresh = MockOp({})
     assert migration.scope_unique(fresh, "device", None, ["code"], name="uk_device") == "uk_device"
     assert [name for name, *_ in fresh.calls] == ["create_unique_constraint"]

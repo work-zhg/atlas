@@ -1,11 +1,3 @@
-"""监控告警平台的设置（环境变量前缀 ATLAS_MONITORING_），分三类（atlas_appconfig/live.py）：
-
-部署配置   库、签名密钥、Alertmanager 转告警时带的令牌、分析库的只读账号、运维群机器人的地址
-代码里定的 在 KMS 登记的编码、规则文件叫什么
-系统参数   其余（param 字段）：Prometheus 等的地址、一段 SQL 最多跑几秒、几点到几点发通知……
-           ★ 不从环境变量读；部署时的初始值见 deploy/local/params/monitoring.json
-"""
-
 from __future__ import annotations
 
 import re
@@ -25,13 +17,12 @@ __all__ = ["MonitoringSettings", "day_hours", "get_settings"]
 def _known_timezone(value: str) -> str:
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError as exc:  # 它是 KeyError，pydantic 只收 ValueError
+    except ZoneInfoNotFoundError as exc:
         raise ValueError(f"未知的时区：{value}") from exc
     return value
 
 
 def day_hours(value: str) -> tuple[time, time]:
-    """「09:00-21:00」→ (9:00, 21:00)。"""
     start, _, end = value.partition("-")
     begin, until = time.fromisoformat(start.strip()), time.fromisoformat(end.strip())
     if begin >= until:
@@ -45,7 +36,6 @@ def _hours(value: str) -> str:
 
 
 def _table_name(value: str) -> str:
-    # 这个名字会拼进 SQL
     if not re.fullmatch(r"[A-Za-z_]\w*\.[A-Za-z_]\w*", value):
         raise ValueError("写成「库名.表名」")
     return value
@@ -56,8 +46,6 @@ class MonitoringSettings(ServiceSettings):
     model_config = SettingsConfigDict(env_prefix="ATLAS_MONITORING_")
 
     http_port: int = 8150
-
-    # ══════════════════════════════════════════ 部署配置
 
     #: 监控告警库：配置和每一版、通知渠道、告警历史、要发的和发过的通知
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_monitoring"
@@ -75,16 +63,12 @@ class MonitoringSettings(ServiceSettings):
     #: promtool 在哪：检查规则文件用，版本要和 Prometheus 的一致（镜像里自带）
     promtool: str = "promtool"
 
-    # ══════════════════════════════════════════ 代码里定的
-
     #: 调 KMS 时的调用方编码
     kms_caller: str = code_default("monitoring")
     #: 群机器人的地址（deploy/local/kms-keys.json 建）
     kms_key: str = code_default("monitoring.bot-url")
     #: 规则文件在 ConfigMap 里叫什么
     rules_file: str = code_default("business.yaml")
-
-    # ══════════════════════════════════════════ 系统参数
 
     kms_url: str = param(
         "http://127.0.0.1:8110",
@@ -123,7 +107,6 @@ class MonitoringSettings(ServiceSettings):
         description="发布以后多久（秒）Prometheus 还没换上新规则，就放回上一版",
     )
 
-    # ── 查询
     analytics_host: str = param(
         "",
         name="analytics.host",
@@ -167,7 +150,6 @@ class MonitoringSettings(ServiceSettings):
         description="全部 SQL 指标加起来最多几条时间序列（行数 × 值的个数）",
     )
 
-    # ── 通知
     timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
         "Asia/Shanghai",
         name="notify.timezone",

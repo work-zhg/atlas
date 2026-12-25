@@ -1,16 +1,3 @@
-"""GiteaHost：Gitea API v1，管理员令牌。
-
-    账号     /admin/users（管理员看得到邮箱、是否禁止登录）；
-             建用户要给密码：随机生成、要求首次改密；
-             数字员工建成受限用户（restricted，和 GitLab 外部用户一样只看得到被授权的仓库）；
-             停用 = 禁止登录（prohibit_login）
-    公钥     /admin/users/{用户}/keys 给任何用户加；/users/{用户}/keys 列出
-    项目     /repos/search；按某人筛用 sudo 参数，再看返回里 permissions.admin
-    成员     仓库协作者（直接授权）+ 团队（共享）+ 仓库所有者；没有权限到期
-
-★ Gitea 的接口大多按用户名而不是 id：先按 id 查一次用户名（/users/search?uid=）。
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -93,8 +80,6 @@ class GiteaHost(HttpHost):
             raise NotFound("NOT_FOUND_ON_INSTANCE", "Gitea 这一期只管仓库，不管组织")
         return dict(await self.get_json(f"/repositories/{quote(ref.id, safe='')}"))
 
-    # ── 连接
-
     async def info(self) -> HostInfo:
         version = await self.get_json("/version")
         me = await self.get_json("/user")
@@ -120,10 +105,7 @@ class GiteaHost(HttpHost):
             problems=[] if is_admin else ["令牌持有人不是管理员：建不了用户、加不了别人的公钥"],
         )
 
-    # ── 账号
-
     async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
-        # 管理员的用户列表不能搜；能搜的 /users/search 只认用户名、不认邮箱：取回来再筛
         rows = await self.page("/admin/users", page=page, per_page=self.max_per_page)
         users = [_user(u) for u in rows]
         if q:
@@ -148,9 +130,7 @@ class GiteaHost(HttpHost):
                 "username": spec.username,
                 "email": spec.email,
                 "full_name": spec.name,
-                # Gitea 必须给密码：随机生成、不告诉任何人，人首次登录前用「忘记密码」重设
                 "password": secrets.token_urlsafe(24),
-                # ★ 数字员工的账号不登录网页：要求改密的账号用令牌走 HTTPS、调接口都被拦（303）
                 "must_change_password": not spec.external,
                 "send_notify": False,
                 "restricted": spec.external,
@@ -186,8 +166,6 @@ class GiteaHost(HttpHost):
         )
         if r.status_code >= 400:
             raise self.rejected(r)
-
-    # ── 公钥
 
     async def keys(self, user_id: str) -> list[HostKey]:
         login = await self._login(user_id)
@@ -231,8 +209,6 @@ class GiteaHost(HttpHost):
         )
         if r.status_code >= 400 and r.status_code != 404:
             raise self.rejected(r)
-
-    # ── 项目
 
     async def projects(
         self,
@@ -302,8 +278,6 @@ class GiteaHost(HttpHost):
             shares=shares,
         )
 
-    # ── 成员
-
     async def _permission(self, full: str, login: str) -> str | None:
         r = await self.request(
             "GET", f"/repos/{full}/collaborators/{quote(login, safe='')}/permission"
@@ -343,7 +317,6 @@ class GiteaHost(HttpHost):
             rows = await self.all_pages(f"/teams/{quote(ident, safe='')}/members")
             return [HostMember(str(u["id"]), str(u.get("login") or ""), role) for u in rows]
         if kind == "owner":
-            # 组织的 Owners 团队；个人仓库就是这个人自己
             r = await self.request("GET", f"/orgs/{quote(ident, safe='')}/teams")
             if r.status_code == 404:
                 u = await self.get_json(f"/users/{quote(ident, safe='')}")

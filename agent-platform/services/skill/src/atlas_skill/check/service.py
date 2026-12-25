@@ -1,13 +1,3 @@
-"""PackageCheck：包检查对外的入口（c4-model/skill/code-check.html）。
-
-    读包     load_zip · load_dir     读的时候做第 1 层（归档安全），不过就 ScanBlocked
-    结构     parse                   第 2 层，不过就 ScanBlocked
-    内容     content_scan            第 3 层，只记警告
-    描述     similarity_scan         和已发布技能太像，只记警告
-
-★ 全是纯函数：不碰数据库和对象存储。写不写、要不要人审，由技能版本决定。
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

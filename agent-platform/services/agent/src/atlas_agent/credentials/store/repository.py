@@ -1,10 +1,3 @@
-"""CredentialRepository：读写 credential、credential_slot、credential_owner_setting、
-credential_event。
-
-★ 改动先锁行（get(lock=True)）：停用、换新、修改可能同时被点，锁住再改；version 只在换原文时加。
-★ 同一主体一个槽只有一条由唯一约束兜底：并发新建时后到的在 flush 时失败（服务翻成 SlotTaken）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -77,7 +70,6 @@ class CredentialRepository:
         return out
 
     async def any_holds(self, owners: Sequence[CredentialOwner], slot: str) -> bool:
-        """这几个主体里有没有哪个有凭据占着这个槽。"""
         if not owners:
             return False
         stmt = select(CredentialSlot.id).where(
@@ -89,7 +81,6 @@ class CredentialRepository:
         return (await self._session.execute(stmt.limit(1))).first() is not None
 
     async def holders(self, owner: CredentialOwner, slots: Iterable[str]) -> dict[str, UUID]:
-        """这个主体里，这几个槽现在被哪条凭据占着。"""
         wanted = list(slots)
         if not wanted:
             return {}
@@ -129,7 +120,6 @@ class CredentialRepository:
         return (await self.use_shared_of([owner]))[owner]
 
     async def use_shared_of(self, owners: Sequence[CredentialOwner]) -> dict[CredentialOwner, bool]:
-        """没有设置 = 用共享凭据。"""
         out = dict.fromkeys(owners, True)
         if not out:
             return out

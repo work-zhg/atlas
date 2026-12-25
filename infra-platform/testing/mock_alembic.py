@@ -1,13 +1,3 @@
-"""假的 alembic：单元测试里跑一个迁移脚本，记下它要做什么，不连数据库。
-
-    op = mock_alembic.run(module, answers={"FROM mcp_service": [...]})
-    op.statements   直接写的 SQL，按先后
-    op.calls        建表、改列这些操作：(方法名, 参数, 关键字参数)
-    op.metadata     create_table / create_index 建出来的表
-
-★ 看得到迁移做了什么、按什么次序；SQL 在真库上算得对不对看不到。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -36,8 +26,6 @@ class _Rows(list[Any]):
 
 
 class MockOp:
-    """代替 alembic.op，也当 op.get_bind() 的返回值。"""
-
     def __init__(self, answers: Mapping[str, list[dict[str, Any]]]) -> None:
         self.answers = answers
         self.statements: list[tuple[str, Any]] = []
@@ -75,7 +63,6 @@ class MockOp:
             sa.Index(name, *[own.c[c] if isinstance(c, str) else c for c in columns], **kw)
 
     def steps(self, table: str) -> list[str]:
-        """和这张表有关的操作，按先后：方法名加上第一个说明性的参数。"""
         out = []
         for name, args, _kw in self.calls:
             words = [a.name if isinstance(a, sa.Column) else str(a) for a in args]
@@ -88,7 +75,6 @@ def run(
     module: ModuleType, direction: str = "upgrade", *, answers: Mapping[str, Any] | None = None
 ) -> MockOp:
     op, real = MockOp(answers or {}), module.op
-    # 迁移用到的公共函数自己从 alembic.op 取连接
     get_bind = alembic.op.get_bind
     module.op, alembic.op.get_bind = op, op.get_bind  # type: ignore[attr-defined]
     try:
@@ -117,7 +103,6 @@ def _shape(table: sa.Table) -> dict[str, Any]:
 
 
 def differences(built: sa.MetaData, declared: sa.MetaData) -> list[str]:
-    """迁移建出来的表和模型声明的不一样的地方：列（类型、可空、主键）、索引、唯一约束。"""
     out = [f"多了或少了表 {t}" for t in sorted(set(built.tables) ^ set(declared.tables))]
     for name in sorted(set(built.tables) & set(declared.tables)):
         got, want = _shape(built.tables[name]), _shape(declared.tables[name])

@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 分析库（报表管理员）：左边是连接，右边是选中的那个：连接信息、操作、库里的表；
- * 表能展开看字段，「新建数据集」直接进向导的第二步。指标库（Prometheus）没有表，数据集从 PromQL 建。
- * 平台提供的连接只能看表、建数据集：没有编辑和删除，也不显示地址和账号。
- */
 import { DataTable, EmptyState, ErrorBox, errorText, Icon, ListToolbar, LOCAL_PAGING, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Result, Spin, Tooltip } from "antd";
@@ -56,7 +51,6 @@ function Columns({ conn, table }: { conn: string; table: string }) {
   );
 }
 
-/** useSearchParams 要包在 Suspense 里，静态导出才不报错 */
 export default function Page() {
   return (
     <Suspense>
@@ -75,7 +69,6 @@ function ConnectionsPage() {
   const [sel, setSel] = useState<string | null>(params.get("conn"));
   const [editing, setEditing] = useState<Connection | "new" | null>(null);
   const [q, setQ] = useState("");
-  // 新建数据集：从哪张表；指标库没有表
   const [newDs, setNewDs] = useState<{ table?: string } | null>(null);
   const [testing, setTesting] = useState(false);
 
@@ -246,7 +239,6 @@ function ConnectionsPage() {
                 onRetry={() => void reloadTables()}
                 empty={q ? "没有匹配的表" : cur.status === "revoked" ? "已停用，看不到表" : "这个库里没有表，或账号看不到"}
                 dataSource={(tables ?? []).filter((t) => t.name.toLowerCase().includes(needle) || t.comment.toLowerCase().includes(needle))}
-                // 库里的表一次读全（information_schema 一条查询，服务端缓存 1 分钟），搜索和翻页在本地
                 pagination={LOCAL_PAGING}
                 expandable={{ expandedRowRender: (t) => <Columns conn={cur.conn_uuid} table={t.name} /> }}
                 columns={[

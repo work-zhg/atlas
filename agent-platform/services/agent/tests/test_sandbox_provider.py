@@ -1,13 +1,3 @@
-"""原生智能体的 Shell 沙箱：命令执行领域的 ShellSandbox（改造计划 B6）。
-
-见 c4-model/agent/sandbox/code-sandbox-exec.html。整套沙箱组件（基座 → 通用供给 → 原生沙箱 →
-命令执行）对着假 OpenSandbox（tests/opensandbox_fake.py），
-命令真跑在 bash 里；登记、账本、活动在内存里的库和 Redis。
-
-被测的是协议与语义：后台提交、重放不重跑、断线用同一个游标接上、沙箱重启 / 替换、init 前断线、
-卡死（只信沙箱口径的 CPU）、取消、截断、重建提示与错误语义。真集群上的行为由部署后冒烟覆盖。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -55,7 +45,6 @@ def _sandbox(
     settings: dict[str, Any] | None = None,
     **kw: Any,
 ) -> ShellSandbox:
-    """run_id 随工作区唯一：一个用例里开几个工作区时，执行账本不能共用 (run, tool_call)。"""
     c = component(fake, redis, **(settings or {}))
     kw.setdefault("polling", PollingPolicy(0.02, 0.05))
     kw.setdefault("spec", SandboxSpec())
@@ -76,9 +65,6 @@ async def _until(cond: Any, timeout: float = 5.0) -> None:
         await asyncio.sleep(0.02)
 
 
-# ──────────────────────────────────────────────── 正常路径
-
-
 async def test_first_execute_creates_the_sandbox_and_later_ones_reuse_it(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
@@ -88,15 +74,12 @@ async def test_first_execute_creates_the_sandbox_and_later_ones_reuse_it(
     assert (first.output, first.exit_code) == ("hi\n", 0)
     assert (second.output, second.exit_code) == ("hi\n", 3)
     assert len(fake.created) == 1
-    # cwd 是本会话的工作区 /data/{根会话}/workspace（第一次执行前建好）
     assert (workspace_dir(fake, ws) / "a.txt").read_text() == "hi\n"
 
 
 async def test_create_request_matches_the_design(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    """不过期、标签只写人和 sandbox_uuid、令牌经 env 下发、整个 {user}/ 按 subPath 读写挂到 /data、
-    带出站策略（strict 档：默认放行，集群网段由 egress 镜像的 deny.always 拒绝）。"""
     await _sandbox(fake, redis, ws).aexecute("true")
     (sb,) = fake.created
     spec = sb.spec
@@ -106,7 +89,6 @@ async def test_create_request_matches_the_design(
     assert spec["metadata"]["atlas.user"] == str(ws.user_uuid)
     assert spec["networkPolicy"] == {"defaultAction": "allow"}
     assert spec["env"]["HOME"] == "/home/agent"
-    # ★ 唯一的挂载：会话特有的东西不进规格（这个人的别的会话也用这个沙箱）
     (volume,) = spec["volumes"]
     assert volume["mountPath"] == "/data" and volume["subPath"] == str(ws.user_uuid)
     assert volume["readOnly"] is False and volume["pvc"]["createIfNotExists"] is False
@@ -122,7 +104,7 @@ async def test_activity_sees_the_running_command_and_drops_it_after(
     await _until(lambda: fake.created and fake.created[0].commands)
     ref = await c.native.current(ws)
     assert ref is not None
-    assert (await c.exec.activity(ref.sandbox_uuid)).busy()  # 跑着的时候闲置回收看得见它
+    assert (await c.exec.activity(ref.sandbox_uuid)).busy()
     await task
     assert not (await c.exec.activity(ref.sandbox_uuid)).busy()
 
@@ -137,13 +119,9 @@ async def test_output_keeps_head_and_tail(
     assert "省略中间" in r.output
 
 
-# ──────────────────────────────────────────────── 重放不重跑
-
-
 async def test_replayed_tool_call_is_not_run_again(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    """跑完了、checkpoint 却没落下 → 同一个 tool_call 再来：从 execd 重读原结果，不重跑。"""
     sbx = _sandbox(fake, redis, ws)
     cmd = "echo x >> marker; echo done; exit 4"
     first = await sbx.aexecute(cmd, exec_id="call-1")
@@ -151,7 +129,7 @@ async def test_replayed_tool_call_is_not_run_again(
     assert (again.output, again.exit_code) == (first.output, first.exit_code) == ("done\n", 4)
     marker = workspace_dir(fake, ws) / "marker"
     assert marker.read_text() == "x\n"
-    other = await sbx.aexecute(cmd, exec_id="call-2")  # 另一个调用照常执行
+    other = await sbx.aexecute(cmd, exec_id="call-2")
     assert other.exit_code == 4
     assert marker.read_text() == "x\nx\n"
 
@@ -159,7 +137,6 @@ async def test_replayed_tool_call_is_not_run_again(
 async def test_replay_while_running_attaches_to_the_same_command(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    """另一个实例（新的 ShellSandbox、同一个 Redis）重放同一个调用：经执行账本接上，不重跑。"""
     sbx = _sandbox(fake, redis, ws)
     cmd = "echo x >> marker; sleep 0.4; echo done"
     marker = workspace_dir(fake, ws) / "marker"
@@ -171,13 +148,9 @@ async def test_replay_while_running_attaches_to_the_same_command(
     assert marker.read_text() == "x\n"
 
 
-# ──────────────────────────────────────────────── 断线与沙箱变化
-
-
 async def test_reconnect_continues_from_the_same_cursor(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    """execd 一时连不上：按同一个 sandbox_uuid 重新解析，同一个命令 id、同一个游标接着读。"""
     sbx = _sandbox(fake, redis, ws)
     task = asyncio.create_task(sbx.aexecute("for i in 1 2 3 4 5; do echo line$i; sleep 0.15; done"))
     await _until(lambda: fake.created and fake.created[0].commands)
@@ -210,15 +183,15 @@ async def test_replaced_sandbox_fails_the_command_and_is_announced_next_time(
     await sbx.aexecute("true")
     task = asyncio.create_task(sbx.aexecute("sleep 5"))
     await _until(lambda: len(fake.created[0].commands) == 2)
-    fake.vanish(fake.created[0].id)  # Pod 被驱逐
+    fake.vanish(fake.created[0].id)
     with pytest.raises(SandboxUnavailable, match="沙箱重启") as caught:
         await task
     assert caught.value.kind == "lost"
-    r = await sbx.aexecute("echo ok")  # 下一次执行：供给确认旧的不能用了，退役、建新的
+    r = await sbx.aexecute("echo ok")
     assert len(fake.created) == 2
     assert r.output.startswith("[沙箱环境已重建") and r.rebuilt
     assert r.output.endswith("ok\n")
-    again = await sbx.aexecute("echo ok")  # 只提示一次
+    again = await sbx.aexecute("echo ok")
     assert again.output == "ok\n" and not again.rebuilt
 
 
@@ -233,7 +206,7 @@ async def test_disconnect_before_init_reports_unknown_result(
     assert caught.value.kind == "result_unknown"
     marker = workspace_dir(fake, ws) / "marker"
     await _until(marker.exists)
-    assert marker.read_text() == "x\n"  # 命令确实跑了 —— 所以不能重跑
+    assert marker.read_text() == "x\n"
 
 
 async def test_sandbox_start_failure_becomes_tool_error(
@@ -243,7 +216,7 @@ async def test_sandbox_start_failure_becomes_tool_error(
     with pytest.raises(SandboxUnavailable, match="沙箱启动失败") as caught:
         await _sandbox(fake, redis, ws).aexecute("true")
     assert caught.value.kind == "unavailable"
-    assert fake.deleted == [fake.created[0].id]  # 起不来的当场删掉
+    assert fake.deleted == [fake.created[0].id]
 
 
 async def test_an_image_outside_the_allowlist_is_a_tool_error(
@@ -254,8 +227,6 @@ async def test_an_image_outside_the_allowlist_is_a_tool_error(
         await sbx.aexecute("true")
     assert fake.created == []
 
-
-# ──────────────────────────────────────────────── 卡死与取消
 
 _PER_SANDBOX = {"sandbox_usage_scope": "sandbox"}
 
@@ -295,7 +266,6 @@ async def test_unreliable_cpu_never_kills(
     cpu: float | None,
     scope: str,
 ) -> None:
-    """取不到 CPU，或 CPU 是整个节点的口径（OpenSandbox 1.1.1）：卡死判定不下结论，宁可不杀。"""
     monkeypatch.setattr(StallDetector, "SAMPLE_S", 0.1)
     fake.cpu_pct = cpu
     sbx = _sandbox(fake, redis, ws, settings={"sandbox_usage_scope": scope}, idle_s=0.1)
@@ -304,8 +274,6 @@ async def test_unreliable_cpu_never_kills(
 
 
 class _Cancel:
-    """run 的取消位：置位 = 用户点了「停止」；不置位时的取消是交接、租约丢失。"""
-
     def __init__(self, cancelled: bool = False, *, broken: bool = False) -> None:
         self.cancelled = cancelled
         self.broken = broken
@@ -327,7 +295,6 @@ async def test_user_cancel_interrupts_the_command(
     with pytest.raises(asyncio.CancelledError):
         await task
     await _until(lambda: cmd.proc.poll() is not None)
-    # ★ 账本里还记着它：重放同一个调用读到的是中断时的输出，不再跑一遍
     again = await sbx.aexecute("sleep 30", exec_id="c")
     assert again.exit_code != 0 and len(fake.created[0].commands) == 1
 
@@ -336,8 +303,6 @@ async def test_user_cancel_interrupts_the_command(
 async def test_cancel_without_the_cancel_flag_leaves_the_command_running(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, cancel: _Cancel
 ) -> None:
-    """交接、租约丢失（取消位没置位）只停止跟随；查不到取消位时同样不中断 —— 宁可多跑，也不误杀。
-    接手的实例重放同一个调用，凭执行账本接上还在跑的命令，拿到完整输出。"""
     cmd_line = "echo x >> marker; sleep 0.5; echo done"
     sbx = _sandbox(fake, redis, ws, cancel=cancel)
     task = asyncio.create_task(sbx.aexecute(cmd_line, exec_id="c"))
@@ -356,7 +321,6 @@ async def test_cancel_without_the_cancel_flag_leaves_the_command_running(
 async def test_cancel_while_recording_the_id_still_lets_the_successor_attach(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """交接的取消恰好落在补记命令 id 的那次写库上：后台补完，接手的实例照样接上（不报结果未知）。"""
     put = ExecutionLedger.put
     recording = asyncio.Event()
 
@@ -370,7 +334,7 @@ async def test_cancel_while_recording_the_id_still_lets_the_successor_attach(
     sbx = _sandbox(fake, redis, ws, cancel=_Cancel(False))
     task = asyncio.create_task(sbx.aexecute(cmd_line, exec_id="c"))
     await recording.wait()
-    task.cancel()  # 命令已经提交上，补记还在路上
+    task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     await asyncio.sleep(0.5)
@@ -383,11 +347,9 @@ async def test_cancel_while_recording_the_id_still_lets_the_successor_attach(
 async def test_cancel_during_submit_records_the_command_once_it_has_an_id(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef, user: bool
 ) -> None:
-    """取消落在「execd 已经开跑、init 还没回来」之间：拿到 id 后补记账本（接手的实例凭它接上）；
-    用户取消的再中断它（不然没人管它）。"""
     fake.submit_delay_s = 0.3
     sbx = _sandbox(fake, redis, ws, cancel=_Cancel(user))
-    await sbx.aexecute("true")  # 先把沙箱建好：取消要落在提交上，而不是 ensure 上
+    await sbx.aexecute("true")
     task = asyncio.create_task(sbx.aexecute("sleep 0.8; echo done", exec_id="c"))
     await _until(lambda: len(fake.created[0].commands) == 2)
     cmd = list(fake.created[0].commands.values())[-1]
@@ -402,14 +364,13 @@ async def test_cancel_during_submit_records_the_command_once_it_has_an_id(
         await asyncio.sleep(0.05)
     fake.submit_delay_s = 0.0
     r = await _sandbox(fake, redis, ws).aexecute("sleep 0.8; echo done", exec_id="c")
-    assert len(fake.created[0].commands) == 2  # 接上原命令，没有再提交
+    assert len(fake.created[0].commands) == 2
     assert (r.exit_code == 0) is not user
 
 
 async def test_submission_left_pending_is_reported_unknown_not_rerun(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    """账本里只有「提交中」（上一个执行者死在提交途中）：不再提交，如实报结果未知。"""
     sbx = _sandbox(fake, redis, ws)
     await sbx.aexecute("true")
     (box,) = fake.created
@@ -425,7 +386,6 @@ async def test_submission_left_pending_is_reported_unknown_not_rerun(
 async def test_rejected_submission_is_dropped_from_the_ledger(
     fake: FakeOpenSandbox, redis: Any, ws: WorkspaceRef
 ) -> None:
-    """确定没提交上（沙箱拒绝）：去掉「提交中」，重放时照常提交。"""
     sbx = _sandbox(fake, redis, ws)
     await sbx.aexecute("true")
     fake.reject_commands = True
@@ -436,9 +396,6 @@ async def test_rejected_submission_is_dropped_from_the_ledger(
     assert (await sbx.aexecute("echo ok", exec_id="c")).output == "ok\n"
 
 
-# ──────────────────────────────────────────────── 装配
-
-
 async def test_assembly_refuses_bash_when_sandbox_disabled() -> None:
     from atlas_agent.errors import CapabilityUnavailable
     from atlas_agent.executor.tool_surface import SandboxNotEnabled
@@ -447,11 +404,6 @@ async def test_assembly_refuses_bash_when_sandbox_disabled() -> None:
 
 
 def test_execute_tool_gets_runtime_injected() -> None:
-    """execute 的 runtime 参数必须被 LangChain 识别为注入参数。
-
-    sandbox 中间件曾带着 `from __future__ import annotations`：注解变成字符串，
-    ToolRuntime 识别不到，工具一被调用就报 missing positional argument。
-    """
     from atlas_engine.kernel.middleware.sandbox import SandboxMiddleware
 
     box = ShellSandbox(
@@ -468,7 +420,6 @@ def test_execute_tool_gets_runtime_injected() -> None:
 
 
 async def test_sandbox_errors_and_rebuilds_are_marked_in_the_tool_artifact() -> None:
-    """模型看消息，评测与监控看 artifact：沙箱错误带类别，重建后的第一条命令带标记。"""
     from types import SimpleNamespace
 
     from atlas_engine.contracts import ExecuteResponse

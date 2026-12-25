@@ -1,16 +1,3 @@
-"""解析器（同 Dify core/rag/extractor/，内置解析器的库选择一致）。
-
-    pdf              pypdfium2，按页
-    docx             python-docx，段落 + 表格（表格转 Markdown）
-    xlsx             openpyxl，每行转成「列名: 值; …」
-    csv              每行转成「列名: 值; …」
-    md / markdown    原文
-    html / htm       BeautifulSoup 取正文
-    txt 等纯文本      charset-normalizer 识别编码
-
-入口 `extract(filename, data)` 返回若干 Document（一页 / 一个工作表 / 整篇）。
-"""
-
 from __future__ import annotations
 
 from pathlib import PurePosixPath

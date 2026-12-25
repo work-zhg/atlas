@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 监控告警 · 告警配置：一条配置里有查什么数、多少算超、超了通知谁。基础告警在代码仓库里，这里只能看。
- */
 import { dateTime } from "@atlas/ops-ui";
 import { DataTable, Icon, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { App, Button, Segmented, Tag } from "antd";

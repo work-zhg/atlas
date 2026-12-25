@@ -1,5 +1,3 @@
-"""GitHub 组织（组织安装的 App）：JWT 换安装令牌、邀请进组织、做不到的如实说明。"""
-
 from __future__ import annotations
 
 import base64
@@ -196,12 +194,10 @@ async def test_invite_then_accept_on_next_look(env: Env) -> None:
     gh = FakeGitHub(rsa.generate_private_key(public_exponent=65537, key_size=2048))
     iid = await _connect(env, gh)
     h = env.as_(env.admin)
-    # 不能建账号：如实说明
     r = await env.http.post(
         f"/v1/instances/{iid}/members/{env.zhao.uid}/account", json={}, headers=h
     )
     assert r.status_code == 409 and r.json()["code"] == "NOT_SUPPORTED"
-    # 邀请对方已有的账号
     r = await env.http.post(
         f"/v1/instances/{iid}/members/{env.zhao.uid}/account/invite",
         json={"username": "@ligong88"},
@@ -209,12 +205,10 @@ async def test_invite_then_accept_on_next_look(env: Env) -> None:
     )
     assert r.status_code == 200, r.text
     assert r.json()["state"] == "invited" and r.json()["username"] == "ligong88"
-    # 对方接受了：再看这个账号时向 GitHub 查一次，改成已关联
     gh.members["ligong88"] = 502
     detail = (await env.http.get(f"/v1/instances/{iid}/members/{env.zhao.uid}", headers=h)).json()
     assert detail["account"]["state"] == "linked"
     assert detail["keys"] is None, "GitHub 不能代管公钥"
-    # 已经是组织成员的：邀请直接算已关联
     r = await env.http.post(
         f"/v1/instances/{iid}/members/{env.zhou.uid}/account/invite",
         json={"username": "zhoujx-dev"},
@@ -231,7 +225,6 @@ async def test_github_cannot_filter_projects_by_user(env: Env) -> None:
     assert out["items"] == [] and "GitHub 不能按你的身份筛出项目" in out["notice"]
     out = (await env.http.get(f"/v1/instances/{iid}/projects", headers=env.as_(env.admin))).json()
     assert [p["path"] for p in out["items"]] == [f"{ORG}/atlas-sdk"]
-    # 离职处理：GitHub 不能停用，如实标「跳过」
     r = await env.http.post(f"/v1/members/{env.zhou.uid}/offboard", headers=env.as_(env.admin))
     [res] = r.json()
     assert res["outcome"] == "skipped" and "移出组织" in res["reason"]

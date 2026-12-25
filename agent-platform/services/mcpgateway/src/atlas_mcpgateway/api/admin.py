@@ -1,55 +1,3 @@
-"""MCP 管理端接口（MCP 网关原型）。经网关（nginx）登录后访问，身份在请求头里。
-
-服务（写操作要 mcp:manage）
-    GET    /api/v1/me                               能不能管理、是哪些服务的所有者
-    GET    /api/v1/services                         管理员看全部；其他人看公开的、自己是
-                                                    所有者的、自己的用户 Key 被授权了的
-    GET    /api/v1/service-tools                    {私有服务: 工具}：分配权限时选工具用
-    POST   /api/v1/discover                         登记前预览：能转换成哪些工具
-    POST   /api/v1/services                         登记
-    GET    /api/v1/services/{name}                  详情（含工具）
-    PATCH  /api/v1/services/{name}                  显示名称、描述、可见性
-    PUT    /api/v1/services/{name}/connection       连接
-    PUT    /api/v1/services/{name}/credential       上游凭据
-    POST   /api/v1/services/{name}/enable|disable|refresh|test
-    POST   /api/v1/services/{name}/rediscover|import   重新导入 / 重新发现
-    POST   /api/v1/services/{name}/tools            REST：手工添加接口
-    PATCH  /api/v1/services/{name}/tools/{tool}     改描述、副作用、映射
-    DELETE /api/v1/services/{name}/tools/{tool}     REST / gRPC 删除
-    POST   /api/v1/services/{name}/tools/{tool}/enable|disable
-    POST   /api/v1/services/{name}/tools/{tool}/call
-                                    试调：管理员任选一把 Key；其他人只能用自己的用户 Key
-
-授权（服务所有者或 mcp:manage）
-    GET    /api/v1/services/{name}/grants           所有者、授权的 Key
-    PUT    /api/v1/services/{name}/grants/{key}     设置一把 Key 的范围
-    DELETE /api/v1/services/{name}/grants/{key}     收回
-    POST   /api/v1/services/{name}/owners           添加所有者
-    DELETE /api/v1/services/{name}/owners/{user}    移除所有者
-    GET    /api/v1/users?q=                         选人（添加所有者）
-    GET    /api/v1/key-options                      选 Key（授权、试调）：按名字搜，最多 limit 把
-
-API Key
-    GET    /api/v1/keys/me                          我的用户 Key
-    POST   /api/v1/keys/me                          申请（返回原文，只这一次）
-    POST   /api/v1/keys/me/reset|block|unblock      重置（返回原文）/ 停用 / 启用
-    DELETE /api/v1/keys/me                          删除
-    GET    /api/v1/keys?key_type=&status=&q=&limit=&offset=
-                                                    全部 Key，分页（mcp:manage）
-    POST   /api/v1/client-keys                      为智能体申请（mcp:manage）
-    POST   /api/v1/keys/{id}/reset|block|unblock    智能体 Key 重置；停用 / 启用（mcp:manage）
-    DELETE /api/v1/keys/{id}                        删除智能体 Key（mcp:manage）
-    GET    /api/v1/keys/{id}/grants                 这把 Key 的权限（mcp:manage 或本人）
-    PUT    /api/v1/keys/{id}/grants                 分配权限：只改自己能授权的服务
-    GET    /api/v1/client-types                     客户端类型（mcp:manage）
-
-★ 写操作在返回前提交：前端改完立刻重新拉列表，不能读到旧数据。
-★ 授权写的是用户中心的数据权限，网关先判谁能授权，用户中心再按操作人校验一遍。
-★ 授权只认主体：授权列表里的主体由这里换成 Key（ApiKeys.by_subjects）。
-★ 一页要的东西各一次取全（授权 Authorization.accesses、工具 ServiceCatalog.tools_of），不逐行取。
-  服务列表不分页：管理员一个个登记的，一个企业几十个，前端按分类、关键字在本地筛。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -127,7 +75,6 @@ from .views import (
     tool_out,
 )
 
-# ★ 先核对租户、进入它（deps.verified_tenant），之后的读写都按它自动过滤
 router = APIRouter(prefix="/api/v1", tags=["admin"], dependencies=[Depends(verified_tenant)])
 _tracer = trace.get_tracer("atlas_mcpgateway")
 
@@ -148,7 +95,6 @@ def _credential(body: CredentialIn) -> tuple[dict[str, Any], str | None]:
 
 
 def _descriptor(raw: str | None) -> bytes | None:
-    """上传的描述文件（base64）→ bytes。"""
     if not raw:
         return None
     try:
@@ -158,7 +104,6 @@ def _descriptor(raw: str | None) -> bytes | None:
 
 
 async def _accesses(authz: Authorization, keys: Sequence[ApiKey]) -> dict[UUID, KeyAccess]:
-    """{Key 主体: 能用什么}，一次取全。用户中心不可用 → 空：页面照常显示，只是没有授权那一列。"""
     try:
         found = await authz.accesses([str(k.subject_uid) for k in keys])
     except Unavailable:
@@ -167,8 +112,6 @@ async def _accesses(authz: Authorization, keys: Sequence[ApiKey]) -> dict[UUID, 
 
 
 class _Viewer:
-    """当前用户：是哪些服务的所有者、他的用户 Key 被授了什么。一个请求算一次。"""
-
     def __init__(self, operator: Operator, key: ApiKey | None, access: KeyAccess | None) -> None:
         self.operator, self.key, self.access = operator, key, access
 
@@ -196,9 +139,6 @@ class _Viewer:
         return svc.visibility == "public" or self.my(svc).scope in ("all", "tools")
 
 
-# ───────────────────────────── 我
-
-
 @router.get("/me")
 async def me(operator: OperatorDep, authz: AuthzDep, keys: KeysDep, settings: SettingsDep) -> MeOut:
     op = await authz.with_ownership(operator)
@@ -213,16 +153,12 @@ async def me(operator: OperatorDep, authz: AuthzDep, keys: KeysDep, settings: Se
     )
 
 
-# ───────────────────────────── 服务
-
-
 @router.get("/services", response_model=list[ServiceOut])
 async def list_services(
     operator: OperatorDep, catalog: CatalogDep, authz: AuthzDep, keys: KeysDep
 ) -> list[ServiceOut]:
     viewer = await _Viewer.load(operator, authz, keys)
     mine = [svc for svc in await catalog.list() if viewer.sees(svc)]
-    # 平台服务（公开）：所有租户看得到、改不了
     platform = await catalog.platform_services()
     tools = await catalog.tools_of([*mine, *platform])
     return [
@@ -453,9 +389,6 @@ async def import_tools(
     return added
 
 
-# ───────────────────────────── 工具
-
-
 @router.post("/services/{name}/tools", response_model=ToolOut, status_code=201)
 async def add_tool(
     name: str, body: ToolIn, operator: ManagerDep, catalog: CatalogDep, session: SessionDep
@@ -540,9 +473,6 @@ async def try_call(
         except Rejection as r:
             return TryOut(error=RpcErrorOut(**r.error(name)), trace_id=trace_id)
     return TryOut(result=result, trace_id=trace_id)
-
-
-# ───────────────────────────── 授权
 
 
 @router.get("/services/{name}/grants", response_model=ServerGrantsOut)
@@ -668,9 +598,6 @@ async def key_options(
         key_type=key_type, status=status, q=q, client_codes=client_code, limit=limit
     )
     return [key_ref(k) for k in rows]
-
-
-# ───────────────────────────── API Key
 
 
 async def _with_grants(

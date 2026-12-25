@@ -1,9 +1,3 @@
-"""Worker：执行循环。领一条 → 开临时块 → 算 → 检查 → 换上 → 记结果，一路续租约。
-
-续租和干活是两个协程：续租发现租约丢了，就取消干活的那个，自己的结果作废。
-★ 租约丢了、停机，都不清理现场（临时块、Pod）：接手的人可能正接着用。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -58,8 +52,6 @@ class Worker:
         self._active: set[asyncio.Task[None]] = set()
         self._stopping = asyncio.Event()
 
-    # ───────────────────────────── 循环
-
     async def run_forever(self) -> None:
         while not self._stopping.is_set():
             try:
@@ -70,7 +62,6 @@ class Worker:
                 await asyncio.wait_for(self._stopping.wait(), self._idle)
 
     async def take(self) -> int:
-        """领几条，各起一个协程去做。返回领到几条。"""
         leases = await self._queue.claim(self.name, self._slots - len(self._active))
         if leases:
             graph = await self._catalog.graph()
@@ -81,7 +72,6 @@ class Worker:
         return len(leases)
 
     async def drain(self, grace_s: float) -> None:
-        """停机：不再领新的，手上的等一会儿，等不完就交还，别的执行器马上接手。"""
         self._stopping.set()
         active = set(self._active)
         if active:
@@ -91,14 +81,10 @@ class Worker:
             await asyncio.gather(*active, return_exceptions=True)
 
     async def idle(self) -> None:
-        """等手上的都做完（测试用）。"""
         while self._active:
             batch = set(self._active)
             await asyncio.gather(*batch, return_exceptions=True)
-            # 都已经做完时 gather 不让出事件循环，移除任务的回调没机会跑：自己移，免得空转
             self._active.difference_update(batch)
-
-    # ───────────────────────────── 带一条到尾
 
     async def carry(self, lease: Lease, graph: TaskGraph) -> None:
         job = asyncio.create_task(self._do(lease, graph))
@@ -106,10 +92,8 @@ class Worker:
         try:
             (result,) = await asyncio.shield(asyncio.gather(job, return_exceptions=True))
             if isinstance(result, Exception):
-                # 连结果都记不进元数据库：租约到期后别人会接手
                 logger.error("%s 的结果没记上", lease.tag, exc_info=result)
         except asyncio.CancelledError:
-            # 停机：把活停下来，租约交还
             job.cancel()
             await asyncio.gather(job, return_exceptions=True)
             with contextlib.suppress(LeaseLost):
@@ -134,7 +118,6 @@ class Worker:
             except Exception:
                 logger.exception("%s 续租没成", lease.tag)
                 if time.monotonic() >= held_until:
-                    # 元数据库一直连不上：租约多半已经到期，别人可能接走了
                     job.cancel()
                     return
 
@@ -169,7 +152,6 @@ class Worker:
             staging = old if filled is not None else None
         if filled is None or staging is None:
             staging = self._releases.staging(task.table, lease.biz_date, lease.tag)
-            # ★ 先把名字记进运行表，再去开：开完没记就挂了的话，没人知道有这么一块
             await self._queue.note(lease, staging=staging.name)
             await self._releases.stage(staging)
             filled = await executor.fill(Work(task, lease, staging, progress))
@@ -193,14 +175,13 @@ class Worker:
             )
 
     async def _finish_publish(self, lease: Lease, task: TaskDef) -> bool:
-        """上一次检查已经过了、正在换上去的时候断的：临时块还在就接着换，不在就是换好了。"""
         prior = lease.prior
         if prior is None or not prior.publishing or not prior.staging:
             return False
         await self._releases.swap(Staging(task.table.spec(), lease.biz_date, prior.staging))
         rows = await self._releases.rows_of(task.table, lease.biz_date)
         if rows != prior.rows_written:
-            return False  # 对不上当时检查过的行数：不冒险，从头再来
+            return False
         await self._finish(lease, task, prior.rows_read, rows, prior.borrowed_from)
         return True
 
@@ -228,7 +209,6 @@ class Worker:
     async def _finish(
         self, lease: Lease, task: TaskDef, read: int | None, rows: int, borrowed: object
     ) -> None:
-        """「运行成功」和「这一天是哪次运行的结果」在同一个事务里记。"""
         async with self._sessions() as s, s.begin():
             await self._queue.finish(s, lease, rows_read=read, rows_written=rows)
             await self._releases.register(

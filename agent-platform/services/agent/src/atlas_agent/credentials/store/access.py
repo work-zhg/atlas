@@ -1,14 +1,3 @@
-"""OwnerAccess（策略）：谁能管一个主体的凭据。
-
-    人          只能管自己的（管理员也不能代管别人的私人凭据）
-    数字员工    操作人是这个智能体的所有者（OWNER），且智能体以自己的身份运行
-    共享        操作码 settings:manage（和「系统」菜单同一个判定）；只看不改人人都行（我的凭据页
-                下方只读列出共享凭据）
-
-★ 看不到的一律 404，不泄露存在；共享凭据看得到、改不了是 403。
-★ 不经接口的内部调用（下发、清理）不经过它。
-"""
-
 from __future__ import annotations
 
 from atlas_tenancy import TenantScope
@@ -23,7 +12,6 @@ from .values import CredentialNotFound, CredentialOwner, OwnerKind
 
 __all__ = ["SHARED_MANAGE", "OwnerAccess"]
 
-#: 管共享凭据的操作码
 SHARED_MANAGE = "settings:manage"
 
 
@@ -35,7 +23,6 @@ class OwnerAccess:
     async def require(
         self, principal: Principal, owner: CredentialOwner, *, manage: bool = True
     ) -> None:
-        """manage=False：只看（共享凭据人人能看，其余和管理一样）。"""
         if owner.kind is OwnerKind.USER:
             if owner.uuid != principal.uid:
                 raise CredentialNotFound("凭据不存在")

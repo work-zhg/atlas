@@ -1,10 +1,3 @@
-"""ReleaseService：本领域的唯一入口（c4-model/dataplatform/code-release.html）。
-
-    开临时块 → 检查 → 换上 → 登记 → 更新「数据更新情况」
-
-★ publish 只收检查全过的报告，没有「先换上再说」的口子。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -22,7 +15,6 @@ from .repository import ReleaseRepository
 
 __all__ = ["ReleaseService"]
 
-#: 波动和前几天比
 RECENT_DAYS = 7
 
 
@@ -34,15 +26,11 @@ class ReleaseService:
         self._warehouse = warehouse
         self._checks = tuple(checks) if checks is not None else default_checks()
 
-    # ───────────────────────────── 开块、检查、换上
-
     @staticmethod
     def staging(table: TableInfo, biz_date: date, tag: str) -> Staging:
-        """这次尝试的临时块叫什么。先记下来，再去开。"""
         return Staging(table.spec(), biz_date, f"tp_{tag}")
 
     async def stage(self, staging: Staging) -> None:
-        """先让分析库里的表和目录里的定义一致（没有就建、少列就加），再开一块空的。"""
         await self._warehouse.ensure(staging.table)
         await self._warehouse.add_temp(staging)
 
@@ -56,7 +44,6 @@ class ReleaseService:
         run_uuid: UUID,
         attempt_no: int,
     ) -> tuple[CheckReport, int]:
-        """逐项跑，结果全部存下来。返回报告和临时块的行数。"""
         async with self._sessions() as s:
             repo = ReleaseRepository(s)
             recent = await repo.recent_rows(table.table_uuid, staging.biz_date, RECENT_DAYS)
@@ -69,7 +56,6 @@ class ReleaseService:
             rows=rows,
             totals=totals,
             recent_rows=recent,
-            # ★ 数分析库里现在的，不用当时登记的行数：关闭企业会删掉它的行，那是正常变少
             current_rows=await self.rows_of(table, staging.biz_date) if released else None,
             warehouse=self._warehouse,
         )
@@ -83,13 +69,11 @@ class ReleaseService:
         return CheckReport(tuple(results)), rows
 
     async def publish(self, staging: Staging, report: CheckReport) -> None:
-        """整块换掉那一天。一瞬间完成：读的人要么看到旧的一整天，要么看到新的一整天。"""
         if report.blocked:
             raise ValueError("检查没过，不能换上去")
         await self.swap(staging)
 
     async def swap(self, staging: Staging) -> None:
-        """接手别人换到一半的：检查当时已经过了，还没换上就接着换。"""
         if await self._warehouse.exists(staging):
             await self._warehouse.replace(staging)
 
@@ -103,7 +87,6 @@ class ReleaseService:
         rows: int,
         borrowed_from: date | None,
     ) -> None:
-        """和「运行成功」在同一个事务里记，调用方提交。"""
         await ReleaseRepository(session).save(
             table_uuid=table.table_uuid,
             biz_date=biz_date,
@@ -116,29 +99,23 @@ class ReleaseService:
         await self._warehouse.drop_temp(staging)
 
     async def rows_of(self, table: TableInfo, biz_date: date) -> int:
-        """已经换上去的那一天有多少行。"""
         return await self._warehouse.rows(Slice(table.spec(), biz_date))
-
-    # ───────────────────────────── 发布过没有
 
     async def get(self, table: TableInfo, biz_date: date) -> Release | None:
         async with self._sessions() as s:
             return await ReleaseRepository(s).get(table.table_uuid, biz_date)
 
     async def latest_dates(self, tables: Iterable[TableInfo]) -> dict[UUID, date]:
-        """每张表最近发布到哪天。"""
         async with self._sessions() as s:
             return await ReleaseRepository(s).latest_dates([t.table_uuid for t in tables])
 
     async def snapshot_days(self, table: TableInfo) -> dict[date, date]:
-        """手上每一天的那份 → 它其实是哪天的样子。借来的，写当初读业务库的那天。"""
         async with self._sessions() as s:
             return await ReleaseRepository(s).snapshot_days(table.table_uuid)
 
     async def unreleased(
         self, tables: Iterable[TableInfo], first: date, last: date
     ) -> list[tuple[TableInfo, date]]:
-        """这几张表在这段日期里哪几天还没发布过。整表一块的只要发布过一次就算。"""
         items = list(tables)
         ids = [t.table_uuid for t in items]
         async with self._sessions() as s:

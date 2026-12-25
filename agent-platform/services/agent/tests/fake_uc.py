@@ -1,8 +1,3 @@
-"""用户中心的替身（没有免鉴权模式之后，所有经接口的测试都接它）。
-
-conftest 的自动夹具给每个 create_app() 接一个 FakeUC；测试请求带上 AS_USER（X-Uid）即可。
-"""
-
 from __future__ import annotations
 
 import json
@@ -14,13 +9,10 @@ import httpx
 from atlas_agent.auth.catalog import ALL_OPERATIONS
 from atlas_ucclient import GrantInfo, UserDept, UserDetail
 
-#: 测试请求的身份（原 dev 模式的默认用户）
 TEST_USER = "00000000-0000-0000-0000-000000000001"
 AS_USER = {"X-Uid": TEST_USER}
-#: 没指定租户的用户都在这个租户里（conftest 的自动夹具也让测试代码默认在它里面）
 TEST_TENANT = "00000000-0000-0000-0000-00000000000a"
 
-#: 没登记过的用户的授权快照：什么都能做
 _ANYONE = {"can_access": True, "roles": [], "permissions": sorted(ALL_OPERATIONS), "menus": []}
 
 _RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
@@ -29,7 +21,6 @@ _RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 def _person(
     uid: str, account: str, name: str, *, tenant: str = TEST_TENANT, dept: UserDept | None = None
 ) -> UserDetail:
-    """一个人的资料，字段和真实接口一样多（atlas_ucclient.UserDetail）。"""
     return {
         "id": uid,
         "tenant_id": tenant,
@@ -47,29 +38,14 @@ def _person(
 
 
 class FakeUC:
-    """用户中心开放接口的替身：内网免令牌，只认请求头（X-Caller-App 必须是 atlas）。
-
-    覆盖 Atlas 用到的：用户资料与授权快照、数据编码级授权、单条数据权限（AtlasAgent 等，只认
-    USER 主体）、数字员工（数字员工设计 §4）。
-
-    ★ 没用 add() 登记过的用户 = 什么都能做（全部操作码、全部数据 Owner）：大多数测试不关心
-      权限，带个 X-Uid 就行。测权限的用例用 add() 登记具体的人。
-    """
-
     def __init__(self) -> None:
         self.users: dict[str, UserDetail] = {}
         self.snapshots: dict[str, dict[str, Any]] = {}
-        #: 数据编码级授权：用户 id → {数据编码: 级别}
         self.data_levels: dict[str, dict[str, str]] = {}
-        #: 单条数据的授权：(数据编码, data_id) → [{id, level, subject_type, subject_id}]
         self.acl: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        #: 数字员工：id → 资料
         self.digital: dict[str, dict[str, Any]] = {}
-        #: 收到的身份请求头（断言透传）
         self.seen: list[dict[str, str | None]] = []
-        #: 各接口被调了几次（测「调用次数不随个数增长」）
         self.calls: Counter[str] = Counter()
-        #: 用户 id → 所属租户；没登记的在 TEST_TENANT
         self.tenants: dict[str, str] = {}
         self.root_dept = str(uuid.uuid4())
 
@@ -89,7 +65,6 @@ class FakeUC:
         return uid
 
     def type_level(self, uid: str, code: str) -> str:
-        """数据编码级授权：登记过的人按 data_levels（缺省 NONE），没登记的 = OWNER。"""
         if uid not in self.snapshots:
             return "OWNER"
         return self.data_levels.get(uid, {}).get(code, "NONE")
@@ -155,7 +130,6 @@ class FakeUC:
         tenant = self.tenants.get(uid, TEST_TENANT)
         claimed = req.headers.get("x-tenant-id")
         if claimed and claimed != tenant:
-            # 和用户中心一样：只在请求上写的租户里找人
             return ok(404, json={"code": "USER_NOT_FOUND", "message": "用户不存在"})
         if path.endswith("/authz"):
             snap = self.snapshots.get(uid) or _ANYONE
@@ -164,7 +138,6 @@ class FakeUC:
         return ok(200, json=u or _person(uid, "tester", "测试"))
 
     def _accessible(self, uid: str, code: str, minimum: str) -> dict[str, Any]:
-        """一个人在一个编码上：单条授权（≥ minimum）+ 整类授权的级别。"""
         items = {
             d: a["level"]
             for (c, d), rows in self.acl.items()
@@ -189,7 +162,6 @@ class FakeUC:
         ]
 
     def _write(self, code: str, objects: list[dict[str, Any]], op: str | None) -> httpx.Response:
-        """给一批数据写授权：有一条不合规就都不写。"""
         for o in objects:
             key = (code, o["data_id"])
             if key in self.acl:
@@ -207,7 +179,7 @@ class FakeUC:
         return httpx.Response(201, json={"added": sum(len(o["grants"]) for o in objects)})
 
     def _digital(self, method: str, path: str, body: dict[str, Any]) -> httpx.Response:
-        parts = path.split("/")  # ['', 'open', 'v1', 'digital-employees', id?, action?]
+        parts = path.split("/")
         if len(parts) == 4:
             for de in self.digital.values():
                 if de["external_ref"] == body["external_ref"]:
@@ -223,7 +195,6 @@ class FakeUC:
                 "status": "active",
             }
             self.digital[de_id] = de
-            # 数字员工也是用户：授权快照、资料都有（没有部门）
             self.snapshots[de_id] = {
                 "can_access": True,
                 "roles": [],

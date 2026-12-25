@@ -1,4 +1,3 @@
-/** 图上的数字、颜色：相邻刻度分得开、不同取值不撞色、热力图的深浅代表大小。 */
 import { describe, expect, it } from "vitest";
 
 import { EMPTY_TEXT, byteTicks, colorScale, plotConfig, timeTicks } from "./charts";
@@ -46,7 +45,6 @@ describe("分类颜色", () => {
   });
 
   it("同一张图里不用容易看混的两个颜色", () => {
-    // 这两个原来一个绿、一个青绿
     const { range } = colorScale(["agent", "dataplatform", "dataplatform-worker", "knowledge", "log-collector"]);
     expect(range.includes("#10B981") && range.includes("#14B8A6")).toBe(false);
   });
@@ -73,7 +71,6 @@ describe("热力图", () => {
   });
 });
 
-/** 从 09:00 开始，每 cell 秒一格 */
 const clocks = (count: number, cell: number, start = Date.UTC(2026, 11, 25, 9, 0)) =>
   Array.from({ length: count }, (_, i) =>
     new Date(start + i * cell * 1000).toISOString().replace("T", " ").slice(0, cell % 60 ? 19 : 16),

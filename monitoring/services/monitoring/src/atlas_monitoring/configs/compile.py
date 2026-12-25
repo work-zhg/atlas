@@ -1,5 +1,3 @@
-"""一条规则翻成中文、翻成 Prometheus 要算的那句 PromQL。"""
-
 from __future__ import annotations
 
 from uuid import UUID
@@ -12,7 +10,6 @@ __all__ = ["alert_expression", "alert_labels", "condition_text", "tree"]
 
 
 def tree(definition: Definition, rule: Rule) -> Node:
-    """写错了抛 ExpressionError。"""
     return parse(rule.expression, [v.column for v in definition.values])
 
 
@@ -23,7 +20,6 @@ def condition_text(definition: Definition, rule: Rule) -> str:
 
 
 def alert_labels(definition: Definition) -> dict[str, str]:
-    """告警带的标签名 → 维度的列名。"""
     sql = definition.source is Source.SQL
     return {label_of(d.column) if sql else d.column: d.column for d in definition.dimensions}
 

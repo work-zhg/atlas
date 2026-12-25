@@ -1,16 +1,3 @@
-"""KMS 的加解密接口（c4-model/kms/code-client.html 的 KmsApi）：HTTP 实现和本地实现（local.py）。
-
-    POST /v1/encrypt    {key, plaintext}   → {ciphertext}
-    POST /v1/decrypt    {ciphertext}       → {plaintext}
-    POST /v1/rewrap     {ciphertext}       → {ciphertext, rewrapped}
-    POST /v1/data-keys  {key}              → {plaintext, ciphertext}
-    POST /v1/decrypt/batch、/v1/rewrap/batch  {ciphertexts}      → {items}，逐条的结果或 error
-    POST /v1/encrypt/batch                    {key, plaintexts}  → {items}
-
-明文在线路上是 base64。调用方 = 请求头 X-Caller-App；KMS 只认写在密钥上的调用方。
-★ 加解密接口只在集群内（API 网关不登记），所以不走代理（trust_env=False）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,8 +25,6 @@ class KmsApi(Protocol):
 
     async def data_key(self, code: str) -> tuple[bytes, str]: ...
 
-    #: 逐条的结果，和给的顺序一致；一条没成是一个 KmsError，不影响别的。整批没成（KMS 连不上、
-    #: 调用方被拒）照常抛
     async def decrypt_many(self, ciphertexts: Sequence[str]) -> list[bytes | KmsError]: ...
 
     async def rewrap_many(self, ciphertexts: Sequence[str]) -> list[str | KmsError]: ...
@@ -49,22 +34,12 @@ class KmsApi(Protocol):
     ) -> list[str | KmsError]: ...
 
 
-#: KMS 的批量接口一次最多几条
 _BATCH = 100
 
-#: 连不上时的重试间隔（秒）：重试两次
 _BACKOFF = (0.2, 0.5)
 
 
 class HttpKmsApi:
-    """调集群里的 KMS。
-
-    caller   出站写的 X-Caller-App：一般就是应用自己的应用编码；要和同一应用里的别的进程分开给操作时
-             单独配一个（例如模型网关写 llm）
-    headers  每次请求时取要透传的身份头（X-Tenant-Id、X-Uid），KMS 记进审计；
-             应用一般从自己的请求上下文取
-    """
-
     def __init__(
         self,
         base_url: str,
@@ -87,10 +62,9 @@ class HttpKmsApi:
 
     def _headers(self) -> dict[str, str]:
         passed = dict(self._identity() or {}) if self._identity else {}
-        # 透传的只有身份；调用方永远是本进程自己
         return {
             **{k: v for k, v in passed.items() if k.lower() in ("x-tenant-id", "x-uid")},
-            **outbound_headers(),  # 请求号：KMS 的审计、日志和发起的那次请求对得上
+            **outbound_headers(),
             "X-Caller-App": self.caller,
         }
 
@@ -157,7 +131,7 @@ class HttpKmsApi:
         for start in range(0, len(texts), _BATCH):
             batch = list(texts[start : start + _BATCH])
             items = (await self._post(path, {field: batch, **rest}))["items"]
-            if len(items) != len(batch):  # 对不上就没法知道哪个结果是哪条的，宁可整批算没成
+            if len(items) != len(batch):
                 raise KmsError(KmsErrorKind.UNAVAILABLE, "KMS 批量接口的结果条数不对")
             out += [
                 _error(int(i["error"].get("status") or 0), i["error"]) if "error" in i else i

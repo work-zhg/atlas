@@ -1,5 +1,3 @@
-"""测试用 PDF 样本（reportlab 生成；中文用内置的 STSong-Light CID 字体，不依赖字体文件）。"""
-
 from __future__ import annotations
 
 import io
@@ -54,11 +52,9 @@ def _png(w: int = 240, h: int = 160) -> ImageReader:
 
 
 def employee_handbook() -> bytes:
-    """3 页：页眉页脚、三级标题、双栏正文、跨页续表、图片 + 图注。"""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
 
-    # ── 第 1 页：标题（通栏）+ 一级章标题 + 双栏正文
     _header_footer(c, 1)
     c.setFont(FONT, 22)
     c.drawCentredString(W / 2, H - 80, "员工手册")
@@ -70,7 +66,6 @@ def employee_handbook() -> bytes:
     _column(c, W / 2 + 20, H - 150, right)
     c.showPage()
 
-    # ── 第 2 页：二级标题 + 正文 + 表格（延续到下一页）
     _header_footer(c, 2)
     c.setFont(FONT, 13)
     c.drawString(60, H - 70, "1.1 适用范围")
@@ -83,7 +78,6 @@ def employee_handbook() -> bytes:
     )
     c.showPage()
 
-    # ── 第 3 页：续表（重复表头）+ 图片 + 图注 + 正文
     _header_footer(c, 3)
     bottom = _table(
         c,
@@ -101,7 +95,6 @@ def employee_handbook() -> bytes:
 
 
 def scanned() -> bytes:
-    """一页只有一张铺满的图片，没有文本层（模拟扫描件）。"""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     c.drawImage(_png(600, 800), 0, 0, width=W, height=H)
@@ -111,7 +104,6 @@ def scanned() -> bytes:
 
 
 def partly_scanned() -> bytes:
-    """第 1 页有文本，后两页只有图片（部分扫描件：能入库，但应进待审核）。"""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     _column(c, 60, H - 80, ["报销制度", BODY, "差旅报销需要上传发票。"])

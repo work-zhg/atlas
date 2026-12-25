@@ -1,18 +1,3 @@
-"""凭据 · 生效领域（c4-model/agent/credentials/code-credentials-effective.html）。
-
-这一轮这个智能体能用哪些凭据：先看以谁的身份运行（主体），取主体启用的凭据，再并入租户的共享凭据
-（数字员工关了「使用共享凭据」就不并入），同一个槽主体自己的覆盖共享的。
-
-    EffectiveCredentials   唯一入口：for_run · for_subject · overrides
-    CredentialSubject      这一轮以谁的身份运行：会话的文件主体（人或数字员工）
-    OverridePolicy         合并规则
-    EffectiveSet           结果：每条记着来源和这一轮实际占的槽；还有被覆盖的共享凭据
-
-★ 结果只取决于主体，和是哪个智能体、哪个会话无关：以人为权限的沙箱按人共享，几个会话轮流整份
-  覆盖同一个沙箱，结果因会话而异就会互相冲掉。
-★ 每轮重新算，不缓存：停用、删除、改开关都在下一轮生效。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -43,9 +28,6 @@ SHARED = "shared"
 
 @dataclass(frozen=True)
 class CredentialSubject:
-    """这一轮以谁的身份运行：会话的文件主体（以人为权限是使用者本人，以数字员工为权限是数字员工；
-    建会话时定、子会话照搬根会话）。本机 CLI、评测档不下发，由调用方判断。"""
-
     owner: CredentialOwner
 
     @classmethod
@@ -57,9 +39,7 @@ class CredentialSubject:
 @dataclass(frozen=True)
 class EffectiveItem:
     row: Credential
-    #: own | shared
     source: str
-    #: 这一轮实际占的槽：共享的一条被覆盖了一部分时，只剩没被覆盖的
     slots: tuple[str, ...]
 
     @property
@@ -69,8 +49,6 @@ class EffectiveItem:
 
 @dataclass(frozen=True)
 class Override:
-    """一条共享凭据被主体自己的哪一条覆盖了；full = 全部槽都被覆盖（这一轮整条不用）。"""
-
     shared: Credential
     by: Credential
     full: bool
@@ -89,9 +67,6 @@ class EffectiveSet:
 
 
 class OverridePolicy:
-    """只要启用的（调用方取的就是启用的）；不用共享就不要共享的；同一个槽主体自己的覆盖共享的；
-    一条凭据占几个槽时，只要还有没被覆盖的槽，整条照样保留，只是被覆盖的那个槽用主体自己的。"""
-
     @staticmethod
     def merge(
         own: Sequence[tuple[Credential, Sequence[str]]],
@@ -118,7 +93,6 @@ class EffectiveCredentials:
         self._repo = CredentialRepository(session)
 
     async def for_run(self, thread: Any) -> EffectiveSet:
-        """thread：这一轮所在的会话（db.models.Thread）。"""
         return await self.for_subject(CredentialSubject.of(thread).owner)
 
     async def for_subject(self, owner: CredentialOwner) -> EffectiveSet:
@@ -138,7 +112,6 @@ class EffectiveCredentials:
         return OverridePolicy.merge(pick(owner), pick(shared_owner), use_shared=use_shared)
 
     async def overrides(self, owner: CredentialOwner) -> dict[UUID, Override]:
-        """凭据管理页：共享凭据里哪些被这个主体自己的覆盖了（不管开关：页面上照样说明）。"""
         shared_owner = CredentialOwner.tenant(TenantScope.require())
         rows = await self._repo.enabled_of([owner, shared_owner])
         slots = await self._repo.slots_of(r.credential_uuid for r in rows)

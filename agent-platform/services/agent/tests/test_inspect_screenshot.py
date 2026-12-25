@@ -1,14 +1,3 @@
-"""看截图回答问题（kernel/middleware/screen.py · inspect_screenshot）。
-
-回答      主模型拿到的是一段文字，没有图；看图模型只收到这一张截图、意图和问题，知道截图尺寸
-参数      没写意图：回工具错误让模型补上，不看图
-不串流    看图模型的输出不混进对话正文
-失败      不是图片、读不到、看图模型报错或没回答：回工具错误，不打断这一轮
-审批      只读：手动模式下也直接执行
-装配      通用工具：有工作区、交了看图模型就装，不看开没开浏览器、有没有沙箱（下面的用例默认
-          都没有）；主模型能不能看图看这一轮 Key 的模型条目
-"""
-
 from __future__ import annotations
 
 import base64
@@ -61,15 +50,12 @@ ANSWER = (
 
 
 def _png(width: int = 1280, height: int = 720) -> str:
-    """只有文件头的 PNG（够看出尺寸），base64。"""
     ihdr = struct.pack(">II", width, height) + b"\x08\x06\x00\x00\x00"
     raw = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + b"\x00" * 64
     return base64.b64encode(raw).decode()
 
 
 class Workspace:
-    """工作区的替身：看截图只用 aread。"""
-
     def __init__(self, files: dict[str, ReadResult]) -> None:
         self.files = files
 
@@ -87,12 +73,6 @@ def _workspace() -> Workspace:
 
 
 class Eyes(BaseChatModel):
-    """看图模型的替身：记下收到的消息，回一段文字或抛错。
-
-    ★ 要能流式：真实模型在图里是流式调用的，不打 nostream 时它的 token 才会混进 messages 流。
-      只有 _generate 的替身不走流式，测不出这个泄漏。
-    """
-
     reply: str = ANSWER
     error: Exception | None = None
     _seen: list[list[BaseMessage]] = PrivateAttr(default_factory=list)
@@ -127,7 +107,6 @@ class Eyes(BaseChatModel):
         self._seen.append(list(messages))
         if self.error is not None:
             raise self.error
-        # 空回答也吐一个空块：真实模型至少有 message_start，一个块都没有框架会直接报错
         for line in self.reply.splitlines(keepends=True) or [""]:
             chunk = ChatGenerationChunk(message=AIMessageChunk(content=line))
             if run_manager is not None:
@@ -136,7 +115,6 @@ class Eyes(BaseChatModel):
 
 
 def _spec() -> AgentSpec:
-    """不开浏览器、不勾任何工具：看截图不绑场景。"""
     return AgentSpec(
         slug="looker",
         name="看图助理",
@@ -185,9 +163,6 @@ def _tool_result(model: TurnModel) -> ToolMessage:
     return seen[0]
 
 
-# ---------------------------------------------------------------- 回答
-
-
 async def test_answer_goes_back_as_text_without_the_image() -> None:
     eyes = Eyes()
     events, model = await _inspect(eyes=eyes)
@@ -215,9 +190,6 @@ async def test_vision_output_is_not_streamed_as_the_answer() -> None:
     events, _ = await _inspect(eyes=Eyes())
     deltas = "".join(e.data["text"] for e in events if e.type is EventType.MESSAGE_DELTA)
     assert deltas == "好"
-
-
-# ---------------------------------------------------------------- 失败
 
 
 async def test_missing_intent_goes_back_to_the_model() -> None:
@@ -270,9 +242,6 @@ async def test_empty_answer_goes_back_as_an_error() -> None:
     assert (result.content, result.status) == (NO_ANSWER, "error")
 
 
-# ---------------------------------------------------------------- 审批与装配
-
-
 async def test_read_only_so_manual_mode_does_not_ask() -> None:
     eyes = Eyes()
     events, model = await _inspect(eyes=eyes, approval_mode="manual")
@@ -281,7 +250,6 @@ async def test_read_only_so_manual_mode_does_not_ask() -> None:
 
 
 async def test_tool_needs_a_workspace_and_a_vision_model() -> None:
-    """缺一样就不装：模型调了也是未知工具，看图模型不会被调用。"""
     for workspace, eyes in ((None, Eyes()), (_workspace(), None)):
         model = _model()
         events = [
@@ -302,7 +270,6 @@ async def test_tool_needs_a_workspace_and_a_vision_model() -> None:
 
 
 def test_main_model_sees_images_by_its_key_entry() -> None:
-    """server 交不交看图模型：看这一轮 Key 的模型条目（模型平台登记时标注），没接平台的按不能。"""
     endpoint = ModelEndpoint("http://litellm", "k")
     models = RunModels(
         endpoint,
@@ -318,8 +285,6 @@ def test_main_model_sees_images_by_its_key_entry() -> None:
 
 
 def test_author_can_turn_the_tool_off() -> None:
-    """作者关掉就不装（server 交不交看图模型先看它）。历史快照没有这个字段 = 开；
-    子智能体跟着主智能体。"""
     model = {"model": "MiniMax-M3", "provider": "anthropic"}
     assert AgentSpecIn(model=model).to_engine(slug="a", name="a").inspect_screenshot
     off = AgentSpecIn(
@@ -332,7 +297,6 @@ def test_author_can_turn_the_tool_off() -> None:
 
 
 def test_old_answers_are_cleared_like_other_regenerable_results() -> None:
-    """回答带着截图上的全部内容（几百 token）：到了清理档，旧的和 read_file 一样换成占位。"""
     from atlas_engine.kernel.context import DEFAULT_CLEARABLE_TOOLS
     from atlas_engine.kernel.context.clearing import CLEARED_PLACEHOLDER, clear_plan
     from langchain_core.messages import AIMessage

@@ -1,5 +1,3 @@
-"""回答反馈（有帮助 / 没帮助）：唯一接触 message_feedback 表的地方。"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -16,7 +14,6 @@ class FeedbackRepository:
         self._session = session
 
     async def assistant_message(self, thread_id: UUID, message_id: UUID) -> Message | None:
-        """这条会话里的一条助手消息；不是助手消息、或不属于这条会话 → None。"""
         return (
             await self._session.execute(
                 select(Message).where(
@@ -36,7 +33,6 @@ class FeedbackRepository:
         reasons: Sequence[str],
         comment: str,
     ) -> MessageFeedback:
-        """一个人对一条回答只有一条反馈：有就改，没有就建。"""
         row = (
             await self._session.execute(
                 select(MessageFeedback).where(

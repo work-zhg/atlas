@@ -1,9 +1,3 @@
-"""「主机与容器」：每个容器用了多少内存和 CPU、离上限多远、有没有重启；整台机器的内存、CPU、磁盘。
-
-★ 告警线和基础告警（deploy/local/observability/base-rules.yaml）用同一个数，内存占比的算法也一样：
-  看板上过了线，告警就会响。tests/test_presets.py 会核对。
-"""
-
 from __future__ import annotations
 
 from ..dashboards import MINUTE_PRESETS
@@ -12,21 +6,15 @@ from .spec import PresetBoard, PresetChart, PresetDataset, PresetFilter, PresetM
 
 __all__ = ["DISK_LINE", "HOST_CONTAINER", "MEMORY_LINE"]
 
-#: 内存占上限的比例过了它，「内存快满」会响
 MEMORY_LINE = 0.9
-#: 磁盘用掉的比例过了它，「磁盘偏满」会响
 DISK_LINE = 0.75
 
-#: 平台自己的命名空间
 _OURS = 'namespace=~"atlas-.+"'
-#: K8s 随机后缀用的字符（没有元音和 0、1、3）：用它才不会把 log-collector 的 collector 当成后缀
 _R = "[bcdfghjklmnpqrstvwxz2456789]"
 _POD = f"(?:atlas-)?(.+?)(?:(?:-{_R}{{5,10}}|-[0-9]+)?-{_R}{{5}}|-[0-9]+)"
 
 
 def _by_service(expr: str) -> str:
-    """从 Pod 名认出是哪个服务。容器名有歧义（api、worker、server），Pod 名没有。
-    对话服务的 Pod 叫 atlas-server，别处都叫它 agent；沙箱的 Pod 名是随机的，都归到 sandbox。"""
     return f"""label_replace(label_replace(label_replace(
 {expr},
 "service", "$1", "pod", "{_POD}"),
@@ -35,7 +23,6 @@ def _by_service(expr: str) -> str:
 
 
 _USED = f"max by (namespace, pod, container) (container_memory_rss{{{_OURS}}})"
-#: 跑完就结束的一次性任务（建桶、迁移）还登记着上限，不算：它已经不占内存了
 _LIMIT = (
     "max by (namespace, pod, container)"
     f' (kube_pod_container_resource_limits{{resource="memory", {_OURS}}})'
@@ -45,7 +32,6 @@ _RESTARTS = (
     "round(max by (namespace, pod, container)"
     f" (increase(kube_pod_container_status_restarts_total{{{_OURS}}}[24h])))"
 )
-#: 在跑的、重启过的才算
 _ALIVE_RESTARTS = f"{_RESTARTS} > 0\nor {_RESTARTS} and on (namespace, pod, container) ({_USED})"
 
 CONTAINERS = PresetDataset(

@@ -1,5 +1,3 @@
-"""接口：查日志、每段时间有多少、有哪些服务、谁查了什么。"""
-
 from __future__ import annotations
 
 import json
@@ -25,8 +23,6 @@ START = datetime(2026, 12, 24, 1, 0, tzinfo=UTC)
 
 
 class FakeLogs:
-    """VictoriaLogs：给什么行就返回什么行，记下问了什么。"""
-
     def __init__(self) -> None:
         self.lines: list[dict[str, str]] = []
         self.asked: list[dict[str, str]] = []

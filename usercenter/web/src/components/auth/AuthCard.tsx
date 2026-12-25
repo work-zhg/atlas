@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 统一登录的外壳：品牌 + 居中卡片。登录页、设置新密码都用它。
- *
- * ★ 品牌写 Atlas，不写「用户中心」：员工是来登录 Atlas、TeamFlow 的，用户中心对他们是后台概念。
- */
 import { errorText, Icon, PersonAvatar } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
@@ -28,7 +23,6 @@ export function AuthCard({ children }: { children: ReactNode }) {
   );
 }
 
-/** 后端错误码 → 提示的轻重：锁定、停用、到期这类「要找人处理」的用警告色 */
 export function AuthError({ error }: { error: unknown }) {
   const code = error instanceof ApiError ? error.code : "";
   const warn = ["ACCOUNT_LOCKED", "TENANT_DISABLED", "TEMP_PASSWORD_EXPIRED"].includes(code);
@@ -40,18 +34,11 @@ export function ruleList(r: PasswordRules, old: string | undefined): { label: st
     { label: `至少 ${r.min_len} 位`, ok: (p) => p.length >= r.min_len },
     ...(r.need_upper ? [{ label: "含大写字母", ok: (p: string) => /[A-Z]/.test(p) }] : []),
     ...(r.need_digit ? [{ label: "含数字", ok: (p: string) => /\d/.test(p) }] : []),
-    // 与后端一致：不是字母或数字的字符都算（后端用 str.isalnum）
     ...(r.need_symbol ? [{ label: "含特殊字符", ok: (p: string) => /[^\p{L}\p{N}]/u.test(p) }] : []),
     ...(old ? [{ label: "与当前密码不同", ok: (p: string) => p.length > 0 && p !== old }] : []),
   ];
 }
 
-/**
- * 设置新密码（首次登录 / 管理员重置后 / 策略要求）。
- *
- * oldPassword：刚在登录那一步输过的临时密码 —— 只在内存里带过来，不再让人重输；
- * 没有时（经网关 401 跳到 /change-password 的情况）显示「当前密码」一栏。
- */
 export function SetPasswordForm({
   me,
   oldPassword,
@@ -62,11 +49,9 @@ export function SetPasswordForm({
 }: {
   me: Me;
   oldPassword?: string;
-  /** 个人中心里主动改密时用「修改密码」；登录流程里缺省为「设置新密码」 */
   title?: string;
   submitText: string;
   onDone: () => void;
-  /** 登录流程才有：顶部显示「是谁」并可以换账号 */
   onSwitchAccount?: () => void;
 }) {
   const qc = useQueryClient();

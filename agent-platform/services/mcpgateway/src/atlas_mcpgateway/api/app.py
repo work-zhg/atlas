@@ -31,30 +31,22 @@ from .endpoint import McpEndpoint
 
 __all__ = ["create_app"]
 
-#: 数据面：/mcp/{服务名}。★ 带不带结尾的斜杠都接：MCP 客户端不跟随重定向
 _MCP_PATHS = ("/mcp/{service}", "/mcp/{service}/")
 
 
 class _McpRoute:
-    """数据面的 ASGI 入口：转给 app 生命周期里建好的 MCP 端点。"""
-
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await scope["app"].state.mcp_endpoint(scope, receive, send)
 
 
 def create_app(*, uc: UserCenter | None = None) -> FastAPI:
-    """uc 可注入 —— 测试用内存实现；不注入则按设置连用户中心。"""
     settings = get_settings()
     trace.setup(settings.otel_endpoint)
-    # 定时任务（刷新工具定义）：lifespan 里注册、启动；运营接口 /ops/v1/jobs 看运行情况
     jobs = JobScheduler()
-    # 就绪探针、停机摘流
     drain = Drain()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # 系统参数（params.py，含 settings.py 的 param 字段）：没有的 key 登记一行，运营中心才
-        # 看得到；读库里的值，之后跟着运营中心的修改刷新
         config = gateway_config()
         await config.register()
         live = ServiceParams(settings, config)
@@ -63,7 +55,6 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
         if uc is None:
             owned = UserCenterGateway(settings.uc_base_url, snapshot_ttl_s=settings.authz_ttl_s)
             _wire(app, owned)
-        # 上游凭据、智能体 Key 原文交 KMS 加解密（kms.py）
         kms = app.state.kms = kms_client(settings)
         upstream = UpstreamGateway(settings, kms)
         app.state.upstream = upstream
@@ -105,7 +96,6 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     app.state.jobs = jobs
     if uc is not None:
         _wire(app, uc)
-    # 身份请求头透传：管理接口里调用户中心都带上（access/identity.py）
     app.add_middleware(IdentityHeadersMiddleware)
 
     drain.mount(app)
@@ -117,17 +107,12 @@ def create_app(*, uc: UserCenter | None = None) -> FastAPI:
     app.include_router(admin.router)
     app.include_router(internal.router)
     _mount_ops(app, jobs)
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
-    # 每个请求从「没有租户」开始：管理接口由 verified_tenant 进入，数据面按 Key 进入
     app.add_middleware(TenantIsolation)
     return app
 
 
 class McpGatewayTenantLifecycle(TenantLifecycle):
-    """MCP 网关的租户接入。新租户不用准备什么（服务、Key 都由租户自己建，平台服务所有租户可见）；
-    删除只有数据库里的行，用户中心里登记的服务、Key 的主体随租户在用户中心里一起删。"""
-
     purge_order = (McpAudit, McpDataObject, McpTool, ApiKey, McpService)
 
     async def create(self, tenant_uuid: UUID, params: dict[str, Any]) -> None:
@@ -135,7 +120,6 @@ class McpGatewayTenantLifecycle(TenantLifecycle):
 
 
 def _mount_ops(app: FastAPI, jobs: JobScheduler) -> None:
-    """运营接口（/ops/v1）：租户的创建、删除，系统任务（刷新工具定义）。"""
     settings = get_settings()
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     app.state.ops_guard = guard = OpsGuard(key)

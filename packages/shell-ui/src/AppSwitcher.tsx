@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 切换应用：我能访问、登记了入口地址的应用，用户中心放第一个（产品走查 2026-12-17 #12）。
- * 原来只有用户中心的顶栏有这个入口；各应用都放这一个，不各写一份。
- *
- * ★ 数据来自用户中心（GET /api/v1/me/apps，同一个登录态的 Cookie）；点开才取。
- * ★ 入口地址是网关上的其他前端（或外部地址）：整页跳转，不走各应用自己的路由。
- */
 import { UC_API_BASE, makeHttp, webClient } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 import { Popover } from "antd";
@@ -17,7 +10,6 @@ import { UC_UI_BASE } from "./uc";
 export interface SwitcherApp {
   id: string;
   name: string;
-  /** 应用编码（atlas、teamflow……）：标出当前所在的应用 */
   code: string | null;
   icon: string | null;
   home_url: string | null;
@@ -25,7 +17,6 @@ export interface SwitcherApp {
 
 const uc = makeHttp(webClient(`${UC_API_BASE}/api/v1`));
 
-/** 取不到就只显示「没有可访问的应用」：切换应用不该弹错误 */
 const myApps = () => uc.get<SwitcherApp[]>("/me/apps").catch(() => [] as SwitcherApp[]);
 
 const tile: CSSProperties = {
@@ -70,7 +61,6 @@ function Tile({ name, icon, href, current }: { name: string; icon: string | null
   );
 }
 
-/** current：当前应用的编码（和用户中心里登记的 code 一致），它的格子标成当前所在 */
 export function AppSwitcher({ current, className }: { current: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const { data = [] } = useQuery({ queryKey: ["shell", "me", "apps"], queryFn: myApps, enabled: open, staleTime: 60_000 });

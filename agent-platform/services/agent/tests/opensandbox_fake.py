@@ -1,27 +1,3 @@
-"""进程内的假 OpenSandbox：lifecycle API + 每个沙箱一个 execd。
-
-doc/sandbox-opensandbox-design.html §8、§9。
-
-    lifecycle   http://osb/v1/sandboxes…   建 / 列（metadata 过滤、分页）/ 查 / 删 / 端点
-    execd       http://{id}.execd:44772/…  后台命令（真跑 bash，带 envs）、游标日志、状态、中断、
-                                           指标、文件 API
-    bridge      http://{id}.execd:{端口}/readyz  会话 Pod 里按会话拉起的 bridge：拉起命令带
-                                           ATLAS_BRIDGE_SESSION_ID / LISTEN_PORT 时登记一个假 bridge
-                                           （不真跑），/readyz 回 X-Session-Id；可设成先回几次 503
-    egress      http://{id}.execd:18080/…      Credential Vault（要 OPENSANDBOX-EGRESS-AUTH）；
-                                           建的时候没开凭据代理的回 412（和上游一样，永远写不进）
-
-挂载的模拟：subPath 相同的沙箱共用 root/{subPath} 这个目录（= 同一个前缀的写穿挂载），命令的 cwd
-与文件 API 里挂载点（/data，没有卷时 /workspace）下的路径都换算到它。家目录 /home/agent 每个沙箱
-一份本地目录（home(id)）：私密文件（SSH 私钥）写在这里。/tmp 下的路径（命令环境文件、会话 Pod 的
-HOME /tmp/home）每个沙箱另一份本地目录（tmp(id)）；命令照 execd 读 /tmp/.execd/env 里的变量。
-
-★ 只模拟 Atlas 依赖的那部分语义，且尽量照上游实现：未知命令 id 的日志请求回 400、状态回 404；
-  SSE 是逐行 JSON（没有 data: 前缀）；execd 重启后命令记录全丢。
-★ 故障注入：break_execd(n) 让接下来 n 个 execd 请求连不上；restart_execd 清空命令记录；
-  vanish 让沙箱从 lifecycle 里消失（Pod 被删 / 驱逐）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -52,7 +28,6 @@ LIFECYCLE_URL = "http://osb"
 EXECD_PORT = 44772
 BRIDGE_PORT = 8900
 EGRESS_PORT = 18080
-#: 沙箱用户的家目录（atlas_agent.sandbox.base.execution.values.ACCOUNT_HOME）
 HOME = "/home/agent"
 _CURSOR = "EXECD-COMMANDS-TAIL-CURSOR"
 
@@ -69,24 +44,16 @@ class FakeSandbox:
     spec: dict[str, Any]
     state: str
     created_at: datetime
-    #: 挂载点在本地的目录
     workspace: Path
-    #: 挂载点在沙箱里的路径
     mount: str = "/workspace"
-    #: 按会话拉起的 bridge：端口 → 会话
     bridges: dict[int, str] = field(default_factory=dict)
-    #: 会话 → 拉起它的命令 id
     bridge_cmds: dict[str, str] = field(default_factory=dict)
-    #: 还要被 GET 几次才离开 Pending
     pending_gets: int = 0
     commands: dict[str, _Command] = field(default_factory=dict)
-    #: bridge 的 /readyz 还要回几次 503
     bridge_unready: int = 0
-    #: egress sidecar 内存里的 Credential Vault（None = 还没建）
     vault: dict[str, Any] | None = None
     vault_posts: list[dict[str, Any]] = field(default_factory=list)
     vault_patches: list[dict[str, Any]] = field(default_factory=list)
-    #: egress 运行期的出站策略（PUT /policy）
     policy: dict[str, Any] | None = None
 
     @property
@@ -108,47 +75,31 @@ class FakeSandbox:
 
 class FakeOpenSandbox:
     def __init__(self, root: Path, *, host: str = "osb") -> None:
-        """host：lifecycle 的主机名。评测档的用例另起一个（osb-bench）当第二个 server。"""
         self.root = root
         self.host = host
         self.sandboxes: dict[str, FakeSandbox] = {}
         self.created: list[FakeSandbox] = []
         self.deleted: list[str] = []
-        #: 收到的 lifecycle 请求：「GET /v1/sandboxes」这样
         self.lifecycle_calls: list[str] = []
-        #: 下一次创建的结果状态；Pending 时还要被 GET pending_gets 次才变 Running
         self.create_state = "Running"
         self.pending_gets = 0
-        #: 创建耗时（只在异步 transport 上生效：让并发的 ensure 真的交错）
         self.create_delay_s = 0.0
-        #: 提交命令时，命令已经开始、init 事件晚这么久才回来（异步 transport 上生效）
         self.submit_delay_s = 0.0
         self.cpu_pct: float | None = 50.0
-        #: 新建的沙箱，bridge 的 /readyz 先回几次 503
         self.bridge_unready = 0
-        #: 拉起 bridge 的命令立刻退出（bridge 或 CLI 起不来）
         self.bridge_fails = False
         self.drop_init = False
-        #: execd 拒绝提交的命令（400）：确定没有开跑
         self.reject_commands = False
         self.page_size = 100
         self._broken = 0
-        #: 沙箱 id 带随机前缀：Redis 里的令牌键以它为后缀，用例之间不能撞
         self.prefix = f"sbx{uuid4().hex[:6]}"
         self._ids = itertools.count(1)
         self.async_transport = httpx.MockTransport(self._handle_async)
         self.sync_transport = httpx.MockTransport(self._handle)
 
-    # ------------------------------------------------------------------ 测试用的操纵
-
     def add(
         self, spec: dict[str, Any], *, state: str = "Running", age_s: float = 0.0
     ) -> FakeSandbox:
-        """不经 Atlas 直接放一个沙箱进去（别的进程建的、崩溃留下的）。
-
-        挂载的模拟：卷的 subPath 相同的沙箱共用一个目录（同一个前缀的写穿挂载）；
-        没有卷的按 metadata 的 atlas.thread 分，挂载点算 /workspace。
-        """
         volumes = spec.get("volumes") or []
         volume = volumes[0] if volumes else {}
         ws = volume.get("subPath") or (spec.get("metadata") or {}).get("atlas.thread", "none")
@@ -174,14 +125,12 @@ class FakeOpenSandbox:
         self._broken = n
 
     def restart_execd(self, sandbox_id: str) -> None:
-        """容器重启：execd 的命令记录全丢（命令本身随容器一起没了）。"""
         sb = self.sandboxes[sandbox_id]
         for cmd in sb.commands.values():
             _kill(cmd.proc)
         sb.commands.clear()
 
     def vanish(self, sandbox_id: str) -> None:
-        """沙箱被删 / 驱逐：lifecycle 里没了，它的 execd 也连不上了。"""
         sb = self.sandboxes.pop(sandbox_id)
         for cmd in sb.commands.values():
             _kill(cmd.proc)
@@ -193,8 +142,6 @@ class FakeOpenSandbox:
         for sb in self.sandboxes.values():
             for cmd in sb.commands.values():
                 _kill(cmd.proc)
-
-    # ------------------------------------------------------------------ 路由
 
     async def _handle_async(self, request: httpx.Request) -> httpx.Response:
         if self.create_delay_s and request.method == "POST" and request.url.host == self.host:
@@ -210,8 +157,6 @@ class FakeOpenSandbox:
         if request.url.host.endswith(".execd"):
             return self._execd(request)
         raise httpx.ConnectError(f"unknown host {request.url.host}", request=request)
-
-    # ------------------------------------------------------------------ lifecycle
 
     def _lifecycle(self, request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
@@ -260,14 +205,12 @@ class FakeOpenSandbox:
         }
         return httpx.Response(200, json=body)
 
-    # ------------------------------------------------------------------ execd
-
     def _execd(self, request: httpx.Request) -> httpx.Response:
         if self._broken > 0:
             self._broken -= 1
             raise httpx.ConnectError("connection refused", request=request)
         sb = self.sandboxes.get(request.url.host.removesuffix(".execd"))
-        if sb is None or sb.state not in ("Running", "Allocated"):  # Allocated：有 IP，可以接请求
+        if sb is None or sb.state not in ("Running", "Allocated"):
             raise httpx.ConnectError("no route to host", request=request)
         if request.url.port == EGRESS_PORT:
             return self._egress(sb, request)
@@ -319,15 +262,12 @@ class FakeOpenSandbox:
         return httpx.Response(404)
 
     def home(self, sandbox_id: str) -> Path:
-        """沙箱家目录（/home/agent）在本地的目录。"""
         return self.root / f"home-{sandbox_id}"
 
     def tmp(self, sandbox_id: str) -> Path:
-        """沙箱 /tmp 下（命令环境文件、会话 Pod 的 HOME）在本地的目录。"""
         return self.root / f"tmp-{sandbox_id}"
 
     def env_file(self, sandbox_id: str) -> dict[str, str]:
-        """照 execd 读命令环境文件（只认 KEY='值' 和 KEY="值" 两种写法）。"""
         path = self.tmp(sandbox_id) / ".execd" / "env"
         if not path.is_file():
             return {}
@@ -376,7 +316,6 @@ class FakeOpenSandbox:
         if request.method == "GET":
             if sb.vault is None:
                 return httpx.Response(404)
-            # 读接口不返回凭据值：只有名字
             creds = [{"name": c["name"]} for c in sb.vault["credentials"]]
             return httpx.Response(
                 200,
@@ -394,7 +333,6 @@ class FakeOpenSandbox:
             sb.vault = body | {"revision": 1}
             return httpx.Response(201, json={"revision": 1})
         if request.method == "PATCH":
-            # 上游 MutationRequest：credentials / bindings 各自 add、replace、delete，一次原子生效
             if sb.vault is None:
                 return httpx.Response(404)
             body = json.loads(request.content)
@@ -427,7 +365,6 @@ class FakeOpenSandbox:
         envs: dict[str, str] = body.get("envs") or {}
         command = body["command"]
         if "ATLAS_BRIDGE_SESSION_ID" in envs:
-            # 拉起 bridge：不真跑，登记一个假 bridge；进程用 sleep 占着（状态是在跑）
             session = envs["ATLAS_BRIDGE_SESSION_ID"]
             if self.bridge_fails:
                 command = "echo 'bridge 起不来' >&2; exit 1"
@@ -437,7 +374,6 @@ class FakeOpenSandbox:
                 command = "sleep 600"
             envs = {}
         elif (stop := re.search(r"atlas-bridge/([^/.\s]+)\.pid", command)) and "kill" in command:
-            # 停 bridge：去掉登记、结束占位的进程（不碰宿主的 /tmp）
             session = stop.group(1)
             sb.bridges = {p: s for p, s in sb.bridges.items() if s != session}
             if (old := sb.commands.get(sb.bridge_cmds.pop(session, ""))) is not None:
@@ -485,7 +421,6 @@ class FakeOpenSandbox:
                 local.chmod(int(str(meta["mode"]), 8))
             return httpx.Response(200)
         if path == "/files/mv" and method == "POST":
-            # 上游：目标已存在就拒绝（不覆盖），源不在 404
             for item in json.loads(request.content):
                 src, dest = self._local(sb, item["src"]), self._local(sb, item["dest"])
                 if not src.exists():
@@ -512,7 +447,7 @@ class FakeOpenSandbox:
         return httpx.Response(404)
 
     def _local(self, sb: FakeSandbox, pod_path: str) -> Path:
-        if pod_path == "/tmp":  # 拉起 / 停 bridge 的命令在 /tmp 跑（本地盘，不在挂载里）
+        if pod_path == "/tmp":
             return sb.workspace
         if pod_path.startswith("/tmp/"):
             return self.tmp(sb.id) / pod_path.removeprefix("/tmp/")
@@ -543,18 +478,13 @@ def _kill(proc: subprocess.Popen[bytes]) -> None:
         proc.wait()
 
 
-# ─────────────────────────────────────────────────────────────── 用例共用
-
-
 def fake_settings(**overrides: Any) -> Settings:
-    """指向假 lifecycle 的配置；绑定的缓存关掉（用例直接改库，要立刻看得到）。"""
     from atlas_agent.settings import get_settings
 
     base: dict[str, Any] = {
         "sandbox_enabled": True,
         "opensandbox_sbx_url": LIFECYCLE_URL,
         "opensandbox_sbx_api_key": SecretStr("test-key"),
-        # 两个实例指向同一个假 server：配额按 base_url 去重，只数一次
         "opensandbox_cli_url": LIFECYCLE_URL,
         "opensandbox_cli_api_key": SecretStr("test-key"),
         "opensandbox_timeout_s": 5.0,

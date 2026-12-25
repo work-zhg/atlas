@@ -1,5 +1,3 @@
-"""OutletSync：定时对一遍每个企业的发布库。每个副本都跑，同一个企业靠锁一个一个来。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -12,9 +10,7 @@ from .service import OutletService
 
 __all__ = ["OutletSync"]
 
-#: 一轮最多处理几个企业
 PAGE = 200
-#: 清干净之后隔多久再清一遍：比一次任务跑得久就行
 SWEEP_AFTER = timedelta(days=1)
 
 

@@ -1,10 +1,3 @@
-"""AgentSharing：共享 = 用户中心数据对象 AtlasAgent
-的授权（c4-model/agent/agents/code-agents-identity.html）。
-
-READ 能用，WRITE 能改、能试跑草稿，OWNER 还能删、改权限类型、管共享；授给人、部门（可含下级）
-或角色。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -30,7 +23,6 @@ __all__ = ["AgentSharing"]
 
 class AgentSharing:
     def __init__(self, session: AsyncSession, uc: UCClient | None) -> None:
-        """uc 为空：没接用户中心，不能共享。"""
         self._repo = AgentRepository(session)
         self._access = AgentAccess(uc)
         self._uc = uc
@@ -67,7 +59,6 @@ class AgentSharing:
         )
 
     async def _own_acl(self, agent_id: UUID, acl_id: str) -> None:
-        """授权行必须属于这个 Agent —— 用户中心只校验它属于本应用的数据编码。"""
         if acl_id not in {str(a["id"]) for a in await self.grants(agent_id)}:
             raise NotFound("授权不存在")
 
@@ -90,11 +81,6 @@ class AgentSharing:
         *,
         principal: Principal,
     ) -> int:
-        """让这些人都能用这些智能体（READ）→ 补了几条授权。要补授权的智能体得是我的（OWNER），
-        有一个不是就都不授。
-
-        ★ 已经有授权的人跳过：用户中心对已有的行是改级别，直接授会把 Owner 降成「使用」。
-        """
         uc = self._connected()
         wanted = list(dict.fromkeys(agent_ids))
         found = await self._repo.get_many(wanted)

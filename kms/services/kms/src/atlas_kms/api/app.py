@@ -1,10 +1,3 @@
-"""KMS 的 HTTP 应用：加解密接口（集群内）+ 管理接口（经 API 网关）+ 定时任务。
-
-★ 根密钥在这里读：文件里一把都没有时 create_app 就失败，Pod 起不来，不带病运行。
-★ 加解密接口和管理接口在同一个端口：网关只登记管理路径（/v1/me、/v1/keys、/v1/audit、/v1/root），
-  外部连不到加解密；就算以后误登记，经网关来的请求 X-Caller-App 是 gateway，也不能加解密。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -36,18 +29,14 @@ def create_app(
     uc_transport: httpx.AsyncBaseTransport | None = None,
     background: bool = True,
 ) -> FastAPI:
-    """keyring、uc_transport 可注入（测试）；background=False 不起定时任务。"""
     settings = settings or get_settings()
     kms = Kms.build(settings, keyring=keyring, uc_transport=uc_transport)
     jobs = JobScheduler()
-    # 就绪探针、停机摘流
     drain = Drain()
     config = kms_config()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # 系统参数（params.py）：没有的 key 登记一行，管理台才看得到；读库里的值，
-        # 之后跟着管理台的修改刷新
         await config.register()
         live = ServiceParams(settings, config)
         await live.start()
@@ -87,12 +76,10 @@ def create_app(
             allow_headers=["*"],
         )
 
-    # 带上当前根密钥编号：滚动重启换根时看得出各副本加载的是哪一把
     drain.mount(app, detail=lambda: {"root": kms.keyring.current().root_id})
 
     for r in (crypto.router, me.router, keys.router, audit.router, root.router):
         app.include_router(r)
     app.include_router(config_router(config, kms.authz))
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
     return app

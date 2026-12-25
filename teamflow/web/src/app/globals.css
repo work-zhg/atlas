@@ -1,7 +1,3 @@
-/*
- * TeamFlow 的页面样式：设计变量用 @atlas/ui 的 tokens.css（和 Atlas 同一套浅色），
- * 这里只放 TeamFlow 自己的版式和组件（流程图、节点页、评审、追溯、编排器），沿用原型第三版的样子。
- */
 :root {
   --tf-line-soft: #eef0f4;
   --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
@@ -35,7 +31,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .warn-text { color: var(--warning); }
 
-/* ---------- 页面 ---------- */
 .tf-scroll { flex: 1; min-width: 0; overflow-y: auto; }
 .tf-page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 60px; }
 .tf-page.narrow { max-width: 1000px; }
@@ -72,7 +67,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .banner.danger { background: var(--danger-soft); color: #7f1d1d; border: 1px solid #f7caca; }
 .banner.purple { background: #f5edff; color: #581c87; border: 1px solid #e4cffb; }
 
-/* ---------- 状态、标签 ---------- */
 .st { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .rtag { white-space: nowrap; font-size: 11px; height: 18px; padding: 0 6px; border-radius: 5px; display: inline-flex; align-items: center; background: var(--tf-line-soft); color: var(--fg-3); font-weight: 600; }
@@ -87,7 +81,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .stepno { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; font-size: 11px; font-weight: 650; flex: none; background: var(--tf-line-soft); color: var(--fg-3); }
 .inchip:hover { border-color: var(--primary-hover); color: var(--primary); }
 
-/* ---------- 流程图：步骤从左到右，并行组内轨道上下排列 ---------- */
 .flow { display: flex; align-items: center; overflow-x: auto; padding: 22px 18px 18px; }
 .flow .arrow { width: 26px; flex: none; height: 2px; background: #cfd5df; position: relative; }
 .flow .arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid #cfd5df; border-right: 0; }
@@ -101,7 +94,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .fnode .nm { font-weight: 650; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
 .fnode .whoexec { display: flex; align-items: center; gap: 5px; margin-top: 7px; font-size: 12px; color: var(--fg-3); }
 .fnode .rv { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
-/* 流程页的卡片：按状态着色（行内样式给边框和底色），要我处理的再加一圈高亮；下半截写现在怎样 */
 .fnode.live { width: 196px; }
 .fnode.mine { border-color: var(--primary-hover) !important; box-shadow: 0 0 0 3px var(--primary-soft); }
 .fnow { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(15, 23, 42, 0.1); font-size: 12px; color: var(--fg-2); display: flex; flex-direction: column; gap: 3px; }
@@ -110,7 +102,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .fnow .need span { height: 20px; padding: 0 6px; border-radius: 5px; background: var(--bg-1); border: 1px dashed #f0c27a; color: #92400e; display: inline-flex; align-items: center; font-size: 11.5px; }
 .fnow .go { color: var(--primary); font-weight: 600; margin-top: 2px; }
 
-/* ---------- 步骤页：顶部步骤条 + 谁负责 + 按钮（工作空间、交付、评审记录、提交评审 → 抽屉）；对话占满 ---------- */
 .steppage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .stephead { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--bg-1); flex: none; }
 .stepper { display: flex; align-items: center; gap: 6px; overflow-x: auto; font-size: 12.5px; min-width: 0; }
@@ -127,11 +118,9 @@ h3 { font-size: 14px; font-weight: 650; }
 .reviewcard.admit { border-color: #e4cffb; background: #fbf7ff; }
 .reviewcard .rbody { margin-top: 10px; }
 .reviewcard .pcard { margin-top: 12px; }
-/* 抽屉：内容撑满高度，底部一行（提交、上传）固定在最下面 */
 .dpanel { display: flex; flex-direction: column; gap: 20px; min-height: 100%; }
 .dsec h4 { margin: 0 0 10px; font-size: 13.5px; font-weight: 650; display: flex; align-items: center; gap: 6px; }
 .dfoot { margin-top: auto; position: sticky; bottom: -24px; margin-left: -24px; margin-right: -24px; margin-bottom: -24px; padding: 12px 24px 16px; background: var(--bg-1); border-top: 1px solid var(--line); }
-/* 工作空间：目录树（行样式用 chat-ui 的 fileRow，和 Agent 平台的文件抽屉一样） */
 .wsdir { min-height: 34px; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; }
 .wsdir:hover, .wsfile:hover { background: var(--bg-2); }
 .wsdir svg, .wsfile > svg { color: var(--fg-3); flex: none; }
@@ -147,7 +136,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .vote { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--tf-line-soft); }
 .vote:last-child { border-bottom: none; }
 
-/* ---------- 文件预览页（新标签页） ---------- */
 .viewpage { min-height: 100vh; background: var(--bg); }
 .viewhead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 28px; background: var(--bg-1); border-bottom: 1px solid var(--line); }
 .viewbody { max-width: 980px; margin: 0 auto; padding: 24px 28px 80px; }
@@ -163,7 +151,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .mdoc blockquote { margin: 8px 0; padding: 2px 14px; border-left: 3px solid var(--line); color: var(--fg-2); }
 .codedoc { background: var(--bg-1); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; margin: 0; }
 
-/* ---------- 追溯 ---------- */
 .tline { position: relative; padding-left: 22px; }
 .tline::before { content: ""; position: absolute; left: 7px; top: 4px; bottom: 4px; width: 2px; background: var(--line); }
 .tev { position: relative; padding: 7px 0 7px 6px; }
@@ -175,7 +162,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .tev .dot2.k-pass { border-color: #16a34a; background: #e7f6ec; }
 .tnode { margin: 14px 0 4px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
 
-/* ---------- 编排器 ---------- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr) 380px; flex: 1; min-height: 0; }
 .edtop { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--bg-1); flex: none; }
 .canvas { overflow: auto; background-color: #f7f8fb; background-image: radial-gradient(#dfe3ea 1px, transparent 1px); background-size: 18px 18px; position: relative; }
@@ -185,7 +171,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .inspector .label { display: block; font-size: 12.5px; font-weight: 600; color: var(--fg-2); margin-bottom: 6px; }
 .inspector .help { font-size: 12px; color: var(--fg-3); margin-top: 6px; line-height: 1.6; }
 
-/* ---------- 选择项 ---------- */
 .radio-card { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; background: var(--bg-1); }
 .radio-card:hover { border-color: #cfd3dd; }
 .radio-card.on { border-color: var(--primary-hover); background: #f8f8ff; box-shadow: 0 0 0 3px var(--primary-soft); }
@@ -199,7 +184,6 @@ h3 { font-size: 14px; font-weight: 650; }
 .pickrow.on { border-color: var(--primary-hover); background: #f8f8ff; }
 tbody tr.row-todo > td { background: #fffaf2; }
 
-/* ---------- 流程表单：编排器的表单页签（左字段列表 + 中间预览 / 规则 / JSON + 右字段设置） ---------- */
 .fe { display: grid; grid-template-columns: 264px minmax(0, 1fr) 360px; flex: 1; min-height: 0; }
 .fe-left { background: var(--bg-1); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 20px; }
 .fe-lh { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 6px; }
@@ -238,7 +222,6 @@ tbody tr.row-todo > td { background: #fffaf2; }
 .optrow { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
 .divider { height: 1px; background: var(--line); margin: 18px 0; }
 
-/* ---------- 流程表单：流程概览的详情卡片、步骤页提交评审里的信息、发起弹窗 ---------- */
 .fform { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
 .frow { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tf-line-soft); align-items: start; }
 .frow.wide { grid-column: 1 / -1; }

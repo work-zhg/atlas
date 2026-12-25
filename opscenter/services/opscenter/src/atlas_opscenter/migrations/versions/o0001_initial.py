@@ -108,7 +108,6 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_ops_tenant_operation_tenant_uuid", "ops_tenant_operation", ["tenant_uuid"])
-    # 同一个租户同一时间只有一个进行中的操作
     op.create_index(
         "uq_ops_tenant_operation_running",
         "ops_tenant_operation",

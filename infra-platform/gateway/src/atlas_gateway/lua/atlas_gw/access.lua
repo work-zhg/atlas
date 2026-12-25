@@ -1,7 +1,3 @@
--- AccessPhase：auth 路由的 access_by_lua 唯一入口（c4-model/apigateway/code-auth.html）。
---   没有公钥 → 503 KEYS_UNAVAILABLE（不是 401：免得前端以为要重新登录）；
---   认证 → mcp（须先改密）为真且这条路由不允许改密前使用 → 403 PASSWORD_CHANGE_REQUIRED；
---   → 把 uid、租户写进 $gw_uid、$gw_tenant，由流式转发写成 X-Uid、X-Tenant-Id。
 local auth = require "atlas_gw.auth"
 local config = require "atlas_gw.config"
 local errors = require "atlas_gw.errors"

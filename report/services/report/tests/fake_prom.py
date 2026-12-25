@@ -1,6 +1,3 @@
-"""Prometheus 的替身：收下发来的查询，按测试给的序列回答。不解析 PromQL：生成得对不对看发来的
-文字，算得对不对用真的 promtool 查（make alerts-check）。"""
-
 from __future__ import annotations
 
 import base64
@@ -13,14 +10,12 @@ import httpx
 
 __all__ = ["Asked", "FakePrometheus"]
 
-#: (标签, 时间戳 → 值；None = 那一刻没有数)
 type Line = tuple[dict[str, str], Callable[[float], float | str | None]]
 
 
 @dataclass(frozen=True)
 class Asked:
     promql: str
-    #: 一段时间的查询：起、止、步长；某一刻的只有 start
     start: float
     end: float | None = None
     step: float | None = None
@@ -30,10 +25,8 @@ class Asked:
 class FakePrometheus:
     lines: list[Line] = field(default_factory=list)
     asked: list[Asked] = field(default_factory=list)
-    #: 发来的 Host 头
     hosts: list[str] = field(default_factory=list)
     login: tuple[str, str] | None = None
-    #: 有值就这样报错：(状态码, errorType, error)
     error: tuple[int, str, str] | None = None
     down: bool = False
     scalar: bool = False
@@ -42,7 +35,6 @@ class FakePrometheus:
         return httpx.MockTransport(self._handle)
 
     def _wanted(self, promql: str) -> list[Line]:
-        """贴了指标编号的序列，只有查询里要了这个编号才给。"""
         return [
             (m, value)
             for m, value in self.lines

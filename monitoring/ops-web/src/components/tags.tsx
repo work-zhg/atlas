@@ -6,7 +6,6 @@ import type { ConfigRow, Level, MessageStatus } from "@/lib/monitoring";
 
 export const LEVEL: Record<Level, string> = { critical: "严重", warning: "警告" };
 
-/** 基础告警的级别是 Prometheus 规则里写的，可能不是这两种 */
 export function LevelTag({ level }: { level: string }) {
   if (!level) return null;
   return <Tag color={level === "critical" ? "error" : "warning"}>{LEVEL[level as Level] ?? level}</Tag>;
@@ -27,7 +26,6 @@ export function MessageTag({ status }: { status: MessageStatus }) {
 
 const hint = (title: string | null | undefined, tag: ReactNode) => (title ? <Tooltip title={title}>{tag}</Tooltip> : tag);
 
-/** 一条配置现在怎么样：正在生效、没生效、没启用、改了没发布 */
 export function StateTags({ row }: { row: Pick<ConfigRow, "state" | "release" | "dirty"> }) {
   const { state, release } = row;
   return (

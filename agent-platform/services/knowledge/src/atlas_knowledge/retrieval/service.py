@@ -1,10 +1,3 @@
-"""召回测试与多库检索的入口：权限 + 检索 + 记录（同 Dify HitTestingService / DatasetRetrieval）。
-
-每次检索：
-    span  knowledge.retrieve（挂在调用方的链路下）→ 各环节子 span（retrieval/recorder.py）
-    记录  kb_retrieval 一条（各环节候选，前端画漏斗）+ kb_query_log 每库一条（指回它）
-"""
-
 from __future__ import annotations
 
 import re
@@ -42,7 +35,6 @@ from .target import IndexedDataset
 
 __all__ = ["KnowledgeRetrieval", "RetrieveResult", "on_dataset_deleted"]
 
-#: 检索范围和检索设置存在同一列里，用这个名字分开
 _SCOPE = "_scope"
 _THREAD = re.compile(r"thread:([0-9a-fA-F-]{36})")
 
@@ -59,7 +51,6 @@ def _query(text: str) -> str:
 
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
-    """删库：删它的检索记录（每库一条）；整次检索记录只查了这一个库的一起删，跨库的留着。"""
     await RetrievalLog(session).purge(ev.dataset.uuid)
 
 
@@ -80,10 +71,8 @@ class RetrieveResult:
     retrieval_id: str
     trace_id: str | None
     elapsed_ms: int
-    #: 查询理解的结果（改写、多查询、子问题、抽取的过滤条件、路由）
     plan: dict[str, Any] | None = None
     sub_questions: list[str] | None = None
-    #: 内部调用里权限主体读不到（或已删除）、本次跳过的库 id。不区分两种原因：不暴露库是否存在
     skipped: list[str] = field(default_factory=list)
 
     def as_dict(self, query: str) -> RetrieveResultOut:
@@ -102,7 +91,6 @@ class RetrieveResult:
         return out
 
 
-#: 候选分段的结局：进了结果；排名靠后被截断；分数不到门槛；组装时分段已经不在；其他环节掉的
 type FunnelStatus = Literal["selected", "truncated", "below_threshold", "missing", "dropped"]
 
 
@@ -118,7 +106,6 @@ class FunnelRow(TypedDict):
     """一个候选分段走过的环节，和它在哪一环掉的。"""
 
     segment_uuid: str
-    #: 检索之后分段被删了：下面和它有关的几项为空
     deleted: bool
     dataset_uuid: str | None
     dataset_name: str | None
@@ -128,22 +115,15 @@ class FunnelRow(TypedDict):
     title_path: list[str]
     content: str
     status: FunnelStatus
-    #: 掉在第几个环节
     dropped_at: int | None
     final_rank: int | None
-    #: 和 stages 一一对应；这个环节里没有它的为空
     cells: list[FunnelCell | None]
 
 
 @dataclass
 class RetrieveOptions:
-    """检索请求里的企业级参数（§7）。"""
-
-    #: 对话历史 [{role, content}]：问题含指代时用于改写
     history: list[dict[str, str]] | None = None
-    #: 元数据过滤表达式（retrieval/filters.py）
     filter: dict[str, Any] | None = None
-    #: 按时间点检索（ISO 8601）
     as_of: datetime | None = None
     include_superseded: bool = False
 
@@ -181,7 +161,6 @@ class FunnelOut(TypedDict):
     trace_id: str | None
     trace_url: str | None
     config: RetrievalSettingsOut
-    #: 早先的检索没有记
     scope: FunnelScope | None
     datasets: list[FunnelDataset]
     stages: list[FunnelStage]
@@ -215,10 +194,6 @@ class KnowledgeRetrieval:
         single: bool,
         opts: RetrieveOptions | None = None,
     ) -> RetrieveResult:
-        """开根 span → 查询理解 → 检索 → 落 kb_retrieval 与 kb_query_log。
-
-        datasets：带着要查的索引版本的知识库。调用方已核对过库级权限。
-        """
         opts = opts or RetrieveOptions()
         rec = RetrievalRecorder()
         rid = uuid4()
@@ -247,7 +222,7 @@ class KnowledgeRetrieval:
             for fs in fields.values():
                 union.update(fs)
             user_filter = RetrievalScope.validate(opts.filter, union)
-            await self._svc.release()  # 接下来查询理解（模型）、查询向量、向量库
+            await self._svc.release()
 
             all_datasets = datasets
 
@@ -283,7 +258,6 @@ class KnowledgeRetrieval:
 
             plan = await self._understand(query, eff, datasets, union, opts, rec, single=single)
             records = await run(plan)
-            # 自适应多查询（§7.1）：首轮最高分低于阈值、且这轮没用多个表述 → 生成多个表述再检索一次
             threshold = eff["adaptive_multi_query_threshold"]
             top = records[0].score if records else 0.0
             if (
@@ -304,7 +278,6 @@ class KnowledgeRetrieval:
                     single=single,
                 )
                 if len(retry.variants) > 1:
-                    # 漏斗只留第二轮（首轮的环节去掉，避免同一分段在两轮里「掉了又回来」）
                     first = [s for s in rec.stages[:mark] if s.name == "query_understanding"]
                     rec.stages = [*first, *rec.stages[mark:]]
                     retry.notes = {**plan.notes, **retry.notes, "adaptive": round(top, 4)}
@@ -383,7 +356,6 @@ class KnowledgeRetrieval:
         *,
         single: bool,
     ) -> QueryPlan:
-        """阶段 ⓪：查询理解。不需要（或没配 LLM）时直接返回原问题，不进漏斗。"""
         with rec.stage("query_understanding", span_kind="CHAIN") as st:
             plan = await QueryUnderstanding.understand(
                 query,
@@ -445,12 +417,6 @@ class KnowledgeRetrieval:
         auth_uid: str | None = None,
         opts: RetrieveOptions | None = None,
     ) -> RetrieveResult:
-        """p 为 None = 内部调用（智能体运行时、会话 Pod 里的 MCP）。
-
-        库级权限按这一轮的 auth-uid 判：以 Agent 为权限时是它的数字员工，
-        以人为权限时是使用者本人（内网身份传递 §8）。读不到的库跳过、记进 skipped，由调用方提示；
-        没有主体一个库都读不到。actor 只进检索记录（谁在用）。
-        """
         query = _query(query)
         if not dataset_uuids:
             raise Invalid("请选择知识库")
@@ -489,36 +455,24 @@ class KnowledgeRetrieval:
         return await self._log.queries(access.ds.uuid, page=page, limit=limit)
 
     async def hit_counts(self, dataset_uuid: UUID, segment_uuids: list[UUID]) -> dict[str, int]:
-        """分段被检索命中（进了最终结果）几次：从检索记录汇总，不在分段上计数。
-
-        ★ 重新入库、编辑分段都不清零；检索过程记录（k0003）之前的命中不计。
-        """
         return await self._log.hit_counts(dataset_uuid, segment_uuids)
 
     async def citations(self, doc: DocRow, *, days: int) -> int:
-        """文档被引用几次：它的分段进了最终结果的检索有几次（一次检索命中它几段也算一次）。
-
-        ★ 召回测试不算：那是管理员在调试，不是有人在用。days > 0 时只数最近这几天的
-          （检索记录也只留这么久，retention.retrieval_log_days）。
-        """
         since = utcnow() - timedelta(days=days) if days > 0 else None
         return await self._log.citations(doc.dataset_uuid, doc.uuid, since=since)
 
     async def get(self, p: Principal, retrieval_id: UUID) -> Retrieval:
-        """检索记录：须能读其中每个库（跨库检索的记录，少一个库的权限也不给看）。"""
         row = await self._log.get(retrieval_id)
         if row is None:
             raise NotFound("检索记录不存在")
-        # 已删的库不在结果里：剩下的库能读就给看
         left = await self._rt.access.accesses(self._s, [UUID(u) for u in row.dataset_uuids], p)
-        if not all(a.can_read for a in left.values()):  # 库还在但读不了
+        if not all(a.can_read for a in left.values()):
             raise NotFound("知识库不存在")
         if not left and row.created_by != p.uid:
             raise NotFound("检索记录不存在")
         return row
 
     async def funnel(self, row: Retrieval) -> FunnelOut:
-        """分段 × 环节的矩阵：每个候选分段在各环节的名次与分数，以及它在哪一环掉的。"""
         stages = row.stages or []
         seg_ids: dict[str, None] = {}
         for st in stages:
@@ -541,8 +495,6 @@ class KnowledgeRetrieval:
         found = await DatasetRepository(self._s).many([UUID(u) for u in row.dataset_uuids])
         ds_names = {u: d.name for u, d in found.items()}
 
-        # 每个环节里，分段的最好名次 / 分数 / 命中的 point 数（父子分段时一个分段可能有多个子块）。
-        # 新记录每个分段一条、带 rank / points；旧记录逐个 point 存，按位置算
         cells: list[dict[str, FunnelCell]] = []
         for st in stages:
             best: dict[str, FunnelCell] = {}
@@ -566,8 +518,6 @@ class KnowledgeRetrieval:
             key = str(sid)
             seg = segs.get(key)
             ds_uuid = str(seg.dataset_uuid) if seg else _segment_dataset(stages, key)
-            # 这个分段走过的环节：本库的环节 + 跨库环节；并行的召回（两路、多个表述）不算「掉」；
-            # 子问题（branch）的环节只算它出现过的那几个分支
             branches = {
                 (st.get("attrs") or {}).get("branch")
                 for i, st in enumerate(stages)
@@ -664,9 +614,7 @@ class KnowledgeRetrieval:
         }
 
 
-#: 并行的召回环节：一个分段只在其中一路出现是正常的，不算「掉」
 _PARALLEL = {"semantic", "full_text"}
-#: 掉在哪个环节 → 状态
 _DROP_STATUS: dict[str, FunnelStatus] = {
     "threshold": "below_threshold",
     "final": "truncated",

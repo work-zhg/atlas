@@ -1,4 +1,3 @@
-/** 指标公式：和服务端跑同一份用例（report/testdata/expr-cases.json），服务端的在 test_expr_cases.py。 */
 import { describe, expect, it } from "vitest";
 
 import cases from "../../../testdata/expr-cases.json";

@@ -1,9 +1,3 @@
-"""旧路径（过渡期）：/internal/client-keys、/internal/models。
-
-★ 新代码一律用 /api/v1/keys/clients/…（api/keys.py）和 /api/v1/models（api/models.py）。这里只为了
-  平台先升级、Agent 平台和知识库还没升级的那段时间不断；它们都升级后整个文件删掉。
-"""
-
 from __future__ import annotations
 
 from fastapi import APIRouter, Query

@@ -1,5 +1,3 @@
-"""出站地址守卫：策略、解析检查、连接时钉 IP。"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -34,9 +32,6 @@ def _resolver(table: dict[str, list[str]]) -> Any:
     return resolve
 
 
-# ── 策略 ──────────────────────────────────────────────────────────────────
-
-
 def test_public_only_blocks_every_non_public_address() -> None:
     policy = AddressPolicy.of(public_only=True)
     for bad in (
@@ -66,7 +61,6 @@ def test_allowed_networks_win_but_never_for_multicast_or_unspecified() -> None:
 
 
 def test_denied_only_policy_lets_intranet_through() -> None:
-    """报表的用法：只拒绝平台自己的网段，企业内网的库照常能连。"""
     policy = AddressPolicy.of(
         public_only=False,
         denied=[*LOCAL_NETWORKS, "10.244.0.0/16", "10.96.0.0/12"],
@@ -74,7 +68,7 @@ def test_denied_only_policy_lets_intranet_through() -> None:
     )
     assert not policy.blocks(ip("192.168.10.5"))
     assert not policy.blocks(ip("10.8.0.1"))
-    assert not policy.blocks(ip("10.99.99.99"))  # 例外
+    assert not policy.blocks(ip("10.99.99.99"))
     for bad in ("10.244.3.4", "10.96.0.1", "127.0.0.1", "169.254.169.254", "::ffff:10.244.0.1"):
         assert policy.blocks(ip(bad)), bad
 
@@ -82,9 +76,6 @@ def test_denied_only_policy_lets_intranet_through() -> None:
 def test_bad_network_text_is_an_error() -> None:
     with pytest.raises(ValueError):
         AddressPolicy.of(public_only=False, denied=["10.0.0.0/33"])
-
-
-# ── 解析与检查 ────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -152,12 +143,8 @@ def test_static_reason_without_dns() -> None:
         "http://100.64.0.1/internal",
     ):
         assert guard.static_reason(bad), bad
-    # 部署时放开了内网网段：内部主机名交给连接时按 IP 判断
     opened = AddressGuard(AddressPolicy.of(public_only=True, allowed=["10.0.0.0/8"]))
     assert opened.static_reason("http://llm.corp.internal:8000") is None
-
-
-# ── 连接时钉 IP ───────────────────────────────────────────────────────────
 
 
 class _Inner:
@@ -172,7 +159,7 @@ class _Inner:
 
 
 async def test_pinned_backend_connects_to_the_checked_ip_once() -> None:
-    answers = [["93.184.216.34"], ["127.0.0.1"]]  # 第二次解析若发生，就是重绑定到本机
+    answers = [["93.184.216.34"], ["127.0.0.1"]]
 
     async def rebinding(host: str, port: int | None) -> list[str]:
         return answers.pop(0)

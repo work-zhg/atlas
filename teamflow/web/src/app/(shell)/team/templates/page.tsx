@@ -1,6 +1,5 @@
 "use client";
 
-/** 团队 · 流程模板：归团队；从流程市场拷贝或空白新建，项目绑定后才能发起。只有团队管理员能看 */
 import { CardGrid, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Tag } from "antd";
@@ -82,7 +81,6 @@ export default function TemplatesPage() {
                 </span>
               }
               title={t.name}
-              // 自建是默认情况，只标从流程市场拷来的
               tags={t.origin && <Tag icon={<Icon name="grid" size={11} />}>拷贝自流程市场 v{t.origin.version}</Tag>}
               sub={t.latest_version_no ? `v${t.latest_version_no} · 更新于 ${ago(t.updated_at)}` : "还没发布"}
               desc={t.description ?? undefined}

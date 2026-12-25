@@ -1,8 +1,3 @@
-"""整条链路跑一遍：业务库 → 原始 → 维度、明细、汇总 → 企业发布库。
-
-加工的 SQL 是真的，在内存里算（compute.py）；业务库、SeaTunnel、StarRocks、报表平台都是替身。
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -32,7 +27,6 @@ async def full(sessions: Any, business: Business) -> AsyncIterator[World]:
     w = await World.build(sessions, business, warehouse=ComputingWarehouse())
 
     async def run(config: dict[str, Any]) -> str:
-        """Pod 里的 SeaTunnel：按配置去业务库读，写进临时块。"""
         (source,), (sink,) = config["source"], config["sink"]
         name = sink["starrocks.config"]["temporary_partitions"]
         w.warehouse.load(sink["table"], name, business.select(source["query"]))
@@ -46,14 +40,12 @@ async def full(sessions: Any, business: Business) -> AsyncIterator[World]:
 def _seed(b: Business) -> None:
     b.add("dept", tenant_uuid=A, dept_uuid=DEV, dept_name="研发部")
     b.add("dept", tenant_uuid=A, dept_uuid=OPS_DEPT, dept_name="运维部")
-    # 逐个：三个人，乙家的一个
     for tenant, user, name, dept in (
         (A, WANG, "小王", DEV), (A, LI, "小李", None), (B, ZHAO, "乙家的人", None),
     ):  # fmt: skip
         b.add("person", tenant_uuid=tenant, user_uuid=user, user_name=name, user_type="member",
               dept_uuid=dept, phone="138")  # fmt: skip
     b.add("agent", tenant_uuid=A, agent_uuid=ASSISTANT, agent_name="通用助手")
-    # 逐个：四把密钥
     for tenant, key, user, kind, code in (
         (A, KEY_AGENT, None, "Agent", str(ASSISTANT)),
         (A, KEY_PERSON, LI, "Person", None),
@@ -64,7 +56,6 @@ def _seed(b: Business) -> None:
               client_code=code, secret="sk")  # fmt: skip
     b.add("thread", tenant_uuid=A, thread_uuid=CHAT, created_by_uuid=WANG, title="标题")
     ten = beijing("2026-12-22 10:00")
-    # 小王在会话里用通用助手问了两次，一次失败
     b.call(ten, tenant_uuid=A, call_uuid=uuid4(), key_uuid=KEY_AGENT, session_key=str(CHAT),
            cost="0.500001")  # fmt: skip
     b.call(ten, tenant_uuid=A, call_uuid=uuid4(), key_uuid=KEY_AGENT, session_key=str(CHAT),
@@ -73,7 +64,6 @@ def _seed(b: Business) -> None:
     b.call(ten, tenant_uuid=A, call_uuid=uuid4(), key_uuid=KEY_SYSTEM, cost="0.1")
     b.call(ten, tenant_uuid=A, call_uuid=uuid4(), cost="0.05")
     b.call(ten, tenant_uuid=B, call_uuid=uuid4(), key_uuid=KEY_B, cost="9")
-    # 北京时间 12-21 和 12-23 的，不算在 12-22 里
     b.call(beijing("2026-12-21 23:59"), tenant_uuid=A, call_uuid=uuid4(), cost="100")
     b.call(beijing("2026-12-23 00:00"), tenant_uuid=A, call_uuid=uuid4(), cost="100")
 
@@ -85,8 +75,6 @@ def _read(world: World, tenant: UUID, view: str) -> list[dict[str, Any]]:
 async def test_model_usage_from_source_to_report(full: World) -> None:
     dp = full.dp
     _seed(full.business)
-    # 企业先开通，数据后到
-    # 逐个：两个企业
     for tenant in (A, B):
         await dp.outlets.open(tenant)
     await dp.schedule.open_daily(full.clock())
@@ -113,7 +101,6 @@ async def test_model_usage_from_source_to_report(full: World) -> None:
     assert {r["started_at"] for r in calls} == {datetime(2026, 12, 22, 2)}, "时刻按世界标准时间存"
     assert [r["cost"] for r in _read(full, B, "dwd_model_call")] == [9], "各看各的"
 
-    # 会话删了、人调了部门，第二天：前一天的归属不变，见过的会话还在
     business = full.business
     business.tables["thread"].clear()
     next(p for p in business.tables["person"] if p["user_uuid"] == WANG)["dept_uuid"] = OPS_DEPT
@@ -128,7 +115,6 @@ async def test_model_usage_from_source_to_report(full: World) -> None:
         ("2026-12-23", "运维部"),
     }
 
-    # 补 12-21：人员没有那天的快照，借 12-22 的
     past = D - timedelta(days=1)
     syncs = ("ods_model_call", "ods_api_key", "ods_thread", "ods_agent", "ods_user", "ods_dept")
     plan = BackfillPlan(syncs, past, past, True, "补")
@@ -141,7 +127,6 @@ async def test_model_usage_from_source_to_report(full: World) -> None:
     assert user is not None
     assert user.borrowed_from == D
 
-    # 关闭甲：库和账号立刻没了；清完之后总表里没有它的行，乙的还在
     mine = full.registry.connections[A]
     await dp.outlets.close(A)
     assert mine.database not in full.warehouse.databases

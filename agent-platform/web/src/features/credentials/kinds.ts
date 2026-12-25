@@ -1,6 +1,3 @@
-/**
- * 五种凭据的展示用常量（类型参照 Jenkins 凭据）。
- */
 import { type IconName } from "@atlas/ui";
 import type { CredentialKind } from "@/api/credentials";
 
@@ -14,7 +11,6 @@ export const KINDS: Record<CredentialKind, { title: string; icon: IconName; desc
   file: { title: "文件", icon: "file", desc: "放到指定位置，例如 ~/.npmrc、~/.kube/config" },
 };
 
-/** 名字像机密的环境变量：默认勾上「机密」（和服务端 EnvRule 同一条规则） */
 export const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|_KEY$|CREDENTIAL/;
 
 export const FILE_SUGGESTIONS = [

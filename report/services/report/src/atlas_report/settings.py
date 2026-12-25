@@ -1,14 +1,3 @@
-"""报表平台的设置（环境变量前缀 ATLAS_REPORT_），分三类（atlas_appconfig/live.py）：
-
-部署配置   运维管的、和安全有关的：连自己的库和 Redis、运营接口的密钥、平台自己的网段（分析库
-           不能落在里面）。来自配置文件 / K8s Secret
-代码里定的 在用户中心、KMS 里登记的编码（数据编码、操作码、密钥编码），跟着代码改
-系统参数   其余（param 字段）：用户中心、KMS 的地址，超时、时区……值在应用配置里，运营中心
-           「系统参数」改。★ 不从环境变量读；部署时的初始值见 deploy/local/params/report.json
-
-★ 取数上限、默认超时、拒绝的网段这类按请求读的系统参数在 params.py（ParamSource）。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -26,10 +15,9 @@ __all__ = ["ReportSettings", "get_settings"]
 
 
 def _known_timezone(value: str) -> str:
-    # 保存时就报错：写错的时区名不该等到看板取数时才失败
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError as exc:  # 它是 KeyError，pydantic 只收 ValueError
+    except ZoneInfoNotFoundError as exc:
         raise ValueError(f"未知的时区：{value}") from exc
     return value
 
@@ -37,8 +25,6 @@ def _known_timezone(value: str) -> str:
 class ReportSettings(ServiceSettings):
     config_name = "report"
     model_config = SettingsConfigDict(env_prefix="ATLAS_REPORT_")
-
-    # ══════════════════════════════════════════ 部署配置（监听、日志、连库账号见 ServiceSettings）
 
     http_port: int = 8130
     #: 元数据库：分析库连接、数据集、看板。分析库里的业务数据不复制进来
@@ -59,8 +45,6 @@ class ReportSettings(ServiceSettings):
     #: 这把密钥只能登记和撤销自己名下的连接（api/provided.py），进不了别的运营接口。空 = 没启用
     provider_keys: dict[str, SecretStr] = Field(default_factory=dict)
 
-    # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
-
     #: 「报表数据集」数据编码：只有私有数据集登记成它的数据对象
     uc_data_code: str = code_default(ReportCatalog.DATA_TYPE)
     #: 报表管理员的操作码
@@ -68,9 +52,6 @@ class ReportSettings(ServiceSettings):
     #: KMS 里的密钥编码（调用方 report：加密、解密、换新；deploy/local/kms-keys.json 建）
     kms_key: str = code_default("report.connection-password")
 
-    # ══════════════════════════════════════════ 系统参数（应用配置）
-
-    # ── 用户中心（身份与权限）
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
@@ -94,7 +75,6 @@ class ReportSettings(ServiceSettings):
         10.0, name="uc.timeout_s", restart=True, gt=0, description="调用户中心的超时（秒）"
     )
 
-    # ── KMS：分析库的密码只以密文存
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",

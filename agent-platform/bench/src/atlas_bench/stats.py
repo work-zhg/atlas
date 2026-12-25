@@ -1,5 +1,3 @@
-"""统计：平均值 + bootstrap 95% 置信区间；两组配对比较（doc/rag-eval-design.html §13）。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -41,7 +39,6 @@ def estimate(values: list[float]) -> Estimate:
 def paired_diff(
     a: Mapping[str, float | None], b: Mapping[str, float | None]
 ) -> tuple[Estimate, bool]:
-    """同一批题上 b − a 的差值及置信区间；区间不含 0 视为显著。"""
     pairs = [(a[k], b[k]) for k in a if k in b]
     est = estimate([y - x for x, y in pairs if x is not None and y is not None])
     significant = est.n > 0 and (est.low > 0 or est.high < 0)

@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 团队 · 成员与数字员工。
- *
- * ★ 数字员工只引用 Agent 平台里以数字员工为权限的智能体（TeamFlow 不创建）；接入人必须是它的 Owner，
- *   之后由接入人的身份给流程里的人授使用权。技能、知识库、模型在 Agent 平台里配。
- * ★ 团队权限存在用户中心的团队数据权限里：读写 = 发起、执行、评审；只读 = 只能看；团队管理员 = Owner。
- */
 import {
   CardGrid,
   DataTable,
@@ -187,8 +180,6 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
         }
       },
     });
-  // 按人的授权逐个列（部门授权另起一行），只读的人看到的是成员清单。
-  // 成员一次取全：项目配置、评审人都要拿全部成员来选，同一份数据；所以这里在本地翻页
   const rows = admin ? grants : null;
   if (!rows)
     return (

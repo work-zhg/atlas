@@ -1,5 +1,3 @@
-"""TeamRepository：读写团队和团队接入的数字员工（成员和级别在用户中心，不在这里）。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -24,7 +22,6 @@ class TeamRepository:
         return await self._session.scalar(select(Team).where(Team.uuid == team_uuid))
 
     async def by_name(self, name: str, *, exclude: UUID | None = None) -> UUID | None:
-        """租户内叫这个名字的团队；exclude = 不算它自己（改名时）。"""
         stmt = select(Team.uuid).where(Team.name == name)
         if exclude:
             stmt = stmt.where(Team.uuid != exclude)
@@ -39,7 +36,6 @@ class TeamRepository:
         limit: int,
         offset: int,
     ) -> tuple[list[Team], int]:
-        """一页和总数。only：只在这些团队里找，None = 不限。"""
         stmt = select(Team)
         if only is not None:
             stmt = stmt.where(Team.uuid.in_(only))
@@ -51,12 +47,9 @@ class TeamRepository:
         rows = await self._session.scalars(stmt.order_by(Team.id).limit(limit).offset(offset))
         return list(rows), int(total or 0)
 
-    # ───────────────────────────── 数字员工
-
     async def agents(
         self, team_uuid: UUID, uuids: Collection[UUID] | None = None
     ) -> list[DigitalEmployee]:
-        """按接入先后；uuids：只要这几个。"""
         stmt = (
             select(DigitalEmployee)
             .where(DigitalEmployee.team_uuid == team_uuid)

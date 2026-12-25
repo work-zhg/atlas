@@ -1,14 +1,3 @@
-"""TemplateService：流程模板的唯一入口（c4-model/teamflow/code-templates.html）。
-
-    新建        空白新建，或从流程市场拷贝某一版（记来源；拷过来就是团队自己的）
-    编排        一份草稿，整份结构保存，rev 是乐观锁
-    校验、发布  有错误不能发布；版本号递增；发布后不改，进行中的流程各自锁在发起时的版本上
-    读版本      给项目算配齐、给流程运行发起时锁定
-
-★ 角色是模板自己的概念（结构里的角色表），和用户中心的系统角色没有关系。
-★ 读模板、草稿、版本都能一次取一批（…_many），取一个是它的特例：列表里不要逐个查。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -46,14 +35,9 @@ class TemplateService:
     async def of_team(
         self, team_uuid: UUID, *, include_archived: bool = False
     ) -> list[FlowTemplate]:
-        """团队的全部流程模板。
-
-        ★ 不分页：是人一个个编排出来的，几个到几十个；绑定项目时要在全部里选。
-        """
         return await self.repo.of_team(team_uuid, include_archived=include_archived)
 
     async def _free_name(self, name: str) -> str:
-        """租户内不重名：同名时加「（2）」「（3）」…"""
         base, n, candidate = name[:58], 1, name
         while await self.repo.by_name(candidate):
             n += 1
@@ -67,8 +51,6 @@ class TemplateService:
         if await self.repo.by_name(name, exclude=exclude):
             raise Conflict("NAME_CONFLICT", "模板名称已存在")
         return name
-
-    # ───────────────────────────── 新建
 
     async def create_blank(self, team_uuid: UUID, name: str, *, actor: UUID) -> FlowTemplate:
         t = FlowTemplate(
@@ -89,7 +71,6 @@ class TemplateService:
     async def copy_from_market(
         self, team_uuid: UUID, market_uuid: UUID, *, actor: UUID
     ) -> FlowTemplate:
-        """拷市场模板的最新发布版：写成本团队的新模板和它的草稿，记来源；要团队自己发布才能绑项目。"""
         pkg = await self.market.export(market_uuid)
         t = FlowTemplate(
             team_uuid=team_uuid,
@@ -136,8 +117,6 @@ class TemplateService:
         await self.session.flush()
         return t
 
-    # ───────────────────────────── 编排
-
     async def drafts(self, template_uuids: Collection[UUID]) -> dict[UUID, TemplateDraft]:
         return await self.repo.drafts(template_uuids)
 
@@ -175,7 +154,6 @@ class TemplateService:
         errors, _ = FlowStructure(d.structure).validate()
         if errors:
             raise Invalid("TEMPLATE_INVALID", "模板还有错误，不能发布", errors=errors)
-        # 锁模板行：两个人同时发布时版本号不撞
         await self.repo.lock(t.uuid)
         t.latest_version_no += 1
         v = TemplateVersion(
@@ -199,12 +177,9 @@ class TemplateService:
         await self.session.flush()
         return v
 
-    # ───────────────────────────── 读版本
-
     async def latest_published_many(
         self, template_uuids: Collection[UUID]
     ) -> dict[UUID, TemplateVersion]:
-        """{模板: 最新发布版}；没发布过的不在里面。"""
         return await self.repo.latest_published(template_uuids)
 
     async def latest_published(self, template_uuid: UUID) -> TemplateVersion | None:

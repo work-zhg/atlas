@@ -1,8 +1,3 @@
-"""编辑器用的几个接口：上限、知识目录预览、系统功能的用途表；推荐问题怎么整理。
-
-不连数据库、Redis：只装这几个路由，身份、参数、会话用假的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -57,7 +52,6 @@ def _set(sid: str, name: str, description: str = "", datasets: list[str] | None 
 
 
 async def test_preview_is_the_text_the_model_gets(client: httpx.AsyncClient) -> None:
-    """长库名截断、重名的知识集加后缀：预览和对话时追加的一字不差。"""
     sets = [
         _set("aaaaaa11", "制度", "人事\n和报销"),
         _set("bbbbbb22", "制度", "", ["很长的库名" * 20, *(f"库{i}" for i in range(7))]),
@@ -85,7 +79,6 @@ async def test_preview_uses_the_cli_tool_names(client: httpx.AsyncClient) -> Non
 
 
 def test_preview_does_not_ask_the_knowledge_service() -> None:
-    """没接知识库也能预览：只渲染。"""
     preview = KnowledgeService(_SETTINGS).preview([_set("a", "制度", "人事")], cli=False)
     assert preview.lines == ["· 制度：人事"]
 
@@ -107,7 +100,6 @@ async def test_every_purpose_tells_the_page_its_key_and_what_happens_without_it(
         ("approval_judge", "Service", "approval-judge"),
     ]
     assert all(v.without and not v.ready for v in views)
-    # 每种用途各用各的 Key
     assert len({p.client_code for p in PURPOSES.values()}) == len(PURPOSES)
 
 
@@ -116,7 +108,6 @@ def _spec(questions: list[str]) -> AgentSpecIn:
 
 
 def test_blank_and_repeated_questions_are_dropped() -> None:
-    """编辑器里刚加、还没填的那一条也会随草稿一起存。"""
     assert _spec([" 写周报 ", "", "  ", "写周报", "查资料"]).suggested_questions == [
         "写周报",
         "查资料",

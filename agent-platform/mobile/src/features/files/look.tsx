@@ -1,4 +1,3 @@
-/** 文件的图标和颜色、大小和时间的写法（同原型）。用哪种方式预览查 chat-ui 的 previewKind（与网页同一张表）。 */
 import { StyleSheet, View } from "react-native";
 
 import { extOf, previewKind } from "@atlas/chat-ui/src/lib/previewKind";

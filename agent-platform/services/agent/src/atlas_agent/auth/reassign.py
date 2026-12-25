@@ -1,15 +1,3 @@
-"""存量迁移（内网身份传递 §14）：业务应用（TeamFlow）建的会话改归真实的人。
-
-去服务账号之前，TeamFlow 的节点会话归 TeamFlow 服务账号。迁移 0020 之后它们仍能经 TeamFlow
-访问（同一应用来访不要求 uid = 所有者），但不在任何人的会话列表里。TeamFlow 导出
-「会话 id → 流程发起人」映射（python -m atlas_teamflow export-thread-owners），这里改写：
-
-  · 会话与它的子会话：created_by = 映射里的人
-  · 这些会话上没有发起人的 run（监督器自动投递的）：created_by / auth_uid = 同一个人
-
-可重复执行：已经改写过的再改一遍结果相同。
-"""
-
 from __future__ import annotations
 
 from typing import Any

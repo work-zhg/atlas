@@ -1,17 +1,3 @@
--- LoginGuard：登录失败太多就暂时不让登录（c4-model/apigateway/code-auth.html）。
---   check()   只挂在登录路由的 access_by_lua：这个 IP、或这个 IP 上的这个账号被封 → 403
---   record()  只挂在登录路由的 log_by_lua：回 401 才记一次失败；窗口内满阈值就封
--- 两级计数，窗口 window 秒，满了封 duration 秒：
---   IP + 账号  account_threshold：配错密码的脚本、忘了密码的人，只封他这个账号在这个网络上的登录
---   IP         threshold（高得多，兜底）：换着账号试（撞库）
--- 计数和封禁放在哪：
---   配了 gateway.ban.redis   放 Redis，几台网关合起来数（shared_ban.lua）；Redis 用不了的那段时间，
---                            每台退回自己的共享内存里数
---   没配                     共享内存 gw_ban（只有一台网关时就是准的）；reload 不丢，restart 清空
--- ★ 只拦登录接口，不拦已登录的请求：公司共用出口 IP 时，原先一个 IP 被封，同网络所有已登录的人
---   全部 403 掉线半小时（多人验证 2026-12-14 #5）。已经登录的人手里有令牌，封他们挡不住撞库。
--- ★ 只数登录接口的 401：访问令牌过期的 401 是前端刷新的正常流程，公司共用出口 IP 时数进去会封掉整个办公室。
--- ★ 登录成功不清零：否则夹一次正确登录就能从头再来。
 local cjson = require "cjson.safe"
 local errors = require "atlas_gw.errors"
 local ip = require "atlas_gw.ip"
@@ -21,7 +7,6 @@ local dict = ngx.shared.gw_ban
 local _M = {}
 local policy = { window = 600, threshold = 100, account_threshold = 10, duration = 1800 }
 local allow = {}
--- 账号进共享内存的键：截断，免得乱填的超长账号把表撑大
 local MAX_ACCOUNT = 128
 
 function _M.init(p)
@@ -34,7 +19,6 @@ local function allowed(addr)
   return ip.match_any(allow, addr)
 end
 
--- 请求体里的「企业代码/账号」（小写、去空白）。不是 JSON、没写账号 → nil，只按 IP 计
 local function account_of()
   ngx.req.read_body()
   local body = ngx.req.get_body_data()
@@ -57,7 +41,6 @@ local function member(addr, account)
   return account and (addr .. "|" .. account) or addr
 end
 
--- 本机封着的还剩几秒（0 = 没封）
 local function local_left(key)
   local until_ts = dict:get("ban:" .. key)
   return until_ts and math.max(1, until_ts - ngx.now()) or 0
@@ -74,7 +57,6 @@ function _M.check()
   end
   local account = account_of()
   ngx.ctx.gw_login_account = account
-  -- 本机的也要看：Redis 用不了时封的在这里
   local by_ip = local_left(addr)
   local by_account = account and local_left(member(addr, account)) or 0
   if by_ip == 0 and shared.enabled() then
@@ -98,7 +80,6 @@ local function log_ban(key, n)
     ngx.http_time(math.floor(ngx.now() + policy.duration)))
 end
 
--- 计数从第一次失败算起，窗口到了自动清掉（incr 不会续期已有的 key）
 local function count_local(key, threshold)
   local n, err = dict:incr("fail:" .. key, 1, 0, policy.window)
   if not n then
@@ -140,7 +121,6 @@ function _M.record()
   end
   local account = ngx.ctx.gw_login_account
   if shared.enabled() then
-    -- log 阶段不能连网络：放到定时器里马上做
     local ok, err = ngx.timer.at(0, record_shared, addr, account)
     if ok then
       return
@@ -160,7 +140,6 @@ local function entry(key, left)
   }
 end
 
--- 本机运维：查看、解封。回封禁表，和共享封禁表的情况（off 没配 / ok / down 用不了，只列了本机的）
 function _M.list()
   local out, state = {}, "off"
   if shared.enabled() then
@@ -183,7 +162,6 @@ function _M.list()
   return out, state
 end
 
--- 解封一个 IP：连同它上面各个账号的封禁和计数。共享的在哪台解都一样，本机的要在那一台上解
 function _M.unban(addr)
   local was = false
   if shared.enabled() then

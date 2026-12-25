@@ -1,5 +1,3 @@
-"""给数据平台的导出视图：声明的来源表和列模型上都有，会话标题、智能体配置没放进去。"""
-
 from __future__ import annotations
 
 import export_views

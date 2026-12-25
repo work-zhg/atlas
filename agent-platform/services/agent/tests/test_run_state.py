@@ -1,13 +1,3 @@
-"""run_state：图 state 里 message 表装不下的部分（todos），跨段带回（迁移 0028）。
-
-Atlas 不用 checkpointer，每段从 message 表重建 state。messages 以外的字段不落库的话，
-挂起续跑之后就是空的 —— 用户看不出来，但压缩中间件的待办提醒（读 state.todos）从此不再出现。
-
-两层：
-  · runner：交回的 todos 进了图，续跑段里待办提醒照常生效（不连库）
-  · 执行器：第一段写下的 todos 落进 run_state，续跑段读出来交给 runner；删会话时一并删掉
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,9 +31,6 @@ TODOS = [
 ]
 
 
-# ──────────────────────────────────────────────── runner：交回的 todos 进了图
-
-
 def _spec() -> object:
     from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
 
@@ -61,11 +48,6 @@ def _spec() -> object:
 async def test_the_todo_reminder_fires_in_a_resumed_segment_only_with_run_state(
     run_state: dict[str, Any] | None, reminded: bool
 ) -> None:
-    """续跑段：历史里有上一段的 write_todos，本段从工具结果之后接着调模型。
-
-    不交回 run_state 时 state.todos 为空，提醒不出现 —— 这就是修之前的样子。
-    阈值设成 0：只看「state 里有没有计划」，不看隔了几步。
-    """
     history = [
         HumanMessage(content="写份报告"),
         AIMessage(
@@ -101,9 +83,6 @@ async def test_the_todo_reminder_fires_in_a_resumed_segment_only_with_run_state(
         assert "写报告" in str(last.content)
 
 
-# ──────────────────────────────────────────────── 执行器：落库、续跑读回、随会话删除
-
-#: 规划模式：先记待办，再提交计划（exit_plan_mode）→ 审批挂起 → 批准后续跑
 SPEC = {
     "system_prompt": "p",
     "model": {"model": "claude-opus-5"},
@@ -114,11 +93,6 @@ SPEC = {
 
 @pytest.fixture
 async def client_and_states(monkeypatch: pytest.MonkeyPatch):
-    """(client, 每段交给 runner 的 run_state)。
-
-    ★ 模型是**同一个实例**：每段重新装配图时都拿到它，脚本跨段接着往下走
-      （每段新建一个的话续跑段会从第一段的脚本重来）。
-    """
     todos_args = json.dumps({"todos": TODOS}, ensure_ascii=False)
     model = TurnModel(
         scripts=[
@@ -173,7 +147,6 @@ async def test_todos_are_stored_and_handed_back_to_the_resumed_segment(client_an
         await asyncio.sleep(0.1)
     assert approval_id is not None, "没等到计划审批"
 
-    # ① 挂起时，第一段写下的待办已经落库
     assert await _stored(run_id) == {"todos": TODOS}
 
     res = await client.post(
@@ -184,9 +157,7 @@ async def test_todos_are_stored_and_handed_back_to_the_resumed_segment(client_an
     run = await wait_for_status(client, run_id)
     assert run["status"] == "succeeded", run
 
-    # ② 首段从空开始；续跑段拿到的是上一段落库的待办
     assert states == [{}, {"todos": TODOS}]
 
-    # ③ 删会话时一并删掉（没有外键，靠 ThreadRepository.delete）
     assert (await client.delete(f"/v1/threads/{thread_id}")).status_code == 204
     assert await _stored(run_id) == {}

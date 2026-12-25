@@ -1,9 +1,3 @@
-"""LangGraph updates 流 → TraceEvent 的映射（P4）。
-
-★ 这里的输入形状**取自对真实 kernel 图的实测**（见提交信息里的探针），
-不是照文档猜的。单测锁住映射，流式回复到内容块由 test_model_stream 覆盖。
-"""
-
 from __future__ import annotations
 
 from atlas_engine.runtime.translator import tool_calls_from, tool_result_from
@@ -27,14 +21,13 @@ def test_tool_calls_from_plain_message_is_empty() -> None:
 
 
 def test_args_preview_is_truncated() -> None:
-    """收起态不能塞进整个 SQL / 文件内容。"""
     msg = AIMessage(
         content="",
         tool_calls=[{"name": "write_file", "args": {"content": "x" * 5000}, "id": "t1"}],
     )
     preview = tool_calls_from(msg)[0]["args_preview"]
     assert len(preview) <= 120
-    assert tool_calls_from(msg)[0]["args"]["content"] == "x" * 5000  # 原始值仍保留
+    assert tool_calls_from(msg)[0]["args"]["content"] == "x" * 5000
 
 
 def test_tool_result_success() -> None:
@@ -52,8 +45,6 @@ def test_tool_result_error_is_distinguishable() -> None:
 
 
 def test_tool_result_images_are_not_in_the_event() -> None:
-    """★ 读截图的结果是图片块：原样 str() 会把几十万字符的 base64 写进事件，
-    打开会话时历史轨迹和 SSE 回放都要整份下载。事件只留「是什么、在哪」。"""
     shot = ToolMessage(
         content=[{"type": "image", "base64": "iVBOR" * 1000, "mime_type": "image/png"}],
         tool_call_id="t3",
@@ -68,9 +59,6 @@ def test_tool_result_images_are_not_in_the_event() -> None:
 
 def test_tool_result_from_non_tool_message_is_none() -> None:
     assert tool_result_from(AIMessage(content="hi")) is None
-
-
-# ---------------------------------------------------------------- 哪些更新算「新动作」
 
 
 def _spec_with(tool_names: tuple[str, ...], **over: object) -> object:
@@ -88,12 +76,6 @@ def _spec_with(tool_names: tuple[str, ...], **over: object) -> object:
 
 
 async def test_patched_history_is_not_replayed() -> None:
-    """上一个 run 在等 SubAgent 时被取消，历史末尾留下没结果的 task 调用。
-
-    新 run 开头 PatchToolCallsMiddleware 补「已取消」并整段写回历史。那里面全是
-    上一个 run 的调用 —— 本 run 再发 started / finished 的话，前端多出委派框和
-    永远转圈的工具卡片（112 上会话 e3ced303 的第 2 个 run 就多了两个框）。
-    """
     from uuid import uuid4
 
     from atlas_engine.contracts.events import EventType
@@ -145,10 +127,6 @@ async def test_patched_history_is_not_replayed() -> None:
 
 
 async def test_results_added_by_a_hook_still_reach_the_frontend() -> None:
-    """不是所有 hook 节点的更新都是改写历史：TodoListMiddleware.after_model 拒绝
-    并行的 write_todos 时**新增**两条错误结果。它们必须照常发 tool.failed ——
-    这正是「整段改写才跳过」而不是「只认 model / tools 节点」的原因。
-    """
     from uuid import uuid4
 
     from atlas_engine.contracts.events import EventType
@@ -182,11 +160,6 @@ async def test_results_added_by_a_hook_still_reach_the_frontend() -> None:
 
 
 def test_rewrite_in_the_middle_of_a_run_does_not_repeat_started() -> None:
-    """压缩在 run 中途整段写回历史：本段早先报过的调用会再出现一次，不能再报 started。
-
-    整图里不好让压缩恰好在本段的工具调用之后触发，这里直接喂两帧 updates：
-    第一帧是模型发起 c1，第二帧是压缩写回的「摘要 + 保留区」（含 c1 与它的结果）。
-    """
     from datetime import UTC, datetime
     from uuid import uuid4
 
@@ -207,7 +180,7 @@ def test_rewrite_in_the_middle_of_a_run_does_not_repeat_started() -> None:
         events,
         0,
         Answer(),
-        frozenset({"c1"}),  # c1 的结果本段已报过（run() 里 settled 会记下）
+        frozenset({"c1"}),
         announced=announced,
     )
 
@@ -216,7 +189,6 @@ def test_rewrite_in_the_middle_of_a_run_does_not_repeat_started() -> None:
 
 
 def test_mcp_tool_started_carries_its_source() -> None:
-    """MCP 工具的 tool.started 带上来源、服务名、工具名：前端不用从名字里的 __ 去猜。"""
     from datetime import UTC, datetime
     from uuid import uuid4
 

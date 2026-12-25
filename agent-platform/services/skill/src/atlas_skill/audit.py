@@ -1,5 +1,3 @@
-"""写操作审计。调用方在**同一个 session** 里调用，随业务写入一起提交。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -12,8 +10,6 @@ __all__ = ["AuditLog"]
 
 
 class AuditLog:
-    """只追加；调用方在**同一个 session** 里记，随业务写入一起提交。"""
-
     @staticmethod
     def record(
         session: AsyncSession,

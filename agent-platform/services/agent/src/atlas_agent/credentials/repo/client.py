@@ -1,18 +1,3 @@
-"""CodeRepoClient：调代码仓库（coderepo）的内部接口（c4-model/agent/credentials/code-credentials-repo.html）。
-
-    instances()                                        接入的实例和能力
-    accounts(subject)                                  主体（人或数字员工）在各实例上的账号
-    create_account(subject, instance, username?)       为数字员工建账号（外部用户）
-    add_key(subject, instance, public_key, title)      把公钥登记到他在这个实例的账号上
-                                                       → 实例上的公钥 id
-    delete_key(subject, instance, remote_key_id)       删掉（实例上已经没了也算成功）
-
-★ 集群内、免令牌：请求头 X-Caller-App 写 atlas，X-Uid 写操作人（出站身份，outbound.py）。
-  coderepo 自己判能不能替这个主体操作（本人、数字员工的所有者、实例管理员），这里不重复判。
-★ 同时实现网站领域的 RepoInstanceSource（instances）：coderepo 接入的实例列为可选网站。
-★ coderepo 拒绝时原样带回原因（没有账号、实例不支持代管公钥、你不是它的所有者……）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -44,17 +29,13 @@ class CodeRepoUnavailable(DependencyUnavailable):
 
 
 class CodeRepoRejected(AppError):
-    """coderepo 拒绝了（4xx）：状态码和原因原样带回，它的错误码在 details.code。"""
-
     code = "CODEREPO_REJECTED"
 
     def __init__(self, status: int, code: str, message: str) -> None:
         super().__init__(message, code=code)
-        # 422 是请求内容不对，对 Atlas 的调用方来说是 400
         self.status_code = 400 if status == 422 else status
 
 
-#: 代码仓库账号：能用；邀请已发、等他接受
 type RepoAccountState = Literal["linked", "invited"]
 
 
@@ -89,7 +70,6 @@ def _account(a: dict[str, Any]) -> RepoAccount:
 
 
 class CodeRepoClient:
-    #: 测试里换成进程内的假 coderepo（不给 transport 时用它）
     default_transport: httpx.AsyncBaseTransport | None = None
 
     def __init__(

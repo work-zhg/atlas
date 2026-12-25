@@ -1,24 +1,3 @@
-"""Authorization：授权的唯一入口（c4-model/mcpgateway/code-access.html）。
-
-回答三件事：一个主体（Key）能用哪些服务和工具；一个人能不能管理网关、能给哪些服务授权；给主体
-授权、增删所有者。还替 API Key 在用户中心登记、停用权限主体。授权本身都在用户中心。
-
-    服务级   McpServer / 服务名        → 主体 READ：全部工具，含以后新增的
-    工具级   McpTool / 服务名/工具名    → 主体 READ：只能用这个工具
-    所有者   McpServer / 服务名        → 人 OWNER：能给 Key 分配这个服务的权限
-
-★ 只认主体 uid，不认识 Key：授权列表给出「主体 → 范围」，由管理接口换成 Key。
-★ 一个主体在一个服务上只有一种范围：服务级，或者若干个工具。改范围时先收回再授予（中途失败只会
-  比目标少，不会多）；改成服务级的先授（它已经覆盖全部工具）。
-★ 用户中心、数据库都一次问一批：一次改几个服务、几十个工具，也是固定的几次请求。
-★ 用户中心要求改授权的人是这条数据的 Owner：McpTool 第一次工具级授权时才登记，Owner = 服务此刻
-  的所有者；增删服务的所有者时同步到这个服务登记过的每个工具对象。MCP 管理员靠「全部 MCP 服务 /
-  全部 MCP 工具 · 所有者」（数据编码级授权）。
-★ 谁能授权由网关先判（MCP 管理员，或这个服务的所有者），用户中心再按操作人校验一遍。
-★ 判权缓存只给调用链路（access_of）；管理页面显示的授权现查（accesses）。收回、新授后清掉本进程里
-  这个主体的缓存；别的实例等缓存过期。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
@@ -49,21 +28,15 @@ __all__ = [
     "SubjectScope",
 ]
 
-#: 登记、修改、停用服务；改连接、上游凭据和工具；管理全部 API Key。
-#: 给 Key 分配某个服务的权限不靠操作码，靠该服务的「所有者」数据权限
 MCP_MANAGE = "mcp:manage"
 
 
 @dataclass(frozen=True)
 class Operator:
-    """管理端的操作人：X-Uid 谁在用，X-Auth-Uid 按谁判。"""
-
     uid: str
     auth_uid: str
     operations: frozenset[str] = frozenset()
-    #: 是哪些服务的所有者（Authorization.with_ownership 之后才有）
     owned: frozenset[str] | None = None
-    #: 有「全部 MCP 服务 · 所有者」
     owns_all: bool = False
 
     @property
@@ -71,7 +44,6 @@ class Operator:
         return MCP_MANAGE in self.operations
 
     def can_assign(self, service: str) -> bool:
-        """能不能给这个服务授权：MCP 管理员，或它的所有者。"""
         if self.can_manage:
             return True
         if self.owned is None:
@@ -80,26 +52,22 @@ class Operator:
 
     @property
     def grants_anything(self) -> bool:
-        """MCP 管理员，或至少是一个服务的所有者。"""
         return self.can_manage or self.owns_all or bool(self.owned)
 
 
 class GrantScope(StrEnum):
     """一个主体在一个服务上只有一种范围。公开服务不需要授权。"""
 
-    ALL = "all"  # 服务级：全部工具，以后新增的也算
-    TOOLS = "tools"  # 只有指定的几个工具
-    NONE = "none"  # 没有（收回）
+    ALL = "all"
+    TOOLS = "tools"
+    NONE = "none"
 
 
-#: 授了的范围
 type GrantedScope = Literal[GrantScope.ALL, GrantScope.TOOLS]
 
 
 @dataclass(frozen=True)
 class SubjectScope:
-    """一个主体在一个服务上的范围：all = 服务级；tools = 只有 tools 里这几个。"""
-
     subject: str
     scope: GrantedScope
     tools: tuple[str, ...] = ()
@@ -107,14 +75,11 @@ class SubjectScope:
 
 @dataclass(frozen=True)
 class ScopeChange:
-    """把一个主体在 service 上的范围改成 scope（all / tools / none）。"""
-
     service: AnyService
     scope: GrantScope
     tools: tuple[str, ...] = ()
 
     def checked(self, existing: Collection[str]) -> ScopeChange:
-        """existing：服务现在有的工具。→ 去掉重复、多余的工具；不合规抛 Invalid。"""
         if self.service.visibility == "public" and self.scope is not GrantScope.NONE:
             raise Invalid("公开服务不需要授权：任何有效的 Key 都能用全部工具")
         if self.scope is not GrantScope.TOOLS:
@@ -148,28 +113,20 @@ class Authorization:
         self._services = services
         self._objects = DataObjectRegistry(session)
 
-    # ------------------------------------------------------------------ 判权
-
     async def access_of(self, subject: str) -> KeyAccess:
-        """调用链路：这个主体能用什么（缓存）。用户中心不可用、缓存又过期时抛 Unavailable。"""
         return await self._cache.get(subject)
 
     async def accesses(self, subjects: Collection[str]) -> dict[str, KeyAccess]:
-        """管理页面：这些主体各自能用什么（现查，一次请求）。"""
         found = await self._uc.key_access(subjects)
         return {s: found.get(s, KeyAccess()) for s in subjects}
 
-    # ------------------------------------------------------------------ 管理端身份
-
     async def operator(self, uid: str, auth_uid: str, tenant: UUID) -> Operator:
-        """授权快照里的操作码。不在这个租户里、账号停用 → 401。"""
         snap = await self._uc.authz(auth_uid, tenant)
         if snap.tenant is not None and snap.tenant != tenant:
             raise Unauthorized("请求头里的租户和用户所属的不一致")
         return Operator(uid=uid, auth_uid=auth_uid, operations=snap.operations)
 
     async def with_ownership(self, op: Operator) -> Operator:
-        """补上这个人是哪些服务的所有者（每次都问用户中心，不缓存）。"""
         if op.owned is not None:
             return op
         owned, owns_all = await self._uc.owned(op.auth_uid)
@@ -188,10 +145,7 @@ class Authorization:
             raise Forbidden("只有服务所有者或 MCP 管理员可以授权")
         return op
 
-    # ------------------------------------------------------------------ 查询
-
     async def grants_of(self, svc: AnyService) -> ServerGrants:
-        """一个服务的所有者，以及授给了哪些主体（服务级、工具级）。"""
         acl = (await self._uc.acl(DATA_SERVER, [svc.name]))[svc.name]
         scopes: dict[str, tuple[GrantedScope, list[str]]] = {
             e.subject_id: (GrantScope.ALL, []) for e in acl if e.level == "READ"
@@ -210,13 +164,9 @@ class Authorization:
             [SubjectScope(s, scope, tuple(sorted(names))) for s, (scope, names) in scopes.items()],
         )
 
-    # ------------------------------------------------------------------ 给主体授权
-
     async def set_scopes(
         self, subject: str, changes: Sequence[ScopeChange], *, operator: str
     ) -> None:
-        """把这个主体在这些服务上的范围改成目标。"""
-        # ★ 锁住这些服务：两个人同时第一次授权同一个工具时，后一个要看到前一个登记的数据对象
         await self._services.lock_many([c.service for c in changes])
         tools = await self._services.tools_of([c.service for c in changes])
         changes = [c.checked({t.name for t in tools[c.service.uuid]}) for c in changes]
@@ -229,9 +179,9 @@ class Authorization:
         def mine(rows: Collection[AclEntry]) -> list[AclEntry]:
             return [e for e in rows if e.subject_id == subject]
 
-        to_servers: list[str] = []  # 要授服务级的服务
-        to_tools: list[str] = []  # 要授工具级、已经登记过的工具
-        new_tools: dict[str, tuple[ScopeChange, NewObject]] = {}  # 要授工具级、还没登记的工具
+        to_servers: list[str] = []
+        to_tools: list[str] = []
+        new_tools: dict[str, tuple[ScopeChange, NewObject]] = {}
         revoked: list[str] = []
         for c in changes:
             name = c.service.name
@@ -281,11 +231,8 @@ class Authorization:
         try:
             await self._uc.register(DATA_TOOL, objects)
         except Conflict:
-            # 用户中心里有同名的、网关不知道的数据对象（工具删掉又加回来、旧版本留下的）：清掉重来
             await self._uc.drop(DATA_TOOL, [o.data_id for o in objects])
             await self._uc.register(DATA_TOOL, objects)
-
-    # ------------------------------------------------------------------ 所有者
 
     async def add_owner(self, svc: AnyService, user: str, *, operator: str) -> None:
         info = await self._uc.user(user)
@@ -308,21 +255,16 @@ class Authorization:
     async def _acl_with_tools(
         self, svc: AnyService
     ) -> tuple[dict[str, list[AclEntry]], dict[str, list[AclEntry]]]:
-        """服务的 McpServer、它登记过的每个 McpTool 的授权。"""
         tools = [o.data_id for o in await self._objects.tools_of([svc.uuid])]
         return (
             await self._uc.acl(DATA_SERVER, [svc.name]),
             await self._uc.acl(DATA_TOOL, tools),
         )
 
-    # ------------------------------------------------------------------ 权限主体（API Key 用）
-
     async def register_subject(self, *, ref: str, name: str, owner: str) -> str:
-        """按 ref 幂等登记（数字员工）。→ 主体 uid。"""
         return await self._uc.create_subject(ref=ref, name=name, owner=owner)
 
     async def set_subject_active(self, uid: str, active: bool) -> None:
-        """停用后用户中心对它一律回「无权限」。"""
         await self._uc.set_subject_active(uid, active)
 
     async def person(self, uid: str) -> UserDetail | None:

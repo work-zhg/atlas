@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 每一轮对话都会带给智能体的指令（doc/context-management-design.html §10）。
- * 个人的在「个性化」里，租户的在「租户设置」里（影响本租户所有人）。
- */
 import { errorText } from "@atlas/ui";
 import { Alert, App, Button, Input } from "antd";
 import { useEffect, useState } from "react";

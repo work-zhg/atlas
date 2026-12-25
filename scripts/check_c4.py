@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""C4 图和代码对得上吗，进 CI。
-
-    uv run python scripts/check_c4.py            # 对不上就列出来、退出码 1
-
-图画的是代码应有的样子，所以读的人默认图上的都已经做了。还没做的要标出来，做完了标记要去掉：
-    表      在这张表上写 "planned": true
-    类      source 写「还没有实现…」
-    整张图  description 用「还没有实现…」开头，里面的类和表都不查
-
-表结构，和代码里的 SQLAlchemy 模型比：
-    表      代码里有的表都要画；图上的表代码里要有
-    列      名字、类型（写数据库里的类型，如 uuid、varchar(64)、timestamptz）、能不能为空
-    索引    图上画的，代码里要有（逻辑主键、企业这些单列索引图上可以不画）
-
-代码图上的类、接口、枚举、函数（external 的除外：那是别的图的）：
-    名字    这个系统的代码里要有同名的类、函数、常量，或者模块、包、配置文件
-    source  这个类在哪个文件：文件要在，而且里面有这个名字
-"""
 
 from __future__ import annotations
 
@@ -37,9 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DIAGRAMS = ROOT / "c4-model"
 
 _MODEL = re.compile(r'<script[^>]*id="c4-model"[^>]*>\n(.*?)\n</script>', re.S)
-#: 声明了表的源码：ORM 模型，或者直接写的 Table(...)
 _DECLARES = re.compile(r"^    __tablename__ = |= (?:sa\.)?Table\($", re.M)
-#: PostgreSQL 里的通用叫法
 _SHORT = {
     "timestamp with time zone": "timestamptz",
     "time without time zone": "time",
@@ -50,7 +30,6 @@ _POSTGRES = postgresql.dialect()  # type: ignore[no-untyped-call]
 _PLANNED = "还没有实现"
 _CODE_KINDS = {"class", "interface", "enum", "function"}
 _SHARED = ("infra-platform/libs",)
-#: 图的目录 → 这个系统的代码在哪。没列的就是同名目录
 _SOURCES = {
     "agent": (
         "agent-platform/services/agent",
@@ -78,8 +57,6 @@ _FILE_IN_TEXT = re.compile(r"[\w./-]*\w\.(?:py|tsx?|lua|sh|yaml|conf)\b")
 
 @dataclass(frozen=True)
 class Drawn:
-    """图上的一张表。"""
-
     diagram: str
     name: str
     columns: dict[str, dict[str, Any]]
@@ -88,7 +65,6 @@ class Drawn:
 
 
 def models() -> Iterator[tuple[Path, dict[str, Any]]]:
-    """每张图和它的数据。整张都还没做的不算。"""
     for path in sorted(DIAGRAMS.rglob("*.html")):
         found = _MODEL.search(path.read_text(encoding="utf-8"))
         if found is None:
@@ -112,7 +88,6 @@ def drawn_tables() -> Iterator[Drawn]:
 
 
 def code_tables() -> dict[str, Table]:
-    """各服务、各库的源码里声明的表。"""
     out: dict[str, Table] = {}
     for path in sorted(ROOT.glob("*/**/src/**/*.py")):
         if ".venv" in path.parts or "node_modules" in path.parts:
@@ -129,13 +104,11 @@ def code_tables() -> dict[str, Table]:
 
 
 def type_name(column: Column[Any]) -> str:
-    """数据库里的类型：uuid、varchar(64)、timestamptz、numeric(18,4)。"""
     name = column.type.compile(dialect=_POSTGRES).lower().replace(", ", ",")
     return _SHORT.get(name, name)
 
 
 def index_columns(table: Table) -> set[tuple[tuple[str, ...], bool]]:
-    """这张表的索引、唯一约束：(列, 是否唯一)。列只留名字，不管升降序。"""
     out = {
         (tuple(str(getattr(e, "name", None) or e).split()[0] for e in i.expressions), i.unique)
         for i in table.indexes
@@ -168,18 +141,14 @@ def differences(drawn: Drawn, table: Table) -> Iterator[str]:
 
 
 class Sources:
-    """一个系统的代码里有哪些名字。"""
-
     def __init__(self, names: dict[str, set[str]]) -> None:
         self._names = names
         self._all = set().union(*names.values()) if names else set()
 
     def has(self, name: str) -> bool:
-        """类、函数、常量，或者模块、包、配置文件（atlas_gw.ban、db/tenancy.py 的 tenancy）。"""
         return name in self._all
 
     def files(self, mentioned: str) -> list[str]:
-        """source 里写的文件，写后半截就行。"""
         endings = (f"/{mentioned}", f"/{mentioned}.j2")
         return [f for f in self._names if f"/{f}".endswith(endings)]
 
@@ -199,7 +168,6 @@ def _names_in(file: str, text: str) -> set[str]:
 
 
 def code_names() -> dict[str, set[str]]:
-    """仓库里每个源码文件定义了哪些名字。"""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", *_CODE_FILES],
         cwd=ROOT, capture_output=True, text=True, check=True,
@@ -217,7 +185,6 @@ def sources_of(system: str, names: dict[str, set[str]]) -> Sources:
 
 
 def _identifiers(name: str) -> list[str]:
-    """元素名里的代码名：「A · B」是两个；带中文的说明不算。"""
     parts = (p.strip() for p in re.split(r"·|、|(?<!\w)/|/(?!\w)", name))
     return [p for p in parts if re.fullmatch(r"[A-Za-z_][\w./-]*", p)]
 

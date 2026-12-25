@@ -1,25 +1,3 @@
-"""模型参数：通用 key、模型登记的参数、线路的写法。
-
-c4-model/modelgateway/code-gateway-capability.html。三层：
-
-    通用 key   平台接口上含义固定的一套（GENERIC_KEYS）：思考、思考额度、思考力度、温度、
-               top_p、top_k、思考正文。它是平台接口协议，和接口字段一样写在代码里：
-               调用方（Atlas 编辑器）要懂它的含义
-    模型登记   每个模型支持哪些 key、可选值或范围、默认值（ParamSpec，存在模型能力的 params
-               里）。厂商私有的能力登记成定制 key：带写到上游请求的字段、适用的账号，网关原样透传
-    写法       通用 key 的每个取值写成上游请求里的哪段 JSON（ParamStyle，存在 gw_param_style，
-               挂在线路上）。写法跟着「哪家厂商、哪种格式的接口」走：同一个 qwen 走 OpenAI
-               格式是 enable_thinking，走 Anthropic 格式是 thinking.type
-
-一次请求：读参数（标准协议字段 + 请求体里的 params）→ normalize 按登记过滤、补默认值
-→ 选好线路后 render 按这条线路的写法渲染 → 并进上游请求。没登记的 key、不在范围里的值
-去掉并写进调用记录，不报错。
-
-★ 只有值对象和纯函数，不依赖别的领域；格式用字符串（anthropic / openai / google）。
-★ 换模型、接新模型、厂商换了写法，都是改数据（登记、写法），不改这里。
-  只有新增一个通用 key 才改代码。
-"""
-
 from __future__ import annotations
 
 import copy
@@ -51,16 +29,13 @@ __all__ = [
 
 THINKING_MODES = ("adaptive", "budget", "off")
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-#: thinking=budget 但谁也没给额度时用的额度（登记了 thinking_budget 的默认值就用登记的）
 DEFAULT_THINKING_BUDGET = 16_000
-#: 思考额度至少要这么多（Anthropic 的要求）；最大输出放不下就不开思考
 MIN_THINKING_BUDGET = 1_024
 
 _FORMATS = ("anthropic", "openai", "google")
 _CUSTOM_KEY = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _FIELD_PATH = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,7}$")
 _PLACEHOLDER = re.compile(r"^\{([a-z_]+)\}$")
-#: 模板里「其余取值」的写法
 ANY_VALUE = "*"
 
 
@@ -74,8 +49,6 @@ class ValueType(StrEnum):
 
 @dataclass(frozen=True)
 class GenericKey:
-    """一个通用 key 的含义和取值范围（模型登记时只能在这个范围里再收窄）。"""
-
     key: str
     type: ValueType
     label: str
@@ -83,9 +56,7 @@ class GenericKey:
     choices: tuple[str, ...] = ()
     minimum: float | None = None
     maximum: float | None = None
-    #: 没有自己的写法，只给别的 key 的模板当占位符（thinking_budget 只在 thinking=budget 时有用）
     placeholder_only: bool = False
-    #: 枚举每个取值给人看的说法（编辑器显示用；含义是通用 key 的一部分，所以和取值写在一起）
     choice_labels: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -147,11 +118,6 @@ GENERIC_KEYS: dict[str, GenericKey] = {
 }
 
 
-# ════════════════════════════════════════════════════════════════════════
-# 模型登记的参数
-# ════════════════════════════════════════════════════════════════════════
-
-
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
@@ -160,17 +126,6 @@ def _number(value: Any) -> float | None:
 
 @dataclass(frozen=True)
 class ParamSpec:
-    """模型登记的一个参数：这个模型收不收这个 key、能取哪些值、调用方没给时补什么。
-
-    通用 key：key 是 GENERIC_KEYS 里的；type 跟着通用 key 走；choices / minimum / maximum 只能在
-             通用 key 的范围里收窄（不填 = 通用 key 的全部范围）。
-    定制 key：custom=True；key 自己起（不能和通用 key 重名）；field 是写到上游请求的
-             哪个字段（点分路径）；accounts 是只用于哪些账号的线路（账号 id），空 = 全部线路。
-             厂商私有的能力换到别家的线路上发过去可能 400：不适用的线路上去掉，写进调用记录。
-             ★ 按账号而不是按线路 id：线路随模型保存重建，账号不变。
-    default：调用方没给时网关补上（None = 不补，不传给厂商、用厂商自己的默认）。
-    """
-
     key: str
     custom: bool = False
     type: ValueType = ValueType.STRING
@@ -194,7 +149,6 @@ class ParamSpec:
 
     @property
     def allowed(self) -> tuple[Any, ...]:
-        """枚举的可选值：没收窄就是通用 key 的全部。"""
         if self.choices:
             return self.choices
         g = self.generic
@@ -226,7 +180,6 @@ class ParamSpec:
                 return (low is None or num >= low) and (high is None or num <= high)
 
     def coerce(self, value: Any) -> Any:
-        """数值按登记的类型给（JSON 里 1 和 1.0 不分）。只在 accepts 之后调。"""
         if self.value_type is ValueType.INT:
             return int(value)
         if self.value_type is ValueType.FLOAT:
@@ -272,12 +225,7 @@ class ParamSpec:
             accounts=tuple(str(r) for r in (raw.get("accounts") or ())) if custom else (),
         )
 
-    # ── 给界面看的 ────────────────────────────────────────────────────
-
     def describe(self) -> dict[str, Any]:
-        """调用方（Atlas 编辑器）要的：key、类型、可选值或范围、默认值、显示名。
-
-        不带上游字段和账号。"""
         g = self.generic
         low, high = self.bounds
         out: dict[str, Any] = {
@@ -299,7 +247,6 @@ class ParamSpec:
 
 
 def spec_problems(specs: Sequence[ParamSpec]) -> list[str]:
-    """登记的参数哪里不对（保存模型前查）；空 = 没问题。"""
     problems: list[str] = []
     seen: set[str] = set()
     for s in specs:
@@ -345,15 +292,8 @@ def spec_problems(specs: Sequence[ParamSpec]) -> list[str]:
     return problems
 
 
-# ════════════════════════════════════════════════════════════════════════
-# 按登记过滤、补默认值
-# ════════════════════════════════════════════════════════════════════════
-
-
 @dataclass(frozen=True)
 class Resolved:
-    """这次要发的参数（通用 key + 定制 key）和每条决定的说明。"""
-
     values: dict[str, Any]
     notes: tuple[str, ...] = ()
 
@@ -366,11 +306,6 @@ def normalize(
     max_output: int | None = None,
     off_max_effort: str | None = None,
 ) -> Resolved:
-    """调用方要的参数 → 这条线路上要发的：没登记的、不在范围里的去掉，没给的补登记的默认值。
-
-    ★ 通用 key 之间的规矩（含义的一部分，所以在代码里）：思考额度只在 thinking=budget 时有用、
-      要小于最大输出；思考正文只在思考开着时有用；关思考时力度不超过模型登记的上限。
-    """
     by_key = {s.key: s for s in specs}
     values: dict[str, Any] = {}
     notes: list[str] = []
@@ -433,20 +368,8 @@ def normalize(
     return Resolved(values, tuple(notes))
 
 
-# ════════════════════════════════════════════════════════════════════════
-# 写法
-# ════════════════════════════════════════════════════════════════════════
-
-
 @dataclass(frozen=True)
 class ParamStyle:
-    """一种写法：templates[格式][通用 key][取值或 "*"] = 要并进上游请求的一段 JSON。
-
-    片段里整个字符串是 {value} 的换成这个 key 的值，是 {别的通用 key} 的换成那个 key 的值
-    （thinking=budget 的片段里写 {thinking_budget}）。base 是在哪个写法的基础上改：
-    某个格式的某个 key 没写，就用 base 的。
-    """
-
     code: str
     name: str = ""
     description: str = ""
@@ -458,7 +381,6 @@ class ParamStyle:
 
 
 def resolve_style(code: str, styles: Mapping[str, ParamStyle]) -> ParamStyle | None:
-    """把 base 一层层合进来，得到一份完整的写法；找不到就 None。base 成环时停在环上。"""
     style = styles.get(code)
     if style is None:
         return None
@@ -477,7 +399,6 @@ def resolve_style(code: str, styles: Mapping[str, ParamStyle]) -> ParamStyle | N
 
 
 def style_problems(style: ParamStyle, known: Iterable[str]) -> list[str]:
-    """写法哪里不对（保存前查）；known 是已有写法的编码（base 要在里面）。"""
     problems: list[str] = []
     if style.base and style.base not in set(known):
         problems.append(f"基础写法 {style.base} 不存在")
@@ -552,7 +473,6 @@ def _fill(fragment: Any, value: Any, values: Mapping[str, Any]) -> Any:
 
 
 def deep_merge(base: dict[str, Any], extra: Mapping[str, Any]) -> dict[str, Any]:
-    """把 extra 并进 base（原地改 base 并返回）：两边都是对象就往下合，否则 extra 覆盖。"""
     for key, value in extra.items():
         current = base.get(key)
         if isinstance(current, dict) and isinstance(value, Mapping):
@@ -574,8 +494,6 @@ def _at_path(path: str, value: Any) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Rendered:
-    """要并进上游请求的参数，和渲染时的说明（写法里没有这个 key 的写法之类）。"""
-
     fragment: dict[str, Any]
     notes: tuple[str, ...] = ()
 
@@ -586,7 +504,6 @@ def render(
     fmt: str,
     custom_fields: Mapping[str, str],
 ) -> Rendered:
-    """按写法把通用 key 渲染成上游格式的字段；定制 key 原样写到登记的字段。"""
     out: dict[str, Any] = {}
     notes: list[str] = []
     label = style.name or style.code if style is not None else "（没有写法）"

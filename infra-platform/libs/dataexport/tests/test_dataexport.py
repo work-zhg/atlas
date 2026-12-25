@@ -1,8 +1,3 @@
-"""导出清单库：声明不合规当场报错；建视图、写说明、写清单；检查能发现对不上的地方。
-
-不连数据库：库是替身（FakeDatabase），看发出去的语句和次序；语句在真库上能不能执行由迁移那一步管。
-"""
-
 from __future__ import annotations
 
 import re
@@ -42,13 +37,10 @@ CALLS = ExportView(
 
 
 class FakeDatabase:
-    """库的替身，也当连接用：记下 export 里有哪些视图、列、说明，照着回答查询。"""
-
     def __init__(self) -> None:
         self.views: dict[str, dict[str, str]] = {}
         self.comments: dict[str, str] = {}
         self.manifest: list[tuple[str | None, ...]] = []
-        #: 改过库的语句
         self.changes: list[str] = []
 
     def exec_driver_sql(self, sql: str) -> _Rows:
@@ -129,7 +121,6 @@ def test_comment_round_trip() -> None:
 def test_publish_writes_views_comments_and_manifest() -> None:
     db = FakeDatabase()
     assert publish(db, [CALLS]) is True
-    # 声明没变：不重建；变了：整个换掉
     db.changes.clear()
     assert publish(db, [CALLS]) is False and db.changes == []
     free = replace(CALLS, columns=(*CALLS.columns[:3], replace(CALLS.columns[3], expr="0")))
@@ -163,8 +154,6 @@ def test_check_reports_drift() -> None:
 
 
 class _Alembic:
-    """alembic 的 context 替身：版本从 start 走到 end，中间改一次被视图用到的列。"""
-
     def __init__(self, conn: FakeDatabase, start: str, end: str) -> None:
         self.conn, self.current, self.end = conn, start, end
 
@@ -189,16 +178,13 @@ class _Alembic:
 def test_migrations_can_change_exported_columns() -> None:
     db = FakeDatabase()
     publish(db, [CALLS])
-    # 没有迁移、声明没变：视图原样留着
     db.changes.clear()
     run_migrations(_Alembic(db, "head", "head"), db, [CALLS])
     assert db.changes == []
-    # 有迁移：先撤后建，被视图用到的列能改
     run_migrations(_Alembic(db, "old", "head"), db, [CALLS])
     altered = next(i for i, s in enumerate(db.changes) if s.startswith("ALTER TABLE"))
     kinds = [s.split(" ")[0] for s in db.changes]
     assert set(kinds[:altered]) == {"DROP"} and "CREATE" in kinds[altered:]
     assert set(db.views) == {"call", "manifest"}
-    # 回退到中间版本：不建
     run_migrations(_Alembic(db, "head", "old"), db, [CALLS])
     assert db.views == {}

@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 我的设备（agent-platform/doc/design/device-cli-design.html §2.2 · §3.4）。
- *
- * 一个人配对到平台的电脑：本机 CLI 智能体跑在这里。卡片上是连接器上线时报告的系统、版本、装了哪些 CLI、
- * 本机允许平台使用的目录（只读：电脑主人在电脑上改）。
- *
- * ★ 添加设备 = 一次性配对码（10 分钟、只能用一次）+ 在电脑上运行的命令 + 等电脑连上（3 秒刷新一次）。
- *   第一台配对的自动成为默认设备：被委派、调试预览、新建对话时预选它。
- * ★ 吊销立即生效：电脑断开、令牌作废，在这台电脑上进行中的对话中断。
- */
 import { CardGrid, EmptyState, errorText, Icon, ItemCard, PageHead, RowActions } from "@atlas/ui";
 import { cliModeLabel } from "@atlas/chat-ui/src/lib/labels";
 import { Alert, App as AntdApp, Button, Input, Modal, Skeleton, Tag, Typography } from "antd";
@@ -234,7 +224,6 @@ function StatusDot({ online }: { online: boolean }) {
   );
 }
 
-/** 平台的对外地址：连接器连 {它}/device（经 API 网关） */
 function platformUrl(): string {
   return typeof window === "undefined" ? "" : window.location.origin;
 }
@@ -243,7 +232,6 @@ function PairingModal({ devices, onClose }: { devices: Device[]; onClose: () => 
   const start = useStartPairing();
   const [code, setCode] = useState<PairingCode>();
   const [now, setNow] = useState(() => Date.now());
-  // 打开时已有的设备：之后出现的新设备就是这次配对的
   const [before] = useState(() => new Set(devices.map((d) => d.id)));
   const paired = devices.find((d) => !before.has(d.id));
 

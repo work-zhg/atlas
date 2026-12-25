@@ -1,11 +1,3 @@
-"""应用配置库的行为测试（支线 C，c4-model/infra-platform/code-appconfig.html）。
-
-不连数据库：表在内存里（infra-platform/testing/mock_pg.py），登记的 ON CONFLICT、CAS 的
-UPDATE … WHERE version 照语句算。每个用例用自己的 key 前缀。
-
-验收：两个人同时改同一个 key，后提交的拿到 409；登记时类型不一致，应用启动失败。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,8 +26,6 @@ from atlas_appconfig import (
 from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-# ──────────────────────────────────────────────── 类型（不连库）
-
 
 @pytest.mark.parametrize(
     ("annotation", "kind", "element"),
@@ -61,9 +51,9 @@ def test_nested_or_odd_types_are_refused(annotation: Any) -> None:
 
 
 def test_values_are_checked_strictly() -> None:
-    assert ValueType.of(float).validate(3) == 3.0  # int 可以写进 float
+    assert ValueType.of(float).validate(3) == 3.0
     with pytest.raises(TypeMismatch):
-        ValueType.of(int).validate(True)  # bool 不算 int
+        ValueType.of(int).validate(True)
     with pytest.raises(TypeMismatch):
         ValueType.of(list[int]).validate([1, None])
     with pytest.raises(TypeMismatch):
@@ -77,9 +67,6 @@ def test_keys_are_named_and_defaulted_by_code() -> None:
         ConfigKey("Sandbox.Max", int, default=1)
     with pytest.raises(TypeMismatch):
         ConfigKey("a.b", int, default="1")
-
-
-# ──────────────────────────────────────────────── 对着库
 
 
 @pytest.fixture
@@ -103,7 +90,7 @@ async def test_register_creates_version_one_and_reads_fall_back_to_the_default(
     images = ConfigKey(f"{prefix}.images", list[str], default=["a/"])
     config = AppConfig(sessions, [quota, images])
     await config.register()
-    await config.register()  # 幂等
+    await config.register()
     assert await config.get(quota) == 10
     assert await config.get_many(quota, images) == (10, ["a/"])
     [entry, *_] = [e for e in await config.list() if e.key is quota]
@@ -115,7 +102,6 @@ async def test_concurrent_registration_from_several_instances_is_fine(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
     keys = [ConfigKey(f"{prefix}.k{i}", int, default=i) for i in range(5)]
-    # ★ 声明顺序不同（滚动发布时新旧两版）也不会互相等成死锁
     orders = [keys, keys[::-1], keys[2:] + keys[:2], keys]
     await asyncio.gather(*(AppConfig(sessions, order).register() for order in orders))
     config = AppConfig(sessions, keys)
@@ -126,7 +112,6 @@ async def test_concurrent_registration_from_several_instances_is_fine(
 async def test_registration_does_not_query_per_key(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
-    """★ 每个实例启动都要登记一百来个 key：语句条数和 key 的个数无关。"""
     keys = [ConfigKey(f"{prefix}.k{i:02}", int, default=i, description="旧") for i in range(30)]
     renamed = [ConfigKey(k.name, int, default=0, description="新") for k in keys]
     seen: list[str] = []
@@ -150,7 +135,6 @@ async def test_registration_does_not_query_per_key(
 async def test_a_changed_type_fails_registration(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
-    """验收（C）：库里的类型和代码声明的不一致时抛 TypeChanged，应用启动失败。"""
     await AppConfig(sessions, [ConfigKey(f"{prefix}.x", int, default=1)]).register()
     with pytest.raises(TypeChanged, match="换一个 key 名"):
         await AppConfig(sessions, [ConfigKey(f"{prefix}.x", list[int], default=[])]).register()
@@ -164,7 +148,7 @@ async def test_set_bumps_the_version_and_none_restores_the_default(
     await config.register()
     entry = await config.set(quota.name, 3, expected_version=1, by="u-1", note="收紧")
     assert (entry.item.version, entry.effective) == (2, 3)
-    assert await config.get(quota) == 3  # 不缓存：改了立刻读到
+    assert await config.get(quota) == 3
     with pytest.raises(TypeMismatch):
         await config.set(quota.name, "3", expected_version=2, by="u-1")
     await config.set(quota.name, None, expected_version=2, by="u-1")
@@ -180,7 +164,6 @@ async def test_set_bumps_the_version_and_none_restores_the_default(
 async def test_two_people_editing_at_once_one_gets_a_conflict(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
-    """验收（C）：两个人同时改同一个 key，后提交的拿到版本冲突（接口上是 409）。"""
     key = ConfigKey(f"{prefix}.flag", bool, default=False)
     config = AppConfig(sessions, [key])
     await config.register()
@@ -211,16 +194,12 @@ async def test_rollback_writes_a_new_version(
 
 
 async def test_a_database_failure_is_raised_not_hidden_behind_the_default(prefix: str) -> None:
-    """退回默认值会让功能开关在数据库故障时悄悄翻转。"""
     engine = create_async_engine("postgresql+asyncpg://unit-test.invalid/broken")
     mock_pg.down("broken")
     config = AppConfig(async_sessionmaker(engine), [ConfigKey(f"{prefix}.f", bool, default=True)])
     with pytest.raises(ConnectionRefusedError):
         await config.get(ConfigKey(f"{prefix}.f", bool, default=True))
     await engine.dispose()
-
-
-# ──────────────────────────────────────────────── 管理接口
 
 
 class Guard:
@@ -284,8 +263,6 @@ async def test_routes_list_edit_conflict_and_roll_back(
         ]
 
 
-# ──────────────────────────────────────────────── 租户设置
-
 T1 = uuid4()
 T2 = uuid4()
 
@@ -293,22 +270,20 @@ T2 = uuid4()
 async def test_tenant_settings_fall_back_to_system_value_then_default(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
-    """租户设置按「本租户的值 → 系统值 → 代码默认值」取；运营中心改系统值，没改过的租户跟着变。"""
     per_person = ConfigKey(f"{prefix}.runs", int, default=3, scope=ConfigScope.TENANT)
     images = ConfigKey(f"{prefix}.images", list[str], default=["a/"])
     config = AppConfig(sessions, [per_person, images])
     await config.register()
     assert await config.get(per_person, tenant_uuid=T1) == 3
-    await config.set(per_person.name, 5, expected_version=1, by="ops")  # 系统值
+    await config.set(per_person.name, 5, expected_version=1, by="ops")
     assert await config.get(per_person, tenant_uuid=T1) == 5
     entry = await config.set(per_person.name, 2, tenant_uuid=T1, expected_version=0, by="admin")
     assert (entry.item.version, entry.effective, entry.inherited.value) == (1, 2, 5)
     assert await config.get(per_person, tenant_uuid=T1) == 2
-    assert await config.get(per_person, tenant_uuid=T2) == 5  # 别的租户不受影响
-    # 系统参数不看租户；混在一起一次取
+    assert await config.get(per_person, tenant_uuid=T2) == 5
     assert await config.get_many(per_person, images, tenant_uuid=T1) == (2, ["a/"])
     await config.set(per_person.name, None, tenant_uuid=T1, expected_version=1, by="admin")
-    assert await config.get(per_person, tenant_uuid=T1) == 5  # 恢复默认 = 跟着系统值
+    assert await config.get(per_person, tenant_uuid=T1) == 5
     assert [r.version for r in await config.history(per_person.name, tenant_uuid=T1)] == [2, 1]
     assert [r.version for r in await config.history(per_person.name)] == [2, 1]
 
@@ -382,15 +357,12 @@ async def test_tenant_routes_show_only_tenant_settings_of_that_tenant(
         r = await c.put(f"/t/{per_person.name}", json={"value": 1, "expected_version": 0})
         assert r.status_code == 200 and r.json()["effective"] == 1
         r = await c.put(f"/t/{images.name}", json={"value": [], "expected_version": 1})
-        assert r.status_code == 422  # 系统参数不在租户设置里
+        assert r.status_code == 422
         system = [i for i in (await c.get("/s")).json() if i["key"].startswith(prefix)]
         assert {i["key"]: (i["scope"], i["effective"]) for i in system} == {
             per_person.name: ("tenant", 5),
             images.name: ("system", []),
         }
-
-
-# ──────────────────────────────────────────────── 服务设置里的参数（live.py）
 
 
 def _settings_cls(prefix: str) -> type:
@@ -415,7 +387,6 @@ def _settings_cls(prefix: str) -> type:
 def test_params_are_not_read_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """param 字段不从环境变量读（运维只管部署配置），部署配置照常读。"""
     monkeypatch.setenv("LIVE_TEST_LIMIT", "7")
     monkeypatch.setenv("LIVE_TEST_DATABASE_URL", "postgres://db")
     settings = _settings_cls("p")()
@@ -439,18 +410,15 @@ async def test_live_params_follow_changes_and_validate(
     live = LiveParams(settings, config, poll_s=0)
     await live.start()
     assert (settings.limit, settings.pool) == (64, 9)
-    # 字段上的约束、Literal 在保存时就查
     with pytest.raises(TypeMismatch, match="不合规"):
         await config.set(f"{prefix}.limit", 0, expected_version=2, by="ops")
     with pytest.raises(TypeMismatch, match="不合规"):
         await config.set(f"{prefix}.mode", "c", expected_version=1, by="ops")
-    # 改了：下一次看一眼就是新值；启动时就用掉的参数要重启
     await config.set(f"{prefix}.limit", 128, expected_version=2, by="ops")
     await config.set(f"{prefix}.pool", 20, expected_version=2, by="ops")
     assert await live.refresh() is True
     assert (settings.limit, settings.pool) == (128, 9)
     assert await live.refresh() is False
-    # 恢复默认：回到代码里的默认值
     await config.set(f"{prefix}.limit", None, expected_version=3, by="ops")
     await live.refresh()
     assert settings.limit == 32
@@ -459,7 +427,6 @@ async def test_live_params_follow_changes_and_validate(
 async def test_seed_writes_only_what_nobody_changed_yet(
     sessions: async_sessionmaker[AsyncSession], prefix: str
 ) -> None:
-    """部署时的初始值只写一次：运营在运营中心改过的，再部署也不覆盖。"""
     url = ConfigKey(f"{prefix}.url", str, default="")
     limit = ConfigKey(f"{prefix}.limit", int, default=1)
     config = AppConfig(sessions, [url, limit])
@@ -471,7 +438,6 @@ async def test_seed_writes_only_what_nobody_changed_yet(
     assert [r.value for r in await config.history(url.name)] == ["http://a", None]
     with pytest.raises(UnknownKey):
         await config.seed({f"{prefix}.missing": 1})
-    # 几个实例同时写：只写一次
     config = AppConfig(sessions, [ConfigKey(f"{prefix}.n{i}", int, default=0) for i in range(3)])
     await config.register()
     values = {f"{prefix}.n{i}": i for i in range(3)}

@@ -1,11 +1,3 @@
-"""build_chat_model 造出来的真客户端，对着进程内的假模型网关跑一轮。
-
-假模型（FakeListChatModel 之类）盖不到这一段：请求怎么发、流式怎么读、用量怎么取，而那恰恰是踩过坑的
-地方（litellm 的 context_management 曾让流式整个崩掉，见 compat.py）。
-网关按 Anthropic 的流式格式回答；「真的网关收不收这些参数」这里证明不了。
-MCP 工具那条链路见 test_mcp_gateway.py。
-"""
-
 from __future__ import annotations
 
 import json
@@ -44,8 +36,6 @@ def _use(name: str, **args: Any) -> Block:
 
 
 def _sse(blocks: list[Block]) -> Iterator[bytes]:
-    """一次回答拆成 Anthropic 的流式事件。"""
-
     def event(kind: str, **data: Any) -> bytes:
         body = json.dumps({"type": kind, **data}, ensure_ascii=False)
         return f"event: {kind}\ndata: {body}\n\n".encode()
@@ -84,8 +74,6 @@ def _sse(blocks: list[Block]) -> Iterator[bytes]:
 
 
 class FakeGateway:
-    """按次序回答；记下每次请求的头和正文。"""
-
     def __init__(self) -> None:
         self.answers: list[list[Block]] = []
         self.requests: list[tuple[dict[str, str], dict[str, Any]]] = []
@@ -146,13 +134,11 @@ async def test_stream_end_to_end(gateway: FakeGateway) -> None:
     ((headers, body),) = gateway.requests
     assert headers["x-api-key"] == "sk-1"
     assert (body["model"], body["max_tokens"], body["stream"]) == ("claude-opus-5", 256, True)
-    # 参数原样放在 params 里交给网关，不写成厂商的字段
     assert body["params"]["effort"] == "low"
     assert not body.keys() & {"thinking", "output_config", "temperature", "context_management"}
 
 
 async def test_tools_produce_inspector_data(gateway: FakeGateway) -> None:
-    """Inspector 的计划页（todos.updated）、工具页（tool.*）、文件页（file.written）都有数据。"""
     todos = [{"content": "算 1+1", "status": "pending"}, {"content": "写文件", "status": "pending"}]
     gateway.answers = [
         [_use("write_todos", todos=todos)],
@@ -178,14 +164,11 @@ async def test_tools_produce_inspector_data(gateway: FakeGateway) -> None:
     assert EventType.TOOL_STARTED in types, "工具页无数据"
     assert types[-1] == EventType.RUN_FINISHED
 
-    # todos 是全量快照（契约规则 1）
     plans = [e.data["todos"] for e in events if e.type is EventType.TODOS_UPDATED]
     assert [len(p) for p in plans] == [2]
     written = [e.data["path"] for e in events if e.type is EventType.FILE_WRITTEN]
     assert written == ["/result.txt"]
-    # seq 仍严格递增无空洞
     assert [e.seq for e in events] == list(range(1, len(events) + 1))
-    # 工具的结果带回给了模型
     assert len(gateway.requests) == 3
     assert "tool_result" in json.dumps(gateway.requests[1][1]["messages"])
 
@@ -193,8 +176,6 @@ async def test_tools_produce_inspector_data(gateway: FakeGateway) -> None:
 async def test_thinking_model_summary_is_kept_when_compacting_mid_run(
     gateway: FakeGateway,
 ) -> None:
-    """★ 不带工具的调用里，客户端把正文增量给成裸字符串、思考给成块，合起来是 [思考块, "正文"]。
-    摘要就是这样一次调用：正文取不出来的话压缩会降级成直接丢掉早期对话。"""
     summary = "<analysis>草稿</analysis><summary>暗号是青山</summary>"
     gateway.answers = [[_think("先梳理一遍"), _say(summary)], [_say("好的")]]
     spec = AgentSpec(

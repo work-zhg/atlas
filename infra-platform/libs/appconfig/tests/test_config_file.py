@@ -1,5 +1,3 @@
-"""部署配置从文件读：先后、写错报错、集群里漏配报错。"""
-
 from __future__ import annotations
 
 import re
@@ -14,7 +12,6 @@ from pydantic_settings import SettingsConfigDict
 
 @pytest.fixture
 def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """当成集群里的 /etc/atlas-config。"""
     monkeypatch.setattr(config_file, "DEPLOYED_DIR", tmp_path)
     (tmp_path / "demo.yaml").write_text("database_url: postgres://db\n")
     return tmp_path
@@ -63,7 +60,6 @@ def test_precedence_is_env_then_file_then_dotenv(
     dotenv.write_text("DEMO_THREADS=9\nOSS_BUCKET=dotenv\n")
     got = _load(env=dotenv)
     assert (got.threads, got.bucket) == (2, "file")
-    # 环境变量用哪个别名写都盖得过文件
     monkeypatch.setenv("DEMO_THREADS", "7")
     monkeypatch.setenv("OSS_BUCKET", "env")
     got = _load(env=dotenv)

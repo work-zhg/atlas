@@ -1,5 +1,3 @@
-"""TaskGraph：任务和上下游组成的图。开批次时整个抄下来。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -12,7 +10,7 @@ __all__ = ["CatalogProblem", "TaskDef", "TaskGraph"]
 
 
 class CatalogProblem(Exception):
-    """加工定义或上下游有问题：不合规就不启动，不带着错的定义跑。"""
+    pass
 
 
 @dataclass(frozen=True)
@@ -26,9 +24,7 @@ class TaskDef:
     export_view: str | None = None
     read_mode: ReadMode | None = None
     time_column: str | None = None
-    #: 上游任务
     upstreams: frozenset[UUID] = frozenset()
-    #: SQL 里用到、但现在没有任务产出的表
     absent: tuple[str, ...] = field(default=())
 
 
@@ -51,7 +47,6 @@ class TaskGraph:
         return self.tasks[task_uuid].upstreams
 
     def downstreams(self, picked: Iterable[UUID]) -> set[UUID]:
-        """全部下游（一层层往下），不含自己。"""
         start = set(picked)
         found: set[UUID] = set()
         todo = list(start)

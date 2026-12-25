@@ -1,10 +1,3 @@
-"""工作空间：一个人的全部文件（{user}/files/）。路径一律相对 files/，根目录是空串。
-
-★ 只看自己的：前缀按当前主体取，没有「看别人的」入口（管理员也没有）。
-★ 会话的工作目录建会话时定下、之后不变：有会话在用的目录不能改名、移动；正在运行的不能删
-  （services/workspace.py）。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated
@@ -40,17 +33,14 @@ PathQ = Annotated[str, Query(max_length=1024)]
 
 
 async def workspace_limits(request: Request) -> WorkspaceLimits:
-    """运行期配置里的上传上限、存储配额（每次读，改了不用重启）。"""
     return await request.app.state.runtime_config.workspace_limits()
 
 
 def capacity(request: Request) -> CapacityService | None:
-    """容量组件（租户的存储份额）：组合根放在 app.state 上。"""
     return getattr(request.app.state, "capacity", None)
 
 
 async def read_upload(request: Request, limit: int) -> bytes:
-    """读上传的请求体：超过上限就停，不把超大的请求体整个读进内存。limit 为 0 = 不限。"""
     declared = request.headers.get("content-length", "")
     if limit and declared.isdigit() and int(declared) > limit:
         raise UploadTooLarge(f"文件超过单个 {limit // 1024 // 1024} MB 的上限")
@@ -142,7 +132,6 @@ async def download(
         iterate_in_threadpool(body.iter_chunks(64 * 1024)),
         media_type="application/octet-stream",
         headers={
-            # RFC 5987：中文文件名要走 filename*，否则浏览器拿到的是乱码
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
             "Content-Length": str(size),
         },

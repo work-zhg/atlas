@@ -1,8 +1,3 @@
-"""一条告警配置里有什么（草稿、每一版存的都是它）。
-
-★ 草稿可以没填完，所以模型只管类型和长度；能不能发布由 problems() 说，一次把没填对的都列出来。
-"""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -32,7 +27,6 @@ __all__ = [
     "routes_for",
 ]
 
-#: 告警自己要用的标签：PromQL 的维度不能叫这些名字，不然认不出是哪条配置的告警
 RESERVED = frozenset({"alertname", "config", "origin", "rule"})
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
@@ -79,7 +73,6 @@ class Value(_Part):
 
 
 class Rule(_Part):
-    #: 这条配置里不重复；改名字、改条件时不变，正在触发的才对得上
     id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
     name: Name = ""
     expression: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
@@ -104,11 +97,9 @@ class Route(_Part):
 
     @property
     def key(self) -> str:
-        """同一个人、同一个级别，对上两条也只算一条。"""
         return f"{self.channel_uuid}:{self.level.value}"
 
 
-#: 一条都没对上时用它：发到固定的运维群（channel_uuid 由通知那边填）
 FALLBACK = Route()
 
 
@@ -128,19 +119,16 @@ class Definition(_Part):
 
 @dataclass(frozen=True)
 class Problem:
-    #: 哪一处：query、dimensions.0、rules.1、routes.2……页面据此把话显示在那一格下面
     field: str
     message: str
 
 
 def routes_for(definition: Definition, rule_id: str, labels: Mapping[str, str]) -> list[Route]:
-    """对上几条发几条；一条都没对上，给固定的那条。"""
     found = {r.key: r for r in reversed(definition.routes) if r.covers(rule_id, labels)}
     return [*reversed(found.values())] or [FALLBACK]
 
 
 def problems(definition: Definition, channels: Collection[UUID]) -> list[Problem]:
-    """还有哪几处没填对。空的才能发布。"""
     return [
         *_basics(definition),
         *_columns(definition),
@@ -215,7 +203,6 @@ def _routes(d: Definition, channels: Collection[UUID]) -> Iterator[Problem]:
 
 
 def changes(old: Definition | None, new: Definition) -> str:
-    """和上一版比改了什么，版本记录里给人看。"""
     if old is None:
         return "新建"
     found: list[str] = []

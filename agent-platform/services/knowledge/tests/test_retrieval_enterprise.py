@@ -1,6 +1,3 @@
-"""检索（doc/knowledge-enterprise-design.html §7）：查询理解、元数据过滤、文档级权限、
-版本与时效、RRF、结果多样性、漏斗。"""
-
 from __future__ import annotations
 
 import json
@@ -24,8 +21,6 @@ SEMANTIC = {"search_method": "semantic_search", "top_k": 5}
 
 
 class ScriptedChat:
-    """查询理解的假 LLM：按脚本回 JSON，记下提示词。"""
-
     model = "fake-llm"
 
     def __init__(self, reply: dict[str, Any] | Exception) -> None:
@@ -79,9 +74,6 @@ def _docs(res: dict[str, Any]) -> set[str]:
     return {r["document_name"] for r in res["records"]}
 
 
-# ───────────────────────────────────────────── 过滤表达式
-
-
 def test_filter_validation_and_compile() -> None:
     fields = {**BUILTIN_FIELDS, "year": FieldDef("year", "number")}
     assert RetrievalScope.validate({"field": "year", "op": "gte", "value": "2026"}, fields) == {
@@ -97,7 +89,6 @@ def test_filter_validation_and_compile() -> None:
     ):
         with pytest.raises(Invalid):
             RetrievalScope.validate(bad, fields)
-    # 多库：某库没定义的字段在该库视为不限（and 里去掉；or 里整个 or 不限）
     expr = RetrievalScope.validate(
         {"or": [{"field": "year", "op": "eq", "value": 1}, {"field": "doc_type", "value": "pdf"}]},
         fields,
@@ -107,13 +98,11 @@ def test_filter_validation_and_compile() -> None:
 
 
 def test_rrf_writes_the_fused_score_back_onto_hits() -> None:
-    """混合检索融合的是 Hit：融合后的分数要写回，不能留着融合前某一路的原始分（余弦或 BM25）。"""
     from atlas_knowledge.index.vdb import Hit
 
     semantic = [Hit("a", 0.91, {}), Hit("b", 0.80, {})]
     full_text = [Hit("b", 12.5, {}), Hit("a", 3.0, {})]
     out = Ranking.fuse([semantic, full_text], key=lambda h: h.id)
-    # 两路各排一次第一、一次第二：融合分相同，而且是 RRF 的量纲（远小于 1），不是 12.5 这样的 BM25
     assert {h.id for h in out} == {"a", "b"}
     assert out[0].score == out[1].score < 1
 
@@ -123,11 +112,7 @@ def test_rrf_rewards_items_ranked_high_in_many_lists() -> None:
     assert out[0] == "b" and set(out) == {"a", "b", "c", "d"}
 
 
-# ───────────────────────────────────────────── 库级权限（没有文档级权限）
-
-
 async def test_only_library_visibility_and_data_permission(client: Any, rt: Any) -> None:
-    """公有的库谁都能检索；私有的库只看用户中心数据权限；库里的文档不再分谁能看。"""
     public = await _dataset(client, name="公有库", visibility="public")
     private = await _dataset(client, name="私有库")
     hr = await _upload(client, rt, public["id"], "薪酬调整方案：人力资源部内部。", "hr.txt")
@@ -148,9 +133,7 @@ async def test_only_library_visibility_and_data_permission(client: Any, rt: Any)
         assert r.status_code == 200, r.text
         return {x["document_name"] for x in r.json()["records"]}, r.json()["skipped"]
 
-    # bob 没有任何数据权限：公有库的全部文档都看得到，私有库跳过
     assert await retrieve("bob") == ({"hr.txt", "trip.txt"}, [private["id"]])
-    # 在用户中心给 bob 授私有库的读权限，立即生效
     r = await client.post(
         f"/v1/datasets/{private['id']}/grants",
         json={"level": "READ", "subjects": [{"type": "user", "id": "bob"}]},
@@ -158,9 +141,6 @@ async def test_only_library_visibility_and_data_permission(client: Any, rt: Any)
     )
     assert r.status_code == 201, r.text
     assert await retrieve("bob") == ({"hr.txt", "trip.txt", "sales.txt"}, [])
-
-
-# ───────────────────────────────────────────── 元数据过滤 + 查询理解抽取
 
 
 async def test_metadata_filter_and_llm_extraction(client: Any, rt: Any) -> None:
@@ -213,18 +193,13 @@ async def test_metadata_filter_and_llm_extraction(client: Any, rt: Any) -> None:
     )
     assert r.status_code == 400
 
-    # 问题里说了「2025 版」：查询理解抽出 year = 2025，只收窄
     rt.llm = ScriptedChat({"filters": [{"field": "year", "op": "eq", "value": 2025}]})
     res = await _hit(client, ds["id"], "2025 版的差旅标准")
     assert _docs(res) == {"2025.txt"}
     assert res["query_plan"]["filters"] == {"field": "year", "op": "eq", "value": 2025.0}
     assert "year（number）" in rt.llm.prompts[0]
-    # 抽出没定义 / 不允许抽取的字段：丢掉，不报错
     rt.llm = ScriptedChat({"filters": [{"field": "region", "op": "eq", "value": "华东"}]})
     assert _docs(await _hit(client, ds["id"], "华东 2025 版的差旅标准")) == {"2025.txt", "2026.txt"}
-
-
-# ───────────────────────────────────────────── 版本与时效
 
 
 async def test_new_version_supersedes_old(client: Any, rt: Any) -> None:
@@ -245,13 +220,11 @@ async def test_new_version_supersedes_old(client: Any, rt: Any) -> None:
     assert _docs(res) == {"年假制度-v1.txt", "年假制度-v2.txt"}
     stale = next(r for r in res["records"] if r["document_name"] == "年假制度-v1.txt")
     assert stale["document_version"]["is_current"] is False
-    # 按切换之前的时间点检索：只有旧版本
     past = (before - timedelta(seconds=1)).isoformat()
     assert _docs(await _hit(client, ds["id"], "年假几天", as_of=past)) == {"年假制度-v1.txt"}
 
 
 async def test_resegment_uploads_a_new_version(client: Any, rt: Any) -> None:
-    """重新分段：原文件 + 新规则入库新版本，完成后取代旧的；文档名沿用（可能改过名）。"""
     ds = await _dataset(client)
     v1 = await _upload(client, rt, ds["id"], "年假：每年五天。\n病假：每年十天。", "制度.txt")
     base = f"/v1/datasets/{ds['id']}/documents"
@@ -269,7 +242,6 @@ async def test_resegment_uploads_a_new_version(client: Any, rt: Any) -> None:
     new = (await client.get(f"{base}/{v2['id']}", headers=ALICE)).json()
     assert new["indexing_status"] == "completed" and new["is_current"] is True
     assert old["is_current"] is False and new["version_group"] == old["version_group"]
-    # 读不到这个库的人：404
     r = await client.post(f"{base}/{v2['id']}/resegment", json={}, headers={"X-Uid": "bob"})
     assert r.status_code == 404
 
@@ -284,9 +256,6 @@ async def test_validity_window(client: Any, rt: Any) -> None:
     assert _docs(await _hit(client, ds["id"], "报销")) == {"now.txt"}
     later = (datetime.now(UTC) + timedelta(days=31)).isoformat()
     assert _docs(await _hit(client, ds["id"], "报销", as_of=later)) == {"new.txt", "now.txt"}
-
-
-# ───────────────────────────────────────────── 查询理解：改写、多查询、HyDE、分解、降级
 
 
 async def test_rewrite_with_history_and_multi_query(client: Any, rt: Any) -> None:
@@ -310,14 +279,12 @@ async def test_rewrite_with_history_and_multi_query(client: Any, rt: Any) -> Non
     assert plan["rewrite"] == "出差住宿标准是多少" and len(plan["queries"]) == 2
     assert "对话历史" in rt.llm.prompts[0]
 
-    # 漏斗：查询理解 → 各表述召回 → RRF
     funnel = (await client.get(f"/v1/retrievals/{res['retrieval_id']}", headers=ALICE)).json()
     names = [s["name"] for s in funnel["stages"]]
     assert names[0] == "query_understanding"
-    assert names.count("semantic") == 4  # 改写 + 2 个表述 + HyDE
+    assert names.count("semantic") == 4
     assert "merged" in names
 
-    # 同一问题再来：走缓存，不再调 LLM
     calls = len(rt.llm.prompts)
     await _hit(client, ds["id"], "那住宿呢", history=history, cfg=None)
     assert len(rt.llm.prompts) == calls
@@ -343,9 +310,6 @@ async def test_query_understanding_failure_falls_back(client: Any, rt: Any) -> N
     assert res["records"] and "error" in res["query_plan"]
 
 
-# ───────────────────────────────────────────── 结果多样性
-
-
 async def test_per_document_cap_and_adjacent_merge(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     text = "报销规则一：发票。\n\n报销规则二：审批。\n\n报销规则三：打款。\n\n无关内容：食堂。"
@@ -366,11 +330,7 @@ async def test_per_document_cap_and_adjacent_merge(client: Any, rt: Any) -> None
     assert len(mmr["records"]) == len({r["segment_uuid"] for r in mmr["records"]})
 
 
-# ───────────────────────────────────────────── 多知识集压测（2026-12-15）的修复
-
-
 async def test_query_understanding_breaker_skips_after_failures(client: Any, rt: Any) -> None:
-    """模型不可用：失败不重试、连续失败后熔断，冷却期里不再调（缓存命中照常用）。"""
     from atlas_knowledge.models.llm import Breaker
 
     ds = await _dataset(client, retrieval_config={**SEMANTIC, "multi_query": True})
@@ -408,7 +368,6 @@ async def test_query_understanding_times_out_quickly(
 
 
 async def test_routing_only_for_many_libraries(client: Any, rt: Any) -> None:
-    """查的库不超过挑库门槛（默认 20）时不调模型挑库：全查更快、召回也更全。"""
     ids = []
     for n in range(6):
         ds = await _dataset(client, name=f"库{n}", retrieval_config=SEMANTIC)
@@ -433,7 +392,6 @@ async def test_routing_only_for_many_libraries(client: Any, rt: Any) -> None:
 
 
 async def test_parallel_recall_embeds_the_query_once(client: Any, rt: Any) -> None:
-    """多库并发召回：同一个向量模型的查询向量只算一次（并发时缓存来不及生效）。"""
     ids = []
     for n in range(3):
         ds = await _dataset(client, name=f"库{n}", retrieval_config=SEMANTIC)
@@ -461,7 +419,6 @@ async def test_parallel_recall_embeds_the_query_once(client: Any, rt: Any) -> No
 
 
 async def test_many_variants_over_many_libraries_recall_together(client: Any, rt: Any) -> None:
-    """多个表述 × 多个库：查询向量一次算完，正文一次查回，不随库数和表述数增长。"""
     from atlas_knowledge.index import embed_cache
     from atlas_knowledge.retrieval import recall
 
@@ -499,7 +456,7 @@ async def test_many_variants_over_many_libraries_recall_together(client: Any, rt
     assert r.status_code == 200, r.text
     assert {x["dataset_uuid"] for x in r.json()["records"]} == set(ids)
     assert embeds == [["食堂几点开饭（合并）", "午饭时间（合并）", "食堂营业时间（合并）"]]
-    assert contents == [9]  # 3 个库 × 3 个表述，各命中 1 条
+    assert contents == [9]
 
 
 async def test_embed_queries_caches_each_text(rt: Any) -> None:
@@ -529,5 +486,4 @@ async def test_new_dataset_defaults_to_hybrid(client: Any) -> None:
     )
     cfg = r.json()["retrieval_config"]
     assert cfg["search_method"] == "hybrid_search" and cfg["reranking_enable"]
-    # 假向量模型没有校准过的门槛：不开
     assert cfg["score_threshold_enabled"] is False

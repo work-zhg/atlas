@@ -1,5 +1,3 @@
-"""开放接口扩展（TeamFlow 需要）：请求头鉴权、批量首写、授权明细、拥有者、operator 修改、改名等。"""
-
 from __future__ import annotations
 
 from uc_testkit import Client, OpsClient, admin_client, make_app, make_dept, make_user, root_id
@@ -11,32 +9,25 @@ async def _app(c: Client) -> tuple[str, dict[str, str]]:
 
 
 async def test_open_api_identity_headers() -> None:
-    """内网免令牌（内网身份传递 §3、§11）：调用方应用 = X-Caller-App；租户 = X-Tenant-Id，
-    缺省按 X-Uid 推，再缺省取唯一租户。审计记录谁在用（X-Uid）。"""
     c = await admin_client()
     root = await root_id(c)
     zhang, _ = await make_user(c, "zhang.ming", root)
     app_id, h = await _app(c)
-    # 没有 / 不认识的调用方应用
     assert (await c.http.get("/open/v1/depts/tree")).json()["code"] == "MISSING_CALLER_APP"
     r = await c.http.get("/open/v1/depts/tree", headers={"X-Caller-App": "nope"})
     assert r.status_code == 403 and r.json()["code"] == "APP_NOT_ALLOWED"
-    # 令牌不再被开放接口认可：只看请求头
     r = await c.http.get("/open/v1/depts/tree", headers={"Authorization": "Bearer whatever"})
     assert r.status_code == 401
-    # 单租户：不带租户也行；带了按带的
     assert (await c.http.get("/open/v1/depts/tree", headers=h)).status_code == 200
     tenant = (await c.get("/api/v1/auth/me")).json()["tenant"]["id"]
     r = await c.http.get(f"/open/v1/users/{zhang}", headers={**h, "X-Tenant-Id": tenant})
     assert r.status_code == 200 and r.json()["account"] == "zhang.ming"
     r = await c.http.get("/open/v1/depts/tree", headers={**h, "X-Tenant-Id": "not-a-uuid"})
     assert r.status_code == 400 and r.json()["code"] == "TENANT_NOT_FOUND"
-    # 应用停用 → 403（运营中心启停）
     ops = OpsClient()
     assert (await ops.post(f"/ops/v1/apps/{app_id}/disable")).status_code == 200
     assert (await c.http.get("/open/v1/depts/tree", headers=h)).status_code == 403
     assert (await ops.post(f"/ops/v1/apps/{app_id}/enable")).status_code == 200
-    # 编码校验与唯一
     r = await ops.post("/ops/v1/apps", {"name": "另一个", "code": "teamflow"})
     assert r.json()["code"] == "APP_CODE_EXISTS"
     r = await ops.post("/ops/v1/apps", {"name": "另一个", "code": "Bad Code"})
@@ -65,7 +56,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
     team_type = r.json()["id"]
 
     base = {"data_code": "Team", "data_id": "t1", "data_name": "交易中台"}
-    # 首写必须含 OWNER
     r = await c.http.post(
         "/open/v1/data-permissions/batch",
         json={
@@ -92,7 +82,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
         headers=h,
     )
     assert r.status_code == 201 and r.json()["added"] == 2, r.text
-    # 已有授权后不带 operator 不行
     r = await c.http.post(
         "/open/v1/data-permissions/batch",
         json={
@@ -123,7 +112,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
         "he.chao": "WRITE",
     }
 
-    # operator 不是 Owner：拒绝；是 Owner：可以把何超设为 Owner
     r = await c.http.post(
         "/open/v1/data-permissions/batch",
         json={
@@ -166,7 +154,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
     )
     assert r.json()["code"] == "NOT_DATA_OWNER"
 
-    # ★ 角色不影响数据权限：王测拿到团队管理员角色（含操作码）后，仍然改不了
     role = (
         await ops.post(
             f"/ops/v1/apps/{app_id}/roles", {"name": "团队管理员", "code": "TF_TEAM_ADMIN"}
@@ -183,7 +170,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
     )
     assert r.json()["code"] == "NOT_DATA_OWNER"
 
-    # 数据编码级授权：王测成为「全部团队 · Owner」后，不是这条数据的 Owner 也能改
     r = await c.post(
         f"/api/v1/data-types/{team_type}/acl",
         {"level": "OWNER", "subjects": [{"type": "user", "id": wang}]},
@@ -226,7 +212,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
     )
     assert r.status_code == 200, r.text
 
-    # 改名
     r = await c.http.patch(
         "/open/v1/data-objects",
         json={"data_code": "Team", "data_id": "t1", "data_name": "交易中台（新）"},
@@ -239,7 +224,6 @@ async def test_batch_acl_holders_operator_type_owner_rename() -> None:
 
 
 async def test_type_acl_is_managed_in_the_data_domain() -> None:
-    """数据编码级授权：权限管理员（data:type_grant）或该编码的 Owner 可以改；部门含下级照常生效。"""
     c = await admin_client()
     root = await root_id(c)
     rd = await make_dept(c, root, "研发中心")
@@ -260,7 +244,6 @@ async def test_type_acl_is_managed_in_the_data_domain() -> None:
         )
         return r.json()["permission"]
 
-    # 部门含下级 · 只读：下级部门的人也拿到
     r = await c.post(
         f"/api/v1/data-types/{dt['id']}/acl",
         {"level": "READ", "subjects": [{"type": "dept", "id": rd}], "include_sub": True},
@@ -268,7 +251,6 @@ async def test_type_acl_is_managed_in_the_data_domain() -> None:
     assert r.status_code == 201
     assert await level(li) == "READ" and await level(wang) == "NONE"
 
-    # 普通用户既不是编码 Owner 也没有 data:type_grant：不能改
     u = Client()
     await u.login_and_activate("wang.ce", wang_temp)
     r = await u.post(
@@ -277,7 +259,6 @@ async def test_type_acl_is_managed_in_the_data_domain() -> None:
     )
     assert r.json()["code"] == "NOT_DATA_TYPE_OWNER"
 
-    # 成为编码 Owner 后可以自己维护这个编码的授权
     await c.post(
         f"/api/v1/data-types/{dt['id']}/acl",
         {"level": "OWNER", "subjects": [{"type": "user", "id": wang}]},

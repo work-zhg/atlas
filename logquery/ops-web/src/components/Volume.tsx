@@ -10,7 +10,6 @@ import styles from "./logs.module.css";
 
 const ORDER: Level[] = ["error", "warning", "info"];
 
-/** 每一段时间有多少行，按级别分色。点一根只看那一段 */
 export function Volume({ data, error, onPick }: { data: VolumeSlot[] | undefined; error: unknown; onPick: (from: string, to: string) => void }) {
   if (error) return <ErrorBox error={error} />;
   if (!data?.length) return null;

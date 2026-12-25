@@ -1,5 +1,3 @@
-"""规则文件写到哪、怎么检查。两样都可以换成替身（测试）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,11 +25,6 @@ class RuleStore(Protocol):
 
 
 class Promtool:
-    """和 Prometheus 同一个版本的检查工具：它说能用，Prometheus 才加载得了。
-
-    ★ 整份文件一起检查：一条写坏了，Prometheus 会整份都不加载，别的告警也跟着没了。
-    """
-
     def __init__(self, binary: str) -> None:
         self._binary = binary
 
@@ -61,11 +54,6 @@ class Promtool:
 
 
 class ConfigMapStore:
-    """写进 K8s 的一份 ConfigMap，Prometheus 挂着它，变了就重新加载。
-
-    ★ 只改内容，不新建：ConfigMap 由部署建好，本服务的权限只有改这一个，碰不到基础规则。
-    """
-
     def __init__(self, namespace: str, name: str, file: str, api: KubeApi | None = None) -> None:
         self._path = f"/api/v1/namespaces/{namespace}/configmaps/{name}"
         self._file = file

@@ -1,19 +1,5 @@
 "use client";
 
-/**
- * 模型平台（atlas-modelgateway，agent-platform/doc/design/model-gateway-design.html）的管理端接口。
- *
- *   账号         公司在各供应商的账号：地址、密钥、出网方式；状态、余额            管理员
- *   模型         对外的模型名 + 线路（哪个账号、上游叫什么、优先级、权重、参数写法）、
- *                支持的接口、登记的参数、能力、价格                                管理员
- *   授权         私有模型授权给用户、部门（可含下级）                              管理员
- *   我的 Key     一人可以多把：用途名、模型、月预算、每分钟次数、到期              所有人
- *   Key 管理     全部个人 Key 和客户端 Key：分配模型、限额、停用                   管理员
- *   模型市场     平台提供的模型：添加到本企业就能用（上游由平台维护）；添加、移除    看所有人，改管理员
- *
- * ★ 调用经模型网关（/llm），不经这里；浏览器经网关同源调管理端（lib/http.ts 的 MODEL_GATEWAY_API_BASE）。
- * ★ 金额是后端的 Decimal，JSON 里是字符串：显示时用 money() 转。
- */
 import type {
   AccountDraftTest,
   AccountIn,
@@ -38,8 +24,6 @@ import { INTERFACE_LABEL } from "@atlas/model-params-ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { modelGatewayHttp as gw } from "@/lib/http";
-
-// ═══════════════════════════════════════════════ 类型（平台 api/schemas.py）
 
 export type {
   AccountIn as MgAccountIn,
@@ -109,10 +93,7 @@ export const MG_KEY_MODEL_STATE: Record<KeyModelOut["state"], string> = {
   missing: "模型已删除",
 };
 
-/** 客户端类型的中文名（平台只给编码） */
 export const MG_CLIENT_TYPE: Record<string, string> = { Agent: "智能体", Service: "平台服务" };
-
-// ═══════════════════════════════════════════════ 查询
 
 const k = {
   me: ["modelgw", "me"] as const,
@@ -130,7 +111,6 @@ export function useMgMe() {
     queryKey: k.me,
     queryFn: () => gw.get("/api/v1/me"),
     staleTime: 60_000,
-    // 平台没部署 / 连不上：导航里不显示「模型」，不反复重试
     retry: false,
   });
 }
@@ -156,7 +136,6 @@ export function useMgAccounts(enabled = true) {
 export function useMgModels() {
   return useQuery({
     queryKey: k.models,
-    // 接口给内部服务的是另一种精简的形状（按调用方分）；浏览器里是人，拿到的是完整的
     queryFn: async () => (await gw.get("/api/v1/models")) as ModelOut[],
     staleTime: 10_000,
     retry: 1,
@@ -172,7 +151,6 @@ export function useMgMarket() {
   });
 }
 
-/** 添加到本企业、改谁能选、在本企业停用 / 启用、移除（要模型管理员） */
 export function useMgMarketActions() {
   const refresh = useRefresh();
   const adopt = useMutation({
@@ -195,7 +173,6 @@ export function useMgMarketActions() {
   return { adopt, update, remove };
 }
 
-/** 市场模型给本企业的上限，给人看 */
 export function marketLimitText(l: LimitIO): string {
   const parts = [l.rpm ? `每分钟 ${l.rpm} 次` : "", l.concurrency ? `同时 ${l.concurrency} 个` : ""].filter(Boolean);
   return parts.length ? parts.join("、") : "不限";
@@ -214,7 +191,6 @@ export interface MgKeyQuery {
   offset: number;
 }
 
-/** 一页 Key（管理员），新建的在前 */
 export function useMgKeys(q: MgKeyQuery, enabled = true) {
   return useQuery({
     queryKey: k.keys(q),
@@ -233,9 +209,6 @@ export function useMgClientTypes(enabled = true) {
   });
 }
 
-// ═══════════════════════════════════════════════ 写
-
-/** 模型、账号、Key 变了：平台的各列表、Atlas 编辑器的模型列表都要刷新 */
 function useRefresh() {
   const qc = useQueryClient();
   return () => {
@@ -259,13 +232,11 @@ export function useMgAccountActions() {
     onSuccess: refresh,
   });
   const remove = useMutation({ mutationFn: (id: string) => gw.del(`/api/v1/accounts/${id}`), onSuccess: refresh });
-  /** 已保存的账号：通过了顺带解除异常 */
   const test = useMutation({
     mutationFn: (input: { id: string; upstream_model?: string }) =>
       gw.post(`/api/v1/accounts/${input.id}/test`, { upstream_model: input.upstream_model || null }),
     onSuccess: refresh,
   });
-  /** 保存前试一下 */
   const testDraft = useMutation({
     mutationFn: (body: AccountDraftTest) => gw.post("/api/v1/accounts/test", body),
   });
@@ -293,7 +264,6 @@ export function useMgModelActions() {
   return { save, toggle, remove };
 }
 
-/** 通用参数和参数写法（登记模型、加线路时选） */
 export function useMgParamCatalog() {
   return useQuery({
     queryKey: ["model-gateway", "param-catalog"],
@@ -302,7 +272,6 @@ export function useMgParamCatalog() {
   });
 }
 
-/** 模型支持的接口（中文） */
 export function interfacesText(caps: Pick<CapsIO, "interfaces">): string {
   return caps.interfaces.map((i) => INTERFACE_LABEL[i]).join("、");
 }
@@ -320,7 +289,6 @@ export function useMgGrantActions(id: string) {
   return { add, revoke };
 }
 
-/** 我的 Key */
 export function useMgMyKeyActions() {
   const refresh = useRefresh();
   const create = useMutation({
@@ -331,7 +299,6 @@ export function useMgMyKeyActions() {
     mutationFn: (input: { id: string; body: KeyUpdate }) => gw.put(`/api/v1/keys/me/${input.id}`, input.body),
     onSuccess: refresh,
   });
-  /** 换新的：返回里有原文，只有这一次 */
   const reset = useMutation({ mutationFn: (id: string) => gw.post(`/api/v1/keys/me/${id}/reset`), onSuccess: refresh });
   const setBlocked = useMutation({
     mutationFn: (input: { id: string; blocked: boolean }) =>
@@ -342,7 +309,6 @@ export function useMgMyKeyActions() {
   return { create, update, reset, setBlocked, remove };
 }
 
-/** Key 管理（管理员）：个人 Key 只能改限额、停用、删除；客户端 Key 还能分配模型、重置 */
 export function useMgKeyAdminActions() {
   const refresh = useRefresh();
   const createClient = useMutation({

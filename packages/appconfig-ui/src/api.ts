@@ -1,35 +1,19 @@
-/**
- * 应用配置的管理接口 —— 与 infra-platform/libs/appconfig/src/atlas_appconfig/routes.py 一一对应：
- *
- *   GET   {endpoint}                    本版本代码声明的 key：类型、默认值、是否已覆盖、生效值、版本
- *   GET   {endpoint}/{key}
- *   PUT   {endpoint}/{key}              改值（value=null 恢复默认值），带期望版本；不对 409
- *   GET   {endpoint}/{key}/revisions    历史，最新的在前
- *   POST  {endpoint}/{key}/rollback     把某一版的值写成新版本，带期望版本
- *
- * endpoint = 宿主挂 ConfigRoutes 的位置（如 Atlas 是 `${API_BASE}/v1/configs`）。
- * 库不属于任何一个服务，类型取一个挂了它的服务的（各服务的这几个接口都一样）；值在接口说明里是「任意」
- * （按 key 的类型才知道是什么），这里写成配置允许的那几种。
- */
 import type * as gen from "@atlas/api-types/usercenter";
 import { ApiError, typedHttp, webClient } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
 
 import type { ConfigValue } from "./value";
 
-/** type 是 ValueType.describe() 的文本，用 parseType 解析；value 为 null = 用默认值 */
 export type ConfigOut = Omit<gen.ConfigOut, "default" | "value" | "effective"> & {
   default: ConfigValue;
   value: ConfigValue | null;
   effective: ConfigValue;
 };
 
-/** 某一版覆盖的值；value 为 null = 这一版用默认值（登记、恢复默认） */
 export type RevisionOut = Omit<gen.ConfigRevisionOut, "value"> & { value: ConfigValue | null };
 
 export type SetIn = Omit<gen.SetIn, "value"> & { value: ConfigValue | null };
 
-/** atlas_appconfig.model.SYSTEM：登记时记的操作人 */
 export const SYSTEM = "system";
 
 export interface AppConfigApi {
@@ -54,10 +38,8 @@ export function appConfigApi(endpoint: string): AppConfigApi {
   };
 }
 
-/** 别人先改了（期望版本对不上） */
 export const isConflict = (error: unknown): boolean => error instanceof ApiError && error.status === 409;
 
-/** 查询键带上 endpoint：同一页面嵌两个应用的配置也不会串缓存。 */
 export const qk = {
   all: (endpoint: string) => ["atlas-appconfig", endpoint] as const,
   list: (endpoint: string) => ["atlas-appconfig", endpoint, "list"] as const,
@@ -65,7 +47,6 @@ export const qk = {
 };
 
 export function useConfigs(api: AppConfigApi) {
-  // 配置的意义就是「改完立即生效」：每次进页面都重新取，不用宿主默认的缓存时长
   return useQuery({ queryKey: qk.list(api.endpoint), queryFn: api.list, staleTime: 0 });
 }
 

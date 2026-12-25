@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 看一个看板（概要设计 §7）：最上面一排筛选器对所有图生效；每张图各取一次数，取不到的说一句原因。
- *
- * ★ 没有编辑权的人「编辑」换成「复制一份」：连同图表拷到自己名下（草稿），之后和原看板没关系。
- * ★ 系统预置的看板（主机与容器）页面上不能改，想改的复制一份。数从指标库来的图每 30 秒自动刷新。
- * ★ 导出：数据（每张图一个工作表）在服务端按你的筛选和权限出；PDF 用浏览器打印（数已经按你的权限画好）。
- */
 import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, Icon, PageHead, PersonAvatar, RowActions } from "@atlas/ui";
 import { saveFile } from "@atlas/web-core";
@@ -28,7 +21,6 @@ import type { Chart, Dashboard } from "@/lib/types";
 export default function DashboardPage() {
   const { id } = usePathParams("/dashboards/[id]");
   const { data: board, error, isLoading } = useDashboard(id);
-  // 看的人改过的筛选值；没改过就用看板的默认值（第一次渲染就是默认值，不会先按空筛选取一遍数）
   const [picked, setPicked] = useState<{ key: string; values: FilterValues } | null>(null);
   const [nonce, setNonce] = useState(0);
   const [big, setBig] = useState<Chart | null>(null);

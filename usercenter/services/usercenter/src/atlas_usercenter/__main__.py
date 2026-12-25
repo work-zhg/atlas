@@ -1,19 +1,3 @@
-"""用户中心的入口与运维命令。
-
-python -m atlas_usercenter serve        起 HTTP 服务（默认 :8030）
-python -m atlas_usercenter migrate      升级用户中心库（含应用配置的表）并同步内置应用
-python -m atlas_usercenter params | config | openapi    见 atlas_servicekit/service.py
-python -m atlas_usercenter bootstrap --company 星海科技 --account admin --name 管理员 --email …
-                                        首次部署：建根部门与首个超级管理员（临时密码只输出这一次）
-python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 \
-        --account admin --name … --email …
-                                        建系统租户（运营团队，只能有一个；运营中心只能开给它）
-python -m atlas_usercenter move-system --to default
-                                        把系统租户换成已有的企业（原来的变成普通企业）
-python -m atlas_usercenter jwt-keygen   生成一把访问令牌的签名私钥
-                                        （放进部署 Secret：ATLAS_UC_JWT_SIGNING_KEY）
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -42,7 +26,6 @@ SCHEMA = ServiceSchema(
 
 
 async def _sync_builtin(engine: AsyncEngine) -> None:
-    """升级完库，把代码里定的内置应用同步进去。"""
     from .catalog.sync import sync_builtin
 
     async with transaction(make_sessions(engine)) as session:
@@ -88,7 +71,6 @@ def _move_system_args(p: argparse.ArgumentParser) -> None:
 
 
 def _provision[T](run: Callable[[TenantProvisioning], Awaitable[T]]) -> T:
-    """在一个事务里做完；run 返回要打印的内容，在事务里就取好。"""
     from .kernel.audit import Actor
     from .provisioning.service import TenantProvisioning
 
@@ -105,8 +87,6 @@ def _provision[T](run: Callable[[TenantProvisioning], Awaitable[T]]) -> T:
 
 
 def _open(run: Callable[[TenantProvisioning], Awaitable[Opened]]) -> tuple[str, str | None]:
-    """建租户 → (首个超级管理员的账号, 临时密码)。"""
-
     async def _go(p: TenantProvisioning) -> tuple[str, str | None]:
         opened = await run(p)
         return opened.admin.account, opened.temp_password

@@ -1,12 +1,3 @@
-"""BuiltinSites：常见站点的清单，随平台版本发布。
-
-GitHub、GitLab.com 的主机公钥取自官方公布的（GitHub：https://api.github.com/meta 的 ssh_keys；
-GitLab.com：docs.gitlab.com「GitLab.com settings › SSH known_hosts entries」，指纹已和文档核对）；
-Gitee 没有公布完整公钥，取自 2026-12-05 从国内直连 ssh-keyscan 的结果。
-
-★ 内置站点不连、不复查：官方换钥匙时随平台版本更新这里。
-"""
-
 from __future__ import annotations
 
 from types import MappingProxyType
@@ -19,7 +10,6 @@ _GITHUB = SshEndpoint("github.com")
 _GITLAB = SshEndpoint("gitlab.com")
 _GITEE = SshEndpoint("gitee.com")
 
-#: 名字（SiteRef.ref）→ 站点
 _SITES: MappingProxyType[str, Site] = MappingProxyType(
     {
         "github": Site(
@@ -94,18 +84,14 @@ _KEYS: dict[SshEndpoint, HostKeys] = {
 
 
 class BuiltinSites:
-    """常见站点的清单。"""
-
     @staticmethod
     def all() -> list[Site]:
         return list(_SITES.values())
 
     @staticmethod
     def get(name: str) -> Site | None:
-        """按名字（SiteRef.ref）取。"""
         return _SITES.get(name)
 
     @staticmethod
     def host_keys(endpoint: SshEndpoint) -> HostKeys | None:
-        """是内置站点就给内置的主机公钥（coderepo 里接的 GitHub 组织也走 github.com:22）。"""
         return _KEYS.get(endpoint)

@@ -1,13 +1,3 @@
-"""每轮上下文的装配：持久指令（L1）（上下文管理设计 §10）。
-
-    持久指令  平台（管理员）→ 用户（个人偏好）→ 工作区根目录的 ATLAS.md（兼容 AGENTS.md）
-              拼在系统提示词之后；后面的优先级更高（离具体场景更近）
-
-★ 记忆不在这里：常驻块与更新提示归 memory/runtime.py（doc/memory-design.html §5）。
-★ 「锦上添花」：平台 / 个人指令读不到时跳过并记日志，不让这一轮失败。
-★ 指令每轮开始时读一次：本轮内不变（保住前缀缓存），修改从下一轮生效。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -22,10 +12,8 @@ __all__ = ["load_instructions"]
 
 logger = logging.getLogger(__name__)
 
-#: 每层的字符上限（约 4k tokens）与总上限
 _LAYER_CHARS = 10_000
 _TOTAL_CHARS = 30_000
-#: 相对所用工作区（路径关卡按工作区补全）
 _WORKSPACE_FILES = ("ATLAS.md", "AGENTS.md")
 
 
@@ -52,7 +40,6 @@ async def _workspace_instructions(workspace: Any) -> tuple[str, str] | None:
 async def load_instructions(
     sessionmaker: async_sessionmaker[AsyncSession], workspace: Any, user_id: UUID | str | None
 ) -> str:
-    """拼好的持久指令段；什么都没有时返回空串。"""
     layers: list[tuple[str, str]] = []
     if user_id:
         try:
@@ -62,7 +49,7 @@ async def load_instructions(
                 layers.append(("组织指令（管理员设定，必须遵守）", tenant))
             if user:
                 layers.append(("用户的个人指令", user))
-        except Exception as exc:  # 读不到：本轮不带指令，不失败
+        except Exception as exc:
             logger.warning("读取持久指令失败，本轮跳过：%s", exc)
     if found := await _workspace_instructions(workspace):
         path, content = found

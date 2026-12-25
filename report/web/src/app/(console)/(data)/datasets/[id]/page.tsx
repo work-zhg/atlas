@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 数据集详情：头部（名称、谁能看、字段已变、来源）、表结构变了的提示，下面五个页签。
- * 报表管理员打开时和分析库核对一次表结构（第二个核对时机；连不上时结果不变）。指标库的没有表，不核对。
- * ★ 系统预置的（部署时装的）页面上不能改：管理员看到的和别人一样。
- */
 import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, Icon, PageHead, RowActions, useDebounced } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
@@ -172,7 +167,6 @@ export default function DatasetPage() {
   );
 }
 
-/** 用它出图：选一个自己能改的看板，去图表编辑器新建一张图，数据集预先选好 */
 function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Dataset; onClose: () => void }) {
   const router = useRouter();
   const [typed, setTyped] = useState("");
@@ -180,9 +174,7 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
   const { data, isLoading, isFetching } = useDashboards({ editable: true, q, sort: "updated", size: 50 }, open);
   const found = data?.items ?? [];
   const [picked, setPicked] = useState<DashboardBrief>();
-  // 没选过就默认最近改的那个：自己的优先
   const board = picked ?? (q ? undefined : (found.find((d) => d.mine) ?? found[0]));
-  // 选中的不在这次搜索结果里也要留在候选里，不然下拉框只显示编号
   const options = board && !found.some((d) => d.dashboard_uuid === board.dashboard_uuid) ? [board, ...found] : found;
   return (
     <Modal

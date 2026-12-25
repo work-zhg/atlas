@@ -1,21 +1,3 @@
-"""一个人的全部文件（工作空间页面）：{user}/files/ 下一棵普通的目录树。应用工作空间
-（{应用}/{编号}/）里的文件也用它（根换成空间）。
-
-    list_dir   列一层：递归列举这一层下面的对象，在内存里按一层聚合（文件夹的文件数、大小）
-    files_in   一组目录里直接有哪些文件（上传前判断同名）：从它们的公共上级列一次
-    search     按名称找文件和文件夹，不搜内容
-    usage      占用（配额检查用）
-    put        上传：经选路（这个人的沙箱在跑时经沙箱写，只有一个写入方）
-    mkdir      建文件夹：写一个目录标记对象 {dir}/（s3fs 也这么建目录）
-    move       改名 / 移动：逐个对象复制再删（对象存储没有改名），不是原子操作，中途失败重试即可
-    delete     删一批文件、文件夹：经选路删文件，目录标记对象直接删
-    zip        把一个文件夹打包成 zip，流式生成
-
-★ 和会话无关：哪些会话把某个目录当工作目录由服务层查（改名、删除前），这里只管文件。
-★ 点开头的路径（.atlas 是会话的内部记录）：显式要求时能列、能读，不能经这里写、改名、删。
-★ 路径都过同一道路径关卡（PathGate，根是 files/）：越界的直接拒绝。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,19 +16,14 @@ from .workspace import Workspace, is_hidden
 
 __all__ = ["LIST_MAX_KEYS", "UserFiles"]
 
-#: 列一层、搜索、算占用时最多看多少个对象。对象存储没有目录大小，只能遍历；超过就标 truncated
 LIST_MAX_KEYS = 20_000
-#: 算占用时最多看多少个对象（配额检查）：超过按已看到的算
 USAGE_MAX_KEYS = 200_000
-#: 不限个数：搬、删、判断同名要看全，漏了就是错的
 _ALL = 10**9
 _DELETE_BATCH = 1000
 _ZIP_CHUNK = 64 * 1024
 
 
 class UserFiles:
-    """fs：根是 files/ 的工作区（make_workspace(..., workspace_dir="")），或者一个应用工作空间。"""
-
     def __init__(self, fs: Workspace) -> None:
         if fs.layout.workspace not in (FILES_DIR, SPACE_DIR):
             raise ValueError("UserFiles 的根必须是 files/ 或应用工作空间")
@@ -54,15 +31,10 @@ class UserFiles:
         self._listing = WorkspaceListing(fs)
         self._s3 = fs._s3
         self._bucket = fs._bucket
-        #: 根在相对路径里的名字：files 或 space
         self._root = fs.layout.workspace
-        #: {user}/files/，或 {应用}/{编号}/
         self._prefix = fs.layout.key(f"{self._root}/")
 
-    # ------------------------------------------------------------------ 路径
-
     def rel(self, path: str) -> str:
-        """界面给的路径（相对 files/）→ 规范形式（不带首尾 /）；空串是根。越界抛 PathEscape。"""
         p = path.strip().strip("/")
         if not p:
             return ""
@@ -81,7 +53,6 @@ class UserFiles:
         return self._prefix + rel
 
     def _objects(self, rel: str, *, limit: int) -> Iterator[dict[str, Any]]:
-        """rel 下面的全部对象（递归），最多 limit 个；多出来的那一个用来判断 truncated。"""
         base = self._prefix + (f"{rel}/" if rel else "")
         n = 0
         for page in _paginate(self._s3, self._bucket, base):
@@ -99,7 +70,6 @@ class UserFiles:
         return head_or_none(self._s3, self._bucket, self._key(rel)) is not None
 
     def is_dir(self, path: str) -> bool:
-        """有东西在它下面（含目录标记对象）。根目录永远算。"""
         rel = self.rel(path)
         if not rel:
             return True
@@ -107,10 +77,6 @@ class UserFiles:
         return bool(page.get("KeyCount") or page.get("Contents"))
 
     def kinds(self, paths: list[str]) -> tuple[list[str], list[str]]:
-        """→ (其中的文件, 其中的文件夹)，不存在的两边都没有。
-
-        同一层的一次列出来，前缀取到它们名字的公共部分：只问一个时不会列出整层。
-        """
         levels: dict[str, list[str]] = {}
         for rel in map(self.rel, paths):
             levels.setdefault(rel.rpartition("/")[0], []).append(rel)
@@ -128,10 +94,7 @@ class UserFiles:
         rels = list(dict.fromkeys(map(self.rel, paths)))
         return [r for r in rels if r in found_files], [r for r in rels if r in found_dirs]
 
-    # ------------------------------------------------------------------ 读
-
     def files_in(self, dirs: list[str]) -> list[str]:
-        """这些目录里直接有的文件（不含下级目录里的、隐藏的）。不存在的目录当成空的。"""
         wanted = {self.rel(d) for d in dirs}
         if not wanted:
             return []
@@ -144,7 +107,6 @@ class UserFiles:
         return found
 
     def list_dir(self, path: str, *, hidden: bool = False) -> dict[str, Any]:
-        """列一层：{dir, dirs: [{name, path, files, size, modified_at}], files, truncated}。"""
         rel = self.rel(path)
         base_len = len(self._prefix) + (len(rel) + 1 if rel else 0)
         dirs: dict[str, dict[str, Any]] = {}
@@ -171,7 +133,7 @@ class UserFiles:
                     "modified_at": None,
                 },
             )
-            if tail and not tail.endswith("/"):  # 目录标记对象不是文件
+            if tail and not tail.endswith("/"):
                 d["files"] += 1
                 d["size"] += int(item.get("Size", 0))
                 d["modified_at"] = _latest(d["modified_at"], item.get("LastModified"))
@@ -185,7 +147,6 @@ class UserFiles:
         }
 
     def search(self, q: str, *, hidden: bool = False, limit: int = 200) -> dict[str, Any]:
-        """按名称（不分大小写）找文件和文件夹：{dirs, files, truncated}。"""
         needle = q.strip().lower()
         found_dirs: dict[str, dict[str, Any]] = {}
         files: list[dict[str, Any]] = []
@@ -211,7 +172,6 @@ class UserFiles:
         return {"dirs": dirs, "files": files[: max(limit - len(dirs), 0)], "truncated": truncated}
 
     def usage(self) -> tuple[int, int]:
-        """→ (字节数, 文件数)：files/ 下的全部对象，含隐藏的。"""
         size = count = 0
         for item in self._objects("", limit=USAGE_MAX_KEYS):
             if item.get("__truncated__"):
@@ -231,7 +191,6 @@ class UserFiles:
         return self._listing.fetch(path, byte_range=byte_range, if_none_match=if_none_match)
 
     def zip(self, path: str) -> Iterator[bytes]:
-        """把一个文件夹（不含隐藏文件）打包成 zip，边读边吐。根目录也可以。"""
         rel = self.rel(path)
         base_len = len(self._prefix) + (len(rel) + 1 if rel else 0)
         keys = [
@@ -252,8 +211,6 @@ class UserFiles:
                 yield from sink.drain()
         yield from sink.drain()
 
-    # ------------------------------------------------------------------ 写
-
     async def put(self, path: str, data: bytes) -> int:
         rel = self._writable(path, "上传到")
         if path.endswith("/"):
@@ -270,7 +227,6 @@ class UserFiles:
         return rel
 
     def move(self, src: str, dst: str) -> str:
-        """改名 / 移动一个文件或文件夹 → 新路径。目标已存在就拒绝（不覆盖）。"""
         s, d = self._writable(src, "移动"), self._writable(dst, "移动到")
         if s == d:
             return d
@@ -292,10 +248,6 @@ class UserFiles:
         return d
 
     async def delete(self, paths: list[str]) -> None:
-        """删一批文件、文件夹。文件经选路删（沙箱在跑时经沙箱）；剩下的目录标记对象直接删。
-
-        其中已经不在的跳过；一个都不在才报 FileNotFoundError。
-        """
         rels = [self._writable(p, "删除") for p in paths]
         files, dirs = await asyncio.to_thread(self.kinds, rels)
         if not files and not dirs:
@@ -309,12 +261,10 @@ class UserFiles:
         await asyncio.to_thread(self._remove_under, dirs)
 
     def _remove_under(self, dirs: list[str]) -> None:
-        """删掉这些目录下面还剩的对象（目录标记）。"""
         # 逐个：对象存储一次只能列一个前缀；删是一批一批删
         self._remove([item["Key"] for d in dirs for item in self._objects(d, limit=_ALL)])
 
     def clear(self) -> int:
-        """删掉根下的全部对象（含隐藏的、目录标记）→ 删了几个。释放应用工作空间用。"""
         keys = [item["Key"] for item in self._objects("", limit=_ALL)]
         self._remove(keys)
         return len(keys)
@@ -333,8 +283,6 @@ class UserFiles:
 
 
 class _Sink(io.RawIOBase):
-    """zip 写进来的字节先攒着，生成器每写一块就取走（不能 seek：zipfile 改用数据描述符）。"""
-
     def __init__(self) -> None:
         self._chunks: list[bytes] = []
 

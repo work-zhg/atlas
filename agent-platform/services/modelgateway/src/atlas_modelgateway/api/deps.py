@@ -1,10 +1,3 @@
-"""接口依赖：会话、用户中心、账号、模型、Key。
-
-★ 会话用 scope="function"：提交在响应发出之前（默认的 request 作用域在响应之后才提交，
-  写完立刻读的调用方会读不到）。提交之后配置版本号加一（notify），网关下一次请求就用新配置。
-★ 每个依赖都在 verified_tenant 之后：查询按当前租户自动过滤。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated

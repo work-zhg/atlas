@@ -1,5 +1,3 @@
-"""多路复用：收发、关闭原因、控流、卡住只关一路、优先级、连接断开。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -23,14 +21,12 @@ from atlas_devicelink import (
 
 
 class Pipe:
-    """内存里的一端：发出去的进对端的收件箱。"""
-
     def __init__(self) -> None:
         self.inbox: asyncio.Queue[str | bytes | None] = asyncio.Queue()
         self.peer: Pipe | None = None
         self.sent: list[str | bytes] = []
         self.closed = False
-        self.gate: asyncio.Event | None = None  # 设上就卡住发送（模拟慢连接）
+        self.gate: asyncio.Event | None = None
 
     async def send(self, message: str | bytes) -> None:
         if self.closed:
@@ -116,13 +112,13 @@ async def test_window_limits_unread_bytes_and_reading_returns_it() -> None:
     async with linked(window=100) as (gw, _dev, accepted, _):
         ch = await gw.open(FILE)
         peer = await asyncio.wait_for(accepted.get(), 1)
-        for _ in range(3):  # 3 × 40 字节：用掉 100 的窗口（第三条透支），第四条要等
+        for _ in range(3):
             await asyncio.wait_for(ch.send(b"x" * 40), 1)
         blocked = asyncio.create_task(ch.send(b"x" * 40))
         await asyncio.sleep(0.05)
         assert not blocked.done()
         for _ in range(3):
-            await peer.receive()  # 读够一半窗口就还
+            await peer.receive()
         await asyncio.wait_for(blocked, 1)
 
 
@@ -134,7 +130,7 @@ async def test_stalled_channel_is_closed_alone() -> None:
         peer_other = await asyncio.wait_for(accepted.get(), 1)
         await stuck.send(b"x" * 10)
         with pytest.raises(ChannelStalled):
-            await stuck.send(b"x")  # 对端一直不读
+            await stuck.send(b"x")
         assert stuck.closed and stuck.close_code == INTERNAL_ERROR
         await other.send("still fine")
         assert await asyncio.wait_for(peer_other.receive(), 1) == "still fine"
@@ -146,7 +142,7 @@ async def test_session_frames_jump_ahead_of_queued_file_frames() -> None:
     task = asyncio.create_task(gw.run())
     file_ch = await gw.open(FILE)
     session_ch = await gw.open(SESSION)
-    a.gate = asyncio.Event()  # 卡住发送，让帧在队列里排
+    a.gate = asyncio.Event()
     sends = [asyncio.create_task(file_ch.send(b"f" * 10)) for _ in range(3)]
     await asyncio.sleep(0)
     sends.append(asyncio.create_task(session_ch.send("s")))
@@ -154,7 +150,6 @@ async def test_session_frames_jump_ahead_of_queued_file_frames() -> None:
     a.gate.set()
     await asyncio.wait_for(asyncio.gather(*sends), 1)
     data = [decode(m) for m in a.sent if isinstance(m, bytes)]
-    # 第一块文件内容可能已经在发送中，会话消息排在剩下的文件块前面
     order = [d.ch for d in data if isinstance(d, Data)]
     assert order.index(session_ch.id) <= 1
     await b.close()
@@ -162,13 +157,12 @@ async def test_session_frames_jump_ahead_of_queued_file_frames() -> None:
 
 
 async def test_send_order_is_control_session_view_file() -> None:
-    """画面流排在会话流之后、文件流之前；开关接管窗口的浏览器请求和控制帧一样最先发。"""
     a, b = pair()
     gw = Mux(a, opener=True, window=1 << 30)
     task = asyncio.create_task(gw.run())
     channels = {kind: await gw.open(kind) for kind in (FILE, VIEW, SESSION, BROWSER)}
     a.gate = asyncio.Event()
-    blocker = asyncio.create_task(channels[FILE].send(b"first"))  # 先占住发送
+    blocker = asyncio.create_task(channels[FILE].send(b"first"))
     await asyncio.sleep(0)
     sends = [asyncio.create_task(channels[k].send(k.encode())) for k in (FILE, VIEW, SESSION)]
     await asyncio.sleep(0)

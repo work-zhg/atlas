@@ -1,19 +1,3 @@
-"""内部接口 /internal/v1：给 Agent 平台的凭据管理（集群内，网关不转发）。
-
-    GET    /internal/v1/instances                       接入的实例和能力（凭据管理列可选的实例）
-    GET    /internal/v1/subjects/{uid}/accounts         某人（或数字员工）在各实例上的账号
-    POST   /internal/v1/subjects/{uid}/accounts         为数字员工建账号（外部用户）
-    POST   /internal/v1/subjects/{uid}/keys             把公钥登记到他在某实例的账号 → 公钥 id
-    DELETE /internal/v1/subjects/{uid}/keys/{公钥 id}?instance_id=
-                                                 删掉（实例上没了也算成功）
-
-★ 只认 X-Caller-App = atlas；X-Uid 是操作人，主体写在路径里。先判能否替这个主体操作：
-  本人、数字员工的所有者（本系统向用户中心核对）、对这个实例读写 —— Agent 平台写错了 X-Uid，
-  也替不了别人的数字员工建账号。
-★ 建账号只给数字员工的所有者（或实例读写的人）：人的账号要找代码仓库管理员建。
-★ 本系统不记公钥登记：实例返回的公钥 id 交回 Agent 平台，由它存在那条 SSH 凭据上。
-"""
-
 from __future__ import annotations
 
 import logging

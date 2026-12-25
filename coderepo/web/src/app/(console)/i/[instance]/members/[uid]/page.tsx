@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 一个平台成员在当前实例上的账号和 SSH 公钥（实例只读以上）。账号状态、公钥列表每次从实例现取，
- * 本人直接在实例上加的公钥也在；标题以「Atlas · 」开头的是 Agent 平台为智能体登记的，删了智能体会连不上。
- *
- * ★ 解除关联只删本系统的对应，账号照常能用；停用写到实例上，不能再登录、拉代码。两个按钮分开。
- * ★ 他在哪些项目上有权限是跨项目的汇总，这一期不做。
- */
 import { usePathParams } from "@atlas/site";
 import { DataTable, ErrorBox, errorText, Icon, LoadMore, PageHead, PersonAvatar, RowActions, useDebounced } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
@@ -380,7 +373,6 @@ export default function MemberDetailView() {
           value={remoteId}
           onChange={setRemoteId}
           placeholder="选一个账号"
-          // 搜索在后端（代码平台）做：这里只有取回来的几页
           filterOption={false}
           onSearch={setTyped}
           notFoundContent={unmatched.isFetching ? "正在取…" : unmatched.error ? errorText(unmatched.error) : "没有找到"}

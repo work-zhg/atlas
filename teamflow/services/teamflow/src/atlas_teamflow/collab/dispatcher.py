@@ -1,19 +1,3 @@
-"""InstructionDispatcher：提交后把排着的指令投给 Agent 平台、把要取消的 run 取消掉。
-
-    唤醒    事务提交后发通知（notices.NODE_PENDING），各副本都收到；锁到节点会话行的那个干活
-    扫描    定时任务（每个副本都跑）：排着的指令、要取消的 run，逐条进入各自的租户处理
-
-一次投递：
-    1. 锁节点会话行（FOR UPDATE SKIP LOCKED）：多副本不会同时投同一个节点；进程死了锁随连接释放
-    2. 有要取消的 run → 以发起人的身份取消（已经结束的取消也算成功），清掉标记
-    3. 会话不是 active（冻结、接管、停下）→ 不投
-    4. 取队首指令：还没建会话就先建（数字员工，工作目录 = 流程空间）；以指令号作幂等键开 run，
-       记 run 号。Agent 平台回「会话里还有没结束的 run」（刚取消、还在收尾）就留着，扫描时再投
-
-★ 不跟随会话事件：TeamFlow 不知道 run 跑没跑完；下一条指令撞上没结束的 run 就等下一轮扫描。
-★ 幂等：开 run 带指令号；在「开了 run」和「记下 run 号」之间挂掉，重投拿到同一个 run。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +23,6 @@ __all__ = ["InstructionDispatcher"]
 
 log = logging.getLogger("atlas_teamflow.collab")
 
-#: 收到通知后同时投几个节点（每个占一条数据库连接）
 _PARALLEL = 8
 
 
@@ -56,11 +39,7 @@ class InstructionDispatcher:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._slots = asyncio.Semaphore(_PARALLEL)
 
-    # ───────────────────────────── 唤醒
-
     def follow(self, notices: Notices) -> None:
-        """有活就马上投；可能漏了通知就扫描一遍。"""
-
         async def pending(signal: Signal) -> None:
             tenant = TenantScope.require()
             for node_uuid in signal.uuids:
@@ -74,11 +53,9 @@ class InstructionDispatcher:
         notices.on(NODE_PENDING, pending, catch_up=missed)
 
     async def drain(self) -> None:
-        """等已经排上的投递都跑完（测试、停机用）。"""
         while self._tasks:
             batch = list(self._tasks)
             await asyncio.gather(*batch, return_exceptions=True)
-            # 都已经做完时 gather 不让出事件循环，移除任务的回调没机会跑：自己移，免得空转
             self._tasks.difference_update(batch)
 
     async def _deliver_quietly(self, tenant: UUID, node_uuid: UUID) -> None:
@@ -89,26 +66,19 @@ class InstructionDispatcher:
         except Exception:
             log.exception("投递节点 %s 失败，等扫描重试", node_uuid)
 
-    # ───────────────────────────── 扫描
-
     async def sweep(self) -> tuple[int, int]:
-        """排着的指令、要取消的 run → 逐条进入租户投递。返回（成功，失败）。"""
-
         async def fetch() -> list[tuple[UUID, UUID]]:
             async with self._sessions()() as s:
                 return await SessionRepository(s).pending_sessions()
 
         return await TenantSweep.each(fetch, self.deliver)
 
-    # ───────────────────────────── 投递一个节点
-
     async def deliver(self, node_uuid: UUID) -> bool:
-        """在当前租户里投递一个节点。返回这次是否做了事（取消或开了 run）。"""
         async with self._sessions()() as s:
             repo = SessionRepository(s)
             ns = await repo.lock(node_uuid, skip_locked=True)
             if ns is None:
-                return False  # 别的副本正在投，或者没有会话
+                return False
             process = self._process_of(s)
             ctx = await process.node_context(node_uuid)
             did = False

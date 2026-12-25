@@ -1,5 +1,3 @@
-"""表按约定改成自增 id + uuid（迁移 c0006）；待审查用部分唯一索引兜底。"""
-
 from __future__ import annotations
 
 import importlib
@@ -16,7 +14,6 @@ from sqlalchemy.exc import IntegrityError
 
 
 async def test_one_pending_upload_per_skill_is_enforced_by_the_database(storage, settings) -> None:  # type: ignore[no-untyped-def]
-    """服务先查再插；两个并发上传都查到「没有待审查的」时，部分唯一索引挡掉后到的那个。"""
     async with get_sessionmaker()() as session:
         svc = SkillService(session=session, storage=storage, settings=settings)
         row = await svc.ingest(RawPackage(files=skill_files()), source="tenant", actor="alice")
@@ -40,13 +37,10 @@ async def test_one_pending_upload_per_skill_is_enforced_by_the_database(storage,
 
 
 def test_c0006_backfills_row_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    """c0005 → c0006：上传 id 原值保留成 uuid，版本按 (租户, slug) 接上技能的 uuid，
-    审计的 at 成 created_at；新列都是先补数据再设非空。"""
     module = importlib.import_module("atlas_skill.migrations.versions.c0006_row_keys")
     monkeypatch.setattr(module, "_pk_name", lambda table: f"pk_{table}")
     op = mock_alembic.run(module, answers={"SELECT ctid::text FROM skill": [{"ctid": "(0,1)"}]})
 
-    # 技能原来没有 uuid：每一行补一个
     (_, params) = next(s for s in op.statements if s[0].startswith("UPDATE skill SET uuid"))
     assert params["k"] == "(0,1)" and isinstance(params["u"], UUID)
     renamed = {

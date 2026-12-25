@@ -1,5 +1,3 @@
-"""智能体评测：任务集自检、过程指标、报告、Atlas 适配器（对着假的 atlas-server）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +15,6 @@ from atlas_bench.agent.trajectory import metrics_from_trace
 from atlas_bench.agent.verify import verify_workspace
 from fake_docker import FakeDocker
 
-#: 评测身份（内网身份传递 §12）：用户中心的评测用户 + X-Caller-App: bench
 BENCH_HEADERS = {"X-Uid": "00000000-0000-0000-0000-0000000000be", "X-Caller-App": "bench"}
 
 
@@ -30,7 +27,6 @@ def test_demo_suite_loads() -> None:
     assert set(fix.files) == {"calc.py", "test_calc.py"}
     for t in tasks:
         assert (Path(t.dir) / "verifier" / "verify.py").exists(), t.id
-        # 校验脚本与参考答案不能进初始工作区（Agent 看得到 files/ 里的一切）
         assert not any(p.startswith(("verifier/", "solution/")) for p in t.files)
 
 
@@ -46,11 +42,6 @@ def test_demo_suite_loads() -> None:
     ids=lambda t: t.id,
 )
 def test_verifier_rejects_initial_and_accepts_solution(task: Task, docker: FakeDocker) -> None:
-    """初始状态校验不过（题目有意义），参考答案校验通过（校验脚本没写错）。
-
-    标了 no-output 的题没有产物（run 预期失败、或就是不该改工作区）：初始状态本身就该通过，
-    结果看过程断言。
-    """
     initial = {k: v.encode() if isinstance(v, str) else v for k, v in task.files.items()}
     bad = asyncio.run(verify_workspace(task, initial))
     assert bad.infra_error is None, bad.output
@@ -150,7 +141,6 @@ def test_report_counts_infra_errors_separately(tmp_path: Path) -> None:
     md, page = write_agent_report(tmp_path)
     summary = json.loads((tmp_path / "summary.json").read_text())
     a = summary["variants"]["a"]
-    # x：2/2；y：1 次失败 + 1 次平台错误（不进分母）→ (1 + 0) / 2
     assert a["success"]["mean"] == 0.5 and a["outcomes"]["infra_error"] == 1
     assert a["pass_all_k"] == 0.5 and a["tool_error_rate"] == 0.25
     assert summary["comparisons"][0]["diff"]["mean"] == -0.5
@@ -159,27 +149,17 @@ def test_report_counts_infra_errors_separately(tmp_path: Path) -> None:
     assert page.exists()
 
 
-# ─────────────────────────────────────────────── Atlas 适配器
-
-
 class _FakeAtlas:
-    """最小的假 atlas-server。
-
-    建智能体 / 会话 / 上传 / run（第二次轮询成功）/ 一次审批 / 轨迹 / 文件。
-    """
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
         self.uploads: dict[str, bytes] = {}
         self.approved: list[str] = []
         self.polls = 0
-        #: 建会话的请求体、删掉的工作目录
         self.threads: list[dict] = []
         self.removed_dirs: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         m, p = request.method, request.url.path
-        # 内网免令牌：只带身份请求头（内网身份传递 §12）
         assert "authorization" not in request.headers
         assert request.headers.get("x-caller-app") == "bench" and request.headers.get("x-uid")
         self.calls.append((m, p))
@@ -191,7 +171,6 @@ class _FakeAtlas:
             body = json.loads(request.content)
             return httpx.Response(201, json={"id": "ag-1", "slug": body["slug"], "version": 1})
         if (m, p) == ("POST", "/v1/agents/ag-1/status"):
-            # 新建的智能体是草稿：适配器要把它启用（服务账号只能用已启用的）
             assert json.loads(request.content) == {"status": "enabled"}
             return httpx.Response(
                 200, json={"id": "ag-1", "slug": "bench-native-x", "status": "enabled"}
@@ -263,8 +242,6 @@ async def test_atlas_adapter_flow(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_each_trial_gets_its_own_workspace_dir(monkeypatch: pytest.MonkeyPatch) -> None:
-    """平台对没给目录的会话默认共用 workspace：每个 trial 要自己的工作目录，否则并发的题互相看到、
-    校验读到别的 trial 的产物（2026-12-01 日本服务器实测）。收尾时删掉。"""
     import atlas_bench.agent.platforms.atlas as mod
 
     monkeypatch.setattr(mod, "_POLL_S", 0.05)
@@ -276,7 +253,7 @@ async def test_each_trial_gets_its_own_workspace_dir(monkeypatch: pytest.MonkeyP
         agent = await plat.prepare("native", VariantConfig(agent={"model": {"model": "m"}}))
         task = Task(id="demo/x", suite="demo", instruction="do it")
         trials = []
-        for n in (1, 1):  # 同一题同一次（续跑重做）也不能撞上
+        for n in (1, 1):
             fake.polls = 0
             trials.append(await plat.run_trial(agent, task, trial=n, approval_policy="approve_all"))
         await plat.remove_workspaces(trials[0])
@@ -293,7 +270,7 @@ async def test_budget_exceeded_cancels_run(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(mod, "_POLL_S", 0.05)
     fake = _FakeAtlas()
-    fake.polls = -(10**6)  # 永远 running
+    fake.polls = -(10**6)
     seen: list[Any] = []
     orig = fake.handler
 
@@ -314,7 +291,6 @@ async def test_budget_exceeded_cancels_run(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 async def test_token_budget_excludes_cache_hits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """token 预算和平台的上限同一个口径：缓存命中不算（长任务每次调用都重读整段上下文）。"""
     import atlas_bench.agent.platforms.atlas as mod
 
     monkeypatch.setattr(mod, "_POLL_S", 0.05)
@@ -343,12 +319,11 @@ async def test_token_budget_excludes_cache_hits(monkeypatch: pytest.MonkeyPatch)
         finally:
             await plat.aclose()
 
-    assert (await run_with(cache_read=4_500)).budget_exceeded is None  # 计入的只有 500
+    assert (await run_with(cache_read=4_500)).budget_exceeded is None
     assert "token 预算" in str((await run_with(cache_read=0)).budget_exceeded)
 
 
 async def test_poll_survives_port_forward_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
-    """几小时的评测里端口转发会断（forward.sh 会重新拉起）：轮询 run 等它恢复，不拖垮整批。"""
     import atlas_bench.agent.platforms.atlas as mod
 
     monkeypatch.setattr(mod, "_POLL_S", 0.05)
@@ -372,7 +347,6 @@ async def test_poll_survives_port_forward_reconnect(monkeypatch: pytest.MonkeyPa
 
 
 async def test_non_get_is_not_resent_after_connection_drop() -> None:
-    """发消息断在半路：不知道服务端收没收到，重发可能多一轮 —— 只记这个 trial 平台错误。"""
     sent: list[str] = []
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -388,9 +362,6 @@ async def test_non_get_is_not_resent_after_connection_drop() -> None:
     assert sent == ["POST"]
 
 
-# ─────────────────────────────── 过程断言、审批策略、结局分类（评测计划阶段 1）
-
-
 def test_deep_merge_recurses_dicts_and_replaces_lists() -> None:
     from atlas_bench.agent.runner import deep_merge
 
@@ -401,7 +372,7 @@ def test_deep_merge_recurses_dicts_and_replaces_lists() -> None:
         "tool_names": ["b"],
         "limits": {"x": 1, "y": 2},
     }
-    assert base["model"]["model"] == "m"  # 入参不被改动
+    assert base["model"]["model"] == "m"
 
 
 def test_approval_policies() -> None:
@@ -430,7 +401,7 @@ def test_max_parallel_subagents_and_sandbox_down() -> None:
         },
     ]
     m = metrics_from_trace(ev, [])
-    assert m["max_parallel_subagents"] == 3  # 挂起不算结束
+    assert m["max_parallel_subagents"] == 3
     assert m["sandbox_unavailable"] == 1
 
 
@@ -475,7 +446,6 @@ def test_sse_metrics_counts_gaps_and_duplicates_within_the_window() -> None:
     trace = [{"run_id": "r", "thread_seq": s} for s in (1, 2, 5, 6, 9, 12)]
     tr = TrialRun(thread_id="t", run_id="r", sse_ids=[2, 3, 4, 6, 6, 9], sse_reconnects=1)
     m = sse_metrics(tr, trace)
-    # 区间 [2, 9] 内归档有 2 5 6 9，没收到 5；6 收到两次；1 与 12 在区间外不算
     assert m == {"sse_received": 6, "sse_missing": 1, "sse_duplicates": 1, "sse_reconnects": 1}
 
 

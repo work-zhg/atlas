@@ -1,11 +1,3 @@
-/**
- * 模型的思考（同网页 chat-ui 的 ThinkingBlock）：进行中「正在思考… N 秒」，结束后「已思考 N 秒」，
- * 点开看思考内容。等模型开口时的一行「正在思考… N 秒」也在这里（替掉原来孤零零的三个点）。
- *
- * ★ 进行中默认展开、结束自动收起；用户点过就按用户的来（同 Steps）。
- * ★ 没有思考正文的（加密 / 省略，只有用时）只是一行字，不能展开。
- * ★ 计时规则与网页同一份（chat-ui 的 lib/elapsed.ts）。
- */
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -26,7 +18,6 @@ export function ThinkingBlock({ block, live }: { block: Block; live: boolean }) 
   useEffect(() => {
     if (!touched.current) setOpen(active);
   }, [active]);
-  // 流式时贴底：展开着看的是最新的思考
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const title = active ? `正在思考… ${seconds(elapsed)} 秒` : `已思考 ${thinkingDuration(block.durationMs)}`;
@@ -70,7 +61,6 @@ export function ThinkingBlock({ block, live }: { block: Block; live: boolean }) 
   );
 }
 
-/** 等模型开口：「正在思考… N 秒」。关了思考的说「正在生成」；不到 1 秒不显示秒数 */
 export function ThinkingWait({ sinceMs, thinkingOff }: { sinceMs: number; thinkingOff: boolean }) {
   const secs = seconds(useElapsed(sinceMs, true));
   return (

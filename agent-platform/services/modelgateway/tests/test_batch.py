@@ -1,5 +1,3 @@
-"""Key 列表分页；问用户中心的次数、查库的条数不随 Key、私有模型的个数增长；缓存和用户中心不可用。"""
-
 from __future__ import annotations
 
 import json
@@ -162,15 +160,13 @@ async def test_refresh_job_asks_once_per_tenant(
 
     before = await states()
     assert set(before.values()) == {"ok"}
-    # 用户中心那边的变化没有通知：授权收回、人被停用
     perms.acls["p1"] = [row for row in perms.acls["p1"] if row[3] != ALICE]
     perms.people[BOB]["status"] = "disabled"
     asked = perms.calls
     await job.execute(None, None)  # type: ignore[arg-type]
-    assert perms.calls - asked == 2  # 一次问是谁、一次问能用什么
+    assert perms.calls - asked == 2
     after = await states()
     assert after["管理员"] == "ok" and after["alice"] != "ok" and after["bob"] != "ok"
-    # 分批：一批一把，结果一样
     perms.people[BOB]["status"] = "active"
     monkeypatch.setattr(jobs, "_REFRESH_BATCH", 1)
     await job.execute(None, None)  # type: ignore[arg-type]
@@ -192,7 +188,6 @@ async def test_cache_loads_only_missing_and_survives_outage() -> None:
     assert set(await cache.usable_many(["a", "b"])) == {"a", "b"}
     assert asked == [["a"], ["b"]]
     perms.down = True
-    # 现查失败：都有上一次的结果就沿用；有一个从没查过就报不可用
     assert set(await cache.usable_many(["a", "b"], fresh=True)) == {"a", "b"}
     with pytest.raises(Unavailable):
         await cache.usable_many(["a", "c"], fresh=True)

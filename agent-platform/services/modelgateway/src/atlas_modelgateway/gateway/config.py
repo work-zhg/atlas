@@ -1,19 +1,3 @@
-"""配置快照（c4-model/modelgateway/code-gateway-config.html）：调用路径上不查库。
-
-账号、模型、线路、Key 由管理平台写，网关只读一份内存副本；管理平台改完按租户递增配置版本号，并发
-跨副本通知（shared/notices.py）让各网关副本马上换新的。
-
-★ 按租户分开加载与按租户独立版本号：
-    认 Key       按全局唯一的摘要只查那一行（SystemReason.CREDENTIAL），查到就知道是哪个租户；
-                 Key 版本变化或收到停用/删除/重置的通知时立即驱逐并单飞回源，绝不放行已吊销的 Key
-    租户的配置   进入这个租户，加载它的模型、线路、账号；租户 A 改配置只刷新 A，别的租户不重拉解密
-★ 三层保证改了会生效：通知（马上）→ 版本号（每秒看一次）→ 每份缓存最多用 5 分钟（管理平台写完库、
-  没来得及加版本号就挂了的情况，前两层都收不到）。
-★ 平台库暂时不可用时，用内存里最后一份继续服务；新改的配置等恢复后才生效。
-★ 快照里只有账号密钥的 KMS 密文，转发时才经客户端库解密（缓存 5 分钟，kms.py）：KMS 上停用版本、
-  去掉调用方 llm，最多晚 5 分钟生效，不用等配置变化。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -68,7 +52,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 一份缓存最多用这么久就重新加载，不管版本号变没变
 _MAX_AGE_S = 300.0
 
 
@@ -76,9 +59,8 @@ _MAX_AGE_S = 300.0
 class KeyEntry:
     key_uuid: UUID
     tenant_uuid: UUID
-    kind: str  # user / client
-    status: str  # pending / active / blocked
-    #: 这把 Key 此刻能用的模型（管理平台按授权算好）
+    kind: str
+    status: str
     models: frozenset[str]
     name: str = ""
     expires_at: datetime | None = None
@@ -88,8 +70,6 @@ class KeyEntry:
 
 @dataclass(frozen=True)
 class MarketQuota:
-    """市场模型给这个企业的上限（按企业限流，gateway/market_limit.py）；None = 不限。"""
-
     rpm: int | None = None
     concurrency: int | None = None
 
@@ -105,9 +85,7 @@ class ModelEntry:
     price: Price
     routes: tuple[Route, ...] = ()
     description: str = ""
-    #: own 本企业登记的 / market 从模型市场添加的（线路指向市场模型的上游）
     origin: str = "own"
-    #: 市场模型给这个企业的上限（origin = market 时才有）
     market_quota: MarketQuota | None = None
 
 
@@ -147,14 +125,9 @@ class ConfigSnapshot:
         self._inflight_keys: dict[str, asyncio.Future[KeyEntry | None]] = {}
         self._reloading: set[Any] = set()
 
-    # ── 跨副本通知 ─────────────────────────────────────────────────────
-
     def follow_changes(self, notices: Notices) -> None:
-        """管理平台改了配置马上换新的。启动时登记一次；收不到通知时靠版本号兜底。"""
-
         async def config_changed(signal: Signal) -> None:
             self._watch.invalidate_poll()
-            # 所有企业都要换：不当场全部重新加载，谁下次用到谁加载（版本号已经变了）
             for tenant_uuid in signal.uuids:
                 if tenant_uuid in self._tenants:
                     self._reload_later(
@@ -167,7 +140,6 @@ class ConfigSnapshot:
             self._watch.invalidate_poll()
 
         async def missed(_: CatchUpReason) -> None:
-            # 可能漏掉了停用 Key 的通知：清空，下次用到重新认
             self._keys.clear()
             self._watch.invalidate_poll()
 
@@ -181,8 +153,6 @@ class ConfigSnapshot:
         version = await self._watch.tenant_version(tenant_uuid, tuple(self._tenants))
         await self._reload_tenant(tenant_uuid, version)
 
-    # ── Key ────────────────────────────────────────────────────────────
-
     async def key_by_digest(self, digest: str) -> KeyEntry | None:
         version = await self._watch.key_version(tuple(self._tenants))
         hit = self._keys.get(digest)
@@ -195,7 +165,6 @@ class ConfigSnapshot:
                 return None
             if hit.value is not None and hit.version == version and self._fresh(hit):
                 return hit.value
-        # 版本已变或未命中：按 digest 单飞同步重查这一行，杜绝已停用 / 已收回权限的 Key 被旧缓存放行
         existing = self._inflight_keys.get(digest)
         if existing is not None:
             return await asyncio.shield(existing)
@@ -233,12 +202,10 @@ class ConfigSnapshot:
         return entry
 
     async def _load_key(self, digest: str) -> KeyEntry | None:
-        # 还不知道是哪个租户：按全局唯一的摘要只查这一行
         with TenantScope.system(SystemReason.CREDENTIAL):
             async with self._sm() as session:
                 row = await session.scalar(select(GwApiKey).where(GwApiKey.secret_digest == digest))
                 if row is None:
-                    # 客户端 Key 重置后，旧的再保留一会儿
                     row = await session.scalar(
                         select(GwApiKey).where(
                             GwApiKey.prev_digest == digest, GwApiKey.prev_until > datetime.now(UTC)
@@ -257,8 +224,6 @@ class ConfigSnapshot:
             monthly_budget=row.monthly_budget,
             rpm=row.rpm,
         )
-
-    # ── 租户的模型、线路、账号 ───────────────────────────────────────────
 
     async def tenant(self, tenant_uuid: UUID) -> TenantConfig:
         version = await self._watch.tenant_version(tenant_uuid, tuple(self._tenants))
@@ -293,7 +258,6 @@ class ConfigSnapshot:
                 routes = list(await session.scalars(select(GwRoute)))
                 accounts = {a.uuid: a for a in await session.scalars(select(GwAccount))}
                 adoptions = list(await session.scalars(select(GwMarketAdoption)))
-                # 写法是平台级的（不按租户过滤）：几行，随租户配置一起加载
                 styles = {
                     s.code: ParamStyle(s.code, s.name, s.description, s.base, s.templates or {})
                     for s in await session.scalars(select(GwParamStyle))
@@ -349,7 +313,6 @@ class ConfigSnapshot:
                 routes=tuple(replace(r, model=m.name) for r in by_model.get(m.uuid, [])),
                 description=m.description,
             )
-        # 从模型市场添加的：线路指向市场模型的上游，带上这个企业的上限（名字全平台唯一，不会撞）
         for a in adoptions:
             mm = market.get(a.market_model_uuid)
             if mm is None or mm.name in entries:
@@ -384,7 +347,6 @@ class ConfigSnapshot:
             tenant_uuid=tenant_uuid,
             name=mm.name,
             display_name=mm.display_name or mm.name,
-            # 本企业没停用，市场也没停用（下架的照常用）
             enabled=a.enabled and mm.status != "disabled",
             caps=ModelCaps.from_json(mm.caps),
             price=Price.from_json(mm.price),
@@ -421,8 +383,6 @@ class ConfigSnapshot:
             enabled=enabled,
         )
 
-    # ── 后台重新加载 ────────────────────────────────────────────────────
-
     def _reload_later(self, key: Any, coro: Any) -> None:
         if key in self._reloading:
             coro.close()
@@ -437,12 +397,10 @@ class ConfigSnapshot:
             finally:
                 self._reloading.discard(key)
 
-        # 后台任务不继承请求的租户上下文：加载自己会进入需要的范围
         with TenantScope.isolated():
             self._tasks.spawn(run(), name="重新加载网关配置")
 
     def forget(self) -> None:
-        """测试用：清空缓存并让下一次读取重新拉取版本号。"""
         self._keys.clear()
         self._tenants.clear()
         self._watch.invalidate_poll()

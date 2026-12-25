@@ -1,5 +1,3 @@
-"""IndexedDataset：要检索的一个知识库，连同查它的哪个索引版本。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,8 +12,6 @@ __all__ = ["IndexedDataset"]
 
 @dataclass(frozen=True)
 class IndexedDataset:
-    """模型、向量在哪由索引版本定：平时是在用的版本，召回测试可以指定别的版本。知识库本身不存这些。"""
-
     uuid: UUID
     name: str
     description: str

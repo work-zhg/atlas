@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 管理台骨架：顶部一级菜单 + 左侧二级菜单（可收缩）+ 内容区 —— 与 Atlas 的 AppShell 同一个样子。
- *
- * ★ 右上角「应用切换」：我能访问的应用（/me/apps，点开去它的入口地址）+ 用户中心自己；
- *   Atlas、TeamFlow 的顶栏放同一个入口，几个系统之间来回不用改地址栏。
- * ★ 收起状态记在本机（localStorage）。
- */
 import { avatarText, Icon } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dropdown, Popover } from "antd";
@@ -120,7 +113,6 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   );
 }
 
-/** 应用切换：我能访问、且登记了入口地址的应用；用户中心自己放第一个 */
 function AppSwitcher() {
   const [open, setOpen] = useState(false);
   const { data = [] } = useQuery({ queryKey: ["me", "apps"], queryFn: () => api.get("/me/apps"), enabled: open, staleTime: 60_000 });
@@ -141,7 +133,6 @@ function AppSwitcher() {
               用户中心
             </span>
             {apps.map((a) => (
-              // 入口地址是网关上的其他前端（或外部地址），整页跳转，不走 Next 路由
               <a key={a.id} href={a.home_url!} className={styles.appTile}>
                 <AppIcon app={a} size={36} />
                 {a.name}

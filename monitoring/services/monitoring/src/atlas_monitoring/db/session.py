@@ -1,9 +1,3 @@
-"""数据库会话。
-
-★ 没有「一个请求一个事务」：查分析库、问 Prometheus、发通知前后各记一次状态，每个领域方法自己开
-  短事务，不让一个事务横跨外部调用。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache

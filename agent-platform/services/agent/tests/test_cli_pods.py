@@ -1,19 +1,3 @@
-"""会话 Pod 领域（c4-model/agent/sandbox/code-sandbox-session-pod.html）。
-
-一个人的 CLI 会话共用 Pod。
-
-Pod 规格    没有会话特有的东西：入口是 execd、整个 {user}/ 挂到 /data、两个令牌分开；一律开凭据
-            代理（带浏览器的不开）
-bridge      拉起它的环境变量 bridge 认得（会话、端口 = 8900 + 槽位、cwd、模型接入、git、凭据的
-            变量名进白名单）；脚本真跑一遍：令牌写成文件、不留在 bridge 的环境里，模型 key 从挂载
-            读出，记下 pid
-确保        同一个人的会话共用 Pod、端口各不相同；满了另建；等 bridge 就绪、交出 ws 地址和服务令牌；
-            bridge 退出了下一轮重新拉起；端口上是别的会话的旧 bridge 先停掉；Pod 坏了重建；bridge
-            起不来只报这个会话的错，不动 Pod；凭据每轮整份重写（HOME、命令环境、Credential Vault）
-回收        停掉这个会话的 bridge 再解绑，最后一个会话走了才删 Pod；配额和原生沙箱合计；
-            会话删除、孤儿回收、闲置回收（看 run 的状态）只释放自己的业务
-"""
-
 from __future__ import annotations
 
 import base64
@@ -53,7 +37,6 @@ CLI = CliSpec(
     cli_type="claude-code", adapter="node /opt/acp/index.js", image="atlas-cli-bridge:0.4.0"
 )
 SETTINGS = {"cli_ready_timeout_s": 5.0}
-#: 会话 Pod 里的 CLI 一律用平台模型（经模型网关，智能体的 Key）
 MODEL = CliModel("https://llm.example/anthropic", "sk-model", "m-1", "m-1", {})
 
 
@@ -83,13 +66,11 @@ def _thread(**over: Any) -> Any:
         "sandbox_thread_id": tid,
     }
     thread = SimpleNamespace(**(fields | over))
-    # 文件主体：以人为权限就是创建人
     thread.owner_uuid = over.get("owner_uuid", thread.created_by_uuid)
     return thread
 
 
 def _granted() -> TurnCredentials:
-    """凭据组件排好的一轮：一份令牌（Vault）、提交作者（命令环境）、~/.npmrc（散放文件）。"""
     return TurnCredentials(
         home=HomeSecrets(
             ".ssh/atlas",
@@ -112,7 +93,6 @@ def _pods(fake: FakeOpenSandbox, redis: Any, **over: Any) -> SessionPods:
 
 
 def _body(req: PodRequest, **over: Any) -> dict[str, Any]:
-    """CliPodKind 构造的规格 → 发给 OpenSandbox 的请求体（令牌由基座生成，这里给两个假的）。"""
     from atlas_agent.sandbox.session_pod import CliPodKind
 
     kind = CliPodKind(_settings(**over), None, None)  # type: ignore[arg-type]
@@ -121,7 +101,6 @@ def _body(req: PodRequest, **over: Any) -> dict[str, Any]:
 
 
 def _bridge(req: PodRequest, slot: int = 0, **over: Any) -> tuple[str, dict[str, str]]:
-    """拉起这个会话的 bridge 的脚本和环境变量。"""
     launcher = BridgeLauncher(_settings(**over), None, None)  # type: ignore[arg-type]
     return launcher._command(slot, req)
 
@@ -136,11 +115,7 @@ def _req(**over: Any) -> PodRequest:
     return PodRequest(**(fields | over))
 
 
-# ──────────────────────────────────────────────── Pod 规格
-
-
 def test_pod_spec_has_nothing_session_specific() -> None:
-    """Pod 会被这个人的别的 CLI 会话共用：入口是 execd，挂整个 {user}/，会话的东西都不在里面。"""
     req = _req()
     body = _body(req)
     env = body["env"]
@@ -151,10 +126,8 @@ def test_pod_spec_has_nothing_session_specific() -> None:
     assert env["HOME"] == "/tmp/home"
     assert not any(k.startswith(("ATLAS_BRIDGE_SESSION", "ANTHROPIC_")) for k in env)
     assert str(req.thread_uuid) not in str(body)
-    # ★ 两个令牌分开：服务令牌给 bridge，execd 令牌只在 Pod 里
     assert env["ATLAS_BRIDGE_TOKEN"] == "tok" and env["EXECD_ACCESS_TOKEN"] == "exec-tok"
     assert body["timeout"] is None
-    # 每个沙箱都带出站策略；一律开凭据代理（令牌常常是 Pod 建好之后才加的）
     assert body["networkPolicy"] == {"defaultAction": "allow"}
     assert body["credentialProxy"] == {"enabled": True}
 
@@ -162,31 +135,26 @@ def test_pod_spec_has_nothing_session_specific() -> None:
 def test_the_proxy_is_on_unless_the_pod_has_a_browser() -> None:
     body = _body(_req(credentials=_granted()))
     assert body["credentialProxy"] == {"enabled": True}
-    assert "gitee-secret" not in str(body) and "TeamFlow" not in str(body)  # 凭据不进规格
+    assert "gitee-secret" not in str(body) and "TeamFlow" not in str(body)
     browser = _body(_req(browser=True))
     assert "credentialProxy" not in browser, "浏览器的 TLS 指纹会变：带浏览器的不开"
 
 
-# ──────────────────────────────────────────────── bridge 的环境变量和脚本
-
-
 def test_bridge_env_is_what_the_bridge_expects() -> None:
-    """拉起命令的 env 必须能被 BridgeConfig 解析 —— 两边各写各的，漂移就是 bridge 起不来。"""
     req = _req(model=MODEL)
     _, env = _bridge(req, slot=2)
     cfg = BridgeConfig.from_env(env)
     assert cfg.session_id == str(req.thread_uuid)
-    assert cfg.listen_port == 8902  # 8900 + 槽位
+    assert cfg.listen_port == 8902
     assert cfg.agent_cmd == ("node", "/opt/acp/index.js")
     assert str(cfg.token_file) == f"{pod_mod.BRIDGE_DIR}/{req.thread_uuid}.token"
-    # ★ CLI 的 cwd 是会话的工作目录：建会话时定下、之后不变，Pod 重建前后一样
     assert str(cfg.workspace) == "/data/files/Q3 分析"
     agent = cfg.agent_env(env | {"ANTHROPIC_AUTH_TOKEN": "k", "PATH": "/bin"})
     assert agent["ANTHROPIC_BASE_URL"] == "https://llm.example/anthropic"
     assert agent["ANTHROPIC_MODEL"] == agent["ANTHROPIC_SMALL_FAST_MODEL"] == "m-1"
-    assert agent["ANTHROPIC_AUTH_TOKEN"] == "k"  # 脚本从文件读出来的那个要放行
+    assert agent["ANTHROPIC_AUTH_TOKEN"] == "k"
     assert agent["HOME"] == "/tmp/home"
-    assert agent["CLAUDE_CONFIG_DIR"] == "/data/home/.claude"  # 一人一份，重建后接着跑
+    assert agent["CLAUDE_CONFIG_DIR"] == "/data/home/.claude"
     assert "ATLAS_BRIDGE_TOKEN" not in agent and "EXECD_ACCESS_TOKEN" not in agent
 
 
@@ -195,13 +163,12 @@ def test_the_gateway_key_goes_to_the_bridge_and_vendor_keys_never_do() -> None:
     req = _req(model=model)
     _, env = _bridge(req)
     assert env["ANTHROPIC_BASE_URL"] == "https://gw"
-    assert env[pod_mod.MODEL_KEY_ENV] == "sk-agent"  # 只给这个会话的 bridge
+    assert env[pod_mod.MODEL_KEY_ENV] == "sk-agent"
     assert "ANTHROPIC_AUTH_TOKEN" not in env
-    assert "sk-agent" not in str(_body(req))  # 不进 Pod 的规格：同一个 Pod 里可能是别的智能体
+    assert "sk-agent" not in str(_body(req))
 
 
 def test_cli_prompt_caching_follows_the_agent_switch() -> None:
-    """智能体关了提示词缓存：让 CLI 不发 cache_control。"""
     _, env = _bridge(_req(model=CliModel("https://gw", "sk", "gemini-x", "gemini-x", {}, False)))
     assert env["DISABLE_PROMPT_CACHING"] == "1"
     assert "DISABLE_PROMPT_CACHING" in env["ATLAS_BRIDGE_AGENT_ENV_ALLOW"].split(",")
@@ -210,7 +177,6 @@ def test_cli_prompt_caching_follows_the_agent_switch() -> None:
 
 
 def test_a_cli_without_an_adapter_is_not_started() -> None:
-    """没登记的类型：不拿 Claude Code 的变量去启动它，直接说不支持。"""
     with pytest.raises(UnknownCli, match="codex"):
         _bridge(_req(cli=CliSpec(cli_type="codex", adapter="codex-acp", image="img")))
 
@@ -219,7 +185,6 @@ def test_cli_trusts_the_mitm_ca_and_sees_the_credential_variables() -> None:
     _, env = _bridge(_req(credentials=_granted()))
     assert env["GIT_SSL_CAINFO"] == "/opt/opensandbox/merged-ca-certificates.pem"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
-    # 凭据的环境变量在命令环境文件里（bridge 拉起时带上），这里只放进白名单
     assert "GIT_AUTHOR_NAME" not in env
     allow = env["ATLAS_BRIDGE_AGENT_ENV_ALLOW"].split(",")
     for name in (
@@ -231,7 +196,6 @@ def test_cli_trusts_the_mitm_ca_and_sees_the_credential_variables() -> None:
     ):
         assert name in allow
     assert "gitee-secret" not in str(env) and "TeamFlow" not in str(env)
-    # 带浏览器的没开凭据代理：不用信任 MITM CA
     _, plain = _bridge(_req(browser=True))
     assert "GIT_SSL_CAINFO" not in plain and plain["GIT_TERMINAL_PROMPT"] == "0"
 
@@ -239,7 +203,6 @@ def test_cli_trusts_the_mitm_ca_and_sees_the_credential_variables() -> None:
 def test_the_script_writes_the_token_file_and_hides_the_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """真跑拉起脚本：PATH 里放一个假 python，它把自己看到的东西打印出来。"""
     monkeypatch.setattr(pod_mod, "BRIDGE_DIR", str(tmp_path / "bridge"))
     monkeypatch.setattr(pod_mod, "LOCAL_HOME", str(tmp_path / "home"))
     bin_dir = tmp_path / "bin"
@@ -254,7 +217,7 @@ def test_the_script_writes_the_token_file_and_hides_the_token(
     script, env = _bridge(req)
     env |= {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "ATLAS_BRIDGE_TOKEN": "tok-123",  # Pod 的环境变量（基座生成）
+        "ATLAS_BRIDGE_TOKEN": "tok-123",
         "ATLAS_BRIDGE_WORKSPACE": str(tmp_path / "ws"),
         "CLAUDE_CONFIG_DIR": str(tmp_path / "claude"),
     }
@@ -265,10 +228,7 @@ def test_the_script_writes_the_token_file_and_hides_the_token(
     token_file = tmp_path / "bridge" / f"{session}.token"
     assert stat.S_IMODE(os.stat(token_file).st_mode) == 0o600
     assert (tmp_path / "bridge" / f"{session}.pid").read_text().strip().isdigit()
-    assert (tmp_path / "ws").is_dir() and (tmp_path / "claude").is_dir()  # 新会话的目录先建好
-
-
-# ──────────────────────────────────────────────── 确保
+    assert (tmp_path / "ws").is_dir() and (tmp_path / "claude").is_dir()
 
 
 async def test_ensure_launches_the_bridge_and_hands_out_the_service_token(
@@ -281,9 +241,8 @@ async def test_ensure_launches_the_bridge_and_hands_out_the_service_token(
     assert ep.url == f"ws://{sb.id}.execd:8900"
     assert sb.bridges == {8900: str(thread.thread_uuid)}
     assert ep.token == sb.spec["env"]["ATLAS_BRIDGE_TOKEN"]
-    # 交出去的只有服务令牌；execd 令牌是另一个，只在 Pod 的环境里
     assert sb.spec["env"]["EXECD_ACCESS_TOKEN"] not in (ep.token, "")
-    assert sb.bridge_unready == 0  # 等到 /readyz 回 200 才交出端点
+    assert sb.bridge_unready == 0
     assert sb.spec["image"] == {"uri": CLI.image}
 
 
@@ -295,9 +254,9 @@ async def test_one_persons_sessions_share_a_pod_on_different_ports(
     ep_a, ep_b = await pods.ensure(a, CLI), await pods.ensure(b, CLI)
     (sb,) = fake.created
     assert (ep_a.url, ep_b.url) == (f"ws://{sb.id}.execd:8900", f"ws://{sb.id}.execd:8901")
-    assert ep_a.token == ep_b.token  # 一个 Pod 一个令牌，会话由握手头 X-Session-Id 区分
+    assert ep_a.token == ep_b.token
     assert sb.bridges == {8900: str(a.thread_uuid), 8901: str(b.thread_uuid)}
-    await pods.ensure(_thread(created_by_uuid=uuid7()), CLI)  # 别人另建
+    await pods.ensure(_thread(created_by_uuid=uuid7()), CLI)
     assert len(fake.created) == 2
 
 
@@ -306,7 +265,7 @@ async def test_a_full_pod_gets_another_and_credentials_do_not_split_pods(
 ) -> None:
     pods = _pods(fake, redis, cli_sessions_per_pod=2)
     await pods.ensure(_thread(), CLI)
-    await pods.ensure(_thread(), CLI, credentials=_granted())  # 凭据只看主体：照样共用
+    await pods.ensure(_thread(), CLI, credentials=_granted())
     assert len(fake.created) == 1
     await pods.ensure(_thread(), CLI)
     assert len(fake.created) == 2 and all("credentialProxy" in sb.spec for sb in fake.created)
@@ -315,19 +274,15 @@ async def test_a_full_pod_gets_another_and_credentials_do_not_split_pods(
 async def test_the_next_turn_reuses_the_bridge(fake: FakeOpenSandbox, redis: Any) -> None:
     thread = _thread()
     first = await _pods(fake, redis).ensure(thread, CLI)
-    second = await _pods(fake, redis).ensure(thread, CLI)  # 另一个进程
+    second = await _pods(fake, redis).ensure(thread, CLI)
     assert first == second
     (sb,) = fake.created
-    assert len(sb.commands) == 1  # 只拉起过一次
+    assert len(sb.commands) == 1
 
 
 async def test_an_ended_bridge_is_launched_again_in_the_same_pod(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
-    """会话结束 bridge 就退出（不再带走 Pod）：下一轮端口上没人，重新拉起。
-
-    CLI 按记下的会话 id 接着跑。
-    """
     pods, thread = _pods(fake, redis), _thread()
     first = await pods.ensure(thread, CLI)
     (sb,) = fake.created
@@ -339,7 +294,6 @@ async def test_an_ended_bridge_is_launched_again_in_the_same_pod(
 async def test_a_stale_bridge_of_another_session_is_stopped_first(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
-    """端口上是别的会话的 bridge（它释放时没停掉）：先停掉，再起自己的。"""
     pods, thread = _pods(fake, redis), _thread()
     await pods.ensure(thread, CLI)
     (sb,) = fake.created
@@ -350,7 +304,6 @@ async def test_a_stale_bridge_of_another_session_is_stopped_first(
 
 
 async def test_a_crashed_pod_is_replaced(fake: FakeOpenSandbox, redis: Any) -> None:
-    """Pod 坏了（被驱逐、OOM）→ 下一轮退役、重建，bridge 在新 Pod 里重新拉起。"""
     pods, thread = _pods(fake, redis), _thread()
     first = await pods.ensure(thread, CLI)
     fake.created[0].state = "Failed"
@@ -362,7 +315,6 @@ async def test_a_crashed_pod_is_replaced(fake: FakeOpenSandbox, redis: Any) -> N
 async def test_a_bridge_that_never_gets_ready_fails_only_this_session(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
-    """bridge 起不来只是这个会话的事：报错，Pod 留着（别的会话还在用）。"""
     pods = _pods(fake, redis, cli_ready_timeout_s=1.0)
     await pods.ensure(_thread(), CLI)
     fake.created[0].bridge_unready = 10_000
@@ -389,11 +341,9 @@ async def test_missing_image_is_reported(fake: FakeOpenSandbox, redis: Any) -> N
 async def test_credentials_are_rewritten_into_the_pod_every_turn(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
-    """每轮整份写一遍：崩在「建好」和「写凭据」之间能补上，换了令牌下一轮就生效。"""
     pods, thread = _pods(fake, redis), _thread()
     await pods.ensure(thread, CLI, credentials=_granted())
     (sb,) = fake.created
-    # 起 bridge 前写：散放的文件在 CLI 的 HOME（/tmp/home），变量在命令环境文件里
     assert (fake.tmp(sb.id) / "home" / ".npmrc").read_text() == "registry=https://npm.x/\n"
     assert fake.env_file(sb.id) == {"GIT_AUTHOR_NAME": "TeamFlow Agent"}
     (body,) = sb.vault_posts
@@ -403,18 +353,14 @@ async def test_credentials_are_rewritten_into_the_pod_every_turn(
     assert binding["match"]["hosts"] == ["gitee.com"]
     assert binding["auth"] == {"type": "basic", "credential": cred["name"]}
 
-    await pods.ensure(thread, CLI, credentials=_granted())  # 下一轮：已经有了 → 一次 PATCH 换掉
+    await pods.ensure(thread, CLI, credentials=_granted())
     assert len(sb.vault_posts) == 1 and len(sb.vault_patches) == 1
-    sb.vault = None  # 暂停恢复、或建好后没写进去
+    sb.vault = None
     await pods.ensure(thread, CLI, credentials=_granted())
     assert len(sb.vault_posts) == 2
-    # 全停用了：整份覆盖 = 清掉
     await pods.ensure(thread, CLI, credentials=TurnCredentials())
     assert sb.vault is None and fake.env_file(sb.id) == {}
     assert not (fake.tmp(sb.id) / "home" / ".npmrc").exists()
-
-
-# ──────────────────────────────────────────────── 回收与配额
 
 
 async def test_release_stops_the_bridge_and_the_last_one_deletes_the_pod(
@@ -455,13 +401,13 @@ async def test_idle_sessions_follow_the_runs_not_execd(fake: FakeOpenSandbox, re
     for t in (waiting, recent, idle):
         await pods.ensure(t, CLI)
     now = datetime.now(UTC)
-    state[waiting.thread_uuid] = (True, now - timedelta(hours=5))  # 挂起等审批：不算闲
+    state[waiting.thread_uuid] = (True, now - timedelta(hours=5))
     state[recent.thread_uuid] = (False, now - timedelta(seconds=10))
     state[idle.thread_uuid] = (False, now - timedelta(hours=1))
     assert await pods.reaper.reap() == 1
     (sb,) = fake.created
     assert str(idle.thread_uuid) not in sb.bridges.values() and len(sb.bridges) == 2
-    assert fake.deleted == []  # 还有别的会话：Pod 留着
+    assert fake.deleted == []
 
 
 async def test_quota_counts_native_sandboxes_and_cli_pods_together(
@@ -470,10 +416,10 @@ async def test_quota_counts_native_sandboxes_and_cli_pods_together(
     c = component(fake, redis, **SETTINGS, sandbox_quota_per_user=2)
     await c.native.ensure(WorkspaceRef(uuid7(), USER), SandboxSpec())
     await c.pods.ensure(_thread(), CLI)
-    await c.pods.ensure(_thread(), CLI)  # 共用同一个 Pod：不占新配额
+    await c.pods.ensure(_thread(), CLI)
     other = CliSpec(cli_type="claude-code", adapter=CLI.adapter, image="atlas-cli-bridge:0.5.0")
     with pytest.raises(QuotaExceeded):
-        await c.pods.ensure(_thread(), other)  # 换了镜像要另建：配额满了
+        await c.pods.ensure(_thread(), other)
 
 
 async def test_a_launch_failure_is_reported(fake: FakeOpenSandbox, redis: Any) -> None:

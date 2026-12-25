@@ -1,9 +1,3 @@
-"""硬规则（SafetyRules）：违反任何一条就不生成配置（c4-model/apigateway/code-routing.html）。
-
-替代人工评审 location：禁区段、种类与名字、认证模式与档位的搭配都在这里一次查完，
-CI 里 `python -m atlas_gateway --check` 跑同一套。
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -34,7 +28,6 @@ _IPV4_PORT = re.compile(r"^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$")
 class Problem:
     where: str
     message: str
-    #: 缺证书的站点（只有这一类可以用 --allow-missing-certs 放过：先起 80 给 certbot 验证）
     missing_cert_host: str | None = None
 
     def __str__(self) -> str:
@@ -61,7 +54,6 @@ def _path_problems(where: str, path: str, *, allow_glob: bool) -> list[Problem]:
                     "（只能是字母、数字和 ._~-，* 要占一整段）",
                 )
             )
-    # 和网关的禁区段同一个口径：只挡「/段/」。精确路径以禁区词结尾（…/takeovers/{id}/open）不算
     if _FORBIDDEN.search(path):
         out.append(
             Problem(where, f"路径 {path!r} 含禁区段 /internal/、/ops/、/open/、/keys/clients/")
@@ -70,8 +62,6 @@ def _path_problems(where: str, path: str, *, allow_glob: bool) -> list[Problem]:
 
 
 class SafetyRules:
-    """全部硬规则。cert_root 给了就检查每个站点的证书文件在不在（部署时；CI 不查）。"""
-
     def __init__(self, table: RouteTable, *, cert_root: Path | None = None) -> None:
         self.table = table
         self.cert_root = cert_root
@@ -176,7 +166,6 @@ class SafetyRules:
                 )
 
     def _locations(self) -> None:
-        """渲染出来的 location 不能重复（含旧名、旧路径、旧页面跳转、根路径）。"""
         s = self.table.settings
         seen: Counter[str] = Counter(loc.match for loc in plan(self.table))
         for rd in self.table.redirects:

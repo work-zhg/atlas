@@ -1,13 +1,3 @@
-"""对象存储的账号：每个服务一个，只能碰自己的目录。只认 MinIO。
-
-桶是大家共用的一个，靠目录分开：谁的目录长什么样，写在清单里（StorageGrant）。
-
-    <服务>_a、<服务>_b   两个轮流用，和数据库一样：MinIO 的一个账号同一时间只有一个口令
-    策略 <服务>          能碰哪些目录，两个账号都挂它
-
-★ 对象存储没有长连接，每个请求各带各的签名：各副本都换到新账号以后，旧的马上就能停用。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +17,6 @@ from .vault import Credential
 
 __all__ = ["StorageAccounts", "pair", "policy"]
 
-#: 一个编号（租户、用户、数字员工）。策略里只有 * 和 ? 两种通配，按长度和横线的位置对
 _UUID = "-".join("?" * n for n in (8, 4, 4, 4, 12))
 _READ = ["s3:GetObject"]
 _CHANGE = [
@@ -39,12 +28,10 @@ _CHANGE = [
 
 
 def pair(name: str) -> tuple[str, str]:
-    """轮流用的两个账号。"""
     return f"{name}_a", f"{name}_b"
 
 
 def policy(bucket: str, grant: StorageGrant) -> dict[str, Any]:
-    """清单里的一段 → S3 的策略。★ 禁止的压过允许的，和先后无关。"""
     root = f"arn:aws:s3:::{bucket}"
 
     def rule(
@@ -77,7 +64,6 @@ def policy(bucket: str, grant: StorageGrant) -> dict[str, Any]:
             hidden = {"s3:prefix": globs(grant.deny)}
             out.append(rule("Deny", ["s3:ListBucket"], [root], StringLike=hidden))
         if "" in grant.browse:
-            # 最上面一层只许一层一层地列：不带分隔符会把整个桶的名字都列出来
             top = {"s3:prefix": [""], "s3:delimiter": ["/"]}
             out.append(rule("Allow", ["s3:ListBucket"], [root], StringEquals=top))
     return {"Version": "2012-10-17", "Statement": out}
@@ -110,11 +96,9 @@ class StorageAccounts:
             raise
 
     async def matches(self, name: str, grant: StorageGrant) -> bool:
-        """现在的策略和清单一样吗。"""
         return _same(await self._policy(name), policy(self._bucket, grant))
 
     async def ensure(self, name: str, grant: StorageGrant) -> bool:
-        """照清单设策略，返回有没有变化。"""
         if await self.matches(name, grant):
             return False
         wanted = policy(self._bucket, grant)
@@ -122,12 +106,11 @@ class StorageAccounts:
         return True
 
     async def enable(self, name: str, login: Credential) -> None:
-        """建账号（已有就换成这个口令、启用），挂上策略。"""
         await self._run(lambda c: c.user_add(login.username, login.password))
         await self._run(lambda c: c.policy_set(name, user=login.username))
 
     async def disable(self, user: str) -> None:
-        if await self.enabled(user):  # 第二个账号要到第一次换口令才建
+        if await self.enabled(user):
             await self._run(lambda c: c.user_disable(user))
 
     async def enabled(self, user: str) -> bool:
@@ -140,7 +123,6 @@ class StorageAccounts:
         return bool(info["status"] == "enabled")
 
     async def works(self, login: Credential) -> bool:
-        """用它登录得了吗。查自己的账号信息，谁都可以。"""
         try:
             await asyncio.to_thread(self._client(login).account_info)
         except MinioAdminException as exc:
@@ -165,12 +147,11 @@ class StorageAccounts:
 def _code(exc: MinioAdminException) -> str:
     try:
         return str(json.loads(exc._body).get("Code", ""))
-    except ValueError:  # 不是它自己答的（中间有代理）
+    except ValueError:
         return ""
 
 
 def _same(a: Any, b: Any) -> bool:
-    """两份策略是不是一个意思：MinIO 会重排清单里的顺序。"""
     return bool(_sorted(a) == _sorted(b))
 
 

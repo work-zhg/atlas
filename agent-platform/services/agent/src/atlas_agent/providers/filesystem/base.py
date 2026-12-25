@@ -1,14 +1,3 @@
-"""FilesystemProtocol 的协议再导出与离线 fake。
-
-`MemoryFilesystem` 存在的唯一理由是**离线测试**：让 `make test-engine` 在
-只有 Python 的机器上跑通，不必先起一个对象存储。
-
-★ 它<b>不是</b>生产兜底。删掉 StateBackend 时的判断同样适用于这里：
-  没配对象存储就是**没有文件能力**，不该悄悄给模型一个 run 结束即弃的
-  假工作区 —— 模型不会收到任何提示，只会发现自己写过的东西不见了。
-  所以 `CapabilityAssembly` 永远不会构造它，只有测试会。
-"""
-
 from __future__ import annotations
 
 import fnmatch
@@ -31,17 +20,8 @@ __all__ = ["FilesystemProtocol", "MemoryFilesystem"]
 
 
 class MemoryFilesystem:
-    """内存实现，语义与 `Workspace` 对齐。
-
-    对齐的点逐条都有测试（tests/test_filesystem_parity.py）：路径归一、
-    search 的一层/递归语义、edit 的歧义拒绝、delete 的递归与空前缀报错。
-    不对齐的话测试会在一个和生产不同的语义上变绿。
-    """
-
     def __init__(self) -> None:
         self._files: dict[str, str] = {}
-
-    # ------------------------------------------------------------------ 路径
 
     def _norm(self, path: str) -> str:
         norm = posixpath.normpath(posixpath.join("/", path))
@@ -49,8 +29,6 @@ class MemoryFilesystem:
             msg = f"路径必须指向工作区内的文件：{path!r}"
             raise ValueError(msg)
         return norm.lstrip("/")
-
-    # ------------------------------------------------------------------ 读
 
     def read(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         key = self._norm(path)
@@ -95,8 +73,6 @@ class MemoryFilesystem:
         self, prefix: str, *, pattern: str | None = None, max_keys: int = SEARCH_MAX_KEYS
     ) -> SearchResult:
         return self.search(prefix, pattern=pattern, max_keys=max_keys)
-
-    # ------------------------------------------------------------------ 写
 
     def write(self, path: str, content: str) -> WriteResult:
         self._files[self._norm(path)] = content

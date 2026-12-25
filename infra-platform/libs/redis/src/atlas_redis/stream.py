@@ -1,14 +1,3 @@
-"""标准化有序事件流原语（c4-model/infra-platform/code-redis.html）。
-
-面向 Agent SSE 会话流等「持续追加 + 按单调序号续传」的场景：
-  1. 序号分配走 ScriptRegistry（EVALSHA），保证多并发生产者与 Redis 易失恢复下原子递增；
-  2. 发布走 commands 池 pipeline(transaction=False)，XADD + EXPIRE 单次往返完成；
-  3. 订阅回放走 blocking 池（不挤占短命令池），并做两项关键加固：
-     · 末尾快跳：先 XREVRANGE COUNT 1 看流尾序号，若 <= after_seq 直接跳到流尾进 XREAD，
-       将末尾重连的 O(N) 扫描降为 O(1)；
-     · 坏帧容错：单条损坏 payload 记告警跳过，绝不掐断整条 SSE。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -42,8 +31,6 @@ class StreamRecord:
 
 
 class StreamChannel:
-    """基于 Redis Stream 的有序事件流原语。"""
-
     def __init__(
         self,
         *,
@@ -67,7 +54,6 @@ class StreamChannel:
     async def next_seq(
         self, seq_key: str, *, floor: int = 0, key_pattern: str = "stream:seq"
     ) -> int:
-        """原子分配下一个单调序号（key 不存在时按 DB 水位 floor 初始化）。"""
         val = await self._scripts.run(
             _SCRIPT_NEXT_SEQ,
             keys=(seq_key,),
@@ -85,7 +71,6 @@ class StreamChannel:
         ttl_s: int | None = None,
         key_pattern: str = "stream:publish",
     ) -> str:
-        """单次往返完成 XADD（近似裁剪）与 EXPIRE 续期。"""
         async with self._commands.pipeline(transaction=False, key_pattern=key_pattern) as pipe:
             pipe.xadd(
                 stream_key,
@@ -108,10 +93,8 @@ class StreamChannel:
         decode: Callable[[Mapping[str, Any]], T] | None = None,
         key_pattern: str = "stream:tail",
     ) -> AsyncIterator[T | StreamRecord | None]:
-        """按序号持续消费事件流；心跳超时产出 None，永不因终态事件自行结束。"""
         last_id = "0-0"
 
-        # ★ 末尾快跳：大多数重连时客户端游标已在流尾，先看最后一条避免扫 10,000 条再全丢
         latest = await self._commands.xrevrange(
             stream_key, max="+", min="-", count=1, key_pattern=f"{key_pattern}:tip"
         )

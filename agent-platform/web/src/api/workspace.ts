@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 工作空间：一个人的全部文件（后端 {user}/files/）。路径一律相对工作空间的根，根目录是空串。
- *
- * ★ 和会话无关：会话只在建的时候选一个目录当工作目录（ThreadCreate.workspace_dir）。
- * ★ 上传、下载走 fetch：请求体 / 响应是文件原文，不是 JSON。
- */
 import { apiUrl, csrfHeaders, saveFile, toApiError } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -46,17 +40,14 @@ export function useWorkspaceSearch(q: string, hidden: boolean) {
   });
 }
 
-/** 一次请求最多带多少个路径（后端 schemas/workspace.py 的上限） */
 const BATCH = 500;
 
-/** 超过上限的分批，一批接一批 */
 async function inBatches<T>(all: string[], send: (part: string[]) => Promise<T>): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; i < all.length; i += BATCH) out.push(await send(all.slice(i, i + BATCH)));
   return out;
 }
 
-/** 把这些目录（或它们下面的目录）当工作目录的对话：改名、删除前给用户看 */
 export function useWorkspaceRefs(paths: string[]) {
   return useQuery({
     queryKey: [...KEY, "refs", ...paths],
@@ -67,16 +58,11 @@ export function useWorkspaceRefs(paths: string[]) {
   });
 }
 
-/** 这些目录里直接有哪些文件（不存在的目录当成空的）：上传前判断同名 */
 export async function fetchFilesIn(dirs: string[]): Promise<string[]> {
   const parts = await inBatches(dirs, (part) => http.post("/v1/workspace/files/in", { dirs: part }));
   return parts.flatMap((r) => r.paths);
 }
 
-/**
- * 预览站点的入口（与对话里的文件预览同一个站点，根是整个工作空间）。
- * ★ 后端空闲 1 小时才失效、每次访问都续期：50 分钟内复用同一个令牌。
- */
 export function useWorkspacePreview(enabled: boolean) {
   return useQuery({
     queryKey: [...KEY, "preview"],
@@ -87,7 +73,6 @@ export function useWorkspacePreview(enabled: boolean) {
   });
 }
 
-/** 改了文件之后：列表、占用都重取 */
 function useInvalidate() {
   const qc = useQueryClient();
   return () => void qc.invalidateQueries({ queryKey: KEY });
@@ -109,7 +94,6 @@ export function useMoveEntry() {
   });
 }
 
-/** 删一批文件、文件夹。分了批的话前面的可能已经删掉：失败也重取列表。 */
 export function useDeleteEntries() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -118,7 +102,6 @@ export function useDeleteEntries() {
   });
 }
 
-/** 上传一个文件到 path（覆盖同名）。onProgress 给 0–1：fetch 拿不到上传进度，用 XHR。 */
 export function uploadWorkspaceFile(path: string, file: File, onProgress?: (p: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -129,7 +112,6 @@ export function uploadWorkspaceFile(path: string, file: File, onProgress?: (p: n
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) return resolve();
-      // 错误信封的解包（含 5xx 一律「系统忙」）与其余接口同一套
       void toApiError(new Response(xhr.responseText, { status: xhr.status })).then((e) => reject(e));
     };
     xhr.onerror = () => reject(new Error("网络错误，上传没有完成"));
@@ -145,7 +127,6 @@ export function downloadWorkspaceFile(path: string): Promise<void> {
   return saveAs("/v1/workspace/files/download", path, path.split("/").pop() || "file");
 }
 
-/** 把一个文件夹打包成 zip 下载（不含隐藏文件）。path 为空 = 整个工作空间。 */
 export function downloadWorkspaceZip(path: string): Promise<void> {
   return saveAs("/v1/workspace/zip", path, `${path.split("/").pop() || "工作空间"}.zip`);
 }

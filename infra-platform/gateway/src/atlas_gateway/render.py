@@ -1,20 +1,3 @@
-"""ConfigRenderer：通过硬规则的路由表 → 宿主机上的 Nginx 配置。
-
-设计见 c4-model/apigateway/code-routing.html。
-
-输出目录（部署时就是 /etc/openresty/atlas）：
-  nginx.conf          主配置（systemd 用 -c 指向它）
-  sites.conf          每个站点一个 server；80 跳转与 ACME；443 拒绝未知域名；本机监控端口
-  atlas-routes.conf   Atlas 站点的白名单 location
-  errors.conf         网关自己的错误 → JSON（请求体太大、连不上、超时）
-  vars.conf           网关自己的变量的默认值（每个 server include）
-  proxy/*.conf        转发档位、公共转发头、身份头
-  gateway.json        给 Lua 的设置：每条路由的属性、JWT、公钥集、封禁策略
-  lua/atlas_gw/*.lua  Lua 模块（从包里拷过去，输出目录自成一体）
-
-只在部署和 CI 里跑；出错只会让发布失败，不影响线上流量。
-"""
-
 from __future__ import annotations
 
 import json
@@ -29,8 +12,6 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from .model import FORBIDDEN_SEGMENTS, AuthMode, RouteTable
 from .paths import plan
 
-#: 所有站点进 location 之前清掉的请求头：内网身份头 + 运营接口的签名头。
-#: 逐个列出，不用 X-Ops-* 通配符（会误伤以后合法的同前缀头）
 SCRUB_HEADERS = (
     "X-Uid",
     "X-Tenant-Id",
@@ -43,8 +24,6 @@ SCRUB_HEADERS = (
     "X-Ops-Operation",
 )
 
-#: 经 error_page 转成 JSON 的错误：进了 location 之后 Nginx 自己产生的（请求体太大、连不上、超时）。
-#: 5xx 一律「系统忙」，原因看网关日志。边界的 400 / 404 在 server 级直接回 JSON，不在这里
 _ERRORS = (
     (413, "PAYLOAD_TOO_LARGE", "上传的内容太大"),
     (500, "GATEWAY_ERROR", "系统忙不过来了，请稍后再试"),
@@ -55,7 +34,6 @@ _ERRORS = (
 
 
 def error_body(code: str, message: str, request_id: str = "$request_id") -> str:
-    """{code, message, details, request_id}：和各服务的错误一个形状。"""
     return json.dumps(
         {
             "code": code,
@@ -87,13 +65,10 @@ def _env() -> Environment:
 
 
 class ConfigRenderer:
-    """路由表 → OpenResty 的配置文件。先过 SafetyRules 再渲染。"""
-
     def __init__(self, table: RouteTable) -> None:
         self.table = table
 
     def lua_settings(self) -> dict[str, Any]:
-        """gateway.json：Lua 只读路由的属性，不比路径前缀（规则见 code-auth.html）。"""
         s = self.table.settings
         redis = s.ban.redis_target()
         return {
@@ -139,7 +114,6 @@ class ConfigRenderer:
         install_dir: str,
         tls_hosts: set[str] | None = None,
     ) -> list[Path]:
-        """写出全部配置文件，返回写了哪些。tls_hosts：只为这些站点生成 443（证书没签好时）。"""
         env = _env()
         s = self.table.settings
         tls_sites = [
@@ -164,7 +138,7 @@ class ConfigRenderer:
         def write(name: str, text: str, *, secret: bool = False) -> None:
             path = out / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            if secret:  # 先建好只有自己能读的文件，再写内容
+            if secret:
                 path.unlink(missing_ok=True)
                 path.touch(mode=0o600)
             path.write_text(text, encoding="utf-8")
@@ -182,7 +156,6 @@ class ConfigRenderer:
         for f in sorted(proxy_dir.iterdir(), key=lambda p: p.name):
             if f.name.endswith(".conf"):
                 write(f"proxy/{f.name}", f.read_text(encoding="utf-8"))
-        # 可能带着 Redis 的密码；OpenResty 的 master（root）在 init_by_lua 里读它，worker 不读
         settings = json.dumps(self.lua_settings(), ensure_ascii=False, indent=2) + "\n"
         write("gateway.json", settings, secret=True)
 

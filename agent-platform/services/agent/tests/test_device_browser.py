@@ -1,13 +1,3 @@
-"""本机浏览器 · 平台这一头（c4-model/agent/browser/design-browser-device.html）。
-
-Agent 服务的设备宿主（DeviceBrowserHost）、接管台、画面 → 真的设备网关（uvicorn、Redis 15）→ 真的
-连接器（本机浏览器组件）。电脑上的守护和画面服务换成替身：守护的命令记下来，画面服务是一个本机的
-Unix 套接字。设备归属在内存里的假数据库。
-
-确保只核对（在线、装了组件、本机允许查看画面）· 开关接管窗口经连接器 · 交还不存登录态 ·
-画面经画面流原样转发 · 用不了的原因说清楚 · CLI 的 request_takeover（tool.call）在线等。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -85,8 +75,6 @@ class FakeLauncher:
 
 
 class FakeDaemon:
-    """电脑上的 atlas-browserd：记下命令；第 1 块属于对话 SCREEN。"""
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.clipboard = ""
@@ -152,7 +140,6 @@ async def running(**browser: Any) -> AsyncIterator[Env]:
     serve = asyncio.create_task(server.serve())
     while not server.started:
         await asyncio.sleep(0.01)
-    # ★ AF_UNIX 路径不能太长（macOS 104 字节）：连接器的家目录放在 /tmp 下的短路径
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="db-") as tmp:
         root = Path(tmp)
         paths = Paths(root / ".atlas")
@@ -212,18 +199,15 @@ async def devices() -> AsyncIterator[None]:
     yield
 
 
-# ═══════════════════════════════════ 接管窗口、剪贴板、状态 ═══════════════════════════════════
-
-
 async def test_takeover_window_opens_and_closes_on_the_computer(devices: None) -> None:
     async with running() as env, get_sessionmaker()() as session:
         host = DeviceBrowserHost(session, env.gateway())
         thread = env.thread()
         screen = str(thread.sandbox_thread_id)
-        assert await host.running(thread) is False  # 浏览器还没起来：头部不显示「浏览器」
+        assert await host.running(thread) is False
         opened = await host.open_takeover(thread, "a1b2", "https://www.zhipin.com/web/user/")
         assert opened == {"target": "T1", "reused": False}
-        assert env.launcher.running  # 浏览器没在跑就由连接器先拉起
+        assert env.launcher.running
         assert await host.running(thread) is True
         await host.clipboard_set(thread, "验证码 6 位")
         assert await host.clipboard_get(thread) == "验证码 6 位"
@@ -236,7 +220,7 @@ async def test_takeover_window_opens_and_closes_on_the_computer(devices: None) -
         "--screen",
         screen,
     )
-    assert ("takeover", "close", "a1b2") in env.daemon.calls  # 只关窗口：没有 --out，不导出
+    assert ("takeover", "close", "a1b2") in env.daemon.calls
 
 
 @pytest.mark.parametrize(
@@ -264,9 +248,6 @@ async def test_someone_elses_computer_is_refused(devices: None) -> None:
         with pytest.raises(DeviceBrowserUnavailable) as caught:
             await host.ensure(env.thread(created_by_uuid=uuid4()))
         assert caught.value.reason is DeviceUnavailable.NOT_OWNER
-
-
-# ═══════════════════════════════════ 交还 ═══════════════════════════════════
 
 
 class Approvals:
@@ -311,9 +292,6 @@ async def test_hand_back_closes_the_window_and_saves_no_login(devices: None) -> 
         {"id": approval_id, "decision": "approved", "by": OWNER, "note": "登录好了"}
     ]
     assert ("takeover", "close", str(approval_id)) in env.daemon.calls
-
-
-# ═══════════════════════════════════ 画面 ═══════════════════════════════════
 
 
 async def test_view_flows_through_the_view_stream(devices: None) -> None:
@@ -388,12 +366,7 @@ async def test_view_of_a_conversation_that_never_used_the_browser(devices: None)
     assert (closed["code"], closed["reason"]) == (4404, "这个对话还没用过浏览器")
 
 
-# ═══════════════════════════════════ CLI 的 request_takeover ═══════════════════════════════════
-
-
 class OnlineApprovals:
-    """在线等的审批替身：第一次登记为 pending，wait 时等测试做决定。"""
-
     def __init__(self) -> None:
         self.registered: list[dict[str, Any]] = []
         self.decision = asyncio.get_running_loop().create_future()
@@ -432,7 +405,7 @@ async def test_cli_request_takeover_waits_online_and_returns_the_tool_result() -
     assert data["args"]["url"] == "https://www.zhipin.com/"
     assert approvals.registered[0]["kind"] == "takeover"
     await asyncio.sleep(0.05)
-    assert not call.done()  # 一直等，不设期限
+    assert not call.done()
     approvals.decision.set_result("approved")
     result = await call
     assert result["isError"] is False and "用户已在浏览器里操作完并交还" in result["content"]

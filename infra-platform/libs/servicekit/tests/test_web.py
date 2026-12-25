@@ -1,5 +1,3 @@
-"""应用最外层：请求号、访问日志、指标、错误翻译。"""
-
 from __future__ import annotations
 
 import logging
@@ -154,7 +152,6 @@ def test_the_status_says_whether_retrying_helps() -> None:
     assert (pool.status_code, pool.json()["code"]) == (503, "DB_BUSY")
     assert pool.headers["retry-after"] == "2"
     assert client.get("/raise/down").json()["code"] == "DEPENDENCY_UNAVAILABLE"
-    # 说的是用户该怎么办的 5xx：原话给用户
     queueing = client.get("/raise/queueing")
     assert queueing.json()["message"] == "这个库正忙，几秒后再试"
     assert queueing.headers["retry-after"] == "3"
@@ -184,7 +181,6 @@ def test_plain_http_exceptions_use_the_same_format() -> None:
 def test_an_unregistered_code_or_status_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     said: list[str] = []
     monkeypatch.setattr(ErrorCatalog, "report", said.append)
-    # 照常回给调用方，只是让人知道漏登记了
     unknown = build(catalog=ErrorCatalog()).get("/raise/taken")
     assert unknown.status_code == 409 and unknown.json()["code"] == "NAME_TAKEN"
     build(catalog=ErrorCatalog({"NAME_TAKEN": (400, "已经有同名的")})).get("/raise/taken")
@@ -204,7 +200,6 @@ def test_the_api_description_lists_what_can_go_wrong() -> None:
     created = document["paths"]["/v1/boards"]["post"]["responses"]
     failed = created["default"]["content"]["application/json"]["schema"]
     assert failed == {"$ref": "#/components/schemas/ErrorBody"}
-    # 框架默认写的那种 422 不是实际回的格式
     assert "422" not in created and "HTTPValidationError" not in schemas
 
 

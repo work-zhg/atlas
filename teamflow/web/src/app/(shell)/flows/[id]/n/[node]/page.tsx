@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 步骤页（后端叫节点）：大部分时间是和数字员工的对话，所以对话占满；顶部是步骤条、谁负责和几个按钮——
- * 工作空间 · 交付 · 评审记录 · 提交评审，点了从右边拉出抽屉，用完关掉（工作空间照 Agent 平台的文件抽屉）。
- *
- * ★ 轮到我评审：评审卡片固定在对话上方（能收起），审完就没了。
- * ★ 对话组件直连 Agent 平台：看对话、回答提问、审批、停止都不经 TeamFlow；
- *   只有开新一轮（负责人下指令）经 TeamFlow（submitRun），TeamFlow 记下 run 和步骤的对应。
- * ★ 系统发的开工说明、退回意见、继续说明画成卡片（按 run 认，见 instructions），不当成谁说的话。
- * ★ 只有负责人、步骤在进行中才能下指令；其余时候对话只读（卡片也只读）。
- * ★ 页面上不再有「暂停数字员工」（后端叫接管）的入口；已经被接管的步骤仍显示谁暂停了，负责人可以让它继续。
- */
 import { usePathParams } from "@atlas/site";
 import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,7 +27,6 @@ export default function StepPage() {
   const { proc, events, nameOf, agentOf } = useFlow(id);
   const detail = useNode(id, nid);
   const qc = useQueryClient();
-  // 关抽屉时内容留着（关的动画里不闪空），下次打开换内容
   const [drawer, setDrawer] = useState<DrawerKey>("space");
   const [opened, setOpened] = useState(false);
   const show = (k: DrawerKey) => {
@@ -191,7 +179,6 @@ function useNodeAction(process: ProcessDetail, node: ProcessNode) {
   return { busy, act };
 }
 
-/** 暂停中：负责人改完留一句话、让它继续；别人只看到谁暂停了 */
 function Paused({ process: p, node, nameOf, agent }: { process: ProcessDetail; node: ProcessNode; nameOf: (id: string | null | undefined) => string; agent: string | null }) {
   const { busy, act } = useNodeAction(p, node);
   const [note, setNote] = useState("");
@@ -230,12 +217,6 @@ function Paused({ process: p, node, nameOf, agent }: { process: ProcessDetail; n
   );
 }
 
-/**
- * 系统发给数字员工的话怎么给人看（TeamFlow 走查 2026-12-16 #4）：
- *   开工说明（kickoff）  不显示 —— 是给数字员工的，人要的信息步骤页别处都有
- *   这一轮的要求（revise） 一行：第 N 轮 · 退回意见（只显示人写的那句，不摊开拼好的整段指令）
- *   继续说明（handback）  本来就是人写的话，照普通消息显示
- */
 function RoundLine({ round, note }: { round: number; note: string | null }) {
   return (
     <div className="syscard">
@@ -266,7 +247,6 @@ function Conversation({
   const thread = node.session.thread_id;
   const mine = node.i_am_executor;
 
-  // 数字员工写了文件、或这一轮结束了：刷新文件列表（交付页签）。TeamFlow 的事件里没有「写了文件」
   const seen = useRef({ running: false, files: 0 });
   const onStreamState = useCallback(
     (st: ConversationStreamState) => {
@@ -278,20 +258,17 @@ function Conversation({
     [qc, p.id],
   );
 
-  // 开新一轮经 TeamFlow：它记下 run 和步骤的对应，幂等键就是对话组件给的那个
   const submitRun = useMemo<SubmitRun>(
     () => async (input) => {
       const r = await api.post(`/processes/${p.id}/nodes/${node.id}/messages`, {
         content: input.content,
         idempotency_key: input.idempotencyKey,
       });
-      // 对话组件只用到 run 已经开了；消息号、状态由它自己从会话流里取
       return { run_id: r.run_id, message_id: "", status: "queued" };
     },
     [p.id, node.id],
   );
 
-  // 系统发的话：按 run 认（指令记了它开的 run，对话组件告诉我们每条消息开的 run）
   const instructions = detail?.instructions;
   const renderUserMessage = useMemo(() => {
     const byRun = new Map((instructions ?? []).filter((i) => i.run_id).map((i) => [i.run_id!, i]));

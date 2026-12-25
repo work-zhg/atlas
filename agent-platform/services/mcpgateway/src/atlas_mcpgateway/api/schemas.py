@@ -1,11 +1,3 @@
-"""管理接口与内部接口的请求 / 响应。
-
-★ 内部接口（/internal/*）是给 Atlas 的契约：Atlas 侧有一份对应的解析（providers/mcp/gateway.py），
-  改字段要两边一起改。
-★ 上游凭据不回显：只给类型、不保密的字段和「••••末 4 位」。
-★ Key 原文：用户 Key 只在申请、重置时返回一次（KeySecretOut）；智能体 Key 只有内部接口返回。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,11 +12,7 @@ from ..db.models import KeyStatus, KeyType, ToolStatus, Visibility
 from ..upstream.credentials import CredentialType
 from ..upstream.kinds import Effect, GrpcStream, ServiceKind
 
-#: 当前用户的 Key 能用到什么。public 公开服务 / all 服务级 / tools 工具级 / none 没有授权 /
-#: no_key 还没有用户 Key
 type MyScope = Literal["public", "all", "tools", "none", "no_key"]
-
-# ───────────────────────────── 服务
 
 
 class CredentialIn(BaseModel):
@@ -44,7 +32,6 @@ class DiscoverIn(BaseModel):
     kind: ServiceKind
     connection: dict[str, Any]
     credential: CredentialIn = CredentialIn()
-    #: gRPC 上传的描述文件：base64 编码的 FileDescriptorSet
     descriptor: str | None = None
 
 
@@ -54,7 +41,6 @@ class ServiceIn(DiscoverIn):
     description: str = ""
     visibility: Visibility = "private"
     pass_identity: bool = True
-    #: REST：操作（「GET /path」）；gRPC：方法（「包.服务/方法」）。MCP 代理不用挑
     selected: list[str] = []
 
 
@@ -91,7 +77,6 @@ class ProvisionIn(BaseModel):
 
 class ProvisionOut(BaseModel):
     name: str
-    #: False = 这个名字的服务已经有了（租户自己的或平台服务），没有改它
     created: bool
 
 
@@ -123,7 +108,6 @@ class CredentialOut(BaseModel):
     token_url: str | None = None
     scope: str | None = None
     cert: str | None = None
-    #: 「••••末 4 位」；没有为 None
     hint: str | None = None
 
 
@@ -154,26 +138,22 @@ class ServiceOut(BaseModel):
     tool_count: int
     active_tool_count: int
     my: MyAccessOut = MyAccessOut()
-    #: 平台服务（例如知识库）：所有租户可见，只能由运维命令行修改
     platform: bool = False
 
 
 class ToolOut(BaseModel):
     name: str
-    #: 模型看到的名字（服务名__工具名）；不合规时为空
     model_name: str | None
     description: str
     input_schema: dict[str, Any]
     annotations: dict[str, Any] | None
     effect: Effect
-    #: REST / gRPC 的映射；MCP 代理为 None
     mapping: dict[str, Any] | None
     status: ToolStatus
     issues: list[str]
     digest: str
     changed_at: datetime | None
     previous: dict[str, Any] | None
-    #: 能被调用：没停用、没删除、定义合规
     callable: bool
 
 
@@ -189,7 +169,6 @@ class ToolBriefOut(BaseModel):
 class ServiceDetailOut(ServiceOut):
     tools: list[ToolOut] = []
     removed_tools: list[str] = []
-    #: 当前用户能不能改服务定义 / 能不能授权
     can_manage: bool = False
     can_assign: bool = False
 
@@ -202,20 +181,16 @@ class DiscoveredToolOut(BaseModel):
     description: str
     effect: Effect
     input_schema: dict[str, Any]
-    #: REST：「GET /path」；gRPC：「包.服务/方法」；MCP：工具名
     label: str
-    #: gRPC 才有
     stream: GrpcStream | None = None
     unsupported: str | None = None
     issues: list[str] = []
-    #: 重新导入时：服务里已经有同名的工具
     exists: bool = False
 
 
 class DiscoveredOut(BaseModel):
     kind: ServiceKind
     tools: list[DiscoveredToolOut]
-    #: gRPC：描述里的服务
     services: list[str] = []
 
 
@@ -229,7 +204,6 @@ class ToolIn(BaseModel):
 class ToolPatch(BaseModel):
     description: str | None = None
     effect: Effect | None = None
-    #: 只有 REST 能改映射
     mapping: dict[str, Any] | None = None
 
 
@@ -255,9 +229,6 @@ class TryOut(BaseModel):
 class TestOut(BaseModel):
     ok: bool
     detail: str
-
-
-# ───────────────────────────── 授权
 
 
 class KeyRefOut(BaseModel):
@@ -311,26 +282,19 @@ class ServiceScopeOut(BaseModel):
     tools: list[str] = []
 
 
-# ───────────────────────────── API Key
-
-
 class KeyOut(BaseModel):
     id: UUID
     key_type: KeyType
-    #: 用户 Key 的持有人
     user_uid: UUID | None
     client_type: str | None
     client_code: str | None
     name: str
-    #: 用户中心里的主体：授权授给它，网关判权时作 X-Auth-Uid
     subject_uid: UUID
-    #: 掩码。★ 不返回原文
     masked: str
     status: KeyStatus
     created_by: str
     created_at: datetime
     rotated_at: datetime
-    #: 这把 Key 在私有服务上的权限（列表页显示；取不到时为空）
     grants: list[ServiceScopeOut] = []
 
 
@@ -340,7 +304,6 @@ class KeyPageOut(BaseModel):
 
 
 class KeySecretOut(KeyOut):
-    #: 原文：只在申请、重置用户 Key 时返回这一次
     secret: str
 
 
@@ -348,16 +311,12 @@ class ClientKeyIn(BaseModel):
     client_type: str = Field(min_length=1, max_length=64)
     client_code: str = Field(min_length=1, max_length=128)
     name: str = Field(default="", max_length=200)
-    #: 用户中心主体的负责人（人）。缺省 = 当前操作人
     owner_uid: UUID | None = None
 
 
 class ClientTypeOut(BaseModel):
     code: str
     apps: list[str]
-
-
-# ───────────────────────────── 内部接口（给 Atlas）
 
 
 class MetadataToolOut(BaseModel):
@@ -369,9 +328,7 @@ class MetadataToolOut(BaseModel):
     read_only: bool
     effect: Effect
     digest: str
-    #: 不能用的原因（含「已停用」）。非空 = Atlas 里不可选、不可调
     issues: list[str]
-    #: 沿用 Atlas 的复核状态取值：没有复核了，只剩能用 / 不能用
     status: Literal["ok", "invalid"]
     changed_at: datetime | None
     previous: dict[str, Any] | None
@@ -384,11 +341,8 @@ class MetadataServiceOut(BaseModel):
     kind: ServiceKind
     visibility: Visibility
     enabled: bool
-    #: 平台登记的（全平台一份，任何有效的 Key 都能用），不是这个租户的
     platform: bool
-    #: ★ 没有复核了，恒为 False（Atlas 据此不再按复核结论判断）
     review_required: bool = False
-    #: ★ 超时属于流量治理（通用组件，单独设计），这里恒为 None
     call_timeout_s: float | None = None
     fetched_at: datetime | None
     fetch_error: str | None
@@ -406,13 +360,11 @@ class InternalClientKeyIn(BaseModel):
     client_type: str = Field(min_length=1, max_length=64)
     client_code: str = Field(min_length=1, max_length=128)
     name: str = Field(default="", max_length=200)
-    #: 用户中心主体的负责人（人，Atlas 给智能体的负责人）。创建时必填
     owner_uid: UUID | None = None
 
 
 class UsableServiceOut(BaseModel):
     name: str
-    #: 这把 Key 能用的工具（已去掉停用、不合规的）
     tools: list[str]
 
 
@@ -421,12 +373,9 @@ class MeOut(BaseModel):
 
     uid: str
     can_manage: bool
-    #: 是所有者的服务名；owns_all 时不逐个列
     owned_services: list[str]
     owns_all: bool
-    #: 有没有自己的用户 Key
     has_key: bool
-    #: 给外部客户端用的地址；没配公网地址为空
     public_url: str | None
 
 
@@ -441,8 +390,6 @@ class InternalClientKeyOut(BaseModel):
     client_code: str
     name: str
     status: KeyStatus
-    #: 原文；停用时为 None
     key: str | None = None
     key_uid: UUID
-    #: 这把 Key 此刻能访问的服务（公开 + 授给它的）和其中能用的工具（可以为空：都停用了）
     servers: list[UsableServiceOut] = []

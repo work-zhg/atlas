@@ -1,5 +1,3 @@
-"""浏览器的接口（c4-model/agent/browser/design-browser.html）：接管、我的登录、浏览器状态。"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -16,7 +14,6 @@ class TakeoverNote(BaseModel):
 
 
 class TakeoverLoginOut(BaseModel):
-    #: 这次登录的站点存下来了没有（存失败也照样交还）
     saved: bool
     sites: list[str] = []
 
@@ -25,7 +22,6 @@ class TakeoverOut(BaseModel):
     approval_id: UUID
     run_id: UUID
     thread_id: UUID
-    #: 打开：opened；交还：approved；不处理：rejected
     status: Literal["opened", "approved", "rejected"]
     login: TakeoverLoginOut | None = None
 
@@ -35,7 +31,6 @@ class BrowserLoginOut(BaseModel):
 
     site: str
     captured_at: datetime
-    #: 导出时所在的会话
     captured_from: UUID | None = None
     expires_at: datetime | None = None
     expired: bool

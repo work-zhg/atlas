@@ -1,17 +1,3 @@
-"""沙箱组件的装配：按配置把基座、通用供给和三个业务领域装在一起（组合根用）。
-
-    lifecycle_servers   lifecycle server 实例：sbx、cli，部署了评测档时还有 bench
-                        （名字 = 模板绑定的 server）
-    SandboxComponent    一组装好的对象：runtime、exec、channels、egress、provisioning、native、
-                        pods、ledger
-
-★ 构造不做 IO：哪里有 Redis 客户端就在哪里装一份（一段 run、一次维护、一个请求）。进程内的缓存
-  （供给的 by_biz、execd 的地址）跟着各自的生命周期走。
-★ 通用供给在这里登记两种业务类型（NATIVE、CLI_AGENT）：供给不认识它们，业务领域的服务也不直接调
-  自己的种类。
-★ 每人配额、镜像白名单读运行期配置（params.py），每次分配 / 准入时查库，改了不用重启。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -106,7 +92,6 @@ class SandboxComponent:
         egress = OpenSandboxEgress(
             runtime, ready_timeout_s=settings.cli_ready_timeout_s, transport=transport
         )
-        # 配额和镜像白名单是运行期配置：每次分配 / 准入时现取，默认值是同名的部署配置
         config = RuntimeConfig(settings, sessions)
 
         async def quota() -> QuotaPolicy:
@@ -115,7 +100,6 @@ class SandboxComponent:
         capacity = CapacityService(config)
 
         async def tenant_quota() -> TenantQuotaCheck:
-            # 份额配置在打开供给事务之前读，事务里只锁行、数数（capacity.py）
             limits = await capacity.limits()
 
             async def check(session: AsyncSession, user: UUID) -> str | None:

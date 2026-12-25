@@ -1,8 +1,3 @@
-"""GET /v1/me：当前管理员（网关写的身份 + 用户中心里的授权）。
-
-401 = 没登录；403 NOT_KMS_ADMIN = 没开通。
-"""
-
 from __future__ import annotations
 
 from fastapi import APIRouter
@@ -15,7 +10,6 @@ router = APIRouter(prefix="/v1", tags=["me"])
 
 class MeOut(AdminOut):
     rotation_days: int
-    #: 计划销毁可以选几天：最少、最多
     destroy_days: tuple[int, int]
     max_plaintext: int
 

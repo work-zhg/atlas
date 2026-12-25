@@ -31,14 +31,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def _pk_name(table: str) -> str:
-    """skill_audit 的主键还叫 pk_config_audit（c0004 由 config_audit 改名而来）。"""
     name = sa.inspect(op.get_bind()).get_pk_constraint(table)["name"]
     assert name, f"{table} 没有主键"
     return str(name)
 
 
 def _add_row_keys(table: str, *, rename_id: bool) -> None:
-    """自增 id 当主键，uuid 是逻辑主键。rename_id：原来的 uuid 主键改名 uuid，值不变。"""
     op.drop_constraint(_pk_name(table), table, type_="primary")
     if rename_id:
         op.alter_column(table, "id", new_column_name="uuid")
@@ -64,12 +62,10 @@ def _add_updated_at(table: str, source: str) -> None:
 
 
 def upgrade() -> None:
-    # ── skill
     _add_row_keys("skill", rename_id=False)
     _add_updated_at("skill", "created_at")
     op.create_unique_constraint("uq_skill_tenant_uuid_slug", "skill", ["tenant_uuid", "slug"])
 
-    # ── skill_version：slug → skill_uuid
     _add_row_keys("skill_version", rename_id=True)
     op.add_column("skill_version", sa.Column("skill_uuid", sa.Uuid(), nullable=True))
     op.execute(
@@ -92,17 +88,14 @@ def upgrade() -> None:
     )
     op.create_index("ix_skill_version_skill_uuid_status", "skill_version", ["skill_uuid", "status"])
 
-    # ── skill_audit：at → created_at（ix_skill_audit_target 跟着列改名）
     _add_row_keys("skill_audit", rename_id=True)
     op.alter_column("skill_audit", "at", new_column_name="created_at")
     _add_updated_at("skill_audit", "created_at")
 
-    # ── market_skill
     _add_row_keys("market_skill", rename_id=False)
     _add_updated_at("market_skill", "created_at")
     op.create_unique_constraint("uq_market_skill_slug", "market_skill", ["slug"])
 
-    # ── market_skill_version：slug → market_skill_uuid
     _add_row_keys("market_skill_version", rename_id=True)
     op.add_column(
         "market_skill_version", sa.Column("created_at", sa.DateTime(timezone=True), nullable=True)
@@ -137,7 +130,6 @@ def _drop_row_keys(table: str, *, rename_back: bool) -> None:
 
 
 def downgrade() -> None:
-    # ── market_skill_version
     op.add_column("market_skill_version", sa.Column("slug", sa.String(63), nullable=True))
     op.execute(
         "UPDATE market_skill_version v SET slug = s.slug FROM market_skill s"
@@ -155,19 +147,16 @@ def downgrade() -> None:
         "uq_market_skill_version_slug_version", "market_skill_version", ["slug", "version"]
     )
 
-    # ── market_skill
     op.drop_constraint("uq_market_skill_slug", "market_skill", type_="unique")
     op.drop_column("market_skill", "updated_at")
     _drop_row_keys("market_skill", rename_back=False)
     op.create_primary_key("pk_market_skill", "market_skill", ["slug"])
 
-    # ── skill_audit
     op.drop_column("skill_audit", "updated_at")
     op.alter_column("skill_audit", "created_at", new_column_name="at")
     _drop_row_keys("skill_audit", rename_back=True)
     op.create_primary_key("pk_config_audit", "skill_audit", ["id"])
 
-    # ── skill_version
     op.drop_index("ix_skill_version_skill_uuid_status", table_name="skill_version")
     op.drop_index("uq_skill_version_pending", table_name="skill_version")
     op.drop_constraint("uq_skill_version_skill_uuid_version", "skill_version", type_="unique")
@@ -184,7 +173,6 @@ def downgrade() -> None:
     )
     op.create_index("ix_skill_version_slug_status", "skill_version", ["slug", "status"])
 
-    # ── skill
     op.drop_constraint("uq_skill_tenant_uuid_slug", "skill", type_="unique")
     op.drop_column("skill", "updated_at")
     _drop_row_keys("skill", rename_back=False)

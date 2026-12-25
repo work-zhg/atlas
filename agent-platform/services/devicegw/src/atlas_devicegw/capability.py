@@ -1,16 +1,3 @@
-"""会话登记与能力代理（c4-model/agent/devicegw/code-devicegw-capability.html）。
-
-    SessionRegistry   Agent 服务每轮登记一个会话的真实上游和启动参数，换回会话令牌和网关上的地址
-    CapabilityProxy   本机 CLI 拿会话令牌来调模型、MCP、知识库：认令牌 → 换凭据 → 流式转发
-    HeaderPolicy      改请求头只写这一处
-    StreamForwarder   流式转发，两个方向都不缓冲
-
-★ 真实凭据只在这里，从不交给设备：智能体的 Key 是它所有使用者共用的，放到个人电脑上就等于交出去了。
-★ 会话令牌整个 CLI 会话不变（CLI 启动时读一次），上游每轮整份覆盖：换 Key、收回授权不用重启 CLI。
-★ 令牌原文存在登记里：连接器重启后要重新拉起 bridge，下一次开会话流还得把它放进启动参数。登记里本来
-  就存着比它更敏感的真实凭据，二者同等保护（只在集群内的 Redis，有过期）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -32,8 +19,6 @@ logger = logging.getLogger(__name__)
 
 
 class SessionRegistry:
-    """★ 对外地址用的时候才从 settings 读（系统参数）：改了以后，下一轮登记换成新地址。"""
-
     def __init__(self, store: BindingStore, settings: GatewaySettings) -> None:
         self._store = store
         self._settings = settings
@@ -50,7 +35,6 @@ class SessionRegistry:
         launch: dict[str, Any],
         upstreams: list[Upstream],
     ) -> SessionGrant:
-        """登记本轮能力。没有登记（或换了设备）就生成会话令牌；有就沿用，整份覆盖上游和启动参数。"""
         binding = await self._store.by_thread(thread)
         if binding is None or not binding.same_place(device, owner):
             if binding is not None:
@@ -75,12 +59,6 @@ class SessionRegistry:
 
 
 class HeaderPolicy:
-    """设备带来的认证和身份一律去掉，换上上游的真实凭据。
-
-    身份由 Agent 服务登记时写进上游的请求头。
-    """
-
-    #: 设备不能带进来的：认证、身份、逐跳的
     STRIP = frozenset(
         {
             "authorization",
@@ -104,7 +82,6 @@ class HeaderPolicy:
             "upgrade",
         }
     )
-    #: 回给设备时去掉的（逐跳的；长度由流式响应重新决定）
     STRIP_BACK = frozenset({"connection", "keep-alive", "transfer-encoding", "content-length"})
 
     @classmethod
@@ -128,16 +105,12 @@ def _bearer(request: Request) -> str | None:
 
 
 class StreamForwarder:
-    """流式转发：请求体、响应体都不缓冲 —— 模型逐字输出、MCP 的 SSE 原样实时传回；客户端断开就取消
-    上游请求（响应关掉时 aclose）。"""
-
     def __init__(self, client: httpx.AsyncClient) -> None:
         self._client = client
 
     async def forward(
         self, request: Request, url: str, headers: dict[str, str]
     ) -> StreamingResponse:
-        """连不上上游抛 httpx.HTTPError。"""
         outbound = self._client.build_request(
             request.method, url, headers=headers, content=request.stream()
         )
@@ -166,9 +139,6 @@ class CapabilityProxy:
         if upstream is None:
             return _error(404, "NOT_FOUND", f"这个会话没有上游 {upstream_id}")
         if path and not _sent_as_is(path):
-            # ★ httpx 会改写路径：上游地址是 …/mcp/serpapi 时，../../internal（或 ..%3f、..%23
-            #   解码后的 ..? ..#）就出了这个上游的范围，带着换上的真实凭据和身份去调同一台主机上的
-            #   别的接口
             return _error(400, "BAD_PATH", "路径里不能有点段、? 或 #")
         await self._store.touch(binding)
         target = upstream.url if not path else upstream.url.rstrip("/") + "/" + path
@@ -183,14 +153,9 @@ class CapabilityProxy:
 
 
 def _sent_as_is(path: str) -> bool:
-    """httpx 会不会原样发出这个路径（path 是解码后的、不带开头的 /）。
-
-    ★ 只认一条：发出去的路径就是收到的那个。点段被规整、? # 之后被当成查询串和片段、%2f 被当成 /，
-      都是改写，一律不转发（不逐个列举危险字符）。
-    """
     try:
         url = httpx.URL(f"http://upstream/{path}")
-    except httpx.InvalidURL:  # 换行等控制字符
+    except httpx.InvalidURL:
         return False
     return url.path == f"/{path}" and not url.query and not url.fragment
 

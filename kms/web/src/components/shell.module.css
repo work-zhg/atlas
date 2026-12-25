@@ -1,5 +1,3 @@
-/* kms-ui 骨架：顶部一级菜单 + 内容区（没有左侧二级菜单）。顶栏与运营中心的 shell.module.css 同一套 */
-
 .app {
   height: 100vh;
   display: flex;

@@ -1,7 +1,3 @@
-/**
- * 知识库服务（atlas-knowledge）的接口。形状由后端生成（@atlas/api-types/knowledge），这里只起页面上用的
- * 名字；通讯录走 Agent 服务（它转发用户中心）。
- */
 import type {
   DatasetBody,
   DatasetOut,
@@ -45,7 +41,6 @@ export type {
   GrantInfo as KbGrant,
   KnowledgeMetaOut as Meta,
   KnowledgeSetOut as KnowledgeSet,
-  /** 库级权限 = 用户中心数据权限（AtlasKnowledgeBase） */
   LevelName as KbLevel,
   ParseReportOut as ParseReport,
   ProcessRules,
@@ -61,7 +56,6 @@ export type {
 } from "@atlas/api-types/knowledge";
 export type { DirectoryDeptOut as DirDept, DirectoryUserOut as DirUser } from "@atlas/api-types/agent";
 
-/** 解析警告（没有就是空数组）：控制台在文档列表、详情里标出来 */
 export function parseWarnings(d: Pick<DocumentOut, "parse_report">): string[] {
   return d.parse_report?.warnings ?? [];
 }
@@ -94,11 +88,10 @@ export function useKnowledgeSet(id: string) {
   return useQuery({
     queryKey: k.set(id),
     queryFn: () => knowledgeHttp.get(`/v1/knowledge-sets/${id}`),
-    enabled: !!id, // 没归到知识集里的库没有这个编号
+    enabled: !!id,
   });
 }
 
-/** 知识集里我能读的库：一页页取全（原先固定取 100 个，多出来的看不到；多人验证 2026-12-14 #16） */
 export function useDatasets(setId: string) {
   return useQuery({
     queryKey: [...k.datasets, setId],
@@ -114,7 +107,6 @@ export function useDatasets(setId: string) {
   });
 }
 
-/** 我能往里传文档的库（跨知识集）：知识库首页的「上传文档」从这里选 */
 export function useWritableDatasets(enabled = true) {
   return useQuery({
     queryKey: [...k.datasets, "writable"],
@@ -140,7 +132,6 @@ export function useDocuments(id: string, params: { page: number; keyword?: strin
     queryKey: [...k.documents(id), params],
     queryFn: () =>
       knowledgeHttp.get(`/v1/datasets/${id}/documents`, { ...params, limit: PAGE_SIZE }),
-    // 有文档在入库就轮询（同 Dify 的入库进度）
     refetchInterval: (q) =>
       q.state.data?.data.some((d) => ["waiting", "parsing", "splitting", "indexing"].includes(d.indexing_status))
         ? 2000
@@ -148,7 +139,6 @@ export function useDocuments(id: string, params: { page: number; keyword?: strin
   });
 }
 
-/** 在我能读的全部库里按文件名找文档（最新上传的在前，最多 20 份） */
 export function useDocumentSearch(keyword: string) {
   return useQuery({
     queryKey: ["kb", "document-search", keyword] as const,
@@ -191,11 +181,10 @@ export function useRetrieval(id: string | undefined) {
     queryKey: k.retrieval(id ?? ""),
     queryFn: () => knowledgeHttp.get(`/v1/retrievals/${id}`),
     enabled: !!id,
-    staleTime: Infinity, // 检索记录不会变
+    staleTime: Infinity,
   });
 }
 
-/** 写操作之后统一失效知识库相关的缓存（量小，不必精确到某一条） */
 export function useKbMutation<A, R>(fn: (args: A) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({
@@ -208,20 +197,16 @@ export function useGrants(id: string) {
   return useQuery({ queryKey: ["kb", "grants", id], queryFn: () => knowledgeHttp.get(`/v1/datasets/${id}/grants`) });
 }
 
-/** 通讯录（atlas-server 转发用户中心）：共享时选人、选部门 */
 export const directory = {
-  /** digital：连数字员工一起（把知识库共享给某个 Agent） */
   users: (q: string, digital = false) =>
     http.get("/v1/directory/users", { q, limit: 20, digital: digital || undefined }),
   depts: () => http.get("/v1/directory/depts"),
 };
 
-/** 上传的原文件下载到本地（文档详情「下载原文件」） */
 export async function downloadOriginal(ds: string, doc: string, filename: string): Promise<void> {
   saveFile((await knowledgeHttp.file(`/v1/datasets/${ds}/documents/${doc}/file`)).blob, filename);
 }
 
-/** 怎么分段：不给 rules = 用这种方式的默认规则。用 type 不用 interface：要能直接当「对象」传给接口 */
 export type ProcessRuleIn = { mode: RuleMode; rules?: ProcessRules };
 
 export const kbApi = {
@@ -241,10 +226,8 @@ export const kbApi = {
     knowledgeHttp.post("/v1/datasets/indexing-estimate", form),
   upload: (id: string, form: FormData) =>
     knowledgeHttp.post(`/v1/datasets/${id}/documents`, form),
-  /** 事后把几份文档设为旧文档的新版本：旧版本不再参与检索（按时间点检索还能查到） */
   supersede: (ds: string, items: SupersedePair[]) =>
     knowledgeHttp.post(`/v1/datasets/${ds}/documents-supersede`, { items }),
-  /** 用新的分段规则重新处理：入库一个新版本，完成后取代旧的（期间旧分段照常能查） */
   resegment: (ds: string, doc: string, process_rule: ProcessRuleIn) =>
     knowledgeHttp.post(
       `/v1/datasets/${ds}/documents/${doc}/resegment`,
@@ -268,7 +251,6 @@ export const kbApi = {
       `/v1/datasets/${ds}/hit-testing`,
       { query, retrieval_config },
     ),
-  /** 多库检索：知识集的检索测试（各库用自己的检索方式和门槛，只给取几条） */
   retrieve: (datasetIds: string[], query: string, topK: number) =>
     knowledgeHttp.post(
       "/v1/retrieve",
@@ -309,7 +291,6 @@ export const METHOD_LABEL: Record<SearchMethod, string> = {
   hybrid_search: "混合检索",
 };
 
-/** 标题路径的展示形式 */
 export function pathLabel(path: string[] | null | undefined): string {
   return (path ?? []).join(" > ");
 }

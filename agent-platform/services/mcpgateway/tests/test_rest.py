@@ -1,6 +1,3 @@
-"""REST 转换：解析 OpenAPI → 挑操作登记 → 按授权调用
-（拼路径、查询参数、请求体，注入凭据和身份）。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -54,7 +51,6 @@ async def test_discover_lists_operations_and_marks_unsupported(
     assert tools["GET /customers/{id}"]["name"] == "get_customer"
     assert tools["GET /customers/{id}"]["effect"] == "read"
     assert tools["DELETE /customers/{id}"]["effect"] == "destructive"
-    # 请求体的字段（$ref 解开）成了参数，required 带过来
     ticket = tools["POST /tickets"]["input_schema"]
     assert set(ticket["properties"]) == {"customer_id", "title", "priority"}
     assert set(ticket["required"]) == {"customer_id", "title"}
@@ -73,7 +69,6 @@ async def test_create_registers_owner_and_tools(
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["kind"] == "rest" and body["visibility"] == "private"
-    # 凭据不回显
     assert body["credential"] == {
         "type": "apikey",
         "key": "X-Api-Key",
@@ -115,17 +110,14 @@ async def test_private_service_needs_grant_and_tool_level_grant_filters(
     assert (await _create(client, upstream_base)).status_code == 201
     key = await apply_user_key(client, ALICE)
 
-    # 没有授权：一连上就被拒
     with pytest.raises(Exception) as denied:
         async with mcp_client(app, "crm", key["secret"]) as c:
             await c.list_tools()
     assert "没有被授权" in str(denied.value)
 
-    # 工具级授权：只看得到、只调得了这两个
     r = await grant(client, "crm", key["id"], "tools", ["get_customer", "search_customers"])
     assert r.status_code == 200, r.text
     assert perms.readers(DATA_TOOL, "crm/get_customer") == {key["subject_uid"]}
-    # McpTool 第一次授权时登记，Owner = 服务此刻的所有者
     assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN}
 
     audit = {"X-Uid": BOB, "X-Run-Id": "run-1", "X-Thread-Id": "thread-1", "X-Other": "x"}
@@ -143,12 +135,12 @@ async def test_private_service_needs_grant_and_tool_level_grant_filters(
 
     method, path, _query, headers, _body = fake_rest.seen[-1]
     assert (method, path) == ("GET", "/customers/C 1")
-    assert headers["x-api-key"] == REST_KEY  # 上游凭据由网关注入
-    assert headers["x-auth-uid"] == key["subject_uid"]  # X-Auth-Uid = Key 的主体
-    assert headers["x-uid"] == ALICE  # 用户 Key：使用者是持有人，不认调用方自带的 X-Uid
-    assert (headers["x-run-id"], headers["x-thread-id"]) == ("run-1", "thread-1")  # 审计头照转
-    assert "authorization" not in headers  # 调用方的 Key 不转发
-    assert "x-other" not in headers  # 别的请求头不转发
+    assert headers["x-api-key"] == REST_KEY
+    assert headers["x-auth-uid"] == key["subject_uid"]
+    assert headers["x-uid"] == ALICE
+    assert (headers["x-run-id"], headers["x-thread-id"]) == ("run-1", "thread-1")
+    assert "authorization" not in headers
+    assert "x-other" not in headers
 
 
 async def test_call_maps_query_body_pick_and_errors(
@@ -157,7 +149,6 @@ async def test_call_maps_query_body_pick_and_errors(
     assert (await _create(client, upstream_base)).status_code == 201
     key = await apply_user_key(client, ALICE)
     assert (await grant(client, "crm", key["id"], "all")).status_code == 200
-    # 只取 $.items
     r = await client.patch(
         "/api/v1/services/crm/tools/search_customers",
         json={"mapping": {"pick": "$.items"}},
@@ -168,7 +159,7 @@ async def test_call_maps_query_body_pick_and_errors(
     async with mcp_client(app, "crm", key["secret"]) as c:
         found = await c.call_tool_mcp("search_customers", {"q": "云帆", "limit": 5})
         assert found.content[0].text == '[{"id": "C1", "name": "云帆"}]'
-        assert found.structured_content is None  # 取出来的是数组：没有结构化结果
+        assert found.structured_content is None
         _m, _p, query, _h, _b = fake_rest.seen[-1]
         assert query == {"q": "云帆", "limit": "5"}
 
@@ -213,7 +204,6 @@ async def test_manual_tool_with_fixed_params(
     }
     r = await client.post("/api/v1/services/crm2/tools", json=tool, headers=as_user(ADMIN))
     assert r.status_code == 201, r.text
-    # 固定值不进参数定义
     assert set(r.json()["input_schema"]["properties"]) == {"limit"}
 
     bad = {**tool, "name": "bad", "mapping": {"method": "GET", "path": "/customers/{id}"}}
@@ -221,7 +211,7 @@ async def test_manual_tool_with_fixed_params(
     assert r.status_code == 400
     assert "{id}" in r.json()["message"]
 
-    key = await apply_user_key(client, BOB)  # 公开服务：不用授权
+    key = await apply_user_key(client, BOB)
     async with mcp_client(app, "crm2", key["secret"]) as c:
         await c.call_tool_mcp("top_customers", {"limit": 3})
     assert fake_rest.seen[-1][2] == {"q": "A 级", "limit": "3"}
@@ -268,7 +258,6 @@ async def test_add_service_from_spec_file(
     fake_rest: FakeRest,
     upstream_base: str,
 ) -> None:
-    """部署脚本的登记（service add --file）：手工定义的 REST 工具一起建好；已存在就跳过。"""
     from atlas_mcpgateway import wiring
     from atlas_mcpgateway.__main__ import add_service
     from atlas_mcpgateway.db.session import get_sessionmaker
@@ -301,7 +290,6 @@ async def test_add_service_from_spec_file(
     }
     spec["connection"]["spec_url"] = ""
     for expected in (True, False):
-        # 命令行登记时写明租户（service --tenant …）
         with TenantScope.enter(UUID(TEST_TENANT)):
             async with get_sessionmaker()() as session:
                 catalog = wiring.catalog(session, get_settings(), perms, app.state.upstream)
@@ -317,4 +305,4 @@ async def test_add_service_from_spec_file(
         await c.call_tool_mcp("find_customer", {"query": "云帆"})
     _method, path, query, headers, _body = fake_rest.seen[-1]
     assert (path, query) == ("/customers", {"q": "云帆", "limit": "5"})
-    assert "x-auth-uid" not in headers  # 不传调用者身份
+    assert "x-auth-uid" not in headers

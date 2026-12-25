@@ -1,9 +1,3 @@
-"""分析库访问：每个动作发给 StarRocks 的是哪几条语句、用哪个账号，回来的结果和报错怎么理解。
-
-不连 StarRocks：驱动（aiomysql）换成替身。语句能不能执行、权限真的拦不拦得住，这里证明不了；
-★ 隔离靠授权，所以每个账号被授了什么要一条不差地核对（test_reader_only_gets_its_own_views）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -59,8 +53,6 @@ type Answer = Rows | Exception | Callable[[], Rows]
 
 
 class FakeStarRocks:
-    """代替 aiomysql.create_pool：记下（账号，语句）；按语句里的一段字回答，没登记的回空结果。"""
-
     def __init__(self) -> None:
         self.passwords: dict[str, str] | None = None
         self.answers: dict[str, Answer] = {}
@@ -76,8 +68,6 @@ class FakeStarRocks:
 
 
 class _Pool:
-    """池、连接、游标用同一个对象。"""
-
     def __init__(self, db: FakeStarRocks, account: str, password: str) -> None:
         self._db, self._account, self._password = db, account, password
         self._rows: Rows = []
@@ -141,9 +131,6 @@ def _columns(*names: str) -> Rows:
 REJECTED = pymysql.err.ProgrammingError(1064, "Getting analyzing error")
 
 
-# ───────────────────────────── 建表、加列
-
-
 async def test_creates_the_table_sorted_by_tenant(
     db: FakeStarRocks, warehouse: StarRocksWarehouse
 ) -> None:
@@ -169,15 +156,11 @@ async def test_ensure_adds_new_columns(db: FakeStarRocks, warehouse: StarRocksWa
     add = f"ALTER TABLE {T} ADD COLUMN `model` STRING NULL COMMENT '模型'"
     assert db.statements()[-1] == add
 
-    # 另一个执行器刚加过：再看一眼，在就算好了；还缺才报错
     db.answers |= {"ADD COLUMN": REJECTED, "DESC": [{"Field": c.name} for c in wider.columns]}
     await warehouse.ensure(wider)
     db.answers["DESC"] = [{"Field": c.name} for c in CALLS.columns]
     with pytest.raises(WarehouseError):
         await warehouse.ensure(wider)
-
-
-# ───────────────────────────── 临时块、日期块
 
 
 async def test_new_staging_drops_the_older_attempts(
@@ -188,7 +171,6 @@ async def test_new_staging_drops_the_older_attempts(
     span = "VALUES [('2026-12-22'), ('2026-12-23'))"
     assert db.statements("dp_transform") == [
         f"SHOW TEMPORARY PARTITIONS FROM {T}",
-        # 同一段日期不能有两个临时块；上一次尝试要是还活着，从这里起写不进来了
         f"ALTER TABLE {T} DROP TEMPORARY PARTITION IF EXISTS `tp_a0`",
         f"ALTER TABLE {T} ADD PARTITION IF NOT EXISTS `p20261222` {span}",
         f"ALTER TABLE {T} ADD TEMPORARY PARTITION `tp_a1` {span}",
@@ -249,9 +231,6 @@ async def test_checks_look_at_one_piece(db: FakeStarRocks, warehouse: StarRocksW
     ]
 
 
-# ───────────────────────────── 写入
-
-
 async def test_writes_carry_the_label(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
     cols = "`biz_date`, `tenant_uuid`, `call_uuid`, `cost`"
     await warehouse.insert(S1, "SELECT 1", "run_a1")
@@ -259,7 +238,6 @@ async def test_writes_carry_the_label(db: FakeStarRocks, warehouse: StarRocksWar
         "SET insert_timeout = 259200",
         f"INSERT INTO {TEMP} WITH LABEL `run_a1` ({cols}) SELECT 1",
     ]
-    # 借另一天的：业务日期改成这一天
     await warehouse.copy(Slice(CALLS, date(2026, 12, 20)), S1, "run_a2")
     assert db.statements()[-1] == (
         f"INSERT INTO {TEMP} WITH LABEL `run_a2` ({cols}) SELECT DATE '2026-12-22', "
@@ -313,13 +291,9 @@ async def test_upsert_escapes_values(db: FakeStarRocks, warehouse: StarRocksWare
     ]
 
 
-# ───────────────────────────── 企业的出口
-
-
 async def test_reader_only_gets_its_own_views(
     db: FakeStarRocks, warehouse: StarRocksWarehouse
 ) -> None:
-    """★ 整套隔离靠这几条授权：只有自己库里的视图，没有总表、没有别家的库。"""
     await warehouse.create_database("mart_a")
     await warehouse.upsert_reader("rpt_a", "p'w", "mart_a", ReaderLimits(5))
     assert db.statements("dp_admin") == [
@@ -349,7 +323,7 @@ async def test_views_are_replaced_as_a_set(
 async def test_dropped_reader_is_cut_off(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
     db.answers = {
         "SHOW FULL PROCESSLIST": [{"Id": 1, "User": "rpt_a"}, {"Id": 2, "User": "rpt_b"}],
-        "KILL": pymysql.err.OperationalError(1094, "Unknown thread id"),  # 自己已经断了
+        "KILL": pymysql.err.OperationalError(1094, "Unknown thread id"),
     }
     await warehouse.drop_reader("rpt_a")
     await warehouse.drop_database("mart_a")
@@ -364,7 +338,6 @@ async def test_dropped_reader_is_cut_off(db: FakeStarRocks, warehouse: StarRocks
 async def test_delete_tenant_rows(db: FakeStarRocks, warehouse: StarRocksWarehouse) -> None:
     await warehouse.delete_tenant_rows(CALLS, A)
     assert db.sent == [("dp_admin", f"DELETE FROM {T} WHERE tenant_uuid = '{A}'")]
-    # 表还没建过：没有行可删；表在却删不掉才是出错
     db.answers = {"DELETE": REJECTED, "information_schema.tables": [{"n": 0}]}
     await warehouse.delete_tenant_rows(CALLS, A)
     db.answers["information_schema.tables"] = [{"n": 1}]
@@ -375,9 +348,6 @@ async def test_delete_tenant_rows(db: FakeStarRocks, warehouse: StarRocksWarehou
 def test_odd_identifiers_never_reach_a_statement() -> None:
     with pytest.raises(ValueError, match="不合规的标识符"):
         _ = replace(CALLS, name="x`; DROP TABLE y").ref
-
-
-# ───────────────────────────── 账号、资源组
 
 
 async def test_bootstrap_gives_each_role_its_own_zone(db: FakeStarRocks) -> None:
@@ -433,7 +403,6 @@ async def test_report_queries_outweigh_the_pipeline(
     db: FakeStarRocks, client: WarehouseClient
 ) -> None:
     groups = ResourceGroups(client)
-    # 逐个：报表专用的核有和没有
     for cores, weight in ((0, 100), (1, 0)):
         db.sent.clear()
         await groups.ensure(
@@ -442,15 +411,11 @@ async def test_report_queries_outweigh_the_pipeline(
         report = next(
             s for s in db.statements() if s.startswith("ALTER RESOURCE GROUP `rg_report`")
         )
-        # 两样只能有一样不是 0
         assert f"'cpu_weight_percent' = '{weight}', 'exclusive_cpu_cores' = '{cores}'" in report
         assert "'big_query_mem_limit' = '536870912'" in report
         assert "'big_query_cpu_second_limit' = '30'" in report
         pipeline = "ALTER RESOURCE GROUP `rg_pipeline` WITH ('cpu_weight_percent' = '25')"
         assert pipeline in db.statements()
-
-
-# ───────────────────────────── 连接、报错
 
 
 @pytest.mark.parametrize(

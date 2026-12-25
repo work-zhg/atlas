@@ -1,12 +1,3 @@
-"""原始文件的对象存储。
-
-布局：{库的目录}/{document_uuid}/{文件名}，库的目录记在 kb_dataset.storage_prefix：
-    {租户}/{oss_prefix}/{dataset_uuid}   多租户以后建的库（第一层是租户，删租户时整个删）
-    {oss_prefix}/{dataset_uuid}          之前建的库（对象原地不动）
-
-★ 同步接口（boto3 是同步的）；调用方用 asyncio.to_thread 包。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
@@ -20,7 +11,7 @@ _DELETE_BATCH = 1000
 
 
 class StorageNotConfigured(RuntimeError):
-    """没配对象存储。上传依赖它，不回落本地实现。"""
+    pass
 
 
 class FileStorage(Protocol):
@@ -42,10 +33,6 @@ class S3FileStorage:
         return self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()
 
     def delete_prefixes(self, prefixes: Sequence[str]) -> int:
-        """删这几个目录下的全部对象。
-
-        ★ 列目录只能一个前缀一次（S3 没有多前缀的列法）；列出来的键合在一起删，一次最多 1000 个。
-        """
         keys = [key for prefix in prefixes for key in self._keys(prefix)]
         for i in range(0, len(keys), _DELETE_BATCH):
             self._s3.delete_objects(

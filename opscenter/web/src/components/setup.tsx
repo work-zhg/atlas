@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 新租户初始化（c4-model/opscenter/design-tenant-setup.html）：各系统的初始化项、开关、结果。
- * 开通租户、注册方案、补做初始化、操作记录、「系统 › 新租户初始化」页共用。
- *
- * ★ 初始化项由各系统定义（运营中心汇总），开关按「系统 → 项 → 开 / 关」给；没给的项按它的默认值。
- * ★ 结果只有每一项做没做、为什么没做：运营中心看不到企业里建出来的东西。
- */
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Checkbox, Tag } from "antd";
 
@@ -14,7 +7,6 @@ import { api, SystemIcon } from "@atlas/ops-ui";
 
 import type { SetupItem, SetupOutcome } from "@/lib/types";
 
-/** {系统编码: {初始化项: 开 / 关}} */
 export type SetupSelection = Record<string, Record<string, boolean>>;
 
 export const SETUP_STATUS: Record<SetupOutcome["status"], { label: string; color: string }> = {
@@ -31,14 +23,12 @@ export function useSetupItems() {
   });
 }
 
-/** 每一项都按默认值 */
 export function defaultSelection(items: SetupItem[]): SetupSelection {
   const out: SetupSelection = {};
   for (const i of items) (out[i.system] ??= {})[i.code] = i.default_on;
   return out;
 }
 
-/** 按系统分组列出初始化项，逐项勾选。value 里没写的项按默认值显示 */
 export function SetupSwitches({
   items,
   unavailable,
@@ -91,7 +81,6 @@ export function SetupSwitches({
   );
 }
 
-/** 一步「创建」里各项的结果（操作记录里每一步下面） */
 export function SetupReport({ result, items }: { result: Record<string, unknown> | null | undefined; items?: SetupItem[] }) {
   const setup = (result?.setup ?? []) as SetupOutcome[];
   if (!Array.isArray(setup) || !setup.length) return null;

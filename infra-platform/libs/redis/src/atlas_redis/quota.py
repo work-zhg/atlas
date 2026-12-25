@@ -1,11 +1,3 @@
-"""原子限流与额度累加原语（c4-model/infra-platform/code-redis.html）。
-
-★ 为什么必须用单条 Lua 脚本：
-  原先 QuotaGuard 先 INCR 再判断 count==1 调 EXPIRE —— 一旦进程在两条命令之间崩溃或网络超时，
-  该 key 会变成永不过期（TTL=-1）的僵尸限流键。本模块把 INCR + TTL 检查/设置（以及 INCRBYFLOAT
-  + EXPIRE）合进原子 Lua 并走 ScriptRegistry(EVALSHA)，同时默认采用 fail_open=True 容灾。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -50,15 +42,11 @@ class QuotaResult:
 
 @dataclass(frozen=True, slots=True)
 class SpendResult:
-    #: 加完之后一共多少；没加上（键不在、Redis 不可用）为 None
     total: Decimal | None
-    #: only_existing 时键不在：先从事实来源重建基数，再加
     missing: bool = False
 
 
 class AtomicQuota:
-    """Lua 原子固定窗口限流与额度计数（默认 Fail-Open，不因 Redis 抖动阻断业务）。"""
-
     def __init__(
         self,
         *,
@@ -79,7 +67,6 @@ class AtomicQuota:
         window_s: int = 60,
         key_pattern: str = "quota:window",
     ) -> QuotaResult:
-        """检查并计入一次请求；limit <= 0 视为不限。"""
         if limit <= 0:
             return QuotaResult(allowed=True, count=0, limit=limit)
         res = await self._scripts.run(
@@ -106,11 +93,6 @@ class AtomicQuota:
         key_pattern: str = "quota:spend",
         only_existing: bool = False,
     ) -> SpendResult:
-        """原子累加消费额度并续期。
-
-        ★ only_existing：键不在就不加。累计值能从数据库重建的都该带上：Redis 主从切换、清空之后
-          直接 INCRBYFLOAT 会从 0 重新累起，等于把额度清零了。
-        """
         res = await self._scripts.run(
             _SCRIPT_SPEND,
             keys=(key,),

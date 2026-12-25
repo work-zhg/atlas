@@ -1,11 +1,3 @@
-"""CatalogService：目录的唯一入口（c4-model/dataplatform/code-catalog.html）。
-
-登记业务库    先用这个账号试读导出清单，读得到才存；密码交 KMS 加密
-刷新清单      开批次前：照清单加表、加同步任务；列变了按 ColumnPolicy 处理
-装载加工定义  服务启动：解析、检查、算出上游；不合规就不启动
-取任务图      全部任务和上下游，已确认没有圈
-"""
-
 from __future__ import annotations
 
 import logging
@@ -40,7 +32,6 @@ __all__ = ["CatalogService", "RefreshNote"]
 
 logger = logging.getLogger(__name__)
 
-#: 原始数据（按天追加）留 13 个月：口径改了能重算到去年同期
 APPEND_RETENTION_MONTHS = 13
 
 BIZ_DATE = Column("biz_date", "DATE", "业务日期")
@@ -48,10 +39,7 @@ BIZ_DATE = Column("biz_date", "DATE", "业务日期")
 
 @dataclass(frozen=True)
 class RefreshNote:
-    """刷新清单时要让人知道的一件事。"""
-
     source: str
-    #: 哪张视图；整个业务库的问题时为空
     view: str | None
     message: str
 
@@ -73,10 +61,7 @@ class CatalogService:
         self.topics = topics
         self._inspectors = {f.code: SqlInspector(f) for f in topics.files}
 
-    # ───────────────────────────── 业务库
-
     async def register_source(self, spec: SourceSpec) -> UUID:
-        """按编码覆盖。★ 地址由平台登记，不接受企业填写。"""
         try:
             views = await self.reader.manifest(spec)
         except SourceError as exc:
@@ -124,7 +109,6 @@ class CatalogService:
         return SourceSpec(row.code, row.host, row.port, row.database_name, row.account, password)
 
     async def refresh_sources(self) -> list[RefreshNote]:
-        """★ 一个业务库连不上不影响别的：它的表沿用上次的定义，同步那一步自己会重试、会说清楚。"""
         notes: list[RefreshNote] = []
         # 逐个：各是各的库，一个库同时只读一路
         for row in await self.sources():
@@ -188,7 +172,6 @@ class CatalogService:
         ]
 
     async def schema_change(self, task: TaskDef, source: SourceSpec) -> SchemaChange:
-        """同步开跑前再比一次：视图现在的列放不放得进我们这张表。"""
         assert task.export_view is not None
         views = {v.view: v for v in await self.reader.manifest(source)}
         view = views.get(task.export_view)
@@ -196,14 +179,10 @@ class CatalogService:
             raise SourceError(f"{source.code} 的清单里没有 {task.export_view} 了", retryable=False)
         return ColumnPolicy.judge([c for c in task.table.columns if c != BIZ_DATE], view.columns)
 
-    # ───────────────────────────── 加工定义
-
     def problems(self) -> list[str]:
-        """全部加工定义的问题；测试里和启动时都查。"""
         return [str(v) for i in self._inspectors.values() for v in i.check()]
 
     async def load_repo(self) -> None:
-        """把代码仓库里的加工定义同步进库。每个副本启动时都会跑，靠数据库锁一个一个来。"""
         problems = self.problems()
         if problems:
             raise CatalogProblem("加工定义不合规：\n" + "\n".join(problems))
@@ -229,16 +208,12 @@ class CatalogService:
         await self.graph()
 
     def definition(self, code: str) -> TransformFile:
-        """加工的 SQL 和对账规则：以代码仓库为准，不从库里读。"""
         return self._inspectors[code].definition
 
     def render(self, code: str, biz_date: date) -> str:
-        """填上业务日期和库名、可以直接发给分析库的那条 SELECT。"""
         return self._inspectors[code].render(
             biz_date, lambda t: Zone.MODELED if t in self._inspectors else Zone.RAW
         )
-
-    # ───────────────────────────── 取定义
 
     async def graph(self) -> TaskGraph:
         async with self._sessions() as s:
@@ -275,11 +250,9 @@ def _table_of(f: TransformFile) -> TableInfo:
 
 
 def _ods_table(view: ExportManifest, known: TableInfo | None) -> tuple[TableInfo, SchemaChange]:
-    """清单里的一张视图 → 原始层的一张表。已有的列只加不减：少了的留着，同步时会停下来说清楚。"""
     old = [c for c in known.columns if c != BIZ_DATE] if known else list(view.columns)
     change = ColumnPolicy.judge(old, view.columns)
     titles = {c.name: c for c in view.columns}
-    # 中文名、单位跟着清单走；类型不变（放得下的都不改表）
     kept = [
         Column(c.name, c.type, titles[c.name].title, titles[c.name].unit) if c.name in titles else c
         for c in old

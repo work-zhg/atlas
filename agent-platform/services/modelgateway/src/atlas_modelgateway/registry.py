@@ -1,18 +1,3 @@
-"""模型和线路：模型是对外的名字，线路决定背后走哪个账号的哪个上游模型。
-
-    模型名      调用时传的 model，租户内唯一、不能改；Key、授权、用量都按它记
-    能力        对调用方的承诺：支持的接口（对话 / 向量 / 重排）、登记的参数（shared/params.py）、
-                看图、工具、上下文、最大输出。管理员登记，没登记的一律按不支持
-    价格        对内统一价（元 / 百万 token），不管走哪条线路都按它算；空 = 不计费
-    线路        至少一条；同一账号的同一上游模型不能出现两次；每条线路选一种参数写法
-                （不选按账号供应商的默认）。线路做不做得到登记的能力由管理员负责
-    公有 / 私有  公有的谁都能选；私有的授权给人或部门后才能选（授权在用户中心：数据编码 Model，
-                数据标识 = 模型名）
-
-★ 改完按租户递增配置版本号（ConfigNotifier）；公有改私有、删除、停用会影响 Key 的有效模型，由调用方
-  （接口层）接着重算受影响的 Key。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -48,7 +33,6 @@ class RouteInput:
     upstream_model: str = ""
     priority: int = 1
     weight: int = 1
-    #: 参数写法（gw_param_style.code）；空 = 账号供应商的默认写法
     param_style: str = ""
 
 
@@ -57,7 +41,6 @@ class ModelInput:
     display_name: str
     visibility: Visibility = "private"
     description: str = ""
-    #: None = 新建时只登记对话接口、不登记参数；修改时不改
     caps: ModelCaps | None = None
     price: Price = field(default_factory=Price)
     enabled: bool = True
@@ -68,8 +51,6 @@ class ModelRegistry:
     def __init__(self, session: AsyncSession, perms: Permissions) -> None:
         self.session = session
         self.perms = perms
-
-    # ── 查 ─────────────────────────────────────────────────────────────
 
     async def rows(self) -> list[GwModel]:
         return list(await self.session.scalars(select(GwModel).order_by(GwModel.name)))
@@ -87,10 +68,6 @@ class ModelRegistry:
         return {m.name: m for m in await self.rows()}
 
     async def catalog(self) -> dict[str, Any]:
-        """本企业能用的全部模型：自己登记的（GwModel）加上从模型市场添加的（market.Adoption）。
-
-        两种对外的样子一样（名字、类型、可见范围、启用、能力、价格）：Key 能选什么、有效模型、
-        内部目录都按它判断。名字全平台唯一，不会撞。"""
         from .market import MarketService
 
         out: dict[str, Any] = dict(await self.by_names())
@@ -109,8 +86,6 @@ class ModelRegistry:
 
     async def accounts(self) -> dict[UUID, GwAccount]:
         return {a.uuid: a for a in await self.session.scalars(select(GwAccount))}
-
-    # ── 改 ─────────────────────────────────────────────────────────────
 
     async def create(
         self, name: str, data: ModelInput, *, grants: Sequence[Grant] = (), actor: str
@@ -141,7 +116,6 @@ class ModelRegistry:
         self.session.add(row)
         await self.session.flush()
         await self._set_routes(row, data.routes, accounts)
-        # 用户中心里登记成一条数据（登记人成为所有者）；私有模型顺带授权
         await self.perms.register(row.name, row.display_name, actor)
         if grants:
             await self.perms.grant(row.name, actor, list(grants))
@@ -152,7 +126,6 @@ class ModelRegistry:
         return row
 
     async def update(self, row: GwModel, data: ModelInput, *, actor: str) -> bool:
-        """→ 公有 / 私有、启用状态有没有变（变了要重算 Key 的有效模型）。"""
         self._check_basics(data)
         accounts = await self.accounts()
         caps = data.caps or ModelCaps.from_json(row.caps)
@@ -196,8 +169,6 @@ class ModelRegistry:
         await self.session.flush()
         await self.perms.remove(row.name)
         ConfigNotifier.mark(self.session, tenant=tenant_uuid, tenant_changed=True)
-
-    # ── 线路 ───────────────────────────────────────────────────────────
 
     async def _set_routes(
         self, row: GwModel, routes: Sequence[RouteInput], accounts: dict[UUID, GwAccount]
@@ -247,14 +218,11 @@ class ModelRegistry:
 
 
 def default_style(provider: str) -> str:
-    """加线路时没选写法：用账号供应商的默认写法（provider/spec.py 的 param_style）。"""
     spec = PROVIDERS.get(provider)
     return spec.param_style if spec is not None else "standard"
 
 
 def check_caps(caps: ModelCaps, *, accounts: set[str] | None = None) -> None:
-    """登记的能力对不对：至少一个接口；参数按 spec_problems；定制参数只能用于这个模型
-    线路上的账号。"""
     problems: list[str] = []
     if not caps.interfaces:
         problems.append("至少勾一个支持的接口")

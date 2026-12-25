@@ -40,12 +40,8 @@ def services() -> list[str]:
     return sorted(p.parent.name.removeprefix("atlas_") for p in found)
 
 
-# ───────────────────────────── 导出
-
-
 def export(names: list[str]) -> dict[str, Schema]:
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(4) as pool:
-        # 导出接口说明不连库、不解密，但有的服务缺了这几样就不肯启动：给假的
         root_keys = Path(tmp) / "root-keys"
         root_keys.write_text("r1=" + base64.b64encode(bytes(32)).decode())
         env = {
@@ -57,10 +53,6 @@ def export(names: list[str]) -> dict[str, Schema]:
         return dict(zip(names, pool.map(lambda n: _export(n, env), names), strict=True))
 
 
-#: 返回里有默认值的字段一定会有，请求里可以不给：pydantic 默认两边都写成「可能没有」。
-#: 载入服务之前打开它自己的开关（模型建好时就定了，之后改没用），返回里就写成必有。
-#: ★ 这个开关把 TypedDict 里声明了「可能没有」（NotRequired、total=False）的也算成必有：那几个
-#:   真的可能没有，要按声明的来，所以单独改回去。
 _OPENAPI = """
 import runpy, sys
 from pydantic import BaseModel
@@ -94,11 +86,7 @@ def _export(service: str, env: Mapping[str, str]) -> Schema:
     return document
 
 
-# ───────────────────────────── 检查
-
-
 def undeclared(document: Schema) -> list[str]:
-    """没说清返回什么的接口。"""
     return [
         f"{method.upper()} {path}"
         for path, method, operation in _operations(document)
@@ -107,12 +95,10 @@ def undeclared(document: Schema) -> list[str]:
 
 
 def namesakes(document: Schema) -> list[str]:
-    """同名的结构：框架会把模块路径拼进名字里来区分（atlas_x__api__flow__BindIn），前端没法用。"""
     return [name for name in document["components"]["schemas"] if name.startswith("atlas_")]
 
 
 def _vague(schema: Schema) -> bool:
-    """什么都没说，或者只说了「是个对象」「是个数组」。"""
     if "$ref" in schema or "properties" in schema or "enum" in schema or "const" in schema:
         return False
     for union in ("anyOf", "oneOf", "allOf"):
@@ -134,7 +120,6 @@ def _operations(document: Schema) -> Iterator[tuple[str, str, Schema]]:
 
 
 def _answers(operation: Schema) -> list[Schema]:
-    """成功时返回的 JSON 是什么形状；没有内容、不是 JSON 的不算。"""
     contents = [
         response.get("content", {}).get("application/json")
         for status, response in operation.get("responses", {}).items()
@@ -143,16 +128,7 @@ def _answers(operation: Schema) -> list[Schema]:
     return [content["schema"] for content in contents if content is not None]
 
 
-# ───────────────────────────── 整理
-
-
 def tidy(document: Schema) -> Schema:
-    """接口说明 → 生成类型用的那一份。
-
-    错误响应   去掉：所有接口出错都是同一种格式，前端由 ApiError 接（@atlas/web-core）
-    title 等   去掉：框架按名字自动写的，没有信息
-    没人用的   去掉错误响应以后，只有它用的结构也去掉
-    """
     schemas = _unhyphened(document)
     used: list[Schema] = []
     for _, _, operation in _operations(document):
@@ -172,8 +148,6 @@ def tidy(document: Schema) -> Schema:
 
 
 def _unhyphened(document: Schema) -> dict[str, Schema]:
-    """一个结构请求和返回都用到、样子又不同时，框架分成 X-Input、X-Output 两个：
-    带横线的没法当类型名，换成 XInput、X。"""
     names = {
         name: name.removesuffix("-Output").replace("-Input", "Input")
         for name in document["components"]["schemas"]
@@ -218,7 +192,6 @@ def _reachable(schemas: Mapping[str, Schema], roots: list[Schema]) -> set[str]:
 
 
 def _plain(node: Any, *, fields: bool = False) -> Any:
-    """去掉 title、default（字段正好叫这个名字的不动：fields = 这一层的键是字段名）。"""
     if isinstance(node, dict):
         return {
             k: _plain(v, fields=k == "properties" and not fields)
@@ -230,11 +203,7 @@ def _plain(node: Any, *, fields: bool = False) -> Any:
     return node
 
 
-# ───────────────────────────── 生成
-
-
 def generate(documents: Mapping[str, Schema], out: Path) -> dict[str, str]:
-    """→ {服务: 生成的文件内容}。"""
     tool = PACKAGE / "node_modules/.bin/openapi-typescript"
     if not tool.exists():
         raise SystemExit("没装 openapi-typescript：先在仓库根目录跑 pnpm install")

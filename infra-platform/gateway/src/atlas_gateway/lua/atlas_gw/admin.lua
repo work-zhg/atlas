@@ -1,4 +1,3 @@
--- 本机监控与运维端口（默认 127.0.0.1:8081）：/readyz、/metrics、/bans、/bans/<ip>。
 local ban = require "atlas_gw.ban"
 local cjson = require "cjson.safe"
 local keyring = require "atlas_gw.keyring"
@@ -13,7 +12,6 @@ local function json(status, value)
   return ngx.exit(status)
 end
 
--- 一把公钥都没有 → 503（监控据此告警；网关不在 K8s 里，没有就绪探针替它摘流）
 function _M.readyz()
   local st = keyring.status()
   return json(st.ready and 200 or 503, st)

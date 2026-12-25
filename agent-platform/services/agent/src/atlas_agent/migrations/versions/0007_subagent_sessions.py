@@ -79,14 +79,10 @@ def upgrade() -> None:
             postgresql_where=sa.text("subagent_name IS NOT NULL AND status = 'active'"),
         )
     else:
-        # MySQL 无部分索引：普通复合索引保住查找性能，唯一性由
-        # SubagentService._resolve_thread 的 SELECT-then-INSERT 保证
-        # （子会话的创建被父 run 串行化，窗口极窄）。
         op.create_index("ix_thread_subagent", "thread", ["parent_thread_id", "subagent_name"])
 
     op.add_column("run", sa.Column("parent_run_id", UUID_COL, nullable=True))
     op.create_foreign_key("fk_run_parent", "run", "run", ["parent_run_id"], ["id"])
-    # 准入控制要数「本 run 累计委派了几次」，见 config.subagent_max_per_run
     op.create_index("ix_run_parent", "run", ["parent_run_id"])
 
 

@@ -1,5 +1,3 @@
-"""领域错误。API 层统一翻译为 `{code, message, details, request_id}`。"""
-
 from __future__ import annotations
 
 from atlas_base import AppError
@@ -19,7 +17,7 @@ __all__ = [
 
 
 class TFError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
+    pass
 
 
 class Invalid(TFError):
@@ -43,12 +41,9 @@ class Conflict(TFError):
 
 
 class Upstream(TFError):
-    """用户中心 / Atlas 不可用或返回意外结果。"""
-
     status_code = 502
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         **FORWARDED_CODES,

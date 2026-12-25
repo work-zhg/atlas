@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# 配置服务（atlas-config）改为技能应用（atlas-skill）的一次性切换。可重复执行：做过的步骤会跳过。
-#
-#   deploy/server/skill-cutover.sh
-#
-# 前置：新的镜像已构建好；
-#   仓库根 .env 与 deploy.sh 用的是同一份（有 UC_ADMIN_PASSWORD 时第 4 步会顺带登记到用户中心）。
-#
-# 做五件事：
-#   1. 停掉 atlas-config（删 Deployment）：之后没人再写配置库
-#   2. 导出配置库里的持久指令（instruction 表）→ 本机 var/cutover/skill-instructions.sql
-#   3. 库改名 atlas_config → atlas_skill：技能、版本、审计原样保留；对象存储里的技能包路径不变
-#   4. deploy/server/deploy.sh app：Atlas 迁移到 0027（建 instruction 表）；atlas-skill 迁移到 c0004
-#      （删掉技能库里的 instruction、审计表改名）；登记到用户中心 —— 技能应用在 Atlas 之前，Atlas 退役
-#      skill:upload、skill:review 时把持有人换成技能应用的 SKILL_AUTHOR、SKILL_ADMIN
-#   5. 把第 2 步导出的指令导入 Atlas 的库（同一份已经有的不覆盖）
-#
-# ★ 第 4 步没有登记到用户中心（.env 没有 UC_ADMIN_PASSWORD）时，之后手动跑 deploy/server/register.sh；
-#   没登记之前技能页对所有人都是 403（技能应用的操作码还没登记）。
-# ★ 回退：先 ALTER DATABASE atlas_skill RENAME TO atlas_config，再切到改名之前的代码部署；
-#   c0004 删掉的指令从第 2 步的导出文件补回。导出文件确认无误后可以删掉。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -40,8 +20,6 @@ SOURCE=""
 if db_exists atlas_config; then SOURCE=atlas_config; elif db_exists atlas_skill; then SOURCE=atlas_skill; fi
 if [ -n "$SOURCE" ] && has_instructions "$SOURCE"; then
   mkdir -p "$(dirname "$EXPORT")"
-  # 配置服务里 owner_id / updated_by 存的是 X-Uid 原文：个人指令的 owner 统一成小写 uuid，
-  # 不是 uuid 的操作人记空（Atlas 那边是 uuid 列）。只搬有内容的
   pg -d "$SOURCE" -tAc "
     SELECT format(
       'INSERT INTO instruction (scope, owner_id, content, updated_by, updated_at) VALUES (%L, %L, %L, %s, %L) ON CONFLICT (scope, owner_id) DO NOTHING;',

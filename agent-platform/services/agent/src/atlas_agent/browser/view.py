@@ -1,22 +1,3 @@
-"""浏览器 · 画面（c4-model/agent/browser/code-browser-view.html）：沙箱里的虚拟屏幕实时转到控制台。
-
-    CloseReason     关掉连接的原因 → WebSocket 关闭码和给人看的话
-    ViewTarget      要连的画面：哪个沙箱、哪个端口、屏幕的哪一块、带什么鉴权头
-    ViewAccess      谁能看、看哪个：来的人必须是会话的创建人，这个会话的浏览器必须正在跑；
-                    再问守护这个对话在屏幕的第几块（屏幕按对话分块，各看各的）
-    ViewRelay       两边原样转发：不解析画面协议、不落日志（画面里有密码输入）
-    ViewKeepAlive   连着画面时每 60 秒给沙箱记一次活动（人在里面慢慢登录也不会被闲置回收）
-    LiveView        一条画面连接从头到尾
-    DeviceView      电脑上的浏览器（本机 CLI 智能体）：经设备网关的画面流，按宿主选路
-                    （code-browser-device.html · DeviceViewRoute）
-
-★ 控制台里的 noVNC 随控制台发布，经同源 WebSocket 连到这里；沙箱只出一条画面数据流。
-★ 不为看画面去建沙箱：要建是接管的「打开」做的事。
-★ 连接本身不存任何状态，落在哪个实例上都一样（画面口令由 sandbox_uuid 派生）。
-★ 电脑上的画面不经沙箱：连到设备所在网关实例的画面流，连接器再接到那一块的画面服务。连着画面
-  算浏览器在用（连接器那边记），不用这边保活。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -52,13 +33,10 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: websockify 的 WebSocket 路径
 VIEW_PATH = "/websockify"
 
 
 class CloseReason(Enum):
-    """(WebSocket 关闭码, 给人看的话)。★ 关闭原因最多 123 字节，中文一个字 3 字节：话要短。"""
-
     NOT_OWNER = (4403, "只有会话的创建人能看浏览器画面")
     NO_BROWSER = (4404, "浏览器没在运行")
     NO_SCREEN = (4404, "这个对话还没用过浏览器")
@@ -87,7 +65,6 @@ class ViewTarget:
     sandbox_uuid: UUID
     port: int
     headers: dict[str, str]
-    #: 屏幕的哪一块：websockify 按 token 转到那块的画面服务
     token: str
 
     @property
@@ -96,8 +73,6 @@ class ViewTarget:
 
 
 class ViewAccess:
-    """会话的创建人才能看（浏览器和登录态都是他的）；浏览器必须正在跑；只看这个对话那一块。"""
-
     def __init__(self, hosts: BrowserHosts, keys: ViewKey, port: int, daemon: DaemonClient) -> None:
         self._hosts = hosts
         self._keys = keys
@@ -106,7 +81,6 @@ class ViewAccess:
 
     async def check(self, session: AsyncSession, user: UUID, thread_uuid: UUID) -> ViewTarget:
         thread = await fetch_one(session, Thread, Thread.thread_uuid == thread_uuid)
-        # 以数字员工为权限的会话：接口层已按使用权判过（浏览器归数字员工）
         if thread is None or not (thread.owned_by_agent or thread.created_by_uuid == user):
             raise ViewDenied(CloseReason.NOT_OWNER)
         ref = await self._hosts.current(thread)
@@ -124,8 +98,6 @@ class ViewAccess:
 
 
 class ViewKeepAlive:
-    """连着画面时每 interval 秒记一次活动。只推迟闲置回收：人关了画面，沙箱照常按时限回收。"""
-
     def __init__(self, channels: SandboxChannels, *, interval_s: float = 60.0) -> None:
         self._channels = channels
         self._interval_s = interval_s
@@ -140,11 +112,7 @@ class ViewKeepAlive:
 
 
 class ViewRelay:
-    """两边原样转发二进制帧，任一端断开就收尾。"""
-
     async def pipe(self, client: WebSocket, upstream: Any) -> CloseReason | None:
-        """返回 None = 客户端自己断开（不用再给它关闭原因）。"""
-
         async def down() -> CloseReason:
             async for frame in upstream:
                 if isinstance(frame, bytes):
@@ -182,8 +150,6 @@ class ViewRelay:
 
 
 class LiveView:
-    """一条画面连接从头到尾：核对 → 打开画面通道 → 转发 + 保活 → 收尾。"""
-
     def __init__(
         self,
         access: ViewAccess,
@@ -197,13 +163,11 @@ class LiveView:
         self._relay = ViewRelay()
 
     async def check(self, session: AsyncSession, user: UUID, thread_uuid: UUID) -> ViewTarget:
-        """核对（用短会话，连接开始前就关掉）。不通过抛 ViewDenied。"""
         return await self._access.check(session, user, thread_uuid)
 
     async def connect(
         self, client: WebSocket, target: ViewTarget, *, subprotocols: Sequence[str] = ()
     ) -> None:
-        """核对通过之后：连上沙箱的画面服务，原样转发直到任一端断开。"""
         try:
             async with self._channels.open_ws(
                 target.sandbox_uuid,
@@ -232,9 +196,6 @@ class LiveView:
 
 
 class DeviceView:
-    """电脑上的浏览器画面：连设备网关的画面流，原样转发。核对本人、找设备由调用方先做完
-    （DeviceBrowserHost.view_route）。"""
-
     def __init__(self, relay: ViewRelay | None = None) -> None:
         self._relay = relay or ViewRelay()
 
@@ -249,13 +210,11 @@ class DeviceView:
             async with connect(
                 route.url,
                 additional_headers=headers,
-                # ★ 设备网关在集群内：不走代理
                 proxy=None,
                 compression=None,
                 max_size=None,
                 open_timeout=15,
             ) as upstream:
-                # noVNC 要 binary 子协议（沙箱那边由 websockify 应答，这里替它应答）
                 await client.accept(subprotocol="binary" if "binary" in subprotocols else None)
                 reason = await self._relay.pipe(client, upstream)
                 if reason is CloseReason.UPSTREAM_CLOSED:
@@ -269,7 +228,6 @@ class DeviceView:
 
 
 def device_close(code: int | None, reason: str) -> CloseReason:
-    """设备网关、连接器关画面流的原因 → 给人看的。"""
     if code == 4403:
         return CloseReason.DEVICE_REFUSED
     if code == 4404:
@@ -280,7 +238,6 @@ def device_close(code: int | None, reason: str) -> CloseReason:
 
 
 async def close(client: WebSocket, reason: CloseReason) -> None:
-    """带着原因关掉（还没握手的先接受，客户端才读得到原因）。"""
     with contextlib.suppress(Exception):
         if client.application_state is WebSocketState.CONNECTING:
             await client.accept()

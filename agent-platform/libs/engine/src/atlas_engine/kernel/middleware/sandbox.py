@@ -1,27 +1,3 @@
-"""SandboxMiddleware —— 只提供 `execute` 工具。
-
-从 `FilesystemMiddleware` 拆出来。拆分前 execute 和 8 个文件工具挤在同一个
-中间件里，而两者在四个维度上性质不同：
-
-  · **生命周期**：文件工具只要有对象存储就能跑，execute 必须有沙箱。
-    混在一起只能靠运行时 `supports_execution(filesystem)` 判断，而那是个
-    应该在装配期就分开的事。
-  · **权限模型**：`FilesystemPermission` 按路径 glob 拦截文件工具，
-    对 execute **完全不生效** —— shell 命令的路径无法静态分析。
-    中间件叫 filesystem、execute 在里面、权限规则也在里面，很容易让人
-    以为规则管住了 bash。拆开之后这个错觉自动消失。
-  · **失败语义**：两者都是工具错误（回给模型继续）—— 沙箱起不来抛
-    SandboxUnavailable，在这里转成工具错误（doc/native-sandbox-design.html §2）。
-  · **审批粒度**：execute 在 schema 层被强制入审批列表，文件工具不审批。
-
-★ 不是恒装的脚手架：没有沙箱是合法状态（顾问型 agent 可以
-  只有文件工具）。这一点与 FilesystemMiddleware 不同 —— 后者是脚手架。
-"""
-
-# ★ 不能用 `from __future__ import annotations`：LangChain 靠运行时的注解类型识别
-#   `runtime: ToolRuntime` 这个要注入的参数。注解变成字符串后识别不到，调用时就不传它，
-#   工具一被调用就报 missing positional argument（2026-10-13 评测冒烟时撞到）。
-
 from typing import TYPE_CHECKING, Any
 
 from langchain.agents.middleware.types import AgentMiddleware
@@ -37,7 +13,6 @@ if TYPE_CHECKING:
 
 __all__ = ["EXECUTE_TOOL_DESCRIPTION", "SandboxMiddleware"]
 
-#: 单命令超时的上限（秒）。模型可以按次传更小的值，传更大的会被拒。
 DEFAULT_MAX_EXECUTE_TIMEOUT = 3600
 
 EXECUTE_TOOL_DESCRIPTION = """Runs a shell command in an isolated sandbox and returns its output.
@@ -54,8 +29,6 @@ Usage:
 
 
 class ExecuteSchema(BaseModel):
-    """Input schema for the `execute` tool."""
-
     command: str = Field(description="Shell command to run.")
     timeout: int | None = Field(
         default=None,
@@ -64,11 +37,6 @@ class ExecuteSchema(BaseModel):
 
 
 def _format_output(output: str, exit_code: int | None, *, truncated: bool) -> str:
-    """把原始输出加上状态与截断说明。
-
-    退出码必须显式告诉模型 —— 只给 stdout 的话，一条失败的命令看起来和
-    一条没有输出的成功命令一模一样。
-    """
     parts = [output]
     if exit_code is not None:
         parts.append(f"\n[Command {'succeeded' if exit_code == 0 else 'failed'} with exit code {exit_code}]")
@@ -78,10 +46,6 @@ def _format_output(output: str, exit_code: int | None, *, truncated: bool) -> st
 
 
 def _artifact(response: "ExecuteResponse") -> "ExecuteArtifact":
-    """退出码未知时**省略**该字段，而不是发一个 None。
-
-    发 None 会让下游分不清「命令没报退出码」与「退出码就是 0」。
-    """
     artifact: ExecuteArtifact = {}
     if response.exit_code is not None:
         artifact["exit_code"] = response.exit_code
@@ -103,13 +67,10 @@ def _err(
 
 
 def _unavailable(exc: SandboxUnavailable, tool_call_id: str | None) -> ToolMessage:
-    """沙箱错误：消息给模型，类别（artifact.sandbox_error）给评测与监控按类别统计。"""
     return _err(f"Error: Sandbox unavailable. {exc}", tool_call_id, {"sandbox_error": exc.kind})
 
 
 class SandboxMiddleware(AgentMiddleware):
-    """向模型提供 `execute`。不提供任何文件操作。"""
-
     def __init__(
         self,
         *,
@@ -172,7 +133,7 @@ class SandboxMiddleware(AgentMiddleware):
         async def async_execute(
             command: str,
             runtime: ToolRuntime[None, Any],
-            timeout: int | None = None,  # noqa: ASYNC109  # 转交后端，不是 asyncio 契约
+            timeout: int | None = None,  # noqa: ASYNC109
         ) -> ToolMessage:
             if (bad := self._check_timeout(timeout, runtime.tool_call_id)) is not None:
                 return bad

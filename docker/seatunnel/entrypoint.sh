@@ -1,5 +1,4 @@
 #!/bin/sh
-# 参数原样交给 SeaTunnel 的客户端：--config /etc/atlas-sync/job.json -m local
 set -eu
 H=/opt/seatunnel
 exec java \

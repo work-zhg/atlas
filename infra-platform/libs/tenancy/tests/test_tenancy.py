@@ -1,9 +1,3 @@
-"""租户隔离库的行为测试（c4-model/infra-platform/code-tenancy.html）。
-
-不连数据库：表在内存里（infra-platform/testing/mock_pg.py）。自动过滤用同步会话测：事件挂在
-Session 类上，异步会话里包着的也是它。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,8 +44,6 @@ class Thread(TenantOwned, Base):
 
 
 class Catalog(Base):
-    """不是租户表：没有上下文也能查。"""
-
     __tablename__ = "t_catalog"
     id: Mapped[int] = mapped_column(primary_key=True)
     model: Mapped[str]
@@ -76,9 +68,6 @@ def session() -> Session:
         s.commit()
     s.expunge_all()
     return s
-
-
-# ──────────────────────────────────────────────── 自动过滤
 
 
 def test_no_context_on_tenant_table_raises(session: Session) -> None:
@@ -114,7 +103,6 @@ def _count_forms() -> dict[str, sa.Select]:
 
     ag = aliased(Agent)
     return {
-        # with_loader_criteria 只管列里的 ORM 实体，下面这些它都漏（2.0.52 实测），靠 FROM 改写兜住
         "count().select_from(实体)": sa.select(sa.func.count()).select_from(Agent),
         "literal().select_from(实体)": sa.select(sa.func.count()).select_from(
             sa.select(sa.literal(1)).select_from(Agent).subquery()
@@ -134,7 +122,6 @@ def _count_forms() -> dict[str, sa.Select]:
 
 @pytest.mark.parametrize("form", list(_count_forms()))
 def test_forms_with_tenant_table_only_in_from_are_filtered(session: Session, form: str) -> None:
-    # 租户 A 有 2 个智能体、1 个会话（指向 A 的智能体）
     expected = {
         "count().select_from(实体)": 2,
         "literal().select_from(实体)": 2,
@@ -146,9 +133,8 @@ def test_forms_with_tenant_table_only_in_from_are_filtered(session: Session, for
 
 
 def test_outer_join_keeps_its_meaning(session: Session) -> None:
-    """join 进来的租户表，条件加在 ON 上：左边的行不会因为右边被过滤而消失。"""
     with TenantScope.system(SystemReason.OPS):
-        session.add(Thread(id=11, agent_id=2, tenant_uuid=A))  # A 的会话指向 B 的智能体（脏数据）
+        session.add(Thread(id=11, agent_id=2, tenant_uuid=A))
         session.commit()
     with TenantScope.enter(A):
         rows = session.execute(
@@ -212,9 +198,6 @@ def test_system_scope_does_not_guess_tenant_for_new_rows(session: Session) -> No
         session.add(Agent(id=6, name="没给租户"))
         with pytest.raises(TenantViolation):
             session.flush()
-
-
-# ──────────────────────────────────────────────── 上下文
 
 
 def test_scope_nests_and_restores() -> None:
@@ -296,9 +279,6 @@ def test_purge_order_must_cover_all_tenant_tables() -> None:
     with pytest.raises(ValueError, match="漏了"):
         TenantDataPurge([Thread], base=Base)
     TenantDataPurge([Thread, Agent], base=Base)
-
-
-# ──────────────────────────────────────────────── 分批删除
 
 
 async def test_purge_deletes_in_batches_and_only_that_tenant() -> None:

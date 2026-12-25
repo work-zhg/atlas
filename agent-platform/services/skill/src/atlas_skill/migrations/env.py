@@ -1,10 +1,3 @@
-"""技能库的 alembic 环境。
-
-★ 版本表 alembic_version 在 atlas_skill 库里，与运行时库的互不干扰 ——
-  这正是用独立 database 而不是同库不同 schema 的原因（设计 §15）。
-★ URL 只有一个来源：SkillSettings。
-"""
-
 from __future__ import annotations
 
 import asyncio

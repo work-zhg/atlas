@@ -1,5 +1,3 @@
--- 最小的 HTTP GET（公钥环拉 JWKS 用）：cosocket 直连内部 Ingress，Host 写内部域名，HTTP/1.0、读到关连接为止。
--- 不引第三方库：只在定时器里每几分钟调一次，响应是几百字节的 JSON。
 local _M = {}
 
 local MAX_BODY = 256 * 1024
@@ -27,11 +25,10 @@ local function read_chunked(sock)
       return nil, "读分块失败：" .. tostring(rerr)
     end
     parts[#parts + 1] = data
-    sock:receive("*l") -- 分块末尾的 CRLF
+    sock:receive("*l")
   end
 end
 
--- 返回 {status=, body=} 或 nil, err
 function _M.get(addr, port, host, path, timeout_ms)
   local sock = ngx.socket.tcp()
   sock:settimeout(timeout_ms or 3000)

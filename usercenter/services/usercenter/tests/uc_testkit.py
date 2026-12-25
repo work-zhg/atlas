@@ -1,5 +1,3 @@
-"""测试工具：带 Cookie 与 CSRF 头的客户端、运营中心的客户端（签名）、常用构造。"""
-
 from __future__ import annotations
 
 import json as _json
@@ -14,19 +12,15 @@ from atlas_usercenter.api.app import create_app
 from fastapi import FastAPI
 
 STRONG = "Passw0rd!"
-#: 测试用的运营密钥（conftest 写进 ATLAS_UC_OPS_API_KEY）
 OPS_KEY = "uc-test-ops-key"
 
 
 @cache
 def _app() -> FastAPI:
-    """应用只建一次：建一次要一秒左右，用例之间没有共用的状态（表在内存里，每个用例清空）。"""
     return create_app()
 
 
 class Client:
-    """模拟浏览器：Cookie 由 httpx 保存，写请求自动带双提交的 CSRF 头。"""
-
     def __init__(self) -> None:
         self.http = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=_app()), base_url="http://uc"
@@ -82,8 +76,6 @@ class Client:
 
 
 class OpsClient:
-    """模拟运营中心：每个请求按运营密钥签名，带上运营人员（OperatorStamp）。"""
-
     def __init__(self, key: str = OPS_KEY, operator: str = "小周") -> None:
         self.http = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=_app()), base_url="http://uc"
@@ -127,7 +119,6 @@ class OpsClient:
 
 async def admin_client() -> Client:
     c = Client()
-    # bootstrap 建的第一个租户 default；多租户时登录必须带企业代码
     await c.login_and_activate("admin", os.environ["UC_TEST_ADMIN_TEMP"], tenant="default")
     return c
 
@@ -135,7 +126,6 @@ async def admin_client() -> Client:
 async def make_tenant(
     ops: OpsClient, code: str, *, max_users: int | None = None, apps: list[str] | None = None
 ) -> tuple[str, Client]:
-    """运营中心开通租户 → (租户 id, 已激活的租户管理员客户端)。"""
     r = await ops.post(
         "/ops/v1/tenants",
         {
@@ -156,7 +146,6 @@ async def make_tenant(
 async def make_app(
     name: str, code: str | None = None, *, tenants: tuple[str, ...] = ("default",), **extra: Any
 ) -> dict[str, Any]:
-    """运营中心接入一个应用，给这些租户开通 → {"app": …, "app_secret": …}。"""
     ops = OpsClient()
     try:
         r = await ops.post("/ops/v1/apps", {"name": name, "code": code, **extra})

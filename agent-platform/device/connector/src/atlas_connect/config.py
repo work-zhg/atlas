@@ -1,10 +1,3 @@
-"""本机的路径和本机策略（c4-model/agent/connector/code-connector-session.html · LocalPolicy）。
-
-本机策略写在 ~/.atlas/connect.toml 里，电脑主人改，平台改不了：允许的目录、权限模式上限、
-同时几个会话、远程查看文件开不开、额外不给看的文件、每种 CLI 用什么命令启动、本机浏览器
-（远程查看画面开不开、闲置多久关掉）。
-"""
-
 from __future__ import annotations
 
 import fnmatch
@@ -18,9 +11,7 @@ from .launch import SessionOpen
 
 __all__ = ["MODE_ORDER", "BrowserSettings", "CliCommand", "LocalPolicy", "Paths", "Rejection"]
 
-#: CLI 的权限模式（ACP modeId）由宽到严。上限 = 允许的最宽的那个
 MODE_ORDER = ("auto", "acceptEdits", "default", "plan")
-#: 平台取值 → ACP modeId（启动参数里给的是平台取值）
 PLATFORM_MODE = {"auto": "auto", "accept_edits": "acceptEdits", "manual": "default", "plan": "plan"}
 MODE_NAMES = {"auto": "自动", "acceptEdits": "接受编辑", "default": "手动", "plan": "仅规划"}
 
@@ -61,7 +52,6 @@ command = ["codex-acp"]
 install = "npm i -g @zed-industries/codex-acp"
 """
 
-#: 传给 CLI 的基本环境变量（其余的按 env_allow 追加，模型接入另给）
 BASE_ENV = (
     "PATH",
     "HOME",
@@ -90,8 +80,6 @@ BASE_ENV = (
 
 @dataclass(frozen=True)
 class Paths:
-    """连接器在电脑上的文件，都在 ~/.atlas 下（ATLAS_CONNECT_HOME 可改）。"""
-
     home: Path
 
     @classmethod
@@ -121,12 +109,10 @@ class Paths:
 
     @property
     def browser(self) -> Path:
-        """本机浏览器的守护目录：profile（登录态）、就绪标记、画面服务的套接字（0700，长期保留）。"""
         return self.home / "browser"
 
     @property
     def bin(self) -> Path:
-        """browser 命令（拉起 CLI 时加在 PATH 前面）。"""
         return self.home / "bin"
 
     def ensure(self) -> None:
@@ -142,15 +128,11 @@ class CliCommand:
 
 @dataclass(frozen=True)
 class BrowserSettings:
-    """本机浏览器：[browser] 一节。端口、屏幕号避开电脑上常用的（:0、9222），一般不用改。"""
-
     remote_view: bool = True
     idle_stop_s: float = 900.0
     display: str = ":87"
     cdp_port: int = 19222
-    #: 虚拟屏幕横排几块（同时各看各的对话数）
     slots: int = 4
-    #: 空 = 自动找（chromium、google-chrome……）
     chromium: str = ""
 
     @classmethod
@@ -167,8 +149,6 @@ class BrowserSettings:
 
 @dataclass(frozen=True)
 class Rejection:
-    """本机策略拒绝的原因，原路回到网页。"""
-
     reason: str
     message: str
 
@@ -194,7 +174,6 @@ class LocalPolicy:
 
     @classmethod
     def load(cls, path: Path) -> LocalPolicy:
-        """读配置；没有就写一份默认的。"""
         if not path.exists():
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             path.write_text(DEFAULT_TOML, encoding="utf-8")
@@ -223,10 +202,7 @@ class LocalPolicy:
             clis=clis,
         )
 
-    # ------------------------------------------------------------------ 目录
-
     def roots(self) -> list[Path]:
-        """允许的目录：展开 ~、解析符号链接后的真实路径。"""
         return [Path(r).expanduser().resolve() for r in self.allowed_roots]
 
     def within_roots(self, path: Path) -> bool:
@@ -236,10 +212,7 @@ class LocalPolicy:
     def denied(self, name: str) -> bool:
         return any(fnmatch.fnmatch(name, pattern) for pattern in self.deny)
 
-    # ------------------------------------------------------------------ 权限模式
-
     def mode_allowed(self, mode_id: str | None) -> bool:
-        """mode_id 是 ACP modeId。比上限更宽、或不认识的，都不允许。"""
         if mode_id is None:
             return True
         if mode_id not in MODE_ORDER:
@@ -257,10 +230,7 @@ class LocalPolicy:
             "或者请智能体的维护人调低操作权限。",
         )
 
-    # ------------------------------------------------------------------ 开会话
-
     def check_open(self, launch: SessionOpen, *, running: int) -> Rejection | None:
-        """开会话前逐项核对：CLI 配过没有、权限模式、会话数。目录另由 ProjectDir 判。"""
         cli_type = launch.cli_type
         if cli_type not in self.clis:
             return Rejection(
@@ -281,7 +251,6 @@ class LocalPolicy:
         return None
 
     def summary(self) -> dict[str, Any]:
-        """报告给平台的本机策略（「我的设备」里只读显示）。"""
         return {
             "allowed_roots": list(self.allowed_roots),
             "max_mode": self.max_mode,

@@ -1,12 +1,3 @@
-"""自动压缩（c4-model/agent/native-runtime/code-native-runtime-context.html）。
-
-在完整回合的边界上切（tool_use 和 tool_result 必须成对；一个回合太长时在回合内找安全点），
-切出的部分丢掉思考块后交给摘要器，再按预算恢复最近用过的工作区文件和技能，最后交回按顺序
-重写的消息。摘要和覆盖边界经 on_compacted 存进会话的上下文状态；连续失败 N 次就熔断。
-
-切分的纯函数在 `_split.py`，本模块是它和摘要器、工作区之间的接线。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -32,13 +23,9 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["DEGRADED_SUMMARY", "Compactor", "Summarizer", "facts_from", "working_set"]
 
-#: 摘要生成失败时的兜底文本（降级为丢弃，但要说明）
 DEGRADED_SUMMARY = "【早期对话已省略：摘要生成失败】"
-#: 工作集恢复段的标题
 _RESTORE_HEADER = "\n\n【压缩前正在处理的内容（已重新读取当前版本）】"
-#: 回合内压缩时保留最近几轮工具调用（一轮 = 一条发出 tool_use 的 assistant 及其结果）
 _KEEP_RECENT_ROUNDS = 3
-#: 回合内压缩后的衔接（平台附加，不是用户说的话）
 _CONTINUE_NOTE = (
     "（以下为平台附加的说明，不是用户说的话）上文的早期过程已压缩为摘要，"
     "用户的原始请求见摘要。请从当前进度继续，不要重复已完成的步骤。"
@@ -47,17 +34,10 @@ _FILE_TOOLS = {"read_file", "write_file", "edit_file"}
 
 
 class Summarizer(Protocol):
-    """把一段消息压成摘要文本。server 注入实现，测试注入假的。"""
-
     async def __call__(self, messages: Sequence[BaseMessage]) -> str: ...
 
 
 def facts_from(messages: Sequence[BaseMessage]) -> list[MessageFacts]:
-    """LangChain 消息 → MessageFacts（切分逻辑的输入）。
-
-    · `starts_turn`：只有**真实用户输入**才算新回合（tool_result 也走 user 角色）。
-    · `issues` / `answers`：tool_use 的 id 与 tool_result 回应的 id，保证不拆对。
-    """
     out: list[MessageFacts] = []
     for i, message in enumerate(messages):
         kind = message.type
@@ -93,7 +73,6 @@ def facts_from(messages: Sequence[BaseMessage]) -> list[MessageFacts]:
 
 
 def _is_skill_md(path: str) -> bool:
-    """技能的正文：.../skills/<技能>/[<版本>/]SKILL.md（技能目录的位置由调用方的布局决定）。"""
     parts = PurePosixPath(path).parts
     return parts[-1:] == ("SKILL.md",) and "skills" in parts[-4:-2]
 
@@ -101,10 +80,6 @@ def _is_skill_md(path: str) -> bool:
 def working_set(
     messages: Sequence[BaseMessage], *, max_files: int, offload_dir: str = OFFLOAD_DIR
 ) -> tuple[list[str], list[str]]:
-    """被压缩区间里最近用过的 (工作区文件, 技能文件)，按最近使用排序、去重。
-
-    offload_dir 里是外置的大结果，不是模型自己的文件：不恢复。
-    """
     seen: dict[str, int] = {}
     order = 0
     for m in messages:
@@ -124,8 +99,6 @@ def working_set(
 
 
 class Compactor:
-    """压缩一段消息。failure_count 是会话里已经连续失败的次数（从上下文状态读出来的）。"""
-
     def __init__(
         self,
         *,
@@ -142,7 +115,6 @@ class Compactor:
         on_failed: Callable[[int], Awaitable[None]] | None = None,
         offload_dir: str = OFFLOAD_DIR,
     ) -> None:
-        """★ 参数全是标量 / 回调 —— kernel 不认识 AgentSpec。"""
         self._offload_dir = offload_dir
         self._summarize = summarizer
         self._keep_recent_turns = keep_recent_turns
@@ -158,19 +130,15 @@ class Compactor:
 
     @property
     def circuit_open(self) -> bool:
-        """连续失败到了上限：不再自动压缩（反应式的强制压缩不受影响）。"""
         return self._failures >= self._max_failures
 
     def can_split(self, messages: Sequence[BaseMessage]) -> bool:
-        """有没有能压缩掉的早期消息：连最近几轮工具调用之前都没有东西，就切不动。"""
         return self._split(facts_from(messages))[0] > 0
 
     def _split(self, facts: list[MessageFacts]) -> tuple[int, bool]:
-        """→ (从第几条开始保留, 是不是切在一轮的内部)。切不动时第一项不大于 0。"""
         split = plan_split(facts, keep_recent_turns=self._keep_recent_turns)
         if split > 0:
             return split, False
-        # 回合数不够（典型：单轮长任务）→ 退到回合内按工具轮次切
         return plan_split_within_turn(facts, keep_recent_rounds=_KEEP_RECENT_ROUNDS), True
 
     async def compact(
@@ -181,14 +149,9 @@ class Compactor:
         reason: str,
         measure: Callable[[Sequence[BaseMessage]], int] = estimate_tokens,
     ) -> list[BaseMessage]:
-        """→ 压缩后的完整消息（摘要在最前）。切不动时抛 ContextOverflow。
-
-        reason：threshold（到了压缩档）| overflow（模型说上下文过长）。measure 量压缩后的占用。
-        """
         facts = facts_from(messages)
         split, intra_turn = self._split(facts)
         if split <= 0:
-            # 连最近几轮工具调用都装不下：报错而不是无限压缩
             logger.warning(
                 "上下文 %s tokens 需要压缩，但最近 %s 轮工具调用本身就装不下",
                 tokens,
@@ -215,8 +178,6 @@ class Compactor:
         summary_message = AIMessage(content=SUMMARY_PREFIX + summary + restore_text)
         after_messages: list[BaseMessage] = [summary_message, *kept]
         if kept and not isinstance(kept[0], HumanMessage):
-            # 回合内切分：保留区从 assistant 开始，紧跟在摘要（也是 assistant）后面。
-            # 补一条标明来源的衔接，避免两条 assistant 相连、也让模型知道是「接着做」
             after_messages.insert(1, HumanMessage(content=_CONTINUE_NOTE))
         payload = {
             "kind": "context.compacted",
@@ -232,11 +193,6 @@ class Compactor:
             "circuit_open": self.circuit_open,
         }
         emit(payload)
-        # ★ 回合内的摘要不落库：它覆盖的是本轮内部的过程，而本轮完整的历史会在结束时
-        #   照常落库 —— 落了的话下一轮会「摘要 + 原文」重复。下一轮有了新的用户回合，
-        #   就能按回合正常压缩。
-        # ★ kept_from：保留区第一条消息的 id。按回合切时它是某一轮的提问，来自历史（载入时 id 就是
-        #   库里那一行的身份）—— 宿主据此把覆盖边界落在它之前，保留的回合不会被当成「已进摘要」
         if self._on_compacted is not None and not degraded and not intra_turn:
             await self._on_compacted(
                 {
@@ -247,7 +203,6 @@ class Compactor:
         return after_messages
 
     async def _restore_working_set(self, head: Sequence[BaseMessage]) -> tuple[str, list[str]]:
-        """压缩后恢复工作集：被压缩区间里最近用过的文件、技能，重新读当前版本。"""
         if self._fs is None or self._restore_files <= 0:
             return "", []
         files, skills = working_set(

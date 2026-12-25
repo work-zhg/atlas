@@ -1,5 +1,3 @@
-"""分析库：添加前测试、地址检查、只读账号提醒、密码只存密文、在用的不能删、只有报表管理员能管。"""
-
 from __future__ import annotations
 
 import mock_pg
@@ -33,7 +31,6 @@ async def test_test_reports_tables_and_writable_account(env: Env) -> None:
     report = r.json()
     assert report["ok"] is True
     assert report["tables"] == 4
-    # 能写只提醒，不拦
     assert report["writable"] is True
     assert "建议换只读账号" in report["message"]
 
@@ -50,11 +47,9 @@ async def test_platform_network_is_refused(env: Env) -> None:
     r = await env.http.post("/v1/connections/test", json=body, headers=env.as_(env.lina))
     assert r.json()["failure"] == "unsafe_address"
     assert "平台自己的网络" in r.json()["message"]
-    # 保存时服务端自己再测：同样被拒
     r = await env.http.post("/v1/connections", json=body, headers=env.as_(env.lina))
     assert r.status_code == 422
     assert r.json()["code"] == "CONNECTION_TEST_FAILED"
-    # 直接写 IP 也一样
     r = await env.http.post(
         "/v1/connections/test", json={**body, "host": "10.43.1.2"}, headers=env.as_(env.lina)
     )
@@ -107,15 +102,12 @@ async def test_update_needs_retest_and_version(env: Env) -> None:
         url, json={**base, "version": conn["version"]}, headers=env.as_(env.lina)
     )
     assert r.status_code == 200, r.text
-    # 只改了名字和超时：不用重测
     assert r.json()["report"] is None
     assert r.json()["connection"]["timeout_s"] == 10
-    # 版本旧了
     r = await env.http.put(
         url, json={**base, "version": conn["version"]}, headers=env.as_(env.lina)
     )
     assert r.status_code == 409
-    # 改了账号要重测：测不过就不保存
     latest = (await env.http.get(url, headers=env.as_(env.lina))).json()
     r = await env.http.put(
         url,

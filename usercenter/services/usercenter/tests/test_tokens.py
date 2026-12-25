@@ -1,8 +1,3 @@
-"""访问 JWT + 刷新令牌。
-
-设计见 c4-model/apigateway/code-auth.html、dynamic-web-jwt.html、dynamic-mobile-jwt.html。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -24,7 +19,6 @@ def _claims(token: str) -> dict:
 
 
 async def _verify_with_jwks(c: Client, token: str) -> dict:
-    """像网关一样：只拿公开的 JWKS 验签。"""
     keys = (await c.get("/api/v1/auth/jwks")).json()["keys"]
     kid = jwt.get_unverified_header(token)["kid"]
     jwk = next(k for k in keys if k["kid"] == kid)
@@ -43,7 +37,7 @@ async def test_web_login_sets_three_cookies_and_jwt_verifies_with_jwks() -> None
     jar = {ck.name: ck for ck in c.http.cookies.jar}
     assert {"uc_access", "uc_refresh", "uc_csrf"} <= set(jar)
     assert "uc_session" not in jar
-    assert jar["uc_refresh"].path == "/api/v1/auth"  # 平时的业务请求不带刷新令牌
+    assert jar["uc_refresh"].path == "/api/v1/auth"
     assert jar["uc_access"].path == "/" and jar["uc_access"].has_nonstandard_attr("HttpOnly")
     claims = await _verify_with_jwks(c, jar["uc_access"].value)
     me = (await c.get("/api/v1/auth/me")).json()
@@ -59,9 +53,7 @@ async def test_refresh_rotates_with_grace() -> None:
     old = c.http.cookies.get("uc_refresh")
     r = await c.post("/api/v1/auth/refresh")
     assert r.status_code == 200, r.text
-    # 访问令牌同一秒内签出来是一样的（Ed25519 签名是确定的），只比刷新令牌
     assert c.http.cookies.get("uc_refresh") != old and c.http.cookies.get("uc_access")
-    # 宽限期内旧令牌还能换（两个标签页同时刷新、弱网重传）
     other = Client()
     other.http.cookies.set("uc_refresh", old, path="/api/v1/auth")
     other.http.cookies.set("uc_csrf", c.http.cookies.get("uc_csrf"))
@@ -73,26 +65,24 @@ async def test_refresh_rotates_with_grace() -> None:
 async def test_stolen_refresh_token_kills_the_session() -> None:
     victim = await admin_client()
     stolen = victim.http.cookies.get("uc_refresh")
-    # 攻击者先用偷来的令牌刷新
     thief = Client()
     thief.http.cookies.set("uc_refresh", stolen, path="/api/v1/auth")
     thief.http.cookies.set("uc_csrf", "x")
     assert (await thief.post("/api/v1/auth/refresh", headers={"X-UC-CSRF": "x"})).status_code == 200
-    # 过了宽限期，本人拿旧令牌来刷新 = 发现令牌被盗用：整个会话作废，攻击者手里的新令牌也没用了
     async with get_sessionmaker()() as s:
         await s.execute(update(Session).values(rotated_at=utcnow() - timedelta(minutes=5)))
         await s.commit()
     r = await victim.post("/api/v1/auth/refresh")
     assert (r.status_code, r.json()["code"]) == (401, "REFRESH_REUSED")
     assert (await thief.post("/api/v1/auth/refresh", headers={"X-UC-CSRF": "x"})).status_code == 401
-    assert (await thief.get("/api/v1/auth/me")).status_code == 401  # 会话没了，访问令牌也立刻不认
+    assert (await thief.get("/api/v1/auth/me")).status_code == 401
     await victim.close()
     await thief.close()
 
 
 async def test_refresh_needs_csrf_and_a_valid_token() -> None:
     c = await admin_client()
-    r = await c.http.post("/api/v1/auth/refresh")  # 不带 X-UC-CSRF
+    r = await c.http.post("/api/v1/auth/refresh")
     assert r.status_code == 403 and r.json()["code"] == "CSRF_FAILED"
     anon = Client()
     anon.http.cookies.set("uc_csrf", "x")
@@ -108,10 +98,9 @@ async def test_mobile_token_flow() -> None:
     body = {"account": "admin", "password": STRONG, "tenant": "default"}
     t = (await app.http.post("/api/v1/auth/token", json=body)).json()
     assert t["token_type"] == "Bearer" and t["expires_in"] == 900
-    assert not app.http.cookies.get("uc_access")  # 手机不写 Cookie
+    assert not app.http.cookies.get("uc_access")
     bearer = {"Authorization": f"Bearer {t['access_token']}"}
     assert (await app.http.get("/api/v1/auth/me", headers=bearer)).status_code == 200
-    # Bearer 的写请求不校 CSRF
     r = await app.http.patch("/api/v1/me", json={"phone": "13800000000"}, headers=bearer)
     assert r.status_code == 200, r.text
     t2 = (
@@ -145,12 +134,10 @@ async def test_gateway_identity_headers() -> None:
     }
     r = await gw.http.get("/api/v1/me/apps", headers=headers)
     assert r.status_code == 200, r.text
-    # 网关已校过 CSRF：经网关的写请求不再要双提交头
     r = await gw.http.patch("/api/v1/me", json={"phone": "13900000000"}, headers=headers)
     assert r.status_code == 200, r.text
     wrong = {**headers, "X-Tenant-Id": "00000000-0000-0000-0000-0000000000aa"}
     assert (await gw.http.get("/api/v1/me/apps", headers=wrong)).status_code == 401
-    # 不是网关写的（没有 X-Caller-App: gateway）就不认这两个头
     plain = {"X-Uid": me["user"]["id"], "X-Tenant-Id": me["tenant"]["id"]}
     assert (await gw.http.get("/api/v1/me/apps", headers=plain)).status_code == 401
     await c.close()
@@ -161,14 +148,13 @@ async def test_password_change_keeps_this_login_only() -> None:
     admin = await admin_client()
     _, temp = await make_user(admin, "zhang.ming", await root_id(admin))
     phone = Client()
-    await phone.login("zhang.ming", temp, tenant="default")  # 另一处登录（还在须改密状态）
+    await phone.login("zhang.ming", temp, tenant="default")
     web = Client()
     r = await web.login("zhang.ming", temp, tenant="default")
     assert r.json()["must_change_password"] is True
     assert _claims(web.http.cookies.get("uc_access"))["mcp"] is True
     r = await web.post("/api/v1/auth/password", {"old_password": temp, "new_password": STRONG})
     assert r.status_code == 200, r.text
-    # 浏览器顺手换了一个 mcp=false 的访问令牌；别处的登录全部作废
     assert _claims(web.http.cookies.get("uc_access"))["mcp"] is False
     assert (await web.get("/api/v1/me/apps")).status_code == 200
     assert (await web.post("/api/v1/auth/refresh")).status_code == 200
@@ -179,7 +165,6 @@ async def test_password_change_keeps_this_login_only() -> None:
 
 
 async def test_old_ways_in_are_gone() -> None:
-    """旧网关的校验接口、升级前的会话 Cookie、App Key 换令牌都已经删掉。"""
     c = await admin_client()
     assert (await c.get("/api/v1/auth/verify")).status_code == 404
     assert (await c.post("/open/v1/auth/token", {})).status_code == 404
@@ -214,7 +199,7 @@ async def test_lock_triggering_attempt_is_401_then_403() -> None:
     assert (r.status_code, r.json()["code"]) == (
         403,
         "ACCOUNT_LOCKED",
-    )  # 已锁定：不验密码、网关不计数
+    )
     await admin.close()
     await c.close()
 

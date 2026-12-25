@@ -1,26 +1,3 @@
-"""认证（内网身份传递 §3、§8；知识库设计 §11）。
-
-内网免令牌：身份在请求头里 —— 网关按登录态写入；atlas-server 运行时调用时写这一轮的身份。
-  X-Uid         谁在用（建库人、上传人、检索记录里的发起人）
-  X-Auth-Uid    按谁的权限判，缺省 = X-Uid：库级权限按它（只剩这一套规则）
-  X-Tenant-Id   租户（必填）：带了 X-Uid 的经用户中心核对「这个人在这个租户里」，然后进入这个
-                租户，数据按它自动过滤（atlas_tenancy）。不知道租户状态：租户停用、到期后，
-                用户中心给这个人的快照里没有 Atlas 的访问权 → 403
-  X-Caller-App  直接调用方：gateway / atlas …
-
-  缺 X-Uid → 401；操作码按 auth-uid 取用户中心授权快照（以 Atlas 应用的身份，经
-  usercenter.UserCenterGateway —— 调用户中心的唯一客户端）。
-  没有免鉴权的模式（原 dev 模式已删除）：测试里用户中心是替身（tests/conftest.py）。
-
-接口按功能分（管理接口、检索接口，都在 /v1），不按调用方分：浏览器经网关、Atlas、MCP 网关调的是
-同一套接口，规则也只有这一套。本服务不判断请求是不是网关转来的 —— 请求头可不可信是网关和平台
-内网约定的事。
-
-★ 出站透传：本服务调用户中心时原样带上本次请求的身份请求头，X-Caller-App 写
-  atlas（知识库属于 Atlas 应用，数据编码登记在它名下）。
-★ 与 atlas-server、atlas-skill 各自实现，不抽公共包（规则只有几十行）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -48,19 +25,14 @@ __all__ = [
     "verified_tenant",
 ]
 
-#: 入站（小写）→ 出站请求头
 _IDENTITY_HEADERS = {"x-uid": "X-Uid", "x-auth-uid": "X-Auth-Uid", "x-tenant-id": "X-Tenant-Id"}
 
-#: 本服务关心的操作码（在 atlas-server auth/catalog.py 登记到用户中心）。
-#: ★ 没有「管理全部知识库」的操作码：那是数据权限（用户中心的「全部知识库」授权，perms.py）
 KB_OPERATIONS = frozenset({"kb:create"})
 
 
 @dataclass(frozen=True)
 class Principal:
-    #: 谁在用（X-Uid）
     uid: str
-    #: 按谁的权限判（X-Auth-Uid）。不给 = uid
     auth_uid: str = ""
     caller_app: str = "unknown"
     operations: frozenset[str] = field(default_factory=frozenset)
@@ -73,19 +45,13 @@ class Principal:
         return op in self.operations
 
 
-# ───────────────────────────── 出站身份
-
-
 _outbound: ContextVar[dict[str, str] | None] = ContextVar("kb_outbound_identity", default=None)
 
 
 class IdentityRelay:
-    """把本次请求的身份请求头原样带给用户中心（透传，不重算）。"""
-
     @staticmethod
     @contextmanager
     def bind(asgi_scope: Any) -> Iterator[None]:
-        """每个请求：入站的身份设为出站身份，结束时还原。"""
         got = {
             _IDENTITY_HEADERS[k.decode("latin-1")]: v.decode("latin-1")
             for k, v in asgi_scope.get("headers") or []
@@ -99,7 +65,6 @@ class IdentityRelay:
 
     @staticmethod
     def outbound_headers() -> dict[str, str]:
-        """出站请求头。没透传到租户（入库任务）时写当前租户。"""
         headers = {**(_outbound.get() or {}), "X-Caller-App": get_settings().uc_app_code}
         tenant = TenantScope.current()
         if TENANT_HEADER not in headers and tenant is not None:
@@ -108,8 +73,6 @@ class IdentityRelay:
 
 
 class IdentityHeadersMiddleware:
-    """每个请求套上 IdentityRelay。纯 ASGI。"""
-
     def __init__(self, app: Any) -> None:
         self.app = app
 
@@ -121,14 +84,7 @@ class IdentityHeadersMiddleware:
             await self.app(scope, receive, send)
 
 
-# ───────────────────────────── 授权快照
-
-
 async def _snapshot(request: Request, auth_uid: str, tenant: UUID) -> AuthzSnapshot:
-    """在这个租户里向用户中心取这个人的授权快照（usercenter.py，成功结果短缓存）。
-
-    不在这个租户里、不存在 → 401；企业没开通 → 403；用户中心不可用 → 503，不放行。
-    """
     try:
         snap: AuthzSnapshot = await request.app.state.runtime.user_center.snapshot(auth_uid, tenant)
     except NotFound as exc:
@@ -139,17 +95,12 @@ async def _snapshot(request: Request, auth_uid: str, tenant: UUID) -> AuthzSnaps
 
 
 async def verified_tenant(request: Request) -> UUID:
-    """管理接口、检索接口的入口：取请求头里的租户，核对后进入它（之后的读写按它自动过滤）。
-
-    缺 X-Uid 一律 401；带了的经用户中心核对他在这个租户里。
-    """
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
         raise HTTPException(status_code=401, detail="缺少租户（X-Tenant-Id）")
     h = request.headers
     uid = (h.get("x-uid") or "").strip()
     if not uid:
-        # 身份只有请求头一个来源：没有兜底（请求体里的发起人、只信租户请求头都不算）
         raise HTTPException(status_code=401, detail="请先登录")
     auth_uid = (h.get("x-auth-uid") or "").strip() or uid
     snap = await _snapshot(request, auth_uid, tenant)

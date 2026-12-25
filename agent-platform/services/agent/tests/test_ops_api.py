@@ -1,15 +1,3 @@
-"""Atlas 的运营接口（c4-model/agent/code-ops.html；dynamic-tenant-open、-close、-quota）。
-
-    签名    没签名、签错了的一律 401；没配运营密钥 = 没启用，403
-    创建    开通时填了份额就记下，没填用默认；能重做；参数不对 409
-    停用    不在这里：Atlas 不知道租户状态。用户中心对停用租户的人回答无权限 → 403；
-            在跑的 run 照常（设计接受的代价）
-    删除    分批删到没有剩，别的租户的数据不动；不查租户状态（只删已停用的由运营中心保证）
-    份额    改一个租户的份额 / 回到默认份额 / 改默认份额；用量只有数字
-
-★ 每个用例用一个新的租户 uuid。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -66,9 +54,6 @@ async def _queued_run(tenant: UUID) -> UUID:
             return run.run_uuid
 
 
-# --------------------------------------------------------------------------- 签名
-
-
 async def test_only_signed_requests_get_in(client: httpx.AsyncClient, tenant: UUID) -> None:
     path = _tenant_path(tenant)
     assert (await client.put(path, json={})).status_code == 401
@@ -77,13 +62,10 @@ async def test_only_signed_requests_get_in(client: httpx.AsyncClient, tenant: UU
 
 
 async def test_without_a_key_the_ops_api_is_off(tenant: UUID) -> None:
-    app = create_app()  # 没有 ops_key 夹具：没配运营密钥
+    app = create_app()
     async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await ops_call(c, "PUT", _tenant_path(tenant), {})
     assert r.status_code == 403
-
-
-# --------------------------------------------------------------------------- 创建
 
 
 @pytest.mark.usefixtures("defaults_restored")
@@ -91,10 +73,8 @@ async def test_create_records_the_quota_given_at_opening(
     client: httpx.AsyncClient, tenant: UUID
 ) -> None:
     usage = f"/ops/v1/usage/{tenant}"
-    # 没填份额：不建行，用默认份额
     assert (await ops_call(client, "PUT", _tenant_path(tenant), {})).status_code == 200
     assert (await ops_call(client, "GET", usage)).json()["is_default"] is True
-    # 填了：记下；超时后重做，结果一样
     body = {"params": {"running_runs": 3, "sandboxes": 2, "storage_bytes": None}}
     for _ in range(2):
         r = await ops_call(client, "PUT", _tenant_path(tenant), body)
@@ -102,27 +82,18 @@ async def test_create_records_the_quota_given_at_opening(
     got = (await ops_call(client, "GET", usage)).json()
     assert got["is_default"] is False
     assert got["quota"] == {"running_runs": 3, "sandboxes": 2, "storage_bytes": None}
-    # 参数不对：被拒绝（要人看）
     r = await ops_call(client, "PUT", _tenant_path(tenant), {"params": {"sandboxes": -1}})
     assert r.status_code == 409
-
-
-# --------------------------------------------------------------------------- 停用（只在用户中心）
 
 
 async def test_a_blocked_tenants_people_get_no_permission(
     client: httpx.AsyncClient, fake_user_center: FakeUC, tenant: UUID
 ) -> None:
-    """用户中心对停用、到期租户的人回答无权限（can_access 为假）→ 403。
-    停用、恢复的运营接口没有了。"""
     blocked = {"X-Uid": fake_user_center.add("member", [], can_access=False, tenant=str(tenant))}
     assert (await client.get("/v1/agents", headers=blocked)).status_code == 403
     for action in ("suspend", "resume"):
         r = await ops_call(client, "POST", f"{_tenant_path(tenant)}/{action}")
         assert r.status_code in (404, 405)
-
-
-# --------------------------------------------------------------------------- 删除
 
 
 async def test_delete_removes_only_this_tenants_data_in_batches(
@@ -138,7 +109,7 @@ async def test_delete_removes_only_this_tenants_data_in_batches(
     survivor = await _queued_run(neighbour)
 
     deleted: dict[str, int] = {}
-    for _ in range(10):  # 运营中心一批批调，直到没有剩
+    for _ in range(10):
         r = await ops_call(client, "DELETE", _tenant_path(tenant))
         assert r.status_code == 200, r.text
         for table, n in r.json()["deleted"].items():
@@ -153,12 +124,8 @@ async def test_delete_removes_only_this_tenants_data_in_batches(
         with TenantScope.enter(neighbour):
             left = await s.scalar(sa.select(Run.run_uuid))
     assert left == survivor, "别的租户的数据不动"
-    # 删完再调：照样回 remaining=false（重做安全）
     again = await ops_call(client, "DELETE", _tenant_path(tenant))
     assert again.status_code == 200 and again.json()["remaining"] is False
-
-
-# --------------------------------------------------------------------------- 份额
 
 
 @pytest.fixture
@@ -188,7 +155,6 @@ async def test_quotas_per_tenant_and_the_default(client: httpx.AsyncClient, tena
     assert listed["default"] == {"running_runs": None, "sandboxes": None, "storage_bytes": None}
     mine = next(t for t in listed["tenants"] if t["tenant_uuid"] == str(tenant))
     assert mine["running_runs"] == 2 and mine["updated_by"] == "运营：值班"
-    # 用量跟着列表一次给，不用逐个企业再问；分页
     assert mine["usage"] == {"running_runs": 0, "sandboxes": 0, "storage_bytes": 0}
     page = (
         await ops_call(client, "GET", f"/ops/v1/quotas?limit=1&offset={listed['total']}")

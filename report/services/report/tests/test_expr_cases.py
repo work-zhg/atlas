@@ -1,8 +1,3 @@
-"""指标公式：和界面上的编辑器跑同一份用例（report/testdata/expr-cases.json）。
-
-不连数据库：目录里建库、清表的夹具在这里换成空的。
-"""
-
 from __future__ import annotations
 
 import json

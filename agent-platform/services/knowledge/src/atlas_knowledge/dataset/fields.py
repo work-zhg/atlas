@@ -1,8 +1,3 @@
-"""元数据字段的定义和取值规范化（c4-model/knowledge/code-dataset.html · MetadataField）。
-
-字段归知识库，文档、检索、向量索引都从这里取：这里不认识它们。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,7 +20,6 @@ class FieldDef:
     llm_extract: bool = False
 
 
-#: 内置字段（每个文档自动带上，写进 meta）
 BUILTIN_FIELDS: dict[str, FieldDef] = {
     "doc_type": FieldDef("doc_type", "string", description="文档类型（扩展名，如 pdf、docx）"),
     "author": FieldDef("author", "string", description="上传人"),
@@ -40,7 +34,7 @@ def _iso(v: Any) -> str:
         dt = datetime(v.year, v.month, v.day, tzinfo=UTC)
     else:
         text = str(v).strip().replace("Z", "+00:00")
-        if len(text) == 4 and text.isdigit():  # 只有年份
+        if len(text) == 4 and text.isdigit():
             text = f"{text}-01-01"
         try:
             dt = datetime.fromisoformat(text)
@@ -51,7 +45,6 @@ def _iso(v: Any) -> str:
 
 
 def normalize_value(f: FieldDef, value: Any) -> Any:
-    """按字段类型规范化一个值（文档元数据赋值、过滤表达式里的值都走这里）。"""
     if isinstance(value, list):
         return [normalize_value(f, v) for v in value]
     if f.type == "number":

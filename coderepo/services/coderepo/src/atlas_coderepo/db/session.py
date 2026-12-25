@@ -23,10 +23,5 @@ def get_sessionmaker() -> Sessions:
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI 依赖：一个请求一个事务，异常回滚。
-
-    ★ 写实例成功后本地那一行要留下（比如建好了账号、后面加成员失败）：领域服务自己先提交，
-      不等请求结束。
-    """
     async with transaction(get_sessionmaker()) as session:
         yield session

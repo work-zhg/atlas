@@ -1,5 +1,3 @@
-"""权限管理接口：角色授权、岗位、数据授权。"""
-
 from __future__ import annotations
 
 from uuid import UUID
@@ -73,9 +71,6 @@ class AclPatch(BaseModel):
     include_sub: bool | None = None
 
 
-# ───────────────────────────── 角色授权
-
-
 @router.get("/grants")
 async def list_grants(
     session: SessionDep,
@@ -143,12 +138,8 @@ async def role_holders(
     return await GrantService(session, p.actor).holders(role_id, Page(page, size))
 
 
-# ───────────────────────────── 岗位
-
-
 @router.get("/positions")
 async def list_positions(session: SessionDep, p: PrincipalDep) -> list[PositionOut]:
-    # 授权弹窗选岗位也需要列表：position:view 或 grant:view 都可以看
     if not (p.has("position:view") or p.has("grant:view")):
         raise Forbidden("PERMISSION_DENIED", "缺少操作权限：position:view")
     return await PositionService(session, p.actor).list()
@@ -183,9 +174,6 @@ async def delete_position(
 ) -> dict[str, bool]:
     await PositionService(session, p.actor).delete(position_id)
     return {"ok": True}
-
-
-# ───────────────────────────── 数据授权（Owner 规则在服务层）
 
 
 @router.get("/data")
@@ -250,9 +238,6 @@ async def patch_acl(
 async def delete_acl(acl_id: UUID, session: SessionDep, p: PrincipalDep) -> dict[str, bool]:
     await DataGrants(session, p.actor).revoke(_by(p), acl_id)
     return {"ok": True}
-
-
-# ───────────────────────────── 数据编码级授权（对某编码下全部数据）
 
 
 @router.get("/data-types/{type_id}/acl")

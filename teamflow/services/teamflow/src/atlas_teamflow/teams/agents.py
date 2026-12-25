@@ -1,12 +1,3 @@
-"""AgentDirectory：调 Agent 平台的智能体接口（防腐层）。
-
-    list        本租户里这个人看得到的智能体；团队只接以数字员工为权限的（auth_subject = agent）
-    details     按 id 取一批，带上这个人对它们的级别（接入人必须是 Owner）
-    share_use   以接入人的身份给一批人授「使用」，已经有授权的人跳过
-
-★ 智能体的技能、模型、知识库都在 Agent 平台里配，这里每次现读，不存；要几个一次取几个。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -30,9 +21,7 @@ class AgentCard:
     description: str | None
     status: str
     skills: list[str] = field(default_factory=list)
-    #: 数字员工在用户中心的用户 id（以人为权限的智能体没有）
     uid: UUID | None = None
-    #: 当前用户对它的级别（NONE / READ / WRITE / OWNER）
     my_level: str = "NONE"
 
     @property
@@ -71,11 +60,9 @@ class AgentDirectory:
         self.atlas = atlas
 
     async def list(self, q: str | None = None) -> list[AgentCard]:
-        """当前用户看得到的、以数字员工为权限的、已启用的智能体。"""
         return [c for c in map(_card, await self.atlas.list_agents(q)) if c.available]
 
     async def details(self, atlas_agent_ids: Sequence[str]) -> dict[str, AgentCard]:
-        """{智能体 id: 卡片}；当前用户看不到的、已经删了的不在里面。"""
         rows = await self.atlas.agents_by_id(list(dict.fromkeys(atlas_agent_ids)))
         return {c.atlas_agent_id: c for c in map(_card, rows)}
 
@@ -85,6 +72,5 @@ class AgentDirectory:
     async def share_use(
         self, atlas_agent_ids: Sequence[str], uids: Sequence[UUID], *, operator: UUID
     ) -> None:
-        """以 operator（接入人）的身份给这些人授「使用」。"""
         with acting_as(operator):
             await self.atlas.share_use(atlas_agent_ids, list(dict.fromkeys(uids)))

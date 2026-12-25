@@ -1,25 +1,3 @@
-"""看板接口。任何成员都能建（草稿）；主人、报表管理员能改删；已发布的企业里人人能打开。
-
-GET    /v1/dashboards                                    我能打开的，分页：已发布的 + 我的草稿
-GET    /v1/dashboards/summary                            各分类、各分组有几个
-POST   /v1/dashboards                                    新建（草稿）（201）
-GET    /v1/dashboards/{d}                                整份：排版、样式、图表、筛选器，
-以及用到的数据集定义
-PUT    /v1/dashboards/{d}                                看板编辑：整份替换；带 version
-DELETE /v1/dashboards/{d}
-POST   /v1/dashboards/{d}/charts                         图表编辑器存一张新图；带 version（201）
-PUT    /v1/dashboards/{d}/charts/{c}                     改一张图；带 version
-DELETE /v1/dashboards/{d}/charts/{c}?version=
-POST   /v1/dashboards/{d}/charts/{c}/copy-to             复制到另一个看板（拷一份）；
-带目标的 version
-POST   /v1/dashboards/{d}/publish                        发布 / 撤回成草稿；带 version
-POST   /v1/dashboards/{d}/copy                           复制一份到自己名下（草稿）（201）
-PUT    /v1/dashboards/{d}/star                           收藏 / 取消
-POST   /v1/dashboards/{d}/export                         导出数据（xlsx，每张图一个工作表），
-按当前筛选
-GET    /v1/time-presets                                  时间筛选的常用范围
-"""
-
 from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
@@ -89,7 +67,6 @@ class StarIn(BaseModel):
 
 
 class ExportIn(BaseModel):
-    #: {filter_uuid: 值}：时间是常用范围的 id 或 {from, to}；维度是取值列表
     filters: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -101,7 +78,6 @@ class TimePreset(TypedDict):
 class TimePresetsOut(TypedDict):
     month: list[TimePreset]
     day: list[TimePreset]
-    #: 指标库的：选到分钟
     minute: list[TimePreset]
 
 
@@ -174,7 +150,6 @@ class DashboardSummaryOut(TypedDict):
     groups: list[DashboardGroup]
 
 
-# ★ 写在 /dashboards/{dashboard_uuid} 前面，否则 summary 会被当成看板编号
 @router.get("/dashboards/summary")
 async def summary(c: CallerDep, rp: ReportDep, session: SessionDep) -> DashboardSummaryOut:
     s = await rp.dashboards(session).summary(c)

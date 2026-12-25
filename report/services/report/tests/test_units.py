@@ -1,5 +1,3 @@
-"""纯函数：指标表达式、两种方言生成的 SQL、看板筛选绑定、地址检查、对比期。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -60,18 +58,11 @@ FIELDS = [
 ]
 
 
-# ── 时间粒度
-
-
 def test_a_time_field_needs_a_chosen_grain() -> None:
-    """不从表名猜：猜错了图表按错误的粒度汇总，看不出来。"""
     assert _grain("stat_day", TimeGrain.DAY) == "day"
     assert _grain(None, TimeGrain.DAY) is None
     with pytest.raises(Invalid, match="时间粒度"):
         _grain("stat_day", None)
-
-
-# ── 指标表达式
 
 
 def test_expr_ratio_text_and_display() -> None:
@@ -124,9 +115,6 @@ def test_suggest_type() -> None:
     assert suggest_type(ratio, 3.5, FIELDS) == "decimal"
     assert suggest_type(MetricExpr.parse("SUM([订单数])", FIELDS), 10, FIELDS) == "integer"
     assert suggest_type(MetricExpr.parse("SUM([销售额])", FIELDS), 10.5, FIELDS) == "decimal"
-
-
-# ── 生成 SQL
 
 
 def _defn() -> DatasetDef:
@@ -212,12 +200,8 @@ def test_doris_sql_escapes_percent_and_uses_driver_params() -> None:
     assert "`region` IN (%s, %s)" in c.sql
     assert "NOT (`region` IN (%s))" in c.sql
     assert "CAST(SUM(`gross_profit`) AS DOUBLE) / NULLIF(SUM(`amount`), 0)" in c.sql
-    # 驱动做 % 格式化：转义后的 %% 变回 %，参数各就各位
     rendered = c.sql % tuple(repr(str(p)) for p in c.params)
     assert "'%Y-%m'" in rendered
-
-
-# ── 看板筛选绑定
 
 
 def _filters() -> list[BoardFilter]:
@@ -271,7 +255,6 @@ def test_bind_auto_and_skips() -> None:
         NOW,
     )
     assert [c.field for c in b.conditions] == ["stat_month", "region"]
-    # 数据集没有渠道：不受影响
     assert [s["title"] for s in b.skipped] == ["渠道"]
 
 
@@ -303,9 +286,6 @@ def test_shifted_yoy_and_pop() -> None:
     assert none is None and note == "没有时间范围，不能比"
 
 
-# ── 地址检查
-
-
 async def test_address_guard() -> None:
     async def resolve(host: str) -> list[str]:
         return {
@@ -323,20 +303,15 @@ async def test_address_guard() -> None:
 
 
 async def test_platform_networks_come_from_deployment() -> None:
-    """平台网段由部署注入：系统参数里没写也拒绝；例外名单能放行集群里专门放的演示库。"""
-
     async def resolve(host: str) -> list[str]:
         return {"demo": ["10.99.99.99"], "svc": ["10.96.0.10"], "corp": ["10.8.0.5"]}[host]
 
     guard = AddressGuard(resolve, platform_networks=["10.96.0.0/12", "10.244.0.0/16"])
-    assert await guard.pinned("corp", ()) == "10.8.0.5"  # 企业内网的库照常能连
+    assert await guard.pinned("corp", ()) == "10.8.0.5"
     for host in ("svc", "demo"):
         with pytest.raises(UnsafeAddress):
             await guard.pinned(host, ())
     assert await guard.pinned("demo", (), ["10.99.99.99/32"]) == "10.99.99.99"
-
-
-# ── 系统参数：进程里留几秒、同时只读一次（取数请求不再另占一个数据库连接）
 
 
 async def test_params_single_flight() -> None:
@@ -361,9 +336,6 @@ async def test_params_single_flight() -> None:
     assert SlowConfig.calls == 2
 
 
-# ── 显示名：一页的人一次取，5 分钟内不再问
-
-
 async def test_names_are_fetched_in_one_batch() -> None:
     import httpx
     from atlas_report.access.usercenter import UserCenterGateway
@@ -382,11 +354,9 @@ async def test_names_are_fetched_in_one_batch() -> None:
     tenant = people[0].tenant
     names = await gateway.names(tenant, wanted)
     assert [names[p.uid] for p in people] == ["人0", "人1", "人2"]
-    # 查不到的、不是用户的，原样给
     assert names[gone] == gone and names["system"] == "system" and "" not in names
     assert await gateway.names(tenant, wanted) == names
     assert uc.calls == [("POST", "/open/v1/users/batch")]
-    # 用户中心连不上：缓存过的照给，其余给 uid
     uc.down = True
     other = str(uuid4())
     assert await gateway.names(tenant, [people[0].uid, other]) == {

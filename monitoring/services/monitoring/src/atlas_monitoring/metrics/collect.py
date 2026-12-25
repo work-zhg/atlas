@@ -1,13 +1,3 @@
-"""到点跑 SQL，记下结果。
-
-MetricStore   mon_metric 的读写：启用、停用、领活、记结果
-CollectJob    每几秒看一次有没有到点的
-
-★ 领活按行抢（FOR UPDATE SKIP LOCKED + 租约）：多副本时一段 SQL 同一时刻只有一个在跑。
-★ 上一次还没跑完，这一次就跳过：下一次的时刻在领走时就排好了，不会越攒越多。
-★ 没跑成不清掉上一次的结果：能不能接着用由 Snapshot.usable 按时间定。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,10 +22,8 @@ __all__ = ["CollectJob", "MetricStore"]
 
 logger = logging.getLogger(__name__)
 
-#: 一次最多领几条、同时跑几条
 BATCH = 20
 PARALLEL = 4
-#: 领走以后多久没有结果，就当那个副本死了
 LEASE = timedelta(minutes=2)
 
 
@@ -53,14 +41,12 @@ class MetricStore:
         version: int,
         spec: MetricSpec,
     ) -> None:
-        """开始按这一版查。和发布在同一个事务里；马上就查第一次。"""
         row = await session.scalar(select(Metric).where(Metric.config_uuid == config_uuid))
         now = self._clock()
         if row is None:
             row = Metric(config_uuid=config_uuid, next_run_at=now)
             session.add(row)
         elif row.spec != spec.json():
-            # 查的东西变了：上一版的结果对不上现在的列
             row.ok_at, row.rows, row.series = None, [], 0
         row.name, row.version, row.spec = name, version, spec.json()
         row.next_run_at, row.running_until, row.failures, row.error = now, None, 0, None
@@ -70,7 +56,6 @@ class MetricStore:
         await session.execute(delete(Metric).where(Metric.config_uuid == config_uuid))
 
     async def series_of_others(self, config_uuid: UUID | None) -> int:
-        """别的配置一共占了多少条时间序列。"""
         stmt = select(func.coalesce(func.sum(Metric.series), 0))
         if config_uuid is not None:
             stmt = stmt.where(Metric.config_uuid != config_uuid)
@@ -119,7 +104,6 @@ class MetricStore:
 
     async def _finish(self, metric: Metric, **values: object) -> None:
         async with self._sessions() as s, s.begin():
-            # ★ 带上版本：跑到一半发布了新的一版，这次的结果就不要了
             await s.execute(
                 update(Metric)
                 .where(Metric.config_uuid == metric.config_uuid, Metric.version == metric.version)
@@ -127,7 +111,6 @@ class MetricStore:
             )
 
     async def snapshots(self) -> list[Snapshot]:
-        """全部启用着的。条数有上限（总共最多几千条时间序列），一次读完。"""
         async with self._sessions() as s:
             return [m.snapshot() for m in await s.scalars(select(Metric).order_by(Metric.id))]
 
@@ -176,7 +159,6 @@ class CollectJob(Job):
                 logger.warning("告警配置「%s」没跑成：%s", metric.name, exc.message)
                 await self._store.fail(metric, exc.message)
             except Exception:
-                # 一条配置出意外，不能连累同一批里别的
                 logger.exception("告警配置「%s」没跑成", metric.name)
                 await self._store.fail(metric, "平台内部出错，请看日志")
             else:

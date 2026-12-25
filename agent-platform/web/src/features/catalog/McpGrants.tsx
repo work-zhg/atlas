@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 授权：授给 API Key（用户中心数据权限，授给 Key 的主体）；所有者是人。
- *
- *   服务级   数据编码 McpServer · 数据 服务名 → Key 主体 · READ：全部工具，含以后新增的
- *   工具级   数据编码 McpTool · 数据 服务名/工具名 → Key 主体 · READ：只能用这几个
- *   所有者   McpServer · 服务名 → 人 · OWNER：能给 Key 分配这个服务的权限、增删所有者；不能改连接和工具
- *
- * 两个入口：服务详情的「授权」（一个服务、多把 Key）；API Key 的「分配权限」（一把 Key、多个服务）。
- * 网关判权按 Key 缓存 30 秒：新授、收回最长 30 秒生效。
- */
 import { DataTable, errorText, Icon, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Checkbox, Empty, Modal, Radio, Select, Skeleton, Tag } from "antd";
 import { useState } from "react";
@@ -58,7 +48,6 @@ function ScopeCell({ scope, tools }: { scope: Scope; tools: string[] }) {
   );
 }
 
-/** 选工具：服务的全部工具，停用的也能选（启用后生效） */
 function ToolChecks({ tools, value, onChange }: { tools: GwToolBrief[]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <Checkbox.Group
@@ -78,8 +67,6 @@ function ToolChecks({ tools, value, onChange }: { tools: GwToolBrief[]; value: s
     </Checkbox.Group>
   );
 }
-
-// ═══════════════════════════════════════════════ 服务详情 ·「授权」
 
 export function ServiceGrants({ service: s }: { service: GwServiceDetail }) {
   const { modal, message } = AntdApp.useApp();
@@ -308,8 +295,6 @@ function OwnerModal({ service: s, owners, onClose }: { service: GwServiceDetail;
   );
 }
 
-// ═══════════════════════════════════════════════ API Key ·「分配权限」
-
 interface Draft {
   on: boolean;
   scope: Scope;
@@ -319,7 +304,6 @@ interface Draft {
 const sameDraft = (a: Draft, b: GwServiceScope | undefined) =>
   a.on ? !!b && a.scope === b.scope && (a.scope === "all" || [...a.tools].sort().join() === [...b.tools].sort().join()) : !b;
 
-/** 一次给一把 Key 配多个私有服务；只能改自己是负责人的服务（MCP 管理员是全部） */
 export function AssignModal({ k, onClose }: { k: GwKey; onClose: () => void }) {
   const { message } = AntdApp.useApp();
   const servicesQ = useGwServices();
@@ -424,7 +408,6 @@ function ServiceToolChecks({
   value,
   onChange,
 }: {
-  /** 还没取到时为空 */
   tools: GwToolBrief[] | undefined;
   disabled: boolean;
   value: string[];
@@ -444,7 +427,6 @@ function ServiceToolChecks({
   return <ToolChecks tools={tools} value={value} onChange={onChange} />;
 }
 
-/** Key 列表里的「私有服务权限」 */
 export function KeyScopes({ k }: { k: GwKey }) {
   if (!k.grants.length) return <span className={styles.muted}>只有公开服务</span>;
   return (

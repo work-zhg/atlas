@@ -1,5 +1,3 @@
-"""配置变更的审计：只追加，和业务写入同一个事务。流程里的事记在流程事件里，不在这里。"""
-
 from __future__ import annotations
 
 from datetime import datetime

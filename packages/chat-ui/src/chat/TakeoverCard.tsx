@@ -20,9 +20,7 @@ import { useConversationReadOnly } from "./readOnly";
 
 interface Props {
   approval: PendingApproval;
-  /** run 还在等它（reducer 的 pendingApprovals 里有它）。处理后或 run 走到终态后为 false */
   waiting: boolean;
-  /** takeover.settled 带来的结果（进轨迹，刷新后也在） */
   settled?: TakeoverSettledData;
 }
 
@@ -31,15 +29,6 @@ interface Done {
   login?: TakeoverLogin | null;
 }
 
-/**
- * 请人接管浏览器（c4-model/agent/browser/code-browser-takeover.html）：智能体遇到登录、验证码停下，
- * 人在实时画面里自己操作，操作完点「交还」，智能体接着做。
- *
- * ★ 和审批卡片同一套骨架：在对话流里、出现在发生的那一步；没有等待上限（人可以第二天再来）。
- * ★ 先「打开」：确保浏览器在（被闲置回收了要重建，几十秒）、开一个专用窗口，再接上画面。
- *   不碰智能体正在用的页面；登录写进的是整个浏览器共用的 cookie。
- * ★ 输入从你的键盘经画面直达浏览器，不进智能体的上下文。只有会话的创建人能处理。
- */
 export function TakeoverCard({ approval, waiting, settled }: Props) {
   const args = (approval.args ?? {}) as Partial<TakeoverArgs>;
   const readOnly = useConversationReadOnly();
@@ -49,14 +38,12 @@ export function TakeoverCard({ approval, waiting, settled }: Props) {
   const [threadId, setThreadId] = useState<string>();
   const [note, setNote] = useState("");
   const [done, setDone] = useState<Done | null>(null);
-  // ★ 以库为准（同审批卡片）：刷新后首连回放会把早已处理过的 approval.required 再送来一遍
   const stillPending = useApprovalStillPending(
     waiting && !done && !settled ? approval.runId : undefined,
     approval.approvalId,
   );
   const pending =
     waiting && !done && !settled && (stillPending.data === true || stillPending.isError);
-  // 只读：看得到在等，但不能替人接管
   const canAct = pending && !readOnly;
   const closedElsewhere = waiting && !done && !settled && stillPending.isSuccess && !stillPending.data;
   const busy = open.isPending || handBack.isPending || decline.isPending;
@@ -64,7 +51,6 @@ export function TakeoverCard({ approval, waiting, settled }: Props) {
 
   const target = approval.runId ? { runId: approval.runId, approvalId: approval.approvalId } : null;
   const onConflict = (err: Error) => {
-    // 409 = 已在别处处理过（另一个标签页、或这一轮已经结束）
     if (err instanceof ApiError && err.status === 409) void stillPending.refetch();
   };
 

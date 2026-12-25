@@ -1,5 +1,3 @@
-"""库里的行 → 接口的响应体。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -134,7 +132,6 @@ def caps_io(caps: ModelCaps) -> CapsIO:
 
 
 def caps_from_io(body: CapsIO) -> ModelCaps:
-    """接口的能力 → ModelCaps（参数按 ParamSpec.from_json 读：通用参数的类型跟着通用参数走）。"""
     return ModelCaps(
         interfaces=frozenset(body.interfaces),
         vision=body.vision,
@@ -193,7 +190,6 @@ def _price_io(price: Price) -> PriceIO:
 async def route_states(
     routes: Sequence[GwRoute], accounts: Mapping[UUID, GwAccount], health: RouteHealth
 ) -> dict[UUID, Health]:
-    """各线路此刻的状态：disabled（账号停用或已删）/ abnormal（账号异常）/ cooling / ok。"""
     cooling, issues = await health.lookup(
         [r.uuid for r in routes], list({r.account_uuid for r in routes})
     )
@@ -213,7 +209,6 @@ async def route_states(
 
 
 async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> dict[UUID, Health]:
-    """市场模型只有一条线路，网关按市场模型的 uuid 记冷却和异常（gateway/config.py）。"""
     ids = list(market_uuids)
     cooling, issues = await health.lookup(ids, ids)
     now = datetime.now(UTC).timestamp()
@@ -224,7 +219,6 @@ async def market_states(market_uuids: Sequence[UUID], health: RouteHealth) -> di
 
 
 def model_status(enabled: bool, states: Sequence[Health]) -> ModelStatus:
-    """states 按线路优先级排好。没有一条线路是 ok 就是不可用，首选不是 ok 是走备用。"""
     if not enabled:
         return "disabled"
     if not states or all(s != "ok" for s in states):
@@ -289,8 +283,6 @@ def market_model_out(
     grants: list[GrantOut] | None = None,
     keys: int = 0,
 ) -> ModelOut:
-    """从模型市场添加的模型（market.Adoption），和本企业登记的模型放在同一张表里。没有线路：
-    上游在平台，企业看不到。"""
     limit = view.limit()
     return ModelOut(
         id=view.uuid,
@@ -323,7 +315,6 @@ _SUBJECT: dict[SubjectType, GrantSubjectType] = {"USER": "user", "DEPT": "dept"}
 
 
 def grant_out(raw: GrantInfo) -> GrantOut:
-    """用户中心的一条授权 → 授权行。"""
     subject = raw["subject"]
     return GrantOut(
         id=raw["id"],
@@ -389,7 +380,6 @@ def key_out(
 def internal_model_out(
     row: Any, provider: str = "", status: ModelStatus = "available"
 ) -> InternalModelOut:
-    """row：本企业登记的模型（GwModel），或从模型市场添加的（market.Adoption）。"""
     caps = ModelCaps.from_json(row.caps)
     return InternalModelOut(
         name=row.name,

@@ -1,17 +1,3 @@
-"""应用工作空间（c4-model/agent/code-workspace-app.html）：业务应用为自己的一件事要的目录。
-
-    POST   /v1/app-workspaces                       申请（按应用给的编号幂等）
-    DELETE /v1/app-workspaces/{编号}                 释放：删目录、标已释放
-    POST   /v1/app-workspaces/release                一次释放几个（最多 50）
-    GET    /v1/app-workspaces/{编号}/files?dir=      列一层
-    PUT    /v1/app-workspaces/{编号}/files?path=     上传（请求体原样写成一个文件）
-    GET    /v1/app-workspaces/{编号}/files/download  下载
-    POST   /v1/app-workspaces/{编号}/files/stat      查哪些文件不在
-
-★ 只认登记它的应用（X-Caller-App）和租户；人直接调（网关来的）一律当不存在。谁能看、谁能传由应用判。
-★ 文件直连对象存储，路径相对空间的根，规则和会话的工作区相同（越界、隐藏目录拒绝）。
-"""
-
 from __future__ import annotations
 
 import asyncio

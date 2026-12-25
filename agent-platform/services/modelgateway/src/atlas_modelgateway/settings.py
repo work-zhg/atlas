@@ -1,15 +1,3 @@
-"""模型管理平台的设置（环境变量前缀 ATLAS_MODELGW_），分两类（atlas_appconfig/live.py）：
-
-    部署配置   运维管的、和安全有关的：连自己的库和 Redis、旧的本地主密钥、运营接口的密钥、
-               出网代理、允许连的内网网段（防 SSRF）。来自配置文件 / K8s Secret
-    系统参数   其余全部（param 字段）：用户中心、KMS 的地址，超时、重试，客户端类型，定时任务……
-               值在应用配置里（params.py），运营应用「系统参数」改，管理平台和模型网关几秒内都生效
-               （标了「重启生效」的要等重启）。★ 不从环境变量读；部署时的初始值见
-               deploy/local/params/modelgateway.json
-
-★ 上游厂商的 Key 不在这里：是账号上的密钥，在管理平台里登记、交 KMS 加密存。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -30,8 +18,6 @@ class GatewaySettings(ServiceSettings):
     #: 模型网关进程（gateway 命令）的端口；管理平台用 http_port
     gateway_port: int = 8091
 
-    # ══════════════════════════════════════════ 部署配置
-
     #: 平台库：同一 PG 实例上的独立 database
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_modelgateway"
     #: 几个网关实例共用的状态（线路冷却、账号异常、计数、花费、配置版本号）。空 = 只记在进程里
@@ -47,8 +33,6 @@ class GatewaySettings(ServiceSettings):
     #: 运营接口的签名密钥（运营中心给）。空 = 运营接口一律 403
     ops_api_key: SecretStr | None = None
 
-    # ══════════════════════════════════════════ 系统参数（应用配置）
-
     gateway_public_url: str = param(
         "",
         name="gateway.public_url",
@@ -58,7 +42,6 @@ class GatewaySettings(ServiceSettings):
         ),
     )
 
-    # ── 用户中心
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
@@ -95,8 +78,6 @@ class GatewaySettings(ServiceSettings):
         description="管理接口的授权快照（操作码）缓存多久（秒）",
     )
 
-    # ── 密钥管理服务 KMS（c4-model/kms/design-kms.html 接入 4）：账号密钥、客户端 Key 原文
-    #    交它加解密
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",
@@ -120,7 +101,6 @@ class GatewaySettings(ServiceSettings):
         description="多久把旧版本加密的 KMS 密文换新一次（秒，KMS 每年轮换）。0 = 不跑",
     )
 
-    # ── 客户端 Key
     client_types: dict[str, str] = param(
         {"Agent": "atlas", "Service": "atlas"},
         name="client_key.types",
@@ -138,7 +118,6 @@ class GatewaySettings(ServiceSettings):
         ),
     )
 
-    # ── 模型网关的调用
     first_content_timeout_s: float = param(
         600.0,
         name="call.first_content_timeout_s",
@@ -217,7 +196,6 @@ class GatewaySettings(ServiceSettings):
         description="调用记录在内存里最多攒多少条（库写不进去时，超过的丢掉）",
     )
 
-    # ── 定时任务（管理平台）
     account_check_interval_s: float = param(
         300.0,
         name="jobs.account_check_interval_s",
@@ -244,7 +222,6 @@ class GatewaySettings(ServiceSettings):
     )
 
     def client_type_apps(self) -> dict[str, list[str]]:
-        """客户端类型 → 能操作它的应用（client_key.types 里逗号隔开的应用编码拆开）。"""
         return {
             t: [a.strip() for a in apps.split(",") if a.strip()]
             for t, apps in self.client_types.items()

@@ -1,6 +1,5 @@
 "use client";
 
-/** 租户的小件：图标、状态标签、到期、人数。 */
 import { colorOf, Icon } from "@atlas/ui";
 import { SquareIcon, type Tenant } from "@atlas/ops-ui";
 import { Tag } from "antd";
@@ -11,7 +10,6 @@ export function TenantIcon({ tenant, size = 32 }: { tenant: Pick<Tenant, "code" 
   return <SquareIcon icon="building" color={tenant.status === "closed" ? "#94a3b8" : colorOf(tenant.code)} size={size} />;
 }
 
-/** 租户状态：正常 / 已到期 / 已停用 / 已关闭，再加进行中的操作 */
 export function TenantTags({ tenant }: { tenant: Tenant }) {
   const op = tenant.operation;
   return (
@@ -29,13 +27,11 @@ export function TenantTags({ tenant }: { tenant: Tenant }) {
   );
 }
 
-/** 离到期还有几天（负数 = 已过期）；不到期为 null */
 export function daysLeft(iso: string | null): number | null {
   if (!iso) return null;
   return Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000);
 }
 
-/** 到期：日期 + 还有几天 / 已过期几天（快到期、已过期标颜色） */
 export function Expiry({ tenant }: { tenant: Tenant }) {
   if (tenant.status === "closed") return <span className="ops-muted">—</span>;
   if (!tenant.expires_at) return <span className="ops-muted">不到期</span>;
@@ -63,7 +59,6 @@ export function Expiry({ tenant }: { tenant: Tenant }) {
   return <span className="ops-nw">{day}</span>;
 }
 
-/** 人数 / 名额：进度条（90% 以上变橙） */
 export function Seats({ tenant }: { tenant: Tenant }) {
   if (tenant.status === "closed") return <span className="ops-muted">—</span>;
   const users = tenant.users ?? 0;

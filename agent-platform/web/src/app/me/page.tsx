@@ -1,8 +1,5 @@
 "use client";
 
-/** 个性化：记忆 + 自定义指令 + 我的登录（内容都是「智能体怎么对待我、能用我的什么」）。
- *  ★ 我的凭据挪到了一级菜单「凭据管理」（c4-model/agent/credentials/design-credentials.html）；
- *    旧链接 /me?tab=credentials 跳过去 */
 import { PageHead } from "@atlas/ui";
 import { Tabs } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -43,7 +40,6 @@ function Personalize() {
               </div>
             ),
           },
-          // 浏览器的登录态（c4-model/agent/browser/design-browser.html）
           { key: "logins", label: "我的登录", children: <BrowserLogins /> },
         ]}
       />

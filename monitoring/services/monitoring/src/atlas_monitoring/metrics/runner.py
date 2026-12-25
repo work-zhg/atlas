@@ -1,5 +1,3 @@
-"""QueryRunner：两种数据源跑一次，结果是同一种样子。试运行、预览都用它。"""
-
 from __future__ import annotations
 
 import time
@@ -10,7 +8,6 @@ from .prometheus import PrometheusClient
 
 __all__ = ["PROMQL_VALUE", "QueryRunner"]
 
-#: PromQL 只有一个值，没有列名：先叫这个，人可以改
 PROMQL_VALUE = "value"
 
 

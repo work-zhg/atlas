@@ -1,18 +1,3 @@
-"""管理接口：宿主挂到自己的 FastAPI 应用上（ConfigRoutes(config, guard).router）。
-
-    GET   /configs                        本版本代码声明的 key：类型、默认值、是否已覆盖、生效值、
-                                          版本
-    GET   /configs/{key}
-    PUT   /configs/{key}                  改值（value=null 恢复默认值），必须带期望版本；不对 409
-    GET   /configs/{key}/revisions        历史，最新的在前
-    POST  /configs/{key}/rollback         把某一版的值写成新版本，必须带期望版本
-
-★ 每个请求先经 ConfigGuard 鉴权、拿到操作人（记进修订历史）。库不认识用户中心和操作码。
-★ 值以明文存储、接口里看得到：不能放机密。
-★ 宿主挂两份：scope=SYSTEM（默认）列出全部 key 的系统值，守卫只认运营中心；scope=TENANT 只列
-  租户设置、显示本租户的值，守卫多实现一个 tenant(request) 回答「这是哪个租户」。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -32,15 +17,11 @@ __all__ = ["ConfigGuard", "ConfigRoutes", "TenantConfigGuard"]
 
 
 class ConfigGuard(Protocol):
-    """谁能看配置、谁能改配置：返回操作人，没权限就抛 HTTPException(403)。"""
-
     async def view(self, request: Request) -> str: ...
     async def edit(self, request: Request) -> str: ...
 
 
 class TenantConfigGuard(ConfigGuard, Protocol):
-    """租户设置那一份的守卫：再回答这个请求是哪个租户。库不从请求头推断租户。"""
-
     async def tenant(self, request: Request) -> UUID: ...
 
 
@@ -56,7 +37,6 @@ class ConfigOut(BaseModel):
     )
     effective: Any
     overridden: bool
-    #: 启动时就用掉的参数：改了要重启才生效
     restart: bool = False
     version: int
     updated_by: str

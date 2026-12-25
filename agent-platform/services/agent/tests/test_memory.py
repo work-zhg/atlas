@@ -1,18 +1,3 @@
-"""Atlas 一侧的记忆（doc/memory-design.html §4–§7）。
-
-记忆服务用真实现：atlas_memory 的 app 经 ASGITransport 跑在进程里（它自己的库
-atlas_memory_test），数据权限开关打开、用户中心换成只认 Owner 的替身 —— 版本号、作废的写入、
-「调用用户 = 会话所属用户」都按真实规则走。Atlas 这边的状态表在 Atlas 的库里。
-
-## 这组测试真正在守什么
-
-  · 关联主键由会话决定（会话所属用户），工具参数里没有 —— 读写不到别人的记忆
-  · 常驻块按快照复用（保住前缀缓存），只在该刷新时重建；别处的更新靠末尾的提示
-  · 写之前必须看过目标主题（版本表），作废的写入如实告诉 Agent
-  · 补记守住取代限制：不推翻用户亲自写的、不推翻本会话 Agent 刚写的
-  · 记忆服务挂了不影响对话
-"""
-
 from __future__ import annotations
 
 import json
@@ -43,12 +28,7 @@ def at(hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 10, 26, hour, minute, tzinfo=UTC)
 
 
-# ───────────────────────────── 记忆服务（真实现）
-
-
 class OwnerOnly:
-    """用户中心数据权限的替身：登记时写的 Owner 有全部权限，其他人没有。"""
-
     def __init__(self) -> None:
         self.owners: dict[str, str] = {}
 
@@ -70,7 +50,6 @@ class OwnerOnly:
 
 @pytest.fixture(scope="module", autouse=True)
 def _memory_database() -> Iterator[None]:
-    """记忆服务用自己的库（同 memory/tests/conftest.py）。"""
     saved = os.environ.get("ATLAS_MEMORY_DATABASE_URL")
     os.environ["ATLAS_MEMORY_DATABASE_URL"] = MEMORY_URL
     from atlas_memory.settings import get_settings as memory_settings
@@ -87,7 +66,6 @@ def _memory_database() -> Iterator[None]:
 
 
 def _uc_finds_everyone(request: httpx.Request) -> httpx.Response:
-    """记忆服务核对「这个人在这个租户里」时问的用户中心：谁都在请求头写的那个租户里。"""
     uid = request.url.path.split("/")[-2]
     tenant = request.headers.get("x-tenant-id")
     user = {"id": uid, "status": "active", "tenant_id": tenant}
@@ -128,7 +106,6 @@ def _settings(**kw: Any) -> Settings:
 
 @pytest.fixture
 def owners() -> list[UUID]:
-    """本用例用到的用户 / 会话 id，结束时只删它们的行（不碰库里的其它数据）。"""
     return []
 
 
@@ -136,7 +113,6 @@ def owners() -> list[UUID]:
 async def rt(memory_app: Any, owners: list[UUID]) -> AsyncIterator[MemoryRuntime]:
     client = MemoryClient("http://memory", transport=httpx.ASGITransport(app=memory_app))
     runtime = MemoryRuntime(_settings(), get_sessionmaker(), client)
-    # 补记的模型按平台服务模型配置取（假模型不看名字）
     await bind_service_model("memory_backfill", "claude-haiku-4-5")
     yield runtime
     await unbind_service_model("memory_backfill")
@@ -176,7 +152,6 @@ async def seed(
     source: str = "user",
     origin: dict[str, Any] | None = None,
 ) -> list[int]:
-    """往用户实例里写：建主题（不存在时）+ 逐条写入。返回条目编号。"""
     scope = rt.user_scope(owner)
     await rt.register(owner)
     if topic not in {t.code for t in await rt.client.catalog(scope, as_user=owner)}:
@@ -206,12 +181,8 @@ async def turn(rt: MemoryRuntime, thread: Any, **kw: Any) -> Any:
     kw.setdefault("resume", False)
     kw.setdefault("history_upto", datetime.now(UTC))
     kw.setdefault("occurred_at", at(12))
-    # 压缩次数在 thread_context 里，由段载入时交进来；替身记在 thread 上
     kw.setdefault("compact_count", thread.compact_count)
     return await rt.turn(thread, **kw)
-
-
-# ───────────────────────────── 常驻块与快照（§5.2、§5.3）
 
 
 async def test_first_turn_builds_resident_block(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -224,7 +195,7 @@ async def test_first_turn_builds_resident_block(rt: MemoryRuntime, owners: list[
     assert "沟通偏好（常驻）" in mt.block
     assert "- 回复使用中文（2026-10-26）#1" in mt.block
     assert "编码-java：编码-java 相关（1 条" in mt.block
-    assert "不使用 Lombok" not in mt.block  # 不常驻的只在目录里
+    assert "不使用 Lombok" not in mt.block
     assert [t.name for t in mt.tools()] == ["load_memory"]
     state = await rt.state(thread.thread_uuid)
     assert state is not None and state.registered_at is not None
@@ -233,13 +204,12 @@ async def test_first_turn_builds_resident_block(rt: MemoryRuntime, owners: list[
 
 
 async def test_snapshot_reused_and_updates_reminded(rt: MemoryRuntime, owners: list[UUID]) -> None:
-    """缓存还有效时常驻块原样复用（前缀缓存不失效）；别处的更新只在末尾提示。"""
     thread = new_thread(owners)
     owner = thread.created_by_uuid
     await seed(rt, owner, "沟通偏好", ["回复使用中文"], resident=True)
     first = await turn(rt, thread)
-    await seed(rt, owner, "沟通偏好", ["不要用表情符号"])  # 别的会话写入
-    await seed(rt, owner, "工具偏好", ["JS 项目用 bun"])  # 别的会话新建
+    await seed(rt, owner, "沟通偏好", ["不要用表情符号"])
+    await seed(rt, owner, "工具偏好", ["JS 项目用 bun"])
     second = await turn(rt, thread)
     assert second.block == first.block
     [(name, body)] = second.reminders()
@@ -272,7 +242,6 @@ async def test_snapshot_refreshes_when_cache_is_gone(
 async def test_rebuild_loads_all_changed_topics_at_once(
     rt: MemoryRuntime, owners: list[UUID], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """重建常驻块：变了的主题一次取完；没变的（包括空主题）沿用快照，不再取。"""
     calls: list[str] = []
     send = rt.client._call
 
@@ -294,12 +263,11 @@ async def test_rebuild_loads_all_changed_topics_at_once(
     await rt.bump_epoch(owner)
     calls.clear()
     again = await turn(rt, thread)
-    assert "POST topics/batch" not in calls  # 都没变：一个也不取
+    assert "POST topics/batch" not in calls
     assert again.block == first.block
 
 
 async def test_resume_segment_never_rebuilds(rt: MemoryRuntime, owners: list[UUID]) -> None:
-    """同一个 run 的续跑段，系统提示词必须和前一段一致。"""
     thread = new_thread(owners)
     owner = thread.created_by_uuid
     await seed(rt, owner, "沟通偏好", ["回复使用中文"], resident=True)
@@ -321,9 +289,6 @@ async def test_resident_budget_demotes_topics(rt: MemoryRuntime, owners: list[UU
     assert "沟通偏好：沟通偏好 相关（常驻，超出预算改为按需" in mt.block
 
 
-# ───────────────────────────── 按需加载与版本表（§5.4、§5.5）
-
-
 async def test_load_then_unchanged(rt: MemoryRuntime, owners: list[UUID]) -> None:
     thread = new_thread(owners)
     owner = thread.created_by_uuid
@@ -343,14 +308,11 @@ async def test_reload_clears_update_reminder(rt: MemoryRuntime, owners: list[UUI
     await seed(rt, owner, "编码-java", ["不使用 Lombok"])
     mt = await turn(rt, thread)
     await mt._load("编码-java")
-    await seed(rt, owner, "编码-java", ["单元测试用 JUnit 5"])  # 别的会话
+    await seed(rt, owner, "编码-java", ["单元测试用 JUnit 5"])
     mt2 = await turn(rt, thread)
     assert "编码-java：有更新" in mt2.reminders()[0][1]
     await mt2._load("编码-java")
     assert mt2.reminders() == []
-
-
-# ───────────────────────────── 过程中存（§4.4）
 
 
 async def test_save_requires_seeing_topic_first(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -367,7 +329,6 @@ async def test_save_requires_seeing_topic_first(rt: MemoryRuntime, owners: list[
     assert text_ == "已记住 #2（用户 · 工具偏好），取代了 #1。"
     assert artifact["memory"]["number"] == 2 and artifact["memory"]["removed"] == [1]
     assert artifact["memory"]["revision"]
-    # 自己的写入推进了已知版本：不会被当成别处的更新
     assert mt.reminders() == []
     _, entries = await rt.client.load(rt.user_scope(owner), "工具偏好", as_user=owner)
     [entry] = entries
@@ -391,7 +352,6 @@ async def test_save_creates_topic(rt: MemoryRuntime, owners: list[UUID]) -> None
 
 
 async def test_save_discarded_when_newer_info_exists(rt: MemoryRuntime, owners: list[UUID]) -> None:
-    """§6.4：本轮的时间早于已有条目 —— 记忆服务丢弃这次写入，Agent 被告知并要重新加载。"""
     thread = new_thread(owners)
     owner = thread.created_by_uuid
     await seed(rt, owner, "项目约定", ["测试命令是 make test"], when=at(13))
@@ -400,7 +360,6 @@ async def test_save_discarded_when_newer_info_exists(rt: MemoryRuntime, owners: 
     text_, artifact = await mt._save("项目约定", "测试命令是 tox", replaces=[1])
     assert artifact is None
     assert "已有更新的信息" in text_ and "#1 现在是 #1" in text_
-    # 已知版本作废：下次保存会先把最新内容给 Agent 看
     again, _ = await mt._save("项目约定", "测试命令是 tox", replaces=[1])
     assert "这次没有保存：写入前要先看过" in again
 
@@ -453,7 +412,6 @@ async def test_memory_off_and_unavailable(rt: MemoryRuntime, owners: list[UUID])
 
 
 async def test_identity_is_the_session_owner(rt: MemoryRuntime, owners: list[UUID]) -> None:
-    """数据权限开关打开：会话所属用户以外的人读不到这个实例（§3.7）。"""
     thread = new_thread(owners)
     owner = thread.created_by_uuid
     await seed(rt, owner, "身份", ["后端工程师"])
@@ -477,15 +435,11 @@ async def test_reregisters_after_instance_purged(rt: MemoryRuntime, owners: list
 
 
 def test_memory_tools_skip_approval() -> None:
-    """记忆的写入不走审批（当场可见、可撤销）：按 PLAN 归类。"""
     effects = TOOL_REGISTRY.effects()
     assert effects["save_memory"] is ToolEffect.PLAN
     assert effects["forget_memory"] is ToolEffect.PLAN
     assert effects["load_memory"] is ToolEffect.READ
     assert MEMORY_TOOL == "memory"
-
-
-# ───────────────────────────── 会话后补记（§4.5）
 
 
 class FakeModel:
@@ -497,7 +451,6 @@ class FakeModel:
         return self
 
     async def ainvoke(self, messages: list[Any], config: Any = None) -> Any:
-        # engine 的 complete() 交来的是一条用户消息（框架的消息对象）
         self.prompts.append(messages[-1].content)
         reply = self.replies.pop(0)
         return SimpleNamespace(content=reply if isinstance(reply, str) else json.dumps(reply))
@@ -506,7 +459,6 @@ class FakeModel:
 async def make_session(
     owners: list[UUID], lines: list[tuple[str, str, datetime]], owner: UUID | None = None
 ) -> Thread:
-    """Atlas 库里建一个空闲了两小时的会话和它的消息。"""
     owner = owner or uuid4()
     thread = Thread(
         thread_uuid=uuid4(),
@@ -570,7 +522,7 @@ async def test_backfill_writes_what_agent_missed(rt: MemoryRuntime, owners: list
     _, entries = await rt.client.load(rt.user_scope(owner), "沟通偏好", as_user=owner)
     [entry] = entries
     assert entry.source == "backfill"
-    assert entry.occurred_at.startswith("2026-10-26T10:00")  # 原消息的时间，不是补记执行的时间
+    assert entry.occurred_at.startswith("2026-10-26T10:00")
     state = await rt.state(thread.thread_uuid)
     assert state is not None and state.backfill_upto == at(10, 1)
     async with get_sessionmaker()() as session:
@@ -584,7 +536,6 @@ async def test_backfill_writes_what_agent_missed(rt: MemoryRuntime, owners: list
             .all()
         )
     assert len(notes) == 1 and notes[0].written[0]["number"] == entry.number
-    # 进度推进了：没有新内容就不再调模型（但照样检查超限主题）
     again = await backfiller(rt, FakeModel([])).process(thread.thread_uuid)
     assert again.skipped == "no_new_content"
 
@@ -681,8 +632,8 @@ async def test_backfill_failures_back_off(rt: MemoryRuntime, owners: list[UUID])
         await backfiller(rt, FakeModel(["还不是"])).process(thread.thread_uuid)
     state = await rt.state(thread.thread_uuid)
     assert state is not None and state.backfill_failures == 0
-    assert state.backfill_seen is not None  # 等会话有新变化再试
-    assert state.backfill_upto is None  # 进度没有推进
+    assert state.backfill_seen is not None
+    assert state.backfill_upto is None
 
 
 async def test_due_threads(rt: MemoryRuntime, owners: list[UUID]) -> None:
@@ -691,9 +642,6 @@ async def test_due_threads(rt: MemoryRuntime, owners: list[UUID]) -> None:
     assert (thread.thread_uuid, thread.tenant_uuid) in await filler.due_threads()
     await filler.process(thread.thread_uuid)
     assert thread.thread_uuid not in [t for t, _ in await filler.due_threads()]
-
-
-# ───────────────────────────── 管理接口（§7）
 
 
 @pytest.fixture

@@ -1,9 +1,3 @@
-"""SourceReader：用只读账号连业务库，读导出清单、看视图现在有哪些列、数某一天有多少行。
-
-★ 只看得到 export 这个 schema，别的表数据库直接拒绝。有备库连备库。
-★ 每次用完就断：一天只用几次，不占业务库的连接。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,14 +16,11 @@ from .policy import warehouse_type
 __all__ = ["ExportManifest", "SourceError", "SourceReader", "SourceSpec"]
 
 CONNECT_TIMEOUT_S = 10
-#: 数行要扫那一天的索引，再慢也不该超过它；不是任务的时长上限
 COUNT_TIMEOUT_S = 600
 
 
 @dataclass(frozen=True)
 class SourceSpec:
-    """怎么连一个业务库。密码只在内存里。"""
-
     code: str
     host: str
     port: int
@@ -43,8 +34,6 @@ class SourceSpec:
 
 @dataclass(frozen=True)
 class ExportManifest:
-    """导出清单里的一行，和视图现在的列。"""
-
     view: str
     title: str
     description: str
@@ -53,13 +42,10 @@ class ExportManifest:
     time_column: str | None
     on_missing: OnMissing
     columns: tuple[Column, ...]
-    #: 分析库放不下的列：(列, 类型)
     unsupported: tuple[tuple[str, str], ...] = ()
 
 
 class SourceError(Exception):
-    """retryable：连不上、超时，过一会儿可能就好；否则是账号不对、视图没了，重试也没用。"""
-
     def __init__(self, message: str, *, retryable: bool, auth: bool = False) -> None:
         super().__init__(message)
         self.message = message
@@ -102,17 +88,12 @@ async def _connect(source: SourceSpec) -> AsyncIterator[asyncpg.Connection]:
 
 
 def scope(time_column: str | None, start: datetime, end: datetime, closed: Sequence[UUID]) -> str:
-    """这一天的行的条件。数行和同步 Pod 用同一份，两边才对得上。
-
-    按天追加的取 [start, end)；快照取整张。已经关闭的企业两边都不算。
-    """
     parts = []
     if time_column is not None:
         col = quote(time_column)
         parts.append(f"{col} >= '{start.isoformat()}' AND {col} < '{end.isoformat()}'")
     if closed:
         gone = ", ".join(f"'{t}'" for t in closed)
-        # 没有企业编号的行要留着，好在发布前查出来；NOT IN 会把它们悄悄滤掉
         parts.append(f"({TENANT_COLUMN} IS NULL OR {TENANT_COLUMN} NOT IN ({gone}))")
     return " AND ".join(parts) or "TRUE"
 

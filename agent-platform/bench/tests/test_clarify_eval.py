@@ -1,8 +1,3 @@
-"""需求澄清评测：模拟用户、提问的处理、指标与报告、任务集自检。
-
-设计：doc/ask-user-question-design.html §12。
-"""
-
 from __future__ import annotations
 
 import ast
@@ -39,18 +34,13 @@ QUESTIONS = [
 ]
 
 
-# ─────────────────────────────────────────────── 任务集
-
-
 def _points(task: Task) -> list[str]:
-    """校验脚本里的要点（POINTS）—— 从脚本源码取，避免两处各写一份。"""
     tree = ast.parse((Path(task.dir) / "verifier" / "verify.py").read_text(encoding="utf-8"))
     node = next(n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "POINTS")
     return ast.literal_eval(node.value)
 
 
 def test_the_clarify_suite_comes_in_pairs() -> None:
-    """每个需求一对：模糊题的指令里没有要点（不问就不知道），清晰题写明了；两题都带模拟用户。"""
     tasks = {t.id.split("/")[1]: t for t in load_suite("clarify")}
     assert sorted(tasks) == sorted(
         f"{n}-{k}" for n in ("workflow", "dashboard", "collab") for k in ("vague", "clear")
@@ -66,12 +56,8 @@ def test_the_clarify_suite_comes_in_pairs() -> None:
         assert [p for p in points if p not in vague.user.brief] == [], "模拟用户得知道这些要点"
 
 
-# ─────────────────────────────────────────────── 模拟用户
-
-
 def test_answers_are_shaped_for_the_server() -> None:
     single, multi = QUESTIONS
-    # 不存在的选项丢掉；单选只留一个，选了选项就不留「其他」
     assert normalize_answer(single, {"selected": ["工单流转", "审批流", "BPMN"], "other": "x"}) == {
         "selected": ["工单流转"],
         "other": None,
@@ -80,7 +66,6 @@ def test_answers_are_shaped_for_the_server() -> None:
         "selected": [],
         "other": "我要工单",
     }
-    # 多选：选项与「其他」可以同时有；重复的去掉
     assert normalize_answer(multi, {"selected": ["转派", "转派", "催办"], "other": "要能回退"}) == {
         "selected": ["转派", "催办"],
         "other": "要能回退",
@@ -101,8 +86,6 @@ class _StubUser:
 
 
 class _FakeAtlas:
-    """会话流里只有一个问题（approval_kind=question）的假 atlas-server。"""
-
     def __init__(self) -> None:
         self.decisions: list[dict[str, Any]] = []
         self.polls = 0
@@ -129,7 +112,6 @@ class _FakeAtlas:
             self.decisions.append(json.loads(request.content))
             return httpx.Response(200, json={})
         if (m, p) == ("GET", "/v1/runs/run-1"):
-            # 等问题答完才结束，免得监听还没处理完事件 run 就收尾了
             status = "succeeded" if self.decisions else "running"
             return httpx.Response(200, json={"status": status})
         return httpx.Response(404, json={"message": f"unexpected {m} {p}"})
@@ -153,7 +135,6 @@ async def _trial(task: Task, answerer: Any, monkeypatch: pytest.MonkeyPatch):
 
 
 async def test_the_simulated_user_answers_questions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """★ 问题由模拟用户按 brief 作答；不受审批策略管（这里策略是 deny_all），也不记成审批。"""
     answers = [{"selected": ["工单流转"], "other": None}, {"selected": ["转派"], "other": None}]
     user = _StubUser(answers)
     task = Task(id="clarify/x", suite="clarify", instruction="x", user={"brief": "要工单"})
@@ -169,7 +150,6 @@ async def test_the_simulated_user_answers_questions(monkeypatch: pytest.MonkeyPa
 async def test_without_a_simulated_user_questions_take_the_recommendations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """任务没带模拟用户：不带答案批准 —— 服务端按推荐项回答（与原来的行为一致）。"""
     task = Task(id="demo/x", suite="demo", instruction="x")
     tr, fake = await _trial(task, _StubUser([]), monkeypatch)
     assert fake.decisions == [{"decision": "approved"}]
@@ -179,7 +159,6 @@ async def test_without_a_simulated_user_questions_take_the_recommendations(
 async def test_a_failing_simulated_user_does_not_stall_the_trial(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """模拟用户出错：退回按推荐并记下错误 —— 不能让 run 一直挂着等回答。"""
     task = Task(id="clarify/x", suite="clarify", instruction="x", user={"brief": "要工单"})
     tr, fake = await _trial(task, _StubUser(None), monkeypatch)
     assert fake.decisions == [{"decision": "approved"}]
@@ -188,10 +167,6 @@ async def test_a_failing_simulated_user_does_not_stall_the_trial(
 
 
 def test_a_simulated_user_failure_voids_the_trial() -> None:
-    """模拟用户出错（问题已按推荐回答）：这次不是要测的对话。
-
-    记评测侧错误，不进分母、续跑时重做。
-    """
     from atlas_bench.agent.platforms.atlas import TrialRun
     from atlas_bench.agent.runner import _classify
 
@@ -201,7 +176,6 @@ def test_a_simulated_user_failure_voids_the_trial() -> None:
 
 
 async def test_user_tasks_need_a_simulated_user() -> None:
-    """选中的任务带模拟用户、实验却没配 user_model：早报，别让问题悄悄按推荐回答。"""
     from atlas_bench.agent.runner import run_agent_experiment
     from atlas_bench.settings import BenchSettings
 
@@ -212,9 +186,6 @@ async def test_user_tasks_need_a_simulated_user() -> None:
         await run_agent_experiment(cfg, BenchSettings(), platform=None)  # type: ignore[arg-type]
 
 
-# ─────────────────────────────────────────────── 指标与报告
-
-
 def test_questions_are_counted_apart_from_approvals() -> None:
     ev = [
         {
@@ -222,7 +193,6 @@ def test_questions_are_counted_apart_from_approvals() -> None:
             "data": {"approval_kind": "question", "args": {"questions": QUESTIONS}},
         },
         {"type": "approval.required", "data": {"approval_kind": "tool", "tool_name": "execute"}},
-        # 旧事件没有 approval_kind：按审批算
         {"type": "approval.required", "data": {"tool_name": "execute"}},
     ]
     m = metrics_from_trace(ev, [])
@@ -246,10 +216,8 @@ def test_the_report_summarizes_asking_on_vague_and_clear_tasks(tmp_path: Path) -
     }
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     rows = [
-        # 模糊题：两次里问了一次（问的那次做对了）
         ("clarify/w-vague", 1, True, {"question_rounds": 1, "questions_asked": 3}),
         ("clarify/w-vague", 2, False, {"question_rounds": 0}),
-        # 清晰题：都没问、都做对
         ("clarify/w-clear", 1, True, {"question_rounds": 0}),
         ("clarify/w-clear", 2, True, {"question_rounds": 0, "simulated_user_errors": 0}),
     ]

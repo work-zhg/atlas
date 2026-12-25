@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 智能体的模型参数：按模型平台给这个模型登记的参数显示（登记了什么才能填什么）。
- *
- * ★ 只存用户设过的：清空 = 不设，由模型平台按登记补默认值（没有默认值就不传，用厂商自己的默认）。
- * ★ 思考、力度、温度这些通用参数的含义和取值的说法都来自登记（ModelInfo.params），这里不认识具体的 key。
- */
 import type { ModelInfo, ModelSpecIn } from "@/api/types";
 import { Input, InputNumber, Select, Space, Tooltip } from "antd";
 

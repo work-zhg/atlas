@@ -1,5 +1,3 @@
-"""上游协议消息模型（Bridge 设计 §4）。"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -29,8 +27,6 @@ from atlas_host import (
 )
 from pydantic import ValidationError
 
-# ─────────────────────────── 线上格式 ───────────────────────────
-
 
 def test_wire_format_is_camel_case_and_omits_none() -> None:
     params = TurnStartParams(turn_id="r1", prompt=[{"type": "text", "text": "hi"}])
@@ -51,7 +47,6 @@ def test_parses_camel_case_from_the_wire() -> None:
 
 
 def test_unknown_fields_are_ignored_for_forward_compatibility() -> None:
-    """★ 新版本一方带来的可选字段，旧版本一方要能接受（§4.3）。"""
     params = TurnStartParams.model_validate(
         {"turnId": "r1", "prompt": [{"type": "text", "text": "x"}], "someFutureField": 1}
     )
@@ -59,7 +54,6 @@ def test_unknown_fields_are_ignored_for_forward_compatibility() -> None:
 
 
 def test_acp_content_passes_through_unchanged() -> None:
-    """★ ACP 的内容对上游协议是不透明的，经过模型后必须一字不差（§3.8 B2）。"""
     update = {
         "sessionId": "s1",
         "update": {"sessionUpdate": "tool_call", "toolCallId": "c1", "rawInput": {"a": [1, None]}},
@@ -81,9 +75,6 @@ def test_open_result_roundtrip() -> None:
     )
     assert OpenResult.model_validate(result.to_wire()) == result
     assert result.features == []
-
-
-# ─────────────────────────── 不变式 ───────────────────────────
 
 
 def test_turn_state_outcome_iff_ended() -> None:
@@ -193,13 +184,9 @@ def test_permission_ask_carries_both_absolute_and_relative_expiry() -> None:
 
 
 def test_permission_ask_without_expiry_waits_for_a_human() -> None:
-    """★ 默认不过期：审批只由人决定，线上不出现过期字段。"""
     ask = PermissionAskParams(seq=5, turn_id="r1", request={"sessionId": "s", "options": []})
     wire = ask.to_wire()
     assert "expiresInS" not in wire and "expiresAt" not in wire
-
-
-# ─────────────────────────── 时限 ───────────────────────────
 
 
 def test_limits_override_only_given_fields() -> None:
@@ -214,7 +201,6 @@ def test_default_limits_are_complete() -> None:
 
 
 def test_deadline_permission_wait_and_reconnect_window_default_to_unlimited() -> None:
-    """★ CLI 在干活就不中断、审批只由人决定、断线不结束这一轮。"""
     assert DEFAULT_LIMITS.deadline_s is None
     assert DEFAULT_LIMITS.permission_wait_s is None
     assert DEFAULT_LIMITS.reconnect_window_s is None
@@ -226,13 +212,9 @@ def test_limits_must_be_positive() -> None:
         TurnLimits(deadline_s=0)
 
 
-# ─────────────────────────── 常量 ───────────────────────────
-
-
 def test_thirteen_methods_split_by_direction() -> None:
     assert len(methods.SERVER_TO_BRIDGE) == 6 and len(methods.BRIDGE_TO_SERVER) == 7
     assert not methods.SERVER_TO_BRIDGE & methods.BRIDGE_TO_SERVER
-    # 方法名用点号，与 ACP 的斜杠形式区分（§4.1 P5）
     assert all(
         "." in m and "/" not in m for m in methods.SERVER_TO_BRIDGE | methods.BRIDGE_TO_SERVER
     )

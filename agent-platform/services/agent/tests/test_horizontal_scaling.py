@@ -1,11 +1,3 @@
-"""横向扩展：run 的派发、租约、检查点、接管与交接（executor/design-run-dispatch.html）。
-
-两个执行器实例 = 同一个进程里两个 RunWorker，各自换一个实例 id。
-「实例死了」= 把它的本地任务当成被接管掐掉（不让它碰库），再把租约改成已过期 ——
-与进程被 SIGKILL 后租约自然到期在数据库里看到的是同一个状态。
-兜底任务、续租是定时任务库的实例任务：这里直接调一轮 execute，不起调度。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -53,9 +45,6 @@ SPEC = {
 }
 
 
-# --------------------------------------------------------------------------- 纯计算
-
-
 def test_checkpoint_flushes_tool_use_before_results_and_batches_results() -> None:
     t = Transcript()
     t.extend([AIMessage(content="", tool_calls=[_call("a"), _call("b")])])
@@ -73,7 +62,6 @@ def test_checkpoint_flushes_tool_use_before_results_and_batches_results() -> Non
 
 
 def test_checkpoint_does_not_seal_a_running_tool() -> None:
-    """工具还在跑时落检查点，不能把它补成「中断」—— 结果马上就来。"""
     t = Transcript()
     t.extend([AIMessage(content="", tool_calls=[_call("a")])])
     rows = t.checkpoint_rows()
@@ -81,7 +69,6 @@ def test_checkpoint_does_not_seal_a_running_tool() -> None:
 
 
 def test_remaining_rows_seal_calls_flushed_in_an_earlier_checkpoint() -> None:
-    """工具执行中这一段就结束了（失败）：悬空的 tool_use 在之前的检查点里，收尾要补结果。"""
     t = Transcript()
     t.extend([AIMessage(content="", tool_calls=[_call("a")])])
     t.checkpoint_rows()
@@ -91,8 +78,6 @@ def test_remaining_rows_seal_calls_flushed_in_an_earlier_checkpoint() -> None:
 
 
 def test_remaining_rows_leave_waiting_calls_dangling() -> None:
-    """挂起时在等的调用（审批 / 委派）不补「中断」，即使它的 tool_use 在更早的检查点里 ——
-    它故意悬空，续跑时才拿到结果；补了就是两份（contracts/suspension.py）。"""
     t = Transcript()
     t.extend([AIMessage(content="", tool_calls=[_call("a"), _call("b")])])
     t.checkpoint_rows()
@@ -137,7 +122,6 @@ def test_dangling_calls_for_takeover() -> None:
 
 
 def test_only_resumable_tools_are_replayed() -> None:
-    """execute 能用同一个调用接上（沙箱的执行账本）；其余工具记「结果未知」。"""
     policy = DanglingCallPolicy()
     assert policy.resolve("execute") == "replay"
     assert [policy.resolve(n) for n in ("write_file", "write_todos", "mcp__x__y", "task")] == [
@@ -158,7 +142,6 @@ def test_discarded_chars_counts_only_text_after_the_last_checkpointed_event() ->
 
 
 def test_discarded_thinking_counts_the_blocks_of_the_call_that_will_be_redone() -> None:
-    """接管时那次模型调用整个重做：它的思考块（含已封口的）也要丢，否则同一块思考出现两遍。"""
     f = EventFactory(uuid4(), lambda: datetime.now(UTC))
     events = [
         f.make(EventType.THINKING_DELTA, {"text": "旧的", "block": 0}),
@@ -169,15 +152,12 @@ def test_discarded_thinking_counts_the_blocks_of_the_call_that_will_be_redone() 
         f.make(EventType.MESSAGE_DELTA, {"text": "半句"}),
     ]
     assert TakeoverRecovery.discarded_thinking(events, 0) == 1
-    assert TakeoverRecovery.discarded_chars(events, 0) == 2  # 思考结束不算落了库：后面的正文照样丢
+    assert TakeoverRecovery.discarded_chars(events, 0) == 2
     assert TakeoverRecovery.discarded_thinking(events[:3], 0) == 0
 
 
 def _call(call_id: str) -> dict[str, Any]:
     return {"id": call_id, "name": "write_todos", "args": {}, "type": "tool_call"}
-
-
-# --------------------------------------------------------------------------- 租约（库）
 
 
 async def test_take_renew_fence_and_takeover() -> None:
@@ -191,7 +171,6 @@ async def test_take_renew_fence_and_takeover() -> None:
     run = await _run(run_id)
     assert run.queued_at is None, "抢到时清掉排队时刻"
     async with sm() as s:
-        # 同一个 run 不会被第二个实例抢到
         assert await RunQueue(s).take(run_id, owner="B", lease_s=lease) is None
         await s.commit()
 
@@ -223,7 +202,6 @@ async def test_take_renew_fence_and_takeover() -> None:
 
 
 async def test_two_instances_taking_the_same_run_only_one_wins() -> None:
-    """几个实例同时按 run 号抢同一个 run：只有一个抢得到（SKIP LOCKED，不排队等）。"""
     run_id = await _bare_queued_run()
     sm = get_sessionmaker()
 
@@ -238,7 +216,6 @@ async def test_two_instances_taking_the_same_run_only_one_wins() -> None:
 
 
 async def test_candidates_skip_fresh_queued_and_page_by_id() -> None:
-    """兜底候选：刚排队的不碰（请求那条路正在抢），排队久了的、租约过期的、交出来的才算。"""
     fresh = await _bare_queued_run(queued_at=datetime.now(UTC))
     stale = await _bare_queued_run(queued_at=datetime.now(UTC) - timedelta(seconds=30))
     expired = await _bare_queued_run()
@@ -264,12 +241,7 @@ async def test_candidates_skip_fresh_queued_and_page_by_id() -> None:
     assert held not in {c.run_uuid for c in first + rest}
 
 
-# --------------------------------------------------------------------------- 接管（端到端）
-
-
 class HangingModel(TurnModel):
-    """第 hang_from 次调用起挂住 —— 模拟实例在模型调用中途死掉 / 停机。"""
-
     hang_from: int = 2
     _gate: asyncio.Event = PrivateAttr(default_factory=asyncio.Event)
 
@@ -287,7 +259,6 @@ class HangingModel(TurnModel):
             yield ChatGenerationChunk(message=chunk)
 
 
-#: RecordingModel 每次调用看到的消息（模块级：pydantic 字段的默认值会被逐实例拷贝）
 SEEN: list[list[BaseMessage]] = []
 
 
@@ -314,7 +285,6 @@ async def executors() -> AsyncIterator[list[RunWorker]]:
 
 def _executor(made: list[RunWorker], name: str, builder: Any, **overrides: Any) -> RunWorker:
     settings = get_settings().model_copy(update=overrides) if overrides else get_settings()
-    # 同一个进程里扮演两个实例
     ex = build_executor(get_sessionmaker(), settings, model_builder=builder, instance=name)
     made.append(ex)
     return ex
@@ -323,7 +293,6 @@ def _executor(made: list[RunWorker], name: str, builder: Any, **overrides: Any) 
 async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
     executors: list[RunWorker],
 ) -> None:
-    """A 跑完一个工具轮次（已落检查点）后在下一次模型调用中死掉 → B 接着跑，不重做工具。"""
     a = _executor(
         executors,
         "instance-a",
@@ -354,7 +323,6 @@ async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
         ("user", "tool_result"),
         ("assistant", "chat"),
     ], f"工具轮次被重做或丢失：{kinds}"
-    # B 的第一次模型调用看到的是 A 落库的那一轮（工具结果在历史里，不再调一次）
     first = SEEN[0]
     assert any(isinstance(m, ToolMessage) and m.tool_call_id == "c1" for m in first)
     resumed = await _archived(run_id, EventType.RUN_RESUMED)
@@ -366,7 +334,6 @@ async def test_expired_lease_is_taken_over_from_the_last_checkpoint(
 async def test_takeover_marks_a_tool_that_was_running_as_unknown(
     executors: list[RunWorker],
 ) -> None:
-    """死在工具执行中：tool_use 已落库、结果没有 → 接管者补「结果未知」，不让模型不知情地重放。"""
     a = _executor(
         executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
     )
@@ -374,7 +341,6 @@ async def test_takeover_marks_a_tool_that_was_running_as_unknown(
         run_id = await _start(client)
         await asyncio.sleep(0.3)
         _kill(a, run_id)
-        # 等价于 A 在工具执行前落下的意图记录
         async with get_sessionmaker()() as s:
             run = await RunRepository(s).get(run_id)
             assert run is not None
@@ -411,11 +377,6 @@ async def test_takeover_marks_a_tool_that_was_running_as_unknown(
 async def test_takeover_replays_a_resumable_tool_with_the_same_call(
     executors: list[RunWorker], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """死在工具执行中、工具声明了能接上：接管者用同一个 tool_call_id 重放，而不是补「结果未知」。
-
-    生产上能接上的是 execute（沙箱的执行账本按同一个调用接上原命令，见 test_sandbox_provider）；
-    这里把 write_todos 声明成能接上，只验证接管的这一侧：同一个调用被执行、结果落库、模型看到它。
-    """
     import dataclasses
 
     from atlas_engine.runtime import tool_registry
@@ -485,7 +446,6 @@ async def test_takeover_replays_a_resumable_tool_with_the_same_call(
 async def test_drain_hands_the_run_to_another_instance(
     executors: list[RunWorker],
 ) -> None:
-    """停机交接：等不到安全点就中止并清租约，别的实例立刻以 handoff 领走、跑完。"""
     a = _executor(
         executors,
         "instance-a",
@@ -517,7 +477,6 @@ async def test_drain_hands_the_run_to_another_instance(
 async def test_lost_lease_stops_local_execution_without_touching_the_run(
     executors: list[RunWorker],
 ) -> None:
-    """续租发现租约已在别人手里 → 本地立即停，不落库、不放锁（假死复活不能双写）。"""
     a = _executor(
         executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
     )
@@ -540,7 +499,6 @@ async def test_lost_lease_stops_local_execution_without_touching_the_run(
 async def test_lease_renewal_keeps_the_cancel_flag_of_a_running_run(
     executors: list[RunWorker], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """续租那一轮要把取消标记也续上：不接上的话，一个工具跑得久，中途点的停止就过期了。"""
     a = _executor(
         executors, "instance-a", lambda *_a, **_k: HangingModel(hang_from=1, scripts=[[]])
     )
@@ -556,18 +514,14 @@ async def test_lease_renewal_keeps_the_cancel_flag_of_a_running_run(
         slot = a._slots[run_id]
         await a.renewer.execute(_ctx(), NoParams())
         assert run_id in renewed
-        slot.stop_lost()  # 模型一直挂着：掐掉它，不让停机去等
+        slot.stop_lost()
         assert slot.task is not None
         await asyncio.wait([slot.task], timeout=5)
-
-
-# --------------------------------------------------------------------------- 派发与兜底
 
 
 async def test_a_full_instance_leaves_the_run_for_another_instances_recovery(
     executors: list[RunWorker],
 ) -> None:
-    """接请求的实例满了：派发不报错，run 留在库里排队；排队超过几秒，别的实例的兜底任务接走。"""
     a = _executor(
         executors,
         "instance-a",
@@ -597,7 +551,6 @@ async def test_a_full_instance_leaves_the_run_for_another_instances_recovery(
 async def test_recovery_stops_taking_when_the_instance_is_full(
     executors: list[RunWorker],
 ) -> None:
-    """兜底任务抢一个占一个槽，没空槽就停：剩下的留给别的实例。"""
     runs = [await _bare_queued_run() for _ in range(3)]
     b = _executor(
         executors, "instance-b", lambda *_a, **_k: TurnModel(scripts=[]), max_concurrent_runs=1
@@ -609,7 +562,6 @@ async def test_recovery_stops_taking_when_the_instance_is_full(
 
 
 async def test_a_draining_instance_takes_nothing(executors: list[RunWorker]) -> None:
-    """停机中关了准入：派发留在库里，兜底任务也不抢。"""
     a = _executor(
         executors, "instance-a", lambda *_a, **_k: TurnModel(scripts=[]), run_recovery_queued_s=0.0
     )
@@ -621,7 +573,6 @@ async def test_a_draining_instance_takes_nothing(executors: list[RunWorker]) -> 
 
 
 async def test_api_role_runs_no_recovery() -> None:
-    """api 角色不执行 run：并发上限为 0、不注册兜底任务；续租照常注册（没有 run 就什么都不做）。"""
     from atlas_agent.executor.compose import register_jobs
     from atlas_jobs import JobScheduler
 
@@ -639,9 +590,6 @@ async def test_api_role_runs_no_recovery() -> None:
         finally:
             await jobs.stop()
         assert worker.has_free_slot() is (role != "api")
-
-
-# --------------------------------------------------------------------------- 工具
 
 
 def _client(executor: RunWorker) -> httpx.AsyncClient:
@@ -667,7 +615,6 @@ async def _start(client: httpx.AsyncClient) -> UUID:
 
 
 def _kill(executor: RunWorker, run_id: UUID) -> None:
-    """实例死了：本地任务停掉，且不让它再碰库（被接管的语义）。"""
     slot = executor._slots[run_id]
     slot.lost = True
     assert slot.task is not None
@@ -717,7 +664,6 @@ async def _until(fetch: Any, ok: Any, *, timeout: float = 20.0) -> Any:
 
 
 async def _bare_queued_run(*, queued_at: datetime | None = None) -> UUID:
-    """一个排队中的 run（不经 API —— 只测仓库层的抢锁语义）。queued_at 为空 = 迁移前的旧数据。"""
     async with get_sessionmaker()() as s:
         run = Run(
             run_uuid=uuid4(),
@@ -736,5 +682,4 @@ def _ctx() -> JobContext:
 
 
 async def _recover(executor: RunWorker) -> None:
-    """这个实例的兜底任务跑一轮。"""
     await executor.recovery.execute(_ctx(), NoParams())

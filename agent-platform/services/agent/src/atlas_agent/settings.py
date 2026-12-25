@@ -11,31 +11,17 @@ from pydantic import AfterValidator, Field, SecretStr, field_validator
 
 
 def _known_timezone(value: str) -> str:
-    # 保存时就报错：写错的时区名不该等到每一轮装配时才失败
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError as exc:  # 它是 KeyError，pydantic 只收 ValueError
+    except ZoneInfoNotFoundError as exc:
         raise ValueError(f"未知的时区：{value}") from exc
     return value
 
 
 class Settings(ServiceSettings):
-    """Atlas 服务端的设置，分两类（atlas_appconfig/live.py）：
-
-        部署配置   运维管的、和安全有关的：连自己的库和 Redis（含口令）及连接池、各种密钥和令牌、
-                   对象存储、本 Pod 的身份和角色、遥测管道、对外域名。来自配置文件 / K8s Secret
-        系统参数   其余全部（param 字段）：并发、超时、沙箱规格、各服务的地址……值在应用配置里，
-                   运营应用「系统参数」改，几秒内生效（标了「重启生效」的要等重启）。
-                   ★ 不从环境变量读；部署时的初始值见 deploy/local/params/agent.json
-
-    ★ 连接池为什么是部署配置：应用配置存在这个库里，要先按这里的连接参数连上库才读得到。
-    """
-
     config_name = "agent"
 
     http_port: int = 8000
-
-    # ══════════════════════════════════════════ 部署配置
 
     database_url: str
     #: 本进程的数据库连接池：常驻 db_pool_size 个，忙时再多开 db_max_overflow 个；
@@ -94,9 +80,6 @@ class Settings(ServiceSettings):
     #: 调设备网关内部接口、接本机会话的服务令牌（与网关的 ATLAS_DEVICEGW_INTERNAL_TOKEN 一致）
     device_gateway_token: SecretStr | None = None
 
-    # 会话工作区（对象存储，S3 协议：阿里云 OSS 的 S3 兼容端点、MinIO、AWS S3 同一份实现）。
-    # ★ 没配 bucket = **没有文件能力**。不回落任何内存实现 —— 那会让模型以为自己有持久工作区，
-    #   写进去的东西 run 结束即弃，而它收不到任何提示。
     oss_endpoint: str | None = None
     oss_bucket: str | None = None
     #: 桶内的环境前缀。多环境共用一个桶时靠它隔离。
@@ -110,8 +93,6 @@ class Settings(ServiceSettings):
     #: 技能版本内容的磁盘缓存（容器里的目录）。进程重启不该让全部会话重新拉配置。
     skill_cache_dir: Path = (repo_root() or Path("/tmp")) / "var" / "cache" / "skill"
 
-    # 遥测（可观测性设计 §02）：只往 Collector 发，不直连任何后端；Collector 是唯一的收口点，
-    # 也是唯一该做脱敏的地方。默认关：opentelemetry-api 没装 SDK 时是 no-op。
     otel_enabled: bool = False
     #: OTLP over HTTP 的基地址（Collector 的 4318）。
     otel_endpoint: str = "http://127.0.0.1:4318"
@@ -134,8 +115,6 @@ class Settings(ServiceSettings):
             return "full" if value.strip().lower() in ("true", "1") else "off"
         return value
 
-    # web 前端的来源。浏览器直连 API（SSE 经代理有缓冲风险），故必须放行跨源。生产改为实际域名，
-    # **不要**用 "*"：allow_credentials 与通配符同时使用会被浏览器拒绝。
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
@@ -143,7 +122,6 @@ class Settings(ServiceSettings):
     #: ★ 生产建议配独立域名：同址时隔离完全依赖 CSP sandbox 头（doc/detail/file-preview.html §07）。
     preview_base_url: str | None = None
 
-    # ── 应用配置 key 的代码默认值（params.py；不从环境变量读，测试可以构造时传）──
     sandbox_quota_per_user: int = code_default(10)
     sandbox_image_allow_prefixes: list[str] = code_default([])
     sandbox_bench_image_allow_prefixes: list[str] = code_default([])
@@ -156,9 +134,6 @@ class Settings(ServiceSettings):
     browser_skill: str = code_default("")
     browser_computer_use_skill: str = code_default("")
 
-    # ══════════════════════════════════════════ 系统参数（应用配置）
-
-    # ── 模型 ──
     model_timeout_s: float = param(
         120.0,
         name="model.timeout_s",
@@ -183,7 +158,6 @@ class Settings(ServiceSettings):
         10.0, name="model.platform_timeout_s", description="调模型管理平台的超时（秒）", gt=0
     )
 
-    # ── 用户中心、KMS ──
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
@@ -219,7 +193,6 @@ class Settings(ServiceSettings):
         restart=True,
     )
 
-    # ── 提示词与上下文管理（doc/context-management-design.html）──
     prompt_timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
         "Asia/Shanghai",
         name="prompt.timezone",
@@ -273,7 +246,6 @@ class Settings(ServiceSettings):
         gt=0,
     )
 
-    # ── run 执行（doc/horizontal-scaling-design.html、design-run-dispatch.html）──
     max_concurrent_runs: int = param(
         32,
         name="run.max_concurrent",
@@ -363,7 +335,6 @@ class Settings(ServiceSettings):
         ge=1,
     )
 
-    # ── 原生沙箱：OpenSandbox（doc/sandbox-opensandbox-design.html）──
     sandbox_enabled: bool = param(
         False,
         name="sandbox.enabled",
@@ -477,7 +448,6 @@ class Settings(ServiceSettings):
         restart=True,
     )
 
-    # ── 会话 Pod：OpenSandbox 的 opensandbox-cli（设计 §11）──
     opensandbox_cli_url: str = param(
         "http://opensandbox-cli:8080",
         name="cli.server_url",
@@ -558,7 +528,6 @@ class Settings(ServiceSettings):
         restart=True,
     )
 
-    # ── 跨会话记忆（doc/memory-design.html §4–§6）──
     memory_base_url: str = param(
         "",
         name="memory.base_url",
@@ -627,7 +596,6 @@ class Settings(ServiceSettings):
         ge=1,
     )
 
-    # ── MCP（doc/mcp-design.html 第二版）──
     mcp_gateway_url: str = param(
         "",
         name="mcp.gateway_url",
@@ -666,7 +634,6 @@ class Settings(ServiceSettings):
         ge=1_000,
     )
 
-    # ── 技能、知识库、代码仓库、本机 CLI ──
     skill_base_url: str = param(
         "",
         name="skill.base_url",
@@ -738,11 +705,9 @@ class Settings(ServiceSettings):
 
     @property
     def workspace_configured(self) -> bool:
-        """对象存储是否可用。假则整个文件能力关闭。"""
         return bool(self.oss_bucket)
 
     def oss_login(self) -> tuple[str, str] | None:
-        """现在该用哪个账号读写对象存储。每次现读：换口令不用重启。"""
         return self.login_pair("oss_access_key_id", "oss_access_key_secret")
 
 

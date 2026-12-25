@@ -1,5 +1,3 @@
-"""系统参数（params.py）：存在网关自己的库里，运营中心经 /ops/v1/configs 改，不用重启就生效。"""
-
 from __future__ import annotations
 
 import httpx
@@ -23,7 +21,6 @@ async def test_ops_configs_only_answer_the_ops_center(gateway: Gateway) -> None:
     listed = {c["key"]: c for c in (await ops_call(gateway, "GET", "/ops/v1/configs")).json()}
     assert listed["connector.min_version"]["restart"] is False
     assert listed["link.max_message_bytes"]["restart"] is True
-    # 部署配置不在里面：连库、Redis、令牌、本 Pod 的地址
     assert not {"database_url", "redis_url", "internal_token", "instance_url"} & set(listed)
 
 
@@ -41,7 +38,6 @@ async def test_min_version_change_applies_to_new_connections_without_restart(
     assert info.value.rcvd.code == 4426
     assert "最低 2.0" in info.value.rcvd.reason
 
-    # 恢复默认：库里的值清掉，刷新后回到代码默认值，旧连接器又能连上
     assert (await _set(gateway, "connector.min_version", None)).status_code == 200
     assert await live.refresh()
     async with fake_connector(gateway, never, version="1.0.0") as (_, _, welcome):

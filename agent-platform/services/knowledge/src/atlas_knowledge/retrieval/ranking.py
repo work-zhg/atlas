@@ -1,5 +1,3 @@
-"""合并、重排、过门槛。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +25,6 @@ class Ranking:
 
     @staticmethod
     def fuse[T](lists: list[list[T]], *, key: Any, k: int = _RRF_K) -> list[T]:
-        """倒数排名融合：score = Σ 1 / (k + 名次)。同一项取第一次出现的对象，分数写回它上面。"""
         scores: dict[Any, float] = {}
         first: dict[Any, T] = {}
         for items in lists:
@@ -41,8 +38,6 @@ class Ranking:
             if isinstance(item, Document):
                 item.metadata["score"] = scores[kk]
             elif isinstance(item, RetrievedSegment | Hit):
-                # ★ Hit 也要写回：混合检索融合的就是 Hit，不写回后面拿到的还是融合前某一路的原始分
-                #   （语义的余弦或全文的 BM25，两种量纲混在一起）
                 item.score = scores[kk]
         return [first[kk] for kk in out]
 
@@ -71,7 +66,6 @@ class Ranking:
                 try:
                     docs = await self._model_rerank(cfg, query, docs)
                 except ModelUnavailable as exc:
-                    # 重排是锦上添花：模型不可用时按召回的顺序给，不让整次检索失败
                     logger.warning("重排降级为不重排：%s", exc.message)
                     st.attrs["degraded"] = exc.message
             else:

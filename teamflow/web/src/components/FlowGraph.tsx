@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 流程图：步骤从左到右，同时进行的步骤上下排列；卡片上是序号、名字、轮次、状态、谁负责。
- * 模板（编排器、市场）还标出准入 / 准出由哪些角色审。
- *
- * ★ 只按结构画（依赖由结构推出来，不画连线）。流程页传各步骤的状态，编排器传选中的步骤。
- * ★ 流程页的卡片按状态着色（边框 + 浅底色），卡片下半截写这一步现在怎样（谁在做、等谁、还要填什么）；
- *   要我处理的（轮到我做、等我评审）再加一圈高亮。
- */
 import { PersonAvatar } from "@atlas/ui";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -22,26 +14,18 @@ export interface NodeState {
   status: NodeStatus;
   round: number;
   agent?: string | null;
-  /** 负责的人 */
   people?: { id: string; name: string }[];
-  /** 这一步现在怎样（流程概览）：画在卡片下半截 */
   now?: ReactNode;
-  /** 要我处理（轮到我做、等我评审）：卡片高亮 */
   mine?: boolean;
 }
 
 interface Props {
   structure: Structure;
-  /** 流程里每个节点的状态（流程详情）；不给 = 只画模板 */
   states?: Record<string, NodeState>;
-  /** 点节点去哪（流程详情 → 节点页） */
   href?: (id: string) => string;
-  /** 选中的节点、点节点选中（编排器、市场详情） */
   selected?: string;
   onSelect?: (id: string) => void;
-  /** 有问题的节点（编排器校验） */
   bad?: Set<string>;
-  /** 编排器：每个步骤后面、并行组里的加号 */
   renderAfterStep?: (stepIndex: number) => ReactNode;
   renderInPar?: (stepIndex: number) => ReactNode;
   renderAfterTrack?: (stepIndex: number, track: number) => ReactNode;

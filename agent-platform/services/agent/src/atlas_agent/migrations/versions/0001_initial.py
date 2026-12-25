@@ -38,11 +38,6 @@ _UUID = UUID_COL
 
 DEFAULT_USER_ID = "00000000-0000-0000-0000-000000000001"
 
-# ★ 2026-08-19 实测值，非推测（见 docs/backend-design.md §3）：
-#   context_window / max_output_tokens 来自 Anthropic 官方模型表
-#   supports_temperature：opus-5 / sonnet-5 / fable-5 返回
-#     "`temperature` is deprecated for this model." (HTTP 400)，仅 haiku-4-5 接受
-#   min_cacheable_tokens 非单调：opus-5=512 < sonnet-5=1024 < haiku-4-5=4096
 _MODEL_SEED: tuple[dict[str, object], ...] = (
     {
         "model": "claude-opus-5",
@@ -76,7 +71,6 @@ _MODEL_SEED: tuple[dict[str, object], ...] = (
         "display_name": "Claude Fable 5",
         "context_window": 1_000_000,
         "max_output_tokens": 128_000,
-        # thinking 恒开，且无法关闭（传 disabled 会 400）
         "supports_thinking": True,
         "supports_adaptive_thinking": True,
         "supports_effort": True,
@@ -94,19 +88,17 @@ _MODEL_SEED: tuple[dict[str, object], ...] = (
         "supports_adaptive_thinking": False,
         "supports_effort": False,
         "supports_cache": True,
-        "supports_temperature": True,  # ★ 唯一接受 temperature 的模型
+        "supports_temperature": True,
         "min_cacheable_tokens": 4096,
     },
 )
 
 
 def upgrade() -> None:
-    # ---------------- app_user ----------------
     op.create_table(
         "app_user",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
         sa.Column("name", sa.Text(), nullable=False),
-        # String 而非 Text：它进了唯一索引，而 MySQL 不能给无长度的 TEXT 建索引
         sa.Column("external_id", sa.String(255), nullable=True),
         sa.Column("created_at", TS_COL, server_default=now_default(), nullable=False),
     )
@@ -118,7 +110,6 @@ def upgrade() -> None:
         postgresql_where=sa.text("external_id IS NOT NULL"),
     )
 
-    # ---------------- model_catalog ----------------
     op.create_table(
         "model_catalog",
         sa.Column("model", sa.String(128), primary_key=True),
@@ -137,7 +128,6 @@ def upgrade() -> None:
         sa.CheckConstraint("max_output_tokens > 0", name="ck_model_catalog_max_output_positive"),
     )
 
-    # ---------------- agent (current_version_id 的 FK 稍后加) ----------------
     op.create_table(
         "agent",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
@@ -172,7 +162,6 @@ def upgrade() -> None:
         "fk_agent_current_version", "agent", "agent_version", ["current_version_id"], ["id"]
     )
 
-    # ---------------- thread ----------------
     op.create_table(
         "thread",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
@@ -195,7 +184,6 @@ def upgrade() -> None:
     )
     op.execute("CREATE INDEX ix_thread_list ON thread (status, updated_at DESC)")
 
-    # ---------------- message ----------------
     op.create_table(
         "message",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
@@ -210,7 +198,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_message_thread", "message", ["thread_id", "created_at"])
 
-    # ---------------- run ----------------
     op.create_table(
         "run",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
@@ -243,8 +230,6 @@ def upgrade() -> None:
     )
     op.execute("CREATE INDEX ix_run_thread ON run (thread_id, created_at DESC)")
     if dialect() in ("mysql", "mariadb"):
-        # MySQL 没有分部索引。这个索引是**查询优化不是约束** ——
-        # 去掉 WHERE 只是让索引大一些（多存了终态 run），语义完全不变。
         op.execute("CREATE INDEX ix_run_active ON run (status)")
     else:
         op.execute(
@@ -252,7 +237,6 @@ def upgrade() -> None:
             "WHERE status IN ('queued','running','awaiting_approval')"
         )
 
-    # ---------------- run_event ----------------
     op.create_table(
         "run_event",
         sa.Column("run_id", _UUID, sa.ForeignKey("run.id", ondelete="CASCADE"), nullable=False),
@@ -264,7 +248,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("run_id", "seq", name="pk_run_event"),
     )
 
-    # ---------------- run_file ----------------
     op.create_table(
         "run_file",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
@@ -272,8 +255,6 @@ def upgrade() -> None:
             "thread_id", _UUID, sa.ForeignKey("thread.id", ondelete="CASCADE"), nullable=False
         ),
         sa.Column("run_id", _UUID, sa.ForeignKey("run.id", ondelete="CASCADE"), nullable=False),
-        # String 而非 Text：它是 ix_run_file_thread 的一部分，
-        # 而 MySQL 不能给无长度的 TEXT 建索引
         sa.Column("path", sa.String(512), nullable=False),
         sa.Column("size_bytes", sa.Integer(), nullable=False),
         sa.Column("digest", sa.String(64), nullable=False),
@@ -284,7 +265,6 @@ def upgrade() -> None:
         "CREATE INDEX ix_run_file_thread ON run_file (thread_id, path, created_at DESC)"
     )
 
-    # ---------------- approval ----------------
     op.create_table(
         "approval",
         sa.Column("id", _UUID, primary_key=True, server_default=uuid_pk_default()),
@@ -301,10 +281,6 @@ def upgrade() -> None:
         ),
     )
 
-    # ---------------- seed ----------------
-    # 用 ORM 层的类型绑定而不是手写 SQL：CAST(... AS uuid) 与 ON CONFLICT
-    # 都是 PG 专有写法，而 UUID 在两个方言上的存储形式本来就不同
-    # （PG 原生 uuid，MySQL CHAR(32)）—— 交给 UUID_COL 去处理。
     app_user = sa.table("app_user", sa.column("id", UUID_COL), sa.column("name", sa.Text))
     bind = op.get_bind()
     exists = bind.execute(

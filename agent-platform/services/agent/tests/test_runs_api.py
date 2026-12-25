@@ -1,12 +1,3 @@
-"""★ P3 完成标准（文档 §16）：对话能流式输出；中途刷新页面能续上。
-
-模型经 executor 的 model_builder 注入假实现 —— 整条
-POST /runs → 后台执行 → Redis Stream → SSE 的链路脱离网络运行。
-
-★ SSE 本身的测试在 test_thread_stream.py：订阅单位是**会话**而不是 run
-  （doc/detail/suspension.html §04），本文件只留 run 的生命周期与并发语义。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,10 +15,6 @@ from tests.fakes import ScriptedChatModel, text_model, usage_model
 
 
 def make_app(chunks: list[str] | None = None, delay: float = 0.0):
-    """构造 app 并塞入注入了假模型的执行器。
-
-    lifespan 在 ASGITransport 下不会自动运行，所以这里手动装配 executor。
-    """
     app = create_app()
     model: ScriptedChatModel
     if chunks is None:
@@ -68,7 +55,6 @@ async def setup_thread(client: httpx.AsyncClient) -> str:
 
 
 async def wait_for_status(client: httpx.AsyncClient, run_id: str, *, timeout: float = 10.0) -> dict:
-    """轮询到 run 进入终止态。"""
     deadline = asyncio.get_running_loop().time() + timeout
     terminal = {"succeeded", "failed", "cancelled", "interrupted"}
     while asyncio.get_running_loop().time() < deadline:
@@ -80,7 +66,6 @@ async def wait_for_status(client: httpx.AsyncClient, run_id: str, *, timeout: fl
 
 
 def parse_sse(raw: str) -> list[tuple[int, str]]:
-    """从 SSE 文本里抽出 (seq, event_type)。"""
     out: list[tuple[int, str]] = []
     seq: int | None = None
     for line in raw.splitlines():
@@ -90,11 +75,6 @@ def parse_sse(raw: str) -> list[tuple[int, str]]:
             out.append((seq, line[7:]))
             seq = None
     return out
-
-
-# ---------------------------------------------------------------------------
-# 主路径
-# ---------------------------------------------------------------------------
 
 
 async def test_create_run_returns_202_immediately(client: httpx.AsyncClient) -> None:
@@ -124,7 +104,7 @@ async def test_run_persists_assistant_message_and_usage(client: httpx.AsyncClien
 
     msgs = (await client.get(f"/v1/threads/{tid}/messages")).json()["data"]
     roles = [m["role"] for m in msgs]
-    assert roles == ["assistant", "user"]  # 倒序
+    assert roles == ["assistant", "user"]
     assert msgs[0]["content"][0]["text"] == "你好，世界"
     assert msgs[0]["run_id"] == rid
 
@@ -132,13 +112,7 @@ async def test_run_persists_assistant_message_and_usage(client: httpx.AsyncClien
     assert thread["message_count"] == 2
 
 
-# ---------------------------------------------------------------------------
-# 串行锁 / 幂等 / 取消
-# ---------------------------------------------------------------------------
-
-
 async def test_second_run_on_same_thread_conflicts() -> None:
-    """同一会话串行：已有运行中的 run 时返回 409（§9）。"""
     transport = ASGITransport(app=make_app(chunks=["a"] * 6, delay=0.15))
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", headers=AS_USER
@@ -170,10 +144,10 @@ async def test_idempotency_key_returns_same_run(client: httpx.AsyncClient) -> No
 
     again = await client.post(f"/v1/threads/{tid}/runs", json=body, headers=headers)
     assert again.status_code == 202
-    assert again.json()["run_id"] == rid  # 不该跑第二次
+    assert again.json()["run_id"] == rid
 
     msgs = (await client.get(f"/v1/threads/{tid}/messages")).json()["data"]
-    assert len(msgs) == 2  # 只有一轮问答，没被重复提交撑成四条
+    assert len(msgs) == 2
 
 
 async def test_cancel_marks_run_cancelled() -> None:
@@ -210,19 +184,10 @@ async def test_cancel_finished_run_conflicts(client: httpx.AsyncClient) -> None:
 async def test_run_and_events_404(client: httpx.AsyncClient) -> None:
     missing = "00000000-0000-0000-0000-0000000000ff"
     assert (await client.get(f"/v1/runs/{missing}")).status_code == 404
-    # SSE 路由也必须以 JSON 404 返回，而不是一个空的 200 流。
-    # ★ 订阅单位是会话（run 流端点已删，S5）。
     assert (await client.get(f"/v1/threads/{missing}/events")).status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# ★ 孤儿回收（进程内执行的代价，§12.1 / R2）
-# ---------------------------------------------------------------------------
-
-
 async def test_release_thread_lock_requires_owner() -> None:
-    """★ 锁 owner 校验（评审 H3）：TTL 过期后被新 run 持有的锁，
-    旧 run 收尾时不得误删 —— 否则「同一会话串行」的窗口被再撕开一次。"""
     from uuid import uuid4
 
     import redis.asyncio as aioredis
@@ -235,13 +200,13 @@ async def test_release_thread_lock_requires_owner() -> None:
     tid, old_run, new_run = uuid4(), uuid4(), uuid4()
     try:
         assert await relay.acquire_thread_lock(tid, owner=old_run, ttl_s=30)
-        assert not await relay.acquire_thread_lock(tid, owner=new_run, ttl_s=30)  # 串行仍成立
+        assert not await relay.acquire_thread_lock(tid, owner=new_run, ttl_s=30)
 
-        await redis.delete(thread_lock_key(tid))  # 模拟 TTL 过期
+        await redis.delete(thread_lock_key(tid))
         assert await relay.acquire_thread_lock(tid, owner=new_run, ttl_s=30)
 
-        await relay.release_thread_lock(tid, owner=old_run)  # 旧 run 结束收尾
-        assert await redis.exists(thread_lock_key(tid))  # 新 run 的锁必须还在
+        await relay.release_thread_lock(tid, owner=old_run)
+        assert await redis.exists(thread_lock_key(tid))
 
         await relay.release_thread_lock(tid, owner=new_run)
         assert not await redis.exists(thread_lock_key(tid))
@@ -251,7 +216,6 @@ async def test_release_thread_lock_requires_owner() -> None:
 
 
 async def test_cancel_flag_lives_as_long_as_the_run() -> None:
-    """★ 续租时顺带续：工具跑了几小时，中途点的停止还在。没点过停止的续了也不会变成已取消。"""
     from uuid import uuid4
 
     from atlas_agent.redisx import make_redis
@@ -262,7 +226,7 @@ async def test_cancel_flag_lives_as_long_as_the_run() -> None:
     stopped, untouched = uuid4(), uuid4()
     try:
         await relay.request_cancel(stopped)
-        await redis.expire(cancel_key(stopped), 5)  # 工具跑了很久，快过期了
+        await redis.expire(cancel_key(stopped), 5)
         await relay.renew_cancels([stopped, untouched])
         assert await redis.ttl(cancel_key(stopped)) > 3600
         assert await relay.is_cancelled(stopped) and not await relay.is_cancelled(untouched)
@@ -275,7 +239,6 @@ async def test_cancel_flag_lives_as_long_as_the_run() -> None:
 
 
 async def test_renew_thread_locks_in_one_round_trip() -> None:
-    """自己的续上、过期的重新占上、别人占着的不动；几个会话一次往返。"""
     from uuid import uuid4
 
     from atlas_agent.redisx import make_redis

@@ -1,15 +1,3 @@
-"""凭据 · 代码仓库账号（c4-model/agent/credentials/code-credentials-repo.html）。
-
-    账号      每次现问 coderepo；没接入时 enabled=false
-    建账号    一键为数字员工建外部用户 → 生成这台主机的 SSH 密钥 → 登记公钥（公钥 id 记在 Atlas）
-    登记      密钥用于的网站里要有这个实例；添加时可以一起登记；失败只记在登记上，能重试
-    跟着走    换新的一对：先登记新的再删旧的；删密钥、归档智能体：按公钥 id 删；连不上标待删除，
-             维护任务补删
-
-coderepo 是进程内的替身（按它内部接口的契约回答，也像它一样判「本人、数字员工的所有者」）；
-取主机公钥换成假的（同 test_credential_store.py）；KMS 是 conftest 的 LocalKms。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
@@ -41,15 +29,11 @@ SPEC = {"system_prompt": "p", "model": {"model": "claude-opus-5"}, "tool_names":
 class FakeCodeRepo:
     uc: FakeUC
     instances: list[dict[str, Any]] = field(default_factory=list)
-    #: 主体 uid → {实例 id: 用户名}
     accounts: dict[str, dict[str, str]] = field(default_factory=dict)
-    #: 公钥 id → {subject, instance, key, title}
     keys: dict[str, dict[str, Any]] = field(default_factory=dict)
     down: bool = False
-    #: 加公钥时回这个错误码（模拟实例拒绝）
     reject_add: str | None = None
     seen: list[dict[str, str | None]] = field(default_factory=list)
-    #: 每次请求的「方法 最后一段路径」：数调了几次
     calls: list[str] = field(default_factory=list)
     next_id: int = 9000
 
@@ -244,7 +228,6 @@ async def test_person_registers_key_and_it_follows_the_key(
             ("公司 GitLab", "li.gong")
         ]
         assert overview["instances"][0]["ssh_endpoint"] == f"{HOST}:22"
-        # 可选网站里有 coderepo 的实例
         sites = (await c.get("/v1/credential-sites")).json()["data"]
         assert {**SITE, "ssh": HOST, "can_manage_keys": True}.items() <= next(
             s for s in sites if s["ref"] == INSTANCE
@@ -261,9 +244,7 @@ async def test_person_registers_key_and_it_follows_the_key(
         assert (reg["state"], reg["username"], reg["version"]) == ("registered", "li.gong", 1)
         [(kid, remote)] = coderepo.keys.items()
         assert remote["key"] == key["public_key"] and remote["title"] == "Atlas · 公司 GitLab"
-        # 操作人写进请求头：coderepo 自己判「本人」
         assert coderepo.seen[-1]["x-uid"] == li
-        # 再登记一次：已经登记过就原样返回
         again = await c.post(
             f"/v1/credentials/{key['id']}/registrations", json={"instance_id": INSTANCE}
         )
@@ -271,17 +252,14 @@ async def test_person_registers_key_and_it_follows_the_key(
         listed = (await c.get("/v1/credentials?owner=me")).json()["data"][0]
         assert [r["state"] for r in listed["registrations"]] == ["registered"]
 
-        # 换新的一对：先登记新的，再删旧的
         rotated = (await c.post(f"/v1/credentials/{key['id']}/rotate")).json()
         assert [(r["version"], r["state"]) for r in rotated["registrations"]] == [(2, "registered")]
         assert kid not in coderepo.keys
         assert [k["key"] for k in coderepo.keys.values()] == [rotated["public_key"]]
 
-        # 删密钥：实例上的公钥一起删
         assert (await c.delete(f"/v1/credentials/{key['id']}")).status_code == 204
         assert coderepo.keys == {} and await _registrations() == []
 
-        # 添加时就勾「同时登记」
         pasted = await _key(c, name="笔记本", register=[INSTANCE])
         assert pasted.status_code == 201, pasted.text
         assert [r["state"] for r in pasted.json()["registrations"]] == ["registered"]
@@ -298,12 +276,10 @@ async def test_register_rules(
         )
         assert r.status_code == 409 and "没有用于" in r.json()["message"]
         key = (await _key(c)).json()
-        # 没有账号：先关联或创建
         r = await c.post(
             f"/v1/credentials/{key['id']}/registrations", json={"instance_id": INSTANCE}
         )
         assert r.status_code == 409 and "还没有" in r.json()["message"]
-        # 实例拒绝：只记在登记上，能重试
         coderepo.accounts[li] = {INSTANCE: "li.gong"}
         coderepo.reject_add = "KEY_TAKEN"
         r = await c.post(
@@ -314,11 +290,9 @@ async def test_register_rules(
         coderepo.reject_add = None
         r = await c.post(f"/v1/credentials/{key['id']}/registrations/{r.json()['id']}/retry")
         assert r.json()["state"] == "registered"
-        # 撤销登记：密钥还在，实例上的公钥删掉
         r = await c.delete(f"/v1/credentials/{key['id']}/registrations/{r.json()['id']}")
         assert r.status_code == 204 and coderepo.keys == {}
         assert len((await c.get("/v1/credentials?owner=me")).json()["data"]) == 2
-        # 只有 SSH 密钥能登记；别人的密钥看不到
         env = (
             await c.post(
                 "/v1/credentials?owner=me", json={"kind": "env", "name": "A_B", "secret": "v"}
@@ -339,7 +313,6 @@ async def test_register_rules(
 async def test_several_instances_are_checked_together_before_registering(
     app: Any, scanner: FakeScanner, coderepo: FakeCodeRepo, fake_user_center: FakeUC
 ) -> None:
-    """同时登记到几个实例：实例、账号各问一次；有一个不行就都不登记，不留下没人管的公钥。"""
     second = INSTANCE[:-1] + "2"
     coderepo.instances.append(
         coderepo.instances[0]
@@ -365,13 +338,11 @@ async def test_several_instances_are_checked_together_before_registering(
         assert coderepo.calls.count("GET accounts") == 1
         assert coderepo.calls.count("POST keys") == 2
 
-        # 列表：凭据、网站再多，也只问一次有哪些实例
         assert (await _key(c, sites=[{"source": "custom", "ref": "git.other.test:22"}])).is_error
         coderepo.calls.clear()
         [row] = (await c.get("/v1/credentials?owner=me")).json()["data"]
         assert [s["name"] for s in row["sites"]] == ["公司 GitLab", "外部 Gitea"]
         assert coderepo.calls == ["GET instances"]
-        # 连不上：也只等一次，网站显示编号
         coderepo.down = True
         coderepo.calls.clear()
         [row] = (await c.get("/v1/credentials?owner=me")).json()["data"]
@@ -387,11 +358,9 @@ async def test_unreachable_delete_is_swept_later(
     async with _client(app, li) as c:
         key = (await _key(c, register=[INSTANCE])).json()
         coderepo.down = True
-        # coderepo 连不上：凭据照常删掉，登记标「待删除」
         assert (await c.delete(f"/v1/credentials/{key['id']}")).status_code == 204
         [row] = await _registrations()
         assert row.state == "delete_pending" and len(coderepo.keys) == 1
-    # 维护任务补删：以最近一次操作人的身份
     coderepo.down = False
     coderepo.seen.clear()
     assert await sweep_pending(get_settings(), get_sessionmaker()) == (1, 0)
@@ -430,7 +399,6 @@ async def test_owner_creates_account_for_digital_employee(
         assert (
             out["account"]["username"] == "atlas-code-review" and out["account"]["external"] is True
         )
-        # 数字员工这台主机的 SSH 密钥是这次生成的（标「代码仓库」），公钥登记到了它的账号上
         cred = out["credential"]
         assert cred["sites"][0]["source"] == "coderepo" and cred["sites"][0]["ref"] == INSTANCE
         assert cred["repo"] is True
@@ -443,21 +411,17 @@ async def test_owner_creates_account_for_digital_employee(
         assert [a["username"] for a in listed["accounts"]] == ["atlas-code-review"]
         assert len((await c.get(f"/v1/credentials?owner={owner}")).json()["data"]) == 1
 
-        # 再建一次：coderepo 的原因原样带回
         r = await c.post(
             f"/v1/credentials/repo-accounts?owner={owner}", json={"instance_id": INSTANCE}
         )
         assert r.status_code == 409 and "已经有账号" in r.json()["message"]
-        # 能改不够：数字员工的凭据归智能体的所有者
         r = await user.post(
             f"/v1/credentials/repo-accounts?owner={owner}", json={"instance_id": INSTANCE}
         )
         assert r.status_code == 403
-        # 人的账号要找代码仓库管理员建
         r = await c.post("/v1/credentials/repo-accounts?owner=me", json={"instance_id": INSTANCE})
         assert r.status_code == 400
 
-        # 归档智能体：登记到账号上的公钥一起删
         assert (await c.delete(f"/v1/agents/{agent}")).status_code == 200
         assert coderepo.keys == {} and await _registrations() == []
 

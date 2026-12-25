@@ -1,10 +1,3 @@
-"""智能体服务（文档 §11.1）。
-
-核心语义：**保存即产生新版本**。PATCH 从不原地改 spec，而是写一条
-agent_version 并切换 current_version_id —— 这样每条历史 run 都能指回
-"当时用的哪份配置"（§5.4）。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -68,11 +61,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: 谁开着哪个智能体的编辑器（有序集合：成员 = 用户，分数 = 最近一次心跳）
 _EDITING_KEY = "atlas:agent-editing:{}"
-#: 多久没心跳算离开（编辑器每 20 秒一次）
 _EDITING_TTL_S = 60
-#: 心跳：记下自己、清掉过期的、续期，回全部（成员、分数交替）。一个脚本原子地做完
 _EDITING_HEARTBEAT = """
 redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1] - ARGV[3])
@@ -125,7 +115,6 @@ def _summarize(agent: Agent, version: AgentVersion) -> AgentOut:
 
 
 def _level_of(vis: Visibility | None, agent: Agent) -> LevelName | None:
-    """列表里每个智能体的有效级别：单条授权与编码级授权取大（与 AgentAccess.level 同一口径）。"""
     if vis is None:
         return None
     if vis.all_:
@@ -144,11 +133,8 @@ class AgentService:
     ) -> None:
         self._session = session
         self._repo = AgentRepository(session)
-        #: 保存时解析外部引用要用（技能目录、MCP 目录）。None = 不解析 ——
-        #: 只给不经 API 的内部调用（迁移种子等）留的口子。
         self._settings = settings
         self._redis = redis
-        #: 用户中心（数字员工、AtlasAgent 数据权限）。None = 不经接口的内部调用，没有这些
         self._uc = uc
         self.access = AgentAccess(uc)
         self._registrar = AgentRegistrar(uc, settings)
@@ -157,16 +143,12 @@ class AgentService:
         self._on_archived: AgentArchivedListener | None = None
 
     def subscribe(self, listener: AgentArchivedListener) -> None:
-        """智能体归档时通知谁（会话领域）。在组合根接上（deps.get_agent_service）。"""
         self._on_archived = listener
 
     def _archived_listener(self) -> AgentArchivedListener:
-        # ★ 没接就报错，不悄悄跳过：智能体归档了、会话还开着，要很久才会被发现
         if self._on_archived is None:
             raise RuntimeError("归档智能体要先 subscribe 会话领域（AgentArchivedListener）")
         return self._on_archived
-
-    # ------------------------------------------------------------------ 读
 
     async def list(
         self,
@@ -179,13 +161,6 @@ class AgentService:
         scope: str | None = None,
         cursor: str | None = None,
     ) -> AgentListOut:
-        """只列看得到的（数字员工设计 §8.1）：已启用要 READ、草稿要 WRITE、已归档要 OWNER。
-
-        scope：mine = 我创建的；shared = 别人创建、共享给我的。每条带上我的级别、创建者、
-        我最近一次用它的时间 —— 列表按「和我的关系」组织，不按类型。
-        按最近更新倒序，一页 limit 个，还有就给 next_cursor（原先没有游标，超过一页的看不到；
-        多人验证 2026-12-14 #9）。
-        """
         vis = await self.access.visibility(principal) if principal else None
         uid = principal.uid if principal else None
         try:
@@ -237,7 +212,6 @@ class AgentService:
     async def briefs(
         self, agent_ids: builtins.list[UUID], *, principal: Principal
     ) -> builtins.list[AgentBriefOut]:
-        """按 id 批量取（业务系统显示一批智能体的卡片）。看不到的、不存在的不给，顺序同传入。"""
         found = await self._repo.get_many(agent_ids)
         levels = await self.access.levels(principal, [a for a, _ in found.values()])
         out = []
@@ -265,7 +239,6 @@ class AgentService:
     async def list_versions(
         self, agent_id: UUID, *, limit: int, before: int | None = None
     ) -> AgentVersionListOut:
-        """历史版本，新的在前，一页 limit 个。版本号就是游标：同一个智能体里不重复、只增不改。"""
         rows = await self._repo.list_versions(agent_id, limit=limit + 1, before=before)
         more, rows = len(rows) > limit, rows[:limit]
         return AgentVersionListOut(
@@ -290,8 +263,6 @@ class AgentService:
             spec=found.spec,
         )
 
-    # ------------------------------------------------------------------ 写
-
     async def create(
         self, payload: AgentCreate, *, user_id: UUID, principal: Principal | None = None
     ) -> AgentDetailOut:
@@ -304,8 +275,6 @@ class AgentService:
         spec = await self._settle(
             payload.spec, None, ReferenceTarget.creating(payload.auth_subject, principal)
         )
-        # ★ 在这里就跑 engine 的校验：opus-5 传 temperature 之类的错误
-        #   在点保存时被拒，而不是等到某次 run（§3 D3）
         self._validate(spec, slug=payload.slug, name=payload.name)
 
         agent, version = await self._repo.create(
@@ -319,7 +288,7 @@ class AgentService:
         )
         await self._registrar.on_created(agent, owner=user_id)
         await self._session.flush()
-        await self._session.refresh(agent)  # updated_at 是 onupdate：flush 后要重新读
+        await self._session.refresh(agent)
         out = AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
         out.my_level, out.mine = "OWNER", True
         return out
@@ -356,15 +325,12 @@ class AgentService:
                 agent=agent, spec=spec.model_dump(mode="json"), created_by=user_id, note=note
             )
         else:
-            # 只改了元信息也要刷新 updated_at，列表页按它排序
             await self._session.flush()
         if renamed:
             await self._registrar.on_renamed(agent)
 
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
-
-    # ------------------------------------------------------------------ 草稿 / 发布 / 调试预览
 
     async def save_draft(
         self,
@@ -374,7 +340,6 @@ class AgentService:
         rev: int | None = None,
         user_id: UUID | None = None,
     ) -> int:
-        """编辑器自动保存：只存，不产生版本。引用、权限与引擎规则留到发布时校验。→ 新的编辑版本。"""
         agent = await self._at_rev(agent_id, rev)
         await self._repo.save_draft(agent, spec.model_dump(mode="json"), by=user_id)
         return agent.draft_rev
@@ -385,15 +350,7 @@ class AgentService:
         agent = await self._at_rev(agent_id, rev)
         await self._repo.save_draft(agent, None, by=user_id)
 
-    # ------------------------------------------------------------------ 谁在编辑
-
     async def editing(self, agent_id: UUID, user_id: UUID) -> builtins.list[AgentEditorOut]:
-        """编辑器开着时的心跳：记下「我在编辑」，回其他正在编辑的人。
-
-        ★ 编辑版本（draft_rev）只能在保存时发现冲突；两个人同时开着编辑器时先互相知道，少白改
-          （多人验证 2026-12-14 #8）。Redis 有序集合：成员是用户，分数是最近一次心跳的时间，
-          _EDITING_TTL_S 没心跳就当他走了（关页面没调到离开接口时靠这个）。
-        """
         if self._redis is None:
             return []
         now = time.time()
@@ -418,7 +375,6 @@ class AgentService:
         ]
 
     async def stop_editing(self, agent_id: UUID, user_id: UUID) -> None:
-        """关掉编辑器：不等过期，马上从「正在编辑」里去掉。"""
         if self._redis is not None:
             await self._redis.eval(
                 _EDITING_LEAVE,
@@ -429,9 +385,6 @@ class AgentService:
             )
 
     async def _at_rev(self, agent_id: UUID, rev: int | None) -> Agent:
-        """锁住智能体，核对编辑版本：rev 是编辑器载入时看到的，对不上说明这期间别人存过草稿或
-        发布了，回 409 并说是谁 —— 原先后存的悄悄盖掉先存的，还会把别人的草稿当成自己的发布出去
-        （多人验证 2026-12-14 #8）。rev 不给 = 不核对（旧客户端）。"""
         agent, version = await self._require(agent_id)
         await self._repo.lock(agent)
         if rev is None or rev == agent.draft_rev:
@@ -454,10 +407,6 @@ class AgentService:
         principal: Principal | None = None,
         rev: int | None = None,
     ) -> AgentDetailOut:
-        """草稿 → 新版本（与保存同一套校验），清掉草稿；草稿状态的智能体同时启用。
-
-        没有草稿时不写重复的版本：草稿状态的就只是启用。rev：同 save_draft，发布的是自己看到的那份。
-        """
         agent = await self._at_rev(agent_id, rev)
         if agent.draft_spec is not None:
             await self.update(
@@ -473,11 +422,6 @@ class AgentService:
         return await self.get(agent_id, principal=principal)
 
     async def preview_version(self, agent_id: UUID, *, user_id: UUID) -> UUID:
-        """调试预览的一轮用哪份配置：按草稿（没有就是当前版本）拍一个快照。
-
-        ★ 和发布走同一套引用解析与引擎校验：配置有误就当场 400，而不是跑到一半才失败。
-          知识库、MCP、模型的授权不在这里查 —— 运行时照常按权限判（读不到的跳过并提示）。
-        """
         agent, current = await self._require(agent_id)
         if agent.draft_spec is None:
             return current.agent_version_uuid
@@ -500,10 +444,6 @@ class AgentService:
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
     async def delete(self, agent_id: UUID, *, actor: UUID | None = None) -> AgentArchivedOut:
-        """归档语义，不是物理删除 —— 理由见 AgentRepository.soft_delete。
-
-        数字员工停用，它名下的凭据一并删掉（操作记录保留，c4-model/agent/credentials/）。
-        """
         agent, _ = await self._require(agent_id)
         before = agent.status
         archived = await self._archived_listener().on_agent_archived(
@@ -511,8 +451,6 @@ class AgentService:
         )
         if agent.digital_employee_uid is not None:
             who = actor or agent.created_by_uuid
-            # 凭据库逐条删、发 CredentialRemoved：登记到代码仓库账号的公钥跟着删（连不上标
-            # 「待删除」，维护任务再删）
             store = CredentialService(self._session)
             store.subscribe(RepoAccounts(self._session, make_client(get_settings()), store))
             await store.purge_owner(CredentialOwner.employee(agent), who)
@@ -520,13 +458,9 @@ class AgentService:
         await self._registrar.on_status_changed(agent, before=before)
         return {"archived": True, "archived_threads": archived}
 
-    # ------------------------------------------------------------------ 权限类型与身份
-
     async def set_auth_subject(
         self, agent_id: UUID, auth_subject: str, *, user_id: UUID
     ) -> AgentDetailOut:
-        """切换权限类型（OWNER，接口层校验）。只影响之后新建的 run：进行中的沿用它记下的
-        auth_uid（数字员工设计 §5.2）。切到「以 Agent 为权限」时没有数字员工就补建。"""
         agent, version = await self._require(agent_id)
         _check_device_subject(AgentSpecIn.model_validate(version.spec), auth_subject)
         if agent.draft_spec is not None:
@@ -547,10 +481,7 @@ class AgentService:
         await self._session.refresh(agent)
         return AgentDetailOut(**_summarize(agent, version).model_dump(), spec=version.spec)
 
-    # ------------------------------------------------------------------ 内部
-
     def _validate(self, spec: AgentSpecIn, *, slug: str, name: str) -> None:
-        """engine 的校验，加上 CLI 类型认不认识、浏览器能不能开（要 Shell、不能配自定义镜像……）。"""
         engine_spec = spec.to_engine(slug=slug, name=name)
         engine_spec.validate()
         for cli in (engine_spec.cli, *(sub.cli for sub in engine_spec.subagents)):
@@ -563,11 +494,9 @@ class AgentService:
             check_browser(engine_spec, self._settings)
 
     def _with_cli_defaults(self, spec: AgentSpecIn) -> AgentSpecIn:
-        """界面上新建的 CLI 智能体只给 cli_type：镜像、适配器用部署配置里的默认值。"""
         if self._settings is None:
             return spec
         cli = spec.cli
-        # 本机 CLI 没有镜像、适配器命令：启动什么由电脑上的连接器按本机配置定
         if spec.kind != "cli" or cli is None or cli.placement != "pod":
             return spec
         if cli.image and cli.adapter:
@@ -584,14 +513,12 @@ class AgentService:
     async def _settle(
         self, spec: AgentSpecIn, previous: AgentSpecIn | None, target: ReferenceTarget
     ) -> AgentSpecIn:
-        """补上 CLI 的默认值，钉死外部引用，新增的查可用范围。没给 settings（内部调用）不处理。"""
         if self._settings is None:
             return spec
         guard = ReferenceGuard(self._settings, self._redis)
         return await guard.settle(self._with_cli_defaults(spec), previous, target)
 
     async def identity(self, agent_id: UUID) -> AgentIdentityOut:
-        """「身份」页签。"""
         return await self._identity_view.of(*await self._require(agent_id))
 
     async def _require(self, agent_id: UUID) -> tuple[Agent, AgentVersion]:
@@ -605,8 +532,6 @@ __all__ = ["AgentService", "AgentSpecIn"]
 
 
 def _check_device_subject(spec: AgentSpecIn, auth_subject: str) -> None:
-    """本机 CLI 只能以人为权限（本机 CLI 方案 §2.5）：会话令牌就在使用者的电脑上，按智能体的权限判，
-    权限比本人大时就成了越权的通道。子智能体是本机 CLI 的也一样（子 run 沿用父 run 的权限主体）。"""
     if auth_subject == "agent" and spec.uses_device:
         raise InvalidSpec(
             "本机 CLI 智能体只能以人为权限：在使用者自己的电脑上跑，只能用使用者本人的权限"
@@ -614,7 +539,6 @@ def _check_device_subject(spec: AgentSpecIn, auth_subject: str) -> None:
 
 
 def _check_placement_kept(spec: AgentSpecIn, previous: AgentSpecIn) -> None:
-    """运行位置建智能体时定下（§2.1）：换运行位置等于换掉整套运行环境，已有会话接不上。"""
     before = previous.cli.placement if previous.cli is not None else None
     after = spec.cli.placement if spec.cli is not None else None
     if before is not None and after is not None and before != after:

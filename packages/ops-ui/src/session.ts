@@ -6,7 +6,6 @@ import type { Capability } from "@atlas/api-types/opscenter";
 import { api } from "./api";
 import type { Level, Me, SystemInfo } from "./types";
 
-/** 当前运营人员（网关写的身份 + 用户中心里的授权）。401 = 没登录；403 NOT_OPERATOR = 不是系统租户的人。 */
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), retry: false, staleTime: 30_000 });
 }
@@ -15,7 +14,6 @@ export function useSystems(enabled = true) {
   return useQuery({ queryKey: ["systems"], queryFn: () => api.get("/systems"), staleTime: 300_000, enabled });
 }
 
-/** 声明了某种能力的系统（按登记顺序）。 */
 export function withCapability(systems: SystemInfo[] | undefined, cap: Capability): SystemInfo[] {
   return (systems ?? []).filter((s) => s.capabilities.includes(cap));
 }
@@ -24,19 +22,13 @@ export function systemName(systems: SystemInfo[] | undefined, code: string): str
   return systems?.find((s) => s.code === code)?.name ?? code;
 }
 
-/** 租户模块的数据编码 */
 export const TENANT_MODULE = "OpsTenant";
 
-/**
- * 按模块判能做什么（c4-model/opscenter/design-opscenter.html 原理 2）：看要只读，改要读写，
- * 不可恢复的要 Owner。只管显隐和置灰，接口会再判一次。
- */
 export interface Access {
   level: (module: string) => Level;
   read: (module: string) => boolean;
   write: (module: string) => boolean;
   owner: (module: string) => boolean;
-  /** 某个系统的运营模块 */
   moduleOf: (system: string) => string;
   canAudit: boolean;
 }

@@ -1,20 +1,3 @@
-"""native 父智能体委派给 acp 子智能体 —— 全链路冒烟。
-
-    POST /runs（native 父，跑在 server 进程内的图里）
-      → 模型调 task 工具 → 子会话 + 子 run
-      → CliRuntime 对子会话原样生效：cluster 建**第二个** Pod
-      → 子 Pod 里真 CLI 往 /workspace 写文件
-      → 父只拿回结论，用自己的 filesystem 工具读同一份工作区
-
-验收三条：
-  ① 委派边界可见：subagent.started / finished 出现在父的事件流里
-  ② 子智能体有自己的 Pod 与自己的会话（两个 thread、两个 Pod）
-  ③ **工作区共享、技能隔离** —— 子写的文件落在**父会话**的 workspace 前缀下，
-     而两边的 skills 前缀各是各的
-
-用法：python deploy/local/subagent_smoke.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,13 +31,6 @@ def call(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def sql(query: str) -> list[list[str]]:
-    """直连 compose 里的 Postgres。
-
-    ★ 子 run 的 id 从 API 拿不到：subagent.started 带的 subagent_run_id 是
-      **task 的 tool_call_id**（它才是能把 started/finished 配对的键），
-      不是 Run.id；而 REST 没有「列出某个 run 的子 run」这个端点。
-      本脚本要给子 run 的审批点头，只能直接查库。
-    """
     out = subprocess.run(
         [
             "docker",
@@ -77,10 +53,6 @@ def sql(query: str) -> list[list[str]]:
         text=True,
         check=False,
     )
-    # ★ 必须把 psql 的错误抛出来。早先这里 check=False 又不看 stderr，写错列名
-    #   （approval 是 status 不是 decision）只表现为「查不到待审批」—— 于是
-    #   子智能体的 Write 一直没人点头，一路卡到 bridge 的 300s 超时，
-    #   看着像产品的 bug，实际是本脚本自己瞎了。
     if out.returncode != 0:
         raise RuntimeError(f"psql 失败：{out.stderr.strip()}\n  查询：{query}")
     return [line.split("|") for line in out.stdout.strip().splitlines() if line.strip()]
@@ -97,8 +69,6 @@ def ensure_agent() -> str:
             "slug": SLUG,
             "name": "native 父（带 acp 子）",
             "spec": {
-                # kind 不写 = native。★ 只有 native 能委派：acp 的工具面由 CLI
-                #   自带，平台的 task 工具进不到它的图里。
                 "system_prompt": (
                     "你是协调者。需要在工作区动手写文件的活，一律委派给子智能体 "
                     f"{SUB}，不要自己写。委派完成后用 filesystem 工具读回文件确认。"
@@ -112,7 +82,6 @@ def ensure_agent() -> str:
                         "description": "在真 CLI 里动手改文件的执行者",
                         "system_prompt": "你在会话 Pod 里，工作区是当前目录。按要求写文件。",
                         "model": {"model": "deepseek-chat", "provider": "anthropic"},
-                        # ★ 这一行就是本次验证的主角
                         "kind": "cli",
                         "cli": {"cli_type": "claude-code", "adapter": ADAPTER, "image": IMAGE},
                     }
@@ -124,7 +93,6 @@ def ensure_agent() -> str:
 
 
 def auto_approve(thread_id: str, stop: threading.Event) -> None:
-    """给本会话**及其子会话**的所有待审批点头（命令行里没有弹窗）。"""
     seen: set[str] = set()
     while not stop.wait(1.0):
         rows = sql(
@@ -205,7 +173,6 @@ def main() -> None:
         stop.set()
     print(f"\n耗时 {time.time() - t0:.1f}s")
 
-    # ── 结构核对 ────────────────────────────────────────────────────
     print("\n=== 子会话 ===")
     for tid, title, sub_name, cli_session in sql(
         "SELECT t.id, t.title, coalesce(t.subagent_name,'-'), "

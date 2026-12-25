@@ -1,5 +1,3 @@
-"""装到使用者那边的两样（手机 App、本机连接器）：版本号只有一个值，改了就要写变更记录。"""
-
 from __future__ import annotations
 
 import json

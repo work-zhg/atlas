@@ -1,10 +1,3 @@
-"""一轮的结果 → 终止事件（c4-model/agent/cli-runtime/code-cli-runtime-turn.html · TurnOutcome）。
-
-bridge 回报的一轮结果：完成、取消（用户要求、静默到点、Pod 终止…）、失败（CLI 报错、进程退出、
-取消后没回应…）。完成时交给内容翻译按 CLI 的结束原因出终止事件；取消和失败在这里按原因出。
-工具被拦下而 CLI 一个字没说时，给出列着被拦工具名字的错误，而不是一轮空白。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -19,7 +12,6 @@ from .translate.acp_v1 import CliUpdateTranslator, EventIntent, StopMapping
 
 __all__ = ["TurnAbort", "TurnOutcome", "failed", "fault_intent"]
 
-#: 没有上报用量时的 usage.updated（token 照样要记账，只是记为 0）
 _ZERO_USAGE = {
     "input_tokens": 0,
     "output_tokens": 0,
@@ -31,8 +23,6 @@ _ZERO_USAGE = {
 
 
 class TurnAbort(Exception):
-    """一轮没法开始或接着跑：带着要产出的那条 run.failed。"""
-
     def __init__(self, intent: EventIntent) -> None:
         super().__init__(intent[1].get("message", ""))
         self.intent = intent
@@ -43,7 +33,6 @@ def failed(kind: str, message: str) -> EventIntent:
 
 
 def fault_intent(fault: RpcFault) -> EventIntent:
-    """bridge 拒绝了请求 → run.failed。"""
     data = fault.data if isinstance(fault.data, dict) else {}
     cause = str(data.get("cause", ""))
     if fault.code == HostErrorCode.AGENT_UNAVAILABLE:
@@ -57,14 +46,9 @@ def fault_intent(fault: RpcFault) -> EventIntent:
 
 @dataclass(frozen=True)
 class TurnOutcome:
-    """bridge 回报的一轮结果（turn.state(ended) 的 outcome）：完成、取消（cause）、失败（cause、
-    error）。
-    """
-
     kind: str
     cause: str | None = None
     stop_reason: str = ""
-    #: CLI 的 prompt 响应原文：里面有用量和实际用的模型
     response: Any = None
     error: Mapping[str, Any] = field(default_factory=dict)
     detail: str = ""
@@ -89,7 +73,6 @@ class TurnOutcome:
         return cls("failed", cause="session_ended", detail=cause)
 
     def terminal_events(self, translator: CliUpdateTranslator, timeout: float) -> list[EventIntent]:
-        """→ 终止事件意图。还没封口的思考先封口（前端据此停表）。"""
         sealed = translator.finish_thinking()
         if self.kind == "completed":
             return [*sealed, *self._completed(translator)]
@@ -100,7 +83,6 @@ class TurnOutcome:
     def _usage(self) -> dict[str, Any] | None:
         usage: dict[str, Any] | None = StopMapping.usage(self.response)
         if usage is not None and (model := StopMapping.model(self.response)):
-            # 遥测据此给这一轮的总用量计价（RunTrace 的 ACP 合成 Generation）；执行器只取整数字段
             usage = {**usage, "model": model}
         return usage
 
@@ -109,8 +91,6 @@ class TurnOutcome:
         usage = self._usage() or dict(_ZERO_USAGE)
         said: EventIntent = (EventType.MESSAGE_COMPLETED, {"content": answer.content()})
         if answer.silenced:
-            # 「工具被挡下且一个字没说」报成成功的话，父智能体拿到一句含糊的「没有产出」，会去排查
-            # 一个不存在的问题
             return [
                 said,
                 (EventType.USAGE_UPDATED, usage),

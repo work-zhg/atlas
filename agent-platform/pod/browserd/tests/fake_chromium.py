@@ -1,8 +1,3 @@
-"""假的 Chromium：内存里的浏览器级调试端点，只认 atlas_browserd 用到的命令。
-
-页面不跑脚本：Runtime.evaluate 只认 cdp.py 会发的那几个表达式，别的直接报错。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,15 +12,12 @@ _SET_ITEMS = re.compile(r"\(items => .*?\)\((\[.*\])\)$", re.DOTALL)
 
 
 class FakeChromium:
-    """一个浏览器；connect() 给一条调试连接（可以有几条，看到的是同一份状态）。"""
-
     def __init__(self) -> None:
         self.cookies: list[dict[str, Any]] = []
         self.storage: dict[str, dict[str, str]] = {}
         self.pages: dict[str, dict[str, Any]] = {}
-        #: 被附着过的页面。附着了才能开 Runtime，网站就认得出来
         self.attached: list[str] = []
-        self.unreachable: set[str] = set()  # 打不开的源
+        self.unreachable: set[str] = set()
         self.calls: list[str] = []
         self._ids = itertools.count(1)
 
@@ -33,12 +25,9 @@ class FakeChromium:
         return Connection(self)
 
     def open_page(self, url: str) -> str:
-        """浏览器里本来就开着的页面。"""
         target = f"T{next(self._ids)}"
         self.pages[target] = {"targetId": target, "type": "page", "url": url, "title": ""}
         return target
-
-    # ── 命令。参数、返回值照 CDP
 
     def handle(self, method: str, params: Mapping[str, Any], session: str | None) -> dict[str, Any]:
         self.calls.append(method)
@@ -84,14 +73,11 @@ class FakeChromium:
         self.attached.append(targetId)
         return {"sessionId": f"S-{targetId}"}
 
-    # ── 附着的那个页面
-
     def _Fetch_enable(self, page: str, patterns: list[dict[str, str]]) -> dict[str, Any]:
         self._page(page)["intercepted"] = True
         return {}
 
     def _Page_navigate(self, page: str, url: str) -> dict[str, Any]:
-        # 单元测试里没有网络：没先拦住请求就开页面是错的
         assert self._page(page).get("intercepted"), "没有先 Fetch.enable"
         if urlsplit(url).netloc in {urlsplit(o).netloc for o in self.unreachable}:
             raise CommandError("net::ERR_FAILED")
@@ -130,12 +116,10 @@ def _value(value: object) -> dict[str, Any]:
 
 
 class CommandError(Exception):
-    """命令回了 error。"""
+    pass
 
 
 class Connection:
-    """WindowOps 用的那一头 WebSocket。"""
-
     def __init__(self, browser: FakeChromium) -> None:
         self._browser = browser
         self._outbox: asyncio.Queue[str | None] = asyncio.Queue()

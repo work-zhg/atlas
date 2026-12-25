@@ -1,30 +1,3 @@
-"""作用域实例的接口（§3.3–§3.7）。
-
-  /v1/scopes/{scope}/instances/{key}/…      key 写成 字段=值，多个字段用逗号分隔
-
-登记归属      POST   …/register                           不校验（第一次登记的 Owner 生效）
-主题目录      GET    …/topics                             只读
-新建主题      POST   …/topics                             读写
-加载主题      GET    …/topics/{code}                      只读：主题 + 全部有效条目
-加载多个主题  POST   …/topics/batch                       只读：按编码一次取完，没有的不在结果里
-修改主题      PATCH  …/topics/{code}                      读写：描述、扩展属性
-删除空主题    DELETE …/topics/{code}                      读写
-拆分主题      POST   …/topics/{code}/split                读写
-写入          POST   …/writes                             读写：删除若干 + 至多新增一条
-移动条目      POST   …/moves                              读写
-浏览条目      GET    …/entries                            只读
-条目详情      GET    …/entries/{number}                   只读：含取代链
-恢复条目      POST   …/entries/{number}/restore           读写
-彻底删除条目  DELETE …/entries/{number}                   Owner：连同取代链与修订历史
-修订历史      GET    …/revisions                          只读
-撤销写入      POST   …/revisions/{id}/undo                读写
-彻底删除实例  DELETE …                                    Owner：连同用户中心里的授权
-
-列出实例      GET    /v1/scopes/{scope}/instances?字段=值  按部分关联主键过滤
-
-★ 都要带 X-Tenant-Id：实例归租户，同一个关联主键在每个租户里各是一个实例。
-"""
-
 from __future__ import annotations
 
 import json
@@ -65,7 +38,6 @@ from .schemas import (
     WriteIn,
 )
 
-# ★ 先核对租户、进入它（access.authz.verified_tenant），之后找实例、读写都按它自动过滤
 router = APIRouter(
     prefix="/v1/scopes/{scope}", tags=["instances"], dependencies=[Depends(verified_tenant)]
 )
@@ -88,9 +60,6 @@ def _instance_view(grant: Grant) -> InstanceOut:
         "id": str(inst.uuid) if inst else None,
         "version": inst.version_seq if inst else 0,
     }
-
-
-# ── 实例
 
 
 class InstanceRow(TypedDict):
@@ -159,9 +128,6 @@ async def purge_instance(grant: OwnerGrant, access: AccessDep, revisions: Revisi
         await access.release(grant)
         await revisions.purge_instance(inst)
     return Response(status_code=204)
-
-
-# ── 主题
 
 
 class CatalogOut(InstanceOut):
@@ -258,9 +224,6 @@ async def split_topic(
     return {"topics": [topic_view(t) for t in created], "changed": [c.as_dict() for c in changes]}
 
 
-# ── 写入与移动
-
-
 @router.post(_BASE + "/writes")
 async def write(
     grant: WriteGrant, access: AccessDep, content: ContentDep, body: WriteIn
@@ -289,9 +252,6 @@ async def move(grant: WriteGrant, access: AccessDep, content: ContentDep, body: 
     inst = await access.lock(grant)
     changes = await content.move(inst, list(body.entries), body.to_topic)
     return {"changed": [c.as_dict() for c in changes]}
-
-
-# ── 条目
 
 
 _ORIGIN_QUERY = Query(None, description='出处过滤：JSON 对象，按包含关系匹配，如 {"thread": "…"}')
@@ -367,9 +327,6 @@ async def purge_entry(
     inst = await access.lock(grant)
     gone, changes = await revisions.purge_entry(inst, number)
     return {"purged": gone, "changed": [c.as_dict() for c in changes]}
-
-
-# ── 修订
 
 
 class RevisionsOut(TypedDict):

@@ -1,5 +1,3 @@
-"""BatchRepository：读写 dp_batch、dp_backfill、dp_backfill_task。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -28,8 +26,6 @@ class BatchRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    # ── 批次
-
     async def insert(
         self,
         biz_date: date,
@@ -38,10 +34,6 @@ class BatchRepository:
         backfill_uuid: UUID | None = None,
         now: datetime | None = None,
     ) -> UUID | None:
-        """已经有了返回 None。now：几点开的，不给就是现在。
-
-        「一天只有一个每日批次」由唯一约束保证：两个副本同时开，只有一个插得进。
-        """
         now = now or utcnow()
         return await self.session.scalar(
             upsert(Batch)
@@ -83,7 +75,6 @@ class BatchRepository:
         )
 
     async def to_recount(self) -> list[Batch]:
-        """后面一天已经开了、自己跑完了、还没再对过账的每日批次。"""
         latest = select(func.max(Batch.biz_date)).where(Batch.kind == BatchKind.DAILY.value)
         rows = await self.session.scalars(
             select(Batch)
@@ -98,7 +89,6 @@ class BatchRepository:
         return [*rows]
 
     async def recounted(self, batch_uuid: UUID) -> bool:
-        """返回是不是这个副本记上的。"""
         result = await self.session.execute(
             update(Batch)
             .where(Batch.batch_uuid == batch_uuid, Batch.recounted_at.is_(None))
@@ -123,8 +113,6 @@ class BatchRepository:
             .limit(limit)
         )
         return [*rows], total or 0
-
-    # ── 补数据
 
     async def add_backfill(self, backfill: Backfill, tasks: Iterable[UUID]) -> None:
         self.session.add(backfill)
@@ -179,7 +167,6 @@ class BatchRepository:
         return [*rows]
 
     async def unfinished_backfills(self, backfill_uuids: Sequence[UUID]) -> set[UUID]:
-        """其中哪几次有还没跑完的一天（在跑、停住了）。"""
         rows = await self.session.scalars(
             select(Batch.backfill_uuid)
             .where(
@@ -191,7 +178,6 @@ class BatchRepository:
         return {u for u in rows if u is not None}
 
     async def step(self, backfill: Backfill) -> None:
-        """这一天开好了，往后走一天；到头了 next_date 置空。"""
         assert backfill.next_date is not None
         after = backfill.next_date + timedelta(days=1)
         backfill.next_date = after if after <= backfill.date_to else None

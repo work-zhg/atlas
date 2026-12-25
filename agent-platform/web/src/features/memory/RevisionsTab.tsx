@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 修订历史（doc/memory-design.html §3.4、§4.7）：每次写入删除了哪些、新增了哪一条。
- *
- * 撤销一次写入 = 反向执行：撤销新增是删除新条目；撤销取代是恢复旧条目、删除新条目。
- * ★ 只有写入能撤销，且只在它的结果仍是现状时（之后又被改过就要先看清现状，后端返回 409）。
- */
 import { DataTable, errorText, RowActions, usePaging } from "@atlas/ui";
 import { App, Button, Tag } from "antd";
 

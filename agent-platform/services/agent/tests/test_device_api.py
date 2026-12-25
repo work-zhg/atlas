@@ -1,8 +1,3 @@
-"""本机 CLI · 设备登记与建会话（agent-platform/doc/design/device-cli-design.html §2）。
-
-配对码换设备令牌、核对令牌、默认设备、吊销；本机 CLI 智能体的保存规则；建会话时定下设备和目录。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -53,21 +48,17 @@ def device_agent(slug: str, **cli: Any) -> dict[str, Any]:
     }
 
 
-# ═══════════════════════════════════ 设备登记 ═══════════════════════════════════
-
-
 async def test_pairing_code_is_one_shot_and_token_authenticates(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/devices/pairing")
     code = r.json()["code"]
     assert len(code) == 9 and code[4] == "-"
-    # 大小写、短横线都不计较
     loose = code.replace("-", "").lower()
     issued = (
         await client.post("/internal/devices/redeem", json={"code": loose, "report": REPORT})
     ).json()
     assert issued["owner_uuid"] == TEST_USER and issued["token"].startswith("dvt_")
     again = await client.post("/internal/devices/redeem", json={"code": code})
-    assert again.status_code == 400  # 只能用一次
+    assert again.status_code == 400
 
     ok = await client.post(
         "/internal/devices/authenticate", json={"token": issued["token"], "report": REPORT}
@@ -79,7 +70,6 @@ async def test_pairing_code_is_one_shot_and_token_authenticates(client: httpx.As
     devices = (await client.get("/v1/devices")).json()["data"]
     assert len(devices) == 1
     d = devices[0]
-    # 第一台自动成为默认；名字取电脑名；没部署设备网关时都算不在线
     assert d["is_default"] and d["name"] == "MacBook-Pro" and d["status"] == "offline"
     assert d["os"] == "Darwin 24.1" and d["connector_version"] == "1.0.0"
     assert d["last_seen_at"] is not None
@@ -91,12 +81,11 @@ async def test_default_moves_to_the_rest_when_revoked(client: httpx.AsyncClient)
     r = await client.post(f"/v1/devices/{second['device_uuid']}/default")
     assert r.status_code == 200 and r.json()["is_default"]
     listed = (await client.get("/v1/devices")).json()["data"]
-    assert [d["name"] for d in listed] == ["Office-PC", "MacBook-Pro"]  # 默认设备在前
+    assert [d["name"] for d in listed] == ["Office-PC", "MacBook-Pro"]
 
     assert (await client.delete(f"/v1/devices/{second['device_uuid']}")).status_code == 204
     listed = (await client.get("/v1/devices")).json()["data"]
     assert [(d["name"], d["is_default"]) for d in listed] == [("MacBook-Pro", True)]
-    # 吊销立即生效：令牌不再能连
     r = await client.post("/internal/devices/authenticate", json={"token": second["token"]})
     assert r.status_code == 401
     r = await client.post("/internal/devices/authenticate", json={"token": first["token"]})
@@ -114,9 +103,6 @@ async def test_only_the_owner_sees_and_manages_a_device(client: httpx.AsyncClien
     assert r.json()["name"] == "我的 Mac"
 
 
-# ═══════════════════════════════════ 本机 CLI 智能体 ═══════════════════════════════════
-
-
 async def test_device_agent_save_rules(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/agents", json=device_agent("dev-img", image="some/image"))
     assert r.status_code == 400 and "不用镜像" in r.text
@@ -128,7 +114,6 @@ async def test_device_agent_save_rules(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/agents", json=device_agent("dev-ok", model_source="local_login"))
     assert r.status_code == 201, r.text
     cli = r.json()["spec"]["cli"]
-    # 本机 CLI 不补镜像、适配器（会话 Pod 的部署默认值）
     assert cli["image"] == "" and cli["adapter"] == "" and cli["placement"] == "device"
 
     pod_spec = {**r.json()["spec"], "cli": {**cli, "placement": "pod", "model_source": "platform"}}

@@ -1,6 +1,5 @@
 "use client";
 
-/** 指标试算：按一个字段分组的值，一组一行，带长短条 */
 import { EMPTY_TEXT } from "@/lib/charts";
 import { formatValue } from "@/lib/format";
 import type { NumberFormat } from "@/lib/types";

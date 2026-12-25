@@ -1,9 +1,3 @@
-"""调用记录（c4-model/modelgateway/code-calls.html）：管理员看本租户全部，个人只看自己 Key 的。
-
-GET    /api/v1/calls?scope=mine|all&model&status&key_id&since&until&before&limit
-GET    /api/v1/calls/summary?by=model|key|day&scope&since&until
-"""
-
 from __future__ import annotations
 
 from datetime import datetime

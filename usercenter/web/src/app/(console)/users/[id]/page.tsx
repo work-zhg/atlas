@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 人员 / 数字员工详情（/digital/[id] 复用本页）。
- * 「权限」按应用分组列出有效角色，每个角色写清来源（直接授权、部门继承、岗位带来的）——
- * 直接回答「他为什么能 / 不能用」。
- */
 import { usePathParams } from "@atlas/site";
 import { CardGrid, DataTable, ErrorBox, Icon, ItemCard, PAGE_SIZE, PageHead, PersonAvatar, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -26,7 +21,6 @@ function menuNames(nodes: MenuNode[]): string[] {
 }
 
 export default function UserDetailPage() {
-  // 数字员工的详情也是这一页：/digital/[id]
   const { id } = usePathParams("/[list]/[id]");
   const can = useCan();
   const { data: me } = useMe();
@@ -58,7 +52,6 @@ export default function UserDetailPage() {
         : { key: "disable", icon: <Icon name="ban" size={14} />, label: u.id === me?.user.id ? "停用（不能停用自己）" : "停用", danger: true, disabled: u.id === me?.user.id, onClick: () => actions.disable(u) }),
   ].filter(Boolean) as MenuProps["items"];
 
-  // 有效角色按应用分组（后端给的是应用名）
   const byApp = new Map<string, Effective["roles"]>();
   for (const r of eff.data?.roles ?? []) byApp.set(r.app, [...(byApp.get(r.app) ?? []), r]);
   const grants = eff.data ? [...eff.data.grants.own, ...eff.data.grants.inherited] : [];
@@ -207,7 +200,6 @@ export default function UserDetailPage() {
         sub={`${u.account} · ${digital ? `来源：${u.source_app?.name ?? "—"}` : u.dept_path?.join(" / ")}${u.positions?.length ? ` · ${u.positions.join("、")}` : ""}`}
         extra={
           <>
-            {/* 数字员工的资料由来源应用维护，这里只能停用 / 启用（紧急止血） */}
             {can("user:edit") && !digital && (
               <Button icon={<Icon name="pencil" size={14} />} onClick={() => setEdit(true)}>
                 编辑
@@ -230,7 +222,6 @@ export default function UserDetailPage() {
         items={[
           { key: "info", label: "基本信息", children: <Card>{info}</Card> },
           ...(can("grant:view") ? [{ key: "perm", label: "权限", children: perm }] : []),
-          // 数字员工不能登录，没有登录记录
           ...(digital
             ? []
             : [

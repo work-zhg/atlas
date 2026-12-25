@@ -22,8 +22,6 @@ from . import (
 )
 
 router = APIRouter(prefix="/v1")
-# ★ 除文件预览站点（靠路径里的预览令牌）外，全部要求已认证的主体（权限设计 §4）：
-#   路由自己没声明身份依赖的（如模型目录）也不能匿名访问。登录在网关 + 用户中心。
 _authed = [Depends(current_principal)]
 router.include_router(auth.router, dependencies=_authed)
 router.include_router(meta.router, dependencies=_authed)
@@ -42,7 +40,6 @@ router.include_router(workspace.router, dependencies=_authed)
 router.include_router(app_workspaces.router, dependencies=_authed)
 router.include_router(devices.router, dependencies=_authed)
 router.include_router(browser.router, dependencies=_authed)
-# 浏览器画面是 WebSocket：路由自己按请求头解析身份（router 级的依赖按 HTTP 请求取）
 router.include_router(browser.ws_router)
 
 __all__ = ["router"]

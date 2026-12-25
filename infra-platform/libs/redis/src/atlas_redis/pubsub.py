@@ -1,15 +1,3 @@
-"""Redis 发布订阅的连接（c4-model/infra-platform/code-redis.html）：跨副本通知走的那一条。
-
-★ 一个进程只开 **1 条** 专用订阅连接，所有通知共用：每个等待各开一条的话，几百个在等审批的会话
-  就会长期占住几百条连接，把平时读写用的池挤满。
-★ 只管连接：收到的消息原样交给上面（Sink），队列、补一次、等待都在 notices.py。
-★ 「订阅好了」以服务器的确认为准（SUBSCRIBE 的回执），不是以「我们发过订阅命令」为准：
-    · 第一次订阅、我们自己重连、redis-py 在里面悄悄重连，都会收到回执 —— 三种情况都能补一次；
-    · 回执之前的消息可能漏了，回执之后的（只要连接没断）不会漏。
-★ 半开的连接（对面没了、这边不知道）靠心跳认出来：订阅连接上每 heartbeat_s 发一次 PING，
-  连着三次没有任何回音就当断了重连。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,32 +14,23 @@ __all__ = ["PubSubHub", "Sink", "Transport"]
 
 logger = logging.getLogger(__name__)
 
-#: 读一条消息最多等多久；也是新登记的频道最晚多久会去订阅
 _POLL_S = 1.0
 
 
 class Sink(Protocol):
-    """收的一方。三个方法都在订阅循环里直接调，不许阻塞、不许抛。"""
-
     def on_message(self, channel: str, payload: str) -> None: ...
 
-    def on_subscribed(self, channel: str) -> None:
-        """这个频道（重新）订阅好了：在这之前的消息可能漏了。"""
+    def on_subscribed(self, channel: str) -> None: ...
 
-    def on_down(self, down_s: float) -> None:
-        """还没连上，已经断了这么久。每次重连失败调一次。"""
+    def on_down(self, down_s: float) -> None: ...
 
 
 class Transport(Protocol):
-    """通知走的通道：Redis（PubSubHub）或进程内（notices.LocalTransport）。"""
-
     def attach(self, sink: Sink) -> None: ...
 
-    def listen(self, channel: str) -> None:
-        """要收这个频道。重复登记没有影响；开始之前、之后都可以。"""
+    def listen(self, channel: str) -> None: ...
 
-    async def publish(self, channel: str, payload: str) -> bool:
-        """发一条；没发出去返回假，不抛。"""
+    async def publish(self, channel: str, payload: str) -> bool: ...
 
     def start(self) -> None: ...
 
@@ -83,12 +62,9 @@ class PubSubHub:
         self._has_wanted = asyncio.Event()
         self._confirmed: set[str] = set()
         self._task: asyncio.Task[None] | None = None
-        #: 从什么时候起没连上；连着时是 None
         self._down_since: float | None = None
         self._ever_connected = False
         self.reconnect_count = 0
-
-    # ------------------------------------------------------------------ Transport
 
     def attach(self, sink: Sink) -> None:
         self._sink = sink
@@ -106,7 +82,6 @@ class PubSubHub:
         return sent is not FAIL_OPEN_FALLBACK
 
     def start(self) -> None:
-        """开始收（幂等）。没有登记任何频道时不建连接。"""
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run(), name="atlas-redis-pubsub-hub")
 
@@ -129,8 +104,6 @@ class PubSubHub:
             "down_s": round(self._down_s(), 1),
         }
 
-    # ------------------------------------------------------------------ 内部循环
-
     def _down_s(self) -> float:
         return 0.0 if self._down_since is None else self._clock() - self._down_since
 
@@ -146,7 +119,7 @@ class PubSubHub:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                if self._confirmed:  # 连上过才算「断了」；一直连不上的接着上一次算
+                if self._confirmed:
                     backoff = self._backoff_min_s
                 logger.warning("通知的订阅连接断了，%.1fs 后重连：%s", backoff, exc)
             finally:
@@ -162,7 +135,6 @@ class PubSubHub:
             backoff = min(backoff * 2.0, self._backoff_max_s)
 
     async def _read(self, ps: Any) -> None:
-        """一条连接从订阅读到断开；断开以异常的形式出来。"""
         asked: set[str] = set()
         heard = self._clock()
         next_ping = heard + self._heartbeat_s

@@ -1,5 +1,3 @@
-"""两个 TeamFlow 副本：一个上改了，另一个马上知道（notices.py 登记的三种通知）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -45,11 +43,10 @@ async def _subscribed(n: Notices, kinds: int) -> None:
 
 
 async def test_another_replica_delivers_and_streams(pair: tuple[Notices, Notices]) -> None:
-    """A 只收请求、不投递；B 投递，也开着这条流程的页面。"""
     na, nb = pair
     a = World(na, embedded_worker=False)
     b = a.replica(nb)
-    await _subscribed(nb, 2)  # 团队、待投的节点
+    await _subscribed(nb, 2)
     env = await setup_project(a)
     proc = await _start(a, env)
 
@@ -76,7 +73,6 @@ async def test_another_replica_delivers_and_streams(pair: tuple[Notices, Notices
     try:
         await _until(lambda: "process.started" in seen)
         ok(await a.as_("zhou").post(f"/api/v1/processes/{proc['id']}/nodes/clarify/begin"))
-        # 都远小于 15 秒的兜底：页面收到新事件，指令由 B 投出去
         await _until(lambda: "node.started" in seen)
         await _until(lambda: len(a.atlas.threads) == 1)
     finally:
@@ -92,7 +88,7 @@ async def test_team_level_changes_reach_the_other_replica(pair: tuple[Notices, N
     await _subscribed(nb, 2)
     env = await setup_project(a)
     team = f"/api/v1/teams/{env['team']['id']}"
-    ok(await b.as_("he").get(f"{team}/members"))  # B 记住了：何总在团队里
+    ok(await b.as_("he").get(f"{team}/members"))
 
     grants: list[dict[str, Any]] = ok(await a.as_("li").get(f"{team}/members"))["grants"]
     his = next(g for g in grants if (g["subject"] or {}).get("id") == str(a.ids["he"]))

@@ -1,17 +1,3 @@
-"""账号：对接一个供应商接口的凭据（地址、密钥、格式、出网方式）。一个供应商可以有多个账号。
-
-    登记、修改    地址只能是这家供应商提供的格式；写死内部 IP 或内网域名的直接拒绝（网关直连前还会按
-                  解析出的 IP 绑定建连防重绑定）；密钥只写不读，界面只显示末 4 位
-    测试连接      连通 → 拉模型列表 → 按已配线路或模型类型发最小探测请求（对话/向量/重排）；
-                  能查余额的顺带查
-    状态          正常 / 冷却中（被限流，自动恢复）/ 已停用 /
-                  异常（余额不足、密钥失效，修好后自动恢复）
-                  冷却、异常在网关状态里（网关写，这里读）
-    删除          还有线路在用的不能删（先在模型里移除线路）
-
-★ 改完按租户递增配置版本号（ConfigNotifier.mark），别的租户不受影响。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -54,7 +40,6 @@ class AccountInput:
     name: str
     provider: str
     endpoints: dict[str, str]
-    #: None = 不改（修改时）；空串 = 清掉（自部署可以没有密钥）
     secret: str | None
     egress: str = "direct"
     first_content_timeout_s: int | None = None
@@ -63,7 +48,6 @@ class AccountInput:
     enabled: bool = True
 
 
-#: 账号、线路此刻的状态：正常 / 冷却中（限流、过载后歇一会）/ 异常（密钥失效、欠费）/ 已停用
 type Health = Literal["ok", "cooling", "abnormal", "disabled"]
 
 
@@ -71,7 +55,6 @@ type Health = Literal["ok", "cooling", "abnormal", "disabled"]
 class AccountStatus:
     state: Health
     issue: IssueRecord | None = None
-    #: 冷却中的线路数
     cooling: int = 0
     low_balance: bool = False
 
@@ -106,8 +89,6 @@ class AccountService:
         self.catalog = catalog
         self.guard = guard
         self.health = health
-
-    # ── 查 ─────────────────────────────────────────────────────────────
 
     async def list(self) -> list[GwAccount]:
         return list(await self.session.scalars(select(GwAccount).order_by(GwAccount.created_at)))
@@ -148,7 +129,6 @@ class AccountService:
         return out
 
     def ref(self, row: GwAccount, *, secret: str | None = None) -> AccountRef:
-        """发请求要用的样子（密钥用到时才解）。secret 不为 None 时用它（保存前测试连接）。"""
         known = {f.value for f in Format}
         return AccountRef(
             uuid=row.uuid,
@@ -161,8 +141,6 @@ class AccountService:
             else None,
             enabled=row.enabled,
         )
-
-    # ── 改 ─────────────────────────────────────────────────────────────
 
     def _validate(self, data: AccountInput, *, creating: bool) -> dict[str, str]:
         if not data.name.strip():
@@ -281,12 +259,7 @@ class AccountService:
         if await self.session.scalar(select(GwAccount.id).where(GwAccount.name == name)):
             raise Conflict(f"已经有叫「{name}」的账号了")
 
-    # ── 测试连接、余额、恢复 ────────────────────────────────────────────
-
     async def _configured_target(self, account_uuid: UUID) -> tuple[str | None, Interface | None]:
-        """优先用本账号已挂的线路和模型登记的接口来探测。
-
-        兼容不支持 list_models 的供应商、只有向量 / 重排模型的账号。"""
         if account_uuid == UUID(int=0):
             return None, None
         row = (
@@ -310,7 +283,6 @@ class AccountService:
         upstream_model: str | None = None,
         interface: Interface | None = None,
     ) -> ProbeResult:
-        """取密钥 → 连通 → 拉模型列表（验证密钥）→ 按登记的接口发最小探测请求 → 余额。"""
         try:
             ref = replace(ref, secret=PlainSecret(await ref.secret.reveal()))
         except SecretUnavailable as exc:
@@ -348,7 +320,6 @@ class AccountService:
             result.steps.append(ProbeStep("查余额", False, _brief(exc)))
 
         if not result.steps:
-            # 不支持拉模型列表、不支持查余额、又没配线路和上游模型：不能空跑一趟假装恢复成功
             result.ok = False
             result.steps.append(
                 ProbeStep(
@@ -427,7 +398,6 @@ class AccountService:
 
 
 def probe_interface(caps: ModelCaps) -> Interface:
-    """测试连接按哪个接口探：登记了对话就探对话，否则向量、重排。"""
     for interface in (Interface.CHAT, Interface.EMBEDDING, Interface.RERANK):
         if caps.serves(interface):
             return interface
@@ -440,7 +410,6 @@ def _brief(exc: Exception) -> str:
 
 
 def account_fields(data: dict[str, Any]) -> AccountInput:
-    """接口 / 命令行的字典 → AccountInput。"""
     return AccountInput(
         name=str(data.get("name") or ""),
         provider=str(data.get("provider") or ""),

@@ -1,5 +1,3 @@
-"""device 表：一个人配对到平台的电脑（c4-model/agent/device/code-device-registry.html）。"""
-
 from __future__ import annotations
 
 from uuid import UUID
@@ -24,7 +22,6 @@ class DeviceRepository:
         return await fetch_one(self._session, Device, Device.token_hash == token_hash)
 
     async def list(self, owner: UUID, *, include_revoked: bool = False) -> list[Device]:
-        """默认设备在前，其余按最近连过排（没连过的按配对时间）。"""
         stmt = select(Device).where(Device.owner_uuid == owner)
         if not include_revoked:
             stmt = stmt.where(Device.status == "active")

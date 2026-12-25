@@ -1,23 +1,3 @@
-"""自助注册（c4-model/opscenter/code-signup.html）。
-
-注册页（统一登录里），不用登录 —— API 网关把 /opscenter/api/v1/signup、/opscenter/api/v1/signup/…
-登记成匿名接口（不验 JWT，照样清身份头）：
-
-    GET  /api/v1/signup/status          是否开放、服务条款链接
-    GET  /api/v1/signup/codes/{code}    企业代码能不能用（同一 IP 每分钟限频）
-    POST /api/v1/signup                 提交注册（同一 IP 每小时限频、全平台每天封顶）
-    POST /api/v1/signup/result          凭回执查结果（回执放请求体，不进访问日志）
-
-运营人员（租户模块，经网关验 JWT）：
-
-    GET  /api/signup/settings           注册设置（只读）
-    PUT  /api/signup/settings           改注册设置（读写，按版本号）
-    GET  /api/signup/records            注册记录（只读）
-
-★ 这一组只能做一件事：按注册方案开通企业。请求体只认企业名、企业代码、姓名、账号、密码和同意条款，
-  带了别的（应用、份额……）一概不认。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -47,7 +27,6 @@ router = APIRouter(prefix="/api/signup", tags=["signup"])
 
 
 def _client_ip(request: Request) -> str:
-    """网关是第一跳，X-Forwarded-For 只有它写的真实客户端 IP（内部 Ingress 原样信任）。"""
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
         return fwd.split(",")[0].strip()[:45] or "unknown"
@@ -114,16 +93,12 @@ async def signup_result(
     return await _service(session, client, settings).result(body.receipt)
 
 
-# ───────────────────────────── 运营人员
-
-
 class SettingsIn(BaseModel):
     enabled: bool | None = None
     plan: dict[str, Any] | None = None
     limits: dict[str, Any] | None = None
     reserved_codes: list[str] | None = None
     terms_url: str | None = None
-    #: 读到的版本号：别人先改过就拒绝
     version: int
 
 

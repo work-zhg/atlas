@@ -1,11 +1,3 @@
-/**
- * 对话页（同网页 chat-ui 的 ThreadConversation + Atlas 的 ChatWorkbench）。
- *
- * ★ 订阅**会话**的事件流（useThreadStream）：切到后台再回来、断线重连都靠它按序号续传。
- * ★ 哪几条消息要画、实时区让不让位，规则在 chat-ui 的 lib/conversation.ts，两端共用。
- * ★ 本机 CLI 会话：头部和设备栏显示电脑在线状态；断线时不报错、不设超时，提示「连上后接着显示」；
- *   电脑离线且没在跑时，输入框换成说明。
- */
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { DrawerActions } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
@@ -49,7 +41,6 @@ export function Conversation({ threadId }: { threadId: string }) {
   const threadQ = useThread(threadId);
   const thread = threadQ.data;
   const device = thread?.device ?? undefined;
-  // 本机会话：电脑在不在线跟着变（重新连上后自动恢复，不用刷新）
   useQuery({
     queryKey: qk.threads.detail(threadId),
     queryFn: () => http.get(`/v1/threads/${threadId}`),
@@ -68,7 +59,6 @@ export function Conversation({ threadId }: { threadId: string }) {
   liveRef.current = live;
   const plan = planConversation(messages, live, activeRunId);
 
-  // ── 文件（数字 = 工作目录里的文件数；本机会话 = 还没提交的改动数）
   const deviceOnline = device?.status === "online";
   const filesQ = useThreadFiles(threadId, running, !device);
   const changesQ = useDeviceChanges(threadId, Boolean(device) && deviceOnline);
@@ -82,21 +72,18 @@ export function Conversation({ threadId }: { threadId: string }) {
     [filePaths],
   );
 
-  // ── 审批模式、模型：用户在选择器里选了、还没发出去的；null = 沿用会话记住的
   const approval = thread?.approval;
   const [pickedMode, setPickedMode] = useState<ApprovalMode | null>(null);
   useEffect(() => setPickedMode(null), [threadId, approval?.mode]);
   const modelChoice = thread?.model_choice;
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   useEffect(() => setPickedModel(null), [threadId, thread?.model]);
-  // 计划获批时 server 改了会话的模式：一轮结束后刷新会话，选择器跟着变
   const wasRunning = useRef(running);
   useEffect(() => {
     if (wasRunning.current && !running) void qc.invalidateQueries({ queryKey: qk.threads.detail(threadId) });
     wasRunning.current = running;
   }, [running, threadId, qc]);
 
-  // ── 发送
   const handleSend = useCallback(
     async (text: string, files: Attachment[]) => {
       let paths: string[] = [];
@@ -132,13 +119,10 @@ export function Conversation({ threadId }: { threadId: string }) {
   }, [messages]);
   const onRegenerate = lastQuestion && !running ? () => void handleSend(lastQuestion, []).catch(() => undefined) : undefined;
 
-  // ── 面板与跳转
   const [filesOpen, setFilesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [step, setStep] = useState<ToolCall | null>(null);
-  // 打开的子智能体过程。实时区里的跟着实时状态走（还在跑）；历史轮次的用打开时那份轨迹（不会再变）
   const [subRun, setSubRun] = useState<{ run: SubagentRun; subId?: string; root: RunState; live: boolean } | null>(null);
-  // 从文件面板打开的预览，返回时面板要还开着
   const reopenFiles = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -150,7 +134,6 @@ export function Conversation({ threadId }: { threadId: string }) {
   );
   const openFile = useCallback(
     (path: string, fromSheet = false) => {
-      // ★ Modal 盖在所有页面上面：跳转前先关掉，否则预览页会被挡住
       reopenFiles.current = fromSheet;
       setFilesOpen(false);
       setStep(null);
@@ -170,7 +153,6 @@ export function Conversation({ threadId }: { threadId: string }) {
     [threadId, resolveFile, openFile],
   );
 
-  // ── 自动贴底：只在用户已经接近底部时
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const nearBottom = useRef(true);
   const firstLayout = useRef(true);
@@ -185,7 +167,6 @@ export function Conversation({ threadId }: { threadId: string }) {
     }
   };
 
-  // ── 头部状态：审批优先（用户要动手），其次是挂起（在等子智能体），最后是运行中
   const status = !running
     ? null
     : state.pendingApprovals.some((a) => a.kind === "question")
@@ -314,7 +295,6 @@ export function Conversation({ threadId }: { threadId: string }) {
                   <Text style={s.warnText}>{`以下工具本期未接入，本轮不会被调用：${live.meta.unsupported_tools.join("、")}`}</Text>
                 )}
                 <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
-                {/* 等模型开口：「正在思考… N 秒」；正在思考、工具在跑、等人决定时各有各的样子 */}
                 {waitingSince(live) !== undefined ? (
                   <ThinkingWait sinceMs={waitingSince(live)!} thinkingOff={live.meta?.thinking === "off"} />
                 ) : (
@@ -425,8 +405,6 @@ function Typing() {
     </View>
   );
 }
-
-// ── 对话标题的菜单：重命名、上下文用量、工作目录、删除
 
 function ThreadMenu({
   open,
@@ -564,8 +542,6 @@ function ThreadMenu({
     </Sheet>
   );
 }
-
-// ── 子智能体的过程（单独一页；只能看，要追问回主对话）
 
 function SubRunPage({
   runId,

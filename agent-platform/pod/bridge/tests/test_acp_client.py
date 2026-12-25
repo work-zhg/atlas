@@ -1,5 +1,3 @@
-"""AcpClient 对进程内 FakeAgent（代码设计 §7.3）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -56,11 +54,10 @@ async def test_initialize_negotiates_caps(h: Harness) -> None:
     assert negotiated.protocol_version == 1
     assert negotiated.caps.load_session and negotiated.caps.resume and negotiated.caps.mcp_http
     assert negotiated.agent_info == {"name": "fake-agent", "version": "0.0.0"}
-    assert negotiated.agent_capabilities["loadSession"] is True  # 原样保留，上报给 server
+    assert negotiated.agent_capabilities["loadSession"] is True
 
 
 async def test_client_declares_no_fs_or_terminal(h: Harness) -> None:
-    """★ bridge 不声明 fs / terminal（Bridge 设计 §3.7）。"""
     await h.client.initialize(timeout=1)
     caps = h.agent.received[0][1]["clientCapabilities"]
     assert caps["fs"] == {"readTextFile": False, "writeTextFile": False}
@@ -80,7 +77,7 @@ async def test_a_full_turn(h: Harness) -> None:
     assert (await asyncio.wait_for(future, 2)) == {"stopReason": "end_turn"}
     assert h.kinds() == ["agent_message_chunk", "agent_message_chunk"]
     prompt_params = next(p for m, p in h.agent.received if m == "session/prompt")
-    assert prompt_params["_meta"] == {"traceparent": "00-t-s-01"}  # §8.4
+    assert prompt_params["_meta"] == {"traceparent": "00-t-s-01"}
 
 
 @pytest.mark.parametrize("h", [Script(ask_permission=True)], indirect=True)
@@ -92,7 +89,7 @@ async def test_permission_request_goes_to_callback_and_answer_goes_back(h: Harne
     assert len(h.permission_requests) == 1
     assert h.permission_requests[0]["options"][0]["kind"] == "allow_once"
     assert h.kinds()[-1] == "tool_call_update"
-    assert h.updates[-1]["update"]["status"] == "completed"  # 批准了，工具完成
+    assert h.updates[-1]["update"]["status"] == "completed"
 
 
 @pytest.mark.parametrize("h", [Script(on_prompt="silent")], indirect=True)
@@ -111,7 +108,7 @@ async def test_prompt_error_fails_the_future(h: Harness) -> None:
     await h.client.initialize(timeout=1)
     sid = await h.client.new_session("/workspace", [], timeout=1)
     future = await h.client.start_prompt(sid, [{"type": "text", "text": "x"}])
-    await asyncio.sleep(0.05)  # 等 fake agent 进入这一轮，否则 cancel 会先于 prompt 到达
+    await asyncio.sleep(0.05)
     await h.client.cancel(sid)
     with pytest.raises(Exception, match="aborted"):
         await asyncio.wait_for(future, 2)
@@ -123,7 +120,6 @@ async def test_load_replays_history_before_responding(h: Harness) -> None:
     await asyncio.wait_for(await h.client.start_prompt(sid, [{"type": "text", "text": "q1"}]), 2)
     h.updates.clear()
     await h.client.load_session(sid, "/workspace", [], timeout=1)
-    # load 返回时，重放的历史已经全部送达
     assert h.kinds() == ["user_message_chunk", "agent_message_chunk"]
 
 
@@ -136,19 +132,16 @@ async def test_agent_error_becomes_agent_request_failed(h: Harness) -> None:
 
 @pytest.mark.parametrize("h", [Script(on_prompt="silent", on_cancel="ignore")], indirect=True)
 async def test_request_timeout_becomes_acp_request_timeout(h: Harness) -> None:
-    """★ 超时的上层含义：agent 状态未知，应当重启（Bridge 设计 §6.5）。"""
     await h.client.initialize(timeout=1)
     sid = await h.client.new_session("/workspace", [], timeout=1)
     await h.client.start_prompt(sid, [{"type": "text", "text": "x"}])
     await h.client.cancel(sid)
-    # 用极短超时，保证响应一定来不及
     with pytest.raises(AcpRequestTimeout) as info:
         await h.client.close_session(sid, timeout=0.000001)
     assert info.value.method == "session/close"
 
 
 async def test_undeclared_methods_from_agent_get_method_not_found() -> None:
-    """agent 若仍发来 fs/*（没有声明能力），回 -32601。"""
     from atlas_jsonrpc import RpcEndpoint
 
     client_side, agent_side = memory_pair()

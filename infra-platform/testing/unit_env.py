@@ -1,16 +1,3 @@
-"""单元测试的环境（pytest 插件，根 pyproject 的 addopts 里启用）：不依赖任何外部服务。
-
-    PostgreSQL   postgresql+asyncpg://… 的引擎都用内存里的假驱动（mock_pg）
-    Redis        连接都落到进程内的 fakeredis，地址不同的各存各的
-    其他地址     只许连本进程自己起的端口；连别的一律「连不上」
-
-每个用例开始前，数据库回到种子数据、Redis 清空。
-
-另外两样算用例失败：
-    接口回了没登记的错误码，或状态码和登记的不一样
-    接口给的字段，声明的返回类型里没有：框架会悄悄去掉，前端就收不到
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,12 +15,10 @@ __all__ = ["DATABASE_URL", "REDIS_URL"]
 DATABASE_URL = mock_pg.URL
 REDIS_URL = "redis://unit-test.invalid:6379/0"
 
-# 开发机配了代理：连本进程自己起的端口也会先绕去代理
 for _name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
     os.environ.pop(_name, None)
     os.environ.pop(_name.lower(), None)
 
-# 配置从环境变量取地址的服务：不读开发机 .env 里的
 os.environ["DATABASE_URL"] = DATABASE_URL
 os.environ["REDIS_URL"] = REDIS_URL
 
@@ -41,7 +26,6 @@ _servers: dict[str, fakeredis.FakeServer] = {}
 
 
 def redis_server(url_or_host: str = "unit-test.invalid", port: int = 6379) -> fakeredis.FakeServer:
-    """这个地址上的假 Redis。用例可以把它的 connected 设成 False 模拟断线。"""
     return _servers.setdefault(f"{url_or_host}:{port}", fakeredis.FakeServer())
 
 
@@ -64,11 +48,10 @@ def _fake_redis_connections() -> None:
 
 
 class NotAllowed(ConnectionRefusedError):
-    """算「连不上」：被测的代码照连不上处理，不会悄悄依赖上开发机的服务。"""
+    pass
 
 
 def _only_own_ports() -> None:
-    """只许连本进程正在监听的端口。"""
     mine: set[int] = set()
     bind, connect, connect_ex = socket.socket.bind, socket.socket.connect, socket.socket.connect_ex
 
@@ -95,7 +78,6 @@ def _only_own_ports() -> None:
 
 
 def _lost(given: Any, sent: Any, at: str = "") -> Iterator[str]:
-    """给出去的字典里，有哪些字段没发出去。"""
     if isinstance(given, dict) and isinstance(sent, dict):
         for key, value in given.items():
             where = f"{at}.{key}" if at else str(key)
@@ -111,7 +93,7 @@ def _lost(given: Any, sent: Any, at: str = "") -> Iterator[str]:
 def _no_field_is_dropped() -> None:
     try:
         from fastapi import routing
-    except ImportError:  # 不提供接口的包
+    except ImportError:
         return
     real = routing.serialize_response
 
@@ -142,13 +124,9 @@ def _fresh_backends() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _errors_are_registered() -> Iterator[None]:
-    """每个服务会回哪些错误码写在它的 CATALOG 里（atlas_servicekit.ErrorCatalog）。
-
-    ★ 不用 monkeypatch：这里先用上它，用例自己改的环境变量就会晚于其他 fixture 收尾才还原。
-    """
     try:
         from atlas_servicekit import ErrorCatalog
-    except ImportError:  # 不提供接口的包
+    except ImportError:
         yield
         return
     unknown: list[str] = []

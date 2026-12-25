@@ -1,6 +1,5 @@
 "use client";
 
-/** 「项目」直接进当前团队的第一个项目；没有项目、没有团队时说明下一步做什么 */
 import { Button } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";

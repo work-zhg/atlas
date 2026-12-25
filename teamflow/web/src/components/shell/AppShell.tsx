@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 骨架（和 Atlas 一样）：顶栏一级菜单（项目 / 团队 / 流程市场）+ 左侧二级菜单（可收起）+ 内容区。
- *
- * ★ 项目的二级菜单下面列当前团队的项目（像 Atlas 的最近对话），点一下切换。
- * ★ 菜单不看在哪个企业：平台方自己的企业也有团队和项目，运营管理员只是多了流程市场的维护和定时任务。
- * ★ 顶栏右侧：团队切换、通知、我的账号。
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { BellOutlined } from "@ant-design/icons";
 import { App, Badge, Dropdown, Input, Modal, Popover } from "antd";
@@ -50,7 +43,6 @@ function platformOf(path: string): PlatformId | null {
   return null;
 }
 
-/** 整页编辑：步骤页、编排器默认收起左侧 */
 const isWide = (p: string) => /^\/flows\/[^/]+\/n\//.test(p) || /^\/team\/templates\/[^/]+/.test(p) || /^\/market\/[^/]+\/edit/.test(p);
 
 interface Item {
@@ -139,7 +131,6 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
     ];
   } else if (platform === "market") {
     const onList = pathname === "/market";
-    // 只列有模板的分类、带上数量（运营管理员要往空分类里建，全列）
     const all = market.data?.items ?? [];
     const count = (key: string) => (key === "all" ? all.length : all.filter((t) => t.category === key).length);
     items = MARKET_CATEGORIES.filter((c) => c.key === "all" || market.data?.maintainer || count(c.key) > 0).map((c) => ({
@@ -150,7 +141,6 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
     }));
   }
 
-  // 这一页没有菜单（个人中心、定时任务这类）：不留一整栏空白侧边栏
   if (!items.length && platform !== "projects") return null;
   return (
     <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`}>
@@ -173,7 +163,6 @@ function Sider({ platform, min, onToggle }: { platform: PlatformId | null; min: 
   );
 }
 
-/** 本团队的项目：点一下切换（停在「配置」页时切过去也是配置页） */
 function ProjectList({ current }: { current: string | undefined }) {
   const pathname = usePathname();
   const { team } = useCurrentTeam();
@@ -215,7 +204,6 @@ function ProjectList({ current }: { current: string | undefined }) {
   );
 }
 
-/** 换当前团队。团队多（超过一页）时出搜索框，按名字找 */
 function TeamSwitch() {
   const { team, loading, setTeam, error } = useCurrentTeam();
   const [keyword, setKeyword] = useState("");
@@ -379,7 +367,6 @@ function Bell() {
 
 function MeMenu() {
   const { data: me } = useMe();
-  // 运营管理员：能维护流程市场的人，接口按同一条判（api/app.py）
   const operator = me?.market === "maintain";
   const qc = useQueryClient();
   const router = useRouter();

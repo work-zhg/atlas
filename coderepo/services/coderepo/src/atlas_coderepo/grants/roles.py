@@ -1,13 +1,3 @@
-"""RoleSet：一类实例的角色表（c4-model/coderepo/code-grants.html）。
-
-按先后排好，标出「能管成员」的那一级（★）。角色用实例原生叫法，不统一：统一的角色会丢信息
-（GitHub 的分类在 GitLab 没有对应），用户在实例上看到的也是原生叫法。
-
-    GitLab：访客 < 报告者 < 开发者 < 维护者★ < 所有者
-    GitHub：读取 < 分类 < 写入 < 维护 < 管理★
-    Gitea ：读取 < 写入 < 管理员★ <（所有者，不能授）
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,7 +13,6 @@ class Role:
     name: str
     en: str
     hint: str = ""
-    #: 能不能在这里授（GitLab 的最小访问、Planner 只显示；Gitea 的所有者是仓库主人）
     grantable: bool = True
 
 

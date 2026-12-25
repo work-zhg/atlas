@@ -1,19 +1,3 @@
-"""沙箱命令执行的缺陷回归（bench/doc/sandbox-eng-cases.html §3，修法见
-doc/design/sandbox-defect-fixes.html）。原先写成 xfail(strict) 的失败用例，修好后转为常规用例。
-
-    D3  提交前先记「提交中」：进程死在「请求已到 execd、执行账本还没补上 id」时，接管重放不再提交
-    D5  OpenSandbox 不可达的异常翻成「暂时连不上」：跟随中要重新取地址时遇上它，按断线重试
-    D4  活动账本丢了数据（Redis 清空），跟随中的命令会被重新登记，闲置回收不会把它当成闲置
-
-    D1  停机交接等不到安全点、中止任务时，不中断沙箱里正在跑的命令
-    D2  租约丢失后停本地执行（取消任务），同样不中断接管者正在跟随的命令
-    D9  用户取消送得到正在执行的工具：命令在跑时取消，1～2 秒内中断命令、run 进入 cancelled
-
-D1 / D2 / D9 在执行器层测：真实执行器 + 假 OpenSandbox（命令真跑在 bash 里）+ moto 的内存桶，
-命令要人工批准（manual 模式），批准后在假沙箱里跑起来，再触发交接 / 租约丢失 / 取消，
-看命令还活着没有。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,7 +35,7 @@ from tests.test_horizontal_scaling import (
     _client,
     _ctx,
     _executor,
-    executors,  # noqa: F401  # 夹具：两个执行器实例
+    executors,  # noqa: F401
 )
 
 
@@ -75,11 +59,10 @@ async def redis() -> AsyncIterator[Any]:
 
 
 class _ProcessDied(BaseException):
-    """进程在这一刻没了：之后的代码一行都不会执行（不是取消 —— 取消还会走中断与收尾）。"""
+    pass
 
 
 def _sandbox(c: SandboxComponent, ws: WorkspaceRef) -> ShellSandbox:
-    """同一个 run_id、同一个 Redis：接管的实例重放同一个调用时看到的就是这本账。"""
     return ShellSandbox(
         native=c.native,
         exec=c.exec,
@@ -99,13 +82,9 @@ async def _until(cond: Any, timeout: float = 5.0) -> None:
 
 
 async def _replay_settles(sbx: ShellSandbox, cmd: str, call: str) -> None:
-    """接管者重放同一个调用：接上原命令、或如实报「结果未知」都可以 —— 只要不再跑一遍。"""
     with contextlib.suppress(SandboxUnavailable):
         await sbx.aexecute(cmd, exec_id=call)
-    await asyncio.sleep(0.6)  # 万一重新提交了，等它跑完再数
-
-
-# ──────────────────────────────────────────────── D3
+    await asyncio.sleep(0.6)
 
 
 async def test_d3_death_between_init_and_ledger_does_not_rerun(
@@ -133,12 +112,11 @@ async def test_d3_death_during_submit_does_not_rerun(
     cmd = "echo x >> marker; sleep 0.3; echo done"
     marker = workspace_dir(fake, ws) / "marker"
     c = component(fake, redis)
-    await _sandbox(c, ws).aexecute("true")  # 先把沙箱建好：死要落在提交上
+    await _sandbox(c, ws).aexecute("true")
     start = ExecdChannel.start
     background: list[asyncio.Future[str]] = []
 
     async def dies(self: ExecdChannel, sandbox_uuid: Any, spec: CommandSpec) -> str:
-        # 请求发出去了（execd 开跑），进程在 init 回来之前没了：没有中断、没有收尾
         background.append(asyncio.ensure_future(start(self, sandbox_uuid, spec)))
         await _until(lambda: len(fake.created[0].commands) == 2)
         raise _ProcessDied
@@ -157,12 +135,7 @@ async def test_d3_death_during_submit_does_not_rerun(
     assert marker.read_text() == "x\n", "接管重放把命令又跑了一遍"
 
 
-# ──────────────────────────────────────────────── D5
-
-
 class _FlakyLifecycle(httpx.AsyncBaseTransport):
-    """lifecycle server 一时不可达（execd 照常）：down 期间对它的请求一律连接失败。"""
-
     def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
         self.inner = inner
         self.down = False
@@ -184,15 +157,12 @@ async def test_d5_lifecycle_outage_while_following_is_retried_like_a_disconnect(
     task = asyncio.create_task(sbx.aexecute("for i in 1 2 3 4 5 6; do echo $i; sleep 0.4; done"))
     await _until(lambda: fake.created and fake.created[0].commands)
     await asyncio.sleep(0.3)
-    flaky.down = True  # lifecycle 先挂
-    fake.break_execd(1)  # 再断一次线：地址缓存作废，下一次要经 lifecycle 重新取
-    await asyncio.sleep(1.5)  # 第一次重连（约 1 秒后）正好撞上 lifecycle 不可达
+    flaky.down = True
+    fake.break_execd(1)
+    await asyncio.sleep(1.5)
     flaky.down = False
     r = await task
     assert r.output == "".join(f"{i}\n" for i in range(1, 7)) and r.exit_code == 0
-
-
-# ──────────────────────────────────────────────── D4
 
 
 async def test_d4_followed_command_is_registered_again_after_redis_loses_it(
@@ -205,14 +175,12 @@ async def test_d4_followed_command_is_registered_again_after_redis_loses_it(
     ref = await sbx._native.current(ws)
     assert ref is not None
     keys = [k async for k in redis.scan_iter(f"atlas:sandbox:{ref.sandbox_uuid}:*")]
-    await redis.delete(*keys)  # Redis 丢了这个沙箱的活动账本
+    await redis.delete(*keys)
     await asyncio.sleep(0.4)
     activity = await sbx._exec.activity(ref.sandbox_uuid)
     assert activity.busy(), "跟随中的命令没有重新登记：闲置回收会把它连同沙箱删掉"
     assert (await task).output == "done\n"
 
-
-# ──────────────────────────────────────────────── D1 / D2 / D9（执行器层）
 
 _SPEC = {
     "system_prompt": "p",
@@ -220,19 +188,16 @@ _SPEC = {
     "tool_names": ["filesystem", "bash"],
     "approval": {"default_mode": "manual", "allowed_modes": ["manual"]},
 }
-#: 一条 30 秒的命令：交接 / 租约丢失发生时它还在跑
 _LONG = '{"command": "echo x >> marker; sleep 30; echo done"}'
 _BUCKET = "atlas-test"
 
 
 def _command_model(*_a: Any, **_k: Any) -> HangingModel:
-    """第一次调用发起那条命令，之后的调用挂住（命令结束前不该再走到模型）。"""
     return HangingModel(hang_from=2, scripts=[[tool_call_chunk("execute", _LONG, "c1")], []])
 
 
 @pytest.fixture
 def sandboxed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeOpenSandbox]:
-    """执行器装配的沙箱组件接到假 OpenSandbox，工作区接到 moto 的内存桶。"""
     fake = FakeOpenSandbox(tmp_path)
     real = SandboxComponent.build
 
@@ -266,7 +231,6 @@ async def _pending_approval(run_id: UUID) -> UUID | None:
 
 
 async def _start_long_command(executor: RunWorker, fake: FakeOpenSandbox) -> tuple[UUID, Any]:
-    """建会话、发一轮：模型发起那条命令 → 人工批准 → 等它在假沙箱里跑起来。→ (run_id, 命令)"""
     async with _client(executor) as client:
         agent = await client.post(
             "/v1/agents", json={"slug": f"d1-{uuid4().hex[:6]}", "name": "沙箱", "spec": _SPEC}
@@ -300,7 +264,7 @@ async def test_d1_handoff_does_not_interrupt_the_running_command(
 ) -> None:
     a = _sandboxed_executor(executors, "instance-a", drain_timeout_s=0.3)
     _, cmd = await _start_long_command(a, sandboxed)
-    await a.drain()  # 命令要跑 30 秒，等不到安全点：0.3 秒后中止任务、交接
+    await a.drain()
     await asyncio.sleep(0.5)
     assert cmd.proc.poll() is None, "交接把沙箱里正在跑的命令杀掉了（接手的实例只能读到被杀的结果）"
 
@@ -312,7 +276,6 @@ async def test_d2_lost_lease_does_not_interrupt_the_running_command(
     a = _sandboxed_executor(executors, "instance-a")
     run_id, cmd = await _start_long_command(a, sandboxed)
     slot = a._slots[run_id]
-    # 假死期间租约过期、被别的实例接走（它按执行账本接上了这条命令）；本实例复活后续租时发现
     async with get_sessionmaker()() as s:
         await s.execute(update(Run).where(Run.run_uuid == run_id).values(owner="instance-b"))
         await s.commit()
@@ -328,10 +291,9 @@ async def test_d9_cancel_reaches_the_running_command(
     executors: list[RunWorker],  # noqa: F811
     sandboxed: FakeOpenSandbox,
 ) -> None:
-    """命令在跑时取消：不等它跑完（30 秒），1～2 秒内中断命令、run 进入 cancelled。"""
     a = _sandboxed_executor(executors, "instance-a")
     run_id, cmd = await _start_long_command(a, sandboxed)
-    await asyncio.sleep(0.5)  # 命令已经跑起来、图卡在工具里（没有新帧）
+    await asyncio.sleep(0.5)
     async with _client(a) as client:
         res = await client.post(f"/v1/runs/{run_id}/cancel")
         assert res.status_code == 200, res.text

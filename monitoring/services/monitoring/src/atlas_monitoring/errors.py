@@ -1,8 +1,3 @@
-"""错误。接口统一翻译为 `{code, message, details, request_id}`（和其他服务同一种格式）。
-
-★ 定时查数没跑成也用这几个错误：原因记进 mon_metric，列表上直接看得到。
-"""
-
 from __future__ import annotations
 
 from atlas_base import AppError
@@ -12,7 +7,7 @@ __all__ = ["CATALOG", "Conflict", "Invalid", "MonitoringError", "NotFound", "Una
 
 
 class MonitoringError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
+    pass
 
 
 class Invalid(MonitoringError):
@@ -28,16 +23,10 @@ class Conflict(MonitoringError):
 
 
 class Unavailable(MonitoringError):
-    """依赖连不上：分析库、Prometheus、Alertmanager、K8s、KMS。可以重做。
-
-    ★ 原因照实说：这些接口只给平台的运维人员用，哪一个连不上正是他要知道的。
-    """
-
     status_code = 503
     public = True
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         "ALERT_ENDED": (409, "告警已经恢复，不用静默"),

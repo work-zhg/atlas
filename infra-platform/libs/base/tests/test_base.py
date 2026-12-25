@@ -36,7 +36,7 @@ def test_utcnow_is_aware():
 def test_request_id_format():
     rid = new_request_id()
     assert parse_request_id(rid) == rid
-    assert parse_request_id(rid.upper()) == rid  # 大小写都认，统一成小写
+    assert parse_request_id(rid.upper()) == rid
     for bad in (None, "", "r-1234", rid + "0", "x" * 32, rid[:-1] + "\n", "a" * 5000):
         assert parse_request_id(bad) is None
 

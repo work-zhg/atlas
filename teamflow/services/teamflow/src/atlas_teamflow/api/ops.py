@@ -1,11 +1,3 @@
-"""运营接口（/ops/v1）：租户的创建、删除。只给运营中心（先验签名），路由由 atlas_opsapi 给出。
-
-    PUT    /ops/v1/tenants/{租户}   创建：不用准备什么
-    DELETE /ops/v1/tenants/{租户}   删除：先向 Agent 平台释放本租户的流程空间，再分批删表
-
-★ TeamFlow 不知道租户状态：没有停用、恢复。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -66,7 +58,6 @@ class TeamFlowTenantLifecycle(TenantLifecycle):
         return None
 
     async def delete_external(self, tenant_uuid: UUID, budget: int) -> PurgeReport:
-        """在这个租户的上下文里：逐个释放流程空间（库里的空间行是找到它们的线索，所以先删外部）。"""
         report = PurgeReport()
         async with self._sessions() as session:
             released = await FlowSpaces(
@@ -80,6 +71,5 @@ class TeamFlowTenantLifecycle(TenantLifecycle):
 
 
 def mount_ops(app: FastAPI, ops_api_key: str | None, jobs: JobScheduler | None = None) -> None:
-    """运营接口：租户开通 / 删除、系统参数（params.py），以及定时任务（运营中心的「系统任务」）。"""
     app.state.ops_guard = guard = OpsGuard(ops_api_key)
     OpsRoutes.mount(app, guard, TeamFlowTenantLifecycle(app), config=teamflow_config(), jobs=jobs)

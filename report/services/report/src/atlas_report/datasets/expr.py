@@ -1,17 +1,3 @@
-"""MetricExpr、ExprRules：指标表达式（c4-model/report/code-datasets.html）。
-
-表达式是「函数 + 字段」，函数之间可以加减乘除：SUM([毛利]) / SUM([销售额])。
-
-    规矩   只认 SUM、AVG、MIN、MAX、COUNT 五个函数；字段必须放在函数里，函数里不能再套函数；
-           只认本数据集的字段（隐藏的也认）；SUM / AVG / MIN / MAX 只收数值字段（函数里可以四则），
-           COUNT(*)、COUNT(字段)、COUNT(DISTINCT 字段) 收任何字段；AVG(a / b) 只提醒不拦
-    存     库里存文本，字段写编码（gross_profit）；改显示名不影响
-    用     每次用时解析成语法树；取数领域只从语法树生成 SQL，写的文字从不原样进查询
-
-和界面上的编辑器（report/web 的 expr.ts）同一套规则、同样的报错文字：两边都跑
-report/testdata/expr-cases.json，改规则先改那里。
-"""
-
 from __future__ import annotations
 
 import re
@@ -43,15 +29,11 @@ class FieldLike(Protocol):
     @property
     def label(self) -> str: ...
 
-    #: time / dimension / number
     @property
     def kind(self) -> str: ...
 
     @property
     def db_type(self) -> str: ...
-
-
-# ── 语法树
 
 
 @dataclass(frozen=True)
@@ -78,9 +60,7 @@ class Bin:
 
 @dataclass(frozen=True)
 class Agg:
-    #: SUM、AVG、MIN、MAX、COUNT、COUNTD（COUNT DISTINCT）
     fn: str
-    #: COUNT(*) 时为空
     arg: Node | None
 
 
@@ -90,15 +70,10 @@ _PREC = {"+": 1, "-": 1, "*": 2, "/": 2}
 
 
 class ExprError(Exception):
-    """写错了：位置和一句话说明。"""
-
     def __init__(self, message: str, pos: int) -> None:
         super().__init__(message)
         self.message = message
         self.pos = pos
-
-
-# ── 词法
 
 
 @dataclass(frozen=True)
@@ -118,7 +93,6 @@ def _is_cjk(ch: str) -> bool:
 
 
 def _is_digit(ch: str) -> bool:
-    """中文输入法打出来的全角数字也认；² 这类不认（str.isdigit 会认）。"""
     return "0" <= ch <= "9" or "０" <= ch <= "９"
 
 
@@ -176,29 +150,19 @@ def _lex(src: str) -> list[_Tok]:
     return toks
 
 
-# ── 语法
-
-
 class ExprRules:
-    """表达式的规矩：保证它永远是「一组行聚合出来的一个数」。
-
-    边解析边核对，错误才指得到具体位置；语法（括号、运算符）归解析器，这里只管能不能这么用。
-    """
-
     def __init__(self, fields: Sequence[FieldLike]) -> None:
         self.fields = list(fields)
         self.by_code = {f.code: f for f in self.fields}
         self.by_label = {f.label: f for f in self.fields}
 
     def field(self, x: _Tok) -> FieldLike:
-        """只认本数据集的字段，写编码、写显示名都行。"""
         f = self.by_code.get(x.v) or self.by_label.get(x.v)
         if f is None:
             raise ExprError(f"数据集里没有字段「{x.v}」", x.pos)
         return f
 
     def inside_function(self, x: _Tok, in_agg: str | None) -> None:
-        """字段必须写在函数里。"""
         f = self.by_code.get(x.v) or self.by_label.get(x.v)
         if f is None:
             msg = (
@@ -214,7 +178,6 @@ class ExprRules:
             )
 
     def function(self, x: _Tok, in_agg: str | None) -> None:
-        """只有这五个函数，不能嵌套。"""
         fn = x.v.upper()
         if fn not in AGG_FNS:
             raise ExprError(f"不支持函数「{x.v}」，能用：{'、'.join(AGG_FNS)}", x.pos)
@@ -230,7 +193,6 @@ class ExprRules:
         return ExprError(f"{fn}( ) 里要写字段，比如 {fn}([{first}])", pos)
 
     def check(self, fn: str, arg: Node, pos: int) -> list[str]:
-        """函数的参数：SUM / AVG / MIN / MAX 只收数值；平均、相加比率只提醒，不拦。"""
         if fn != "COUNT":
             self.numeric(arg, fn, pos)
         if fn not in ("AVG", "SUM") or not _has_div(arg):
@@ -422,15 +384,12 @@ def _aggs(n: Node | None, acc: list[Agg]) -> list[Agg]:
 
 @dataclass(frozen=True)
 class MetricExpr:
-    """表达式解析出的语法树，以及用到的字段、提醒。"""
-
     ast: Node
     cols: tuple[str, ...]
     warnings: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, text: str | None, fields: Sequence[FieldLike]) -> MetricExpr:
-        """写错了抛 ExprError（位置 + 说明）。字段写显示名或编码都认。"""
         if not text or not str(text).strip():
             raise ExprError("还没写表达式", 0)
         p = _Parser(str(text), fields)
@@ -438,11 +397,9 @@ class MetricExpr:
         return cls(ast=ast, cols=tuple(p.cols), warnings=tuple(p.warns))
 
     def text(self) -> str:
-        """存进库的写法：字段写编码。"""
         return _text(self.ast, lambda c: c)
 
     def display(self, labels: dict[str, str]) -> str:
-        """给人看的写法：字段写成 [显示名]。"""
         return _text(self.ast, lambda c: f"[{labels.get(c, c)}]")
 
     @property
@@ -454,8 +411,6 @@ class MetricExpr:
 
 
 def suggest_type(expr: MetricExpr, value: float | None, fields: Sequence[FieldLike]) -> str:
-    """按表达式和算出来的值推荐数据类型：比率且不超过 1 → percent；只计数、或整数列求和 / 最大最小
-    → integer；其他 → decimal。"""
     if expr.is_ratio and value is not None and abs(value) <= 1:
         return "percent"
     if _has_div(expr.ast):

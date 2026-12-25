@@ -1,34 +1,3 @@
-"""BrowserCommand：模型用的 browser 命令（原生智能体的 execute、CLI 智能体的 Bash 里执行）。
-
-两种操作方式，作用在同一个窗口里（c4-model/agent/browser/design-browser-device.html 原理 2）：
-
-    快照          open · snapshot · click REF · fill REF TEXT · type · press · select · screenshot ·
-                  tab-list · go-back · reload …   交给 Playwright CLI（playwright-cli --help）
-    computer use  look · tap · double-tap · drag · scroll · key · paste · copy-page · go
-                  看截图、用系统键鼠（screen.py），完全不经过调试接口
-
-每次执行：
-  1. 确认守护在：沙箱里不在就就地拉起（用本地盘上的 profile，不导入登录态 —— 登录态只由 Atlas 在
-     沙箱建好时导入）；电脑上请连接器拉起（ATLAS_CONNECT_SOCKET：连接器按本机策略拉起、记一次使用，
-     闲置久了由它关掉），等 CDP 就绪
-  2. 会话名 = 环境变量 ATLAS_BROWSER_SESSION（平台给每条命令带上，等于会话的 id）：这个会话还没有
-     窗口、或 Chromium 重启过、或窗口被关了，就开一个自己的窗口，开在对话（ATLAS_BROWSER_SCREEN =
-     根会话 id）那一块屏幕上（screens.py）；之后每条命令看一眼块变了没有（块满了让给新对话、又分回来
-     时），变了就把窗口挪过去。开窗口、挪窗口只用浏览器级的调试命令（rawcdp.py）
-  3. computer use 的子命令交给 ScreenDesk；快照的子命令先让 Playwright CLI 以这个会话名连上 Chromium
-     （这一次启动里第一次用快照时）、选中这个会话的窗口，再带会话名转给它。快照、截图写进会话工作
-     目录的隐藏目录 .atlas/{会话}/browser/，输出里给文件路径，模型按需读
-
-★ 一个会话一个窗口，不是同一个窗口里的一个标签页：后台标签页里 Chromium 停掉 requestAnimationFrame，
-  Playwright 点击前的「稳定」检查就一直等到超时（2026-11-14 实测 @playwright/cli 0.1.24：
-  两个会话连同一个 Chromium，后台标签页上 click 超时，各自一个窗口就都正常）。
-★ 快照暂时还是官方 Playwright：它一连上就给浏览器里所有页面开 Runtime，而且一直连着，直到浏览器
-  重新拉起 —— 用过快照的浏览器，检测自动化的网站（zhipin）会认出来，computer use 也救不回来。
-★ open 换成 goto：会话已经连在常驻的 Chromium 上，open 会另起一个浏览器。
-★ snapshot、screenshot 没给 --filename 时补上：单独执行的 snapshot 默认把整棵树打在输出里。
-★ 子智能体有自己的会话，也就有自己的窗口，可以和父会话并行操作。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -50,11 +19,8 @@ from .supervisor import ready, start_detached, wait
 __all__ = ["SessionWindow", "main"]
 
 SESSION_ENV = "ATLAS_BROWSER_SESSION"
-#: 对话（根会话 id）：子智能体的窗口和父会话在同一块屏幕上。没给就按会话名分
 SCREEN_ENV = "ATLAS_BROWSER_SCREEN"
-#: 电脑上：连接器的本机套接字。有它就请连接器拉起守护，没有（沙箱里）就自己拉起
 CONNECT_SOCKET_ENV = "ATLAS_CONNECT_SOCKET"
-#: 守护不在时拉起，最多等多久
 _START_WAIT_S = 60.0
 
 USAGE = """用法：browser <子命令> [参数]
@@ -100,7 +66,6 @@ def _ensure_daemon(paths: Paths) -> dict[str, Any]:
     if marker is not None and not os.environ.get(CONNECT_SOCKET_ENV):
         return marker
     if sock := os.environ.get(CONNECT_SOCKET_ENV):
-        # 电脑上：每条命令都告诉连接器一声（它据此判断浏览器在用，不会被当闲置关掉）
         _ask_connector(sock, {"cmd": "browser.ensure"})
     elif marker is None:
         start_detached(paths)
@@ -111,7 +76,6 @@ def _ensure_daemon(paths: Paths) -> dict[str, Any]:
 
 
 def _ask_connector(path: str, request: dict[str, Any]) -> dict[str, Any]:
-    """经本机套接字问连接器。拉起浏览器可能要几十秒。"""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
             conn.settimeout(_START_WAIT_S + 30)
@@ -132,12 +96,6 @@ def _ask_connector(path: str, request: dict[str, Any]) -> dict[str, Any]:
 
 
 class SessionWindow:
-    """这个会话自己的窗口：开在对话那一块；Chromium 重启过、窗口被关了就重开；块变了就挪过去。
-
-    记录（sessions/{会话}.json）：cdp 这次启动的 Chromium、target 窗口里那个页面、slot 在第几块、
-    cli 快照（Playwright CLI）连上的是哪一次启动、cli_target 它选中的页面。
-    """
-
     def __init__(self, paths: Paths, session: str, screen: str, marker: dict[str, Any]) -> None:
         self._paths = paths
         self._session = session
@@ -153,7 +111,6 @@ class SessionWindow:
 
     @property
     def tag(self) -> str:
-        """新窗口先打开的地址：带上会话名，快照那边好认出它。"""
         return f"about:blank#atlas-session-{self._session}"
 
     def ensure(self) -> tuple[str, Slot]:
@@ -161,7 +118,7 @@ class SessionWindow:
         known = self._known if self._known.get("cdp") == self._cdp else {}
         self.target = asyncio.run(self._ensure(known.get("target"), known.get("slot")))
         if self.target != known.get("target"):
-            known = {}  # 新开的窗口：快照要重新选中它
+            known = {}
         self._known = {**known, "cdp": self._cdp, "target": self.target, "slot": self.slot.index}
         self._save()
         return self.target, self.slot
@@ -172,13 +129,11 @@ class SessionWindow:
         async with browser_session() as windows:
             if target and await windows.page(target) is not None:
                 if slot != self.slot.index:
-                    # 块被让给新对话、又分回来：窗口挪到新的那一块
                     await windows.move_target(target, self.slot.bounds)
                 return target
             return await windows.new_window(self.tag, self.slot.bounds)
 
     def attach_cli(self, cli: str, out: Path) -> None:
-        """快照：这一次启动的 Chromium 里还没连上就连上，再选中这个会话的窗口。"""
         base = [cli, f"-s={self._session}"]
         if self._known.get("cli") != self._cdp:
             config = self._paths.sessions / f"{_safe(self._session)}.config.json"
@@ -202,7 +157,6 @@ class SessionWindow:
         self._save()
 
     def _select(self, base: list[str]) -> None:
-        """在 Playwright CLI 里选中这个会话的窗口：按窗口此刻的地址认（新窗口的地址带会话名）。"""
         url = asyncio.run(self._url()) or self.tag
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -237,7 +191,6 @@ class SessionWindow:
 
 
 def _with_output_file(args: list[str], out: Path) -> list[str]:
-    """snapshot、screenshot 没给 --filename：写进会话的隐藏目录，输出里只给路径。"""
     suffix = {"snapshot": "yml", "screenshot": "png"}.get(args[0])
     if suffix is None or any(a.startswith("--filename") for a in args[1:]):
         return args
@@ -250,20 +203,15 @@ def _safe(session: str) -> str:
 
 
 class BrowserCommand:
-    """模型用的 browser 命令：先确认守护在，再在自己会话的那个窗口里做事。"""
-
     def __init__(self, paths: Paths) -> None:
         self._paths = paths
         self._session = _safe(os.environ.get(SESSION_ENV, "") or "default")
-        #: 窗口开在哪个对话（根会话）那一块屏幕上
         self._screen = os.environ.get(SCREEN_ENV, "") or self._session
 
     def run(self, args: list[str]) -> int:
-        """→ 退出码。不是看屏幕的命令就换成 Playwright CLI（exec，不返回）。"""
         from .screen import COMMANDS, OutOfBlock, ScreenDesk
 
         if args[0] == "downloads":
-            # 只看下载目录：不用浏览器在，也不用开窗口
             return self.downloads(args[1:])
         paths, session = self._paths, self._session
         paths.ensure()
@@ -289,7 +237,7 @@ class BrowserCommand:
         args = _with_output_file(args, out)
         env = {**os.environ, "PLAYWRIGHT_CLI_SESSION": session}
         os.execve(cli, [cli, f"-s={session}", *args], env)
-        return 0  # 走不到
+        return 0
 
     @staticmethod
     def downloads(args: list[str]) -> int:

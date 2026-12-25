@@ -1,6 +1,5 @@
 "use client";
 
-/** 团队流程模板的编排：草稿带 rev 乐观锁（两个人同时改，后存的会冲突），发布出新版本 */
 import { usePathParams } from "@atlas/site";
 import { useQueryClient } from "@tanstack/react-query";
 import { Tag } from "antd";
@@ -19,7 +18,6 @@ export default function TeamTemplateEditor() {
   const t = useTemplate(id);
   useFollowTeam(t.data?.team_id);
   const rev = useRef<number | null>(null);
-  // 草稿和最新发布版一样（没改过）就只显示「vN 已发布」，改了才显示「有未发布的修改」
   const [edited, setEdited] = useState(false);
 
   if (t.error) return <LoadError error={t.error} onRetry={() => void t.refetch()} />;

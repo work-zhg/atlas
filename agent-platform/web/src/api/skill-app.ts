@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 技能应用（atlas-skill，用户中心里的独立应用「技能」）：技能的上传 / 审查 / 发布 / 下架。
- * 浏览器经网关同源访问（lib/http.ts 的 SKILL_API_BASE）。
- */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { skillHttp } from "@/lib/http";
@@ -15,7 +11,6 @@ export function useSkMe() {
     queryKey: qk.skillApp.me,
     queryFn: () => skillHttp.get("/api/v1/me"),
     staleTime: 60_000,
-    // 没部署 / 连不上 / 不在可访问范围：导航里不显示「技能」，不反复重试
     retry: false,
   });
 }
@@ -25,12 +20,10 @@ export function useSkills() {
     queryKey: qk.skillApp.skills,
     queryFn: () => skillHttp.get("/api/v1/skills"),
     staleTime: 15_000,
-    // 技能应用没起来时不要反复重试刷屏 —— 页面上直接说明
     retry: 1,
   });
 }
 
-/** 一个技能的全部版本，带文件清单和检查结果（打开详情时才取）。 */
 export function useSkill(slug: string) {
   return useQuery({
     queryKey: qk.skillApp.skill(slug),
@@ -40,7 +33,6 @@ export function useSkill(slug: string) {
   });
 }
 
-/** 包内文件。published 用 (slug, version)，待审查的用 upload id。 */
 export function useSkillFile(version: ManagedSkillVersion | undefined, path: string | undefined) {
   const url =
     version && path
@@ -52,7 +44,7 @@ export function useSkillFile(version: ManagedSkillVersion | undefined, path: str
     queryKey: qk.skillApp.file(url ?? ""),
     queryFn: () => skillHttp.text(url!),
     enabled: !!url,
-    staleTime: Infinity, // 已发布的内容不可变
+    staleTime: Infinity,
   });
 }
 

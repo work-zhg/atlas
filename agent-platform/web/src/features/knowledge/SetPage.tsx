@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 知识集详情：知识库 / 检索测试 / 设置（doc/design/knowledge-set-design.html）。
- *
- * ★ 知识集只是分组，不改变权限：集里的库谁能用仍按库的公有 / 私有；这里只列我能读的库。
- * ★ 检索设置分两半：每次带回几段归知识集（维护人定），检索方式和门槛归各个库（库的所有者定）。
- */
 import { DataTable, errorText, Icon, PageHead, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -122,8 +116,6 @@ export function VisibilityTag({ v }: { v: Visibility }) {
   return v === "public" ? <Tag color="success">公有</Tag> : <Tag color="warning">私有</Tag>;
 }
 
-// ═══════════════════════════════════════════════ 知识库
-
 function DatasetsTab({ rows, query }: { rows: Dataset[]; query: ReturnType<typeof useDatasets> }) {
   const router = useRouter();
   return (
@@ -160,8 +152,6 @@ function DatasetsTab({ rows, query }: { rows: Dataset[]; query: ReturnType<typeo
     </>
   );
 }
-
-// ═══════════════════════════════════════════════ 检索测试
 
 function SetHitTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
   const { message } = App.useApp();
@@ -240,8 +230,6 @@ function SetHitTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
     </div>
   );
 }
-
-// ═══════════════════════════════════════════════ 设置
 
 function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
   const { message, modal } = App.useApp();
@@ -379,8 +367,6 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
     </div>
   );
 }
-
-// ═══════════════════════════════════════════════ 新建知识库
 
 const FORMS: Record<DocForm, { desc: string; eg: string; tech: string }> = {
   hierarchical_model: {

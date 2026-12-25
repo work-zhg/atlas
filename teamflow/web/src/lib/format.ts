@@ -7,7 +7,6 @@ export const LEVEL: Record<Level, { label: string; color: string; hint: string }
   NONE: { label: "无", color: "default", hint: "" },
 };
 
-/** 权限下拉的选项：名字下面一行说能做什么（不在表格下面另写一行说明） */
 export const levelOptions = <L extends Level>(levels: L[]) =>
   levels.map((l) => ({
     value: l,
@@ -15,10 +14,6 @@ export const levelOptions = <L extends Level>(levels: L[]) =>
     desc: LEVEL[l].hint,
   }));
 
-/**
- * 步骤（后端叫节点）的七种状态：文字 + 颜色（流程图、标签、进度条共用）。
- * hint 是悬停说明：状态名说不全的那半句。
- */
 export const NODE_STATUS: Record<NodeStatus, { label: string; color: string; bg: string; hint?: string }> = {
   pending: { label: "未开始", color: "#64748b", bg: "#f1f5f9" },
   working: { label: "进行中", color: "#1d4ed8", bg: "#e0ecff" },
@@ -29,7 +24,6 @@ export const NODE_STATUS: Record<NodeStatus, { label: string; color: string; bg:
   returned: { label: "被退回", color: "#b91c1c", bg: "#fdeaea", hint: "前面的步骤重做后再走准入" },
 };
 
-/** 成员上传资料的默认文件夹（数字员工开工时会收到上传过的文件清单） */
 export const MATERIALS_DIR = "资料";
 
 export const PROCESS_STATUS: Record<ProcessStatus, { label: string; color: string }> = {
@@ -54,7 +48,6 @@ export function dt(iso: string | null | undefined): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 相对时间：刚刚、5 分钟前、3 小时前，再早就是日期 */
 export function ago(iso: string | null | undefined): string {
   if (!iso) return "—";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -65,7 +58,6 @@ export function ago(iso: string | null | undefined): string {
   return dt(iso);
 }
 
-/** 一列里统一用相对时间（「2 小时前」「3 天前」「2 个月前」），完整时间放悬停提示（dt） */
 export function since(iso: string | null | undefined): string {
   if (!iso) return "—";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -82,5 +74,4 @@ export function size(bytes: number | null | undefined): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 路径的最后一段（文件名） */
 export const base = (p: string) => p.replace(/\/$/, "").split("/").pop() ?? p;

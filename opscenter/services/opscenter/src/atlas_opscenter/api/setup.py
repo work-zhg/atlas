@@ -1,8 +1,3 @@
-"""SetupRoutes：汇总的初始化项（开通页、注册设置页、新租户初始化页都用），对一个企业补做初始化。
-
-★ Atlas 通用助手配置的查看、修改不在这里：那是 Atlas 的内容，经系统代理到 Atlas 的运营接口。
-"""
-
 from __future__ import annotations
 
 from typing import TypedDict
@@ -19,7 +14,6 @@ SetupRoutes = APIRouter(prefix="/api", tags=["tenants"])
 
 
 class SetupIn(BaseModel):
-    #: 要补做的项 {系统编码: {初始化项: true}}
     setup: dict[str, dict[str, bool]]
 
 

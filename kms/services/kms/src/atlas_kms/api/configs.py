@@ -1,10 +1,3 @@
-"""系统参数的管理接口 /v1/configs（应用配置库自带的五个接口：列表、查看、改值、历史、回滚）。
-
-★ 轮换周期、销毁等待天数、审计保留期是安全策略，归 KMS 管理员管，不进运营中心：
-  「全部密钥」只读能看，「全部密钥」Owner 能改。改动记在应用配置的修订历史里
-  （谁、什么时候、改成什么）。
-"""
-
 from __future__ import annotations
 
 from atlas_appconfig import AppConfig, ConfigRoutes, ConfigScope

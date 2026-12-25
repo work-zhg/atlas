@@ -1,5 +1,3 @@
-"""停机摘流：真的起一个 uvicorn 进程、发 SIGTERM，看外面看到什么。"""
-
 from __future__ import annotations
 
 import os
@@ -68,7 +66,6 @@ class Replica:
         self.until(lambda: self.get("/readyz") == 200, 15)
 
     def get(self, path: str) -> int | None:
-        """状态码；连不上（端口已经关了）为空。"""
         try:
             return httpx.get(self.url + path, timeout=5, trust_env=False).status_code
         except httpx.TransportError:
@@ -106,7 +103,6 @@ def start(tmp_path: Path) -> Iterator[Callable[[float], Replica]]:
 
 
 def test_keeps_serving_after_it_stops_being_ready(start: Callable[[float], Replica]) -> None:
-    """摘流要一会儿才传到各处：这几秒里新来的请求照常处理，之后才关端口。"""
     r = start(1.0)
     sent = time.monotonic()
     r.term()
@@ -130,9 +126,9 @@ def test_streams_end_and_running_requests_finish(start: Callable[[float], Replic
         frames = events.iter_bytes()
         next(frames)
         work = pool.submit(httpx.get, f"{r.url}/work?seconds=1", timeout=10, trust_env=False)
-        time.sleep(0.6)  # 等它发出去
+        time.sleep(0.6)
         r.term()
-        for _ in frames:  # 事件流自己结束，不用等到强制断开
+        for _ in frames:
             pass
     assert work.result(timeout=10).json() == {"done": True}
     assert "CLOSED" in r.output()
@@ -186,7 +182,6 @@ async def test_a_failing_callback_does_not_skip_the_rest() -> None:
 
 
 async def test_the_same_app_can_be_started_again() -> None:
-    """测试里同一个应用会起停几次：再起来时又是就绪的，上一次的回调不再调。"""
     drain, first, second = Drain(delay_s=0), [], []
     async with drain.running(lambda: first.append(1)):
         pass

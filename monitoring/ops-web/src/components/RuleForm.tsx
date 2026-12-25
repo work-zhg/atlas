@@ -23,7 +23,6 @@ const WORDS: [string, string][] = [
   [")", ")"],
 ];
 
-/** 第二块：多少算超。每条规则单独判断 */
 export function RuleForm({ draft: d, change, result, problems }: { draft: Draft; change: (part: Partial<Draft>) => void; result: Preview | null; problems: Problem[] }) {
   return (
     <div className={styles.form}>
@@ -45,7 +44,6 @@ export function RuleForm({ draft: d, change, result, problems }: { draft: Draft;
   );
 }
 
-/** 边写边问后端：翻成中文给人看，写错了说错在哪 */
 function useCheck(expression: string, values: Draft["values"]) {
   const { api, owner } = useMonitoring();
   const body = useDebounced(JSON.stringify({ expression, values }), 400);

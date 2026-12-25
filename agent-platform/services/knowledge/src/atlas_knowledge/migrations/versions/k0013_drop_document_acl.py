@@ -32,5 +32,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 删掉的标签回不来：降级后全部文档都是库内公开
     op.add_column("kb_document", sa.Column("acl", _JSON, nullable=True))

@@ -1,10 +1,3 @@
-"""SkillRepository：读写 skill、skill_version。
-
-★ 上传、发布时锁技能行（FOR UPDATE），审查、改状态时只锁版本行；运行时的查询结构性地只取已发布、
-  停用、下架的版本。
-★ 版本行按 skill_uuid 引用技能（关系 SkillVersion.skill 一起查出来，slug 从它来）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -20,7 +13,6 @@ from ..versions.status import VersionStatus
 
 __all__ = ["SkillRepository"]
 
-#: 列表只要这几列：文件清单和检查结果一个版本就可能几十 KB，误读会直接报错
 _SUMMARY = load_only(
     SkillVersion.uuid,
     SkillVersion.skill_uuid,
@@ -37,8 +29,6 @@ class SkillRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    # ── 技能
-
     async def skill(self, slug: str) -> Skill | None:
         return await self.session.scalar(select(Skill).where(Skill.slug == slug))
 
@@ -47,8 +37,6 @@ class SkillRepository:
 
     async def skills(self) -> list[Skill]:
         return list(await self.session.scalars(select(Skill).order_by(Skill.slug)))
-
-    # ── 版本
 
     async def by_upload(self, upload_id: UUID, *, lock: bool = False) -> SkillVersion:
         stmt = select(SkillVersion).where(SkillVersion.uuid == upload_id)
@@ -73,14 +61,12 @@ class SkillRepository:
         return row
 
     async def released(self, slug: str, version: int) -> SkillVersion:
-        """运行时看得见的一个版本（已发布、停用、下架）。"""
         row = await self.version(slug, version)
         if not row.runtime_visible:
             raise NotFound(f"技能 {slug} v{version} 不存在")
         return row
 
     async def released_many(self, refs: Iterable[tuple[str, int]]) -> list[SkillVersion]:
-        """运行时看得见的若干版本，一次查完；没有的（或只是待审查的上传）不在结果里。"""
         wanted = sorted(set(refs))
         if not wanted:
             return []
@@ -104,7 +90,6 @@ class SkillRepository:
         )
 
     async def same_content(self, skill: Skill, content_hash: str) -> int | None:
-        """和这个技能已发布的哪一版内容完全相同。"""
         return await self.session.scalar(
             select(SkillVersion.version).where(
                 SkillVersion.skill_uuid == skill.uuid,
@@ -122,7 +107,6 @@ class SkillRepository:
     async def versions(
         self, skill: Skill | None = None, *, runtime: bool = False
     ) -> list[SkillVersion]:
-        """一个技能（缺省 = 全部技能）的版本，按创建顺序。runtime：只要运行时看得见的。"""
         stmt = select(SkillVersion).order_by(SkillVersion.created_at, SkillVersion.id)
         if skill is not None:
             stmt = stmt.where(SkillVersion.skill_uuid == skill.uuid)
@@ -131,7 +115,6 @@ class SkillRepository:
         return list(await self.session.scalars(stmt))
 
     async def latest_released(self) -> list[SkillVersion]:
-        """每个技能版本号最大的一版（不管停没停用），只带列表要显示的几列。"""
         return list(
             await self.session.scalars(
                 select(SkillVersion)
@@ -143,7 +126,6 @@ class SkillRepository:
         )
 
     async def pending_uploads(self) -> list[SkillVersion]:
-        """等待审查的上传，一个技能最多一个，只带列表要显示的几列。"""
         return list(
             await self.session.scalars(
                 select(SkillVersion)
@@ -153,7 +135,6 @@ class SkillRepository:
         )
 
     async def skills_uploaded_by(self, user: str) -> set[UUID]:
-        """这个人上传过版本的技能（被拒的也算）。"""
         return set(
             await self.session.scalars(
                 select(SkillVersion.skill_uuid).where(SkillVersion.uploaded_by == user).distinct()
@@ -161,7 +142,6 @@ class SkillRepository:
         )
 
     async def numbers_by_slug(self, *, source: str) -> dict[str, list[int]]:
-        """这个来源的技能 → 有哪些版本号（从小到大）；还没有版本号的技能也在，列表为空。"""
         rows = await self.session.execute(
             select(Skill.slug, SkillVersion.version)
             .outerjoin(
@@ -186,7 +166,6 @@ class SkillRepository:
         )
 
     async def published_descriptions(self, except_skill: Skill | None) -> dict[str, str]:
-        """其它技能已发布的最新描述（描述冲突检查用）。"""
         stmt = (
             select(SkillVersion)
             .where(SkillVersion.status == VersionStatus.PUBLISHED)
@@ -194,4 +173,4 @@ class SkillRepository:
         )
         if except_skill is not None:
             stmt = stmt.where(SkillVersion.skill_uuid != except_skill.uuid)
-        return {r.slug: r.description for r in await self.session.scalars(stmt)}  # 后者覆盖 = 最新
+        return {r.slug: r.description for r in await self.session.scalars(stmt)}

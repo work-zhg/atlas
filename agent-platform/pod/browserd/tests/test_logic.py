@@ -1,5 +1,3 @@
-"""浏览器守护里不碰浏览器的部分：前后比较、站点匹配、cookie 形状、进程参数、命令行。"""
-
 from __future__ import annotations
 
 import json
@@ -22,11 +20,10 @@ def _c(domain: str, name: str, value: str) -> dict[str, str]:
 def test_site_diff_counts_new_and_changed_cookies_only() -> None:
     before = [_c(".taobao.com", "cna", "1"), _c(".tmall.com", "x", "1"), _c("ads.com", "id", "9")]
     after = [
-        _c(".taobao.com", "cna", "1"),  # 没变
-        _c(".taobao.com", "cookie2", "new"),  # 新增
-        _c("login.taobao.com", "_tb_token_", "t"),  # 新增
-        _c(".tmall.com", "x", "2"),  # 变了
-        # ads.com 的被删了（退出登录那种）：不算
+        _c(".taobao.com", "cna", "1"),
+        _c(".taobao.com", "cookie2", "new"),
+        _c("login.taobao.com", "_tb_token_", "t"),
+        _c(".tmall.com", "x", "2"),
     ]
     assert SiteDiff.changed(before, after) == ["login.taobao.com", "taobao.com", "tmall.com"]
     assert SiteDiff.changed([], [_c("a.com", "n", "v")]) == ["a.com"]
@@ -74,13 +71,11 @@ def test_process_spec(tmp_path: Path) -> None:
     assert f"--user-data-dir={tmp_path / 'profile'}" in args
     ws = spec.websockify()
     assert ws is not None and "BasicHTTPAuth" in ws and "atlas:k3y" in ws
-    # 没有画面口令就不开画面
     assert ProcessSpec(paths=Paths(tmp_path), view_key=None, chromium="c").websockify() is None
     assert "ATLAS_BROWSER_VIEW_KEY" not in spec.env()
 
 
 def test_device_spec_listens_on_unix_sockets_and_keeps_chrome_sandbox(tmp_path: Path) -> None:
-    """电脑上：画面服务只听守护目录里的 Unix 套接字，不开 websockify；Chrome 的沙盒照常开着。"""
     spec = ProcessSpec(
         paths=Paths(tmp_path),
         view_key=None,
@@ -99,7 +94,6 @@ def test_device_spec_listens_on_unix_sockets_and_keeps_chrome_sandbox(tmp_path: 
 
 
 def test_screen_is_split_into_slots_each_with_its_own_view(tmp_path: Path) -> None:
-    """屏幕横排 3 块；每块一个 x11vnc 只截自己那块；websockify 按 token 转到那块。"""
     spec = ProcessSpec(paths=Paths(tmp_path), view_key="k3y", slots=3, chromium="c")
     assert spec.xvfb()[spec.xvfb().index("-screen") + 2] == "5760x1080x24"
     assert "--window-size=1920,1080" in spec.chromium_args()
@@ -120,17 +114,15 @@ def test_screen_is_split_into_slots_each_with_its_own_view(tmp_path: Path) -> No
 def test_screen_table_gives_each_conversation_its_own_slot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """对话各占一块、再要还是同一块；只查不分；满了让出最久没用的那块。"""
     clock = iter(range(100))
     monkeypatch.setattr("atlas_browserd.screens.time.time", lambda: next(clock))
     table = ScreenTable(Paths(tmp_path), slots=2)
     assert table.find("A") is None
     a, b = table.acquire("A"), table.acquire("B")
     assert {a.index, b.index} == {0, 1}
-    assert table.acquire("A") == a  # A 刚用过，B 成了最久没用的
+    assert table.acquire("A") == a
     c = table.acquire("C")
     assert c == b and table.find("B") is None and table.find("A") == a
-    # 块数改小了：超出的记录作废
     assert ScreenTable(Paths(tmp_path), slots=1).find("C") is None
 
 
@@ -157,7 +149,6 @@ def test_failed_command_reports_the_reason_as_json(capsys: pytest.CaptureFixture
 def test_clipboard_moves_text_through_files_and_removes_the_pasted_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """粘贴的常常是密码：放进剪贴板后文件就删掉；复制的写成 0600 的文件。中文原样进出。"""
     from atlas_browserd import clipboard
 
     board: dict[str, str] = {}
@@ -177,7 +168,6 @@ def test_clipboard_moves_text_through_files_and_removes_the_pasted_one(
 
 
 def test_popup_keeper_moves_popups_into_the_openers_slot() -> None:
-    """弹窗开在第 0 块、弹出它的窗口在第 2 块：挪到第 2 块（大小不超过一块）；新标签页不动。"""
     import asyncio
 
     from atlas_browserd.windows import PopupKeeper
@@ -205,14 +195,10 @@ def test_popup_keeper_moves_popups_into_the_openers_slot() -> None:
     assert cdp.moved == [(8, {"left": 3840, "top": 0, "width": 1920, "height": 600})]
 
 
-# ---------------------------------------------------------------------------- computer use
-
-
 def test_coordinates_map_into_the_conversation_block_only() -> None:
     from atlas_browserd.screen import CoordinateMap, OutOfBlock
 
     block = CoordinateMap(Slot(1))
-    # 设计稿的算例：(750, 257) → (1920 + 750 × 1.5, 257 × 1.5)
     assert block.to_screen(750, 257) == (3045, 386)
     assert block.to_screen(0, 0) == (1920, 0)
     for x, y in ((1280, 10), (-1, 10), (10, 720), (10, -0.5)):
@@ -239,7 +225,6 @@ def test_screen_actions_parse_from_the_command_line() -> None:
 
 
 def test_screen_desk_refuses_out_of_block_before_touching_input(tmp_path: Path) -> None:
-    """越界的坐标在排队、置前、动键鼠之前就拒绝。"""
     from atlas_browserd.screen import OutOfBlock, ScreenDesk
 
     class Boom:
@@ -263,7 +248,7 @@ def test_profile_never_offers_to_translate_and_downloads_without_asking(tmp_path
     from atlas_browserd.supervisor import quiet_profile
 
     paths, downloads = Paths(tmp_path), tmp_path / "Downloads"
-    quiet_profile(paths, downloads)  # 新 profile：先写一份
+    quiet_profile(paths, downloads)
     prefs = tmp_path / "profile" / "Default" / "Preferences"
     wanted = {
         "translate": {"enabled": False},
@@ -277,15 +262,13 @@ def test_profile_never_offers_to_translate_and_downloads_without_asking(tmp_path
     assert json.loads(prefs.read_text()) == wanted
     assert downloads.is_dir()
     prefs.write_text(json.dumps({"translate": {"enabled": True}, "profile": {"name": "x"}}))
-    quiet_profile(paths, downloads)  # 已有的：只改这几项
+    quiet_profile(paths, downloads)
     data = json.loads(prefs.read_text())
     assert data["profile"]["name"] == "x" and data["translate"] == {"enabled": False}
     assert data["profile"]["default_content_setting_values"] == {"automatic_downloads": 1}
 
 
 class _FakeXdotool:
-    """记下 xdotool 的调用；getmouselocation 报当前位置，mousemove 改位置。"""
-
     def __init__(self, at: tuple[int, int] = (0, 0), *, hang: str = "") -> None:
         self.at, self.calls, self.hang = at, [], hang
 
@@ -312,14 +295,13 @@ def _moves(fake: _FakeXdotool) -> list[list[str]]:
 def test_tapping_the_same_spot_twice_does_not_wait_for_a_move(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """鼠标已经在目标上时 mousemove --sync 等不到移动事件、卡满超时：已经在那儿就不挪。"""
     from atlas_browserd import screen
 
     fake = _FakeXdotool()
     monkeypatch.setattr(screen.subprocess, "run", fake)
     xinput = screen.XInput()
     xinput.click(1310, 440)
-    xinput.click(1310, 440)  # 「再点一次即可下载」
+    xinput.click(1310, 440)
     xinput.scroll(1310, 440, "down", 3)
     assert len(_moves(fake)) == 1
     assert sum(c[0] == "click" for c in fake.calls) == 3
@@ -330,13 +312,12 @@ def test_a_short_drag_never_moves_onto_the_spot_it_is_on(monkeypatch: pytest.Mon
 
     fake = _FakeXdotool()
     monkeypatch.setattr(screen.subprocess, "run", fake)
-    screen.XInput().drag((100, 100), (103, 100))  # 12 步挪 3 个像素：相邻几步落在同一点
+    screen.XInput().drag((100, 100), (103, 100))
     targets = [tuple(c[-2:]) for c in _moves(fake)]
     assert targets == [("100", "100"), ("101", "100"), ("102", "100"), ("103", "100")]
 
 
 def test_a_stuck_xdotool_is_reported_as_a_plain_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """超时报成普通的失败（browser 命令打一行原因），不让 Traceback 出现在模型看的输出里。"""
     from atlas_browserd import screen
 
     monkeypatch.setattr(screen.subprocess, "run", _FakeXdotool(hang="click"))
@@ -370,7 +351,7 @@ def test_downloads_say_what_finished_what_is_stuck_and_what_is_an_error_page(
     assert found["next.mp3.crdownload"].state == "下载中"
     assert "错误页" in found["圣诞星-周杰伦.mp3"].note
     text = describe(scan(tmp_path, now=now), tmp_path)
-    assert text.index("next.mp3") < text.index("M500002")  # 新的在前
+    assert text.index("next.mp3") < text.index("M500002")
 
 
 def test_waiting_for_downloads_stops_once_nothing_is_growing(tmp_path: Path) -> None:
@@ -385,7 +366,7 @@ def test_waiting_for_downloads_stops_once_nothing_is_growing(tmp_path: Path) -> 
 
     def sleep(seconds: float) -> None:
         clock[0] += seconds
-        if clock[0] >= 106:  # 下完了：改名成正式文件
+        if clock[0] >= 106:
             part.rename(tmp_path / "a.mp3")
 
     files, waited = wait(60, tmp_path, clock=lambda: clock[0], sleep=sleep)

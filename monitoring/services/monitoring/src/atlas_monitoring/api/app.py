@@ -1,11 +1,3 @@
-"""监控告警服务：运营接口（/ops/v1，运营中心签名）和 Alertmanager 转告警的入口（/internal/alerts）。
-
-没有给浏览器直接用的接口，不经 API 网关：页面是监控告警的运营应用（monitoring/ops-web），接口经
-运营中心转发，人的登录、权限在那里判。
-
-★ 没有企业的创建、删除（和设备网关一样只挂系统参数、系统任务）：这里没有一张表按企业分。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -33,7 +25,6 @@ __all__ = ["create_app"]
 def create_app(
     *, settings: MonitoringSettings | None = None, monitoring: Monitoring | None = None
 ) -> FastAPI:
-    """monitoring 可注入（测试）。"""
     settings = settings or get_settings()
     drain = Drain()
     m = monitoring or Monitoring.build(settings)
@@ -41,7 +32,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await m.config.register()
-        # settings.py 的 param 字段：读库里的值，之后跟着运营中心的修改刷新
         live = ServiceParams(settings, m.config)
         await live.start()
         await m.channels.ensure_fixed()
@@ -74,6 +64,5 @@ def create_app(
     app.include_router(ops)
     app.include_router(AlertHook(m.alerts, settings.alert_token).router)
 
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
     return app

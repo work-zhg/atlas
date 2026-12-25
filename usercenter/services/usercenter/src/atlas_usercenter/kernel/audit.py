@@ -1,8 +1,3 @@
-"""审计事件：只追加，与业务写入同一事务提交（总体设计 §11）。
-
-★ detail 里不放密码、Secret；邮箱 / 手机由调用方脱敏后再传。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -17,13 +12,6 @@ __all__ = ["Actor", "mask_email", "mask_phone", "record"]
 
 
 class Actor:
-    """操作人：管理台用户、接入应用、运营中心或系统。
-
-    接入应用经内网请求头调用时，on_behalf = 请求头 X-Uid（谁在用），写进审计 detail.uid。
-    运营中心经运营接口调用时，uuid = 运营账号（不是任何租户里的人），detail 里记运营人员的名字
-    和运营中心的租户操作，两边的审计能对上。
-    """
-
     def __init__(
         self,
         kind: str,

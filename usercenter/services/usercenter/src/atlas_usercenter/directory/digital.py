@@ -1,12 +1,3 @@
-"""数字员工（数字员工设计 §3–§4）：接入应用经开放接口创建、维护，一个 Agent 一个。
-
-★ 生命周期跟随来源应用里的对象（Atlas 的 Agent），所以只有**来源应用**能改、停用、启用；
-  其他应用只读。管理台只能停用 / 启用（紧急止血）。
-★ 创建幂等：(租户, 来源应用, external_ref) 已有就返回已有的 —— 来源应用建一半退出、重试时
-  拿到同一个 uid，不会重复。
-★ 没有部门、没有邮箱、没有凭据：不进组织树、不能登录。
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -26,8 +17,6 @@ from .ports import AppAccess
 
 __all__ = ["DigitalEmployeeService", "digital_view"]
 
-#: 账号 = dw- + 10 位短码：全局唯一、稳定；不用 Agent 名（会重名、会改名）。
-#: ★ 人的账号不允许出现「-」，两者不会撞
 _ACCOUNT_PREFIX = "dw-"
 _ALPHABET = string.ascii_lowercase + string.digits
 _NAME_MAX = 32
@@ -65,8 +54,6 @@ class DigitalEmployeeService:
         self.actor = actor
         self.access = access
 
-    # ───────────────────────────── 读
-
     async def get(self, uuid: UUID) -> User:
         u = (
             await self.session.execute(
@@ -88,8 +75,6 @@ class DigitalEmployeeService:
             )
         ).scalar_one_or_none()
 
-    # ───────────────────────────── 写（只限来源应用）
-
     async def ensure(
         self,
         app: App,
@@ -99,7 +84,6 @@ class DigitalEmployeeService:
         owner_uuid: UUID,
         description: str | None = None,
     ) -> tuple[User, bool]:
-        """→ (数字员工, 是否新建)。"""
         ref = require_text(external_ref, "external_ref", "外部引用", 64)
         existing = await self.find(app, ref)
         if existing is not None:
@@ -166,7 +150,6 @@ class DigitalEmployeeService:
         return user
 
     async def set_status(self, app: App, uuid: UUID, status: str) -> User:
-        """来源对象归档 → 停用（之后所有判定为无权限）；恢复 → 启用，授权原样还在。"""
         user = await self._own(app, uuid)
         if user.status == status:
             return user
@@ -183,8 +166,6 @@ class DigitalEmployeeService:
         await self.session.flush()
         return user
 
-    # ───────────────────────────── 内部
-
     async def _own(self, app: App, uuid: UUID) -> User:
         user = await self.get(uuid)
         if user.source_app_uuid != app.uuid:
@@ -192,7 +173,6 @@ class DigitalEmployeeService:
         return user
 
     async def _owner(self, app: App, owner_uuid: UUID) -> User:
-        """负责人：未停用的人，且在调用应用的可访问范围内。"""
         owner = (
             await self.session.execute(select(User).where(User.uuid == owner_uuid))
         ).scalar_one_or_none()
@@ -211,11 +191,10 @@ class DigitalEmployeeService:
             account = _ACCOUNT_PREFIX + "".join(secrets.choice(_ALPHABET) for _ in range(10))
             if not await self.session.scalar(select(User.uuid).where(User.account == account)):
                 return account
-        raise RuntimeError("生成数字员工账号连续冲突")  # 36^10 的空间里不会发生
+        raise RuntimeError("生成数字员工账号连续冲突")
 
 
 def _name(raw: str | None) -> str:
-    """姓名列 32 字：来源应用给的名字（如「🤖 」+ Agent 名）超长时截断，而不是让创建失败。"""
     v = (raw or "").strip()
     if not v:
         raise Invalid("VALIDATION_FAILED", "请填写名称", field="name")

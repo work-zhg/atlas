@@ -1,5 +1,3 @@
-/** 记忆里的时间都是 UTC 的 ISO 串：按浏览器本地时区显示。 */
-
 export function localDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);

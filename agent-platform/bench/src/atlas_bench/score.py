@@ -1,9 +1,3 @@
-"""判分（可离线重跑）：读运行目录的原始结果 → 逐题分数 + 汇总。
-
-scores/<数据集>/<平台>__<配置>.jsonl   逐题：检索指标、各次生成的判分、错题归因
-summary.json                           每个（数据集, 平台, 配置）的指标估计（含置信区间）
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +21,6 @@ __all__ = ["load_rows", "score_run"]
 
 
 def load_rows(path: Path, wanted: set[str]) -> dict[str, dict[str, Any]]:
-    """每题取最后一条成功的结果（断点续跑时失败的行会被后来的成功行覆盖）。"""
     rows: dict[str, dict[str, Any]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
@@ -65,7 +58,6 @@ async def score_run(
         questions: dict[str, Question] = {
             q.id: q for q in ds.questions if q.id in set(ds_info["questions"])
         }
-        # ★ 按实验配置里的顺序（第一个配置是配对比较的基线），不按文件名排序
         order = [f"{p.adapter}__{v}.jsonl" for p in cfg.platforms for v in p.variants]
         files = [run_dir / "raw" / ds_name / name for name in order]
         for raw in [f for f in files if f.exists()]:

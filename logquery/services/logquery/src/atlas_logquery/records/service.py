@@ -1,8 +1,3 @@
-"""QueryRecords：记一笔、翻记录、清太久以前的。
-
-★ 先记再查：查询慢、日志库出错，也看得出有人查过；查成了再补上行数。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable

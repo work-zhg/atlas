@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 知识集列表（doc/design/knowledge-set-design.html）。智能体按知识集用知识：建智能体时选知识集，
- * 看到的介绍由知识集的维护人写。知识库都建在知识集里。
- */
 import { App, Button, Form, Input, Modal, Select, Skeleton, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -47,12 +43,10 @@ export function KnowledgeListPage() {
   const [creating, setCreating] = useState(false);
   const [uploadPick, setUploadPick] = useState(false);
   const { data, isPending, isLoadingError, error, refetch } = useKnowledgeSets();
-  // 同一个搜索框也按文件名找文档（跨库，后端查）：知识集只是目录，要找的往往是那份文件
   const query = useDebounced(keyword.trim(), 300);
   const found = useDocumentSearch(query);
   const docs = query ? (found.data?.data ?? []) : [];
 
-  // 知识集是几十的量级：本地筛选、搜索、排序
   const list = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
     const rows = (data?.data ?? []).filter(
@@ -80,7 +74,6 @@ export function KnowledgeListPage() {
                 <Button icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
                   新建知识集
                 </Button>
-                {/* 最常做的事：把一份文件放进知识库。选好放哪个库，直接到那个库的上传 */}
                 <Button type="primary" icon={<Icon name="upload" size={14} />} onClick={() => setUploadPick(true)}>
                   上传文档
                 </Button>
@@ -258,10 +251,8 @@ export function DescriptionLabel() {
   );
 }
 
-/** 上次传到哪个库：下次默认选它 */
 const LAST_UPLOAD = "atlas.kb.lastUpload";
 
-/** 「上传文档」：选放到哪个库（默认上次那个），然后到那个库里上传（分段设置、重复提醒都在那边） */
 function UploadTargetModal({ sets, onClose }: { sets: KnowledgeSet[]; onClose: () => void }) {
   const router = useRouter();
   const datasets = useWritableDatasets();

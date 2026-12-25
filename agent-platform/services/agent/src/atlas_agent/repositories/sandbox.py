@@ -1,10 +1,3 @@
-"""沙箱基座 · 生命周期的三张表（c4-model/agent/sandbox/code-sandbox-base-lifecycle.html）。
-
-TemplateRepository         sandbox_template：每个模板的当前内容，按 code 取
-SandboxInstanceRepository  sandbox_instance：实例登记（令牌一起存），删沙箱时整行删除
-SandboxEventLog            sandbox_event：生命周期日志，只追加；实例删了日志还在
-"""
-
 from __future__ import annotations
 
 import builtins

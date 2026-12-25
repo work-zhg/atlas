@@ -1,10 +1,3 @@
-"""Redis 里的两张表：在线表（PresenceTable）、会话登记（BindingStore）。
-
-★ 多个网关实例共享；都带过期：实例崩溃时它写的在线条目自己消失，没人用的会话登记最终被清掉。
-★ 丢了怎么补回来（Redis 主从切换可能丢掉最后一瞬间的写入）：在线条目由连着设备的那个实例在下一次
-  心跳时补写；会话登记由 Agent 服务下一轮重新登记，当轮的代理调用回「令牌失效」。
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,8 +19,6 @@ _SESSION = "devicegw:session:{}"
 _TOKEN = "devicegw:token:{}"
 _DEVICE = "devicegw:device:{}"
 
-#: 心跳：是这条连接写的就续期；条目没了、或是更早的一条连接写的，就（重新）写上自己。
-#: 已经指向一条更新的连接 → 0：这条连接被取代了，谁先心跳都不会把新的盖回去
 _KEEP = """
 local v = redis.call('GET', KEYS[1])
 if v then
@@ -43,7 +34,6 @@ end
 redis.call('SET', KEYS[1], ARGV[4], 'EX', ARGV[2])
 return 1
 """
-#: 只删这条连接写的：设备换到别的实例重连后，旧实例的清理不能动新条目
 _DROP_IF_MINE = """
 local v = redis.call('GET', KEYS[1])
 if v and cjson.decode(v)['link'] == ARGV[1] then
@@ -67,18 +57,12 @@ class PresenceRow(TypedDict):
 
 @dataclass(frozen=True)
 class Presence:
-    """在线表里的一条。Agent 服务按 instance 直接连这个网关实例，网关实例之间不转发。"""
-
     device: str
     owner: str
     name: str
-    #: 本实例的内部地址
     instance: str
-    #: 哪一条连接写的：续期、删除都只认自己那条
     link: str
     connected_at: float
-    #: 连接器连上时的报告（系统、版本、装了哪些 CLI、本机允许的目录、浏览器组件）。网关不解读，
-    #: 原样给 Agent 服务
     report: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> PresenceRow:
@@ -90,8 +74,6 @@ class Presence:
 
 
 class PresenceTable:
-    """设备 → Presence。"""
-
     def __init__(self, redis: Any, ttl_s: int, *, scripts: ScriptRegistry | None = None) -> None:
         self._redis = redis
         self._ttl = ttl_s
@@ -111,7 +93,6 @@ class PresenceTable:
         )
 
     async def keep(self, presence: Presence) -> bool:
-        """心跳：续期；登记丢了就补写。→ 假：这台设备已经有一条更新的连接（可能在别的实例上）。"""
         key = _PRESENCE.format(presence.device)
         connected_at = repr(float(presence.connected_at))
         args = (presence.link, self._ttl, connected_at, json.dumps(presence.to_json()))
@@ -127,7 +108,6 @@ class PresenceTable:
         return (await self.get_many([device])).get(device)
 
     async def get_many(self, devices: Sequence[str]) -> dict[str, Presence]:
-        """一次查完；不在线的不在结果里。"""
         wanted = list(dict.fromkeys(devices))
         if not wanted:
             return {}
@@ -150,8 +130,6 @@ class PresenceTable:
 
 
 class BindingStore:
-    """会话登记：按会话、按令牌摘要、按设备三个索引。"""
-
     def __init__(self, redis: Any, ttl_s: int) -> None:
         self._redis = redis
         self._ttl = ttl_s
@@ -174,7 +152,6 @@ class BindingStore:
         if thread is None:
             return None
         binding = await self.by_thread(thread.decode() if isinstance(thread, bytes) else thread)
-        # 令牌换过（会话被作废后重新登记）：旧令牌的索引指向的已不是它
         if binding is None or binding.token.hash != token_hash:
             return None
         return binding

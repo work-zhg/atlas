@@ -1,9 +1,3 @@
-"""用户中心测试夹具。
-
-★ 不连数据库：mock_pg 顶替 asyncpg 这一层，表放在内存里。业务代码、ORM、租户过滤都照常走。
-★ 每个用例前清空全部表、同步内置应用、建好第一个企业和它的超级管理员。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -28,11 +22,8 @@ def _forget() -> None:
 @pytest.fixture(autouse=True)
 async def _clean(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     monkeypatch.setenv("ATLAS_UC_DATABASE_URL", mock_pg.URL)
-    # 运营接口的签名密钥（uc_testkit.OpsClient 用同一把）
     monkeypatch.setenv("ATLAS_UC_OPS_API_KEY", OPS_KEY)
-    # 测试客户端直接访问 /api/…（没有网关的 /uc 前缀）：刷新令牌的 Cookie 路径也不带前缀
     monkeypatch.setenv("ATLAS_UC_COOKIE_PATH_PREFIX", "")
-    # 密码哈希故意做得慢；用例里只要算法对，不要慢
     monkeypatch.setattr(
         security, "_hasher", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
     )

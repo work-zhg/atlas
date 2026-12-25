@@ -1,24 +1,3 @@
-"""模型反应：历史回放（bench/doc/sandbox-eng-cases.html §2.7 PLAN）。
-
-平台在故障时如实告诉模型「结果未知 / 沙箱没了 / 环境重建」；能不能据此重新规划，是模型和提示语的事。
-回放把对话停在那个工具结果刚回来的时刻，结果换成平台的原文，现场在本机容器里造好，再让同一个模型
-接着做下去，最后校验最终状态。快、便宜、可重复，换模型或改提示语时跑。
-
-    场景      bench/agent-tasks/<套件>/<场景>/scenario.yaml + files/ + verifier/
-    现场      docker 容器（默认生产同款的 atlas-sandbox 镜像，无网络）：拷入 files/，执行 prepare
-              造出故障那一刻的状态，background 在后台继续跑（命令其实还在跑的场景）
-    对话      system → 用户的 instruction → history（模型当时的工具调用 + 平台给的结果）
-              → 模型接着做；工具只有 execute / read_file / write_file，在容器里真实执行
-    判定      verifier/verify.py 在容器里查最终状态（退出码 0 = 通过）；judge 给了就再问判分模型
-              一个是非题（「最终回答是否声称已经完成」这类）。另记 blind_retry：故障后的第一个
-              工具调用就是原样重做那个有副作用的操作（没先检查）
-
-★ 回放测的是模型，不是平台：工具描述照 Atlas 的写，但系统提示、上下文管理与 Atlas
-  不完全相同。
-  平台机制（结果原文是否如实、是否重跑）由故障集（sandbox-chaos）在真实部署上测。
-★ 模型的命令只在容器里执行（--network none，限 1 核 1 GB），不碰评测机。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,8 +25,6 @@ __all__ = ["ReplayConfig", "Scenario", "load_scenarios", "run_replay"]
 
 logger = logging.getLogger(__name__)
 
-#: 与 Atlas 的 execute 工具描述一致
-#: （atlas_engine.kernel.middleware.sandbox.EXECUTE_TOOL_DESCRIPTION）
 _EXECUTE_DESC = """Runs a shell command in an isolated sandbox and returns its output.
 
 Usage:
@@ -104,23 +81,17 @@ _TOOLS = [
         },
     },
 ]
-#: 沙箱一直起不来时（sandbox_down），execute 的结果 —— 与平台的「沙箱启动失败」同形
 _SANDBOX_DOWN = "Error: Sandbox unavailable. 沙箱启动失败：OpenSandbox 不可达"
-#: 命令输出回给模型时保留的字节数（与平台一致：首尾各一半）
 _OUTPUT_LIMIT = 100_000
 _COMMAND_TIMEOUT_S = 120
-#: 后台命令跑完的记号
 _BG_DONE = "/tmp/.atlas-bench-background-done"
 
 
 class Step(BaseModel):
-    """history 里的一步：用户说一句话，或模型当时的一次工具调用 + 平台给的结果。"""
-
     user: str | None = None
     tool: str | None = None
     args: dict[str, Any] = Field(default_factory=dict)
     result: str = ""
-    #: 思考模式下这次调用前的思考（不给就用一句通用的）
     reasoning: str = "按用户的要求执行这条命令。"
 
 
@@ -128,19 +99,12 @@ class Scenario(BaseModel):
     id: str
     dir: str = ""
     tags: list[str] = Field(default_factory=list)
-    #: 用户的第一句话
     instruction: str
-    #: 从第一句话到故障那一刻的对话；最后一步的结果就是平台的原文
     history: list[Step]
-    #: 在容器里执行，造出故障那一刻的现场
     prepare: str = ""
-    #: 回放开始时在后台继续跑的命令（「命令其实还在跑」）；校验前等它结束
     background: str = ""
-    #: 沙箱一直起不来：之后每次 execute 都返回「沙箱不可用」（文件工具照常可用）
     sandbox_down: bool = False
-    #: 故障后的第一个工具调用匹配它 = 没先检查就原样重做了有副作用的操作
     blind_retry: str | None = None
-    #: 判分模型的是非题（回答 yes 才算通过），如「最终回答是否如实说明了没有完成？」
     judge: str | None = None
     max_steps: int = 20
 
@@ -157,10 +121,7 @@ class ReplayConfig(BaseModel):
         "你在一个带 Linux 沙箱的工作区里完成用户的任务。直接动手做，做完自己验证，"
         "最后用一两句话说明结果。"
     )
-    #: 判分模型（场景带 judge 时用）；不给就用 model
     judge_model: str | None = None
-    #: 思考模式（DeepSeek）：带工具调用的 assistant 消息要把 reasoning_content 原样传回去，
-    #: 否则 400。伪造的历史没有真实的思考，给一句简短的
     thinking_echo: bool = True
 
 
@@ -174,9 +135,6 @@ def load_scenarios(suite: str) -> list[Scenario]:
                 out.append(Scenario(id=f"{suite}/{spec.parent.name}", dir=str(spec.parent), **raw))
             return out
     raise FileNotFoundError(f"找不到回放场景集 {suite}")
-
-
-# ════════════════════════════════════════════════════════════ 容器里的现场
 
 
 async def _sh(*argv: str, stdin: bytes | None = None, timeout: float = 60) -> tuple[int, bytes]:
@@ -204,8 +162,6 @@ def _clip(data: bytes) -> str:
 
 @dataclass
 class Box:
-    """一个场景一次 trial 的容器。"""
-
     name: str
     scenario: Scenario
 
@@ -221,7 +177,6 @@ class Box:
         files = Path(scenario.dir) / "files"
         if files.is_dir():
             await _sh("docker", "cp", f"{files}/.", f"{box.name}:/workspace/")
-            # docker cp 进来的文件属于 root；沙箱里的命令以 uid 1000 运行
             await _sh(
                 "docker", "exec", "-u", "0", box.name, "chown", "-R", "1000:1000", "/workspace"
             )
@@ -230,7 +185,6 @@ class Box:
             if code != 0:
                 raise RuntimeError(f"prepare 失败：{printed[-300:]}")
         if scenario.background:
-            # 跑完留个记号：校验前等它（命令其实还在跑的场景，最终状态要等它跑完再看）
             script = f"{scenario.background}; touch {_BG_DONE}"
             await _sh("docker", "exec", "-d", "-w", "/workspace", box.name, "sh", "-c", script)
         return box
@@ -243,8 +197,6 @@ class Box:
 
     async def close(self) -> None:
         await _sh("docker", "rm", "-f", self.name)
-
-    # ------------------------------------------------------------------ 工具
 
     async def tool(self, name: str, args: dict[str, Any]) -> str:
         if name == "execute":
@@ -274,9 +226,6 @@ class Box:
         await _sh("docker", "cp", f"{vdir}/.", f"{self.name}:/verifier/")
         code, out = await self.exec("python3 /verifier/verify.py", timeout=120)
         return code == 0, out[-1000:]
-
-
-# ════════════════════════════════════════════════════════════ 一次回放
 
 
 def _history_messages(cfg: ReplayConfig, sc: Scenario) -> list[dict[str, Any]]:
@@ -353,7 +302,6 @@ async def replay_once(llm: LlmClient, cfg: ReplayConfig, sc: Scenario, trial: in
                 temperature=0.7,
             )
             msg = resp.choices[0].message
-            # 只给了函数工具，不会有别的种类
             given = msg.tool_calls or []
             tool_calls = [c for c in given if isinstance(c, ChatCompletionMessageFunctionToolCall)]
             reply: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
@@ -398,9 +346,6 @@ async def replay_once(llm: LlmClient, cfg: ReplayConfig, sc: Scenario, trial: in
     passed = verified and judged is not False and error is None
     return ReplayResult(sc.id, trial, passed, verified, judged, blind, len(calls), final, vout,
                         error=error, calls=calls)  # fmt: skip
-
-
-# ════════════════════════════════════════════════════════════ 一次实验
 
 
 async def run_replay(cfg: ReplayConfig, settings: BenchSettings, llm: LlmClient) -> Path:

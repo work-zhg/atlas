@@ -1,5 +1,3 @@
-"""HTTP 面：认证、上传、运行时视角的可见性。（MCP 注册表已迁到 MCP 网关。）"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -34,15 +32,11 @@ def _upload(client: httpx.AsyncClient, files: dict[str, bytes], *, user: str = "
 
 
 async def _release(client: httpx.AsyncClient, files: dict[str, bytes]) -> dict:  # type: ignore[type-arg]
-    """上传 + 另一个人审核通过（租户的技能一律经审核人）。"""
     upload = (await _upload(client, files)).json()
     approve = f"/api/v1/skill-uploads/{upload['id']}/approve"
     resp = await client.post(approve, json={"note": "ok"}, headers={"X-Uid": "bob"})
     assert resp.status_code == 200, resp.text
     return resp.json()  # type: ignore[no-any-return]
-
-
-# ───────────────────────────────────────────── 技能
 
 
 async def test_upload_publish_and_runtime_view(client: httpx.AsyncClient) -> None:
@@ -64,7 +58,6 @@ async def test_upload_publish_and_runtime_view(client: httpx.AsyncClient) -> Non
 
 
 async def test_versions_batch(client: httpx.AsyncClient) -> None:
-    """按 (slug, 版本) 一次取多个：查库次数不随个数增长；没有的、待审查的不在结果里。"""
     for name in ("demo", "one", "two", "three"):
         await _release(client, skill_files(name=name))
     await _upload(client, skill_files(name="draft"))
@@ -106,10 +99,8 @@ async def test_review_flow_over_http(client: httpx.AsyncClient) -> None:
     resp = await _upload(client, skill_files(extra={"scripts/a.sh": b"#!/bin/sh\necho hi\n"}))
     upload = resp.json()
     assert upload["status"] == "pending_review"
-    # 运行时看不到待审查的上传
     assert (await client.get("/internal/skills/demo/versions/1")).status_code == 404
     assert (await client.get("/internal/skills/catalog")).json() == []
-    # 审查人能看包内文件
     script = await client.get(f"/api/v1/skill-uploads/{upload['id']}/files/scripts/a.sh")
     assert script.text.startswith("#!/bin/sh")
 
@@ -144,8 +135,6 @@ async def test_status_actions(client: httpx.AsyncClient) -> None:
 
 
 async def test_internal_needs_no_token(client: httpx.AsyncClient) -> None:
-    """内网免令牌（内网身份传递 §3）：/internal 只在内网可达（网关 404），不再校验服务间令牌。
-    但要带租户：漏了 X-Tenant-Id 的调用方要尽早暴露。"""
     ok = await client.get("/internal/skills/catalog", headers={"X-Caller-App": "atlas"})
     assert ok.status_code == 200
     bare = httpx.AsyncClient(transport=client._transport, base_url="http://skill")

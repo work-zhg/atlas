@@ -1,10 +1,3 @@
-"""内存里的 MinIO：账号、策略、一层一层的文件名，刚好够 atlas_accounts 和它的测试用。
-
-代替 minio 的两个客户端（管理用的 MinioAdmin、读写用的 Minio）。每个请求都照挂着的策略判断许不许：
-禁止的压过允许的，没提到的不许。没见过的条件直接报错，不猜。
-★ 管不到的：策略在真的 MinIO 里收不收、它对规则的理解和这里是不是一样。
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,12 +34,10 @@ class Server:
     buckets: dict[str, dict[str, bytes]] = field(default_factory=dict)
 
     def admin(self, *, credentials: Provider, **_: Any) -> Admin:
-        """代替 MinioAdmin(…)。"""
         login = credentials.retrieve()
         return Admin(self, login.access_key, login.secret_key)
 
     def client(self, username: str, password: str) -> Client:
-        """代替 Minio(…)。"""
         return Client(self, username, password)
 
     def knows(self, username: str, password: str) -> bool:
@@ -70,13 +61,11 @@ class Server:
 
 
 def _like(pattern: str, value: str) -> bool:
-    """策略里的通配只有 * 和 ?，* 也跨目录。"""
     regex = re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".")
     return re.fullmatch(regex, value, re.DOTALL) is not None
 
 
 def _holds(condition: dict[str, dict[str, list[str]]], context: dict[str, str]) -> bool:
-    """每一条都要满足；一条里的几个值满足一个就行。"""
     same = {"StringLike": _like, "StringEquals": str.__eq__}
     return all(
         any(same[operator](wanted, context[key.removeprefix("s3:")]) for wanted in values)
@@ -107,7 +96,6 @@ class Admin:
         return json.dumps({"AccountName": self._username})
 
     def user_add(self, name: str, password: str) -> None:
-        """已有的换口令、启用，挂着的策略不动。"""
         users = self._enter().users
         users[name] = User(password, policy=users[name].policy if name in users else None)
 
@@ -128,7 +116,6 @@ class Admin:
         policies = self._enter().policies
         if name not in policies:
             raise _admin_error("404", "XMinioAdminNoSuchPolicy")
-        # 真的会重排清单里的顺序
         rules = [{**r, "Action": sorted(r["Action"])} for r in policies[name]["Statement"]]
         return json.dumps({**policies[name], "Statement": rules[::-1]})
 
@@ -158,7 +145,6 @@ class Client:
     def get_object(self, bucket: str, key: str) -> BytesIO:
         files = self._bucket("s3:GetObject", bucket, key)
         if key not in files:
-            # 列不了这个名字的，不告诉它「没有」
             told = self._allowed("s3:ListBucket", bucket, prefix=key, delimiter="")
             raise _s3_error("NoSuchKey" if told else "AccessDenied", bucket, key)
         return BytesIO(files[key])
@@ -174,7 +160,7 @@ class Client:
         if not self._allowed("s3:ListBucket", bucket, prefix=prefix, delimiter=delimiter):
             raise _s3_error("AccessDenied", bucket, prefix)
         found = {k for k in self._server.buckets[bucket] if k.startswith(prefix)}
-        if not recursive:  # 下一层的目录只给一个名字，带着末尾的斜杠
+        if not recursive:
             cut = len(prefix)
             found = {prefix + "".join(k[cut:].partition("/")[:2]) for k in found}
         return iter([Item(name) for name in sorted(found)])

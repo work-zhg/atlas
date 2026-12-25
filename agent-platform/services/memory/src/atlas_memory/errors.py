@@ -1,8 +1,3 @@
-"""领域错误。怎么翻译成响应见 atlas_servicekit.errors；会回哪些错误码登记在最后的 CATALOG。
-
-★ 客户端按 code 分支（例如目标主题已被拆分时按 details.catalog 重新选主题），不去匹配说明文字。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -26,8 +21,6 @@ __all__ = [
 
 
 class MemoryServiceError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
-
     default_code = "INVALID"
 
     def __init__(self, message: str, *, code: str | None = None, **details: Any) -> None:
@@ -60,25 +53,18 @@ class Conflict(MemoryServiceError):
 
 
 class TopicGone(Conflict):
-    """写入的目标主题已被拆分（或删除）：details 里带当前主题目录，客户端据此重新选择（§3.6）。"""
-
     default_code = "TOPIC_GONE"
 
 
 class VersionMismatch(Conflict):
-    """拆分提交时主题的版本号和客户端分组时看到的不一致：分组期间有新的写入（§3.6）。"""
-
     default_code = "VERSION_MISMATCH"
 
 
 class Unavailable(MemoryServiceError):
-    """依赖的服务（用户中心）暂不可用。打开数据权限开关的作用域此时一律拒绝（§3.7）。"""
-
     status_code = 503
     default_code = "UNAVAILABLE"
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         **FORWARDED_CODES,

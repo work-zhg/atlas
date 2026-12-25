@@ -1,13 +1,9 @@
-"""atlas_acp.v1 的手写辅助：能力位解读、从原始 update 读控制信号。"""
-
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
 from atlas_acp.v1 import AgentCaps, ToolStatus, tool_status, update_kind
-
-# ─────────────────────────── 能力位 ───────────────────────────
 
 
 def test_capabilities_absent_means_unsupported() -> None:
@@ -16,7 +12,6 @@ def test_capabilities_absent_means_unsupported() -> None:
 
 
 def test_session_capability_objects_mean_supported_even_when_empty() -> None:
-    """★ resume / close 是对象，出现即支持，{} 也算。"""
     caps = AgentCaps.from_raw(
         {"loadSession": True, "sessionCapabilities": {"resume": {}, "close": {}}}
     )
@@ -44,15 +39,11 @@ def test_mcp_and_prompt_capabilities() -> None:
 
 
 def test_malformed_capabilities_are_distrusted() -> None:
-    """能力位宁可少信：形状不对就当什么都不支持。"""
     assert AgentCaps.from_raw({"loadSession": "yes please"}) == AgentCaps()
 
 
 def test_unknown_capabilities_are_ignored() -> None:
     assert AgentCaps.from_raw({"loadSession": True, "_meta": {"x": 1}, "future": {}}).load_session
-
-
-# ─────────────────────────── update 的控制信号 ───────────────────────────
 
 
 def _n(update: Any) -> dict[str, Any]:
@@ -80,7 +71,6 @@ def test_tool_status_reads_id_and_status() -> None:
 
 
 def test_tool_status_without_status_field() -> None:
-    """v1 的 tool_call_update 只带变化的字段，没有 status 是正常的。"""
     assert tool_status(_n({"sessionUpdate": "tool_call_update", "toolCallId": "c1"})) == ToolStatus(
         "c1", None
     )
@@ -100,7 +90,6 @@ def test_tool_status_ignores_non_tool_or_malformed(update: dict[str, Any]) -> No
 
 
 def test_tool_status_does_not_modify_the_input() -> None:
-    """★ 读控制信号不能改动要原样转交的内容。"""
     params = _n({"sessionUpdate": "tool_call", "toolCallId": "c1", "status": "pending"})
     snapshot = repr(params)
     tool_status(params)

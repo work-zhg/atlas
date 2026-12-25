@@ -1,5 +1,3 @@
-"""目录：导出清单变成表和任务；加工 SQL 的隔离规则；列变了怎么办。"""
-
 from __future__ import annotations
 
 from dataclasses import replace

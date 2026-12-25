@@ -1,8 +1,3 @@
-"""StarRocks 方言：发出去的语句和参数、读回来的结果怎么解释、报错怎么翻译。
-
-不连 StarRocks：驱动（aiomysql）换成替身，语句由替身记下，结果和报错照真库（4.1）的样子写。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -29,8 +24,6 @@ type Answer = list[tuple[Any, ...]] | Exception
 
 
 class FakeDriver:
-    """代替 aiomysql：按语句里的一段字回答；没登记的语句回空结果。"""
-
     def __init__(self) -> None:
         self.answers: dict[str, Answer] = {}
         self.sent: list[tuple[str, tuple[Any, ...]]] = []
@@ -43,7 +36,6 @@ class FakeDriver:
 
     def close(self) -> None: ...
 
-    # 连接和游标用同一个对象
     def cursor(self) -> FakeDriver:
         return self
 
@@ -54,7 +46,6 @@ class FakeDriver:
 
     async def execute(self, sql: str, params: tuple[Any, ...]) -> None:
         self.sent.append((sql, params))
-        # 长的先比：「SHOW GRANTS FOR ROLE …」里也有「SHOW GRANTS」
         parts = sorted((p for p in self.answers if p in sql), key=len, reverse=True)
         answer = self.answers[parts[0]] if parts else []
         if isinstance(answer, Exception):
@@ -101,7 +92,6 @@ async def test_reads_version_comments_and_types(driver: FakeDriver) -> None:
     [
         ({"SHOW GRANTS": ["GRANT SELECT ON VIEW dw.v_day TO USER 'ro'@'%'"]}, False),
         ({"SHOW GRANTS": ["GRANT ALL ON *.* TO USER 'root'@'%'"]}, True),
-        # 平台给报表账号的角色只用来分资源，里面没有权限，不能因此提醒「这个账号能写」
         (
             {
                 "SHOW GRANTS": ["GRANT 'rd_outer' TO 'ro'@'%'"],
@@ -109,7 +99,6 @@ async def test_reads_version_comments_and_types(driver: FakeDriver) -> None:
             },
             False,
         ),
-        # 权限在角色套着的角色里
         (
             {
                 "SHOW GRANTS": ["GRANT 'rd_outer' TO 'ro'@'%'"],
@@ -120,7 +109,6 @@ async def test_reads_version_comments_and_types(driver: FakeDriver) -> None:
             },
             True,
         ),
-        # 看不了的角色（内置的管理角色）当能写
         (
             {
                 "SHOW GRANTS": ["GRANT 'db_admin' TO 'ro'@'%'"],
@@ -153,7 +141,6 @@ async def test_write_privileges_are_found_through_roles(
 )
 def test_time_buckets(grain: str, expected: str) -> None:
     w = StarRocksDialect().writer()
-    # 驱动填参数时把 %% 还原成 %
     assert w.time_bucket(w.quote("d"), grain) % () == expected
 
 

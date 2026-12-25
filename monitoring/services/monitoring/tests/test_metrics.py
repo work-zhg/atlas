@@ -1,5 +1,3 @@
-"""查数：哪些 SQL 能跑、结果对不对得上、到点领活、旧数顶多久、放上指标端口。"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -122,7 +120,6 @@ async def test_failure_keeps_old_numbers_for_a_while(world: World) -> None:
     assert "biz_model_cost{" in exported(world)
     metric = (await world.m.metrics.of([config]))[config]
     assert (metric.failures, metric.error) == (1, "dw.calls 的数据晚了 9 分钟")
-    # 5 分钟一次、最多顶 3 次：到第 20 分钟就撤掉
     world.clock.forward(minutes=15)
     await world.collect()
     assert "biz_model_cost{" not in exported(world)

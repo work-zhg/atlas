@@ -1,5 +1,3 @@
-"""SignupRepository：读写自助注册的三张表（注册设置、注册记录、限频计数）。"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -18,8 +16,6 @@ class SignupRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    # ───────────────────────────── 设置（一行）
-
     async def settings(self, *, lock: bool = False) -> SignupSettingsRow | None:
         stmt = select(SignupSettingsRow).order_by(SignupSettingsRow.id).limit(1)
         if lock:
@@ -29,8 +25,6 @@ class SignupRepository:
     async def save_settings(self, row: SignupSettingsRow) -> None:
         self._session.add(row)
         await self._session.flush()
-
-    # ───────────────────────────── 注册记录
 
     def add(self, record: SignupRecord) -> None:
         self._session.add(record)
@@ -43,7 +37,6 @@ class SignupRepository:
     async def list(
         self, *, ip: str | None, before: datetime | None, limit: int
     ) -> list[SignupRecord]:
-        """从新到旧。ip：按开头找。"""
         stmt = select(SignupRecord).order_by(SignupRecord.created_at.desc(), SignupRecord.id.desc())
         if ip:
             stmt = stmt.where(SignupRecord.ip.startswith(ip.strip(), autoescape=True))
@@ -57,13 +50,7 @@ class SignupRepository:
         )
         return int(n or 0)
 
-    # ───────────────────────────── 限频计数
-
     async def bump(self, ip: str, kind: str, window_start: datetime) -> int:
-        """这个 IP 在这个时间窗加一次，返回加完是第几次。
-
-        ★ 单独提交：后面开通被拒绝、整个请求回滚，这一次照样算上。
-        """
         stmt = (
             insert(SignupCounter)
             .values(ip=ip, kind=kind, window_start=window_start, hits=1)

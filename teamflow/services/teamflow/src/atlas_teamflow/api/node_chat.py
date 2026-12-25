@@ -1,12 +1,3 @@
-"""节点对话接口（/api/v1）：节点页对话框里发的消息、接管与交还。只收这三件事。
-
-    POST …/nodes/{节点}/messages    对话组件的 submitRun：核对执行人后当场开 run，记 run 号
-    POST …/nodes/{节点}/takeover    接管：数字员工停下，人直接改流程空间里的文件
-    POST …/nodes/{节点}/handback    交还：说明作为下一条指令
-
-★ 看对话、回答提问和审批、接管浏览器、停止都由对话组件直连 Agent 平台，不经这里。
-"""
-
 from __future__ import annotations
 
 from typing import Any, TypedDict
@@ -25,7 +16,6 @@ router = APIRouter(prefix="/api/v1", tags=["node-chat"])
 
 
 class MessageIn(BaseModel):
-    #: Agent 平台消息的 content 块：[{type: text, text}, …]
     content: list[dict[str, Any]] = Field(min_length=1)
     idempotency_key: str | None = None
 
@@ -43,7 +33,6 @@ async def _executor(svc: Any, access: Any, p: Any, process_id: UUID, node_id: st
 
 
 class MessageSentOut(TypedDict):
-    #: 数字员工为它开的那次运行
     run_id: str
 
 

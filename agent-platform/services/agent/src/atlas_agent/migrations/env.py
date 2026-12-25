@@ -4,7 +4,7 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from atlas_agent.db import models  # noqa: F401  —— 触发所有表注册到 metadata
+from atlas_agent.db import models  # noqa: F401
 from atlas_agent.db.base import Base
 from atlas_agent.exports import EXPORTS
 from atlas_agent.settings import get_settings
@@ -19,8 +19,6 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# 迁移时由 ServiceSchema 给（带着迁移用的账号）；直接跑 alembic 时用 Settings 里的。
-# alembic.ini 里不写
 if not config.get_main_option("sqlalchemy.url"):
     config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
@@ -45,7 +43,6 @@ def _do_run_migrations(connection: Connection) -> None:
         compare_server_default=True,
     )
     with context.begin_transaction():
-        # 导出视图包在迁移外面：先撤、跑完照 exports.py 建回来
         run_migrations(context, connection, EXPORTS)
 
 

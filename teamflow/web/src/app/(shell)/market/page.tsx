@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 流程市场：产品自带的流程模板，不属于任何租户（同技能市场）。运营管理员（系统租户 · 流程市场读写）
- * 新建、编辑、发布、上下架；租户的团队管理员只能拷贝到自己的团队再改。
- */
 import { CardGrid, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";

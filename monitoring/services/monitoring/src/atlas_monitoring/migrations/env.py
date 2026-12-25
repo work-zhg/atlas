@@ -1,5 +1,3 @@
-"""监控告警库的 alembic 环境。URL 来自 MonitoringSettings，或 migrate 命令传进来的。"""
-
 from __future__ import annotations
 
 import asyncio

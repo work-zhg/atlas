@@ -1,4 +1,3 @@
-/* 代码块：头部一行放语言和复制，下面是代码。外框沿用各处 prose 给 pre 的样式 */
 .codeBlock {
   position: relative;
   margin: 0 0 var(--s-4);
@@ -48,7 +47,6 @@
   color: var(--fg);
 }
 
-/* 语法高亮（highlight.js 的类名，配色同 GitHub 浅色） */
 .codeBlock :global(.hljs-comment),
 .codeBlock :global(.hljs-quote) {
   color: #6a737d;

@@ -1,17 +1,3 @@
-"""自动模式的判断器：判定矩阵里「判断」那一格交给一个独立配置的快模型（permission.py）。
-
-看什么    用户的消息 + 智能体的非只读工具调用 + 待判定的动作。
-          ★ 智能体的文字和工具结果都不给 —— 工具结果是提示词注入的主要入口，智能体的文字可能
-            已经被带偏。例外是用户经平台做的决定（批准计划、回答提问）：工具结果由 kernel 生成，
-            不是外部内容，内容就是用户的意思
-          ★ 用户的消息由 server 从消息表取（JudgeSetup.instructions），不从 state 里拿 —— 上下文
-            压缩会把早期的用户消息换成摘要（摘要是模型写的）
-两阶段    阶段一只回答「是否拦截」，拿不准就拦；回答拦截的才进阶段二推理复核，给出命中的规则和理由。
-          两次请求只有最后一个文本块（指令）不同，前缀（规则 + 记录）完全相同，复核基本命中缓存
-出错      模型调用失败、超时、复核结论解析不出 —— 抛异常，由 PermissionMiddleware 退回请示用户。
-          不替用户做决定
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -90,16 +76,13 @@ STAGE2_ASK = (
     '{"block": true 或 false, "rule": "命中的规则名，不拦时为空", "reason": "一句话理由，会原样交给智能体"}'
 )
 
-#: 阶段一只要一个词，上限只为兜住不听话的模型；被截断（没有输出 ALLOW）按「拿不准」进复核
 STAGE1_MAX_TOKENS = 512
 STAGE2_MAX_TOKENS = 2048
 
-#: 记录的长度控制（字符）。超出时丢最早的，最新的始终在
 _USER_TEXT_CHARS = 4_000
 _USERS_BUDGET = 16_000
 _HISTORY_ARG_CHARS = 300
 _ACTIONS_BUDGET = 16_000
-#: 操作记录超出预算时一次丢这么多条：一条一条丢的话每次判断开头都变，缓存次次落空
 _ACTIONS_DROP_STEP = 16
 _PENDING_ARG_CHARS = 8_000
 _DECISION_CHARS = 1_000
@@ -107,20 +90,14 @@ _DECISION_CHARS = 1_000
 
 @dataclass(frozen=True)
 class Instruction:
-    """一条要求：用户说的话，或（子智能体的）上级智能体写的任务书。"""
-
     by: Literal["user", "delegator"]
     text: str
 
 
 @dataclass(frozen=True)
 class JudgeSetup:
-    """判断器这一段用的模型和用户消息（server 在第一次判断时才取，见 AutoJudge）。"""
-
     model: BaseChatModel
-    #: 按时间正序。子智能体：根会话的用户消息在前，自己会话里的任务书在后
     instructions: Sequence[Instruction]
-    #: 给记录打 cache_control（模型支持显式缓存时；DeepSeek 这类自动前缀缓存的不用打）
     cache: bool = False
 
 
@@ -129,20 +106,14 @@ class JudgeVerdict:
     block: bool
     rule: str = ""
     reason: str = ""
-    #: 在哪个阶段得出的结论（1 = 阶段一放行，2 = 复核）
     stage: int = 1
 
 
 class JudgeError(Exception):
-    """判断器没能给出结论。调用方退回请示用户。"""
+    pass
 
 
 class AutoJudge:
-    """两阶段判断器。每段新建一个（随图装配），setup 在第一次判断时调用一次。
-
-    setup 返回 None = 没有配置判断器（调用方按没有判断器处理）；抛异常 = 出错。
-    """
-
     def __init__(
         self,
         setup: Callable[[], Awaitable[JudgeSetup | None]],
@@ -163,11 +134,6 @@ class AutoJudge:
         effects: Mapping[str, ToolEffect],
         user_tools: Collection[str] = (),
     ) -> JudgeVerdict | None:
-        """判定一个工具调用。→ None：没有配置判断器。出错抛 JudgeError。
-
-        effects     工具名 → 副作用类别（只读的调用不进记录）
-        user_tools  结果代表用户决定的工具（exit_plan_mode、ask_user_question）
-        """
         try:
             async with asyncio.timeout(self._timeout_s):
                 setup = await self._setup_once()
@@ -187,7 +153,6 @@ class AutoJudge:
             raise JudgeError(f"判断器调用失败：{type(exc).__name__}: {exc}") from exc
 
     async def _setup_once(self) -> JudgeSetup | None:
-        # ★ 同一批并行的工具调用会同时来判断：只取一次。失败不记下，下一次重取
         async with self._lock:
             if not self._loaded:
                 self._setup = await self._load()
@@ -196,13 +161,6 @@ class AutoJudge:
 
 
 async def _complete(setup: JudgeSetup, view: JudgeRecord, ask: str, max_tokens: int) -> str:
-    """一次判断请求。
-
-    ★ 两个阶段只有最后一块不同：规则（system）+ 记录是同一个前缀。
-    ★ 前后两次判断也共用前缀：记录按块发（用户的消息一块，每条操作一块），缓存标记打在最后一条
-      历史操作上 —— 下一次判断多一条操作，前面的块原样不变，按块对齐的缓存接得上。整段一块发的话，
-      每次都只有规则那一小段命中（会话 01a1f830：判断器 150 次，缓存命中 3–25%）。
-    """
     shared: list[dict[str, Any]] = [{"type": "text", "text": text} for text in view.history]
     if setup.cache:
         shared[-1]["cache_control"] = {"type": "ephemeral"}
@@ -212,23 +170,17 @@ async def _complete(setup: JudgeSetup, view: JudgeRecord, ask: str, max_tokens: 
         {"type": "text", "text": ask},
     ]
     request = [SystemMessage(content=JUDGE_RULES), HumanMessage(content=blocks)]
-    # ★ nostream：判断器在图里（工具节点）被调用，不打这个标签它的输出会混进 messages 流、
-    #   被当成智能体的正文发给前端
     result = await setup.model.ainvoke(request, config={"tags": [TAG_NOSTREAM]},
                                        max_tokens=max_tokens)  # fmt: skip
-    # ★ 用 .text，不要自己挑 type=text 的块：图里的调用是流式的，先思考的模型（MiniMax）
-    #   合并后是 ['', {thinking}, '答案']，答案是列表里的裸字符串
     return result.text
 
 
 def _allows(answer: str) -> bool:
-    """阶段一：只有明确回答 ALLOW 才放行，其余（BLOCK、空、答非所问）都进复核 —— 拿不准就拦。"""
     words = answer.split()
     return bool(words) and words[0].strip("。.,，!！").upper() == "ALLOW"
 
 
 def _parse_verdict(text: str) -> JudgeVerdict:
-    """阶段二：取最后一个带 block 字段的 JSON 对象。没有 → 出错（退回请示用户）。"""
     decoder = json.JSONDecoder()
     found: dict[str, Any] | None = None
     for index, char in enumerate(text):
@@ -251,7 +203,6 @@ def _parse_verdict(text: str) -> JudgeVerdict:
 
 
 def blocked_result(verdict: JudgeVerdict) -> str:
-    """被拦下时交给模型的工具结果：规则 + 理由 + 不许绕路。"""
     rule = verdict.rule or "未注明"
     reason = verdict.reason or "判断器认为这个操作有风险"
     return (
@@ -261,16 +212,9 @@ def blocked_result(verdict: JudgeVerdict) -> str:
     )
 
 
-# ---------------------------------------------------------------------- 记录
-
-
 @dataclass(frozen=True)
 class JudgeRecord:
-    """判断器看到的记录，分块：history 是前后两次判断共用的前缀，pending 是这次要判的。"""
-
-    #: 用户的消息（和任务书）一块、每条操作一块
     history: tuple[str, ...]
-    #: 操作区的收尾 + 待判定的操作
     pending: str
 
     @property
@@ -286,7 +230,6 @@ def judge_record(
     effects: Mapping[str, ToolEffect],
     user_tools: Collection[str] = (),
 ) -> JudgeRecord:
-    """判断器看到的记录。★ 刻意不含智能体的文字和工具结果（用户的决定除外）。"""
     users = [_clip(i.text, _USER_TEXT_CHARS) for i in instructions if i.by == "user"]
     briefs = [_clip(i.text, _USER_TEXT_CHARS) for i in instructions if i.by == "delegator"]
     actions = list(_actions(messages, str(action.get("id") or ""), effects, user_tools))
@@ -312,15 +255,10 @@ def judge_view(
     effects: Mapping[str, ToolEffect],
     user_tools: Collection[str] = (),
 ) -> str:
-    """判断器看到的记录（整段文字）。"""
     return judge_record(instructions, messages, action, effects=effects, user_tools=user_tools).text
 
 
 def _stable_start(items: Sequence[str], budget: int) -> int:
-    """从第几条开始保留：超出预算时按 _ACTIONS_DROP_STEP 整批丢最早的，最新的一条始终在。
-
-    ★ 只由条目本身决定（不记状态）：没跨过下一批之前，开头不变，前缀缓存接得上。
-    """
     start = 0
     while start < len(items) - 1 and sum(len(i) for i in items[start:]) > budget:
         start = min(start + _ACTIONS_DROP_STEP, len(items) - 1)
@@ -349,7 +287,6 @@ def _actions(
 
 
 def _section(title: str, items: Sequence[str], budget: int) -> str:
-    """编号列出；超出预算时丢最早的（最新的始终在）。"""
     kept: list[str] = []
     used = 0
     for item in reversed(items):

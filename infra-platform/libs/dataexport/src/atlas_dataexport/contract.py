@@ -1,5 +1,3 @@
-"""约定本身：一张导出视图怎么描述。业务系统按它写，数据平台按它读。"""
-
 from __future__ import annotations
 
 import re
@@ -19,11 +17,8 @@ __all__ = [
     "split_comment",
 ]
 
-#: 导出视图和清单都在这个 schema 里；数据平台的只读账号只有它的权限
 SCHEMA = "export"
-#: 清单：每张导出视图一行
 MANIFEST = "manifest"
-#: 每张导出视图都要有的一列
 TENANT_COLUMN = "tenant_uuid"
 
 _NAME = re.compile(r"^[a-z][a-z0-9_]{0,50}$")
@@ -31,31 +26,21 @@ _COMMENT = re.compile(r"^(?P<title>.*?)(?:（(?P<unit>[^（）]+)）)?$", re.S)
 
 
 class ReadMode(StrEnum):
-    #: 一件事一行、写进去就不改：按 time_column 取一天
     APPEND = "append"
-    #: 几万行以内、会改也会删的小表：每天整张拍一份
     SNAPSHOT = "snapshot"
-    #: 行数多、写完还会改：按 time_column（更新时间）取变过的行，按主键覆盖
     MERGE = "merge"
 
 
 class OnMissing(StrEnum):
-    """源里的行没了怎么算。"""
-
-    #: 到期清理：分析库保留
     KEEP = "keep"
-    #: 业务上删了：分析库里也不再有
     DELETE = "delete"
 
 
 @dataclass(frozen=True)
 class ExportColumn:
     name: str
-    #: 中文名，报表平台拿它当字段的显示名
     title: str
-    #: 单位，如 元、毫秒、个
     unit: str | None = None
-    #: 取值的 SQL 表达式；不写就是同名的列
     expr: str | None = None
 
     def __post_init__(self) -> None:
@@ -70,12 +55,10 @@ class ExportView:
     name: str
     title: str
     description: str
-    #: FROM 后面的部分：一张表，或带 JOIN 的几张表
     source: str
     columns: Sequence[ExportColumn]
     primary_key: Sequence[str]
     read_mode: ReadMode
-    #: append 按它取一天；merge 按它取变过的行；snapshot 不用
     time_column: str | None = None
     on_missing: OnMissing = OnMissing.DELETE
 
@@ -99,12 +82,10 @@ class ExportView:
 
 
 def column_comment(title: str, unit: str | None) -> str:
-    """「费用」「元」→「费用（元）」。报表平台、分析库里的字段注释都是这个写法。"""
     return f"{title}（{unit}）" if unit else title
 
 
 def split_comment(comment: str) -> tuple[str, str | None]:
-    """「费用（元）」→（费用，元）。"""
     m = _COMMENT.match(comment.strip())
     if m is None:
         return comment.strip(), None

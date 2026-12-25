@@ -1,5 +1,3 @@
-"""值对象 KeyOwner：Key 归谁。同一个归属只能有一把（mcp_api_key 的两条部分唯一索引）。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,8 +12,6 @@ _CODE_MAX = 128
 
 @dataclass(frozen=True)
 class KeyOwner:
-    """用户 Key 是持有人（用户中心 uid）；智能体 Key 是客户端类型 + 编码（Agent + 智能体 id）。"""
-
     key_type: str
     user_uuid: UUID | None = None
     client_type: str | None = None
@@ -33,7 +29,6 @@ class KeyOwner:
         return cls("client", client_type=client_type, client_code=code)
 
     def target(self) -> str:
-        """审计里的标识。"""
         if self.key_type == "user":
             return f"key:user:{self.user_uuid}"
         return f"key:client:{self.client_type}:{self.client_code}"

@@ -1,5 +1,3 @@
-"""记忆服务的规则：不连库，只看给进来的条目、主题和修订。"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -15,8 +13,7 @@ from atlas_memory.revision.policies import Erasure, HomeTopic, UndoGuard
 
 
 @pytest.fixture(autouse=True)
-def _clean_tables() -> None:
-    """盖掉 conftest 里清库的夹具：这里不连库。"""
+def _clean_tables() -> None: ...
 
 
 def at(hour: int) -> datetime:

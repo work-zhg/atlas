@@ -1,5 +1,3 @@
-"""StarRocks：MySQL 协议连 FE（mysql.py 是共用部分）。版本、授权的写法和报错的说法与 Doris 不同。"""
-
 from __future__ import annotations
 
 import re
@@ -11,17 +9,14 @@ from .mysql import BUCKETS, MySqlProtocolDialect, MySqlWriter
 
 __all__ = ["StarRocksDialect"]
 
-#: 「GRANT 权限, … ON 对象 TO USER …」里除了这几样都算能写（只提醒）
 _READ_PRIVS = frozenset({"SELECT", "USAGE"})
 _GRANT = re.compile(r"\bGRANT (?P<what>.+?) (?:ON|TO) ")
-#: 授的是角色：GRANT 'a', 'b' TO …
 _ROLE = re.compile(r"'(\w+)'")
 _LOST_COLUMN = re.compile(r"Column '([^']+)' cannot be resolved", re.IGNORECASE)
 _LOST_DATABASE = re.compile(r"Unknown database '", re.IGNORECASE)
 
 
 class _Writer(MySqlWriter):
-    # date_trunc 的周从周一开始，DATE 和 DATETIME 都能用
     buckets: ClassVar[dict[str, str]] = BUCKETS | {
         "week": "DATE_FORMAT(DATE_TRUNC('week', {c}), '%%Y-%%m-%%d')"
     }
@@ -36,11 +31,9 @@ class StarRocksDialect(MySqlProtocolDialect):
             raw = str(rows.rows[0][0]) if rows.rows else ""
         except DbError:
             raw = ""
-        # 4.1.9-6df1b41
         return f"StarRocks {raw.split('-')[0].split(' ')[0]}".strip()
 
     async def can_write(self, session: Any, spec: ConnectionSpec) -> bool:
-        """顺着角色往下找。自己的角色有什么权限谁都能看；看不了的（内置的管理角色）当能写。"""
         seen: set[str] = set()
         todo = ["SHOW GRANTS"]
         # 逐个：角色套着角色，一般没有或只有一层
@@ -67,7 +60,6 @@ class StarRocksDialect(MySqlProtocolDialect):
         return _Writer()
 
     def translate(self, exc: BaseException) -> DbError:
-        # 字段、表、库不在了，它报的都是「分析 SQL 出错」，错误码分不出来，只能看文字
         msg = str(exc.args[1]) if len(exc.args) > 1 else str(exc)
         m = _LOST_COLUMN.search(msg)
         if m:

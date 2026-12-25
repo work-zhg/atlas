@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 我的设备与本机 CLI 会话（agent-platform/doc/design/device-cli-design.html §2 · §5）。
- *
- * ★ 在线状态来自设备网关的在线表，不缓存太久：列表 15 秒刷新一次，添加设备时 3 秒一次等电脑连上。
- * ★ 本机文件打开时才经设备网关现读（不同步到平台），电脑不在线时接口回 503 + 原因。
- */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ProjectList } from "@atlas/api-types/agent";
@@ -20,7 +14,6 @@ export type {
   ThreadDeviceOut as ThreadDevice,
 } from "@atlas/api-types/agent";
 
-/** 选已有项目：每个允许目录下一层的子目录名 */
 export type ProjectRoots = ProjectList;
 const KEY = ["devices"] as const;
 
@@ -56,7 +49,6 @@ export function useDeviceActions() {
   };
 }
 
-/** 新建本机 CLI 对话时可选的电脑：只有在线、装了这种 CLI 的能选 */
 export function useDeviceChoices(cliType: string | undefined) {
   return useQuery({
     queryKey: [...KEY, "choices", cliType ?? ""],
@@ -75,7 +67,6 @@ export function useDeviceProjects(deviceId: string | undefined, enabled: boolean
   });
 }
 
-/** 本机会话的改动：一轮进行中 10 秒刷新（连接器把结果缓存一两秒，多个标签页也只算一次） */
 export function useDeviceChanges(threadId: string, enabled: boolean, running: boolean) {
   return useQuery({
     queryKey: ["threads", "device-changes", threadId],
@@ -86,7 +77,6 @@ export function useDeviceChanges(threadId: string, enabled: boolean, running: bo
   });
 }
 
-/** 本机会话的一层目录：展开时才读 */
 export function useDeviceDir(threadId: string, path: string, enabled: boolean) {
   return useQuery({
     queryKey: ["threads", "device-dir", threadId, path],
@@ -96,7 +86,6 @@ export function useDeviceDir(threadId: string, path: string, enabled: boolean) {
   });
 }
 
-/** 设备的状态文字与颜色（对话头部、选设备、我的设备共用） */
 export function deviceStatusText(status: string | undefined): string {
   switch (status) {
     case "online":

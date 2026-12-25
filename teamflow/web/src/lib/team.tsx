@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 当前团队：项目、团队两个一级菜单都按它显示（顶栏的团队切换）。
- *
- * ★ 记在本机，按 id 取；没记过、归档了、看不到了就用能看的第一个。进某个项目或流程的页面时跟着
- *   切到它所属的团队。
- * ★ 团队级别、操作码一起给出能不能做某类事（只负责「看不到」，后端接口会再判一次）。
- */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { can } from "./access";
@@ -16,9 +9,7 @@ import type { Team } from "./types";
 const KEY = "teamflow.team";
 
 interface TeamState {
-  /** 没有 = 我不在任何团队里（loading 结束之后，且没有 error） */
   team: Team | undefined;
-  /** 团队没取到：不能当成「不在任何团队里」 */
   error: unknown;
   retry: () => void;
   setTeam: (id: string) => void;
@@ -52,7 +43,6 @@ export function useCurrentTeam(): TeamState {
   return c;
 }
 
-/** 看某个团队的东西时，把当前团队切过去 */
 export function useFollowTeam(teamId: string | undefined) {
   const { team, setTeam } = useCurrentTeam();
   const active = useTeam(teamId).data?.status === "active";

@@ -1,12 +1,3 @@
-"""受拦截器链保护的 RedisClient（c4-model/infra-platform/code-redis.html）。
-
-★ 业务代码和上层原语都经 RedisClient 发命令，不直接操作裸 redis-py 客户端：
-  · 单命令（get / set / eval / evalsha / xadd / …）全部经 execute() 穿过拦截器链；
-  · 管线（pipeline）收集本批次全部子命令与总载荷大小，在 execute() 时整体过一遍拦截器链；
-  · with_policy(fail_open=True) 零拷贝派生新视图，共享同一个底层连接池和同一个熔断器实例；
-  · 兼容 atlas_redislock 所需的 set(nx, px) / eval 接口，分布式锁也能天然纳入观测与护栏。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -49,8 +40,6 @@ def _compose(middlewares: Sequence[RedisMiddleware], terminal: NextCall) -> Next
 
 
 class TrackedPipeline:
-    """受拦截器链保护的 Pipeline 包装器。"""
-
     def __init__(
         self,
         client: RedisClient,
@@ -181,8 +170,6 @@ class TrackedPipeline:
 
 
 class RedisClient:
-    """带中间件链的 Redis 客户端门面。"""
-
     def __init__(
         self,
         raw: Any,
@@ -198,11 +185,9 @@ class RedisClient:
 
     @property
     def raw(self) -> Any:
-        """底层 redis-py 客户端（仅供连接池统计、shutdown 或特殊底层集成使用）。"""
         return self._raw
 
     def with_policy(self, *, fail_open: bool) -> RedisClient:
-        """派生一份策略视图，共享底层连接池与熔断器实例。"""
         return RedisClient(
             self._raw,
             service=self.service,
@@ -254,8 +239,6 @@ class RedisClient:
         return TrackedPipeline(
             self, transaction=transaction, key_pattern=key_pattern, fail_open=fail_open
         )
-
-    # ------------------------------------------------------------------ 常用命令便捷方法
 
     async def ping(self) -> Any:
         return _as_bool(await self.execute("PING", _invoker=lambda: self._raw.ping()))
@@ -476,10 +459,6 @@ class RedisClient:
         )
 
     async def getset(self, key: str, value: Any, *, key_pattern: str = "") -> Any:
-        """写入新值、返回旧值（沙箱执行记「工作区上次用的沙箱」用它）。
-
-        ★ 是写命令：不在幂等读集合里，断连不重试 —— 重试可能拿回的是自己刚写的值，不是「上一次」。
-        """
         return await self.execute(
             "GETSET",
             key,

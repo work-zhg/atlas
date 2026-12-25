@@ -1,8 +1,3 @@
-"""数据库会话。
-
-★ 每个领域方法自己开短事务：不让一个事务横跨日志库的查询。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache

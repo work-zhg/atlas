@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * MCP 网关（atlas-mcpgateway，原型 agent-platform/doc/prototype/mcp-gateway.html）的管理端接口。
- *
- *   服务       登记（MCP 代理 / REST 转换 / gRPC 转换）、改连接和凭据、停用；工具的增删改、停用、试调   MCP 管理员
- *   授权       给 API Key 授服务级或工具级权限；增删所有者                                      服务所有者、MCP 管理员
- *   API Key    用户 Key（本人申请）；智能体 Key（Atlas 建智能体时申请，管理员可补申请）            本人、MCP 管理员
- *
- * ★ 浏览器经网关同源调它（lib/http.ts 的 MCP_GATEWAY_API_BASE），身份由网关写入。
- * ★ 「被哪些智能体引用」只有 Atlas 知道：仍然走 Atlas 的 /v1/mcp/servers/{名字}（api/catalog.ts）。
- */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ClientKeyIn,
@@ -28,9 +18,6 @@ import type { GwCredentialIn, GwRestMapping } from "@atlas/mcp-forms-ui";
 
 import { mcpGatewayHttp as gw } from "@/lib/http";
 
-// ═══════════════════════════════════════════════ 类型（网关 api/schemas.py）
-
-// 登记服务用的类型和取值在共享包里（运营中心「新企业的 MCP 服务」也用）
 export {
   GW_CREDENTIAL_LABEL,
   GW_CREDENTIAL_TYPES,
@@ -66,7 +53,6 @@ export type {
   TryOut as GwTryOut,
 } from "@atlas/api-types/mcpgateway";
 
-/** 手工加的工具（只有 REST 有）：映射的形状由共享的表单定 */
 export type GwToolIn = Omit<ToolIn, "mapping"> & { mapping: GwRestMapping };
 
 export const GW_KEY_STATUS: Record<KeyOut["status"], { label: string; color: string }> = {
@@ -75,8 +61,6 @@ export const GW_KEY_STATUS: Record<KeyOut["status"], { label: string; color: str
 };
 
 export const GW_CLIENT_TYPE: Record<string, string> = { Agent: "智能体" };
-
-// ═══════════════════════════════════════════════ 查询
 
 export interface GwKeyQuery {
   key_type: KeyOut["key_type"];
@@ -90,7 +74,6 @@ export interface GwKeyOptionQuery {
   key_type?: KeyOut["key_type"];
   status?: KeyOut["status"];
   q?: string;
-  /** 只要这些客户端编码的：查谁已经有 Key 了 */
   client_code?: string[];
   limit?: number;
 }
@@ -115,7 +98,6 @@ export function useGwMe() {
     queryKey: k.me,
     queryFn: () => gw.get("/api/v1/me"),
     staleTime: 60_000,
-    // 网关没部署 / 连不上：导航里不显示 MCP，不反复重试
     retry: false,
   });
 }
@@ -145,7 +127,6 @@ export function useGwGrants(name: string, enabled: boolean) {
   });
 }
 
-/** {私有服务: 工具}：给一把 Key 配多个服务时选工具用 */
 export function useGwServiceTools() {
   return useQuery({
     queryKey: k.serviceTools,
@@ -153,7 +134,6 @@ export function useGwServiceTools() {
   });
 }
 
-/** 下拉框里选 Key（所有者、管理员）：匹配的前 limit 把，更多的靠输入关键字缩小 */
 export function useGwKeyOptions(query: GwKeyOptionQuery, enabled = true) {
   return useQuery({
     queryKey: k.keyOptions(query),
@@ -167,7 +147,6 @@ export function useGwMyKey() {
   return useQuery({ queryKey: k.myKey, queryFn: () => gw.get("/api/v1/keys/me") });
 }
 
-/** 一页 Key（管理员）：新申请的在前，自己的用户 Key 排在最前 */
 export function useGwKeys(query: GwKeyQuery, enabled: boolean) {
   return useQuery({
     queryKey: k.keys(query),
@@ -177,7 +156,6 @@ export function useGwKeys(query: GwKeyQuery, enabled: boolean) {
   });
 }
 
-/** 这把 Key 在私有服务上的权限（现查用户中心，不走缓存） */
 export function useGwKeyGrants(id: string | undefined) {
   return useQuery({
     queryKey: k.keyGrants(id ?? ""),
@@ -203,14 +181,10 @@ export function useGwUsers(q: string) {
   });
 }
 
-// ═══════════════════════════════════════════════ 写
-
-/** 写完一律刷新网关的全部查询：服务、工具、授权、Key 互相牵连，逐个维护失效关系不值得 */
 function useDone() {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: [ROOT] });
-    // 编辑器的工具目录来自 Atlas（读网关的元数据，有缓存）
     void qc.invalidateQueries({ queryKey: ["tools"] });
   };
 }
@@ -220,7 +194,6 @@ function useGwMutation<I, O>(fn: (input: I) => Promise<O>) {
   return useMutation({ mutationFn: fn, onSuccess: done });
 }
 
-/** 登记前发现工具（不写库） */
 export function useGwDiscover() {
   return useMutation({
     mutationFn: (body: DiscoverIn) =>
@@ -268,7 +241,6 @@ export function useGwToolActions(service: string) {
     setEnabled: useGwMutation((input: { tool: string; on: boolean }) =>
       gw.post(`${base}/${input.tool}/${input.on ? "enable" : "disable"}`),
     ),
-    // 试调不改网关的数据，不用刷新
     call: useMutation({
       mutationFn: (input: { tool: string; key_id: string; arguments: Record<string, unknown> }) =>
         gw.post(`${base}/${input.tool}/call`, { key_id: input.key_id, arguments: input.arguments }),
@@ -306,7 +278,6 @@ export function useGwKeyActions() {
       gw.post(`/api/v1/keys/${input.id}/${input.action}`),
     ),
     remove: useGwMutation((id: string) => gw.del(`/api/v1/keys/${id}`)),
-    /** 一次给一把 Key 配多个服务：只改列出来的；scope none = 收回 */
     setGrants: useGwMutation(
       (input: KeyGrantsIn & { id: string }) =>
         gw.put(`/api/v1/keys/${input.id}/grants`, { grants: input.grants }),

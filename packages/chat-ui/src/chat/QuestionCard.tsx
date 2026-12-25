@@ -18,9 +18,7 @@ import { useConversationReadOnly } from "./readOnly";
 
 interface Props {
   approval: PendingApproval;
-  /** run 还在等它（reducer 的 pendingApprovals 里有它）。回答后或 run 走到终态后为 false */
   waiting: boolean;
-  /** question.answered 带来的答案（进轨迹，刷新后也在） */
   answered?: QuestionAnsweredData;
 }
 
@@ -29,27 +27,18 @@ interface Draft {
   other: string;
 }
 
-/**
- * 智能体向用户提的问题（ask_user_question，doc/ask-user-question-design.html）。
- *
- * ★ 和审批卡片同一套骨架：在对话流里、出现在发生的那一步；没有等待上限；回答后留在原位显示答案。
- * ★ 推荐项预选：用户只改不同意的那几题，直接「提交回答」即可 —— 回答成本越低，用户越愿意答。
- * ★ 「跳过，你来定」：每题都记为跳过，智能体按推荐继续并写明假设。
- */
 export function QuestionCard({ approval, waiting, answered }: Props) {
   const questions = (approval.args as AskUserQuestionArgs | undefined)?.questions ?? [];
   const readOnly = useConversationReadOnly();
   const decide = useDecideApproval();
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(initialDraft));
   const [submitted, setSubmitted] = useState<QuestionAnswerData[] | null>(null);
-  // ★ 以库为准（同审批卡片）：刷新后首连回放会把早已回答过的 approval.required 再送来一遍
   const stillPending = useApprovalStillPending(
     waiting && !submitted && !answered ? approval.runId : undefined,
     approval.approvalId,
   );
   const pending =
     waiting && !submitted && !answered && (stillPending.data === true || stillPending.isError);
-  // 只读：看得到在等，但不能替人回答
   const canAnswer = pending && !readOnly;
   const closedElsewhere =
     waiting && !submitted && !answered && stillPending.isSuccess && !stillPending.data;
@@ -65,7 +54,6 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
     decide.mutate(
       { runId: approval.runId, approvalId: approval.approvalId, decision: "approved", answers },
       {
-        // ★ 只有提交成功才算已回答：网络失败时表单要留着，用户才能重试
         onSuccess: () =>
           setSubmitted(
             answers.map((a, i) => ({
@@ -76,7 +64,6 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
             })),
           ),
         onError: (err) => {
-          // 409 = 已在别处回答过（另一个标签页、或这一轮已经结束）
           if (err instanceof ApiError && err.status === 409) void stillPending.refetch();
         },
       },
@@ -125,7 +112,6 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
             </div>
           </>
         ) : (
-          // 不在等了（已结束 / 在别处处理过）又没有答案：只列出问过什么
           questions.map((q, i) => (
             <p key={i} className={styles.questionTitle}>
               <span className={styles.questionChip}>{q.header}</span>
@@ -148,7 +134,6 @@ export function QuestionCard({ approval, waiting, answered }: Props) {
   );
 }
 
-/** 推荐项预选（多选题也预选推荐的那一个） */
 function initialDraft(q: QuestionSpec): Draft {
   return { selected: q.options.filter((o) => o.recommended).map((o) => o.label), other: "" };
 }
@@ -195,7 +180,6 @@ function QuestionForm({
           className={styles.questionOptions}
           value={draft.selected[0]}
           options={options}
-          // 单选：选了选项就清掉「其他」，二者只能有一个（服务端同样校验）
           onChange={(e) => onChange({ selected: [e.target.value as string], other: "" })}
         />
       )}

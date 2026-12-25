@@ -1,16 +1,3 @@
-"""控制连接上的帧（c4-model/agent/devicegw/code-devicegw-link.html · Frame）。
-
-一条控制连接上跑多路：每路一个通道号。两种帧：
-
-    控制帧（文本，JSON）  {"t": "open", "ch": 1, "kind": "session", "head": {...}}
-                          {"t": "close", "ch": 1, "code": 1000, "reason": "..."}
-                          {"t": "credit", "ch": 1, "n": 65536}
-    数据帧（二进制）      4 字节通道号（大端）+ 1 字节标志 + 内容
-                          标志 bit0 = 内容是 UTF-8 文本（会话流里的 atlas.host.v1 消息）
-
-★ 内容原样转交，不在这里解析：会话流里的协议由 Agent 服务和 bridge 两端处理。
-"""
-
 from __future__ import annotations
 
 import json
@@ -31,12 +18,11 @@ __all__ = [
 
 _HEAD = struct.Struct(">IB")
 _TEXT = 0x01
-#: 通道号的上限（4 字节无符号）
 MAX_CHANNEL = 0xFFFF_FFFF
 
 
 class FrameError(ValueError):
-    """对端发来的帧不合格式。"""
+    pass
 
 
 @dataclass(frozen=True)
@@ -69,7 +55,6 @@ Frame = Open | Close | Credit | Data
 
 
 def encode(frame: Frame) -> str | bytes:
-    """帧 → 线上的一条 WebSocket 消息（控制帧是文本，数据帧是二进制）。"""
     match frame:
         case Data(ch=ch, payload=payload):
             if isinstance(payload, str):
@@ -89,7 +74,6 @@ def encode(frame: Frame) -> str | bytes:
 
 
 def decode(message: str | bytes) -> Frame:
-    """线上的一条 WebSocket 消息 → 帧。格式不对抛 FrameError。"""
     if isinstance(message, bytes):
         if len(message) < _HEAD.size:
             raise FrameError("数据帧太短")

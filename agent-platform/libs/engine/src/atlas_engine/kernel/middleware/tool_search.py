@@ -1,15 +1,3 @@
-"""工具按需加载（doc/context-management-design.html §13）。
-
-MCP 工具多的时候，它们的完整定义（名字、描述、参数 schema）常驻上下文是一笔不小的固定开销。
-这里把它们改为「延迟工具」：
-
-    · 模型默认只看到名字 + 一句描述（追加在系统提示词末尾，每次调用都相同 —— 不影响缓存）
-    · 需要时调 tool_search(query) 搜索；命中的工具在**之后的调用里**带上完整定义，可以直接调用
-    · 已加载集合从历史里 tool_search 的结果推出来（不存额外状态）—— 续跑、重建历史都成立
-
-★ 工具节点里所有工具都注册着：模型一旦拿到定义就能调用，执行路径与普通工具完全一样。
-"""
-
 from __future__ import annotations
 
 import re
@@ -24,7 +12,6 @@ from pydantic import BaseModel, Field
 __all__ = ["TOOL_SEARCH", "ToolSearchMiddleware"]
 
 TOOL_SEARCH = "tool_search"
-#: tool_search 结果里标记已加载工具的一行（解析它来恢复已加载集合）
 _LOADED = re.compile(r"^\[loaded\] (.+)$", re.M)
 _MAX_RESULTS = 5
 
@@ -48,8 +35,6 @@ class ToolSearchMiddleware(AgentMiddleware):
         super().__init__()
         self._deferred = {t.name: t for t in deferred}
         self.tools: list[BaseTool] = [self._make_search_tool()]
-
-    # ------------------------------------------------------------------ 搜索
 
     def search(self, query: str) -> list[BaseTool]:
         q = query.strip()
@@ -94,8 +79,6 @@ class ToolSearchMiddleware(AgentMiddleware):
             args_schema=_Args,
         )
 
-    # ------------------------------------------------------------------ 每次调用
-
     def _loaded(self, messages: Sequence[Any]) -> set[str]:
         out: set[str] = set()
         for m in messages:
@@ -125,6 +108,6 @@ class ToolSearchMiddleware(AgentMiddleware):
             new_system = SystemMessage(content=catalog.strip())
         elif isinstance(system.content, str):
             new_system = SystemMessage(content=system.content + catalog)
-        else:  # content blocks（如带 cache_control 的块）：追加一个文本块，不动原有的
+        else:
             new_system = SystemMessage(content=[*system.content, {"type": "text", "text": catalog}])
         return await handler(request.override(tools=tools, system_message=new_system))

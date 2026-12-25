@@ -1,16 +1,3 @@
-"""浏览器的接口（c4-model/agent/browser/design-browser.html）：接管、我的登录、浏览器状态。
-
-浏览器组件（宿主、守护）换成替身，登录态和审批用真的库：
-
-    打开      确保浏览器在、开接管窗口；不是自己的 run 看不到
-    交还      先存这次登录的站点、再做决定；存不下来照样交还，结果里说没存下来；不能交还两次
-    不处理    做决定、尽力关窗口，不存登录态
-    审批接口  通用的审批接口不能批接管（那样登录态不存）
-    我的登录  列出、删除（正在跑的浏览器里也清）；状态接口看浏览器在不在跑
-    剪贴板    人在画面里粘贴、复制：只给会话的创建人；浏览器没在跑回 409
-    电脑上    本机 CLI 的会话：开关窗口、状态、剪贴板走设备宿主；交还不存登录态；用不了说清楚原因
-"""
-
 from __future__ import annotations
 
 import base64
@@ -127,7 +114,6 @@ async def env() -> Any:
 
 
 async def _takeover(client: httpx.AsyncClient) -> tuple[str, str, str]:
-    """一个智能体、一个会话、一个挂起的 run、一件等人处理的接管。返回 (run, 接管, 会话)。"""
     spec = {"model": {"model": "claude-opus-5"}, "tool_names": ["bash"]}
     agent = await client.post("/v1/agents", json={"slug": "shopper", "name": "购物", "spec": spec})
     assert agent.status_code == 201, agent.text
@@ -178,10 +164,8 @@ async def test_open_ensures_the_browser_and_opens_the_window(env: Any) -> None:
     assert res.status_code == 200, res.text
     assert res.json()["status"] == "opened" and res.json()["thread_id"] == thread
     assert env.browser.daemon.opened == [(takeover, URL)]
-    # 接管窗口开在这个对话那一块屏幕上（没有根会话：对话就是它自己）
     assert env.browser.daemon.screens == [thread]
     assert env.browser.hosts.ensured == [UUID(thread)]
-    # 别人的 run：看不到
     res = await env.client.post(f"/v1/runs/{run}/takeovers/{takeover}/open", headers=OTHER)
     assert res.status_code == 404
 
@@ -193,7 +177,6 @@ async def test_hand_back_saves_the_login_before_deciding(env: Any) -> None:
     )
     assert res.status_code == 200, res.text
     assert res.json()["login"] == {"saved": True, "sites": ["taobao.com"]}
-    # 只存这次登录的站点：广告的 cookie 不进库
     sites = await env.browser.vault.sites(UUID(TEST_USER))
     assert [s.site for s in sites] == ["taobao.com"]
     assert sites[0].captured_from == UUID(thread)
@@ -272,12 +255,7 @@ async def test_clipboard_round_trip_only_for_the_creator_of_a_running_browser(en
     assert (await env.client.put(url, json={"text": "x"})).status_code == 409
 
 
-# ---------------------------------------------------------------------------- 电脑上的浏览器
-
-
 class FakeDevice:
-    """设备宿主的替身：记下请求；offline 时像电脑不在线那样拒绝。"""
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.offline = False
@@ -308,7 +286,6 @@ class FakeDevice:
 
 
 async def _on_device(env: Any, thread: str) -> FakeDevice:
-    """把会话绑到一台电脑上（本机 CLI 智能体的会话），设备宿主换成替身。"""
     async with get_sessionmaker()() as session:
         await session.execute(
             update(Thread).where(Thread.thread_uuid == UUID(thread)).values(device_uuid=uuid7())
@@ -330,7 +307,6 @@ async def test_device_takeover_opens_and_hands_back_without_saving_logins(env: A
     assert res.status_code == 200, res.text
     assert res.json()["login"] is None
     assert device.calls == [("open", thread, takeover, URL), ("close", takeover)]
-    # 沙箱那边一点没碰：登录态留在电脑上，不存
     assert env.browser.daemon.opened == [] and await env.browser.vault.sites(UUID(TEST_USER)) == []
     assert (await _approval(takeover)).outcome == {"feedback": "扫过码了"}
 
@@ -346,7 +322,6 @@ async def test_device_offline_is_said_plainly(env: Any) -> None:
     assert status.json() == {"running": False}
     clip = await env.client.get(f"/v1/threads/{thread}/browser/clipboard")
     assert clip.status_code == 409
-    # 不处理照样能做：电脑不在线时关不了窗口，不挡住决定
     res = await env.client.post(f"/v1/runs/{run}/takeovers/{takeover}/decline", json={})
     assert res.status_code == 200 and (await _approval(takeover)).status == "rejected"
 

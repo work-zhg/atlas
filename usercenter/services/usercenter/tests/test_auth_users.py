@@ -1,5 +1,3 @@
-"""管理台登录、强制改密、CSRF、锁定；用户管理与超级管理员保护。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +12,6 @@ async def test_first_login_must_change_password_then_me() -> None:
     c = Client()
     r = await c.login("admin", os.environ["UC_TEST_ADMIN_TEMP"])
     assert r.status_code == 200 and r.json()["must_change_password"] is True
-    # 须改密时其他接口一律拒绝
     r = await c.get("/api/v1/depts/tree")
     assert r.status_code == 403 and r.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
     r = await c.post(
@@ -30,7 +27,6 @@ async def test_first_login_must_change_password_then_me() -> None:
     me = (await c.get("/api/v1/auth/me")).json()
     assert me["must_change_password"] is False
     assert "user:create" in me["permissions"]
-    # 没有平台租户：第一个租户的超级管理员也只管本租户，没有「租户管理」
     assert [m["code"] for m in me["menus"]] == ["org", "users", "grants"]
     assert "kind" not in me["tenant"] and me["tenant"]["code"] == "default"
     assert not {"app:manage", "tenant:manage", "tenant:view"} & set(me["permissions"])
@@ -41,7 +37,7 @@ async def test_first_login_must_change_password_then_me() -> None:
 async def test_csrf_required_for_writes() -> None:
     c = await admin_client()
     root = await root_id(c)
-    r = await c.http.post("/api/v1/depts", json={"parent_id": root, "name": "研发"})  # 不带 CSRF 头
+    r = await c.http.post("/api/v1/depts", json={"parent_id": root, "name": "研发"})
     assert r.status_code == 403 and r.json()["code"] == "CSRF_FAILED"
     await c.close()
 
@@ -56,7 +52,6 @@ async def test_lockout_and_unlock() -> None:
         assert r.json()["details"]["left"] == 4 - i
     r = await c.login("zhang.ming", "wrong")
     assert r.json()["code"] == "ACCOUNT_LOCKED"
-    # 锁定后正确密码也不行（失败计数与锁定已落库，没有随请求回滚）
     r = await c.login("zhang.ming", temp)
     assert r.json()["code"] == "ACCOUNT_LOCKED"
     users = (await admin.get("/api/v1/users", params={"status": "locked"})).json()
@@ -68,7 +63,6 @@ async def test_lockout_and_unlock() -> None:
 
 
 async def test_password_check_does_not_block_other_requests(monkeypatch: Any) -> None:
-    """校验密码（argon2）在线程池里算：算得慢时，同一进程的其它请求照样回（多人验证 #1）。"""
     from atlas_usercenter import security
 
     admin = await admin_client()
@@ -118,7 +112,6 @@ async def test_user_create_rules_and_status_flow() -> None:
     assert r.json()["code"] == "EMAIL_EXISTS"
     assert (await c.get(f"/api/v1/users/{uid}")).json()["status"] == "pending"
 
-    # 停用：会话失效、不能登录；启用后回到「未激活」（从未激活过）
     other = Client()
     assert (await other.login("li.gong", temp)).status_code == 200
     assert (await c.post(f"/api/v1/users/{uid}/disable", {"reason": "离职"})).json()[
@@ -129,7 +122,6 @@ async def test_user_create_rules_and_status_flow() -> None:
     assert (await c.post(f"/api/v1/users/{uid}/reset-password")).json()["code"] == "USER_DISABLED"
     assert (await c.post(f"/api/v1/users/{uid}/enable")).json()["status"] == "pending"
 
-    # 重置密码：旧临时密码失效
     new_temp = (await c.post(f"/api/v1/users/{uid}/reset-password")).json()["temp_password"]
     assert (await other.login("li.gong", temp)).status_code == 401
     assert (await other.login("li.gong", new_temp)).status_code == 200
@@ -152,7 +144,6 @@ async def test_permission_denied_without_ops() -> None:
     await c.login_and_activate("zhou.ning", temp)
     me = (await c.get("/api/v1/auth/me")).json()
     assert me["permissions"] == []
-    # 「权限管理」是公共菜单，人人可见
     assert [m["code"] for m in me["menus"]] == ["grants"]
     r = await c.get("/api/v1/users")
     assert r.status_code == 403 and r.json()["code"] == "PERMISSION_DENIED"

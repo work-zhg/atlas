@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 记忆（doc/memory-design.html §7）：关于当前用户的长期记忆，按主题整理。
- *
- *   左栏  主题目录：常驻 / 按需、当前大小（超过上限的标出来，下次补记时会拆小）
- *   右栏  条目：来源（用户亲自 / Agent 写入 / 会话后补记）、出处会话、演变过程；
- *         更正、移动、彻底删除、恢复已删除的；修订历史里撤销某次写入
- *   顶部  暂停写入（「暂停优于删除」）、添加记忆、删除全部；会话后补记的提示
- *
- * ★ 这些操作只在这里由用户完成，不会作为工具开放给智能体（§7）。影响常驻内容的改动下一轮生效。
- */
 import {
   CountFilter,
   DataTable,
@@ -49,7 +39,6 @@ import { localDate } from "./time";
 type EntryStatus = NonNullable<EntryQuery["status"]>;
 const SOURCE_COLOR: Record<string, string> = { user: "blue", agent: "purple", backfill: "gold" };
 
-/** 放在「个性化」的页签里，没有自己的页头；「清除全部」放在底部，不和常用操作挨着。 */
 export function MemoryPage() {
   const { message, modal } = AntdApp.useApp();
   const topicsQ = useMemoryTopics();
@@ -68,7 +57,6 @@ export function MemoryPage() {
   const limit = topicsQ.data?.topic_max_chars ?? 0;
   const current = topics.find((t) => t.code === topic) ?? null;
 
-  // 选中的主题被拆分 / 删除了：回到「全部主题」
   useEffect(() => {
     if (topic && topicsQ.data && !current) setTopic(null);
   }, [topic, topicsQ.data, current]);
@@ -336,7 +324,6 @@ function EntriesPanel({
   };
   const scope = JSON.stringify(query);
   const { page, pagination } = usePaging(scope);
-  // 换了筛选条件：勾选的可能已经不在眼前了，清掉
   useEffect(() => setSelected([]), [scope]);
 
   const entriesQ = useMemoryEntries({ ...query, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
@@ -428,7 +415,6 @@ function EntriesPanel({
             ? []
             : [{ title: "主题", width: 130, render: (_: unknown, e: MemoryEntry) => e.topic ?? "—" }]),
           {
-            // 来源和出处合成一列：内容列宽一点，一条记忆不用折成五六行（产品走查 2026-12-17 #14）
             title: "来源",
             width: 190,
             render: (_, e) => {

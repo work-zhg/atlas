@@ -1,13 +1,3 @@
-"""SessionHost：会话状态机，上游指令的唯一入口（Bridge 设计 §5.5 · 代码设计 §7.2）。
-
-★ 所有状态只在事件循环里修改，没有锁。一次状态转换在同一个同步段里完成「改状态 + 放入消息」；
-  需要 await 的操作先转到中间态（OPENING、CLOSING），醒来后先检查状态是否已被别的事件改变。
-★ 每个上游方法都有允许的状态，不在其中就抛 SessionNotOpen 等异常，由 dispatch 转成错误码。
-★ agent 进程不可用（意外退出、取消不响应、ACP 请求超时）时，唯一的收场是重启它（§6.5）：
-  会话未打开 → 重启后回到 IDLE；会话已打开 → RECOVERING，重启并恢复同一个 agentSessionId，
-  结果以 session.state 告诉 server（§5.6）。超过重启节制则 session.ended。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -68,13 +58,10 @@ __all__ = ["HostedSession", "Phase", "SessionHost"]
 
 logger = logging.getLogger(__name__)
 
-#: agent 以这两种方式失败后，进程状态不可信（Bridge 设计 §6.4 ⑥ · §6.5）
 _AGENT_BROKEN = frozenset({FailCause.AGENT_EXITED, FailCause.CANCEL_UNANSWERED})
 
 
 class Phase(StrEnum):
-    """bridge 内部的会话状态（§5.5）。server 可见的是更粗的 atlas_host.SessionState。"""
-
     BOOTING = "booting"
     IDLE = "idle"
     OPENING = "opening"
@@ -87,12 +74,6 @@ class Phase(StrEnum):
 
 @dataclass
 class HostedSession:
-    """这个 bridge 托管的那一个 CLI 会话：所处阶段、CLI 自己的会话 id、当前这一轮、时限默认值。
-
-    server 看到的是更粗的状态（state）。打开时的 MCP 配置由 CliKeeper 记着，恢复时原样再用。
-    """
-
-    #: open 时确定的会话默认时限（server 给的 defaults 覆盖兜底值）
     defaults: TurnLimits
     phase: Phase = Phase.BOOTING
     agent_session_id: str | None = None
@@ -103,7 +84,6 @@ class HostedSession:
         return self.phase in (Phase.CLOSING, Phase.ENDED)
 
     def require_open(self) -> str:
-        """能不能开始一轮。→ CLI 自己的会话 id；不能就抛 SessionNotOpen，带原因。"""
         match self.phase:
             case Phase.READY:
                 assert self.agent_session_id is not None
@@ -125,7 +105,6 @@ class HostedSession:
             self.phase = Phase.READY
 
     def state(self) -> SessionState | None:
-        """server 可见的状态；None = 还没打开。"""
         return {
             Phase.READY: SessionState.READY,
             Phase.IN_TURN: SessionState.IN_TURN,
@@ -152,11 +131,8 @@ class SessionHost:
         max_pending_asks: int = 8,
         platform_entry: Any = None,
     ) -> None:
-        """platform_entry：平台工具的 MCP 在 CLI 的 mcpServers 里的那一项（tools/mcp.py）。
-        session.open 给了平台工具才放进去。"""
         self._outbox = outbox
         self._platform_entry = platform_entry
-        #: 这个会话的平台工具（session.open 给的）：本机 MCP 的 tools/list 就是它
         self.platform_tools: list[PlatformTool] = []
         self._clock = clock
         self._bridge = bridge
@@ -167,15 +143,11 @@ class SessionHost:
         self.session = HostedSession(fallback_limits)
         self.ledger = TurnLedger(ledger_size)
         self.permissions = PermissionBroker(outbox, clock, max_pending=max_pending_asks)
-        #: 会话结束（不论谁发起）时 set；上游层据此以 4410 关闭连接，bridge 随之退出
         self.ended = asyncio.Event()
-        #: bridge 自己结束会话的原因（如 agent_crash_loop）；server 要求的关闭、排空为 None
         self.end_cause: str | None = None
 
         self._tasks: set[asyncio.Task[Any]] = set()
-        #: CLI 的权限模式：每轮按 server 的要求设上，恢复会话后重新设上
         self.modes = ModeGuard(agent, request_timeout_s=request_timeout_s)
-        #: CLI 这一侧：预热、新建 / 恢复 / 关闭会话、重启
         self._keeper = CliKeeper(
             agent,
             self.modes,
@@ -183,26 +155,18 @@ class SessionHost:
             open_timeout_s=open_timeout_s,
             request_timeout_s=request_timeout_s,
         )
-        #: turn.start 要先 await 设置模式：串行化，免得两个 turn.start 同时通过「没有进行中的
-        #: 一轮」这道检查
         self._start_lock = asyncio.Lock()
         agent.bind(self)
 
-    # ═══════════════════════════════════ 启动 ═══════════════════════════════════
-
     async def boot(self) -> None:
-        """预热：拉起 agent 并完成 initialize（§5.5）。BOOTING → IDLE。"""
         assert self.session.phase is Phase.BOOTING
         await self._keeper.boot()
         if self.session.phase is Phase.BOOTING:
             self.session.phase = Phase.IDLE
 
-    # ═══════════════════════════════════ 上游指令 ═══════════════════════════════════
-
     async def open(self, params: OpenParams) -> OpenResult:
-        """IDLE → OPENING → READY。重放的历史在响应之前以 agent.update(replay) 送出。"""
         if self.session.phase is Phase.BOOTING:
-            await self._keeper.booted.wait()  # 预热还没结束：等它（§6.5）
+            await self._keeper.booted.wait()
             if self.session.phase is Phase.BOOTING:
                 raise AgentUnavailable("boot_failed")
         if self.session.closing:
@@ -221,19 +185,18 @@ class SessionHost:
                 params.resume, mcp_servers, params.system_prompt_append
             )
         except AcpRequestTimeout:
-            # agent 可能仍在处理（比如还在重放历史）：重启它，回到 IDLE，server 可以重试（§6.5）
             if self.session.phase is Phase.OPENING:
                 self._agent_broken("open_timeout")
             raise
         except ChannelClosed as exc:
             if self.session.phase is Phase.OPENING:
-                self.session.phase = Phase.IDLE  # 退出监视随后会重启 agent
+                self.session.phase = Phase.IDLE
             raise AgentUnavailable("agent_exited") from exc
         except BaseException:
             if self.session.phase is Phase.OPENING:
                 self.session.phase = Phase.IDLE
             raise
-        if self.session.phase is not Phase.OPENING:  # 打开期间 agent 失联，会话已结束
+        if self.session.phase is not Phase.OPENING:
             raise SessionNotOpen("ended")
         self.session.agent_session_id = session_id
         self.session.phase = Phase.READY
@@ -252,13 +215,12 @@ class SessionHost:
         )
 
     async def start_turn(self, params: TurnStartParams) -> TurnStartResult:
-        """READY → IN_TURN。同一个 turnId 重复提交是安全的（§4.6）。"""
         async with self._start_lock:
             return await self._start_turn(params)
 
     async def _start_turn(self, params: TurnStartParams) -> TurnStartResult:
         record = self.ledger.get(params.turn_id)
-        if record is not None:  # 已结束的轮次：重发一次它的 ended
+        if record is not None:
             self._emit_turn_ended(params.turn_id, record)
             return TurnStartResult()
         if self.session.turn is not None:
@@ -270,7 +232,6 @@ class SessionHost:
         mode: ModeState | None = None
         if params.mode is not None:
             mode = await self.modes.apply(session_id, params.mode)
-            # 设置模式要 await：期间 agent 可能退出（→ RECOVERING），或会话被关闭
             session_id = self.session.require_open()
 
         limits = (
@@ -299,7 +260,6 @@ class SessionHost:
         return TurnStartResult()
 
     def cancel_turn(self, turn_id: str) -> TurnCancelResult:
-        """响应只表示「已开始取消」；取消的结果以随后的 turn.state(ended) 为准。"""
         if self.session.turn is not None and self.session.turn.turn_id == turn_id:
             self.session.turn.begin_cancel(CancelCause.REQUESTED)
             return TurnCancelResult(state="cancelling")
@@ -308,17 +268,11 @@ class SessionHost:
         raise TurnNotFound(turn_id)
 
     def readiness(self) -> tuple[bool, str]:
-        """/readyz：CLI 完成初始化就算就绪；会话在收尾或已结束就不再就绪（进程随后退出）。"""
         ready = self.session.phase not in (Phase.BOOTING, Phase.CLOSING, Phase.ENDED)
         return ready, self.session.phase.value
 
     def snapshot(self, bridge_instance: str) -> tuple[SessionState, TurnRef | None]:
-        """session.attach：会话此刻的状态和当前一轮（§7.3）。补发计划由上游通道按 Outbox 算。
-
-        ★ server 的判断依据是 state 与 turn，不是补发的消息：会话此刻处于什么状态以这里为准。
-        """
         if bridge_instance != self._bridge.instance:
-            # bridge 重启过，进程内状态全丢；server 据此让进行中的一轮失败并 session.open 恢复
             raise SessionNotOpen("bridge_restarted", bridgeInstance=self._bridge.instance)
         state = self.session.state()
         if state is None:
@@ -329,19 +283,13 @@ class SessionHost:
         )
 
     def upstream_changed(self, connected: bool) -> None:
-        """上游连接建立 / 断开（由 UpstreamServer 调用）。断开不结束这一轮（§7.2）；
-        重连窗口的计时在一轮里。"""
         if self.session.turn is not None:
             self.session.turn.on_upstream(connected)
 
     async def close(self) -> None:
-        """session.close：若有一轮在进行，先按取消流程结束它；再关闭 CLI 会话、终止 CLI。幂等。"""
         await self._wind_down(CancelCause.SESSION_CLOSING)
 
     async def drain(self) -> None:
-        """SIGTERM：排空。拒绝新的一轮（进入 CLOSING 后 turn.start 回 session_not_open），当前一轮
-        以 pod_terminating 取消、结束状态送出之后再关闭 CLI —— server 能给出明确的结果，不用等断线
-        重连、attach 得到 bridge_restarted 才知道这一轮没了。幂等。"""
         await self._wind_down(CancelCause.POD_TERMINATING)
 
     async def _wind_down(self, cause: CancelCause) -> None:
@@ -360,22 +308,14 @@ class SessionHost:
         self.ended.set()
 
     def answer_permission(self, ask_id: int, result: Any = None, error: Any = None) -> None:
-        """server 对 permission.ask、tool.call 的响应（由上游连接按 id 转交）。"""
         self.permissions.on_answer(ask_id, result, error)
 
     async def call_platform_tool(
         self, name: str, arguments: dict[str, Any], call_id: str
     ) -> dict[str, Any]:
-        """CLI 在本机 MCP 上调了平台工具：交给 server，在线等（这一轮标为等人处理）。"""
         return await self.permissions.call_tool(self.session.turn, name, arguments, call_id)
 
-    # ═══════════════════════════════════ 来自 agent ═══════════════════════════════════
-
     async def on_update(self, raw: dict[str, Any]) -> None:
-        """定 origin → Outbox；属于当前一轮的，再交给 Turn 读取进展信号。
-
-        ★ 先等 Outbox 可写：缓冲满时这里停下，AcpClient 的读循环随之停下，压力传回 agent（§6.6）。
-        """
         self.modes.observe(raw)
         await self._outbox.wait_writable()
         if self.session.phase is Phase.ENDED:
@@ -398,20 +338,16 @@ class SessionHost:
             turn.on_update(raw)
 
     async def on_permission_request(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """B6：agent 的反向请求永远有回应（由 PermissionBroker 保证）。"""
         return await self.permissions.handle(self.session.turn, raw)
 
     def on_cli_lost(self, cause: FailCause) -> None:
-        """agent 进程退出。关闭过程中的退出是预期内的。"""
         if self.session.closing:
             return
         self._keeper.healthy = False
         if self.session.turn is not None:
-            self.session.turn.fail(cause)  # → turn_ended → _agent_broken
+            self.session.turn.fail(cause)
         else:
             self._agent_broken(cause.value)
-
-    # ═══════════════════════════════════ TurnOwner ═══════════════════════════════════
 
     def settle_permissions(self, turn_id: str) -> None:
         self.permissions.settle_all(turn_id)
@@ -425,10 +361,7 @@ class SessionHost:
             self._keeper.healthy = False
             self._agent_broken(outcome.cause.value)
 
-    # ═══════════════════════════════════ 内部 ═══════════════════════════════════
-
     def _agent_broken(self, cause: str) -> None:
-        """agent 已不可用：重启它。已在重启中、正在关闭时不重复处理。"""
         self._keeper.healthy = False
         match self.session.phase:
             case Phase.IDLE | Phase.OPENING:
@@ -448,11 +381,10 @@ class SessionHost:
                     kind="control",
                 )
                 self._spawn(self._recover(cause))
-            case _:  # BOOTING · RECOVERING：已在重启；CLOSING · ENDED：随后就终止
+            case _:
                 pass
 
     async def _reboot(self, cause: str) -> None:
-        """会话尚未打开时 agent 不可用：重启后回到 IDLE。"""
         try:
             await self._keeper.restart(cause)
         except AgentUnavailable as exc:
@@ -464,7 +396,6 @@ class SessionHost:
             self.session.phase = Phase.IDLE
 
     async def _recover(self, cause: str) -> None:
-        """RECOVERING：重启 agent，恢复同一个会话，不重放（§5.6）。"""
         previous = self.session.agent_session_id
         assert previous is not None
         while True:
@@ -487,8 +418,6 @@ class SessionHost:
         if self.session.phase is not Phase.RECOVERING:
             return
         self.session.agent_session_id = session_id
-        # ★ 恢复出来的会话模式被重置了：把 server 要的那个重新应用上，否则这一轮之后
-        #   直到下一个 turn.start 之前，agent 都以默认模式运行
         mode = await self.modes.reapply(session_id)
         if mode is not None and self.session.phase is not Phase.RECOVERING:
             return
@@ -504,7 +433,6 @@ class SessionHost:
         )
 
     def _end(self, cause: str, error: ErrorInfo | None = None) -> None:
-        """会话在 server 没有要求的情况下结束：发 session.ended。"""
         if self.session.closing:
             return
         self.session.phase = Phase.ENDED

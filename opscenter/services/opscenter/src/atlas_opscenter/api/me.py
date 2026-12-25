@@ -1,5 +1,3 @@
-"""当前运营人员：控制台据此只显示有级别的模块，按钮按级别置灰（不隐藏）。"""
-
 from __future__ import annotations
 
 from typing import TypedDict

@@ -1,15 +1,11 @@
-"""这个服务会回的错误码。没有自己的错误类型：转发不了时直接回 ErrorBody（relay、capability）。"""
-
 from __future__ import annotations
 
 from atlas_servicekit import ErrorCatalog
 
 __all__ = ["CATALOG"]
 
-#: 连接器回什么状态码就是什么
 _REFUSED = (400, 403, 404, 409, 413, 500, 503)
 
-#: 发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         "BAD_PATH": (400, "转发的路径里不能有点段、? 或 #"),

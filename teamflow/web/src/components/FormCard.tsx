@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 流程表单在流程里的两处：流程概览的「详情」卡片（全部字段，点一项就地改），步骤页「提交评审」里的
- * 「信息」（按这一步的规则：要填的、能改的，改完就存）。页面上不叫「表单」：那是配置时的说法。
- *
- * ★ 发起时锁定的版本的表单；模板后来改的不影响这条流程。
- * ★ 改表单按字段名称传、只交改了的字段（后端按字段合并）；按表单规则查，不过就整次不改，
- *   违规按字段名称回来（422 FORM_INVALID）。流程概览上改不属于某个阶段，步骤页改带上这一步。
- * ★ 规则（哪个阶段必填、交过不能清空）不在页面上标：还要填的由流程图上那一步的卡片告诉负责人，
- *   「不能清空」等真有人清空时由后端的违规说明告诉他。
- * ★ 数字员工也能改（MCP 工具，执行人在对话里确认）：改完有实时事件，这里跟着刷新。
- */
 import { errorText } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
@@ -36,14 +25,12 @@ function useMemberOptions(teamId: string): MemberOption[] {
   return (members.data?.members ?? []).map((m) => ({ account: m.account, name: m.name }));
 }
 
-/** 这一步要填的字段、其中还空着的（步骤页的提示条、提交评审都用） */
 export function useStepNeeds(processId: string, node: string) {
   const v = useProcessForm(processId, node).data;
   const required = v?.stage ? v.fields.filter((f) => v.stage!.required.includes(f.key)) : [];
   return { required, missing: required.filter((f) => emptyValue(f.input)) };
 }
 
-/** 流程概览的「详情」卡片：一项一项就地改（有权限、流程进行中） */
 export function FormCard({ process: p }: { process: ProcessDetail }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
@@ -60,7 +47,6 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
   const pendingAt = (key: string) => Object.entries(v.missing).find(([, keys]) => keys.includes(key))?.[0];
 
   const open = (f: FormFieldView, e: MouseEvent) => {
-    // 值里的文件、链接照常打开，不进编辑
     if (!canEdit || (e.target as HTMLElement).closest("a")) return;
     setEditing(f.key);
     setDraft(f.input);
@@ -138,7 +124,6 @@ export function FormCard({ process: p }: { process: ProcessDetail }) {
   );
 }
 
-/** 步骤页「提交评审」里的信息：这一步要填的在前、还能改的在后（按这一步的规则），改完就存 */
 export function StepForm({ process: p, node }: { process: ProcessDetail; node: string }) {
   const qc = useQueryClient();
   const view = useProcessForm(p.id, node);

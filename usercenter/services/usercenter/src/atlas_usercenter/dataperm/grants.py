@@ -1,10 +1,3 @@
-"""改数据授权（权限设计 §10、§11，c4-model/usercenter/code-dataperm.html DataGrants）。
-
-★ 管理台和开放接口走同一份：是谁在改写在 GrantAuthority 里。只有对该数据有效级别为 Owner 的人能改；
-  应用以自身身份只能「写入首个 Owner」和「清理整条数据」，其他修改必须带 operator 且其为 Owner
-  —— 应用无法绕过 Owner 规则（owner_rule.py）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -31,8 +24,6 @@ __all__ = ["DataGrants", "ObjectGrants"]
 
 @dataclass(frozen=True)
 class ObjectGrants:
-    """开放接口一次写入里的一条数据：标识、名字、要写的授权 (级别, 对象, 含下级)。"""
-
     data_id: str
     data_name: str | None
     grants: list[tuple[Any, Subject, bool]]
@@ -76,8 +67,6 @@ class DataGrants:
             raise ValueError("登记数据只有应用能做")
         return by.app
 
-    # ───────────────────────────── 写入
-
     async def add(
         self,
         by: GrantAuthority,
@@ -115,7 +104,6 @@ class DataGrants:
         data_name: str | None,
         grants: list[tuple[Any, Subject, bool]],
     ) -> GrantWrittenOut:
-        """给一条数据写入一条或多条授权（write 的特例）。"""
         res = await self.write(
             by,
             data_code=data_code,
@@ -132,12 +120,6 @@ class DataGrants:
     async def write(
         self, by: GrantAuthority, *, data_code: str, objects: Sequence[ObjectGrants]
     ) -> GrantsWrittenOut:
-        """给一条或多条数据写入授权，在一个事务里：有一条不合规就都不写。
-
-        ★ 数据还没有任何授权时（创建场景），应用可以不带 operator 一次写入多条，
-          但其中至少一条是 OWNER；
-          已有授权时必须带 operator，且其为 Owner 或数据管理员 —— 应用无法绕过 Owner 规则。
-        """
         app, operator = self._app(by), by.person
         if not objects or any(not o.grants for o in objects):
             raise Invalid("VALIDATION_FAILED", "至少给出一条授权")
@@ -224,10 +206,6 @@ class DataGrants:
         source: str,
         app_uuid: UUID | None = None,
     ) -> tuple[int, int]:
-        """写授权：{数据: [(级别, 对象, 含下级)]}。对象在这条数据上已有授权就改，没有就加。
-
-        调用方已经锁住这些数据（_lock），查和写之间不会有别人插进来。
-        """
         existing = {
             (a.data_object_uuid, a.user_uuid or a.dept_uuid): a
             for a in await self.session.scalars(
@@ -265,10 +243,7 @@ class DataGrants:
                 added += 1
         return added, updated
 
-    # ───────────────────────────── 修改、收回
-
     async def _acls(self, by: GrantAuthority, acl_uuids: Iterable[UUID]) -> list[DataAcl]:
-        """要改的这些授权。查不到的（已经收回了）不在结果里；应用只能碰自己数据编码上的。"""
         ids = set(acl_uuids)
         if by.app is None:
             return list(await self.session.scalars(select(DataAcl).where(DataAcl.uuid.in_(ids))))
@@ -336,13 +311,11 @@ class DataGrants:
         await self._revoke(by, [await self._acl(by, acl_uuid)])
 
     async def revoke_many(self, by: GrantAuthority, acl_uuids: Sequence[UUID]) -> dict[str, int]:
-        """收回一批授权。已经不在的跳过（重试不报错）。"""
         rows = await self._acls(by, acl_uuids)
         await self._revoke(by, rows)
         return {"revoked": len(rows)}
 
     async def _revoke(self, by: GrantAuthority, rows: Sequence[DataAcl]) -> None:
-        """收回一批授权（可以落在不同的数据上）：操作人要是每条数据的 Owner，收完都还有 Owner。"""
         if not rows:
             return
         objects = await self.owners.lock({a.data_object_uuid for a in rows})
@@ -360,8 +333,6 @@ class DataGrants:
                 count=sum(1 for a in rows if a.data_object_uuid == uuid),
             )
 
-    # ───────────────────────────── 应用维护自己的数据
-
     async def rename(self, app: App, *, data_code: str, data_id: str, data_name: str) -> None:
         obj = await self.objects.require(app, data_code, data_id)
         name = (data_name or "").strip()[:100]
@@ -375,7 +346,6 @@ class DataGrants:
             await self.session.flush()
 
     async def remove(self, app: App, *, data_code: str, data_ids: Sequence[str]) -> dict[str, int]:
-        """应用里的数据删了：清掉这些数据和它们的全部授权。没登记过的跳过。"""
         dt = await self.objects.type_of(app, data_code)
         objects = list((await self.objects.many(dt, data_ids)).values())
         if not objects:
@@ -393,7 +363,6 @@ class DataGrants:
             .all()
         )
         labels = await self.objects.labels(objects)
-        # 授权由外键 ON DELETE CASCADE 一并清理
         await self.session.execute(delete(DataObject).where(DataObject.uuid.in_(ids)))
         for uuid in ids:
             record(

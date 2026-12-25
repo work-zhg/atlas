@@ -1,5 +1,3 @@
-"""加解密接口：认调用方、查授权、密文格式、改了解不开、抄了能解、轮换与换新、版本状态、数据密钥、审计。"""
-
 from __future__ import annotations
 
 import base64
@@ -36,15 +34,12 @@ async def test_encrypt_decrypt_and_grants(env: Env) -> None:
     assert r.status_code == 200 and _plain(r) == "demo-ds-7f3a-a1f3"
     assert r.headers["cache-control"] == "no-store"
 
-    # 模型网关只能解密、不能写
     r = await env.encrypt("llm", "model.account", "x")
     assert r.status_code == 403 and r.json()["code"] == "NOT_GRANTED"
-    # 不在密钥上的调用方、拼错的编码：同样的 403
     r = await env.decrypt("bench", ct)
     assert r.status_code == 403 and r.json()["code"] == "NOT_GRANTED"
     r = await env.encrypt("model-gateway", "model.acount", "x")
     assert r.status_code == 403 and r.json()["code"] == "NOT_GRANTED"
-    # 没写调用方 401；经 API 网关来的 403
     r = await env.http.post("/v1/decrypt", json={"ciphertext": ct})
     assert r.status_code == 401 and r.json()["code"] == "NO_CALLER"
     r = await env.decrypt("gateway", ct)
@@ -63,7 +58,6 @@ async def test_encrypt_decrypt_and_grants(env: Env) -> None:
     ]
     assert str(crypto[1].tenant_uuid) == tenant and crypto[1].version == 1
     assert crypto[4].key_code == "model.acount" and crypto[4].key_uuid is None
-    # 审计里没有明文，也没有密文
     assert all(e.params is None for e in crypto)
 
 
@@ -82,11 +76,10 @@ async def test_tampered_fails_copied_decrypts(env: Env) -> None:
         r = await env.decrypt("llm", bad)
         assert r.status_code == 400, bad
         assert r.json()["code"] == "DECRYPT_FAILED"
-        assert "被改过" in r.json()["message"]  # 不说是哪种原因
+        assert "被改过" in r.json()["message"]
     reasons = [e.reason for e in await _events() if e.outcome == "failed"]
     assert set(reasons) <= {"tag_mismatch", "version_not_found", "malformed"} and len(reasons) == 5
 
-    # 整条抄到别的行：密文一个字没变，照样解得开（防挪用靠应用库的写权限）
     copied = str(ct)
     r = await env.decrypt("llm", copied)
     assert r.status_code == 200 and _plain(r) == "k-a1"
@@ -121,9 +114,8 @@ async def test_rotate_rewrap_and_version_states(env: Env) -> None:
 
     v2 = (await env.encrypt("model-gateway", "model.account", "new")).json()["ciphertext"]
     assert ":model.account:2:" in v2
-    assert _plain(await env.decrypt("llm", v1)) == "old"  # 旧密文照样能解
+    assert _plain(await env.decrypt("llm", v1)) == "old"
 
-    # 换新：只要换新授权，不要解密授权；已是主版本的原样返回
     r = await env.rewrap("rewrap-job", v1)
     assert r.status_code == 200 and r.json()["rewrapped"] is True
     v1_new = r.json()["ciphertext"]
@@ -132,10 +124,8 @@ async def test_rotate_rewrap_and_version_states(env: Env) -> None:
     assert r.json() == {"ciphertext": v2, "version": 2, "rewrapped": False}
     assert (await env.decrypt("rewrap-job", v1)).status_code == 403
 
-    # 主版本不能停用
     r = await env.http.post(f"/v1/keys/{kid}/versions/2/disable", headers=env.as_(env.writer))
     assert r.status_code == 409 and r.json()["code"] == "PRIMARY_VERSION"
-    # 停用 v1：解密、换新都拒；可以恢复
     r = await env.http.post(f"/v1/keys/{kid}/versions/1/disable", headers=env.as_(env.writer))
     assert r.status_code == 200
     r = await env.decrypt("llm", v1)
@@ -151,7 +141,6 @@ async def test_rotate_rewrap_and_version_states(env: Env) -> None:
 
 
 async def test_batch_decrypt_and_rewrap(env: Env) -> None:
-    """逐条给结果，一条没成不影响别的；审计一条一行；查库次数不随条数增长。"""
     from atlas_kms.db.session import get_engine
     from sqlalchemy import event
 
@@ -176,7 +165,7 @@ async def test_batch_decrypt_and_rewrap(env: Env) -> None:
         def count(_c: object, _cur: object, statement: str, *_: object) -> None:
             seen.append(statement)
 
-        env.app.state.kms.materials._entries.clear()  # 模拟刚重启：材料也要从库里取
+        env.app.state.kms.materials._entries.clear()
         engine = get_engine().sync_engine
         event.listen(engine, "before_cursor_execute", count)
         try:
@@ -218,7 +207,6 @@ async def test_batch_decrypt_and_rewrap(env: Env) -> None:
     _, body = await post("/v1/decrypt/batch", renewed)
     assert [base64.b64decode(i["plaintext"]).decode() for i in body["items"]] == plain[:6]
 
-    # 认不出调用方：整个请求被拒，每条照样记审计；条数有上限；空的什么都不做
     before = len(await _events())
     r = await env.http.post("/v1/decrypt/batch", json={"ciphertexts": v1[:3]})
     assert r.status_code == 401 and r.json()["code"] == "NO_CALLER"
@@ -232,7 +220,6 @@ async def test_batch_decrypt_and_rewrap(env: Env) -> None:
 
 
 async def test_batch_encrypt(env: Env) -> None:
-    """一把密钥一次加密几条：各用各的随机数、能各自解开；没授权的每条照样记审计。"""
     ops = {"atlas": ["encrypt", "decrypt"], "llm": ["decrypt"]}
     await env.create_key("atlas.credential", ops)
     texts = ["甲", "乙", "甲"]
@@ -270,7 +257,6 @@ async def test_destroy_flow(env: Env) -> None:
     await env.http.post(f"/v1/keys/{kid}/rotate", headers=env.as_(env.owner))
     owner = env.as_(env.owner)
 
-    # 只能销毁已停用的；要 Owner；要输入编码确认
     url = f"/v1/keys/{kid}/versions/1/schedule-destroy"
     r = await env.http.post(url, json={"days": 30, "confirm": "mcp.upstream"}, headers=owner)
     assert r.status_code == 409 and r.json()["code"] == "VERSION_STATE"
@@ -288,13 +274,12 @@ async def test_destroy_flow(env: Env) -> None:
     r = await env.decrypt("mcp-gateway", v1)
     assert r.json()["details"]["state"] == "pending_destroy"
 
-    # 撤销回已停用，再计划一次
     r = await env.http.post(f"/v1/keys/{kid}/versions/1/cancel-destroy", headers=owner)
     assert {v["version"]: v["state"] for v in r.json()["versions"]}[1] == "disabled"
     await env.http.post(url, json={"days": 7, "confirm": "mcp.upstream"}, headers=owner)
 
     job = VersionDestroyJob(env.app.state.kms)
-    assert await job.run() == 0  # 还没到期
+    assert await job.run() == 0
     async with get_sessionmaker()() as s:
         await s.execute(
             update(KeyVersion)
@@ -309,7 +294,7 @@ async def test_destroy_flow(env: Env) -> None:
     assert r.status_code == 403 and r.json()["details"]["state"] == "destroyed"
     async with get_sessionmaker()() as s:
         left = list(await s.scalars(select(KeyMaterial.version)))
-    assert left == [2]  # 材料删了，版本行留着
+    assert left == [2]
     detail = (await env.http.get(f"/v1/keys/{kid}", headers=owner)).json()
     assert {v["version"]: v["state"] for v in detail["versions"]} == {2: "primary", 1: "destroyed"}
 
@@ -321,7 +306,7 @@ async def test_key_disabled_stops_everything(env: Env) -> None:
     r = await env.http.post(
         f"/v1/keys/{kid}/disable", json={"confirm": "uc.webhook"}, headers=env.as_(env.writer)
     )
-    assert r.status_code == 403  # 要 Owner
+    assert r.status_code == 403
     r = await env.http.post(
         f"/v1/keys/{kid}/disable", json={"confirm": "uc.webhook"}, headers=env.as_(env.owner)
     )
@@ -341,7 +326,6 @@ async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  
     await env.create_key("model.account", MODEL)
     ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
 
-    # 「重启」后加了新根密钥 r2（放最前）：内存里没有材料，按编号用 r1 解开
     app2 = make_app(uc, roots=f"{R2}\n{R1}")
     async with client_of(app2) as http2:
         r = await http2.post(
@@ -352,7 +336,6 @@ async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  
         status = (await http2.get("/v1/root", headers=owner)).json()
         assert status["current"] == "r2"
         assert [(x["id"], x["materials"]) for x in status["roots"]] == [("r2", 0), ("r1", 1)]
-        # 新建的密钥用 r2 包
         r = await http2.post(
             "/v1/keys",
             json={"code": "mcp.upstream", "callers": {"mcp-gateway": ["encrypt"]}},
@@ -360,11 +343,10 @@ async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  
         )
         assert r.status_code == 201
         r = await http2.post("/v1/root/rewrap", headers=Env.as_(env.writer))
-        assert r.status_code == 403  # 要「全部密钥」Owner
+        assert r.status_code == 403
         r = await http2.post("/v1/root/rewrap", headers=owner)
         assert r.json() == {"rewrapped": 1, "current": "r2", "remaining": 0}
 
-    # 从 Secret 去掉 r1 再重启：照样解得开
     app3 = make_app(uc, roots=R2)
     async with client_of(app3) as http3:
         r = await http3.post(
@@ -372,7 +354,6 @@ async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  
         )
         assert r.status_code == 200 and _plain(r) == "k"
 
-    # 根密钥文件里没有包它的那把：明确的 503，记审计
     app4 = make_app(uc, roots=R1.replace("r1=", "r9="))
     async with client_of(app4) as http4:
         r = await http4.post(
@@ -385,7 +366,6 @@ async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  
 
 
 async def test_material_aad_binds_row(env: Env) -> None:
-    """有人能写 KMS 的库，把 A 密钥的材料抄到 B 密钥那行：解的时候附加数据对不上。"""
     await env.create_key("a.key", {"x": ["encrypt", "decrypt"]})
     await env.create_key("b.key", {"x": ["encrypt", "decrypt"]})
     ct = (await env.encrypt("x", "b.key", "secret-b")).json()["ciphertext"]
@@ -394,6 +374,6 @@ async def test_material_aad_binds_row(env: Env) -> None:
         a, b = list(rows.values())
         await s.execute(update(KeyMaterial).where(KeyMaterial.id == b.id).values(wrapped=a.wrapped))
         await s.commit()
-    env.app.state.kms.materials._entries.clear()  # 模拟重启：内存里没有
+    env.app.state.kms.materials._entries.clear()
     r = await env.decrypt("x", ct)
     assert r.status_code == 503 and r.json()["code"] == "MATERIAL_UNWRAP_FAILED"

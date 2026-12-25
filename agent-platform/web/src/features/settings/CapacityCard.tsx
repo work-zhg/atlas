@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 份额与用量：本租户的份额（运营中心定，只读）、现在用了多少，以及每人上限（在「配置项」里改）。
- *
- * ★ 每人上限高于份额不报错：准入先判租户份额，多出来的那部分用不上 —— 这里只提示，不拦。
- */
 import { errorText } from "@atlas/ui";
 import { Alert, Card, Progress, Skeleton, Tooltip } from "antd";
 import Link from "next/link";
@@ -15,9 +10,7 @@ import { formatBytes } from "@/features/files/format";
 interface Row {
   label: string;
   used: number;
-  /** null = 不限 */
   quota: number | null;
-  /** 0 = 不限；undefined = 这一项没有每人上限 */
   perPerson?: number;
   fmt: (n: number) => string;
   hint: string;

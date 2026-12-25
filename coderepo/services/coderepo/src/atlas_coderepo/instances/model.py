@@ -1,13 +1,3 @@
-"""Instance：一台代码托管服务（c4-model/coderepo/code-instances.html 的 Instance、AccountRule、
-HostCredential；表 cr_instance）。
-
-★ 连接凭据只以 KMS 密文存（GitLab、Gitea 是管理员令牌，GitHub 是 App 的私钥）；界面只看
-  持有人和末四位、到期日。
-★ 连接状态：任何一次调用遇到 401、403 标「令牌失效」，连不上标「连不上」；
-  之后再有调用成功就回到正常。
-  不正常时写操作直接拒（writable() 为假）。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -43,9 +33,6 @@ HEALTH_TEXT = {
 
 @dataclass(frozen=True)
 class AccountRule:
-    """在这个实例上建账号的规则：人的用户名和平台账号相同或用邮箱前缀；
-    数字员工用前缀 + 名字、noreply 邮箱，一律外部用户。"""
-
     human_username: HumanUsernameRule
     agent_prefix: str
     agent_mail_domain: str
@@ -60,12 +47,9 @@ class Instance(TenantOwned, Timestamps, Base):
     )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 网页地址；GitHub 是 https://github.com/{组织}
     base_url: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 主机:端口，接入时从实例识别
     ssh_endpoint: Mapped[str | None] = mapped_column(Text, nullable=True)
     credential_kms: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 持有人和末四位，如 root ••••3f9a
     credential_hint: Mapped[str] = mapped_column(Text, nullable=False)
     credential_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     github_app_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -74,12 +58,10 @@ class Instance(TenantOwned, Timestamps, Base):
         Text, nullable=False, default=HumanUsernameRule.SAME_AS_ACCOUNT.value
     )
     agent_prefix: Mapped[str] = mapped_column(Text, nullable=False, default="atlas-")
-    #: 数字员工邮箱域名，如 noreply.company.com（GitHub 用不到，为空）
     agent_mail_domain: Mapped[str] = mapped_column(Text, nullable=False, default="")
     health: Mapped[str] = mapped_column(Text, nullable=False, default=Health.OK.value)
     health_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     health_since: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    #: 乐观锁：每次保存 +1
     row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -91,7 +73,7 @@ class Instance(TenantOwned, Timestamps, Base):
             "human_username_rule IN ('same_as_account','email_prefix')", name="rule_enum"
         ),
     )
-    __mapper_args__ = {"version_id_col": row_version}  # noqa: RUF012 —— SQLAlchemy 规定的名字
+    __mapper_args__ = {"version_id_col": row_version}  # noqa: RUF012
 
     @property
     def credential(self) -> HostCredential:

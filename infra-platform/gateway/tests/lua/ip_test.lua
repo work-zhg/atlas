@@ -1,4 +1,3 @@
--- resty 跑的 Lua 单元测试：网段匹配（登录失败封禁的白名单）。全部通过时最后一行打印 ok。
 local ip = require "atlas_gw.ip"
 
 local function check(cond, msg)

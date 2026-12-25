@@ -1,5 +1,3 @@
-"""Terminal-Bench 2 接入：Harbor 任务的转换、在 Agent 用过的沙箱里原地校验。"""
-
 from __future__ import annotations
 
 import base64
@@ -58,24 +56,17 @@ def test_convert_task(tmp_path: Path) -> None:
     convert_task(_harbor_task(tmp_path), dst)
     raw = yaml.safe_load((dst / "task.yaml").read_text())
     task = Task(id="tbench/demo", suite="tbench", dir=str(dst), **raw)
-    # 起始目录 = 最后一个 WORKDIR，写进指令（Harbor 的 shell 本来就在那里）
     assert task.instruction == "Working directory: /app/site\n\nFix the site."
     assert task.verifier.mode == "sandbox" and task.verifier.cwd == "/app/site"
     assert task.verifier.timeout_s == 300.0 and task.budget.wall_s == 600.0
     assert task.agent_patch == {"sandbox": {"image": "alexgshaw/demo:20251031", "profile": "bench"}}
     assert task.category == "cli" and task.tags == ["tbench", "system-administration", "medium"]
-    # tests/ → verifier/（Agent 看不到）；参考解原样保留；初始工作区为空（环境在镜像里）
     assert sorted(p.name for p in (dst / "verifier").iterdir()) == ["test.sh", "test_outputs.py"]
     assert (dst / "solution" / "solve.sh").exists()
     assert task.files == {}
 
 
-# ─────────────────────────────────────────────── 原地校验
-
-
 class _FakeExec:
-    """假的 POST /v1/threads/th-1/sandbox/exec：第一次是校验命令，第二次读得分文件。"""
-
     def __init__(self, reward: dict[str, Any] | None, *, status: int = 200) -> None:
         self.reward = reward
         self.status = status
@@ -120,7 +111,6 @@ async def test_reward_one_passes_and_tests_arrive_only_now(tmp_path: Path) -> No
     assert v.passed and v.score == 1.0 and v.infra_error is None
     run, read = fake.bodies
     assert run["cwd"] == "/app/site" and run["timeout_s"] == 300
-    # 校验脚本随这次请求才送进沙箱：打包写到 /tmp，解到 /tests 再执行
     [staged] = run["files"]
     with tarfile.open(fileobj=io.BytesIO(base64.b64decode(staged["content_b64"]))) as tar:
         assert sorted(tar.getnames()) == ["test.sh", "test_outputs.py"]
@@ -144,7 +134,6 @@ async def test_zero_or_missing_reward_fails(
 
 
 async def test_no_running_sandbox_means_the_agent_did_nothing(tmp_path: Path) -> None:
-    """Agent 一条命令都没执行过：现场还是初始状态 —— 不通过，不是评测侧的问题。"""
     v = await _verify(tmp_path, _FakeExec(None, status=409))
     assert not v.passed and v.infra_error is None
 
@@ -155,7 +144,6 @@ async def test_sandbox_lost_during_verification_is_an_infra_error(tmp_path: Path
 
 
 async def test_connection_drop_during_verification_is_an_infra_error(tmp_path: Path) -> None:
-    """校验请求断在半路（端口转发重连）：记平台错误、续跑时重来；不重发（校验脚本会再跑一遍）。"""
     fake = _FakeExec(None)
 
     def handler(request: httpx.Request) -> httpx.Response:

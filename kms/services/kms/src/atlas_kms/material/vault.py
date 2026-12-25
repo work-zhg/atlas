@@ -1,14 +1,3 @@
-"""密钥材料（c4-model/kms/code-material.html）：钥匙本身。
-
-每个密钥版本一份 32 字节的随机数。从不以明文落库：生成后马上用当前根密钥包一层（AES-256-GCM，
-附加数据是「密钥 uuid:版本号」，抄到别的行就解不开），存进 kms_key_material。用到时取出来、用根密钥
-解开，放进本进程内存，之后同一版本直接用内存里的；进程重启就重新解。
-
-★ 内存里的材料不过期、不和库同步：能不能用由加解密每次查版本状态决定。销毁时删行并清本进程内存；
-  别的副本内存里可能还有，但已销毁的版本不会走到取材料这一步。
-★ 换根只重新包材料（几十行），材料本身不变，应用里的密文一个字都不用改。
-"""
-
 from __future__ import annotations
 
 import os
@@ -28,8 +17,6 @@ __all__ = ["MaterialCache", "MaterialVault", "RootUsage"]
 
 
 class MaterialCache:
-    """解开的材料，进程级共享。一份 32 字节、总共几十份，常驻内存。"""
-
     def __init__(self) -> None:
         self._entries: dict[tuple[UUID, int], bytes] = {}
 
@@ -46,11 +33,8 @@ class MaterialCache:
 @dataclass(frozen=True)
 class RootUsage:
     root_id: str
-    #: 文件里的第一把：包新材料用
     current: bool
-    #: 包着几份材料
     materials: int
-    #: 库里有它包的材料，文件里却没有它：这些材料解不开（换根没做完就把它删了）
     missing: bool = False
 
 
@@ -61,7 +45,6 @@ class MaterialVault:
         self.cache = cache
 
     async def new_material(self, key_uuid: UUID, version: int) -> None:
-        """生成 32 字节随机材料，用当前根密钥包好落库。"""
         material = os.urandom(32)
         root = self.keyring.current()
         self.repo.add(
@@ -77,10 +60,6 @@ class MaterialVault:
         self.cache.put(key_uuid, version, material)
 
     async def prefetch(self, versions: Iterable[tuple[UUID, int]]) -> None:
-        """这几个版本的材料里内存中还没有的，一次取来解开放进缓存。
-
-        取不到、解不开的跳过：真用到它时由 material 报明确的错。
-        """
         missing = {v for v in versions if self.cache.get(*v) is None}
         if not missing:
             return
@@ -125,8 +104,6 @@ class MaterialVault:
         self.cache.drop(key_uuid, version)
 
     async def rewrap_root(self, batch: int = 50) -> int:
-        """把一批不是当前根密钥包的材料改用当前的重新包。返回这一批换了几份；0 = 换完了。
-        可以中断后接着跑；两个副本同时跑时各拿各的行（SKIP LOCKED）。"""
         current = self.keyring.current()
         rows = await self.repo.batch_not_wrapped_by(current.root_id, batch)
         for row in rows:

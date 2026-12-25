@@ -1,14 +1,3 @@
-"""原生沙箱领域（改造计划 B6，c4-model/agent/sandbox/code-sandbox-native.html）。
-
-整套沙箱组件对着假 OpenSandbox：
-
-    确保      按工作区要沙箱、原样复用；同一个人的工作区共用一个（同镜像），命令各带自己工作区的
-              cwd；镜像按档位准入；配额按人算（原生沙箱与会话 Pod 合计）
-    查询      current 只认 READY、不新建；confirm_gone 确实不在才去掉
-    回收      闲置 = 没有命令在跑且超过时限（残留的运行记录逐个向 execd 确认）；会话删除、孤儿回收
-              只释放自己的业务；释放失败不挡会话删除
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
@@ -47,7 +36,6 @@ async def redis() -> AsyncIterator[Any]:
 
 
 async def _age(redis: Any, sandbox_uuid: Any, seconds: float) -> None:
-    """把这个沙箱的最近活动拨回 seconds 秒前。"""
     stamp = (datetime.now(UTC) - timedelta(seconds=seconds)).timestamp()
     await redis.set(f"atlas:sandbox:{sandbox_uuid}:active", stamp)
 
@@ -58,17 +46,15 @@ async def test_ensure_is_per_workspace_and_reuses(fake: FakeOpenSandbox, redis: 
     first = await c.native.ensure(ws, SandboxSpec())
     assert await c.native.ensure(ws, SandboxSpec()) == first
     assert await c.native.current(ws) == first
-    assert await c.native.current(other) is None  # 不会触发新建
+    assert await c.native.current(other) is None
     assert len(fake.created) == 1
     assert await c.native.profile_of(first) == "strict"
-    # 改了镜像也不换：已有的原样复用，闲置回收之后才按新配置建
     assert await c.native.ensure(ws, SandboxSpec(image="atlas-sandbox:other")) == first
 
 
 async def test_one_persons_workspaces_share_a_sandbox_each_in_its_own_cwd(
     fake: FakeOpenSandbox, redis: Any
 ) -> None:
-    """同一个人的两个根会话共用一个沙箱；每条命令的 cwd 是自己的工作区（第一次执行前建好）。"""
     c = component(fake, redis)
     a = new_workspace()
     b = WorkspaceRef(new_workspace().root_thread_uuid, a.user_uuid)
@@ -90,13 +76,11 @@ async def test_one_persons_workspaces_share_a_sandbox_each_in_its_own_cwd(
     assert await c.native.current(a) == await c.native.current(b)
     assert (workspace_dir(fake, a) / "who.txt").read_text() == "a\n"
     assert (workspace_dir(fake, b) / "who.txt").read_text() == "b\n"
-    # 一个工作区闲置释放了，另一个还在用：沙箱留着
     await c.native.release(a)
     assert fake.deleted == [] and await c.native.current(b) is not None
 
 
 async def test_bench_sandboxes_are_never_shared(fake: FakeOpenSandbox, redis: Any) -> None:
-    """评测档独占：题目之间不能互相污染（同一个评测账号会并发跑很多题）。"""
     from atlas_agent.sandbox.native import NativeRequest, NativeSandboxKind
 
     kind = NativeSandboxKind(fake_settings(), None, None)  # type: ignore[arg-type]
@@ -116,16 +100,15 @@ async def test_images_are_admitted_per_profile(fake: FakeOpenSandbox, redis: Any
 
 
 async def test_quota_counts_per_person(fake: FakeOpenSandbox, redis: Any) -> None:
-    """一个人的工作区共用一个沙箱，只占一个配额；要另建（换了镜像）才数第二个。"""
     c = component(fake, redis, sandbox_quota_per_user=1, sandbox_image_allow_prefixes=["other/"])
     ws = new_workspace()
     ref = await c.native.ensure(ws, SandboxSpec())
     same_person = type(ws)(new_workspace().root_thread_uuid, ws.user_uuid)
-    assert await c.native.ensure(same_person, SandboxSpec()) == ref  # 共用，不占新配额
+    assert await c.native.ensure(same_person, SandboxSpec()) == ref
     another_image = type(ws)(new_workspace().root_thread_uuid, ws.user_uuid)
     with pytest.raises(QuotaExceeded):
         await c.native.ensure(another_image, SandboxSpec(image="other/img"))
-    await c.native.ensure(new_workspace(), SandboxSpec())  # 别人不受影响
+    await c.native.ensure(new_workspace(), SandboxSpec())
     assert len(fake.created) == 2
 
 
@@ -145,7 +128,7 @@ async def test_idle_sandboxes_are_released(fake: FakeOpenSandbox, redis: Any) ->
     c = component(fake, redis, sandbox_idle_ttl_s=60.0)
     ws = new_workspace()
     ref = await c.native.ensure(ws, SandboxSpec())
-    assert await c.native.reaper.reap() == 0  # 刚用过
+    assert await c.native.reaper.reap() == 0
     await _age(redis, ref.sandbox_uuid, 120)
     assert await c.native.reaper.reap() == 1
     assert fake.deleted == [fake.created[0].id]
@@ -155,7 +138,6 @@ async def test_idle_sandboxes_are_released(fake: FakeOpenSandbox, redis: Any) ->
 
 
 async def test_a_running_command_blocks_idle_reaping(fake: FakeOpenSandbox, redis: Any) -> None:
-    """不设运行上限：命令跑多久都不回收。残留的「运行中」记录（server 崩在命令中途）要能识别。"""
     c = component(fake, redis, sandbox_idle_ttl_s=60.0)
     ws = new_workspace()
     ref = await c.native.ensure(ws, SandboxSpec())
@@ -165,9 +147,9 @@ async def test_a_running_command_blocks_idle_reaping(fake: FakeOpenSandbox, redi
 
     assert await c.native.reaper.reap() == 0
     assert fake.deleted == []
-    assert await ActivityLedger(redis).running(ref.sandbox_uuid) == {cmd_id}  # 残留的那条被划掉
+    assert await ActivityLedger(redis).running(ref.sandbox_uuid) == {cmd_id}
 
-    fake.restart_execd(fake.created[0].id)  # 命令没了
+    fake.restart_execd(fake.created[0].id)
     await _age(redis, ref.sandbox_uuid, 120)
     assert await c.native.reaper.reap() == 1
     assert fake.deleted == [fake.created[0].id]
@@ -195,7 +177,6 @@ async def test_release_deletes_the_workspace_sandbox(fake: FakeOpenSandbox, redi
 
 
 async def test_release_swallows_lifecycle_failures(fake: FakeOpenSandbox, redis: Any) -> None:
-    """会话删除不能因为 OpenSandbox 不可达而失败：孤儿回收和对账兜底。"""
     c = component(fake, redis)
     ws = new_workspace()
     await c.native.ensure(ws, SandboxSpec())

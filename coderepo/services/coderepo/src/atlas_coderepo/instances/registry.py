@@ -1,16 +1,3 @@
-"""InstanceRegistry：实例的唯一入口（c4-model/coderepo/code-instances.html）。
-
-    接入        先测试连接（令牌有效、持有人是管理员、带 api 和 sudo；GitHub：App 权限齐全），
-               凭据交 KMS 加密后存；库里关于这台实例只多一行 cr_instance，没有首次同步
-    改设置      名称、新账号规则
-    换令牌      先测试再存，连接状态回到正常
-    断开        发 InstanceDisconnected（账号领域删本实例的对应关系），删本行；实例上的东西一样不动
-    取适配器    别的领域都从这里拿 CodeHost；实例连接失败时写操作直接拒
-
-★ 不依赖别的领域：断开时谁要跟着删，由组合根订阅事件。
-★ 在用户中心登记「代码仓库实例」数据对象由入口做（那是身份与权限的事）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -44,8 +31,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class InstanceDisconnected:
-    """断开实例后发出：账号领域删本实例的对应关系；实例上的东西一样不动。"""
-
     instance_uuid: UUID
     tenant_uuid: UUID
 
@@ -57,7 +42,6 @@ DisconnectHandler = Callable[[AsyncSession, InstanceDisconnected], Awaitable[Non
 class ConnectSpec:
     kind: HostKind
     base_url: str
-    #: GitLab、Gitea：管理员令牌；GitHub：App 私钥（PEM）
     secret: str = field(repr=False)
     name: str = ""
     github_app_id: int | None = None
@@ -107,8 +91,6 @@ class InstanceRegistry:
         self._kms_key = kms_key
         self._on_disconnect = on_disconnect or []
 
-    # ── 读
-
     async def list(self) -> list[Instance]:
         return await self.repo.list()
 
@@ -119,7 +101,6 @@ class InstanceRegistry:
         return inst
 
     async def host(self, instance: Instance, *, write: bool = False) -> CodeHost:
-        """取适配器。write=True：实例连接失败时直接拒，不去试。"""
         if write and not instance.writable():
             raise Conflict(
                 "INSTANCE_NOT_WRITABLE",
@@ -128,8 +109,6 @@ class InstanceRegistry:
                 health=instance.health,
             )
         return await self._factory.build(instance)
-
-    # ── 测试连接
 
     async def test_spec(self, spec: ConnectSpec) -> HostInfo:
         base_url = normalize_url(spec.kind, spec.base_url)
@@ -148,8 +127,6 @@ class InstanceRegistry:
         host = await self._factory.build(instance)
         return await host.info()
 
-    # ── 写
-
     async def connect(self, spec: ConnectSpec, actor_uid: str) -> Instance:
         base_url = normalize_url(spec.kind, spec.base_url)
         spec = replace(spec, base_url=base_url, secret=spec.secret.strip())
@@ -159,7 +136,6 @@ class InstanceRegistry:
             )
         if await self.repo.by_url(base_url) is not None:
             raise Conflict("INSTANCE_EXISTS", f"{base_url} 已经接入过了")
-        # 再测一次（两次请求之间令牌可能变了）
         info = await self.test_spec(spec)
         _require_usable(info)
         inst = Instance(

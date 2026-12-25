@@ -1,5 +1,3 @@
-"""登录态进出、清站点、接管窗口、只管窗口的调试命令：对着假的 Chromium（fake_chromium）。"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -60,9 +58,8 @@ async def test_import_export_and_forget(cdp: CdpSession, chromium: FakeChromium)
     await io.forget("shop.test")
     after = await io.export(["shop.test"], ["https://www.shop.test"])
     assert after == {"cookies": [], "origins": []}
-    # 别的站点不受影响
     assert [c["name"] for c in (await io.export(["ads.test"]))["cookies"]] == ["id"]
-    assert chromium.pages == {}  # 临时页面都关了
+    assert chromium.pages == {}
 
 
 async def test_an_origin_that_does_not_open_is_left_out(
@@ -84,7 +81,6 @@ async def test_takeover_window_reports_the_sites_logged_into(
     assert opened["reused"] is False
     again = await takeover.open("t-1", "https://bank.test/login")
     assert again == {"target": opened["target"], "reused": True}
-    # 人在窗口里登录：网站写下新的 cookie 和本地存储
     await cdp.add_cookies(
         [_cookie("login.bank.test", "session", "s"), _cookie(".bank.test", "old", "1")]
     )
@@ -100,7 +96,6 @@ async def test_takeover_window_reports_the_sites_logged_into(
 
 
 async def test_device_takeover_only_closes_the_window(windows: WindowOps, paths: Paths) -> None:
-    """电脑上：交还时不比较、不导出，只关窗口。"""
     takeover = TakeoverWindows(windows, paths)
     opened = await takeover.open("t-2", "about:blank#login", screen="thread-a")
     assert await takeover.close("t-2") == {"closed": True}
@@ -109,7 +104,6 @@ async def test_device_takeover_only_closes_the_window(windows: WindowOps, paths:
 
 
 async def test_window_ops_never_attach_to_pages(windows: WindowOps, chromium: FakeChromium) -> None:
-    """只管窗口的调试命令：开、置前、读 cookie 都不附着页面（附着了 Playwright 就会开 Runtime）。"""
     target = await windows.new_window("about:blank#atlas-session-s1")
     assert await windows.activate(target)
     await windows.cookies()
@@ -117,7 +111,7 @@ async def test_window_ops_never_attach_to_pages(windows: WindowOps, chromium: Fa
     assert page is not None and page["url"].endswith("#atlas-session-s1")
     assert page["attached"] is False
     await windows.close(target)
-    await windows.close(target)  # 已经关了：不报错
+    await windows.close(target)
     assert await windows.activate(target) is False
     assert chromium.attached == []
 
@@ -125,15 +119,12 @@ async def test_window_ops_never_attach_to_pages(windows: WindowOps, chromium: Fa
 async def test_exporting_state_leaves_open_pages_alone(
     cdp: CdpSession, chromium: FakeChromium
 ) -> None:
-    """★ 交还接管时导出登录态：开着的页面不能附着（附着了才能开 Runtime）。
-    原先经 Playwright 导出，会话窗口里的 zhipin 当场认出、跳回空白（2026-11-17）。"""
     site = "https://www.zhipin.test"
     chromium.storage[site] = {"token": "t-open"}
     target = chromium.open_page(site + "/")
 
     exported = await StateIO(cdp).export(["zhipin.test"])
 
-    # 本地存储照样读得到（在临时页面上读的同一份），临时页面也关掉了
     assert exported["origins"] == [
         {"origin": site, "localStorage": [{"name": "token", "value": "t-open"}]}
     ]
@@ -146,7 +137,7 @@ async def test_a_dropped_connection_fails_the_next_command(chromium: FakeChromiu
     connection = chromium.connect()
     ops = WindowOps(connection)
     await ops.pages()
-    await connection.close()  # Chromium 退出了
+    await connection.close()
     await ops.disconnected()
     with pytest.raises(CdpError, match="断了"):
         await ops.pages()

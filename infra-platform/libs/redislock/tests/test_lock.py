@@ -1,8 +1,3 @@
-"""分布式锁的行为测试。
-
-Redis 是进程内的假的（unit_env）：锁的 Lua 脚本照样执行，过期时间照样算。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,11 +30,6 @@ async def key(redis: aioredis.Redis) -> AsyncIterator[str]:
         await redis.delete(name)
 
 
-# ---------------------------------------------------------------------------
-# 原语
-# ---------------------------------------------------------------------------
-
-
 async def test_acquire_is_exclusive(redis: aioredis.Redis, key: str) -> None:
     a, b = RedisLock(redis, key), RedisLock(redis, key)
     assert await a.acquire()
@@ -49,10 +39,9 @@ async def test_acquire_is_exclusive(redis: aioredis.Redis, key: str) -> None:
 
 
 async def test_release_requires_owner(redis: aioredis.Redis, key: str) -> None:
-    """★ TTL 过期后被别人拿到的锁，旧持有者收尾时不得误删。"""
     old, new = RedisLock(redis, key), RedisLock(redis, key)
     assert await old.acquire()
-    await redis.delete(key)  # 模拟 TTL 过期
+    await redis.delete(key)
     assert await new.acquire()
 
     assert not await old.release()
@@ -65,18 +54,17 @@ async def test_renew_requires_owner(redis: aioredis.Redis, key: str) -> None:
     assert await old.renew()
 
     await redis.delete(key)
-    assert not await old.renew()  # 过期了就不再续，不会偷偷重新占上
+    assert not await old.renew()
     assert await new.acquire()
     assert not await old.renew()
 
 
 async def test_reclaim_takes_back_expired_but_not_others(redis: aioredis.Redis, key: str) -> None:
-    """接管：同一个 owner 在锁过期后能重新占上，锁在别人手里时不行。"""
     run_id = uuid4().hex
     assert await RedisLock(redis, key, owner=run_id).acquire()
     await redis.delete(key)
 
-    successor = RedisLock(redis, key, owner=run_id)  # 另一个实例接管同一个 run
+    successor = RedisLock(redis, key, owner=run_id)
     assert await successor.reclaim()
     assert await successor.owned()
 
@@ -112,13 +100,7 @@ async def test_works_without_decode_responses(key: str) -> None:
         await client.aclose()
 
 
-# ---------------------------------------------------------------------------
-# hold()：看门狗
-# ---------------------------------------------------------------------------
-
-
 async def test_hold_outlives_ttl_and_releases(redis: aioredis.Redis, key: str) -> None:
-    """TTL 不是工作时长上限：body 跑了好几个 TTL，锁一直在自己手里。"""
     lock = RedisLock(redis, key, ttl_s=0.3)
     async with lock.hold():
         await asyncio.sleep(1.0)
@@ -138,16 +120,14 @@ async def test_hold_cancels_body_when_lock_is_taken(redis: aioredis.Redis, key: 
     reached_end = False
     with pytest.raises(LockLost):
         async with lock.hold():
-            await redis.set(key, "someone-else")  # 锁被别人拿走
+            await redis.set(key, "someone-else")
             await asyncio.sleep(5)
             reached_end = True
     assert not reached_end
-    assert await redis.get(key) == "someone-else"  # 不是自己的，不删
+    assert await redis.get(key) == "someone-else"
 
 
 async def test_hold_lost_when_redis_hangs(redis: aioredis.Redis, key: str) -> None:
-    """续租请求一直挂着（断网、无 socket_timeout）：有效期一过就判定失锁，不跟着挂。"""
-
     class HangingEval:
         def __init__(self, inner: aioredis.Redis) -> None:
             self._inner = inner
@@ -168,7 +148,6 @@ async def test_hold_lost_when_redis_hangs(redis: aioredis.Redis, key: str) -> No
 
 
 async def test_hold_passes_external_cancel_through(redis: aioredis.Redis, key: str) -> None:
-    """外部取消不是失锁：照常抛 CancelledError，并且放锁。"""
     entered = asyncio.Event()
 
     async def worker() -> None:
@@ -185,10 +164,9 @@ async def test_hold_passes_external_cancel_through(redis: aioredis.Redis, key: s
 
 
 async def test_hold_does_not_hit_await_after_body_finished(redis: aioredis.Redis, key: str) -> None:
-    """失锁的取消还没送达 body 就结束了：出口处收回这次取消，调用方的下一个 await 不受影响。"""
     lock = RedisLock(redis, key, ttl_s=0.3)
     hold = lock.hold()
     await hold.__aenter__()
-    hold._lose()  # 看门狗刚判定失锁，body 恰好在没有 await 的地方结束
+    hold._lose()
     await hold.__aexit__(None, None, None)
-    await asyncio.sleep(0)  # 不应抛 CancelledError
+    await asyncio.sleep(0)

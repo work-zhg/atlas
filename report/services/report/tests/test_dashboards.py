@@ -1,5 +1,3 @@
-"""看板：草稿只有主人看得到、主人和报表管理员能改、版本冲突、复制一份、复制图、收藏、只能用能看的数据集。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -33,7 +31,6 @@ async def test_draft_only_owner_then_published(env: Env) -> None:
     _, d = await _setup(env)
     url = f"/v1/dashboards/{d['dashboard_uuid']}"
     assert (await env.http.get(url, headers=env.as_(env.wang))).status_code == 404
-    # 报表管理员也看不到别人的草稿
     assert (await env.http.get(url, headers=env.as_(env.zhang))).status_code == 404
     listed = (await env.http.get("/v1/dashboards", headers=env.as_(env.wang))).json()
     assert listed == {"items": [], "total": 0}
@@ -63,7 +60,6 @@ async def test_edit_rights_and_version(env: Env) -> None:
     r = await env.http.put(url, json=doc, headers=env.as_(env.zhang))
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "改名"
-    # 拿旧版本再存：冲突
     r = await env.http.put(url, json=doc, headers=env.as_(env.lina))
     assert r.status_code == 409
 
@@ -122,7 +118,6 @@ async def test_copy_and_copy_chart_and_star(env: Env) -> None:
         headers=env.as_(env.lina),
     )
     d = r.json()
-    # 王磊复制一份到自己名下：草稿，图和筛选器（含逐张改的关联）都拷过去
     r = await env.http.post(f"{url}/copy", json={}, headers=env.as_(env.wang))
     mine = r.json()
     assert (
@@ -131,7 +126,6 @@ async def test_copy_and_copy_chart_and_star(env: Env) -> None:
     new_chart = mine["charts"][0]["chart_uuid"]
     assert new_chart != chart
     assert mine["filters"][0]["links"] == {new_chart: None}
-    # 再把李娜看板上的图复制到自己的看板
     r = await env.http.post(
         f"{url}/charts/{chart}/copy-to",
         json={"target": mine["dashboard_uuid"], "version": mine["version"]},
@@ -142,14 +136,12 @@ async def test_copy_and_copy_chart_and_star(env: Env) -> None:
         await env.http.get(f"/v1/dashboards/{mine['dashboard_uuid']}", headers=env.as_(env.wang))
     ).json()
     assert len(mine["charts"]) == 2
-    # 收藏
     r = await env.http.put(f"{url}/star", json={"on": True}, headers=env.as_(env.wang))
     listed = {
         x["dashboard_uuid"]: x
         for x in (await env.http.get("/v1/dashboards", headers=env.as_(env.wang))).json()["items"]
     }
     assert listed[d["dashboard_uuid"]]["starred"] is True
-    # 看板详情里带用到的数据集定义
     assert sales["dataset_uuid"] in mine["datasets"]
 
 
@@ -183,7 +175,6 @@ async def test_list_pages_filters_and_summary(env: Env) -> None:
         assert r.status_code == 200, r.text
         return [x["name"] for x in r.json()["items"]], r.json()["total"]
 
-    # 按分组、名称排，没分组的在最后；别人的草稿不在里面，也不算进总数
     names, total = await ls()
     assert total == 4 and names[-1] == "王磊的草稿" and "李娜的草稿" not in names
     first, _ = await ls(size=3)
@@ -193,17 +184,14 @@ async def test_list_pages_filters_and_summary(env: Env) -> None:
     assert await ls(view="mine") == (["王磊的草稿"], 1)
     assert await ls(view="draft") == (["王磊的草稿"], 1)
     assert (await ls(group="销售"))[1] == 2
-    # % 按字面搜，不当通配符
     assert await ls(q="100%") == (["华东 100%"], 1)
     assert (await ls(q="%"))[1] == 1
-    # 能改的：普通成员只有自己的，报表管理员是能看到的全部
     assert await ls(editable=True) == (["王磊的草稿"], 1)
     assert (await ls(env.zhang, editable=True))[1] == 3
     assert (await ls(sort="updated"))[0][0] == "王磊的草稿"
 
     s = (await env.http.get("/v1/dashboards/summary", headers=env.as_(env.wang))).json()
     assert s["counts"] == {"all": 4, "starred": 1, "mine": 1, "draft": 1}
-    # 别人草稿的分组名不露出来
     assert {g["name"]: g["dashboards"] for g in s["groups"]} == {"生产": 1, "销售": 2}
 
 
@@ -218,7 +206,6 @@ async def test_list_counts_charts_without_loading_them(env: Env) -> None:
     listed = (await env.http.get("/v1/dashboards", headers=env.as_(env.lina))).json()["items"]
     assert [x["charts_count"] for x in listed] == [1]
 
-    # 数据集的「使用情况」：分页；别人的草稿只说有一张图在用
     used = f"/v1/datasets/{sales['dataset_uuid']}/usage"
     mine = (await env.http.get(used, headers=env.as_(env.lina))).json()
     assert mine["total"] == 1 and mine["items"][0]["dashboard_name"] == "李娜的看板"

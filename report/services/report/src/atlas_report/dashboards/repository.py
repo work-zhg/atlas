@@ -1,9 +1,3 @@
-"""DashboardRepository：读写 rp_dashboard、rp_chart、rp_filter（整个看板一起存）和 rp_dashboard_star
-（按当前企业自动过滤）。
-
-★ 列表的条件（看得见哪些、在哪个分类里）也在这里，全部在库里过滤：翻页、总数、分类计数才对得上。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -41,14 +35,11 @@ class DashboardFilter:
     view: DashboardView = DashboardView.ALL
     group: str | None = None
     q: str = ""
-    #: 只要我能改的
     editable: bool = False
 
 
 @dataclass(frozen=True)
 class DashboardRow:
-    """列表里的一行。图表、筛选器不取，只数图表有几张。"""
-
     dashboard: Dashboard
     starred: bool
     charts: int
@@ -56,16 +47,12 @@ class DashboardRow:
 
 @dataclass(frozen=True)
 class DashboardSummary:
-    #: 每个分类有几个
     counts: dict[DashboardView, int]
-    #: [(分组名, 几个)]，按名称排
     groups: list[tuple[str, int]]
 
 
 @dataclass(frozen=True)
 class ChartOn:
-    """用到某个数据集的一张图，和它所在看板的几项。"""
-
     chart: Chart
     dashboard_uuid: UUID
     dashboard_name: str
@@ -80,8 +67,6 @@ class DashboardRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
-    # ───────────────────────────── 看板
-
     async def get(self, dashboard_uuid: UUID) -> Dashboard | None:
         return await self._session.scalar(
             select(Dashboard).where(Dashboard.dashboard_uuid == dashboard_uuid)
@@ -92,22 +77,15 @@ class DashboardRepository:
         await self._session.flush()
 
     async def delete(self, dashboard: Dashboard) -> None:
-        """连同大家的收藏。"""
         await self._session.execute(
             delete(DashboardStar).where(DashboardStar.dashboard_uuid == dashboard.dashboard_uuid)
         )
         await self._session.delete(dashboard)
         await self._session.flush()
 
-    # ───────────────────────────── 列表
-
     async def page(
         self, caller: Caller, flt: DashboardFilter, *, newest: bool, offset: int, limit: int
     ) -> tuple[list[DashboardRow], int]:
-        """→ (这一页, 总数)：已发布的，加上我自己的草稿。
-
-        默认按分组、名称排；newest 按最近更新排。
-        """
         starred = _starred_by(caller)
         where = [
             _visible_to(caller),
@@ -122,8 +100,6 @@ class DashboardRepository:
                     Dashboard.description.icontains(needle, autoescape=True),
                 )
             )
-        # 和 Dashboard.editable_by 同一条规则：能看到的里面，管理员都能改，其他人只能改自己的；
-        # 系统预置的谁都不能改
         if flt.editable:
             where.append(Dashboard.preset.is_(None))
             if not caller.manager:
@@ -153,7 +129,6 @@ class DashboardRepository:
         ], int(total or 0)
 
     async def summary(self, caller: Caller) -> DashboardSummary:
-        """列表上面的分类计数和分组下拉用。"""
         views = _in_view(caller, _starred_by(caller))
         row = (
             await self._session.execute(
@@ -187,8 +162,6 @@ class DashboardRepository:
         )
         return {d: n for d, n in rows}
 
-    # ───────────────────────────── 收藏
-
     async def starred(self, dashboard_uuid: UUID, uid: str) -> bool:
         return (
             await self._session.scalar(
@@ -199,7 +172,6 @@ class DashboardRepository:
         ) is not None
 
     async def star(self, dashboard_uuid: UUID, uid: str) -> None:
-        """已经收藏过的先去掉再记，重复点也只有一条。"""
         await self.unstar(dashboard_uuid, uid)
         self._session.add(DashboardStar(dashboard_uuid=dashboard_uuid, uid=uid))
         await self._session.flush()
@@ -211,12 +183,9 @@ class DashboardRepository:
             )
         )
 
-    # ───────────────────────────── 按数据集查用到它的图
-
     async def charts_on(
         self, dataset_uuid: UUID, *, offset: int = 0, limit: int | None = None
     ) -> list[ChartOn]:
-        """全企业的看板都算，含别人的草稿。"""
         rows = await self._session.execute(
             select(
                 Chart,
@@ -240,11 +209,7 @@ class DashboardRepository:
         return int(n or 0)
 
 
-# ── 列表的条件
-
-
 def _visible_to(caller: Caller) -> ColumnElement[bool]:
-    """和 Dashboard.visible_to 同一条规则的 SQL 写法。"""
     return or_(
         Dashboard.status == Status.PUBLISHED.value,
         Dashboard.owner_uid == caller.operator_uid,

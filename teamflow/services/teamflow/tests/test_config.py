@@ -1,5 +1,3 @@
-"""配置这一侧：团队、数字员工、流程市场、流程模板、项目与配齐。"""
-
 from __future__ import annotations
 
 from atlas_tenancy import TenantScope
@@ -13,10 +11,8 @@ async def test_team_create_needs_team_create_operation() -> None:
     assert r.status_code == 403
     team = ok(await w.as_("li").post("/api/v1/teams", {"name": "研发一部"}), 201)
     assert team["my_level"] == "OWNER"
-    # 李工在用户中心是这个团队的 Owner
     with TenantScope.enter(w.tenant):
         assert (await w.uc.data_level("Team", team["id"], w.ids["li"])) == "OWNER"
-    # 同名团队
     assert (await w.as_("li").post("/api/v1/teams", {"name": "研发一部"})).status_code == 409
 
 
@@ -32,7 +28,6 @@ async def test_team_visibility_and_levels() -> None:
     assert [t["name"] for t in ok(await w.as_("zhou").get("/api/v1/teams"))["data"]] == ["研发一部"]
     assert ok(await w.as_("chen").get("/api/v1/teams")) == {"data": [], "total": 0}
     assert (await w.as_("chen").get(f"/api/v1/teams/{team['id']}")).status_code == 404
-    # 读写成员不能改团队配置
     r = await w.as_("zhou").patch(f"/api/v1/teams/{team['id']}", {"name": "改名"})
     assert r.status_code == 403
     members = ok(await li.get(f"/api/v1/teams/{team['id']}/members"))
@@ -56,19 +51,16 @@ async def test_only_owner_can_bring_a_digital_employee() -> None:
     a = ok(await li.post(f"/api/v1/teams/{team['id']}/agents", {"atlas_agent_id": mine}), 201)
     assert a["added_by"] == str(w.ids["li"])
     candidates = ok(await li.get(f"/api/v1/teams/{team['id']}/agents/candidates"))
-    # 以人为权限的不在候选里
     assert {c["name"]: c["added"] for c in candidates} == {"开发工程师": True, "别人的": False}
 
 
 async def test_market_maintained_by_system_tenant_and_copied_by_teams() -> None:
     w = World()
     lin, li = w.as_("lin"), w.as_("li")
-    # 普通租户的人不能维护市场
     assert (
         await li.post("/api/v1/market", {"name": "软件研发", "category": "rd"})
     ).status_code == 403
     m = ok(await lin.post("/api/v1/market", {"name": "软件研发", "category": "rd"}), 201)
-    # 草稿有错误不能发布
     assert (await lin.post(f"/api/v1/market/{m['id']}/publish", {})).status_code == 422
     ok(
         await lin.put(
@@ -85,7 +77,6 @@ async def test_market_maintained_by_system_tenant_and_copied_by_teams() -> None:
     )
     assert t["origin"]["version"] == 1
     assert t["draft"]["structure"]["roles"] == {"pm": "产品", "dev": "开发", "qa": "测试"}
-    # 下架后不能再拷；已经拷走的不受影响
     ok(await lin.post(f"/api/v1/market/{m['id']}/listing", {"listed": False}))
     r = await li.post(f"/api/v1/teams/{team['id']}/templates", {"market_template_id": m["id"]})
     assert r.status_code == 409
@@ -94,8 +85,6 @@ async def test_market_maintained_by_system_tenant_and_copied_by_teams() -> None:
 
 
 async def test_platform_company_is_not_all_operators() -> None:
-    """平台方自己的企业里不都是运营人员：没有「流程市场」读写的人和别的企业的人一样，
-    照常用团队，但不能维护市场、看不到定时任务。"""
     w = World()
     w.ids["sun"] = w.uc.add_user("sun", "孙工", w.system, TEAM_ADMIN_OPS)
     sun, lin = Client(w.app, w.ids["sun"], w.system), w.as_("lin")
@@ -116,13 +105,11 @@ async def test_template_draft_conflict_and_publish() -> None:
     t = ok(await li.post(f"/api/v1/teams/{team['id']}/templates", {"name": "模板"}), 201)
     rev = t["draft"]["rev"]
     ok(await li.put(f"/api/v1/templates/{t['id']}/draft", {"structure": structure(), "rev": rev}))
-    # 拿旧的 rev 再存 → 冲突
     r = await li.put(f"/api/v1/templates/{t['id']}/draft", {"structure": structure(), "rev": rev})
     assert r.status_code == 409
     assert ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]["changed"] is True
     v = ok(await li.post(f"/api/v1/templates/{t['id']}/publish", {"note": "首版"}), 201)
     assert v["version_no"] == 1
-    # 刚发布、没改过：不算有未发布的修改
     draft = ok(await li.get(f"/api/v1/templates/{t['id']}"))["draft"]
     assert draft["changed"] is False
     edited = structure()
@@ -140,7 +127,6 @@ async def test_project_readiness_and_launchable() -> None:
     env = await setup_project(w)
     li = w.as_("li")
     pid, tid = env["project"]["id"], env["template"]["id"]
-    # 模板列表的卡片概要：步骤、有没有表单、用在哪几个项目
     [card] = ok(await li.get(f"/api/v1/teams/{env['team']['id']}/templates"))
     assert card["summary"] == {
         "steps": ["需求澄清", "PRD", "编码", "测试用例"],
@@ -150,7 +136,6 @@ async def test_project_readiness_and_launchable() -> None:
     detail = ok(await li.get(f"/api/v1/projects/{pid}"))
     assert detail["bindings"][0]["ready"] is True
     assert [t["id"] for t in ok(await li.get(f"/api/v1/projects/{pid}/launchable"))] == [tid]
-    # 测试角色没有数字员工 → 还差
     ok(
         await li.put(
             f"/api/v1/projects/{pid}/templates/{tid}/roles/qa", {"members": [str(w.ids["chen"])]}
@@ -159,7 +144,6 @@ async def test_project_readiness_and_launchable() -> None:
     detail = ok(await li.get(f"/api/v1/projects/{pid}"))
     assert detail["bindings"][0]["missing"] == [{"role": "qa", "what": "no_agent"}]
     assert ok(await li.get(f"/api/v1/projects/{pid}/launchable")) == []
-    # 只读成员不能担任角色
     r = await li.put(
         f"/api/v1/projects/{pid}/templates/{tid}/roles/qa", {"members": [str(w.ids["he"])]}
     )
@@ -170,6 +154,5 @@ async def test_assigning_roles_grants_use_of_digital_employees() -> None:
     w = World()
     env = await setup_project(w)
     dev_agent = env["agents"]["dev"]["atlas_agent_id"]
-    # 流程里的人（周工、陈运、李工）都能用开发工程师
     assert {str(w.ids[x]) for x in ("li", "zhou", "chen")} <= w.atlas.users_with_use(dev_agent)
     assert str(w.ids["he"]) not in w.atlas.users_with_use(dev_agent)

@@ -1,11 +1,3 @@
-"""对方收到的那条消息。预览和真的发出去用的是同一份。
-
-【严重】企业本月模型费用偏高
-企业甲 / 模型 A：模型费用 8,030 元，调用次数 51,200 次
-触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次
-查看：https://…
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -18,7 +10,6 @@ from .definition import Definition, Level
 
 __all__ = ["Firing", "Message", "compose", "object_name"]
 
-#: 一条消息里最多列几个对象，其余只说个数：群机器人的消息有长度上限
 MAX_OBJECTS = 15
 
 _LEVEL = {Level.CRITICAL: "严重", Level.WARNING: "警告"}
@@ -26,12 +17,8 @@ _LEVEL = {Level.CRITICAL: "严重", Level.WARNING: "警告"}
 
 @dataclass(frozen=True)
 class Firing:
-    """一个触发了的对象。"""
-
     rule_id: str
-    #: 维度的列名 → 取值
     labels: Mapping[str, str]
-    #: 值的列名 → 数；查不到就是空的
     values: Mapping[str, float | None]
 
 
@@ -70,7 +57,7 @@ def compose(
             continue
         try:
             text = condition_text(definition, rule)
-        except ExpressionError:  # 草稿预览时可能还没写对
+        except ExpressionError:
             text = rule.expression
         lines.append(f"触发条件（{rule.name}）：{text}")
     if link:

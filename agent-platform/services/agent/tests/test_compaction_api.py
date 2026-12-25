@@ -1,9 +1,3 @@
-"""P4 · 压缩的 server 侧接线（文档 §7.4）。
-
-engine 侧（何时压、从哪切）见 test_compaction_wiring.py。
-这里测的是持久化：**压缩只付一次钱**，以及 message 表不受影响。
-"""
-
 from __future__ import annotations
 
 from uuid import UUID
@@ -68,10 +62,6 @@ async def _thread_with_messages(client: httpx.AsyncClient, rounds: int) -> str:
 
 
 async def test_summary_is_reused_not_recomputed(client: httpx.AsyncClient) -> None:
-    """★ §7.4 的核心：摘要存下来后，下一轮不再重算。
-
-    直接验持久化契约 —— thread 上有摘要时，history() 只返回边界之后的消息。
-    """
     tid = await _thread_with_messages(client, rounds=3)
 
     async with get_sessionmaker()() as session:
@@ -81,7 +71,6 @@ async def test_summary_is_reused_not_recomputed(client: httpx.AsyncClient) -> No
         all_messages = await RunRepository(session).history(thread.thread_uuid)
         assert len(all_messages) >= 6, "没造出足够的消息"
 
-        # 手工模拟一次压缩落库：保留区从第 4 条开始，前 3 条进了摘要
         await make_persist_hook(get_sessionmaker(), thread.thread_uuid)(
             {"summary": "早期摘要正文", "kept_from": str(all_messages[3].message_uuid)}
         )
@@ -97,10 +86,6 @@ async def test_summary_is_reused_not_recomputed(client: httpx.AsyncClient) -> No
 
 
 async def test_message_table_is_never_touched(client: httpx.AsyncClient) -> None:
-    """★ §7.4 两套存储：模型视角被压缩，**用户视角完整保留**。
-
-    UI 滚到顶仍能看到第一条消息 —— 这是压缩可被用户理解的前提。
-    """
     tid = await _thread_with_messages(client, rounds=3)
     before = (await client.get(f"/v1/threads/{tid}/messages")).json()["data"]
 
@@ -119,7 +104,6 @@ async def test_message_table_is_never_touched(client: httpx.AsyncClient) -> None
 
 
 async def test_compact_count_accumulates(client: httpx.AsyncClient) -> None:
-    """§7.4：compact_count 累加，供监控与 UI 提示用。"""
     tid = await _thread_with_messages(client, rounds=2)
 
     async with get_sessionmaker()() as session:
@@ -136,15 +120,10 @@ async def test_compact_count_accumulates(client: httpx.AsyncClient) -> None:
 
 
 async def test_kept_turns_are_not_hidden_behind_the_boundary(client: httpx.AsyncClient) -> None:
-    """★ 自动压缩保留最近几个回合不进摘要：下一轮载入的历史里必须还有它们。
-
-    以前覆盖边界取「本次 run 起始时历史的最后一条」，保留的回合落在边界之前 —— 既不在摘要里、
-    也不在原文里，模型就再也看不到它们了。
-    """
-    tid = await _thread_with_messages(client, rounds=3)  # 问 0 答 0 问 1 答 1 问 2 答 2
+    tid = await _thread_with_messages(client, rounds=3)
     async with get_sessionmaker()() as session:
         rows = await RunRepository(session).history(tid)
-    kept = [r for r in rows if r.role == "user"][1]  # 保留后两个回合：从「第 1 问」开始
+    kept = [r for r in rows if r.role == "user"][1]
 
     await make_persist_hook(get_sessionmaker(), tid)(
         {"summary": "第 0 轮的摘要", "kept_from": str(kept.message_uuid)}
@@ -159,7 +138,6 @@ async def test_kept_turns_are_not_hidden_behind_the_boundary(client: httpx.Async
 
 
 async def test_no_boundary_no_summary(client: httpx.AsyncClient) -> None:
-    """保留区起点不是库里的消息（或前面没有消息）：不存摘要，下一轮再压，不存猜出来的边界。"""
     from uuid import uuid4
 
     tid = await _thread_with_messages(client, rounds=2)
@@ -175,19 +153,13 @@ async def test_no_boundary_no_summary(client: httpx.AsyncClient) -> None:
 
 
 async def test_persist_failure_does_not_raise() -> None:
-    """摘要没存住只是下轮重压一次，不该让本轮 run 失败。"""
     from uuid import uuid4
 
     hook = make_persist_hook(get_sessionmaker(), uuid4())
-    await hook({"summary": "x", "kept_from": str(uuid4())})  # thread 不存在：找不到边界，不存、不抛
+    await hook({"summary": "x", "kept_from": str(uuid4())})
 
 
 async def test_summarizer_uses_injected_builder_and_endpoint() -> None:
-    """★ 模型经 model_builder 注入，用给定的模型和端点（智能体的客户端 Key）。
-
-    自己调 build_chat_model 会绕过注入点 —— P5 的标题生成踩过一次，
-    表现是每个测试都真打网关、超时几秒再降级，测试时间从 7.7s 涨到 32.7s。
-    """
     from atlas_agent.providers.llm.model_platform import ModelEndpoint
     from langchain_core.messages import HumanMessage
 
@@ -206,10 +178,6 @@ async def test_summarizer_uses_injected_builder_and_endpoint() -> None:
 
 
 async def test_manual_compaction_occupies_the_thread(client: httpx.AsyncClient) -> None:
-    """★ 手动压缩期间会话被占住：这时发消息回 409；压缩完立刻放开，锁不留着。
-
-    两边同时写同一个会话：压缩按旧历史算出的边界会盖住新 run 写进去的消息。
-    """
     tid = UUID(await _thread_with_messages(client, rounds=1))
     message = {"content": [{"type": "text", "text": "压缩期间发的"}]}
 
@@ -218,7 +186,7 @@ async def test_manual_compaction_occupies_the_thread(client: httpx.AsyncClient) 
         async with serial.hold(tid):
             busy = await client.post(f"/v1/threads/{tid}/runs", json=message)
             assert busy.status_code == 409, busy.text
-            with pytest.raises(ThreadLocked):  # 两次压缩也不能同时做
+            with pytest.raises(ThreadLocked):
                 async with serial.hold(tid):
                     pass
 

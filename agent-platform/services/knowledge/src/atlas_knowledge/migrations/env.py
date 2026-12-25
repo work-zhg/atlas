@@ -1,9 +1,3 @@
-"""知识库库的 alembic 环境。
-
-★ 版本表 alembic_version 在 atlas_knowledge 库里，与运行时库的互不干扰。
-★ URL 只有一个来源：KnowledgeSettings。
-"""
-
 from __future__ import annotations
 
 import asyncio

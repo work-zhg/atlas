@@ -1,29 +1,3 @@
-"""SandboxRuntime：沙箱实例的入口，以及它的 OpenSandbox 实现 OpenSandboxRuntime（防腐层）。
-
-c4-model/agent/sandbox/code-sandbox-base-lifecycle.html。
-
-    launch(uuid, spec)     先登记（生成两个令牌）→ 带 atlas.sandbox 标签建 → 回填 OpenSandbox id。
-                           同一个 uuid 幂等：崩在中途的，下一次按标签找回，不再多建
-    get · list             读登记，再向它的 server 刷新状态；OpenSandbox 上已经不在的去掉登记
-    await_settled          轮询到离开过渡态
-    endpoint               地址 + 必须带的请求头，不含令牌
-    service_token          bridge 这类服务的令牌：唯一出基座的令牌
-    destroy(…, reason)     先删 OpenSandbox 上的，再删登记；原因必填
-    reconcile              OpenSandbox 上有、登记里没有的删掉；登记里有、OpenSandbox 上没有的
-                       删登记；
-                           没回填 id 的按标签找回
-    access                 execd 的地址和令牌，只给基座内的沙箱内执行
-    locate                 egress 的地址和鉴权头（实现网络领域的 EgressLocator）
-
-★ 对外只用 Atlas 自己的 sandbox_uuid，由调用方（通用供给）生成：它先落下自己的记录再调 launch，
-  崩在中间时用同一个 uuid 重试，这里按 uuid 判重，只建一次。
-★ 每次登记、建好、状态变化、删除都追加一条生命周期事件，和实例的变化在同一个事务里提交。
-  调 OpenSandbox 在事务外，崩在中途的由对账收尾并记一条 reconciled。
-★ 状态以 OpenSandbox 为准：登记里存的只是最近一次观测，用前刷新，变了才记 state_changed。
-★ 两个令牌生成时就交 KMS 加密（atlas.sandbox-token），登记里只有密文；建沙箱、access、service_token
-  时才解开（客户端库缓存 5 分钟）。解不开按 lifecycle 出错处理。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -72,22 +46,19 @@ logger = logging.getLogger(__name__)
 EXECD_PORT = 44772
 EGRESS_PORT = 18080
 
-#: 删除原因（上层给）：闲置回收、会话删除、孤儿回收、管理员退役、坏的、租户停用或删除
 DestroyReason = Literal["idle", "release", "orphan", "manual", "broken", "tenant"]
 
 
 class SandboxGone(LookupError):
-    """这个 sandbox_uuid 指的沙箱已经不在（没有登记、还没建好，或 OpenSandbox 上已经没了）。"""
+    pass
 
 
 class TemplateUnavailable(LifecycleError):
-    """模板不存在、还没发布，或它绑定的 lifecycle server 没有配置。"""
+    pass
 
 
 @dataclass(frozen=True)
 class SandboxAccess:
-    """execd 的地址和令牌（基座内部）。"""
-
     url: str
     token: SecretStr
 
@@ -131,7 +102,6 @@ class OpenSandboxRuntime:
         clock: Callable[[], datetime] = utcnow,
         kms: KmsClient | None = None,
     ) -> None:
-        """kms：不给就用进程里那一份（kms.get_kms）。"""
         self._kms = kms or atlas_kms.get_kms()
         self._servers = dict(servers)
         self._sessions = sessions
@@ -142,13 +112,7 @@ class OpenSandboxRuntime:
         self._reconcile_grace_s = reconcile_grace_s
         self._clock = clock
 
-    # ------------------------------------------------------------------ 建
-
     async def launch(self, sandbox_uuid: UUID, spec: CreateSpec) -> SandboxInstance:
-        """建一个沙箱，返回它的登记。同一个 uuid 再调一次返回已有实例，不再建。
-
-        返回时里面的服务未必在监听：就绪由业务类型的种类判断。
-        """
         async with self._launching(sandbox_uuid):
             row = await self._row(sandbox_uuid)
             if row is None:
@@ -159,7 +123,6 @@ class OpenSandboxRuntime:
                     raise SandboxGone(f"沙箱 {sandbox_uuid} 已经不在，换一个 uuid 重建")
                 return refreshed
             server = await self._server_of(row)
-            # 崩在「建好」和「回填」之间的：按标签找回，不再多建一个
             remote = await self._adopt(server, sandbox_uuid)
             if remote is None:
                 if spec.service_token_env and not row.has_service_token:
@@ -189,12 +152,6 @@ class OpenSandboxRuntime:
 
     @asynccontextmanager
     async def _launching(self, sandbox_uuid: UUID) -> AsyncIterator[None]:
-        """同一个 uuid 同时只建一个。
-
-        OpenSandbox 不能由调用方指定 id，并发地「没查到 → 建」会建出两个。
-
-        ★ 效率锁：锁失效时多建出来的那个带着同一个 atlas.sandbox 标签，下一次 launch 或对账删掉。
-        """
         lock = RedisLock(self._redis, f"atlas:sandbox:launch:{sandbox_uuid}", ttl_s=30)
         try:
             async with lock.hold(wait_s=self._launch_wait_s):
@@ -249,8 +206,6 @@ class OpenSandboxRuntime:
             await session.commit()
             return fresh
 
-    # ------------------------------------------------------------------ 令牌（KMS）
-
     async def _seal(self, token: SecretStr) -> str:
         try:
             return await self._kms.encrypt(atlas_kms.SANDBOX_TOKEN_KEY, token)
@@ -258,7 +213,6 @@ class OpenSandboxRuntime:
             raise LifecycleError(f"沙箱令牌没能交密钥管理服务加密：{exc}") from exc
 
     async def _reveal(self, sealed: str | None, legacy: SecretStr | None) -> SecretStr | None:
-        """KMS 密文解开；新列为空（迁移期间）用旧列的明文。"""
         if not sealed:
             return legacy
         try:
@@ -276,7 +230,6 @@ class OpenSandboxRuntime:
         return await self._reveal(row.service_token_kms, row.legacy_service_token)
 
     async def _adopt(self, server: LifecycleServer, sandbox_uuid: UUID) -> RemoteSandbox | None:
-        """按 atlas.sandbox 标签找回已经建出来的。多于一个（锁失效）只留一个，其余删掉。"""
         found = [
             sb
             for sb in await server.list({SANDBOX_LABEL: str(sandbox_uuid)})
@@ -299,7 +252,7 @@ class OpenSandboxRuntime:
     async def _created(self, row: SandboxInstance, remote: RemoteSandbox) -> SandboxInstance:
         async with self._sessions() as session:
             fresh = await SandboxInstanceRepository(session).get(row.sandbox_uuid)
-            if fresh is None:  # 建的过程中被对账或 destroy 删了登记
+            if fresh is None:
                 raise SandboxGone(f"沙箱 {row.sandbox_uuid} 的登记在创建途中被删掉了")
             now = self._clock()
             fresh.external_id = remote.external_id
@@ -311,7 +264,6 @@ class OpenSandboxRuntime:
             return fresh
 
     async def _abandon(self, row: SandboxInstance, server: LifecycleServer, *, error: str) -> None:
-        """建失败：删掉半成品和登记，记一条 launch_failed。"""
         try:
             # 逐个：OpenSandbox 没有批量删；同一个标签的半成品最多一两个
             for sb in await server.list({SANDBOX_LABEL: str(row.sandbox_uuid)}):
@@ -334,10 +286,7 @@ class OpenSandboxRuntime:
             )
             await session.commit()
 
-    # ------------------------------------------------------------------ 查
-
     async def get(self, sandbox_uuid: UUID) -> SandboxInstance | None:
-        """读登记，再向它的 server 刷新状态。OpenSandbox 上已经不在的，去掉登记、返回 None。"""
         row = await self._row(sandbox_uuid)
         if row is None or row.external_id is None:
             return row
@@ -345,10 +294,6 @@ class OpenSandboxRuntime:
         return await self._refresh(row, await server.get(row.external_id))
 
     async def list(self) -> list[SandboxInstance]:
-        """全部登记，状态按 OpenSandbox 上的刷新过。每个 server 列一次，不逐个沙箱去问。
-
-        ★ 列表里没有的再单独问一次，确认不在了才去掉登记：列的时候它可能正在建、标签还没打上。
-        """
         async with self._sessions() as session:
             rows = await SandboxInstanceRepository(session).list()
         remote: dict[str, RemoteSandbox] = {}
@@ -368,7 +313,7 @@ class OpenSandboxRuntime:
                     found = await (await self._server_of(row)).get(row.external_id)
                 refreshed = await self._refresh(row, found)
             except LifecycleError:
-                out.append(row)  # 问不到：按上次观测的样子交出去，不当它不在了
+                out.append(row)
                 continue
             if refreshed is not None:
                 out.append(refreshed)
@@ -428,7 +373,6 @@ class OpenSandboxRuntime:
         return await self._service_token(row) if row is not None else None
 
     async def access(self, sandbox_uuid: UUID) -> SandboxAccess:
-        """execd 的地址和令牌（基座内部）。沙箱不在或不可用抛 SandboxGone。"""
         row = await self.get(sandbox_uuid)
         if row is None or not row.usable():
             raise SandboxGone(f"沙箱 {sandbox_uuid} 不在或不可用")
@@ -436,17 +380,13 @@ class OpenSandboxRuntime:
         return SandboxAccess(ep.url, await self._access_token(row))
 
     async def locate(self, sandbox_uuid: UUID) -> Endpoint:
-        """egress 的地址和鉴权头（网络领域的 EgressLocator）。"""
         return await self.endpoint(sandbox_uuid, EGRESS_PORT)
 
     async def history(self, sandbox_uuid: UUID) -> builtins.list[SandboxEvent]:
         async with self._sessions() as session:
             return await SandboxEventLog(session).history(sandbox_uuid)
 
-    # ------------------------------------------------------------------ 删
-
     async def destroy(self, sandbox_uuid: UUID, *, reason: DestroyReason) -> None:
-        """先删 OpenSandbox 上的（含按标签找到的半成品），再删登记并记一条 destroyed。幂等。"""
         row = await self._row(sandbox_uuid)
         if row is None:
             return
@@ -467,28 +407,17 @@ class OpenSandboxRuntime:
             await session.commit()
         logger.info("删了沙箱 %s（%s）", sandbox_uuid, reason)
 
-    # ------------------------------------------------------------------ 对账
-
     async def reconcile(self) -> ReconcileReport:
-        """让登记和 OpenSandbox 收敛。
-
-        ★ 先列 OpenSandbox、再读登记：两步之间新建的沙箱，登记早在它被建出来之前就落下了。
-        ★ 还没回填 id、又找不到实例的登记，要等它老过 reconcile_grace_s 才删：可能正在建。
-        ★ 存量沙箱（没有 atlas.sandbox 标签、或标签对不上登记）一律删掉（已定决策「存量沙箱
-          不管」）。
-        ★ 只处理本进程配置了 server 的登记；单个沙箱出错只记日志，不挡住其余的。
-        """
         report = ReconcileReport()
         remote: dict[str, tuple[LifecycleServer, RemoteSandbox]] = {}
-        listed: dict[str, bool] = {}  # base_url → 这一轮列出来了没有
+        listed: dict[str, bool] = {}
         # 逐个：不同的 server，每个列一次
         for server in self._servers.values():
-            if server.base_url in listed:  # 两个名字指向同一个 server（测试、单实例部署）只列一次
+            if server.base_url in listed:
                 continue
             try:
                 found = await server.list(MANAGED)
             except LifecycleError:
-                # ★ 列不出来的 server：它名下的登记这一轮一律不动（看不到它上面有什么）
                 logger.warning("对账时 lifecycle server %s 不可达，这一轮跳过它", server.name)
                 listed[server.base_url] = False
                 continue
@@ -507,7 +436,6 @@ class OpenSandboxRuntime:
             and listed.get(self._servers[t.server].base_url, False)
         ]
 
-        # 登记了、还没回填 id 的：按标签找回；找不到又已经老了的，删登记
         # 逐个：登记了还没回填 id 的，只在建到一半崩了时才有；各自一个事务
         for row in ours:
             if row.external_id is not None:
@@ -528,7 +456,6 @@ class OpenSandboxRuntime:
             except (LifecycleError, SandboxGone):
                 logger.warning("对账处理沙箱 %s 失败", row.sandbox_uuid, exc_info=True)
 
-        # OpenSandbox 上有、登记里没有的：删掉
         by_uuid = {str(r.sandbox_uuid): r for r in rows}
         # 逐个：OpenSandbox 没有批量删；没有登记的孤儿才删，一个失败不挡别的
         for external_id, (server, sb) in remote.items():
@@ -542,7 +469,6 @@ class OpenSandboxRuntime:
             await self._log_orphan(sb, by_uuid.get(sb.labels.get(SANDBOX_LABEL, "")))
             report.removed_remote.append(external_id)
 
-        # 登记里有、OpenSandbox 上没有的：删登记（get 刷新时会做）
         # 逐个：OpenSandbox 上没有的才走到这里，删登记前单独再确认一次
         for row in ours:
             if row.external_id and row.external_id not in remote:
@@ -567,8 +493,6 @@ class OpenSandboxRuntime:
             await session.commit()
 
     async def _log_orphan(self, sb: RemoteSandbox, owner: SandboxInstance | None) -> None:
-        # 生命周期日志是租户表：租户取登记的实例，没有就看 Pod 上的租户标签；
-        # 都没有（多租户之前建的存量沙箱）就只写进程日志，沙箱照删
         tenant = (
             owner.tenant_uuid
             if owner is not None
@@ -608,8 +532,6 @@ class OpenSandboxRuntime:
             n = await SandboxEventLog(session).purge(before)
             await session.commit()
             return n
-
-    # ------------------------------------------------------------------ 内部
 
     async def _row(self, sandbox_uuid: UUID) -> SandboxInstance | None:
         async with self._sessions() as session:

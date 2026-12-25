@@ -1,10 +1,3 @@
-/**
- * 对话里的卡片：审批、提问、子智能体、执行计划、上下文压缩、技能 / MCP 提示、CLI 权限模式。
- *
- * 行为与网页（packages/chat-ui/src/chat/*Card.tsx）一致：在对话流里、出现在发生的那一步；没有等待上限；
- * 处理完留在原位显示结果；「还在不在等」以库为准（GET /runs/{id}/approvals）。
- * 手机上的差别只在样子：按钮 44 高、对半分；拒绝原因默认收起；子智能体的过程进单独一页。
- */
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -34,13 +27,6 @@ import { useChat } from "./context";
 
 type ExecutionMode = Exclude<ApprovalMode, "plan">;
 
-// ── 请人接管浏览器（c4-model/agent/browser/design-browser.html）
-
-/**
- * 手机上不显示画面：在手机屏幕上用 noVNC 操作电脑尺寸的网页很难用。登录要在电脑上处理；
- * 手机上只能「不处理」——接管没有等待上限，人不在电脑边时让智能体换个方式继续，这一轮不用一直挂着。
- * 处理完（电脑上交还 / 不处理）显示结果，文案同网页 TakeoverCard。
- */
 export function TakeoverCard({
   approval,
   waiting,
@@ -55,7 +41,6 @@ export function TakeoverCard({
   const [declined, setDeclined] = useState(false);
   const [note, setNote] = useState("");
   const [showNote, setShowNote] = useState(false);
-  // ★ 以库为准（同审批卡片）：刷新后首连回放会把早已处理过的 approval.required 再送来一遍
   const stillPending = useApprovalStillPending(
     waiting && !declined && !settled ? approval.runId : undefined,
     approval.approvalId,
@@ -70,7 +55,6 @@ export function TakeoverCard({
       {
         onSuccess: () => setDeclined(true),
         onError: (err) => {
-          // 409 = 已在别处处理过（电脑上、或这一轮已经结束）
           if (err instanceof ApiError && err.status === 409) void stillPending.refetch();
         },
       },
@@ -155,8 +139,6 @@ function takeoverResultText(r: TakeoverResult): string {
   return "接管已失效（这一轮已结束）";
 }
 
-// ── 审批（工具调用 / 计划）
-
 export function ApprovalCard({ approval, waiting }: { approval: PendingApproval; waiting: boolean }) {
   const vocab = useToolSteps();
   const decide = useDecideApproval();
@@ -165,11 +147,8 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
   const [showFeedback, setShowFeedback] = useState(false);
   const isPlan = approval.kind === "plan";
   const modes = approval.executionModes as ExecutionMode[];
-  // 计划获批后的执行方式：默认最宽松的那个（按严格程度排，最后一个）
   const [planMode, setPlanMode] = useState<ExecutionMode | undefined>(modes[modes.length - 1]);
-  // ★ 以库为准：刷新后首连回放会把早已处理过的 approval.required 再送来一遍
   const stillPending = useApprovalStillPending(waiting && !decided ? approval.runId : undefined, approval.approvalId);
-  // 查库失败时宁可让用户能点：藏掉一个真在等的审批，run 就一直停在那里
   const canDecide = waiting && !decided && (stillPending.data === true || stillPending.isError);
   const closedElsewhere = waiting && !decided && stillPending.isSuccess && !stillPending.data;
 
@@ -185,10 +164,8 @@ export function ApprovalCard({ approval, waiting }: { approval: PendingApproval;
         feedback: decision === "rejected" && reason ? reason : undefined,
       },
       {
-        // ★ 只有提交成功才算已决策：网络失败时按钮要留着，用户才能重试
         onSuccess: () => setDecided({ decision, mode }),
         onError: (err) => {
-          // 409 = 已在别处处理过（电脑上、或这一轮已经结束）
           if (err instanceof ApiError && err.status === 409) void stillPending.refetch();
         },
       },
@@ -292,7 +269,6 @@ function PlanView({ args }: { args: unknown }) {
   return <Markdown>{str(rec(args), "plan") ?? ""}</Markdown>;
 }
 
-/** 按工具显示调用参数；认不出的（MCP、CLI 的工具）显示 JSON */
 function ArgsView({ name, args }: { name: string; args: unknown }) {
   const a = rec(args);
   const path = str(a, "file_path");
@@ -367,14 +343,11 @@ function Code({ children, tint }: { children: string; tint?: string }) {
   );
 }
 
-// ── 向用户提问
-
 interface Draft {
   selected: string[];
   other: string;
 }
 
-/** 推荐项预选：用户只改不同意的那几题，直接提交即可 */
 function initialDraft(q: QuestionSpec): Draft {
   return { selected: q.options.filter((o) => o.recommended).map((o) => o.label), other: "" };
 }
@@ -469,7 +442,7 @@ export function QuestionCard({
                       onPress={() =>
                         q.multi_select
                           ? setDraft(i, { selected: on ? d.selected.filter((x) => x !== o.label) : [...d.selected, o.label] })
-                          : // 单选：选了选项就清掉「其他」，二者只能有一个（服务端同样校验）
+                          :
                             setDraft(i, { selected: [o.label], other: "" })
                       }
                     >
@@ -525,8 +498,6 @@ function answerText(a: QuestionAnswerData): string {
   const parts = [...a.selected, ...(a.other ? [`其他：${a.other}`] : [])].join("、");
   return a.by === "recommended" ? `${parts}（按推荐）` : parts;
 }
-
-// ── 子智能体
 
 const SUB_STATUS: Record<SubagentRun["status"], { tone: Tone; label: string }> = {
   running: { tone: "primary", label: "执行中" },
@@ -587,8 +558,6 @@ export function SubAgentCard({ run, sub, subId, root }: { run: SubagentRun; sub?
   );
 }
 
-// ── 执行计划
-
 export function TodoCard({ todos }: { todos: Todo[] }) {
   if (todos.length === 0) return null;
   const done = todos.filter((t) => t.status === "completed").length;
@@ -625,8 +594,6 @@ export function TodoCard({ todos }: { todos: Todo[] }) {
   );
 }
 
-// ── 上下文压缩（系统行为，视觉上弱于卡片）
-
 export function CompactionDivider({ mark }: { mark: CompactionMark }) {
   const [open, setOpen] = useState(false);
   let text: string;
@@ -662,8 +629,6 @@ export function CompactionDivider({ mark }: { mark: CompactionMark }) {
     </View>
   );
 }
-
-// ── 一行式提示：技能、MCP、知识库、CLI 权限模式
 
 function Line({ icon, children, tone }: { icon: IconName; children: ReactNode; tone?: "warn" }) {
   return (

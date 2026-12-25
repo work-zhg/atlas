@@ -1,10 +1,3 @@
-"""InProcessAgent：进程内运行 FakeAgent 的 CliPort，用于 session 层的组件测试。
-
-生产实现是 CliSupervisor（拉起真实进程、崩溃检测、重启节制）。这里只保留接口语义：
-boot = 建通道 + initialize；通道关闭 = 进程退出 → on_cli_lost；restart = 新通道 + initialize。
-重启前后是同一个 FakeAgent 对象：它的 history 相当于 agent 写在磁盘上的会话文件。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -27,9 +20,7 @@ class InProcessAgent:
         self.fake = FakeAgent(script)
         self.max_restarts = max_restarts
         self.restarts = 0
-        #: 下一次 restart 之后的剧本（测试「重启后行为正常」）
         self.script_after_restart: Script | None = None
-        #: 设置后 restart 会等它 set 再继续（测试「恢复期间」的行为）
         self.hold_restart: asyncio.Event | None = None
         self._events: CliEvents | None = None
         self._client: AcpClient | None = None
@@ -81,7 +72,6 @@ class InProcessAgent:
         return await self.boot()
 
     def crash(self) -> None:
-        """模拟 agent 进程退出。"""
         assert self._channels is not None
         self._channels[1].close()
 

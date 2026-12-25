@@ -1,5 +1,3 @@
-"""供应商的唯一入口：按名字给出数据和方言。网关和管理平台用同一个包。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -29,7 +27,6 @@ class ProviderCatalog:
         return name in self._specs
 
     def spec(self, name: str) -> ProviderSpec:
-        """不认识的供应商（比如旧数据里 LiteLLM 的写法）按「两种格式都可能、标准写法」处理。"""
         found = self._specs.get(name)
         if found is not None:
             return found

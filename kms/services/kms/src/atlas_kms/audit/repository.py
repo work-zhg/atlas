@@ -1,5 +1,3 @@
-"""AuditRepository：只追加写审计（kms_audit_event）；按条件分页查、分组统计；按时间分批删。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
@@ -22,8 +20,6 @@ class AuditRepository:
 
     def append(self, event: AuditEvent) -> None:
         self._session.add(event)
-
-    # ───────────────────────────── 按条件查
 
     def _where(self, f: AuditFilter) -> list[Any]:
         w: list[Any] = []
@@ -75,7 +71,6 @@ class AuditRepository:
         return list(rows), total
 
     async def callers_seen(self, since: datetime) -> list[str]:
-        """审计里出现过的调用方编码（含不在任何密钥上的）：审计页的筛选项。"""
         return list(
             await self._session.scalars(
                 select(AuditEvent.caller_code)
@@ -85,10 +80,7 @@ class AuditRepository:
             )
         )
 
-    # ───────────────────────────── 分组统计
-
     async def counts(self, key_uuids: Collection[UUID], since: datetime) -> Sequence[Any]:
-        """[(密钥, 操作, 结果, 次数)]。"""
         return (
             await self._session.execute(
                 select(AuditEvent.key_uuid, AuditEvent.action, AuditEvent.outcome, func.count())
@@ -102,7 +94,6 @@ class AuditRepository:
         ).all()
 
     async def last_read(self, key_uuid: UUID) -> Sequence[Any]:
-        """[(版本, 最近一次成功解开的时间)]。"""
         return (
             await self._session.execute(
                 select(AuditEvent.version, func.max(AuditEvent.created_at))
@@ -116,7 +107,6 @@ class AuditRepository:
         ).all()
 
     async def denied_since(self, key_uuid: UUID, since: Mapping[int, datetime]) -> Sequence[Any]:
-        """[(版本, 自各自那个时刻以来被拒几次)]。"""
         conds = [
             and_(AuditEvent.version == v, AuditEvent.created_at >= t) for v, t in since.items()
         ]
@@ -134,7 +124,6 @@ class AuditRepository:
         ).all()
 
     async def by_caller(self, key_uuid: UUID, since: datetime) -> Sequence[Any]:
-        """[(调用方, 操作, 结果, 原因, 次数, 最近一次)]。"""
         return (
             await self._session.execute(
                 select(
@@ -161,7 +150,6 @@ class AuditRepository:
         ).all()
 
     async def last_call(self, key_uuid: UUID) -> Sequence[Any]:
-        """[(调用方, 最近一次成功调用)]。"""
         return (
             await self._session.execute(
                 select(AuditEvent.caller_code, func.max(AuditEvent.created_at))
@@ -176,7 +164,6 @@ class AuditRepository:
         ).all()
 
     async def count_by_day(self, key_uuid: UUID, start: datetime) -> Sequence[Any]:
-        """[(哪天, 操作, 成功次数)]，从 start 起。"""
         day = func.date_trunc("day", AuditEvent.created_at)
         return (
             await self._session.execute(
@@ -192,7 +179,6 @@ class AuditRepository:
         ).all()
 
     async def creators(self, key_uuids: Collection[UUID]) -> Sequence[Any]:
-        """[(密钥, 建它的人)]。"""
         return (
             await self._session.execute(
                 select(AuditEvent.key_uuid, AuditEvent.actor_name).where(
@@ -203,10 +189,7 @@ class AuditRepository:
             )
         ).all()
 
-    # ───────────────────────────── 清理
-
     async def delete_before(self, at: datetime, batch: int) -> int:
-        """删一批，返回删了几条；分批删，不锁表。"""
         ids = select(AuditEvent.id).where(AuditEvent.created_at < at).limit(batch)
         res = await self._session.execute(
             delete(AuditEvent)

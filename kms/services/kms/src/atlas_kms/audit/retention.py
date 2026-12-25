@@ -1,5 +1,3 @@
-"""值对象 RetentionPolicy：审计记录保留多少天（系统参数 audit.retention_days，默认 180）。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -13,5 +11,4 @@ class RetentionPolicy:
     days: int
 
     def cutoff(self, now: datetime) -> datetime:
-        """这个时刻之前的可以删。"""
         return now - timedelta(days=self.days)

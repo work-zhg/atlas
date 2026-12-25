@@ -1,19 +1,3 @@
-"""图表 · 目录（c4-model/agent/chart/code-chart-catalog.html）。
-
-能画哪些图、每种图允许写什么：第一期 10 种统计图各一条 ChartKind —— 组件名（和 ant-design-charts
-的组件同名）、中文名和适用场景、字段槽、显示选项的白名单、默认值、一个最小例子。出图按它检查模型交来的
-配置，工具交付按它生成工具说明和参数定义 —— 同一份来源，模型看到的「能用什么」和平台放行的一致。
-
-★ 白名单，不是黑名单：清单外的一律退回并说明原因，不静默丢弃（丢了的话图照样画出来、但和模型想要的
-  不一样，它还以为成了）。
-★ 两类专门的提示：永远禁止的（函数、远程取数、会加载网址的标注……）说清楚为什么；旧版 G2Plot 的写法
-  （lineStyle、meta、xAxis……）告诉模型现在怎么写 —— 只说「不认识」它会反复试。
-★ 跟 ant-design-charts 2.6 绑定（控制台装的是其中的统计图 @ant-design/plots 2.6，配置写法相同）。
-  版本号写进每张图的快照：以后升级改了目录，老图带着当时的版本，界面不认识就切数据表。
-
-它不读数据（取数）、不决定检查的顺序和报错方式（出图）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,13 +19,10 @@ __all__ = [
     "OptionRule",
 ]
 
-#: 目录版本：配置写法对应 ant-design-charts 2.6。界面只画它认识的版本
 CATALOG_VERSION = "2.6"
 
 
 class Expect(StrEnum):
-    """字段槽要什么样的列。"""
-
     NUMBER = "number"
     TEXT = "text"
     ANY = "any"
@@ -49,8 +30,6 @@ class Expect(StrEnum):
 
 @dataclass(frozen=True)
 class FieldSlot:
-    """一个字段槽：配置项名（xField……）、给人看的叫法、必不必填、要不要数值。"""
-
     key: str
     label: str
     required: bool = True
@@ -66,13 +45,6 @@ OptionKind = Literal["bool", "number", "text", "enum", "column", "object"]
 
 @dataclass(frozen=True)
 class OptionRule:
-    """白名单树的一个节点。
-
-    kind：bool / number（low–high）/ text（≤ max_len 字）/ enum（choices 之一）/
-    column（数据里的列名，出图核对列在不在）/ object（只认 children 里的子项）。
-    falsy：还能写 false 表示关掉（legend: false）。
-    """
-
     key: str
     kind: OptionKind
     choices: tuple[str, ...] = ()
@@ -85,22 +57,14 @@ class OptionRule:
 
 @dataclass(frozen=True)
 class KindDefaults:
-    """这种图的默认值和提醒。只补模型没写的项。"""
-
-    #: 横轴超过这么多个不同的值时加缩略轴（拖着看局部）
     slider_after: int | None = None
-    #: 分类（colorField）超过这么多个时照画，回执里提醒合并成「其他」
     warn_categories: int | None = None
-    #: 没写 label 时在图形上显示 yField 的值（漏斗图：不显示数就看不出转化）
     label_value: bool = False
-    #: 固定补上的顶层配置
     config: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class ChartKind:
-    """一种图的全部知识。加一种图只加一条。"""
-
     name: str
     label: str
     use: str
@@ -108,14 +72,11 @@ class ChartKind:
     options: tuple[OptionRule, ...]
     example: Mapping[str, Any]
     defaults: KindDefaults = field(default_factory=KindDefaults)
-    #: 双轴图：用 children 写两组图形（DualAxesShape）
     dual: bool = False
 
     def slot(self, key: str) -> FieldSlot | None:
         return next((s for s in self.slots if s.key == key), None)
 
-
-# ════════════════════════════════ 白名单 ════════════════════════════════
 
 _POSITIONS = ("top", "bottom", "left", "right")
 _LABEL_POSITIONS = ("top", "bottom", "left", "right", "inside", "outside", "spider")
@@ -163,7 +124,6 @@ _GROUP = OptionRule("group", "bool")
 _PERCENT = OptionRule("percent", "bool")
 _INNER_RADIUS = OptionRule("innerRadius", "number", low=0.0, high=0.9)
 
-#: 双轴图一组图形能写的（DualAxesShape）
 _CHILD_TYPES = ("interval", "line")
 _CHILD_RULES: tuple[OptionRule, ...] = (
     OptionRule("type", "enum", choices=_CHILD_TYPES),
@@ -185,7 +145,6 @@ _CHILD_RULES: tuple[OptionRule, ...] = (
     _LABEL,
 )
 
-#: 字段槽的叫法
 _X = FieldSlot("xField", "横轴")
 _Y = FieldSlot("yField", "纵轴，数值", expects=Expect.NUMBER)
 _COLOR = FieldSlot("colorField", "按哪一列分颜色、分组", required=False)
@@ -324,25 +283,18 @@ BUILTIN_KINDS: tuple[ChartKind, ...] = (
         ),
         options=(_AXIS, _LEGEND, _LABEL),
         example={"xField": "hour", "yField": "weekday", "colorField": "orders"},
-        # 默认的 point 是密度图的画法；交叉表用格子（cell），并打开颜色图例（默认是关的）
         defaults=KindDefaults(config={"mark": "cell", "style": {"inset": 0.5}, "legend": {}}),
     ),
 )
 
-#: 所有图可能用到的字段槽（参数定义里列出；某种图用不到的写了就退回）
 FIELD_KEYS = ("xField", "yField", "colorField", "angleField", "sizeField")
 
-
-# ════════════════════════════════ 禁止项与旧写法 ════════════════════════════════
 
 _UI_DECIDES = "宽高、配色、样式、动画由界面统一定，去掉这一项"
 _NO_FUNCTION = "这一项只能写函数，不支持：要什么格式就在数据里先算好，单位写进坐标轴标题"
 
 
 class ForbiddenOptions:
-    """永远不放行、且要说明原因的：远程取数、会加载网址的标注、只能写函数的项、由界面统一定的样式。"""
-
-    #: options 顶层永远不放行的，说明原因
     _TOP: ClassVar[dict[str, str]] = {
         "data": "数据不写在 options 里：直接给用参数 data，给文件用 data_file",
         "tooltip": "悬停提示由界面统一定，不用写（它的 render、formatter 只能写函数，不支持）",
@@ -371,7 +323,6 @@ class ForbiddenOptions:
         "radius": "饼图半径由界面定；要环形用 innerRadius",
         "statistic": "不支持（旧版 G2Plot 环形图中心的文字）",
     }
-    #: 任何一层出现都不放行的：只能写函数的项
     _FUNCTIONS = frozenset(
         {
             "formatter",
@@ -387,7 +338,6 @@ class ForbiddenOptions:
 
     @classmethod
     def reason(cls, rel: str, key: str, *, top: bool) -> tuple[str, str] | None:
-        """(说明, 改法)；没禁止返回 None。"""
         if key in cls._FUNCTIONS:
             return f"不支持 {rel}", _NO_FUNCTION
         if key == "style":
@@ -398,9 +348,6 @@ class ForbiddenOptions:
 
 
 class LegacyHints:
-    """旧版 G2Plot 写法对照：只说「不认识」模型会反复试，告诉它现在怎么写，照着改一次就对。"""
-
-    #: 旧写法 → 现在怎么写。按路径（options 之下）对照
     _NOW: ClassVar[dict[str, str]] = {
         "isStack": "stack: true",
         "isGroup": "group: true",
@@ -430,9 +377,6 @@ class LegacyHints:
 
     @classmethod
     def hint(cls, rel: str, key: str, *, top: bool) -> tuple[str, str] | None:
-        """(说明, 改法)；不是旧写法返回 None。rel 是 options 之下的路径（双轴图的一组是
-        children[0]…）。
-        """
         tail = ".".join(rel.split(".")[-2:])
         for legacy in (rel, tail):
             if legacy in cls._NOW:
@@ -480,7 +424,6 @@ def _value_ok(rule: OptionRule, value: Any) -> bool:
 def _walk(
     values: Mapping[str, Any], rules: Sequence[OptionRule], *, prefix: str, rel: str
 ) -> list[ChartIssue]:
-    """逐项对照白名单。prefix 是报错里的完整路径（options.axis），rel 是 options 之下的（axis）。"""
     issues: list[ChartIssue] = []
     by_key = {r.key: r for r in rules}
     for key, value in values.items():
@@ -512,15 +455,9 @@ def _walk(
     return issues
 
 
-# ════════════════════════════════ 目录 ════════════════════════════════
-
-
 class DualAxesShape:
-    """双轴图的例外：ant-design-charts v2 的双轴图要用 children，只允许两组，一组柱或线。"""
-
     @staticmethod
     def check(kind: ChartKind, children: Any) -> list[ChartIssue]:
-        """形状不对是 option 类，缺 yField 是 field 类。"""
         if not kind.dual:
             return [
                 ChartIssue(
@@ -571,15 +508,12 @@ class DualAxesShape:
 
 
 class ChartCatalog:
-    """目录的入口。只读、进程内常量，不查库。"""
-
     version = CATALOG_VERSION
 
     def __init__(self, kinds: Sequence[ChartKind] = BUILTIN_KINDS) -> None:
         self._kinds = {k.name: k for k in kinds}
 
     def kind(self, name: Any) -> ChartKind | None:
-        """按组件名找；大小写写错（line）也认。"""
         if not isinstance(name, str):
             return None
         found = self._kinds.get(name.strip())
@@ -596,7 +530,6 @@ class ChartCatalog:
         return list(self._kinds)
 
     def check(self, kind: ChartKind, options: Mapping[str, Any]) -> list[ChartIssue]:
-        """一份显示选项：不认识的、禁止的（附原因）、旧写法（附新写法）、取值不对的。不看数据。"""
         return _walk(options, kind.options, prefix="options", rel="")
 
     def check_children(self, kind: ChartKind, children: Any) -> list[ChartIssue]:
@@ -610,13 +543,10 @@ class ChartCatalog:
 
 
 class ToolDescriber:
-    """从目录生成工具说明和参数定义：模型看到的「能用什么」和平台放行的是同一份。"""
-
     def __init__(self, catalog: ChartCatalog) -> None:
         self._catalog = catalog
 
     def describe(self, *, files: bool = True) -> str:
-        """files=False：本机 CLI，平台读不到它的文件，不提数据文件。"""
         data_ways = (
             "- 数据二选一：data 直接给若干行（对象数组，每行「列名 → 值」，最多 1000 行）；"
             "或 data_file 给会话工作区里 CSV / JSON 文件的路径（最多 5000 行、2 MB；"
@@ -670,7 +600,6 @@ options 的写法：
         )
 
     def parameters(self, *, files: bool = True) -> dict[str, Any]:
-        """参数定义（JSON Schema）。图表类型是枚举；其余写宽松，形状由出图检查并说明。"""
         column = {"type": "string", "description": "数据里的列名"}
         props: dict[str, Any] = {
             "type": {"type": "string", "enum": self._catalog.names(), "description": "图表类型"},

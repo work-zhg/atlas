@@ -1,8 +1,3 @@
-"""对不上的账号一页页取：凑够一屏就停、翻满上限就停、实例没有下一页才算完。
-
-不连数据库：代码平台、仓储用假的；目录里建库、清表的夹具在这里换成空的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
@@ -30,8 +25,6 @@ def _clean() -> Iterator[None]:
 
 
 class _Host:
-    """假代码平台：pages[i] 是第 i+1 页。"""
-
     def __init__(self, pages: list[list[str]]) -> None:
         self.pages, self.asked = pages, 0
 
@@ -70,9 +63,8 @@ async def test_a_full_screen_stops_after_one_host_page() -> None:
 
 
 async def test_pages_with_few_unmatched_are_joined() -> None:
-    """一页里只剩几个时接着翻，不让人点一次只多出两行。"""
     pages = _pages(6)
-    linked = {i for page in pages for i in page[5:]}  # 每页剩 5 个
+    linked = {i for page in pages for i in page[5:]}
     host = _Host(pages)
     found = await _service(host, linked).unmatched(_INSTANCE)
     assert len(found.items) == UNMATCHED_PAGE and host.asked == 4 and found.next_page == 5
@@ -89,8 +81,6 @@ async def test_nothing_unmatched_does_not_read_the_whole_instance() -> None:
 
 
 async def test_a_filtered_page_still_knows_there_is_more() -> None:
-    """Gitea 是取回来再按名字筛的：筛完是空的，只要原来那一页是满的就还有下一页。"""
-
     def answer(request: httpx.Request) -> httpx.Response:
         full = request.url.params["page"] == "1"
         rows = [

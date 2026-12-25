@@ -1,11 +1,3 @@
-"""参数写法的运营接口（/ops/v1/param-styles，只给运营中心：验运营签名，经系统代理转发）。
-
-    GET        /param-catalog                    通用参数 + 全部写法（编辑写法、上架市场模型时用）
-    GET|POST   /param-styles · GET|PUT|DELETE /param-styles/{code}
-
-★ 写法是平台级的：企业侧只读（/api/v1/param-catalog，加线路时选）。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated, Any

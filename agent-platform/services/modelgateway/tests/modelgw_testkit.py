@@ -1,8 +1,3 @@
-"""模型平台测试的替身（不叫 helpers / testkit：避免与别处同名模块撞车）。
-
-FakePermissions   用户中心：模型名 → 授权（用户或部门）；编码级授权；用户
-"""
-
 from __future__ import annotations
 
 import itertools
@@ -12,14 +7,12 @@ from typing import Any
 from atlas_modelgateway.errors import Unavailable
 from atlas_modelgateway.perms import LEVEL_RANK, Grant, SubjectModels
 
-#: 测试里的用户（用户中心的 uid）
 ADMIN = "00000000-0000-7000-8000-00000000000a"
 ALICE = "00000000-0000-7000-8000-0000000000a1"
 BOB = "00000000-0000-7000-8000-0000000000b0"
 GONE = "00000000-0000-7000-8000-0000000000ff"
 DEPT = "00000000-0000-7000-8000-0000000000d1"
 
-#: 测试租户（和 gw_testkit 的 TENANT_A 一样）
 TENANT = "00000000-0000-0000-0000-00000000000a"
 OTHER_TENANT = "00000000-0000-0000-0000-00000000000b"
 
@@ -33,12 +26,8 @@ def as_app(code: str = "atlas", tenant: str = TENANT) -> dict[str, str]:
 
 
 class FakePermissions:
-    """用户中心的内存替身。ALICE 在部门 DEPT；授给部门的授权覆盖部门里的人（不考虑上下级）。"""
-
     def __init__(self) -> None:
-        #: 模型名 → [(acl id, 级别, 主体类型, 主体 id)]
         self.acls: dict[str, list[tuple[str, str, str, str]]] = {}
-        #: 「全部模型」这类编码级授权：用户 → 级别
         self.type_levels: dict[str, str] = {ADMIN: "OWNER"}
         self.people: dict[str, dict[str, Any]] = {
             ADMIN: {"id": ADMIN, "name": "管理员", "status": "active", "dept": DEPT},
@@ -47,7 +36,6 @@ class FakePermissions:
             GONE: {"id": GONE, "name": "离职的人", "status": "disabled", "dept": None},
         }
         self.down = False
-        #: 问了用户中心几次
         self.calls = 0
         self.removed: list[str] = []
         self._ids = itertools.count(1)

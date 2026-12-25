@@ -50,7 +50,6 @@ ENV_REASON = re.compile(r"读环境变量[：:]\s*\S")
 _SKIP_PY = re.compile(
     r"(^|/)(tests|migrations|versions_sql|testing|demo|bench)/|(^|/)conftest\.py$|^scripts/"
 )
-#: 这些调用不是「再问一次外面」：本地线程、等待、关连接、读已经传上来的文件
 _LOCAL_CALLS = {
     "to_thread", "sleep", "shield", "wait", "wait_for", "run_sync",
     "aclose", "close", "disconnect", "stop",
@@ -69,9 +68,6 @@ def _files(args: list[str]) -> list[str]:
     return [f for f in out.stdout.split("\0") if f and (ROOT / f).is_file()]
 
 
-# ───────────────────────────── Python：循环里逐个调用
-
-
 def _callee(call: ast.Call) -> str:
     f = call.func
     if isinstance(f, ast.Attribute):
@@ -80,13 +76,12 @@ def _callee(call: ast.Call) -> str:
 
 
 def _awaited(nodes: Iterable[ast.AST]) -> Iterator[ast.Call]:
-    """nodes 里直接 await 的调用；里层的函数和里层的循环不算（各查各的）。"""
     stack = list(nodes)
     while stack:
         node = stack.pop()
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
             continue
-        if isinstance(node, ast.For):  # 里层循环自己会被查；它遍历的东西算在外层
+        if isinstance(node, ast.For):
             stack.append(node.iter)
             continue
         if isinstance(node, ast.Await) and isinstance(node.value, ast.Call):
@@ -95,7 +90,6 @@ def _awaited(nodes: Iterable[ast.AST]) -> Iterator[ast.Call]:
 
 
 def _bounded(it: ast.expr) -> bool:
-    """循环次数是写死的几次，或者本来就是在分批。"""
     if isinstance(it, ast.Tuple | ast.List | ast.Set):
         return not any(isinstance(e, ast.Starred) for e in it.elts)
     if isinstance(it, ast.Call):
@@ -112,8 +106,6 @@ def _bounded(it: ast.expr) -> bool:
 
 
 def _loops(tree: ast.AST) -> Iterator[tuple[int, int, str, str]]:
-    """（语句第一行，循环那一行，遍历什么，逐个调了什么）"""
-
     def visit(node: ast.AST, start: int) -> Iterator[tuple[int, int, str, str]]:
         if isinstance(node, ast.stmt):
             start = node.lineno
@@ -144,7 +136,6 @@ def _loops(tree: ast.AST) -> Iterator[tuple[int, int, str, str]]:
 
 
 def _explained(lines: list[str], start: int, end: int, reason: re.Pattern[str] = REASON) -> bool:
-    """语句开头到出问题的那一行之间，或者语句上面紧挨着的注释里，写了理由。"""
     if any(reason.search(line) for line in lines[start - 1 : end]):
         return True
     n = start - 2
@@ -153,9 +144,6 @@ def _explained(lines: list[str], start: int, end: int, reason: re.Pattern[str] =
             return True
         n -= 1
     return False
-
-
-# ───────────────────────────── Python：底座已经有的，服务里不再写一份
 
 
 _SERVICE_SRC = re.compile(r"(^|/)services/[^/]+/src/")
@@ -193,8 +181,6 @@ def _reads_env(node: ast.AST) -> bool:
 
 
 def _rewritten(tree: ast.AST) -> Iterator[tuple[int, int, str]]:
-    """（语句第一行，出问题的那一行，为什么不行）"""
-
     def visit(node: ast.AST, start: int) -> Iterator[tuple[int, int, str]]:
         if isinstance(node, ast.stmt):
             start = node.lineno
@@ -231,11 +217,7 @@ def check_python(path: str, source: str) -> list[str]:
     return out
 
 
-# ───────────────────────────── 前端
-
-
 _APP_SRC = re.compile(r"(^|/)(web|ops-web(/[a-z]+)?|packages/ops-ui)/src/")
-#: 把报错的原话直接放到界面上：提示、属性、标签里、模板字符串里
 _RAW_ERROR = re.compile(
     r"message\.error\([^;\n]*\b(?:e|err|\w*[eE]rror)(?: as \w+\))?\??\.message\b"
     r"|\{\(?[\w.?]*[eE]rror(?: as \w+\))?\??\.message\}"
@@ -247,7 +229,6 @@ _ROUTE = re.compile(r"\b(usePathParams|dynamicSegment)\(\s*\"([^\"]*)\"")
 
 
 def _route_of(path: str) -> list[str] | None:
-    """src/app/(console)/keys/[id]/page.tsx → ["keys", "[id]"]；不在 src/app 里的是 None。"""
     _, found, inside = path.partition("/src/app/")
     if not found:
         return None
@@ -255,14 +236,13 @@ def _route_of(path: str) -> list[str] | None:
 
 
 def _wrong_route(path: str, hook: str, pattern: str) -> bool:
-    """页面里写的路由和它的位置对不上：取到的编号会是空的。共享的组件不知道自己在哪，不查。"""
     route, name = _route_of(path), path.rsplit("/", 1)[-1]
     if route is None or name not in ("page.tsx", "layout.tsx"):
         return False
     parts = pattern.split("/")[1:]
     if hook == "dynamicSegment":
         return parts != route
-    if name == "layout.tsx":  # 外层的布局可以看里面几层的编号
+    if name == "layout.tsx":
         parts = parts[: len(route)]
     return len(parts) > len(route) or any(
         not part.startswith("[") and part != at for part, at in zip(parts, route, strict=False)
@@ -299,9 +279,6 @@ def check_web(path: str, source: str) -> list[str]:
         if not any("未保存：" in line for line in lines[max(0, n - 2) : n + 1]):
             report(m.start(), "确认操作用 modal.confirm；用 Popconfirm 要写明「未保存：…」")
     return out
-
-
-# ───────────────────────────── 命令行
 
 
 def check(path: str, source: str) -> list[str]:

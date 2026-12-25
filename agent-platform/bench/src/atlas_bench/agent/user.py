@@ -1,14 +1,3 @@
-"""模拟用户：Agent 用 ask_user_question 提问时，按任务里「用户心里的需求」作答。
-
-设计：doc/ask-user-question-design.html §12。
-
-★ 只依据 brief 回答，不替 Agent 补全需求：需求里没提到的方面选推荐项
-  （没有推荐就跳过，交给 Agent 定）。这样「问到了关键维度」才拿得到答案，问偏了就拿不到 ——
-  问题质量会反映在结果上。
-★ 回答收拾成服务端接受的形状再提交（只留存在的选项，单选最多一个、选了选项就不填「其他」）：
-  模型偶尔多写一个选项，不该让一次 trial 因为 400 卡住。
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,7 +28,6 @@ _PROMPT = """你在扮演一位向智能体提需求的用户。你心里的完�
 
 
 def normalize_answer(question: dict[str, Any], answer: dict[str, Any]) -> dict[str, Any]:
-    """一题的回答 → 服务端接受的形状（kernel ask_user.resolve_answers 的校验规则）。"""
     labels = [o.get("label") for o in question.get("options") or []]
     picked = answer.get("selected") or []
     selected = [s for s in dict.fromkeys(picked) if s in labels]
@@ -58,8 +46,6 @@ class SimulatedUserAnswerer:
         prompt = _PROMPT.format(
             brief=brief.strip(), questions=json.dumps(questions, ensure_ascii=False, indent=1)
         )
-        # ★ max_tokens 留足：推理模型（deepseek-v4-pro）的思考也算在里面，1024 时 4 道题会把预算
-        #   全花在思考上、正文为空（112 上实测）
         out = await self._llm.chat_json(
             self._model, [{"role": "user", "content": prompt}], max_tokens=4096
         )

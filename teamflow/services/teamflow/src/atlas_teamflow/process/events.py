@@ -1,5 +1,3 @@
-"""流程事件：只追加，和状态在同一个事务里写。追溯、实时推送、待办与通知都从这里来。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -29,7 +27,6 @@ class EventWriter:
         actor: UUID | None = None,
         **data: Any,
     ) -> None:
-        """★ 序号在流程行上递增：调用方要先锁住流程行。"""
         proc.event_seq += 1
         self._session.add(
             ProcessEvent(

@@ -1,5 +1,3 @@
-"""接口：企业的创建、删除，「数据平台」模块用的运维接口。全部要运营中心签名。"""
-
 from __future__ import annotations
 
 import json
@@ -132,7 +130,6 @@ async def test_backfill(ops: Ops, world: World) -> None:
 
 
 async def test_service_and_worker_start_and_stop(world: World) -> None:
-    """整个应用起停一遍：装载定义、注册定时任务、执行器领活、停机交接。"""
     from atlas_dataplatform.api.worker import create_worker_app
     from atlas_kube import KubeApi
 

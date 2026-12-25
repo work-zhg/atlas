@@ -1,8 +1,3 @@
-"""五种凭据的规则（策略 KindRule）：校验、拆成公开信息和原文、算占的槽。
-
-纯计算：不查库、不连网、不调 KMS。网站存不存在、主机公钥由网站领域管，槽有没有被占由凭据库管。
-"""
-
 from __future__ import annotations
 
 import posixpath
@@ -33,8 +28,6 @@ _NAME_MAX = 128
 
 
 class InvalidCredential(AppError):
-    """填的内容不合格。message 直接给用户看。"""
-
     status_code = 400
     code = "INVALID_CREDENTIAL"
 
@@ -55,7 +48,6 @@ def _name(raw: str | None, current: Current | None, *, default: str = "") -> str
 
 
 def _sites(draft: Draft, current: Current | None) -> tuple[Site, ...] | None:
-    """None = 修改时没改网站（沿用现在的槽）。"""
     if draft.sites is None:
         if current is None:
             raise InvalidCredential("至少选一个网站")
@@ -66,7 +58,6 @@ def _sites(draft: Draft, current: Current | None) -> tuple[Site, ...] | None:
 
 
 def _secret(draft: Draft, current: Current | None, what: str) -> SecretStr | None:
-    """新建必须有原文；修改时不填 = 不改。"""
     if draft.secret is not None and draft.secret.get_secret_value().strip():
         return draft.secret
     if current is None:
@@ -97,11 +88,6 @@ def _http_slots(sites: tuple[Site, ...]) -> tuple[Slot, ...]:
 
 
 class SshKeyRule:
-    """用于至少一个网站；粘贴的私钥交给 OpenSshPrivateKey 解析；每个网站占 ssh:主机:端口。
-
-    修改只能改名称和网站：换钥匙删掉重新添加（平台生成的可以「更换密钥」）。
-    """
-
     route = DeliveryRoute.HOME_FILE
 
     def validate(self, draft: Draft, current: Current | None) -> Validated:
@@ -149,7 +135,6 @@ class SshKeyRule:
         return tuple(slots.values())
 
 
-#: 自定义请求头不能用的（egress 也拒收）
 _RESERVED_HEADERS = frozenset(
     {
         "host",
@@ -171,9 +156,6 @@ _HOWS = ("bearer", "basic", "header")
 
 
 class TokenRule:
-    """用于至少一个网站，每台主机占 http:主机。代码托管网站（GitHub、GitLab）按它的规矩带，不用选；
-    其他网站选 Bearer、用户名加令牌，或者自定义请求头。"""
-
     route = DeliveryRoute.EGRESS
 
     def validate(self, draft: Draft, current: Current | None) -> Validated:
@@ -226,8 +208,6 @@ class TokenRule:
 
 
 class PasswordRule:
-    """只用于一个网站，占 http:主机；按 Basic 带。"""
-
     route = DeliveryRoute.EGRESS
 
     def validate(self, draft: Draft, current: Current | None) -> Validated:
@@ -252,7 +232,6 @@ class PasswordRule:
 
 
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
-#: 系统和平台自己的变量：改了会让沙箱或 CLI 跑不起来，或者绕开平台的设置
 _RESERVED_ENV = frozenset(
     {
         "PATH",
@@ -282,7 +261,6 @@ _RESERVED_ENV = frozenset(
     }
 )
 _RESERVED_ENV_PREFIXES = ("EXECD_", "OPENSANDBOX_", "ATLAS_", "ANTHROPIC_")
-#: 名字像机密的，默认勾上「机密」
 _SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|_KEY$|CREDENTIAL")
 _ENV_VALUE_MAX = 32 * 1024
 
@@ -292,9 +270,6 @@ def guess_secret(name: str) -> bool:
 
 
 class EnvRule:
-    """变量名只能大写字母、数字、下划线，不以数字开头，也不能是 PATH、HOME 这类系统变量；
-    占 env:变量名。非机密的值放公开信息，不加密。"""
-
     route = DeliveryRoute.ENV
 
     def validate(self, draft: Draft, current: Current | None) -> Validated:
@@ -314,7 +289,7 @@ class EnvRule:
         if value is None and not secret_flag and was_secret:
             raise InvalidCredential("改成非机密要重新填值")
         if value is None and secret_flag and not was_secret:
-            value = str(old.get("value") or "")  # 非机密改成机密：把原来的值收进密文
+            value = str(old.get("value") or "")
         if value is not None:
             if len(value.encode()) > _ENV_VALUE_MAX:
                 raise InvalidCredential("值太长（最多 32 KB）")
@@ -338,13 +313,11 @@ class EnvRule:
         )
 
 
-#: 平台自己的目录：每轮整份覆盖，用户文件放进去会被冲掉
 _PLATFORM_PATHS = ("~/.ssh/atlas", "~/.atlas")
 _FILE_MAX = 64 * 1024
 
 
 def normalize_path(raw: str) -> str:
-    """~/ 下的路径，规范化后不能跳出 HOME、不能是平台目录。"""
     path = (raw or "").strip()
     if not path.startswith("~/"):
         raise InvalidCredential("路径要以 ~/ 开头")
@@ -364,8 +337,6 @@ def normalize_path(raw: str) -> str:
 
 
 class FileRule:
-    """路径必须在 ~/ 下；内容不超过 64 KB；占 file:路径。公开信息：路径、行数、备注。"""
-
     route = DeliveryRoute.HOME_FILE
 
     def validate(self, draft: Draft, current: Current | None) -> Validated:

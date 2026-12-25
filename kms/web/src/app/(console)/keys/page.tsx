@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 密钥列表：指标（密钥数、调用方、近 24 小时解密、被拒 / 失败）、待销毁横幅、搜索、表格、新建抽屉。
- * 只列看得到的密钥（这把 ≥ 只读）；新建要「全部密钥」读写。
- */
 import { DataTable, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Tag } from "antd";

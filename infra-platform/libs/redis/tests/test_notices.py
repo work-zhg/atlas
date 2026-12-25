@@ -1,5 +1,3 @@
-"""跨副本通知：进程内版本和 Redis 版本跑同一组用例（两份 NoticeBus = 两个副本）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,24 +32,18 @@ def notice(
     scope: NoticeScope = NoticeScope.TENANT,
     fallback_s: float = 30.0,
 ) -> Notice:
-    # 名字带随机数：发布订阅不分库，别的进程的消息不会混进来
     return Notice(
         "noticetest", f"n-{uuid.uuid4().hex[:8]}", kind, scope, "东西", fallback_s=fallback_s
     )
 
 
 class Replica:
-    """一个副本：一份 NoticeBus，外加怎么让它断线。"""
-
     def __init__(self, bus: NoticeBus, drop: Callable[[], Awaitable[None]]) -> None:
         self.bus = bus
-        #: 订阅连接断一下、再自己连上
         self.drop = drop
 
 
 class Seen:
-    """记下收到的和补过的。"""
-
     def __init__(self) -> None:
         self.signals: list[Signal] = []
         self.catch_ups: list[CatchUpReason] = []
@@ -70,8 +62,6 @@ async def until(ok: Callable[[], bool], timeout: float = 5.0) -> None:
 
 
 class _Line:
-    """一个副本的订阅连接。drop 之后，这条连接下一次读就断；再建的是好的。"""
-
     def __init__(self, raw: aioredis.Redis) -> None:
         self._raw = raw
         self._live: list[asyncio.Event] = []
@@ -141,7 +131,6 @@ async def test_other_replica_and_self_both_receive(replicas: tuple[Replica, Repl
     b.bus.on(n, seen_b.handle, catch_up=seen_b.catch_up)
     a.bus.start()
     b.bus.start()
-    # 刚订阅好也补一次：启动到订阅好之间可能漏了
     await until(lambda: bool(seen_a.catch_ups and seen_b.catch_ups))
     assert seen_b.catch_ups == [CatchUpReason.SUBSCRIBED]
 
@@ -167,11 +156,10 @@ async def test_catches_up_after_the_connection_drops(replicas: tuple[Replica, Re
     b.bus.start()
     await until(lambda: seen.catch_ups == [CatchUpReason.SUBSCRIBED])
     async with b.bus.watch(w, "x", tenant=TENANT) as watch:
-        await watch.wait(2)  # 新频道订阅好时叫一次
+        await watch.wait(2)
 
         await b.drop()
         await until(lambda: CatchUpReason.RECONNECTED in seen.catch_ups)
-        # 在等的人也被叫醒，回库再看一眼
         assert await watch.wait(2)
 
     await a.bus.publish(n, ["after"], tenant=TENANT)
@@ -193,9 +181,7 @@ async def test_wait_for_wakes_only_the_one_who_waits(replicas: tuple[Replica, Re
         return await b.bus.wait_for(n, subject, check, tenant=tenant, timeout_s=10)
 
     mine = asyncio.create_task(waiting(TENANT, "one"))
-    # 编号一样、企业不一样：不该被叫醒
     others = asyncio.create_task(waiting(OTHER, "one"))
-    # 查一次库 + 频道订阅好时再查一次
     await until(lambda: looks.get((TENANT, "one"), 0) == 2 and looks.get((OTHER, "one"), 0) == 2)
 
     db[TENANT, "one"] = "approved"
@@ -204,7 +190,6 @@ async def test_wait_for_wakes_only_the_one_who_waits(replicas: tuple[Replica, Re
     assert looks[OTHER, "one"] == 2
 
     db[OTHER, "one"] = "rejected"
-    # 不带编号 = 这个企业的全部
     await a.bus.publish(n, tenant=OTHER)
     assert await asyncio.wait_for(others, 2) == "rejected"
 
@@ -248,10 +233,8 @@ async def test_backlog_turns_into_one_catch_up() -> None:
     gate.set()
     await until(lambda: CatchUpReason.BACKLOG in seen.catch_ups)
     await asyncio.sleep(0.05)
-    # 正在处理的那一条做完，剩下的 19 条并成一次「补一次」
     assert [s.ids for s in seen.signals] == [("0",)]
     assert seen.catch_ups == [CatchUpReason.SUBSCRIBED, CatchUpReason.BACKLOG]
-    # 补完以后照常一条条来
     await bus.publish(n, ["later"], tenant=TENANT)
     await until(lambda: len(seen.signals) == 2)
     await bus.stop()
@@ -279,7 +262,7 @@ async def test_one_handler_failing_or_stuck_does_not_affect_others() -> None:
     for i in range(3):
         await bus.publish(n, [str(i)], tenant=TENANT)
     await until(lambda: len(good.signals) == 3)
-    assert bus.stats()[n.name]["handler_errors"] == 4  # 三条 + 刚订阅好那次补
+    assert bus.stats()[n.name]["handler_errors"] == 4
     await bus.stop()
 
 
@@ -328,7 +311,6 @@ async def test_publish_failure_is_counted_and_soon_drains_on_stop() -> None:
     bus.on(n, seen.handle, catch_up=seen.catch_up)
     bus.start()
     await until(lambda: bool(seen.catch_ups))
-    # 发不出去：别的副本等兜底，自己照样马上处理
     assert not await bus.publish(n, ["x"], tenant=TENANT)
     await until(lambda: [s.ids for s in seen.signals] == [("x",)])
     bus.publish_soon(n, ["y"], tenant=TENANT)
@@ -337,8 +319,6 @@ async def test_publish_failure_is_counted_and_soon_drains_on_stop() -> None:
 
 
 class _DeadConn:
-    """连得上、订阅得了，之后再也没有回音（半开的连接）。"""
-
     def __init__(self) -> None:
         self.pings = 0
         self.confirms: list[dict[str, Any]] = []
@@ -386,11 +366,10 @@ async def test_half_open_connection_is_noticed_and_long_outage_alerts(
     with caplog.at_level(logging.WARNING):
         bus.start()
         await until(lambda: conns != [] and hub.connected)
-        await until(lambda: not hub.connected)  # 三次心跳没回音，当断了
+        await until(lambda: not hub.connected)
         await until(lambda: any("超过兜底" in r.getMessage() for r in caplog.records))
         await asyncio.sleep(0.1)
     assert conns[0].pings >= 2
-    # 一次断线只告警一次
     assert sum("超过兜底" in r.getMessage() for r in caplog.records) == 1
     await bus.stop()
     await rt.aclose()

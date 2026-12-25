@@ -1,5 +1,3 @@
-"""ProjectRepository：读写项目、项目绑定的模板、角色分配。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -20,8 +18,6 @@ class ProjectRepository:
     def add(self, *rows: Project | TemplateBinding | ProjectRole) -> None:
         self._session.add_all(rows)
 
-    # ───────────────────────────── 项目
-
     async def get(self, project_uuid: UUID) -> Project | None:
         return await self._session.scalar(select(Project).where(Project.uuid == project_uuid))
 
@@ -34,16 +30,12 @@ class ProjectRepository:
     async def by_name(
         self, team_uuid: UUID, name: str, *, exclude: UUID | None = None
     ) -> UUID | None:
-        """团队里叫这个名字的项目；exclude = 不算它自己（改名时）。"""
         stmt = select(Project.uuid).where(Project.team_uuid == team_uuid, Project.name == name)
         if exclude:
             stmt = stmt.where(Project.uuid != exclude)
         return await self._session.scalar(stmt)
 
-    # ───────────────────────────── 绑定的模板
-
     async def bindings(self, project_uuid: UUID) -> list[TemplateBinding]:
-        """按绑定先后。"""
         return list(
             await self._session.scalars(
                 select(TemplateBinding)
@@ -64,7 +56,6 @@ class ProjectRepository:
         await self._session.delete(binding)
 
     async def projects_using(self, template_uuids: Collection[UUID]) -> dict[UUID, list[str]]:
-        """{模板: 绑了它、还没归档的项目名}。"""
         out: dict[UUID, list[str]] = {}
         if not template_uuids:
             return out
@@ -78,12 +69,9 @@ class ProjectRepository:
             out.setdefault(tid, []).append(name)
         return out
 
-    # ───────────────────────────── 角色分配
-
     async def assignments(
         self, project_uuid: UUID, template_uuids: Collection[UUID]
     ) -> dict[UUID, dict[str, RoleAssignment]]:
-        """{模板: 它在这个项目里的角色分配}；没绑定的模板是空的。"""
         got: dict[UUID, list[ProjectRole]] = {t: [] for t in template_uuids}
         if got:
             rows = await self._session.execute(

@@ -1,5 +1,3 @@
-"""MCP 代理（网关作为客户端调上游 MCP Server）与 gRPC 转换（反射 / 描述文件、一元、服务端流）。"""
-
 from __future__ import annotations
 
 import base64
@@ -19,8 +17,6 @@ from fake_upstreams import (
 from gateway_testkit import ADMIN, ALICE, apply_user_key, as_user, grant, mcp_client
 from mcp.shared.exceptions import MCPError
 from opentelemetry import trace
-
-# ───────────────────────────── MCP 代理
 
 
 def _jira(fake_mcp: FakeMcp) -> FakeMcpService:
@@ -67,11 +63,10 @@ async def test_mcp_proxy_registers_all_tools_with_effects(
     assert r.status_code == 201, r.text
     tools = {t["name"]: t for t in r.json()["tools"]}
     assert set(tools) == {"search_issues", "create_issue", "broken"}
-    # 副作用取上游注解；没标注的按「有副作用」
     assert tools["search_issues"]["effect"] == "read"
     assert tools["create_issue"]["effect"] == "write"
     assert tools["broken"]["effect"] == "destructive"
-    assert all(t["callable"] for t in tools.values())  # 没有复核：拉到就能用
+    assert all(t["callable"] for t in tools.values())
 
 
 async def test_mcp_proxy_refuses_bad_credential(
@@ -90,7 +85,6 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
     assert (await _create_mcp(client, upstream_base)).status_code == 201
     key = await apply_user_key(client, ALICE)
     assert (await grant(client, "jira", key["id"], "all")).status_code == 200
-    # 调用方（Atlas 的一个 Run）在自己的 trace 里调：MCP SDK 的客户端把上下文写进 params._meta
     with trace.get_tracer("test").start_as_current_span("atlas run") as root:
         trace_id = format(root.get_span_context().trace_id, "032x")
         async with mcp_client(app, "jira", key["secret"]) as c:
@@ -100,10 +94,9 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
             ok = await c.call_tool_mcp("search_issues", {"jql": "project = A"})
             assert ok.content[0].text == f"找到 1 个：project = A 主体={key['subject_uid']}"
             failed = await c.call_tool_mcp("create_issue", {})
-            assert failed.is_error is True  # 工具执行失败：原样交给调用方
+            assert failed.is_error is True
             with pytest.raises(MCPError) as upstream:
                 await c.call_tool_mcp("broken", {})
-    # tools/list 不转发给上游；一次调用 = initialize + initialized + tools/call
     methods = [m for m, _h, _p in svc.seen[before:]]
     assert "tools/list" not in methods
     assert methods[:3] == ["initialize", "notifications/initialized", "tools/call"]
@@ -112,9 +105,8 @@ async def test_mcp_proxy_call_injects_credential_identity_and_trace(
     assert upstream.value.error.data["forwarded"] is True
 
     headers, params = svc.calls()[0]
-    assert headers["authorization"] == f"Bearer {MCP_TOKEN}"  # 网关凭据，不是调用方的 Key
+    assert headers["authorization"] == f"Bearer {MCP_TOKEN}"
     assert headers["x-auth-uid"] == key["subject_uid"]
-    # 追踪上下文：上游收到的 HTTP 头和 params._meta 都在调用方的那条 trace 里
     assert headers["traceparent"].split("-")[1] == trace_id
     assert params["_meta"]["traceparent"].split("-")[1] == trace_id
 
@@ -134,7 +126,6 @@ async def test_mcp_refresh_picks_up_new_and_removed_tools(
     body = r.json()
     assert {t["name"] for t in body["tools"]} == {"search_issues", "create_issue", "add_comment"}
     assert body["removed_tools"] == ["broken"]
-    # 服务级授权：新工具自动可用
     async with mcp_client(app, "jira", key["secret"]) as c:
         assert "add_comment" in {t.name for t in await c.list_tools()}
 
@@ -148,9 +139,6 @@ async def test_mcp_tools_cannot_be_edited(
         "/api/v1/services/jira/tools/create_issue", json={"effect": "read"}, headers=as_user(ADMIN)
     )
     assert r.status_code == 400
-
-
-# ───────────────────────────── gRPC
 
 
 async def _create_grpc(client: httpx.AsyncClient, address: str, **over: Any) -> httpx.Response:
@@ -181,7 +169,7 @@ async def test_grpc_reflection_lists_methods(
     r = await client.post("/api/v1/discover", json=body, headers=as_user(ADMIN))
     assert r.status_code == 200, r.text
     found = r.json()
-    assert found["services"] == ["demo.v1.OrderService"]  # 反射服务本身不列
+    assert found["services"] == ["demo.v1.OrderService"]
     tools = {t["key"]: t for t in found["tools"]}
     assert tools["demo.v1.OrderService/GetOrder"]["name"] == "get_order"
     assert tools["demo.v1.OrderService/GetOrder"]["effect"] == "read"

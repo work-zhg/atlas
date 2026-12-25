@@ -1,19 +1,3 @@
-"""模型与线路（c4-model/modelgateway/code-catalog.html）。改动要 model:manage。
-
-    GET    /api/v1/models                      按调用主体：应用（X-Caller-App）拿可调用目录；
-                                               管理员拿全部（含线路和状态）；普通员工拿自己能选的
-    POST   /api/v1/models                      登记（至少一条线路）
-    GET    /api/v1/models/{id}
-    PUT    /api/v1/models/{id}                 修改（含线路）
-    POST   /api/v1/models/{id}/enable|disable
-    DELETE /api/v1/models/{id}
-    GET|POST /api/v1/models/{id}/grants        私有模型的授权
-    DELETE /api/v1/models/{id}/grants/{acl}
-    GET    /api/v1/param-catalog               登记模型、加线路时要的：通用参数、可选的参数写法
-
-★ 授权写的是用户中心的数据权限，本服务只转交：操作人交给用户中心（operator_id）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -92,7 +76,6 @@ def _grants(items: list[GrantIn]) -> list[Grant]:
 
 
 async def _reader_grants(perms: Permissions, models: Sequence[Any]) -> dict[str, list[GrantOut]]:
-    """{私有模型: 授给了谁}：全部私有模型问用户中心一次。"""
     acls = await perms.acl([m.name for m in models if m.visibility == "private"])
     return {
         name: [grant_out(a) for a in acl if a["permission"] == "READ"] for name, acl in acls.items()
@@ -132,7 +115,6 @@ async def _models_out(
 async def callable_out(
     registry: ModelRegistry, health: RouteHealth, rows: list[Any]
 ) -> list[InternalModelOut]:
-    """rows：本企业登记的（GwModel）或市场模型（Adoption）。带上此刻的可用状态（按线路）。"""
     market_uuids = [m.uuid for m in rows if getattr(m, "origin", "own") == "market"]
     routes = await registry.routes([m.uuid for m in rows if m.uuid not in market_uuids])
     accounts = await registry.accounts()
@@ -143,7 +125,7 @@ async def callable_out(
         if m.uuid in market:
             out.append(internal_model_out(m, status=model_status(m.enabled, [market[m.uuid]])))
             continue
-        mine = routes.get(m.uuid) or []  # 已按优先级排好
+        mine = routes.get(m.uuid) or []
         first = mine[0] if mine else None
         provider = (
             accounts[first.account_uuid].provider
@@ -156,7 +138,6 @@ async def callable_out(
 
 
 async def callable_catalog(registry: ModelRegistry, health: RouteHealth) -> list[InternalModelOut]:
-    """本企业已登记、启用的全部模型，包括从模型市场添加的（市场模型不报上游供应商）。"""
     rows: list[Any] = [m for m in await registry.rows() if m.enabled]
     own = {m.name for m in rows}
     for name, view in (await registry.catalog()).items():
@@ -186,12 +167,10 @@ async def _models_for(
     health: RouteHealth,
 ) -> list[ModelOut]:
     rows = await registry.rows()
-    # 从模型市场添加的：和本企业登记的放在同一张表里（来源标「模型市场」）
     market = await MarketService(registry.session).views()
     if operator.can_manage:
         own = await _models_out(registry, keys, health, rows, perms=perms)
         return own + await _market_out(market, keys, perms)
-    # 普通用户：能选进自己 Key 的（公有 + 授权给自己或所在部门的私有），停用的不显示
     usable = await keys.subjects.usable(operator.auth_uid)
     out = []
     for m in rows:
@@ -270,7 +249,6 @@ async def update_model(
 ) -> ModelOut:
     row = await registry.get(model_id)
     if await registry.update(row, _model_input(body), actor=operator.uid):
-        # 公有 ↔ 私有：勾选了它的用户 Key 的有效模型会变
         await keys.refresh_after(await keys.containing(row.name))
     return (await _models_out(registry, keys, health, [row], perms=perms))[0]
 
@@ -320,7 +298,6 @@ async def delete_model(
 
 
 async def _grantable(model_id: UUID, registry: ModelRegistry) -> Any:
-    """授权按模型名：本企业登记的，或从模型市场添加的（列表里的 id 是市场模型的）。"""
     for view in await MarketService(registry.session).views():
         if view.uuid == model_id:
             return view

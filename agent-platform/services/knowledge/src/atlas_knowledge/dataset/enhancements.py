@@ -1,5 +1,3 @@
-"""库的入库增强开关：逐段加上下文、表格摘要。怎么增强在 segment/enhance.py。"""
-
 from __future__ import annotations
 
 from typing import Any, TypedDict

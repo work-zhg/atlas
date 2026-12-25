@@ -1,13 +1,3 @@
-"""主上下文里的图片上限（kernel/context/images.py · 上下文流水线 ①½）。
-
-只留最近几张   工具结果里的图只留最近 keep 张，更早的换成占位（同 id、带路径）；图旁边的文字留着
-看一次就走    keep=0：只有最后一批的图可见；线上就是 0
-最后一批      最近一条 AIMessage 之后的结果从不动，即使超过 keep 张
-用户的图      HumanMessage 里的图不动
-流水线        每次调模型前写回 state；线上的流水线开没开压缩都装着
-读图提醒      read_file 读到图时附一句「只在这一步可见」；换成占位、模型不支持图、落库时都去掉
-"""
-
 from __future__ import annotations
 
 import json
@@ -61,7 +51,6 @@ def _shot(n: int, *, path: bool = True, text: str | None = None) -> ToolMessage:
 
 
 def _conversation(shots: int) -> list[BaseMessage]:
-    """用户提问，然后每轮：模型调 read_file → 一张图。最后一张是最后一批（还没给模型看）。"""
     out: list[BaseMessage] = [HumanMessage(content="帮我下载晴天", id="h0")]
     for n in range(1, shots + 1):
         out += [_call(n), _shot(n)]
@@ -93,7 +82,6 @@ def test_text_next_to_the_image_stays_and_no_path_has_its_own_placeholder() -> N
 
 
 def test_keep_zero_leaves_only_the_last_batch() -> None:
-    """看一次就走：模型看过的图下一次调用前全换掉，刚读、还没看的那批留着。"""
     assert [m.id for m in ImageLimit(keep=0).plan(_conversation(3))] == ["t1", "t2"]
     assert [m.id for m in ImageLimit(keep=0).plan([*_conversation(3), _call(4)])] == [
         "t1",
@@ -112,7 +100,6 @@ def test_the_seen_once_hint_goes_with_the_image() -> None:
 
 
 def test_the_last_batch_is_never_touched() -> None:
-    """模型一批读了 3 张、还没看到：即使超过 keep 也都留着；之前的照常换掉。"""
     messages = [
         *_conversation(1),
         AIMessage(
@@ -172,20 +159,15 @@ async def test_the_pipeline_always_limits_images(compaction: bool) -> None:
     assert [m.id for m in update["messages"]] == ["t1", "t2", "t3", "t4"]
 
 
-# ---------------------------------------------------------------- 读图提醒
-
 SHOTS = ["/data/files/look-1.png", "/data/files/look-2.png"]
 
 
 class _Workspace:
-    """工作区的替身：read_file 只用 aread。"""
-
     async def aread(self, path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         return ReadResult(file_data={"content": "iVBORw0KGgo=", "encoding": "base64"})
 
 
 async def test_read_image_is_seen_once_with_the_hint_then_replaced() -> None:
-    """连读两张图：第 2 次调用看到第 1 张（带提醒）；第 3 次调用第 1 张已换成占位、提醒也没了。"""
     model = TurnModel(
         scripts=[
             [tool_call_chunk("read_file", json.dumps({"file_path": SHOTS[0]}), "c1")],

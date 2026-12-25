@@ -1,16 +1,3 @@
-"""运维命令 bootstrap：按清单建密钥并写上调用方（幂等）。新环境一次做完，不用一个个在 kms-ui 里点。
-
-清单是 JSON（kubectl exec -i … -- python -m atlas_kms bootstrap - < keys.json）：
-
-    [
-      {"code": "model.account", "purpose": "供应商账号的 API Key",
-       "callers": {"model-gateway": ["encrypt", "decrypt", "rewrap"], "llm": ["decrypt"]}}
-    ]
-
-★ 只加不减：没有的密钥建上，密钥上缺的调用方、操作补上；清单里没写的不去掉（去掉要在 kms-ui 里做）。
-★ 运维命令建的密钥不在用户中心登记数据对象（没有「建的人」）：只能靠「全部密钥」的级别管。
-"""
-
 from __future__ import annotations
 
 import json

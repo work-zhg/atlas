@@ -1,5 +1,3 @@
-"""触发条件：读、翻成中文、翻成 PromQL、拿一行数算。"""
-
 from __future__ import annotations
 
 import pytest

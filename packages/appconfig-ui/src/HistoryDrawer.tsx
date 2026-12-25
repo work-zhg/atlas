@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 修改历史：每个版本一行（版本、值、修改说明、修改人、时间），最新的在前。
- *
- * ★ 回滚 = 把那一版的值写成一个新版本，不删除任何历史；期望版本取历史里最新的一版（就是人眼前看到的
- *   「当前」）。别人刚改过（409）就刷新历史，让人再确认一次。
- * ★ 值为 null 的版本（登记、恢复默认）显示「默认」；回滚到它就是恢复默认值。
- */
 import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, type Modal, Tag, Typography, theme } from "antd";
@@ -98,7 +91,6 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
       content: <RollbackPreview entry={entry} type={type} current={current} target={target} />,
       okText: "回滚",
       cancelText: "取消",
-      // 出错已在 onError 里提示；吞掉以便弹窗照常关闭
       onOk: () => rollback.mutateAsync({ to: target.version, expected: current.version }).catch(() => undefined),
     });
   }

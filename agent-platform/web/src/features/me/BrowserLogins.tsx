@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 我的登录（c4-model/agent/browser/code-browser-login.html）：智能体的浏览器里，你登录过哪些网站。
- *
- * ★ 只有站点和时间，没有内容：登录态加密存在平台的库里，这里看不到、也拿不出来。
- * ★ 删除只影响以后：库里删掉，正在跑的浏览器里也尽力清掉；智能体下次再用到要重新登录。
- * ★ 只有平台保管的（沙箱浏览器）：本机 CLI 智能体用的是你电脑上的浏览器，登录留在那台电脑上，
- *   不上传、不在这里（design-browser-device.html）。
- */
 import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Tag } from "antd";
 

@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 数据平台 · 补数据：把过去一段日期重新搬、重新算。一天一天往前补，不和每天的批次抢；
- * 每一天都是算完、检查通过才换上去。
- */
 import { DataTable, errorText, Icon, PageHead, RowActions, usePaging } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, DatePicker, Form, Input, Modal, Select, Tag } from "antd";
@@ -159,7 +155,6 @@ function Create({ onClose }: { onClose: () => void }) {
         <Form.Item name="range" label="日期" rules={[{ required: true, message: "要选日期" }]}>
           <DatePicker.RangePicker
             style={{ width: "100%" }}
-            // 还没过完的日子补不了
             disabledDate={(d) => !!overview && d.format("YYYY-MM-DD") > overview.due}
           />
         </Form.Item>

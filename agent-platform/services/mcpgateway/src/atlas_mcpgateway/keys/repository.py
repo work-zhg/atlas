@@ -1,5 +1,3 @@
-"""ApiKeyRepository：读写 mcp_api_key。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
@@ -22,7 +20,6 @@ class ApiKeyRepository:
         return await self._session.scalar(select(ApiKey).where(ApiKey.uuid == uuid))
 
     async def owned_by(self, owner: KeyOwner) -> ApiKey | None:
-        """这个归属的那一把（最多一把）。"""
         if owner.key_type == "user":
             whose = [ApiKey.user_uuid == owner.user_uuid]
         else:
@@ -35,7 +32,6 @@ class ApiKeyRepository:
         )
 
     async def authenticate(self, digest: str) -> ApiKey | None:
-        """只取正常的 Key，按摘要的唯一索引。每个请求都查，不缓存：停用、重置立即生效。"""
         return await self._session.scalar(
             select(ApiKey).where(
                 ApiKey.secret_digest == digest,
@@ -54,7 +50,6 @@ class ApiKeyRepository:
         limit: int,
         offset: int = 0,
     ) -> tuple[Sequence[ApiKey], int]:
-        """→ (这一页, 总数)。新申请的在前；给了 mine（用户 uid）的，他自己的那把排在最前。"""
         where: list[ColumnElement[bool]] = []
         if key_type:
             where.append(ApiKey.key_type == key_type)
@@ -84,7 +79,6 @@ class ApiKeyRepository:
         return list(await self._session.scalars(select(ApiKey).where(ApiKey.subject_uid.in_(uids))))
 
     async def add(self, key: ApiKey, *, nested: bool = False) -> None:
-        """写进库。nested：放在保存点里，撞了唯一约束只回滚这一条，请求还能接着做。"""
         self._session.add(key)
         if nested:
             async with self._session.begin_nested():

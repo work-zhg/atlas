@@ -1,5 +1,3 @@
-"""库行 → 接口 JSON。字段名对齐 Dify 知识库 API，便于对照。"""
-
 from __future__ import annotations
 
 from typing import Annotated, Any, NotRequired, TypedDict, cast
@@ -35,9 +33,7 @@ from ..parse.docir import ParseReport
 __all__ = ["child_out", "dataset_out", "document_out", "query_out", "rule_out", "segment_out"]
 
 
-#: 存着的解析报告。不校验：早先存的可能是另一些项
 type ParseReportOut = Annotated[ParseReport, SkipValidation]
-#: 存着的处理规则。不校验：按当时的写法存的
 type ProcessRulesOut = Annotated[ProcessRules, SkipValidation]
 
 
@@ -62,7 +58,6 @@ class DatasetOut(TypedDict):
     word_count: int
     can_admin: NotRequired[bool]
     can_write: NotRequired[bool]
-    #: 我对这个库的有效级别（公有的库至少 READ）
     my_level: NotRequired[LevelName]
 
 
@@ -75,15 +70,12 @@ def dataset_out(
     can_write: bool | None = None,
     can_admin: bool | None = None,
 ) -> DatasetOut:
-    """index：库在用的（active）索引版本，给出向量模型。
-    level：当前用户的有效级别（来自用户中心数据权限）。"""
     out: DatasetOut = {
         "id": str(ds.uuid),
         "name": ds.name,
         "description": ds.description,
         "icon": ds.icon,
         "set_id": str(ds.set_uuid),
-        # public 任何人可读；private 按用户中心数据权限
         "visibility": ds.visibility,
         "owner_id": ds.owner_id,
         "embedding_provider": index.embedding_provider if index else None,
@@ -124,7 +116,6 @@ class DocumentOut(TypedDict):
     batch: str
     position: int
     name: str
-    #: 眼下只有 upload_file（上传的文件，有原文件可以下载）
     data_source_type: str
     data_source_info: SourceFile
     doc_form: DocForm
@@ -161,7 +152,6 @@ def document_out(doc: Document, *, segments: tuple[int, int] | None = None) -> D
         "position": doc.position,
         "name": doc.name,
         "data_source_type": doc.data_source_type,
-        # 对象存储里的位置（object_key）不给
         "data_source_info": cast(
             SourceFile,
             {k: v for k, v in doc.data_source_info.items() if k in SourceFile.__annotations__},
@@ -211,7 +201,6 @@ class ChildOut(TypedDict):
     content: str
     context: str | None
     word_count: int
-    #: 切出来的，还是人手工加、改过的
     type: ChildSource
 
 
@@ -251,7 +240,6 @@ class SegmentOut(TypedDict):
 def segment_out(
     seg: Segment, children: list[ChildChunk] | None = None, *, hit_count: int = 0
 ) -> SegmentOut:
-    """hit_count：被检索命中的次数（从检索记录汇总，KnowledgeRetrieval.hit_counts）。"""
     out: SegmentOut = {
         "id": str(seg.uuid),
         "document_id": str(seg.document_uuid),
@@ -309,12 +297,9 @@ def query_out(q: QueryLog) -> QueryOut:
 class IndexProgress(TypedDict, total=False):
     """索引版本建到哪了。"""
 
-    #: 已经写进去的文档数、向量数
     documents: int
     points: int
-    #: 建这个版本时还在入库的文档：等它们停下来补完才算建好
     early: list[str]
-    #: 收尾时清掉的、文档已经删了的向量数
     orphans_removed: int
 
 
@@ -342,7 +327,6 @@ def index_version_out(v: IndexVersion) -> IndexVersionOut:
         "embedding_dim": v.embedding_dim,
         "status": v.status,
         "auto_activate": v.auto_activate,
-        # 续跑用的位置（cursor）不给
         "progress": cast(
             IndexProgress,
             {k: n for k, n in v.progress.items() if k in IndexProgress.__annotations__},
@@ -357,7 +341,6 @@ def index_version_out(v: IndexVersion) -> IndexVersionOut:
 
 
 class MetadataFieldOut(TypedDict):
-    #: 内置字段没有编号
     id: str | None
     name: str
     type: MetadataType

@@ -1,12 +1,3 @@
-"""密文格式与 AEAD（c4-model/kms/code-crypto.html 的 Ciphertext、AeadCipher）。
-
-    kms:v1:<密钥编码>:<版本号>:<base64url( 随机数 12 字节 | 密文 | 校验码 16 字节 )>
-    └─格式版本─┘
-
-附加数据（参与校验、不加密）= 密文头「kms:v1:<编码>:<版本>」，不带加密上下文。
-密文头或正文改了一个字，重新算的校验码都对不上。整条抄到别的行照样能解：防挪用靠应用库的写权限。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -26,18 +17,17 @@ _TAG = 16
 
 
 class MalformedCiphertext(ValueError):
-    """不是 KMS 的密文：段数不对、版本号不是数字、正文不是 base64、太短。"""
+    pass
 
 
 class OpenFailed(ValueError):
-    """校验码对不上：密文头或正文被改过。"""
+    pass
 
 
 @dataclass(frozen=True)
 class Ciphertext:
     code: str
     version: int
-    #: 随机数 | 密文 | 校验码
     body: bytes
 
     def header(self) -> bytes:
@@ -65,8 +55,6 @@ class Ciphertext:
 
 
 class AeadCipher:
-    """AES-256-GCM + 12 字节随机数。同一明文加密两次结果也不同。"""
-
     @staticmethod
     def seal(material: bytes, plain: bytes, header: bytes) -> bytes:
         nonce = os.urandom(_NONCE)

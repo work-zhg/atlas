@@ -1,14 +1,3 @@
-"""第 2、3 层检查与包元数据（设计 §6.2）。
-
-  第 2 层 结构     SKILL.md、frontmatter、name/description —— blocker
-  第 3 层 内容模式 密钥、危险命令、注入特征 —— 只记 warn，交给人工判断
-  描述冲突         与已发布技能的描述相似度 —— warn
-
-★ 第 3 层不拦截：模式扫描既会误报（文档里讲解如何防注入，本身就含那些字样），
-  也必然漏报（逻辑正确、意图不良的代码）。它的作用是把可疑处指给审查人看，
-  不是替审查人做决定。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -54,11 +43,8 @@ def _is_script(path: str, body: bytes, executable: bool) -> bool:
 
 
 class StructureCheck:
-    """第 2 层，结构：不合格就拒收；合格的算出文件清单、内容哈希、有没有脚本。"""
-
     @staticmethod
     def content_hash_of(files: list[dict[str, Any]]) -> str:
-        """与文件顺序无关：先按路径排序再算。"""
         lines = "".join(
             f"{f['path']}\0{f['sha256']}\n" for f in sorted(files, key=lambda f: f["path"])
         )
@@ -66,7 +52,6 @@ class StructureCheck:
 
     @staticmethod
     def parse(pkg: RawPackage, *, description_max: int) -> ParsedSkill:
-        """第 2 层：结构。不合格即 ScanBlocked。"""
         hits: list[str] = []
         raw = pkg.files.get("SKILL.md")
         frontmatter: dict[str, Any] = {}
@@ -112,7 +97,6 @@ class StructureCheck:
         return ParsedSkill(
             slug=name,
             description=description,
-            # ★ 存进 JSON 列前要能序列化：YAML 里的日期等类型转成字符串
             frontmatter={
                 str(k): v if isinstance(v, (str, int, float, bool, list, dict)) else str(v)
                 for k, v in frontmatter.items()
@@ -124,9 +108,6 @@ class StructureCheck:
         )
 
 
-# ───────────────────────────────────────────── 第 3 层：内容模式
-
-#: (规则名, 正则, 只查脚本)
 _RULES: tuple[tuple[str, re.Pattern[str], bool], ...] = (
     ("私钥", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), False),
     ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), False),
@@ -151,8 +132,6 @@ _RULES: tuple[tuple[str, re.Pattern[str], bool], ...] = (
 
 @dataclass(frozen=True)
 class LayerResult:
-    """一层检查的结果。命中项最多留 200 条：再多，审查人也看不过来。"""
-
     MAX_HITS: ClassVar[int] = 200
 
     hits: tuple[str, ...] = ()
@@ -170,14 +149,12 @@ class LayerResult:
 
 
 class ContentPatterns:
-    """第 3 层，内容模式：把可疑处指给审查人，不拦。"""
-
     @staticmethod
     def scan(pkg: RawPackage) -> LayerResult:
         hits: list[str] = []
         for path, body in sorted(pkg.files.items()):
             if b"\x00" in body[:1024]:
-                continue  # 不是文本
+                continue
             script = _is_script(path, body, path in pkg.executable)
             text = body.decode("utf-8", errors="ignore")
             for lineno, line in enumerate(text.splitlines(), 1):
@@ -190,8 +167,6 @@ class ContentPatterns:
 
 
 class DescriptionSimilarity:
-    """描述冲突：两个描述太像，模型就分不清该用哪个。"""
-
     @staticmethod
     def _grams(text: str) -> set[str]:
         norm = re.sub(r"\s+", " ", text.lower()).strip()
@@ -199,7 +174,6 @@ class DescriptionSimilarity:
 
     @classmethod
     def score(cls, a: str, b: str) -> float:
-        """字符 3-gram 的 Jaccard。中英文都适用，不引分词依赖。"""
         ga, gb = cls._grams(a), cls._grams(b)
         return len(ga & gb) / len(ga | gb) if ga and gb else 0.0
 

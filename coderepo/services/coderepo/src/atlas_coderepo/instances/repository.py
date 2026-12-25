@@ -1,5 +1,3 @@
-"""InstanceRepository：读写表 cr_instance（按当前租户自动过滤）；保存时比对行版本号。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -48,12 +46,10 @@ class InstanceRepository:
         await self.session.flush()
 
     async def set_health(self, instance_uuid: UUID, health: Health, reason: str | None) -> None:
-        """不动行版本号：连接状态由每次调用回报，不和管理员改设置抢。"""
         values: dict[str, object] = {"health": health.value, "health_reason": reason}
         values["health_since"] = None if health is Health.OK else utcnow()
         stmt = update(Instance).where(Instance.instance_uuid == instance_uuid)
         if health is not Health.OK:
-            # 已经是这个状态就不改「从什么时候开始」
             stmt = stmt.where(Instance.health != health.value)
         await self.session.execute(
             stmt.values(**values).execution_options(synchronize_session=False)

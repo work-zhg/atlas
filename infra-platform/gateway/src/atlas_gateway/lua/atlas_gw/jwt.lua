@@ -1,7 +1,3 @@
--- JwtVerifier：本地验访问 JWT，不做任何网络请求（c4-model/apigateway/code-auth.html）。
---   只认 alg=EdDSA（不接受 none，也不接受拿公钥当 HMAC 密钥的 HS256），kid 必须在公钥环里；
---   验「头.载荷」的签名；核对 iss、aud、exp（允许时钟偏差）、nbf；sub、tid 必须是 UUID（它们会写进请求头）。
---   过期 → TOKEN_EXPIRED，其他不通过 → TOKEN_INVALID。
 local cjson = require "cjson.safe"
 local b64 = require "ngx.base64"
 local ed = require "atlas_gw.ed25519"
@@ -37,7 +33,6 @@ local function audience_ok(aud, want)
   return false
 end
 
--- 返回 claims，或 nil, "TOKEN_INVALID" | "TOKEN_EXPIRED"
 function _M.verify(raw, s)
   if type(raw) ~= "string" or #raw > s.max_len then
     return nil, "TOKEN_INVALID"
@@ -59,7 +54,6 @@ function _M.verify(raw, s)
   if not sig or #sig ~= 64 or not ed.verify(key, h64 .. "." .. p64, sig) then
     return nil, "TOKEN_INVALID"
   end
-  -- 签名对得上，载荷就一个字都没被改过；再看内容
   local claims = json_part(p64)
   if not claims or claims.iss ~= s.issuer or not audience_ok(claims.aud, s.audience) then
     return nil, "TOKEN_INVALID"

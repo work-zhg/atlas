@@ -1,43 +1,3 @@
-"""管理接口 /v1（经 API 网关 /coderepo/v1，网关写 X-Uid、X-Tenant-Id）。
-
-先判实例级别或项目管理权，再调领域。
-
-GET    /v1/me                                         我是谁、能不能接入新实例
-GET    /v1/directory?q=                               选人（本租户的人和数字员工）
-GET    /v1/instances                                  实例切换器：全部实例和我的级别
-POST   /v1/instances/test                             接入前测试连接          「全部实例」读写
-POST   /v1/instances                                  接入                   「全部实例」读写
-GET    /v1/instances/{i}                              实例详情
-PATCH  /v1/instances/{i}                              改设置                 Owner
-PUT    /v1/instances/{i}/credential                   换令牌                 Owner
-POST   /v1/instances/{i}/test                         测试连接               只读
-DELETE /v1/instances/{i}                              断开                   Owner
-
-GET    /v1/instances/{i}/projects?kind=&q=&page=      项目、群组（非实例管理员：我能管成员的）
-GET    /v1/instances/{i}/{projects|groups}/{p}/members           成员和来源
-POST   /v1/instances/{i}/{projects|groups}/{p}/members           加人（没账号的先建）
-PATCH  /v1/instances/{i}/{projects|groups}/{p}/members/{实例用户}  改角色、到期
-DELETE /v1/instances/{i}/{projects|groups}/{p}/members/{实例用户}  移除
-                                                  ↑ 实例读写，或在项目上能管成员
-
-GET    /v1/instances/{i}/members                      平台成员和他在这个实例的账号（分页） 只读
-GET    /v1/instances/{i}/members/{uid}                账号（现取）、公钥（现取）      只读
-POST   /v1/instances/{i}/members/{uid}/account        创建账号                       读写
-POST   /v1/instances/{i}/members/{uid}/account/link   关联已有账号                    读写
-POST   /v1/instances/{i}/members/{uid}/account/invite 邀请（GitHub）                 读写
-DELETE /v1/instances/{i}/members/{uid}/account        解除关联（实例上不动）           读写
-POST   /v1/instances/{i}/members/{uid}/account/block  停用（写到实例）               读写
-POST   /v1/instances/{i}/members/{uid}/keys           添加公钥                       读写
-DELETE /v1/instances/{i}/members/{uid}/keys/{k}       删除公钥                       读写
-GET    /v1/instances/{i}/candidates                   邮箱一致的候选（现算）          只读
-POST   /v1/instances/{i}/candidates/confirm           确认（可批量）                  读写
-POST   /v1/instances/{i}/candidates/reject            否认                           读写
-GET    /v1/instances/{i}/unmatched                    对不上的账号（现算）            只读
-POST   /v1/instances/{i}/unmatched/{实例用户}/link     关联到成员                     读写
-POST   /v1/instances/{i}/unmatched/{实例用户}/block    停用                          读写
-POST   /v1/members/{uid}/offboard                     离职处理：逐个实例停用（有读写的实例）
-"""
-
 from __future__ import annotations
 
 import logging
@@ -109,9 +69,6 @@ async def _instance(cr: CodeRepo, session: SessionDep, instance_uuid: UUID) -> I
     return await cr.registry(session).get(instance_uuid)
 
 
-# ───────────────────────────── 我、选人
-
-
 @router.get("/me", response_model=MeOut)
 async def me(actor: AdminActorDep) -> MeOut:
     return MeOut(
@@ -140,9 +97,6 @@ async def directory(
         ]
     members.sort(key=lambda m: (m.kind is MemberKind.DIGITAL, m.name))
     return list((await subjects_out(members[:200], cr.directory)).values())
-
-
-# ───────────────────────────── 实例
 
 
 @router.get("/instances", response_model=list[InstanceOut])
@@ -181,8 +135,6 @@ async def connect(
 ) -> InstanceOut:
     require_all(actor, Level.WRITE, what="接入实例")
     inst = await cr.registry(session).connect(_spec(body), actor.uid)
-    # 登记成用户中心的数据对象、接入的人是 Owner：之后才能按单个实例授权。
-    # 失败就整个不接入（请求回滚）
     await cr.uc.register_instance(actor.uid, actor.tenant_uuid, inst.instance_uuid, inst.name)
     cr.access.forget(actor.uid, actor.tenant_uuid)
     refreshed = await cr.access.actor(
@@ -250,9 +202,6 @@ async def disconnect(
     return Response(status_code=204)
 
 
-# ───────────────────────────── 项目
-
-
 @router.get("/instances/{instance_uuid}/projects", response_model=ProjectsOut)
 async def projects(
     instance_uuid: UUID,
@@ -293,7 +242,6 @@ async def project_members(
     page = await grants.members(
         inst, ProjectRef(_KIND[kind], project_id), ActorRef(actor.uid, actor.level(instance_uuid))
     )
-    # 库里唯一和实例有关的数据：这些实例用户各是平台上的谁
     owner_of = {
         a.remote_user_id: a.subject_uid for a in await grants.accounts.of_instance(instance_uuid)
     }
@@ -399,9 +347,6 @@ async def remove_member(
     return Response(status_code=204)
 
 
-# ───────────────────────────── 成员与账号
-
-
 @router.get("/instances/{instance_uuid}/members", response_model=DirectoryPageOut)
 async def members(
     instance_uuid: UUID,
@@ -422,7 +367,6 @@ async def members(
     await _instance(cr, session, instance_uuid)
     accounts = {a.subject_uid: a for a in await cr.accounts(session).of_instance(instance_uuid)}
     people = {m.uid: m for m in await cr.directory.members()}
-    # 关联过账号、后来离职（用户中心停用）的人也列出来：离职处理从这里点
     people |= await cr.directory.many(accounts.keys() - people.keys())
     rows = list(people.values())
 
@@ -595,9 +539,6 @@ async def remove_key(
     return Response(status_code=204)
 
 
-# ───────────────────────────── 邮箱候选、对不上的账号
-
-
 @router.get("/instances/{instance_uuid}/candidates", response_model=list[CandidateOut])
 async def candidates(
     instance_uuid: UUID, actor: AdminActorDep, cr: CodeRepoDep, session: SessionDep
@@ -676,9 +617,6 @@ async def block_unmatched(
     inst = await _write_instance(cr, session, actor, instance_uuid, "停用账号")
     await cr.accounts(session).block(inst, remote_user_id)
     return Response(status_code=204)
-
-
-# ───────────────────────────── 离职
 
 
 @router.post("/members/{uid}/offboard", response_model=list[BlockResultOut])

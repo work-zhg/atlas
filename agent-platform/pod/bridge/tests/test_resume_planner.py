@@ -1,5 +1,3 @@
-"""ResumePlanner：Bridge 设计 §5.6 的表，逐行一个用例。"""
-
 from __future__ import annotations
 
 import pytest
@@ -18,10 +16,10 @@ NEITHER = AgentCaps()
         (BOTH, None, Plan(OpenMethod.NEW, "none")),
         (BOTH, "none", Plan(OpenMethod.RESUME, "none")),
         (RESUME_ONLY, "none", Plan(OpenMethod.RESUME, "none")),
-        (LOAD_ONLY, "none", Plan(OpenMethod.LOAD, "full")),  # 历史照样重放，server 丢弃
+        (LOAD_ONLY, "none", Plan(OpenMethod.LOAD, "full")),
         (BOTH, "full", Plan(OpenMethod.LOAD, "full")),
         (LOAD_ONLY, "full", Plan(OpenMethod.LOAD, "full")),
-        (RESUME_ONLY, "full", Plan(OpenMethod.RESUME, "none")),  # 无法重放，如实报告
+        (RESUME_ONLY, "full", Plan(OpenMethod.RESUME, "none")),
         (NEITHER, "none", Plan(OpenMethod.NEW, "none")),
         (NEITHER, "full", Plan(OpenMethod.NEW, "none")),
     ],

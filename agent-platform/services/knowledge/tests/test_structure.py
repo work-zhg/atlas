@@ -1,5 +1,3 @@
-"""结构感知分段（segment/structure.py）：按标题切小节、父块打包、子块与前缀。"""
-
 from __future__ import annotations
 
 from atlas_knowledge.ragdoc import Document, path_text
@@ -57,14 +55,11 @@ def _parents(text: str, **kw: int):  # type: ignore[no-untyped-def]
 def test_sections_follow_headings() -> None:
     secs = StructureChunker.sections(RESUME, 3)
     paths = [path_text(s.path) for s in secs]
-    # 只有标题的「项目经验」不单独成小节；它的标题留在下级的路径里
     assert "张三 > 项目经验" not in paths
     assert "张三 > 项目经验 > 一、CI/CD 平台｜主导" in paths
     assert "张三 > 项目经验 > 二、资信平台｜技术经理" in paths
-    # 比层级上限更深的 #### 当作正文
     cicd = next(s for s in secs if s.path[-1].startswith("一、"))
     assert any(u.kind == "heading" and "技术要点" in u.text for u in cicd.units)
-    # --- 分隔线不是单元
     assert all(u.text != "---" for s in secs for u in s.units)
 
 
@@ -83,7 +78,6 @@ def test_long_section_split_keeps_path() -> None:
     parents, _ = _parents(text, max_length=600)
     ai = [p for p in parents if p.path[-1:] == ["六、AI 协同办公平台"]]
     assert len(ai) > 1 and all(len(p.content) <= 600 for p in ai)
-    # 只有第一块带标题行；后面几块靠标题路径知道自己是谁
     assert ai[0].content.startswith("### 六、") and not ai[1].content.startswith("###")
 
 
@@ -91,7 +85,6 @@ def test_short_siblings_merge_but_not_across_parents() -> None:
     text = "## 联系方式\n\n### 电话\n\n123\n\n### 邮箱\n\na@b.c\n\n## 教育\n\n本科\n"
     parents, _ = _parents(text, min_length=200)
     paths = [path_text(p.path) for p in parents]
-    # 电话 + 邮箱 是同一上级下的短小节 → 合并，路径取共同上级；教育在另一个上级下，不合并
     assert paths == ["联系方式", "教育"]
     assert "### 电话" in parents[0].content and "### 邮箱" in parents[0].content
 
@@ -100,7 +93,6 @@ def test_children_and_context() -> None:
     parents, opts = _parents(RESUME, min_length=0)
     skills = next(p for p in parents if p.path[-1] == "专业技能")
     kids = StructureChunker.children(skills, opts)
-    # 表格每行一个子块，原文只有这一行；表头在前缀里
     assert [k for k, _ in kids] == [
         "| 后端 | Java、Spring Boot、Python |",
         "| 中间件 | Kafka、Redis |",
@@ -108,7 +100,6 @@ def test_children_and_context() -> None:
     assert all(ctx == "张三 > 专业技能\n| 方向 | 技能 |" for _, ctx in kids)
     adv = next(p for p in parents if p.path[-1] == "个人优势")
     kids = StructureChunker.children(adv, opts)
-    # 单独一行的「**核心能力**」太短，并进下一个单元
     assert kids[0][0].startswith("**核心能力**\n- 从 0 到 1")
     assert all(ctx == "张三 > 个人优势" for _, ctx in kids)
 
@@ -134,16 +125,10 @@ LAW = (
 
 
 def test_articles_are_headings_with_inline_body() -> None:
-    """条号和正文在同一行：条号（连同条旨）是标题，正文原样留在父块里，款装进子块
-    （同一条的几款装到子块上限；上限小时一款一块）。
-
-    只有一个 # 书名时 Markdown 标题级数不够，中文编号接在它之下。
-    """
     secs = StructureChunker.sections(LAW, 3)
     assert [s.path[1:] for s in secs] == [
         ["第一章　总则", "第一条"],
         ["第二章　劳动合同的订立", "第十九条【试用期】"],
-        # 短、不以句末标点结尾：带条旨的标题，整行是标题
         ["第二章　劳动合同的订立", "第二十条　适用范围"],
     ]
     parents = StructureChunker.parents(secs, StructureOptions())
@@ -192,7 +177,7 @@ def test_transform_structure_modes() -> None:
     _, rules = Chunker.normalize_rule(
         "hierarchical", None, doc_form="hierarchical_model", max_length=4000
     )
-    assert rules["parent_mode"] == "structure"  # 父子分段默认按标题
+    assert rules["parent_mode"] == "structure"
     parents = Chunker.transform_text([Document(RESUME)], doc_form="hierarchical_model", rules=rules)
     p = next(p for p in parents if p.metadata["title_path"][-1] == "二、资信平台｜技术经理")
     assert p.children and p.children[0].metadata["context"].endswith("二、资信平台｜技术经理")
@@ -202,14 +187,11 @@ def test_transform_structure_modes() -> None:
     )
     segs = Chunker.transform_text([Document(RESUME)], doc_form="text_model", rules=text_rules)
     assert all(s.children is None for s in segs)
-    # 通用分段默认合并 200 字以下的同级短小节：标题行留在正文里，路径取共同上级
     skills = next(s for s in segs if "## 专业技能" in s.page_content)
     assert skills.metadata["title_path"] == ["张三"]
 
 
 def test_children_pack_units_and_long_code_by_lines() -> None:
-    """同一小节的相邻单元装到子块上限；超过上限的代码块按行切开后再装箱，不再一行一块
-    （原先子块中位只有 48 字，「}」「```java」各占一个向量：分段与检索评估 2026-12-15）。"""
     para = "线程池可以复用线程，减少频繁创建和销毁线程的开销。"
     code = "```java\n" + "\n".join(f"int v{i} = compute({i});" for i in range(40)) + "\n```"
     text = "## 线程池\n\n" + "\n\n".join([para] * 6) + "\n\n" + code + "\n"

@@ -32,7 +32,6 @@ def upgrade() -> None:
         ["uuid"],
         ondelete="SET NULL",
     )
-    # op.f：已经是完整的名字，别再套命名约定（u0006 也是这样建的）
     op.drop_constraint(op.f("ck_uc_user_human_email"), "uc_user", type_="check")
 
 

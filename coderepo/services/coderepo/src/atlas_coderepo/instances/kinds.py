@@ -1,16 +1,3 @@
-"""HostKind：实例类型和它能做什么（c4-model/coderepo/code-instances.html 的 HostKind）。
-
-各托管平台的管理接口差别很大，每类先声明自己的能力；别的领域和界面都先问 can() 再做，
-做不到的如实说明，不假装统一。
-
-                GitLab（自建）   GitHub 组织                    Gitea
-    建账号      能              不能：只能邀请已有账号进组织      能
-    代管公钥    能              不能：只能本人在 GitHub 设置里加   能
-    项目授权    能              能（仓库协作者、团队）            能
-    权限到期    能              不能                            不能
-    停用账号    能（block）      不能，只能移出组织                能（禁止登录）
-"""
-
 from __future__ import annotations
 
 from enum import StrEnum
@@ -24,7 +11,6 @@ class Capability(StrEnum):
     GRANT = "grant"
     EXPIRE = "expire"
     BLOCK_USER = "block_user"
-    #: 按某个人的身份请实例筛出他能管的项目（GitLab 用 sudo，Gitea 用 sudo；GitHub 不行）
     FILTER_BY_USER = "filter_by_user"
 
 
@@ -54,7 +40,6 @@ class HostKind(StrEnum):
         return cap in _CAPS[self]
 
     def cannot_reason(self, cap: Capability) -> str:
-        """做不到时给界面看的原因。"""
         return _WHY_NOT.get((self, cap)) or f"{self.label} 不支持「{CAPABILITY_TEXT[cap]}」"
 
 

@@ -1,9 +1,3 @@
-"""配置值的类型：ValueKind（四种基本类型加上 list、map）和 ValueType（kind + 元素类型）。
-
-★ 严格校验：bool 不算 int；int 可以写进 float；map 的 key 只能是字符串；list / map 的元素只能是基本
-  类型、不能为空、不能再嵌套 —— 嵌套结构在校验和管理界面上都麻烦，需要时拆成几个 key。
-"""
-
 from __future__ import annotations
 
 import types
@@ -16,7 +10,7 @@ __all__ = ["TypeMismatch", "ValueKind", "ValueType"]
 
 
 class TypeMismatch(TypeError):
-    """值和声明的类型对不上。"""
+    pass
 
 
 class ValueKind(StrEnum):
@@ -43,7 +37,6 @@ _SCALARS: dict[Any, ValueKind] = {
 @dataclass(frozen=True)
 class ValueType:
     kind: ValueKind
-    #: list / map 的元素类型（基本类型）；其余为 None
     element: ValueKind | None = None
 
     def __post_init__(self) -> None:
@@ -54,7 +47,6 @@ class ValueType:
 
     @classmethod
     def of(cls, annotation: Any) -> ValueType:
-        """Python 注解 → 类型：str、int、float、bool、list[T]、dict[str, T]（T 是基本类型）。"""
         if annotation in _SCALARS:
             return cls(_SCALARS[annotation])
         origin, args = typing.get_origin(annotation), typing.get_args(annotation)
@@ -74,7 +66,6 @@ class ValueType:
         )
 
     def validate(self, value: Any) -> Any:
-        """按类型校验并规整（int 写进 float 时转成 float）。不合规抛 TypeMismatch。"""
         if self.kind is ValueKind.LIST:
             if not isinstance(value, list):
                 raise TypeMismatch(

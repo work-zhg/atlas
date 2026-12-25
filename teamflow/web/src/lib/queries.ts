@@ -1,17 +1,5 @@
 "use client";
 
-/**
- * 读接口的 hooks（react-query）。键按对象分：改了谁就让谁失效。
- *
- *   ["me"]                          我是谁、操作码、是不是系统租户、流程市场级别
- *   ["teams", …]                    团队列表（按名字找）、单个团队
- *   ["team", id, …]                 成员、数字员工、模板、项目、通知设置
- *   ["project", id, …]              项目详情（绑定与角色分配）、流程列表
- *   ["process", id, …]              流程详情、事件、流程空间
- *   ["node", 流程, 节点]            节点详情（提交、评审、指令）
- *   ["market", …]                   流程市场
- *   ["names", ids]                  人名
- */
 import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
@@ -21,7 +9,6 @@ export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/me"), staleTime: 60_000 });
 }
 
-/** 我能看的团队的第一页，按名字找（团队多了靠搜索，不全量取） */
 export function useTeams(q = "") {
   return useQuery({
     queryKey: ["teams", q],
@@ -30,7 +17,6 @@ export function useTeams(q = "") {
   });
 }
 
-/** 键在 ["teams"] 下面：团队改了名字、归档了，让 ["teams"] 失效就一起刷新 */
 export function useTeam(id: string | undefined) {
   return useQuery({ queryKey: ["teams", "one", id], queryFn: () => api.get(`/teams/${id}`), enabled: !!id });
 }
@@ -51,7 +37,6 @@ export function useTeamAgents(id: string | undefined) {
   });
 }
 
-/** 团队的数字员工在 Agent 平台里现在的样子：{数字员工 id: 卡片}，看不到的不在里面 */
 export function useAgentCards(team: string | undefined) {
   return useQuery({
     queryKey: ["team", team, "agents", "cards"],
@@ -108,7 +93,6 @@ export function useProject(id: string | undefined) {
 export interface ProcessFilter {
   status?: string;
   template_id?: string;
-  /** 只看和我有关的：我发起、等我评审、我执行 */
   mine?: boolean;
   q?: string;
 }
@@ -193,7 +177,6 @@ export function useNotifications() {
   });
 }
 
-/** 一批人的名字（用户中心）：{uid: {id, name, account}}。缺的人显示 uid 前几位 */
 export function useNames(ids: (string | null | undefined)[]) {
   const uniq = [...new Set(ids.filter((x): x is string => !!x))].sort();
   return useQuery({

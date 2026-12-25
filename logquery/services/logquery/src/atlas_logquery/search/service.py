@@ -1,5 +1,3 @@
-"""LogSearch：按编号查时间正序（看它一路经过了谁），其余查最新的在前。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -15,9 +13,7 @@ from .store import LogStore
 
 __all__ = ["LogLine", "LogSearch", "SearchResult", "Slot"]
 
-#: 柱状图大约分成几段
 SLOTS = 60
-#: 日志库自己加的，不给人看
 _INNER = frozenset({"_time", "_msg", "_stream", "_stream_id"})
 _LEVEL_OF = {
     "error": Level.ERROR,
@@ -34,14 +30,12 @@ class LogLine:
     level: Level
     service: str
     message: str
-    #: 其余字段，原样
     fields: dict[str, str]
 
 
 @dataclass(frozen=True)
 class SearchResult:
     lines: list[LogLine]
-    #: 还有更多没给：到了行数上限
     truncated: bool
 
 
@@ -66,12 +60,10 @@ class LogSearch:
         f = self._checked(f)
         limit = self._settings.query_max_rows
         order = "_time" if f.request_id else "_time desc"
-        # 多要一行：看得出是正好这么多，还是后面还有
         rows = await self._store.query(f"{to_logsql(f)} | sort by ({order}) limit {limit + 1}")
         return SearchResult([_line(r) for r in rows[:limit]], len(rows) > limit)
 
     async def volume(self, f: LogFilter) -> list[Slot]:
-        """每一段时间各级别有多少行。级别的筛选不算在内：图上本来就按级别分色。"""
         f = replace(self._checked(f), level=None)
         step = max(1, round((f.end - f.start).total_seconds() / SLOTS))
         series = await self._store.hits(
@@ -86,7 +78,6 @@ class LogSearch:
         return [Slot(at, slots[at]) for at in sorted(slots)]
 
     async def services(self) -> list[str]:
-        """最近一天有日志的服务。"""
         now = self._clock()
         return await self._store.values(
             to_logsql(LogFilter(now - timedelta(days=1), now)), "service"

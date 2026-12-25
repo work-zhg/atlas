@@ -1,17 +1,3 @@
-"""GrantService：项目权限的唯一入口（c4-model/coderepo/code-grants.html）。
-
-项目、成员、角色、到期日都在实例上，本领域一样不存：看就现取，改就直接写到实例。
-
-    列项目     实例只读以上：实例上的全部项目（实例的搜索和分页）；其他人：按他的身份请实例筛出
-              「能管成员的项目」（GitLab 用 sudo + min_access_level）
-    看成员     有效成员（直接、继承、共享）和来源；对上的平台成员由入口按账号对应翻译
-    加人       逐个 ensure（没账号且实例能建就当场建）→ 写到实例；授出的角色不高于自己；
-              到期只 GitLab
-    改、移除   只能改直接授权；继承、共享来的到对应的群组改
-
-★ 不做跨项目的汇总（某人在所有项目上的权限、每个项目有几个成员）：要逐个项目调接口，这一期不做。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -41,11 +27,8 @@ __all__ = ["AddResult", "GrantService", "MembersPage", "ProjectsPage"]
 @dataclass(frozen=True)
 class ProjectsPage:
     items: list[HostProject]
-    #: 是不是按他的身份筛过的（非实例管理员）
     filtered: bool
-    #: 后面还有没有（实例不一定给总数）
     has_more: bool = False
-    #: 为什么是空的（没有账号、实例不支持按人筛）
     notice: str | None = None
 
 
@@ -71,8 +54,6 @@ class GrantService:
         self.registry = registry
         self.accounts = accounts
         self.directory = directory
-
-    # ── 看
 
     async def projects(
         self,
@@ -116,8 +97,6 @@ class GrantService:
         members = await SourceResolver.resolve(host, project, roles)
         return MembersPage(project, members, decision, roles)
 
-    # ── 改
-
     def _check_expiry(self, instance: Instance, expires_on: date | None) -> None:
         if expires_on is None:
             return
@@ -149,7 +128,6 @@ class GrantService:
         for subject in wanted:
             account, created = existing.get(subject), False
             if account is None:
-                # 实例能建就当场建（对应马上提交）；实例拒绝加成员时，建好的账号留着
                 account, created = await self.accounts.ensure(instance, subject, actor.uid)
             await host.put_member(ref, account.remote_user_id, role, expires_on)
             results.append(AddResult(subject, account.username, created))

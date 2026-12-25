@@ -1,5 +1,3 @@
-"""Timer 与 FakeClock（代码设计 §7.10）。"""
-
 from __future__ import annotations
 
 from atlas_bridge.clock import Timer
@@ -24,7 +22,6 @@ def test_fires_once_at_deadline() -> None:
 
 
 def test_reset_restarts_with_same_duration() -> None:
-    """静默计时：每收到一次进展就重新开始。"""
     clock, timer, fired = make()
     timer.start(10)
     clock.advance(8)
@@ -36,7 +33,6 @@ def test_reset_restarts_with_same_duration() -> None:
 
 
 def test_reset_with_new_duration() -> None:
-    """静默阈值在「等模型」与「执行工具」之间切换时，用新时长重新开始。"""
     clock, timer, fired = make()
     timer.start(120)
     clock.advance(100)
@@ -48,7 +44,6 @@ def test_reset_with_new_duration() -> None:
 
 
 def test_pause_keeps_remaining_and_resume_continues() -> None:
-    """等人时静默计时暂停，答复后从剩余时间继续。"""
     clock, timer, fired = make()
     timer.start(10)
     clock.advance(4)
@@ -82,7 +77,7 @@ def test_stop_cancels_everything() -> None:
     timer.start(5)
     timer.pause()
     timer.stop()
-    timer.resume()  # 已停止：什么都不发生
+    timer.resume()
     clock.advance(20)
     assert fired == []
 

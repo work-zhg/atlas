@@ -37,7 +37,6 @@ def upgrade() -> None:
         "run",
         sa.Column("acp_acked_seq", sa.Integer(), nullable=False, server_default=sa.text("0")),
     )
-    # 领取的两条路：排队的按创建时间、在途的按租约到期
     op.create_index("ix_run_status_created", "run", ["status", "created_at"])
     op.create_index("ix_run_status_lease", "run", ["status", "lease_until"])
 

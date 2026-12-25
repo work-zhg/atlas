@@ -1,8 +1,3 @@
-"""平台适配器接口（doc/rag-eval-design.html §7）。
-
-每个被测平台（Atlas / Dify / RAGFlow）实现同样几个动作，只调各平台的公开 HTTP 接口。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -32,11 +27,9 @@ class IngestReport:
 class Platform(Protocol):
     name: str
 
-    async def describe(self) -> dict[str, Any]:
-        """平台版本与地址，写进运行的 manifest。"""
+    async def describe(self) -> dict[str, Any]: ...
 
-    async def ingest(self, corpus: Corpus, ingest: dict[str, Any]) -> KbHandle:
-        """建库并上传文档；同一（语料内容, 入库配置）已有完整的库就复用。"""
+    async def ingest(self, corpus: Corpus, ingest: dict[str, Any]) -> KbHandle: ...
 
     async def wait_ready(self, kb: KbHandle, *, timeout_s: float) -> IngestReport: ...
 

@@ -1,9 +1,3 @@
-"""会话与消息 API（文档 §11.2）。
-
-POST /threads/{id}/runs 属于 P3（需要 RunExecutor），本轮不覆盖；
-消息由测试直接写库来验证读取与分页。
-"""
-
 from __future__ import annotations
 
 import json
@@ -41,7 +35,6 @@ async def make_agent(client: httpx.AsyncClient, slug: str = "analyst") -> str:
 
 
 async def seed_messages(thread_id: str, n: int) -> None:
-    """直接写库 —— P3 之前没有产生消息的 API。"""
     async with get_sessionmaker()() as session:
         repo = ThreadRepository(session)
         for i in range(n):
@@ -53,11 +46,6 @@ async def seed_messages(thread_id: str, n: int) -> None:
         await session.commit()
 
 
-# ---------------------------------------------------------------------------
-# 创建 / 读取
-# ---------------------------------------------------------------------------
-
-
 async def test_create_thread(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     r = await client.post("/v1/threads", json={"agent_id": aid})
@@ -65,16 +53,11 @@ async def test_create_thread(client: httpx.AsyncClient) -> None:
     body = r.json()
     assert body["agent_slug"] == "analyst"
     assert body["status"] == "active"
-    assert body["title_source"] == "pending"  # 待自动生成（决策 5）
+    assert body["title_source"] == "pending"
     assert body["message_count"] == 0
 
 
 async def test_created_thread_is_committed_before_the_response_is_sent() -> None:
-    """写后立读：客户端拿到 201 时会话已经提交，紧接着发消息不会报「会话不存在」。
-
-    ★ 在测试里连发两个请求复现不了：ASGITransport 要等整个 ASGI 调用结束（含依赖的收尾）
-      才把响应交给客户端。真实部署里响应先到、提交后到 —— 所以在应用发出响应体的那一刻查库。
-    """
     app = create_app()
     committed: list[bool] = []
 
@@ -100,7 +83,6 @@ async def test_created_thread_is_committed_before_the_response_is_sent() -> None
 async def test_tool_output_with_nul_is_stored_with_a_replacement_character(
     client: httpx.AsyncClient,
 ) -> None:
-    """命令输出里带二进制（NUL）：PG 的 jsonb 收不下，以前整条写不进去、整轮失败。"""
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
     output = "PK\x03\x04\x00\x00binary\x00tail"
@@ -113,7 +95,6 @@ async def test_tool_output_with_nul_is_stored_with_a_replacement_character(
         )
         await session.commit()
 
-    # 消息列表接口不返回工具结果（kind=tool_result），直接读库
     async with get_sessionmaker()() as session:
         [content] = (
             await session.scalars(select(Message.content).where(Message.thread_uuid == UUID(tid)))
@@ -144,7 +125,6 @@ async def test_get_and_list_threads(client: httpx.AsyncClient) -> None:
 
 
 async def test_batch_returns_own_threads_only(client: httpx.AsyncClient) -> None:
-    """记忆页的出处：一次取标题；别人的、已删除的不在里面。"""
     aid = await make_agent(client)
     mine = [
         (await client.post("/v1/threads", json={"agent_id": aid, "title": t})).json()["id"]
@@ -164,14 +144,13 @@ async def test_batch_returns_own_threads_only(client: httpx.AsyncClient) -> None
 
 
 async def test_search_threads_by_title_and_content(client: httpx.AsyncClient) -> None:
-    """搜索走后端：标题、对话内容都能搜到，不受已加载的条数限制（产品走查 2026-12-17 #2）。"""
     aid = await make_agent(client)
     by_title = (
         await client.post("/v1/threads", json={"agent_id": aid, "title": "CT 报告分析"})
     ).json()
     by_text = (await client.post("/v1/threads", json={"agent_id": aid})).json()
     other = (await client.post("/v1/threads", json={"agent_id": aid, "title": "周报"})).json()
-    await seed_messages(by_text["id"], 2)  # 消息 0、消息 1
+    await seed_messages(by_text["id"], 2)
     async with get_sessionmaker()() as session:
         await ThreadRepository(session).add_message(
             thread_id=UUID(by_text["id"]),
@@ -185,17 +164,10 @@ async def test_search_threads_by_title_and_content(client: httpx.AsyncClient) ->
 
     assert await found(q="ct") == {by_title["id"], by_text["id"]}
     assert await found(q="周报") == {other["id"]}
-    # 智能体名也能搜；% 按字面找
     assert len(await found(q="数据分析师")) == 3
     assert await found(q="%") == set()
-    # 来源：人直接建的 / 业务应用建的
     assert len(await found(origin="direct")) == 3
     assert await found(origin="app") == set()
-
-
-# ---------------------------------------------------------------------------
-# ★ 标题：用户改过就永不被自动生成覆盖（决策 5）
-# ---------------------------------------------------------------------------
 
 
 async def test_rename_sets_title_source_manual(client: httpx.AsyncClient) -> None:
@@ -226,11 +198,6 @@ async def test_delete_thread(client: httpx.AsyncClient) -> None:
     assert (await client.get(f"/v1/threads/{tid}")).status_code == 404
 
 
-# ---------------------------------------------------------------------------
-# 消息与游标分页
-# ---------------------------------------------------------------------------
-
-
 async def test_messages_are_newest_first(client: httpx.AsyncClient) -> None:
     aid = await make_agent(client)
     tid = (await client.post("/v1/threads", json={"agent_id": aid})).json()["id"]
@@ -249,7 +216,7 @@ async def test_message_cursor_pagination_has_no_gaps_or_dupes(client: httpx.Asyn
 
     seen: list[str] = []
     cursor: str | None = None
-    for _ in range(10):  # 防御性上限，正常 3 页
+    for _ in range(10):
         params = {"limit": 5}
         if cursor:
             params["cursor"] = cursor
@@ -261,7 +228,7 @@ async def test_message_cursor_pagination_has_no_gaps_or_dupes(client: httpx.Asyn
 
     assert cursor is None
     assert len(seen) == 12
-    assert len(set(seen)) == 12  # 无重复
+    assert len(set(seen)) == 12
 
 
 async def test_bad_cursor_is_400_not_500(client: httpx.AsyncClient) -> None:

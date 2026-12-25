@@ -1,5 +1,3 @@
-"""组装：命中的 point → 给模型的分段，再做多样性（MMR、每文档上限、相邻合并）和截断。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -65,15 +63,10 @@ class RetrievedSegment:
     score: float
     child_chunks: list[ChildHit] = field(default_factory=list)
     title_path: list[str] = field(default_factory=list)
-    #: 引用定位：{pages, boxes, assets}（DocIR 入库的文档才有）
     source_locator: dict[str, Any] | None = None
-    #: 相邻合并进来的其他分段（§7.3）
     merged_segments: list[str] = field(default_factory=list)
-    #: 文档版本与时效（§7.5）
     document_version: DocumentVersion | None = None
-    #: 相邻合并后的末位置
     position_end: int | None = None
-    #: 复合问题时命中的子问题序号
     sub_question: int | None = None
 
     def as_dict(self) -> RetrievedSegmentOut:
@@ -128,7 +121,6 @@ class ResultAssembler:
     async def _segments(
         self, datasets: dict[str, IndexedDataset], docs: list[Document]
     ) -> list[RetrievedSegment]:
-        """point 级候选 → 分段级结果（保持分数顺序）。"""
         seg_ids = list(dict.fromkeys(UUID(d.metadata["segment_uuid"]) for d in docs))
         if not seg_ids:
             return []
@@ -184,14 +176,12 @@ class ResultAssembler:
                         "kind": d.metadata["kind"],
                     }
                 )
-        await self._s.commit()  # 把连接交还连接池： 之后可能还有一轮（自适应多查询要调模型）
+        await self._s.commit()
         return sorted(out.values(), key=lambda r: r.score, reverse=True)
 
     def _mmr(
         self, cfg: dict[str, Any], docs: list[Document], rec: RetrievalRecorder, **labels: Any
     ) -> list[Document]:
-        """MMR（§7.3）：按「相关性 − 与已选结果的最大相似度」挑，降低近似重复。
-        没有向量的候选只看相关性。"""
         if not cfg["mmr_enable"] or len(docs) < 3:
             return docs
         lam = cfg["mmr_lambda"]
@@ -224,10 +214,6 @@ class ResultAssembler:
     def _identifier_first(
         query: str, result: list[RetrievedSegment], rec: RetrievalRecorder, **labels: Any
     ) -> list[RetrievedSegment]:
-        """问题里有编号时，文档名或标题路径里正好是这个编号的排最前（只调顺序，不改分数）。
-
-        号码相近的文档向量分数差不多，正主常排在后面被截掉（多人验证 2026-12-14 #10）。
-        """
         codes = set(identifiers(query))
         if not codes or not result:
             return result
@@ -265,7 +251,6 @@ class ResultAssembler:
     def _merge_adjacent(
         cfg: dict[str, Any], result: list[RetrievedSegment], rec: RetrievalRecorder, **labels: Any
     ) -> list[RetrievedSegment]:
-        """同一文档里位置相邻、都命中的分段合并（并到分数高的那个上，正文按位置拼接）。"""
         if not cfg["merge_adjacent"] or len(result) < 2:
             return result
         with rec.stage("diversity", method="merge_adjacent", **labels) as st:

@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 技能市场：产品自带的技能（浏览器、computer use……）发布在这里，不属于任何企业。企业从市场拷贝；
- * 新开通的企业装哪些在「系统 › 新租户初始化」里配（Atlas 的配置）。下架只影响以后的安装，已经装进企业的
- * 是企业自己的。
- */
 import { colorOf, DataTable, ErrorBox, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Empty, Input, Modal, Tag, Tooltip, Upload } from "antd";
@@ -32,7 +27,6 @@ function Market({ code }: { code: string }) {
   const ops = skillOps(code);
   const qc = useQueryClient();
   const { message } = App.useApp();
-  // 这个系统的运营模块：改要读写
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const key = ["market", code];

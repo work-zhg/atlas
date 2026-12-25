@@ -1,13 +1,3 @@
-"""PresetInstaller：把预置的看板装进当前企业（部署时跑，python -m atlas_report presets）。
-
-    ① 登记指标库的连接    平台提供的（provider = monitoring），连得上才往下
-    ② 数据集              公开：能进报表平台的人都能看
-    ③ 看板                已发布；主人是 system
-
-★ 可以重复跑：对照着改库里的，内容没变就不动版本号和更新时间，正看着的人不会被刷新。
-★ 编号由企业和编码算出来，第一次装就定死；名字被企业自己的数据集占了就在后面加「（系统预置）」。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -38,16 +28,12 @@ from .spec import PresetBoard, PresetChart, PresetDataset
 
 __all__ = ["PresetInstaller"]
 
-#: 登记连接用的提供方名字
 PROVIDER = "monitoring"
-#: 预置内容的主人：不是哪个人
 SYSTEM = "system"
 
 
 @dataclass(frozen=True)
 class _Ids:
-    """同一个企业、同一个编码，永远是同一个编号。"""
-
     tenant: UUID
 
     def of(self, *codes: str) -> UUID:
@@ -66,7 +52,6 @@ class PresetInstaller:
         self._ids = _Ids(tenant)
 
     async def install(self, prometheus: str, boards: Sequence[PresetBoard]) -> list[str]:
-        """prometheus：指标库的地址（http://主机:端口）。→ 改动了的数据集、看板的名字。"""
         conn = await self._connections.register_provided(PROVIDER, _connection(prometheus))
         changed: list[str] = []
         # 逐个：预置的看板和数据集就这几个
@@ -179,7 +164,6 @@ class PresetInstaller:
         }
 
     async def _save(self, root: Dataset | Dashboard, *parts: tuple[list[Any], list[Any]]) -> bool:
-        """parts：(现在的, 要的)。有一处不一样才存、版本号加一。"""
         changed = self._session.is_modified(root) or root in self._session.new
         for now, wanted in parts:
             modified: Callable[[Any], bool] = self._session.is_modified

@@ -1,22 +1,3 @@
-"""REST 转换：OpenAPI 的一个操作（operation）= 一个工具。
-
-映射（mcp_tool.mapping）：
-    method     GET | POST | PUT | PATCH | DELETE
-    path       相对 Base URL，{占位符} 取位置为 path 的参数
-    params     [{name, in, type, required, fixed, description, field}]
-                 name   工具参数名（给模型看）
-                 in     path | query | header | body
-                 fixed  固定值：每次都按它发给上游，不出现在工具参数里
-                 field  上游的字段名（缺省 = name；和别的位置重名时 name 会加前缀）；
-                        body 的 field 为 "$" 表示整个请求体
-    pick       只取响应里的字段（$.items、$.data.list[0] …），空 = 整个响应体
-    limit_kb   结果上限，超过截断并注明
-
-★ 支持 OpenAPI 3.x 与 Swagger 2.0，JSON 或 YAML；只解析本文档内的 $ref。
-★ 只支持 JSON 请求体、JSON / 文本响应：文件上传、表单、二进制下载标成「不支持」，不能选。
-★ 非 2xx 作为工具错误返回（isError = true，带状态码和响应摘要），交给模型处理。
-"""
-
 from __future__ import annotations
 
 import json
@@ -52,9 +33,7 @@ __all__ = [
 ]
 
 METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
-#: 网关里定义的工具（REST、gRPC 转换）的名字
 TOOL_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-#: REST 参数的类型（JSON Schema）
 PARAM_TYPES = ("string", "integer", "number", "boolean", "array", "object")
 _LOCATIONS = ("path", "query", "header", "body")
 _DEFAULT_LIMIT_KB = 32
@@ -69,14 +48,11 @@ def effect_of_method(method: str) -> Effect:
 
 @dataclass
 class Operation:
-    """OpenAPI 里的一个操作（解析结果，登记前给管理员挑）。"""
-
     method: str
     path: str
     name: str
     description: str
     params: list[dict[str, Any]] = field(default_factory=list)
-    #: 不支持的原因；None = 能转换
     unsupported: str | None = None
 
     @property
@@ -95,9 +71,6 @@ class Operation:
             "pick": "",
             "limit_kb": _DEFAULT_LIMIT_KB,
         }
-
-
-# ───────────────────────────── 解析 OpenAPI
 
 
 async def fetch_spec(
@@ -244,7 +217,6 @@ def _operation(
     response_types = _response_types(doc, raw, swagger2=swagger2)
     if response_types and not any(_textual(t) for t in response_types):
         problems.append(f"响应是 {response_types[0]}，不是 JSON 或文本")
-    # 不同位置的同名参数：后来的加位置前缀，field 记上游的名字
     names: set[str] = set()
     for (pname, loc), p in seen.items():
         tool_name = pname if pname not in names else f"{loc}_{pname}"
@@ -302,11 +274,7 @@ def _textual(content_type: str) -> bool:
     return "json" in ct or ct.startswith("text/") or ct == "*/*"
 
 
-# ───────────────────────────── 校验（管理员在网关里写的映射）
-
-
 def validate(mapping: Mapping[str, Any]) -> dict[str, Any]:
-    """→ 规整过的映射；不合规抛 Invalid（说明给管理员看）。"""
     method = str(mapping.get("method") or "").upper()
     if method not in METHODS:
         raise Invalid(f"Method 只能是 {'、'.join(METHODS)}")
@@ -363,9 +331,6 @@ def check_name(name: str) -> None:
         raise Invalid("工具名：小写字母开头，只能有小写字母、数字、下划线，不超过 64 个字符")
 
 
-# ───────────────────────────── 调用
-
-
 def _pick(data: Any, expr: str) -> Any:
     if not expr or expr == "$":
         return data
@@ -376,7 +341,7 @@ def _pick(data: Any, expr: str) -> Any:
         elif index and isinstance(node, list) and int(index) < len(node):
             node = node[int(index)]
         else:
-            return data  # 路径不在响应里：返回整个响应，模型自己看
+            return data
     return node
 
 
@@ -396,7 +361,6 @@ async def call(
     headers: Mapping[str, str],
     query: Mapping[str, str],
 ) -> dict[str, Any]:
-    """按映射调一次上游 → MCP 线上格式的 CallToolResult。连不上抛 UpstreamUnavailable。"""
     path_values: dict[str, str] = {}
     q: dict[str, Any] = {}
     h: dict[str, str] = {}
@@ -452,11 +416,6 @@ _tracer = trace.get_tracer("atlas_mcpgateway")
 
 
 class RestConverter:
-    """扩展点 Upstream 的 REST 转换实现。
-
-    http：租户的上游用（连接时钉 IP）；platform：平台服务用。
-    """
-
     def __init__(self, http: httpx.AsyncClient, *, platform: httpx.AsyncClient) -> None:
         self._http = http
         self._platform = platform
@@ -468,7 +427,7 @@ class RestConverter:
         self, spec: UpstreamSpec, auth: UpstreamAuth, *, timeout_s: float
     ) -> Discovered:
         url = spec.connection.get("spec_url")
-        if not url:  # 没给 OpenAPI 地址：工具都手工添加
+        if not url:
             return Discovered("rest")
         doc = await fetch_spec(
             self._client(spec),

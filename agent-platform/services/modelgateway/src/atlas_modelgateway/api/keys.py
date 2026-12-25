@@ -1,28 +1,3 @@
-"""API Key（c4-model/modelgateway/code-keys.html）：同一组资源，按主体分权限和能看到什么。
-
-GET    /api/v1/me                          能不能管理、网关地址（页面据此显示）
-
-我的 Key（一人可以多把）
-GET    /api/v1/keys/me
-POST   /api/v1/keys/me                     新建（返回原文，只这一次）
-PUT    /api/v1/keys/me/{id}                改用途名、模型、限额
-POST   /api/v1/keys/me/{id}/reset|block|unblock
-DELETE /api/v1/keys/me/{id}
-
-全部 Key（model:manage，不返回原文）
-GET    /api/v1/keys?key_type&client_type&status&q
-GET    /api/v1/client-types
-POST   /api/v1/client-keys                 新建客户端 Key（平台服务这类事先配好的）
-PUT    /api/v1/keys/{id}                   客户端 Key：分配模型、限额；个人 Key：定限额的上限
-POST   /api/v1/keys/{id}/reset             只有客户端 Key（个人 Key 重置会把原文交到管理员手上）
-POST   /api/v1/keys/{id}/block|unblock     停用要填原因，持有人能看到
-DELETE /api/v1/keys/{id}
-
-客户端 Key（只有这个类型的所属应用，X-Caller-App；只在内网）
-PUT|PATCH|DELETE /api/v1/keys/clients/{type}/{code}   补建（幂等）、改名、删除
-GET    /api/v1/keys/clients/{type}/{code}/credential  原文和可用模型
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -83,7 +58,6 @@ async def me(operator: OperatorDep, settings: SettingsDep) -> MeOut:
 
 
 def _limits(body: KeyIn | KeyUpdate, current: KeyLimits | None = None) -> KeyLimits:
-    """KeyUpdate 只改传了的字段；KeyIn 全部按传的。"""
     fields = (
         body.model_fields_set
         if isinstance(body, KeyUpdate)
@@ -285,9 +259,6 @@ async def delete_key(key_id: UUID, operator: ManagerDep, keys: KeysDep) -> dict[
     return {"deleted": True}
 
 
-# ── 客户端 Key：所属应用自己用（智能体、知识库这类应用里的对象各一把）
-
-
 async def client_view(
     keys: KeyService,
     health: RouteHealth,
@@ -296,7 +267,6 @@ async def client_view(
     *,
     reveal: bool = False,
 ) -> InternalClientKeyOut:
-    """状态和可用模型 = 有效模型里启用的（客户端 Key 不看用户中心的授权）。reveal：带原文。"""
     key = await keys.client_key(client_type, client_code)
     if key is None:
         raise NotFound(

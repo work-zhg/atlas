@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 一个实例下的页面。实例连接失败时每页顶部都提示：项目、成员、公钥都是从实例现取的，连不上就看不到。
- */
 import { Alert, Result, Spin } from "antd";
 import { ErrorBox } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";

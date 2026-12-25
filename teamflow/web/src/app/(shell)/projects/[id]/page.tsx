@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 项目 · 流程：本项目的流程列表。等我处理的排最前、整行标出来；每行说清到哪一步了、谁在负责、多久没动。
- * 读写成员能发起（选模板、写标题）。
- */
 import { usePathParams } from "@atlas/site";
 import { CountFilter, DataTable, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { Button, Checkbox, Select } from "antd";
@@ -49,7 +45,6 @@ export default function ProjectFlows() {
     q,
   };
   const { page, pagination } = usePaging(JSON.stringify(filter));
-  // 等我处理的由后端排在最前
   const rows = useProcesses(id, filter, page);
   const agents = useTeamAgents(project.data?.team_id);
   const [starting, setStarting] = useState(false);
@@ -61,7 +56,6 @@ export default function ProjectFlows() {
   const p = project.data;
   const tplName = Object.fromEntries(p.bindings.map((b) => [b.template.id, b.template.name]));
   const agentName = Object.fromEntries((agents.data ?? []).map((a) => [a.atlas_agent_id, a.name]));
-  /** 现在在做的步骤；一步都没开始就是第一步 */
   const current = (r: ProcessRow) => {
     const act = r.nodes.filter((n) => !DONE.has(n.status));
     return act.length ? act : r.nodes.slice(0, 1);

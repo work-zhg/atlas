@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 我的工作空间（agent-platform/doc/prototype/workspace.html）：一个人的全部文件，普通的目录树。
- *
- * ★ 不按对话分、不显示对话信息。和对话的关系只有一处：文件夹上「新建对话」—— 新对话以这个目录为
- *   工作目录（建对话时定下、之后不能换）。所以有对话在用的目录不能改名，正在运行的不能删；
- *   确认框里会列出是哪些对话。
- * ★ 地址栏记当前目录和预览的文件（?dir=…&file=…）：刷新、分享链接都回到同一个位置。
- * ★ 点开头的是对话的内部记录（.atlas）：默认隐藏，打开后只读。
- */
 import { copyText, DataTable, EmptyState, errorText, Icon, type IconName, PageHead, SearchInput } from "@atlas/ui";
 import {
   App as AntdApp,
@@ -54,7 +45,6 @@ interface Row {
   path: string;
   size: number;
   modified_at?: string | null;
-  /** 文件夹里的文件数 */
   files?: number;
   file?: WorkspaceFile;
 }
@@ -115,7 +105,6 @@ export function WorkspacePage() {
   const previewIndex = files.findIndex((r) => r.path === previewPath);
   const previewFile = files[previewIndex]?.file;
 
-  // ── 上传：按钮（文件 / 文件夹）和拖放 ─────────────────────────────────────
   const pickFiles = useRef<HTMLInputElement>(null);
   const pickDir = useRef<HTMLInputElement>(null);
   const enqueue = (picked: PickedFile[]) => void uploads.enqueue(picked, dir);
@@ -159,7 +148,6 @@ export function WorkspacePage() {
     };
   }, [canDrop, dir, uploads]);
 
-  // ── 每一行的操作 ───────────────────────────────────────────────────────────
   const newChat = (path: string) => router.push(`/?dir=${encodeURIComponent(path)}`);
   const download = (row: Row) =>
     (row.kind === "dir" ? downloadWorkspaceZip(row.path) : downloadWorkspaceFile(row.path)).catch((e: Error) =>
@@ -271,7 +259,6 @@ export function WorkspacePage() {
     },
   ];
 
-  // ── 页面 ───────────────────────────────────────────────────────────────────
   if (overview.data && !overview.data.configured) {
     return (
       <div className={styles.page}>
@@ -572,7 +559,6 @@ function SearchResults({
   );
 }
 
-/** 名称校验：和后端同一套规则（不能空、不能有 /、不能点开头、不能重名） */
 function nameError(name: string, taken: string[], original?: string): string | undefined {
   if (!name) return "名称不能为空";
   if (/[\\/]/.test(name)) return "名称里不能有 / 或 \\";

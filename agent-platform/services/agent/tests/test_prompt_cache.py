@@ -1,11 +1,3 @@
-"""前缀缓存的开关：编辑器的 prompt_cache 决定打不打 cache_control（上游不支持时模型网关去掉标记）。
-
-2026-10-19 之前 kernel 对所有 ChatAnthropic 无条件装缓存中间件，这两个字段运行时没人读 ——
-用户关掉开关缓存照开，DeepSeek（实测 cache_control 无效）照样被塞标记。
-
-全部看**送到模型的请求**：只查中间件栈的话，装了但 TTL 没传进去这类错一样会通过。
-"""
-
 from __future__ import annotations
 
 from datetime import date
@@ -29,8 +21,6 @@ _SEEN: list[dict[str, Any]] = []
 
 
 class _RecordingAnthropic(ChatAnthropic):
-    """不发网络请求：记下送进来的系统提示词、消息与参数，回一句话。"""
-
     async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
         system = next((m for m in messages if isinstance(m, SystemMessage)), None)
         _SEEN.append(
@@ -63,7 +53,6 @@ async def test_cache_control_reaches_the_model_with_the_given_ttl() -> None:
     seen = await _request(prompt_cache_ttl="1h")
 
     assert seen["kwargs"].get("cache_control") == {"type": "ephemeral", "ttl": "1h"}
-    # 系统提示词的最后一块也打了标记
     assert isinstance(seen["system"], list)
     assert seen["system"][-1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
 
@@ -82,11 +71,6 @@ def _send_report(to: str) -> str:
 
 
 async def test_the_cached_prefix_is_identical_in_all_three_approval_modes() -> None:
-    """改造计划 A3 的验收：切审批模式不能击穿 prompt 缓存。
-
-    缓存的前缀是工具定义 + 系统提示词 + 历史消息。三种模式下这些必须逐字节相同：模式只在调用工具时
-    判定；规划模式的说明附在用户本轮那条消息上，只进请求。
-    """
     history = [HumanMessage(content="上一轮的问题"), AIMessage(content="上一轮的回答")]
     seen = {}
     for mode in APPROVAL_MODES:
@@ -98,14 +82,12 @@ async def test_the_cached_prefix_is_identical_in_all_three_approval_modes() -> N
         )
     manual = seen["manual"]
     tools = [t["name"] for t in manual["kwargs"]["tools"]]
-    assert "_send_report" in tools and "exit_plan_mode" in tools  # 工具列表在每种模式下都齐全
+    assert "_send_report" in tools and "exit_plan_mode" in tools
     for mode in ("plan", "auto"):
         assert seen[mode]["kwargs"]["tools"] == manual["kwargs"]["tools"], mode
         assert seen[mode]["system"] == manual["system"], mode
         assert seen[mode]["kwargs"].get("cache_control") == manual["kwargs"].get("cache_control")
-        # 历史（最后那条用户消息之前的全部）也一样
         assert _dump(seen[mode]["messages"][:-1]) == _dump(manual["messages"][:-1]), mode
-    # 只有规划模式在本轮用户消息上多一段说明
     assert _dump(seen["auto"]["messages"]) == _dump(manual["messages"])
     assert "exit_plan_mode" in str(seen["plan"]["messages"][-1].content)
 
@@ -115,13 +97,9 @@ def _dump(messages: list[Any]) -> list[Any]:
 
 
 async def test_today_goes_last_in_the_system_prompt() -> None:
-    """日期一天一变：排在系统提示词最后，换天时前面的段落仍能按前缀命中缓存。"""
     seen = await _request(today=date(2026, 11, 21))
 
     assert seen["system"] == "你是客服助手。\n\n今天是 2026-11-21（星期六）。"
-
-
-# ── assembly：编辑器的开关 ─────────────────────────────────────────────────────
 
 
 async def _ttl(spec: AgentSpec, ttl: str = "1h") -> str | None:
@@ -141,12 +119,8 @@ async def test_assembly_honours_the_editor_switch() -> None:
 
 
 async def test_assembly_marks_cache_whatever_the_model() -> None:
-    """不查本地目录：上游不支持缓存时由模型网关去掉标记。"""
     assert await _ttl(_spec("deepseek-v4-pro")) == "1h"
     assert await _ttl(_spec("no-such-model")) == "1h"
-
-
-# ── 配置：TTL 只有一个来源 ─────────────────────────────────────────────────────
 
 
 def test_compaction_idle_rule_follows_the_same_ttl() -> None:

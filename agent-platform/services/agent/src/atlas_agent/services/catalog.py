@@ -1,10 +1,3 @@
-"""技能 / MCP 的只读视图（技能 / MCP 设计 §13.3）。
-
-管理页要的东西分在几处：技能的内容与审查在技能应用；MCP 的注册表、工具定义、复核、授权在
-MCP 网关（doc/mcp-design.html 第二版）；「谁在用」「用得怎样」只有运行时知道。这里提供最后
-这一半 —— 技能应用、MCP 网关都不反向调运行时。MCP 的工具定义读网关的元数据（缓存）。
-"""
-
 from __future__ import annotations
 
 import time
@@ -48,7 +41,6 @@ if TYPE_CHECKING:
 
 __all__ = ["CatalogService"]
 
-#: 定义变化后多久内列表显示 changed
 _CHANGED_WINDOW_S = 7 * 24 * 3600
 
 
@@ -67,8 +59,6 @@ class CatalogService:
         self._session = session
         self._settings = settings
         self._redis = redis
-
-    # ================================================================ 技能
 
     async def list_skills(self) -> SkillListOut:
         directory = skill_directory(self._settings)
@@ -104,8 +94,6 @@ class CatalogService:
         rows = await SkillUsageRepository(self._session).summary(days=days, today=_today())
         return SkillUsageOut(days=days, data=[SkillUsageItem(**r) for r in rows])
 
-    # ================================================================ MCP
-
     async def list_mcp_servers(self) -> McpServerListOut:
         configs, catalog = await self._mcp_configs()
         reviews = self._reviews(catalog)
@@ -137,10 +125,7 @@ class CatalogService:
             )
         return detail
 
-    # ================================================================ 内部
-
     async def _mcp_configs(self) -> tuple[list[McpServerConfig], GatewayCatalog]:
-        """MCP 网关上的服务（含停用的：列表里也要看见它们）。"""
         try:
             catalog = await make_mcp_catalog(self._settings, self._redis)
         except CapabilityUnavailable as exc:
@@ -173,7 +158,6 @@ class CatalogService:
             name=config.name,
             url=config.url,
             transport="streamable_http",
-            # 经 MCP 网关、带权限主体的 API Key（MCP 方案设计 §5.6）
             credential_scope="subject",
             headers={},
             call_timeout_s=config.call_timeout_s,
@@ -234,7 +218,6 @@ class CatalogService:
         return {agent_id: int(n) for agent_id, n in rows.all()}
 
     async def _skill_refs(self) -> list[_SkillRef]:
-        """按 agent **当前版本**反查（设计 §13.4）。百级 agent 全量遍历即可。"""
         threads = await self._active_threads()
         out: list[_SkillRef] = []
         for agent, version in await self._current_specs():

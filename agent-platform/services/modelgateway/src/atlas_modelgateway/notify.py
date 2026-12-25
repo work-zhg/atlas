@@ -1,14 +1,3 @@
-"""配置变了要告诉网关：改账号、模型、线路、Key、授权的事务提交后，加配置版本号、发跨副本通知。
-
-    ConfigNotifier.mark(session, ...)   服务里改配置时标记（哪个企业的配置、哪几把 Key）
-    await ConfigNotifier.flush(session) 会话提交之后调用（db/session.get_session 里）
-
-★ 提交之后才加、才发：网关收到通知或看到新版本号去重新加载时，读到的一定是提交后的数据。
-★ 先加版本号再发通知：反过来的话，网关收到通知去看版本号，看到的还是旧的，等于没通知。
-★ 按租户隔离：租户 A 改账号/模型/线路只递增租户 A 的版本号，别的租户不重拉、不重解密。
-★ 网关状态没配（本机、测试）就什么都不做；网关按时间兜底重新加载。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -34,21 +23,17 @@ _KEY = "config_changed"
 @dataclass
 class _PendingChange:
     tenants: set[UUID] = field(default_factory=set)
-    #: 平台级的改动（参数写法）：所有企业都要重新加载
     all_tenants: bool = False
     keys_changed: bool = False
     evict_digests: set[str] = field(default_factory=set)
 
 
 class ConfigNotifier:
-    """改了什么先记在会话上，提交之后一起通知。接哪个 Redis 是进程级的：启动时 connect 一次。"""
-
     _redis: ClassVar[Any | None] = None
     _notices: ClassVar[Notices | None] = None
 
     @classmethod
     def connect(cls, redis: Any | None, notices: Notices | None = None) -> None:
-        """进程启动时接上（管理平台、命令行）；停下来时 connect(None)。"""
         cls._redis = redis
         cls._notices = notices
 
@@ -62,7 +47,6 @@ class ConfigNotifier:
         keys_changed: bool = False,
         evict_digests: Iterable[str] = (),
     ) -> None:
-        """tenant 不给就是当前企业；当前不在任何企业里（平台级的改动）就是所有企业。"""
         pending = session.info.get(_KEY)
         if not isinstance(pending, _PendingChange):
             pending = _PendingChange()

@@ -29,7 +29,6 @@ _ID = sa.BigInteger().with_variant(sa.Integer(), "sqlite")
 
 
 def downgrade() -> None:
-    # 建回空表（状态和记录都不恢复），和 0001 建的一样
     op.create_table(
         "app_tenant_state",
         sa.Column("id", _ID, primary_key=True, autoincrement=True),

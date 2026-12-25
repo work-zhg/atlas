@@ -1,7 +1,3 @@
-/**
- * 通用界面零件：按原型（agent-platform/doc/prototype/mobile.html）的样式。
- * 点按区域不小于 44×44；颜色只取 theme。
- */
 import * as Icons from "lucide-react-native";
 import {
   createContext,
@@ -29,8 +25,6 @@ import Animated, { FadeIn, FadeOut, SlideInDown } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { C, F, R, avatarColor } from "@/theme";
-
-// ── 图标
 
 export const I = {
   menu: Icons.Menu,
@@ -93,7 +87,6 @@ export const I = {
 } as const;
 export type IconName = keyof typeof I;
 
-/** 后端给的图标名 → 这一版 App 有的图标。★ App 可能比后端旧，没有的用扳手，不能直接拿去画：会崩 */
 export function iconOf(name: string): IconName {
   return name in I ? (name as IconName) : "wrench";
 }
@@ -112,8 +105,6 @@ export function Icon({
   const Cmp = I[name];
   return <Cmp size={size} color={color} strokeWidth={strokeWidth} />;
 }
-
-// ── 头像、标签
 
 export function Avatar({
   name,
@@ -166,8 +157,6 @@ export function Tag({ children, tone = "default" }: { children: ReactNode; tone?
     </View>
   );
 }
-
-// ── 按钮
 
 export function IconButton({
   name,
@@ -244,8 +233,6 @@ export function Button({
   );
 }
 
-// ── 顶栏
-
 export function Header({
   left,
   title,
@@ -286,8 +273,6 @@ export function Header({
     </View>
   );
 }
-
-// ── 提示条、空状态、加载
 
 export function Banner({
   tone,
@@ -353,8 +338,6 @@ export function Spin({ size = 14 }: { size?: number }) {
   return <ActivityIndicator size={size > 16 ? "large" : "small"} color={C.primary} style={{ width: size, height: size, transform: [{ scale: size / 20 }] }} />;
 }
 
-// ── 底部面板
-
 export function Sheet({
   open,
   onClose,
@@ -370,7 +353,6 @@ export function Sheet({
   title?: ReactNode;
   subtitle?: ReactNode;
   right?: ReactNode;
-  /** 占屏幕 82%（文件、智能体这类长列表） */
   tall?: boolean;
   children: ReactNode;
   footer?: ReactNode;
@@ -458,8 +440,6 @@ export function SheetRow({
 export function SheetGroup({ children }: { children: ReactNode }) {
   return <Text style={s.group}>{children}</Text>;
 }
-
-// ── 轻提示
 
 const ToastCtx = createContext<(msg: string) => void>(() => undefined);
 export const useToast = () => useContext(ToastCtx);

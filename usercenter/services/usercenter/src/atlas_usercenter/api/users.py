@@ -1,5 +1,3 @@
-"""用户管理接口。"""
-
 from __future__ import annotations
 
 from typing import Literal, NotRequired, TypedDict
@@ -55,14 +53,11 @@ class SourceAppOut(TypedDict):
 
 
 class DigitalExtra(TypedDict):
-    """数字员工才有的两项。"""
-
     owner: UserBrief | None
     source_app: SourceAppOut | None
 
 
 async def _digital_extras(session: SessionDep, users: list[User]) -> dict[UUID, DigitalExtra]:
-    """数字员工的负责人、来源应用（数字员工设计 §3.4），一页一起查。人没有这些。"""
     digital = [u for u in users if u.is_digital]
     if not digital:
         return {}
@@ -85,10 +80,8 @@ async def _digital_extras(session: SessionDep, users: list[User]) -> dict[UUID, 
 class PersonOut(UserOut):
     """人员列表的一行。"""
 
-    #: 从根部门到所在部门；数字员工不进组织树，为空
     dept_path: list[str]
     positions: list[str]
-    #: 用户中心里的角色
     uc_roles: list[str]
     owner: NotRequired[UserBrief | None]
     source_app: NotRequired[SourceAppOut | None]
@@ -122,7 +115,6 @@ async def list_users(
     )
     paths = await People(session).dept_paths()
     users = [user for user, _ in res.rows]
-    # ★ 整页一起查角色、岗位、数字员工的负责人与来源应用：原先逐人查（N+1）
     extras = await EffectivePermissions(session).titles(users)
     digital = await _digital_extras(session, users)
     items: list[PersonOut] = []
@@ -282,7 +274,6 @@ async def user_apps(
 ) -> list[AppOut]:
     user = await get_person(session, user_id)
     apps = await AppCatalog(session, p.actor).external()
-    # 停用了的应用也列出来（界面标「已停用」），前提是他有权用
     usable = await AppEnablement.on(session).accessible(user, apps, include_disabled_apps=True)
     return [app_view(a) for a in apps if a.uuid in usable]
 

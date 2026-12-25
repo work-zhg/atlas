@@ -33,8 +33,6 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
     background: bool = True,
 ) -> FastAPI:
-    """registry、transport 可注入（测试里登记假系统、换成进程内的 ASGI 应用）；
-    background=False 不起后台任务，系统参数也不跟着库刷新（就用 settings 里现在的值）。"""
     settings = settings or get_settings()
     registry = registry or system_registry(settings)
     client = OpsClient(registry, settings, transport=transport)
@@ -44,9 +42,7 @@ def create_app(
         lambda: uc.base_url, timeout=settings.call_timeout_s, transport=transport
     )
     jobs = JobScheduler()
-    # 就绪探针、停机摘流
     drain = Drain()
-    # 建引擎不连库：第一次读写系统参数才连
     params = params_engine(settings)
     config = ops_config(params)
 
@@ -54,7 +50,6 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         live: ServiceParams | None = None
         if background:
-            # 系统参数：没有的 key 登记一行，「系统参数」页才看得到；之后跟着修改刷新
             await config.register()
             live = ServiceParams(settings, config)
             await live.start()
@@ -67,7 +62,6 @@ def create_app(
             jobs.register(
                 SignupCounterSweep(sessions), scope="instance", every=settings.signup_sweep_s
             )
-            # 自己的应用目录同步进用户中心、给系统租户开通：启动后马上一次，之后定时补
             jobs.register(
                 CatalogSync(client, modules, settings.home_url),
                 scope="instance",
@@ -114,8 +108,6 @@ def create_app(
         signup.public,
     ):
         app.include_router(r)
-    # 自己的系统参数：和别的系统一样经「系统代理」来（自己登记成系统 opscenter），验自己那把运营密钥
-    # ★ API 网关对含 /ops/ 段的路径一律 404，外面进不来
     app.include_router(
         ConfigRoutes(
             config,
@@ -124,6 +116,5 @@ def create_app(
             prefix="/ops/v1/configs",
         ).router
     )
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
     return app

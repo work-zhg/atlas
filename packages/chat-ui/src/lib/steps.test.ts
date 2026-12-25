@@ -17,14 +17,12 @@ describe("stepView", () => {
       label: "查找文件",
       target: "*.md",
     });
-    // CLI 里的平台工具带 bridge 的前缀
     expect(stepView(call({ name: "mcp__atlas__execute", args: { command: "ls\npwd" } }), vocab).target).toBe("ls");
   });
 
   it("MCP 工具按事件里的来源显示，不看名字的形状", () => {
     const v = stepView(call({ name: "github__search", mcp: { server: "github", tool: "search" } }), vocab);
     expect(v).toMatchObject({ icon: "plug", label: "调用 github · search" });
-    // 没有来源的（CLI 自己的工具）原样显示
     expect(stepView(call({ name: "Write hello.py" }), vocab)).toMatchObject({ icon: "wrench", label: "Write hello.py" });
   });
 

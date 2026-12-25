@@ -1,7 +1,5 @@
 "use client";
 
-/** 团队 · 团队设置：基本信息、归档。只有团队管理员能看。
- *  ★ 通知渠道（企业微信 / 钉钉 / 邮件）后端还没实现，不放出来：能开却一条都不发，评审会被耽误 */
 import { errorText, PageHead } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input } from "antd";

@@ -1,6 +1,5 @@
 "use client";
 
-/** 回答反馈（有帮助 / 没帮助）。一个人对一条回答只有一条，再点就是改；点已选中的那个是撤回。 */
 import type { FeedbackOut } from "@atlas/api-types/agent";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -11,7 +10,6 @@ import { qk } from "./keys";
 export type Feedback = FeedbackOut;
 export type Rating = Feedback["rating"];
 
-/** 我对这条会话里各条回答的反馈，按消息 id */
 export function useThreadFeedback(threadId: string, enabled = true) {
   const http = useAtlasHttp();
   return useQuery({
@@ -25,7 +23,6 @@ export function useThreadFeedback(threadId: string, enabled = true) {
 
 export interface SetFeedbackInput {
   messageId: string;
-  /** null = 撤回 */
   rating: Rating | null;
   reasons?: FeedbackReason[];
   comment?: string;

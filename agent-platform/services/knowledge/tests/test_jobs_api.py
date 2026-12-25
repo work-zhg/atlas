@@ -1,6 +1,3 @@
-"""定时任务的只读管理接口（JobRoutes）：在运营接口里（/ops/v1/jobs），只给运营中心；入库巡检是本实例
-的实例任务。巡检本身的行为见 test_ingest_recovery.py。"""
-
 from __future__ import annotations
 
 from typing import Any

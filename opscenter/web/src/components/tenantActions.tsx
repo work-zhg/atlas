@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 对一个租户做的事：编辑（名称、名额、到期）、补发首个管理员的临时密码、停用、恢复、关闭。
- * 列表的「⋯」和详情页共用。
- *
- * ★ 停用只挡用户中心的入口（业务系统不知道租户状态），数据都留着；关闭只能对已停用的做，要输入企业代码确认，不可恢复。
- * ★ 有操作在进行时不能再发起停用、恢复、关闭（一次只做一件）。
- * ★ 都属于租户模块：编辑、停用、恢复要读写；关闭（删数据）、补发临时密码要 Owner。
- *   系统租户（运营人员靠它登录运营中心）不能停用、关闭。
- * ★ 自助注册的企业不补发临时密码：首个管理员的密码是他自己设的，补发会替掉它。
- */
 import { ErrorBox, errorText, Icon, type RowAction } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Form, Input, InputNumber, Modal } from "antd";
@@ -51,11 +41,9 @@ export function useTenantActions(admin: boolean, owner: boolean) {
 
   const resume = (t: Tenant) => run(t, () => api.post(`/tenants/${t.id}/resume`), "已发起恢复：放开用户中心的入口");
 
-  /** 列表行尾、详情页「…」里的操作 */
   function items(t: Tenant): (RowAction | false)[] {
     if (t.status === "closed") return [];
     const busy = !!t.operation;
-    // 系统租户不能停用、关闭：运营人员都靠它登录运营中心
     const sys = !!t.is_system;
     const hint = admin ? undefined : OBSERVER_TIP;
     return [

@@ -45,7 +45,6 @@ def upgrade() -> None:
             "`python -m atlas_knowledge sync-uc --tenant … --service-owner …` 改归一个人再迁移"
         )
 
-    # ① 以库上的指针为准对齐索引版本
     op.execute(
         """
         UPDATE kb_index_version v SET status = 'retired'
@@ -92,7 +91,6 @@ def upgrade() -> None:
         postgresql_where=sa.text("status = 'active'"),
     )
 
-    # ② 去掉不再用的列和表
     for col in (
         "embedding_provider",
         "embedding_model",

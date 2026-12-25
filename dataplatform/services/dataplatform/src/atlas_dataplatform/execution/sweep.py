@@ -1,5 +1,3 @@
-"""SweepJob：清过期的日期块、没人要的临时块和同步 Pod。每个执行器副本都跑，删两遍结果一样。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -31,7 +29,6 @@ class SweepJob(Job):
         self._today = today
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
-        # ★ 先列 Pod、再查谁在用：名字总是先记进运行表、再去起
         names = await self._pods.names()
         _, used = await self._queue.in_use()
         # 逐个：没人要的 Pod，平时没有

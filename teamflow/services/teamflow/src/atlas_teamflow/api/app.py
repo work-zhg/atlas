@@ -1,12 +1,3 @@
-"""组装 TeamFlow 服务：客户端、访问控制、跨副本通知、投递器、通知器、路由。
-
-入口（c4-model/teamflow/component-server.html）：
-    管理接口      /api/v1：团队、模板、市场、项目（mgmt.py）
-    流程接口      /api/v1：流程、空间、实时事件、等你与通知（flow.py）
-    节点对话接口  /api/v1：发消息、接管、交还（node_chat.py）
-    运营接口      /ops/v1：租户的创建、删除（ops.py，atlas_opsapi）
-"""
-
 from __future__ import annotations
 
 import logging
@@ -53,11 +44,9 @@ def create_app(
     notices: Notices | None = None,
     channels: dict[str, NotifyChannel] | None = None,
 ) -> FastAPI:
-    """uc / atlas / notices / channels 可注入（测试用内存实现）。"""
     settings = settings or get_settings()
     uc_client = uc or UserCenter(settings.uc_base_url)
     atlas_client = atlas or AgentPlatform(settings.atlas_base_url)
-    # 跨副本通知（notices.py）：配了 Redis 就经它；没配是单副本，用进程内版本
     redis: RedisRuntime | None = None
     if notices is None:
         if settings.redis_url:
@@ -78,7 +67,6 @@ def create_app(
         dispatcher.follow(notices)
     notifier = Notifier(get_sessionmaker, channels)
     jobs = JobScheduler()
-    # 就绪探针、停机摘流；停机时事件流看到它就结束，浏览器重连到别的副本
     drain = Drain()
     if settings.embedded_worker:
         jobs.register(
@@ -89,7 +77,6 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；之后跟着运营中心的修改刷新
         config = teamflow_config()
         await config.register()
         live = ServiceParams(settings, config)
@@ -111,7 +98,6 @@ def create_app(
             await atlas_client.aclose()
 
     app = FastAPI(title="AI TeamFlow", version="0.2.0", lifespan=lifespan)
-    # ★ 在这里就挂上（不等 lifespan）：测试用的 ASGITransport 不跑 lifespan
     app.state.settings = settings
     app.state.uc = uc_client
     app.state.atlas = atlas_client
@@ -139,16 +125,12 @@ def create_app(
     _mount_jobs(app, jobs)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     mount_ops(app, key, jobs)
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
-    # 每个请求从「没有租户」开始
     app.add_middleware(TenantIsolation)
     return app
 
 
 class _OpsStaff:
-    """定时任务的只读管理接口：能维护流程市场的人（运营管理员）才能看。鉴权在路由依赖里做完。"""
-
     async def view(self, request: Request) -> str:
         return str(request.state.job_viewer)
 
@@ -156,7 +138,6 @@ class _OpsStaff:
 async def _job_viewer(
     request: Request, access: AccessDep, p: Principal = Depends(current_principal)
 ) -> None:
-    # ★ 不能只看「在不在系统租户里」：系统租户可以是平台方日常办公用的企业，里面多数人不是运营人员
     if access.market_level(p) is not MarketLevel.MAINTAIN:
         raise Forbidden("PERMISSION_DENIED", "只有运营管理员能看定时任务")
     request.state.job_viewer = p.uid

@@ -1,5 +1,3 @@
-"""IdentityView：「身份」页签（c4-model/agent/agents/code-agents-identity.html）。"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -23,7 +21,6 @@ class IdentityView:
         self._settings = settings
 
     async def of(self, agent: Agent, version: AgentVersion) -> AgentIdentityOut:
-        """「身份」页签：数字员工、权限类型；以 Agent 为权限时列出所选知识集数字员工能不能用。"""
         out = AgentIdentityOut(auth_subject=agent.auth_subject)  # type: ignore[arg-type]
         if agent.digital_employee_uid is not None:
             de: dict[str, Any] = {"id": agent.digital_employee_uid}
@@ -59,7 +56,6 @@ class IdentityView:
         return out
 
     async def _readable(self, auth_uid: UUID, set_ids: list[str]) -> list[dict] | None:
-        """权限主体能用哪些知识集。没接知识库 → None；知识库不可用抛 KnowledgeUnavailable。"""
         if self._settings is None:
             return None
         return await KnowledgeService(self._settings).readable(auth_uid, set_ids)

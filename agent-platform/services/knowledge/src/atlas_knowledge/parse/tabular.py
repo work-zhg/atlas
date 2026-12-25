@@ -1,9 +1,3 @@
-"""XLSX / CSV：每个工作表一张表（表头为第一行）。
-
-结构感知分段时，表格按「表头 + 每行一个单元」切，每行子块的向量前缀带表头；
-普通分段时渲染成「"列名":"值";…」一行一条（与原解析器一致）。
-"""
-
 from __future__ import annotations
 
 import csv
@@ -25,8 +19,6 @@ def _clean_rows(rows: list[list[object]]) -> list[list[str]]:
 
 
 class TabularParser:
-    """XLSX / CSV：每个工作表一张表，第一行是表头。"""
-
     @staticmethod
     def xlsx(data: bytes, filename: str = "") -> DocIR:
         import openpyxl

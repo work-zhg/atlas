@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 租户设置项（应用配置库 scope=TENANT，后端 api/v1/tenant_settings.py）：每人同时运行的任务、
- * 沙箱、工作空间存储上限，默认智能体…… 没改过的用平台的系统值。看要登录，改要 settings:manage。
- * 面板是共享组件 @atlas/appconfig-ui。
- *
- * ★ 镜像白名单、上传上限这类系统参数在运营中心改，这里看不到。
- */
 import { PageHead } from "@atlas/ui";
 import { AppConfigPanel } from "@atlas/appconfig-ui";
 

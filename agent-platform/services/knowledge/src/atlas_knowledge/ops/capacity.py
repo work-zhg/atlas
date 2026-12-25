@@ -1,16 +1,3 @@
-"""知识库文件的存储份额（多租户设计 §9；c4-model/opscenter/code-gateway.html · CapacityApi）。
-
-三层里知识库只有租户这一层：知识库是租户里大家共用的，没有每人上限。
-
-    份额   运营中心给某个租户单独定的（kb_tenant_capacity）；没定过的用默认份额
-           （系统参数 capacity.default_storage_mb，经应用配置库改，有修订历史）
-    用量   这个租户全部文档的原文件大小之和（kb_document.file_size）
-    判断   上传前：已用 + 这次的 > 份额 → 拒绝，并说明是租户份额满了
-
-★ 只有数字，不含任何租户的内容。份额 None = 不限。
-★ 两个上传同时进来可能一起越过份额一点点（没有锁）：存储份额是软上限，下一次上传就挡住了。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -36,15 +23,13 @@ MB = 1024 * 1024
 
 
 class StorageQuotaExceeded(Conflict):
-    """租户的知识库存储份额满了。"""
+    pass
 
 
 @dataclass(frozen=True)
 class TenantStorage:
     tenant_uuid: UUID
-    #: None = 不限
     quota_bytes: int | None
-    #: 没单独定过，用的是默认份额
     is_default: bool
     used_bytes: int
 
@@ -58,7 +43,6 @@ class KnowledgeCapacity:
         return mb * MB if mb > 0 else None
 
     async def usage(self, session: AsyncSession) -> TenantStorage:
-        """当前租户的份额和用量。"""
         row = await session.scalar(select(TenantCapacity))
         used = await session.scalar(select(func.coalesce(func.sum(Document.file_size), 0)))
         quota = row.storage_bytes if row is not None else await self.default_bytes()
@@ -66,7 +50,6 @@ class KnowledgeCapacity:
 
     @staticmethod
     async def used_of(session: AsyncSession, tenants: Sequence[UUID]) -> dict[UUID, int]:
-        """几个租户各用了多少，一次查；没有文件的不在结果里。跨租户时调用方在系统范围里。"""
         if not tenants:
             return {}
         rows = await session.execute(
@@ -78,14 +61,12 @@ class KnowledgeCapacity:
 
     @staticmethod
     async def total_used(session: AsyncSession) -> int:
-        """全部租户一共用了多少；调用方在系统范围里。"""
         return int(await session.scalar(select(func.sum(Document.file_size))) or 0)
 
     @staticmethod
     async def custom_quotas(
         session: AsyncSession, *, limit: int, offset: int
     ) -> tuple[list[TenantCapacity], int]:
-        """单独定过份额的租户，最近改的在前 → (这一页, 总数)；调用方在系统范围里。"""
         total = await session.scalar(select(func.count(TenantCapacity.id)))
         rows = await session.scalars(
             select(TenantCapacity)
@@ -106,7 +87,6 @@ class KnowledgeCapacity:
             )
 
     async def set_quota(self, session: AsyncSession, storage_bytes: int | None, *, by: str) -> None:
-        """单独给当前租户定份额（None = 不限）。"""
         row = await session.scalar(select(TenantCapacity))
         if row is None:
             row = TenantCapacity()
@@ -116,7 +96,6 @@ class KnowledgeCapacity:
         await session.flush()
 
     async def use_default(self, session: AsyncSession) -> None:
-        """回到默认份额（之后改默认份额照样跟着变）。"""
         row = await session.scalar(select(TenantCapacity))
         if row is not None:
             await session.delete(row)

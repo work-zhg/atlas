@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 流程 · 文件：这条流程共用的文件夹（后端叫流程空间）。左边是目录树（和步骤页的工作空间同一个），
- * 右边预览点中的文件。文件行上标交付状态（已交付 / 评审中）和谁写的。
- *
- * ★ 文件不做版本管理：只有当前内容；评审记录记的是「这一轮交了哪些文件」。
- * ★ 每一步的数字员工按约定把文件写在「步骤名/」下；成员上传默认放进「资料/」，数字员工开工时会收到清单。
- */
 import { usePathParams } from "@atlas/site";
 import { Button, Upload } from "antd";
 import Link from "next/link";
@@ -25,7 +18,6 @@ export default function FilesPage() {
   const { id } = usePathParams("/flows/[id]/space");
   const router = useRouter();
   const params = useSearchParams();
-  // ?dir= 是从别处跳来时要展开的文件夹（如步骤页「先把资料传到 文件 · 资料」）
   const dir = params.get("dir") ?? "";
   const picked = params.get("file") ?? undefined;
   const { proc, nameOf, agentOf, version } = useFlow(id);

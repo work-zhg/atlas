@@ -1,14 +1,3 @@
-"""测试用的上游：网关直连的三种服务，都在后台线程里跑，网关经真实的网络调它们。
-
-    FakeMcp    /mcp/{名字}：最小的 MCP 服务（Streamable HTTP，JSON 响应）。手写而不是用 SDK：
-               测试要在运行中改工具定义、让它回 JSON-RPC 错误、记下每个请求的请求头
-    FakeRest   OpenAPI 文档 + 几个接口（客户管理），记下每个请求
-    FakeGrpc   gRPC 服务（程序里拼出的 proto 描述）+ 服务端反射，记下每个调用的 metadata
-
-★ 都要求凭据（MCP：Bearer；REST：X-Api-Key；gRPC：authorization metadata）：
-  网关注入的上游凭据有没有带上，一看就知道。
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -32,15 +21,12 @@ REST_KEY = "rest-upstream-key"
 GRPC_TOKEN = "Bearer grpc-upstream-token"
 
 
-# ───────────────────────────── MCP
-
-
 class ToolFailure(Exception):
-    """工具执行失败：作为 isError 的结果返回。"""
+    pass
 
 
 class RpcFailure(Exception):
-    """上游回 JSON-RPC 错误。"""
+    pass
 
 
 @dataclass
@@ -49,7 +35,6 @@ class FakeMcpService:
     handlers: dict[str, Callable[[dict[str, Any], dict[str, str]], Any]] = field(
         default_factory=dict
     )
-    #: 每个请求：(JSON-RPC 方法, 请求头, params)
     seen: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=list)
 
     def tool(
@@ -131,9 +116,6 @@ class FakeMcp:
         )
 
 
-# ───────────────────────────── REST
-
-
 OPENAPI: dict[str, Any] = {
     "openapi": "3.0.3",
     "info": {"title": "CRM", "version": "1"},
@@ -207,7 +189,6 @@ OPENAPI: dict[str, Any] = {
 
 @dataclass
 class FakeRest:
-    #: 每个请求：(方法, 路径, 查询参数, 请求头, 请求体)
     seen: list[tuple[str, str, dict[str, str], dict[str, str], Any]] = field(default_factory=list)
 
     def routes(self) -> list[Route]:
@@ -241,11 +222,7 @@ class FakeRest:
         return JSONResponse({"error": "not found"}, status_code=404)
 
 
-# ───────────────────────────── gRPC
-
-
 def order_descriptor() -> Any:
-    """demo.v1.OrderService 的描述（相当于 protoc 编出来的 FileDescriptorProto）。"""
     from google.protobuf import descriptor_pb2
 
     T = descriptor_pb2.FieldDescriptorProto
@@ -296,7 +273,6 @@ def order_descriptor() -> Any:
 @dataclass
 class FakeGrpc:
     address: str = ""
-    #: 每个调用：(方法, metadata, 请求)
     seen: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=list)
     _server: Any = None
 
@@ -372,9 +348,6 @@ class FakeGrpc:
     def stop(self) -> None:
         if self._server is not None:
             self._server.stop(grace=None)
-
-
-# ───────────────────────────── 起服务
 
 
 def _free_port() -> int:

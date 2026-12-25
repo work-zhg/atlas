@@ -6,7 +6,7 @@ from functools import lru_cache
 from atlas_servicekit import Sessions, make_engine, make_sessions, transaction
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from ..kernel import tenancy  # noqa: F401  注册租户自动过滤（do_orm_execute / before_flush）
+from ..kernel import tenancy  # noqa: F401
 from ..settings import get_settings
 
 __all__ = ["get_engine", "get_session", "get_sessionmaker"]
@@ -30,9 +30,5 @@ def get_sessionmaker() -> Sessions:
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI 依赖：一个请求一个事务，异常回滚。
-
-    ★ 保护规则（至少一名超级管理员 / Owner）在同一事务里校验，失败抛错即整体回滚。
-    """
     async with transaction(get_sessionmaker()) as session:
         yield session

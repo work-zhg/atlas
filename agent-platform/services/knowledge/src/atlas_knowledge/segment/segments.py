@@ -1,10 +1,3 @@
-"""分段与子块管理（同 Dify SegmentService）。
-
-★ 单个分段的增改删是同步做的（向量化一段只要几十毫秒）；Dify 走异步任务，但对单段来说
-  同步更简单，用户改完立刻能在召回测试里看到效果。
-★ 父子模式：改父分段内容会按文档的子块规则重新切子块；子块也可以单独增删改。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -36,7 +29,6 @@ _UNSET = object()
 
 
 async def on_dataset_deleted(session: AsyncSession, rt: Runtime, ev: DatasetDeleted) -> None:
-    """删库：删这个库的子块、分段和处理规则（向量由向量索引删 collection）。"""
     await SegmentRepository(session).purge(ev.dataset.uuid)
 
 
@@ -77,16 +69,9 @@ class SegmentService:
     async def children(self, seg: Segment) -> builtins.list[ChildChunk]:
         return (await self._repo.children([seg.uuid])).get(seg.uuid, [])
 
-    # ------------------------------------------------------------------ 分段
-
     async def _child_pieces(
         self, doc: Document, seg: Segment
     ) -> builtins.list[tuple[str, str | None]]:
-        """按文档的子块规则重切子块 → [(原文, 建向量前缀)]。
-
-        按标题分段（parent_mode=structure）的文档：父块正文按结构单元重切，前缀用父块的标题路径；
-        其余按子块分隔符切，没有前缀。
-        """
         rule = await self._repo.rule(doc.process_rule_uuid)
         rules = rule.rules if rule else HIERARCHICAL_DEFAULT_RULES
         sub = (
@@ -94,7 +79,6 @@ class SegmentService:
             or HIERARCHICAL_DEFAULT_RULES["subchunk_segmentation"]
         )
         if rules.get("parent_mode") == "structure":
-            # 层级上限 0：正文里的标题都当作单元；开头那行就是本小节的标题，不单独成子块
             units = [u for sec in StructureChunker.sections(seg.content, 0) for u in sec.units]
             if units and units[0].kind == "heading":
                 units = units[1:]
@@ -172,7 +156,6 @@ class SegmentService:
         enabled: bool | None = None,
         metadata: dict[str, Any] | object | None = _UNSET,
     ) -> Segment:
-        """metadata：分段级元数据覆盖（§7.2）；None / {} = 去掉覆盖，回到文档的元数据。"""
         access.require_write()
         self._require_indexed(doc)
         if metadata is not _UNSET:
@@ -206,8 +189,6 @@ class SegmentService:
         doc.word_count = max(0, doc.word_count - seg.word_count)
         await VectorIndex(self._s, self._rt).remove_segments(access.ds, [seg])
         await self._s.flush()
-
-    # ------------------------------------------------------------------ 子块
 
     def _require_hierarchical(self, doc: Document) -> None:
         if doc.doc_form != "hierarchical_model":

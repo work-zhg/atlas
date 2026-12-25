@@ -1,5 +1,3 @@
-"""分段增强（doc/knowledge-enterprise-design.html §5）：语义分段、上下文 L1 / L2、大表摘要入口。"""
-
 from __future__ import annotations
 
 import json
@@ -16,8 +14,6 @@ SUMMARY = "假期额度汇总：婚假最长，共十五天；事假最短"
 
 
 class FakeChat:
-    """按提示词类型回固定内容；记下调用次数（验证缓存）。"""
-
     model = "fake-llm"
 
     def __init__(self, fail: bool = False) -> None:
@@ -42,9 +38,6 @@ def _rules(**structure: Any) -> dict[str, Any]:
     return ip.Chunker.normalize_rule(
         "hierarchical", raw, doc_form="hierarchical_model", max_length=4000
     )[1]
-
-
-# ───────────────────────────────────────────── 语义分段
 
 
 def _two_topics() -> DocIR:
@@ -74,9 +67,6 @@ def test_semantic_split_cuts_at_topic_change() -> None:
     )
     assert len(semantic) >= 2
     assert not any("年假" in n.page_content and "报销" in n.page_content for n in semantic)
-
-
-# ───────────────────────────────────────────── 上下文 L1 / L2、大表摘要
 
 
 def _leave_rows(n: int) -> list[list[str]]:
@@ -109,7 +99,6 @@ async def test_enhance_contextual_and_table_summary() -> None:
             Block(type="heading", text="假期", level=1),
             Block(type="paragraph", text="各类假期天数如下。"),
             Block(type="table", table={"rows": _leave_rows(5), "header_rows": 1}),
-            # 行数不够阈值的表不做摘要
             Block(type="table", table={"rows": _leave_rows(2), "header_rows": 1}),
         ]
     )
@@ -129,7 +118,6 @@ async def test_enhance_contextual_and_table_summary() -> None:
     assert node.metadata["context"].endswith("本段出自员工手册的假期章节")
     summary = [c for c in node.children if c.metadata.get("type") == "summary"]
     assert len(summary) == 1 and summary[0].page_content == SUMMARY
-    # 摘要子块也拼上了 L2 上下文；普通子块同样
     assert all("本段出自" in c.metadata["context"] for c in node.children)
 
 
@@ -142,12 +130,7 @@ async def test_enhance_degrades_without_or_with_failing_llm() -> None:
     assert stats["failed"] == 1 and "llm_context" not in nodes[0].metadata
 
 
-# ───────────────────────────────────────────── 增强结果缓存（知识库的库里，带租户）
-
-
 async def test_enhance_results_are_cached_in_the_database_per_tenant(rt: Any) -> None:
-    """重跑入库不用再调模型：结果存在 kb_enhance_cache（带租户），不在共用的 Redis 里。
-    别的租户上传同一份内容不命中；超过保留期的被清掉；删除租户时一起删。"""
     from datetime import timedelta
     from uuid import UUID
 
@@ -196,7 +179,6 @@ async def test_enhance_results_are_cached_in_the_database_per_tenant(rt: Any) ->
         theirs, _ = await run()
     assert theirs.calls == 2, "别的租户同一份内容不命中"
 
-    # 超过保留期：查不到，也被每天的清理删掉
     async with get_sessionmaker()() as s:
         with TenantScope.system(SystemReason.SWEEP):
             await s.execute(
@@ -211,7 +193,6 @@ async def test_enhance_results_are_cached_in_the_database_per_tenant(rt: Any) ->
     with TenantScope.isolated():
         assert await cleanup(get_sessionmaker()) == 2
 
-    # 删除租户：一起删（在删除顺序里）
     async with get_sessionmaker()() as s:
         with TenantScope.system(SystemReason.OPS):
             await TenantDataPurge(PURGE_ORDER).batch(s, UUID(TEST_TENANT))
@@ -223,9 +204,6 @@ async def test_enhance_results_are_cached_in_the_database_per_tenant(rt: Any) ->
                 .where(EnhanceCacheEntry.tenant_uuid == UUID(TEST_TENANT))
             )
     assert left == 0
-
-
-# ───────────────────────────────────────────── 接口：开关 → 入库 → 摘要入口被检索命中
 
 
 async def test_dataset_enhancements_end_to_end(client: Any, rt: Any) -> None:
@@ -276,11 +254,9 @@ async def test_dataset_enhancements_end_to_end(client: Any, rt: Any) -> None:
     )
     assert r.status_code == 200, r.text
     (rec,) = r.json()["records"]
-    # 汇总问题由摘要入口命中，回到挂摘要的分段（自动分段按标题切：整张表和标题在同一段）
     assert [(c["kind"], c["content"]) for c in rec["child_chunks"]] == [("summary", SUMMARY)]
     assert rec["content"].startswith("# 假期") and "| 丧假 | 8 天 |" in rec["content"]
 
-    # 关掉开关只影响之后入库的文档
     r = await client.patch(
         f"/v1/datasets/{ds['id']}", json={"enhancements": {"contextual": False}}, headers=ALICE
     )

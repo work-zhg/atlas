@@ -45,7 +45,6 @@ TABLES = (
     "kb_index_version",
     "kb_metadata_field",
 )
-#: 多租户之前的对象前缀（settings.oss_prefix 的默认值，部署里没改过）
 _LEGACY_PREFIX = "_knowledge"
 
 

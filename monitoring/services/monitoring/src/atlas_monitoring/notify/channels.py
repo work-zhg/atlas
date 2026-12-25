@@ -1,8 +1,3 @@
-"""ChannelService：群机器人和邮箱登记一次，路由里直接选。
-
-★ 群机器人的地址交 KMS 加密存，接口上只给看得出是哪个的尾数：谁拿到地址都能冒充平台发消息。
-"""
-
 from __future__ import annotations
 
 import re
@@ -22,7 +17,6 @@ from .senders import Sender, SendFailed, bot_format_of
 
 __all__ = ["OPS_CHANNEL", "ChannelIn", "ChannelService"]
 
-#: 固定的那个渠道
 OPS_CHANNEL = "运维群"
 MAX_ADDRESSES = 20
 _ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+\Z")
@@ -32,7 +26,6 @@ _ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+\Z")
 class ChannelIn:
     name: str
     kind: ChannelKind
-    #: 群机器人的地址；改名字时不用再填
     url: str | None = None
     addresses: list[str] = field(default_factory=list)
 
@@ -54,7 +47,6 @@ class ChannelService:
         self._kms_key = kms_key
 
     async def ensure_fixed(self) -> None:
-        """运维群那一行：启动时没有就建，几个副本同时起也只有一行。"""
         async with self._sessions() as s, s.begin():
             await s.execute(
                 insert(Channel)
@@ -63,7 +55,6 @@ class ChannelService:
             )
 
     async def all(self) -> list[Channel]:
-        """渠道是人一个个登记的，数量不会大。固定的排最前。"""
         async with self._sessions() as s:
             return [*await s.scalars(select(Channel).order_by(Channel.fixed.desc(), Channel.id))]
 
@@ -93,7 +84,6 @@ class ChannelService:
             await s.delete(row)
 
     async def test(self, channel_uuid: UUID, who: str) -> str | None:
-        """发一条试试，返回没发出去的原因；None = 发出去了。"""
         row = await self._get(channel_uuid)
         try:
             text = f"{who} 在监控告警平台上点了「发送测试」，收到就说明配好了。"

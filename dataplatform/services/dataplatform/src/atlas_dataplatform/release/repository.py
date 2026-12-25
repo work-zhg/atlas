@@ -1,5 +1,3 @@
-"""ReleaseRepository：读写 dp_release、dp_check_result。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -30,7 +28,6 @@ class ReleaseRepository:
         rows: int,
         borrowed_from: date | None,
     ) -> None:
-        """一张表一天一条，重跑覆盖。"""
         now = utcnow()
         values = {
             "run_uuid": run_uuid,
@@ -144,7 +141,6 @@ class ReleaseRepository:
         )
 
     async def latest_complete(self, table_uuids: Sequence[UUID]) -> date | None:
-        """这几张表都发布了的最近一天。"""
         return await self.session.scalar(
             select(Release.biz_date)
             .where(Release.table_uuid.in_(table_uuids))
@@ -161,7 +157,6 @@ class ReleaseRepository:
         return {r.table_uuid: r for r in rows}
 
     async def forget(self, table_uuid: UUID, dates: Sequence[date]) -> None:
-        """过期的块删掉了：这几天不再算发布过。"""
         await self.session.execute(
             delete(Release).where(Release.table_uuid == table_uuid, Release.biz_date.in_(dates))
         )

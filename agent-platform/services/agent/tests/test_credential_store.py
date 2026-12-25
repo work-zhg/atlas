@@ -1,15 +1,3 @@
-"""凭据管理：接口、库、一轮的下发（c4-model/agent/credentials/design-credentials.html）。
-
-    我的凭据    五种类型的添加、占槽冲突、修改、停用、删除；别人看不到；接口里没有原文
-    共享凭据    人人能看、settings:manage 才能改；我的凭据页标出被覆盖的
-    数字员工    归智能体的所有者；左侧菜单、编辑页摘要、「使用共享凭据」开关；归档智能体时清掉
-    主机信任    第一次用时记住（内置站点不连）、取不到就拒绝；复查不一致就暂停、确认后恢复
-    一轮        for_turn：自己的覆盖共享的、三条路、打码、使用记录；Shell 沙箱第一次执行前写 HOME、
-                命令环境、Credential Vault；ToolGovernor 和 CLI 翻译给工具输出打码
-
-取主机公钥换成假的（不连网）；KMS 是 conftest 的 LocalKms；沙箱是 tests/opensandbox_fake.py。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
@@ -51,12 +39,10 @@ HOST = "git.corp.example"
 
 
 def B(name: str) -> dict[str, str]:
-    """常见站点。"""
     return {"source": "builtin", "ref": name}
 
 
 def H(text: str) -> dict[str, str]:
-    """用户填的其他地址。"""
     return {"source": "custom", "ref": text}
 
 
@@ -78,8 +64,6 @@ def _host_line(host: str = HOST) -> str:
 
 
 class FakeScanner:
-    """主机 → known_hosts 行；没登记的主机连不上。可以中途换钥匙（模拟重装 / 冒充）。"""
-
     def __init__(self) -> None:
         self.hosts: dict[str, list[str]] = {}
         self.calls: list[tuple[str, bool]] = []
@@ -125,36 +109,28 @@ async def _add(c: httpx.AsyncClient, owner: str = "me", **body: Any) -> httpx.Re
     return await c.post(f"/v1/credentials?owner={owner}", json=body)
 
 
-# ══════════════════════════════════════════ 我的凭据
-
-
 async def test_my_credentials_lifecycle(
     app: Any, scanner: FakeScanner, fake_user_center: FakeUC
 ) -> None:
     li = fake_user_center.add("li", ["chat:use"])
     zhou = fake_user_center.add("zhou", ["chat:use"])
     async with _client(app, li) as c, _client(app, zhou) as other:
-        # SSH：粘贴的私钥，用于 GitHub（内置，不连）和公司 GitLab（第一次用，连过去记住）
         pem = _pem()
         r = await _add(c, kind="ssh", private_key=pem, sites=[B("github"), H(HOST)])
         assert r.status_code == 201, r.text
         ssh = r.json()
-        # 私钥里没有备注（cryptography 生成的不写）：名称按类型给
         assert ssh["name"] == "ED25519 密钥" and ssh["source"] == "import"
         assert _refs(ssh["sites"]) == [B("github"), H(HOST)]
         assert scanner.calls == [(HOST, False)], "内置站点不连；用户填的地址只连公网"
         assert "PRIVATE KEY" not in r.text and "kms:" not in r.text, "接口里没有原文、密文"
-        # 同一个网站再加一把：占槽冲突，说出被谁占了
         dup = await _add(c, kind="ssh", generate=True, sites=[B("github")])
         assert dup.status_code == 409 and "ED25519 密钥" in dup.json()["message"]
-        # 平台生成：公钥备注「Atlas · 名字」，可以更换
         gen = (await _add(c, kind="ssh", generate=True, sites=[B("gitlab")], name="专用")).json()
         assert gen["public_key"].endswith("Atlas · LI") and gen["source"] == "generate"
         rotated = (await c.post(f"/v1/credentials/{gen['id']}/rotate")).json()
         assert rotated["version"] == 2 and rotated["fingerprint"] != gen["fingerprint"]
         assert (await c.post(f"/v1/credentials/{ssh['id']}/rotate")).status_code == 409
 
-        # 令牌、账号密码、环境变量、文件
         tok = await _add(
             c, kind="token", name="GitHub 令牌", sites=[B("github")], secret="ghp_0123456789abcd"
         )
@@ -183,22 +159,18 @@ async def test_my_credentials_lifecycle(
         assert listed["owner"]["kind"] == "me" and listed["owner"]["count"] == 7
         assert listed["shared"] == []
 
-        # 修改：改名、改网站（重算槽）；原文不填 = 不改
         r = await c.patch(f"/v1/credentials/{tok.json()['id']}", json={"sites": [B("gitlab")]})
         assert r.status_code == 200 and _refs(r.json()["sites"]) == [B("gitlab")]
         assert r.json()["tail"] == "abcd" and r.json()["version"] == 1
         r = await c.patch(f"/v1/credentials/{env['id']}", json={"secret": "新名字"})
         assert r.json()["value"] == "新名字"
-        # 停用 / 启用
         r = await c.patch(f"/v1/credentials/{f['id']}", json={"enabled": False})
         assert r.json()["enabled"] is False
 
-        # 别人看不到、管不了
         assert (await other.get("/v1/credentials?owner=me")).json()["data"] == []
         assert (await other.get(f"/v1/credentials/{ssh['id']}")).status_code == 404
         assert (await other.delete(f"/v1/credentials/{ssh['id']}")).status_code == 404
 
-        # 删除：操作记录留着（带指纹，出事时找得到该去吊销的那一份）
         assert (await c.delete(f"/v1/credentials/{ssh['id']}")).status_code == 204
         async with get_sessionmaker()() as s:
             events = (
@@ -224,9 +196,6 @@ async def test_inspect_ssh_recognizes_the_paste(app: Any, fake_user_center: Fake
         assert pub.status_code == 400 and "公钥" in pub.json()["message"]
 
 
-# ══════════════════════════════════════════ 共享凭据
-
-
 async def test_shared_credentials_are_read_by_all_and_managed_by_admins(
     app: Any, scanner: FakeScanner, fake_user_center: FakeUC
 ) -> None:
@@ -239,7 +208,6 @@ async def test_shared_credentials_are_read_by_all_and_managed_by_admins(
         denied = await _add(z, "shared", kind="env", name="X_Y", secret="v")
         assert denied.status_code == 403
         assert (await z.delete(f"/v1/credentials/{email['id']}")).status_code == 403
-        # 人人能看（只读）；自己有同名的就标出被谁覆盖
         await _add(z, kind="env", name="GIT_AUTHOR_EMAIL", secret="zhou@x")
         mine = (await z.get("/v1/credentials?owner=me")).json()
         shared = {s["name"]: s for s in mine["shared"]}
@@ -248,9 +216,6 @@ async def test_shared_credentials_are_read_by_all_and_managed_by_admins(
         owners = (await z.get("/v1/credential-owners")).json()
         assert owners["shared"]["can_manage"] is False and owners["shared"]["count"] == 2
         assert owners["agents"] == []
-
-
-# ══════════════════════════════════════════ 数字员工
 
 
 async def _employee(c: httpx.AsyncClient) -> str:
@@ -284,12 +249,10 @@ async def test_digital_employee_credentials_belong_to_the_agent_owner(
             c, owner, kind="token", name="Sentry", sites=[H("sentry.x.example")], secret="s1"
         )
         assert r.status_code == 201, r.text
-        # 能用、能改（WRITE）都不够：数字员工的凭据只有所有者能管
         assert (await user.get(f"/v1/credentials?owner={owner}")).status_code == 403
         assert (
             await user.patch(f"/v1/credentials/{r.json()['id']}", json={"enabled": False})
         ).status_code == 403
-        # 我的凭据里没有它
         assert (await c.get("/v1/credentials?owner=me")).json()["data"] == []
         owners = (await c.get("/v1/credential-owners")).json()
         assert [(a["name"], a["count"], a["use_shared"]) for a in owners["agents"]] == [
@@ -297,14 +260,12 @@ async def test_digital_employee_credentials_belong_to_the_agent_owner(
         ]
         assert (await user.get("/v1/credential-owners")).json()["agents"] == []
 
-        # 「使用共享凭据」开关；人没有这个开关
         r = await c.put(f"/v1/credentials/settings?owner={owner}", json={"use_shared": False})
         assert r.status_code == 200 and r.json()["use_shared"] is False
         assert (
             await c.put("/v1/credentials/settings?owner=me", json={"use_shared": False})
         ).status_code == 409
 
-        # 编辑页摘要：看得到就能看；能不能设置看是不是所有者
         summary = (await user.get(f"/v1/agents/{agent}/credential-summary")).json()
         assert summary == {
             "acts_as_itself": True,
@@ -315,7 +276,6 @@ async def test_digital_employee_credentials_belong_to_the_agent_owner(
         }
         assert (await c.get(f"/v1/agents/{agent}/credential-summary")).json()["can_manage"]
 
-        # 归档智能体：名下的凭据一并删掉，记录还在
         assert (await c.delete(f"/v1/agents/{agent}")).status_code == 200
         async with get_sessionmaker()() as s:
             assert (await s.scalars(select(Credential))).all() == []
@@ -359,29 +319,22 @@ async def test_owner_menu_does_not_query_per_employee(
         assert many == one, statements
 
 
-# ══════════════════════════════════════════ 主机信任
-
-
 async def test_ssh_hosts_are_remembered_rechecked_and_confirmed(
     app: Any, scanner: FakeScanner, fake_user_center: FakeUC
 ) -> None:
     li = fake_user_center.add("li", ["chat:use"])
     async with _client(app, li) as c:
-        # 连不上：拒绝添加，告诉用户检查地址
         r = await _add(c, kind="ssh", generate=True, sites=[H("nowhere.example")])
         assert r.status_code == 400 and r.json()["code"] == "SSH_HOST_UNREACHABLE"
-        # 同一台主机的另一个端口是另一台：各记各的
         scanner.hosts[f"[{HOST}]:2222"] = [_host_line(f"[{HOST}]:2222")]
         r = await _add(c, kind="ssh", generate=True, sites=[H(f"{HOST}:2222")], name="a")
         assert r.status_code == 201, r.text
         key = (await _add(c, kind="ssh", generate=True, sites=[H(HOST)], name="b")).json()
         site = key["sites"][0]
         assert site["changed"] is False and len(site["fingerprints"]) == 1
-        # 用过的其他地址出现在可选网站里
         sites = _refs((await c.get("/v1/credential-sites")).json()["data"])
         assert sites[:3] == [B("github"), B("gitlab"), B("gitee")] and H(HOST) in sites
 
-        # 服务器重装了（或者被冒充）：每天复查发现不一样，暂停、等人确认，不自动换
         scanner.hosts[HOST] = [_host_line()]
         checked, changed = await recheck_hosts(get_sessionmaker())
         assert (checked, changed) == (2, 1)
@@ -392,13 +345,9 @@ async def test_ssh_hosts_are_remembered_rechecked_and_confirmed(
         assert r.status_code == 200, r.text
         site = (await c.get(f"/v1/credentials/{key['id']}")).json()["sites"][0]
         assert site["changed"] is False
-        # 没有用于这台主机的密钥的人不能替别人确认
         other = fake_user_center.add("zhou", ["chat:use"])
         async with _client(app, other) as o:
             assert (await o.post(f"/v1/credential-sites/hosts/{HOST}/22/accept")).status_code == 404
-
-
-# ══════════════════════════════════════════ 一轮：取、写、记
 
 
 async def _thread(c: httpx.AsyncClient, *, agent_subject: str = "user") -> Thread:
@@ -423,7 +372,6 @@ async def _thread(c: httpx.AsyncClient, *, agent_subject: str = "user") -> Threa
 
 
 async def test_usage_is_written_in_one_statement_and_throttled() -> None:
-    """一轮用到的凭据一条语句记完；一小时内再取不更新，过了一小时才更新。"""
     root = uuid4()
     items: list[Any] = [
         SimpleNamespace(credential=SimpleNamespace(credential_uuid=uuid4(), version=v))
@@ -472,7 +420,7 @@ async def test_for_turn_merges_own_and_shared_and_records_usage(
         delivery = CredentialDelivery(get_sessionmaker())
         local_kms.calls.clear()
         turn = await delivery.for_turn(thread)
-        assert [op for op, _ in local_kms.calls] == ["decrypt_many"]  # 全部凭据一次解完
+        assert [op for op, _ in local_kms.calls] == ["decrypt_many"]
         env = {k: v.get_secret_value() for k, v in turn.env.vars.items()}
         assert env == {"GIT_AUTHOR_EMAIL": "li@corp", "SENTRY_AUTH_TOKEN": "sntrys_0123456789"}
         assert {f.name for f in turn.home.files} == {
@@ -488,7 +436,6 @@ async def test_for_turn_merges_own_and_shared_and_records_usage(
         assert "sntrys_0123456789" not in redact("x sntrys_0123456789 y")
         assert REDACTED in redact("//npm.corp/:_authToken=npm_secret_0123")
 
-        # 再取一轮：同一条同一版本同一个根会话只一行（自己的 5 条 + 没被覆盖的共享 1 条）
         await delivery.for_turn(thread)
         async with get_sessionmaker()() as s:
             rows = (await s.scalars(select(CredentialUsage))).all()
@@ -496,7 +443,6 @@ async def test_for_turn_merges_own_and_shared_and_records_usage(
         listed = (await c.get("/v1/credentials?owner=me")).json()["data"]
         assert all(x["last_used_at"] for x in listed)
 
-        # 全部停用：下一轮交出空的（沙箱照样整份覆盖 = 清掉），只剩共享的
         for x in listed:
             await c.patch(f"/v1/credentials/{x['id']}", json={"enabled": False})
         turn = await delivery.for_turn(thread)
@@ -579,7 +525,6 @@ async def test_shell_sandbox_writes_credentials_before_the_first_command(
         ["github.com"],
         ["api.github.com"],
     ]
-    # 下一轮全停用了：整份覆盖 = 清掉
     from atlas_agent.credentials.delivery import TurnCredentials
 
     await shell(TurnCredentials()).aexecute("true")
@@ -587,9 +532,6 @@ async def test_shell_sandbox_writes_credentials_before_the_first_command(
     assert sb.vault is None
     out = await shell(TurnCredentials()).aexecute('echo "name=[$GIT_AUTHOR_NAME]"')
     assert "name=[]" in out.output
-
-
-# ══════════════════════════════════════════ 打码：ToolGovernor、CLI 翻译
 
 
 def _mask() -> tuple[SecretMask, str]:

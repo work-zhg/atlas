@@ -1,7 +1,3 @@
-"""知识库经模型管理平台（agent-platform/doc/design/model-design.html 第 9 章）：
-各用途按「类型:编码」取服务级客户端 Key，带着它调模型网关；Key 被重置时 401 → 重取再试。
-对话走网关的通用入口 /universal/v1/messages（Anthropic 格式），向量走 /v1/embeddings。"""
-
 from __future__ import annotations
 
 import json
@@ -30,8 +26,6 @@ EMBEDDING = ("Service", "knowledge-embedding")
 
 
 class FakePlatform:
-    """平台的接口 GET /api/v1/keys/clients/{类型}/{编码}/credential → 状态、原文、可用模型。"""
-
     def __init__(self) -> None:
         self.keys: dict[tuple[str, str], dict[str, Any]] = {}
         self.fetches = 0
@@ -56,7 +50,6 @@ class FakePlatform:
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.fetches += 1
         assert request.headers["x-caller-app"] == "atlas"
-        # 服务 Key 是租户自己的：按当前租户取（conftest 让每个用例都在 TEST_TENANT 里）
         assert request.headers["x-tenant-id"] == TEST_TENANT
         if self.down:
             return httpx.Response(503)
@@ -69,9 +62,6 @@ class FakePlatform:
 
 
 class FakeLiteLLM:
-    """模型网关：只认 valid 里的 Key，别的回 401。对话只有通用入口（Anthropic 格式），
-    回一个思考块 + 一个正文块（会思考的模型就是这样）。"""
-
     def __init__(self, *valid: str) -> None:
         self.valid = set(valid)
         self.seen: list[httpx.Request] = []
@@ -86,7 +76,6 @@ class FakeLiteLLM:
             data = [{"index": i, "embedding": [0.1, 0.2]} for i in range(len(body["input"]))]
             return httpx.Response(200, json={"data": data, "usage": {"total_tokens": 3}})
         if request.url.path != "/universal/v1/messages":
-            # 同格式入口：模型没有 OpenAI 线路时网关就是这样回的
             return httpx.Response(400, json={"error": {"code": "format_unsupported"}})
         content = [{"type": "thinking", "thinking": "先想想"}, {"type": "text", "text": "好"}]
         return httpx.Response(200, json={"content": content, "stop_reason": "end_turn"})
@@ -122,11 +111,9 @@ async def test_chat_calls_litellm_with_the_service_key(
     chat = PlatformChat(
         "http://litellm:4000", keys, CHAT, "chat-a", transport=httpx.MockTransport(litellm.handle)
     )
-    # 平台上还没有这把 Key：抛出，调用方按「LLM 不可用」降级
     with pytest.raises(PlatformUnavailable, match="missing"):
         await chat.complete([{"role": "user", "content": "x"}])
 
-    # 不可用的结果也短缓存：管理员配好之后最多滞后 ttl
     platform.assign(CHAT, ["chat-b"], "sk-chat")
     keys.get(CHAT, fresh=True)
     with pytest.raises(PlatformUnavailable, match="没有分配模型 chat-a"):
@@ -146,8 +133,6 @@ async def test_chat_calls_litellm_with_the_service_key(
 async def test_chat_uses_the_universal_entry_and_respects_thinking(
     platform: FakePlatform, keys: ServiceKeys
 ) -> None:
-    """只有 Anthropic 线路的模型也能用：按 Anthropic 格式发，系统提示词放 system，正文只取 text 块。
-    思考能关的关掉；关不掉的（always_on）max_tokens 加上思考预算，否则正文被挤没。"""
     gateway = FakeLiteLLM("sk-chat")
     thinking = {"opt": "optional", "always": "always_on", "plain": "none"}
     platform.assign(CHAT, list(thinking), "sk-chat", thinking)
@@ -175,16 +160,13 @@ async def test_chat_uses_the_universal_entry_and_respects_thinking(
 
 @pytest.mark.asyncio
 async def test_chat_models_follow_the_system_params(keys: ServiceKeys) -> None:
-    """入库增强、查询理解的模型是系统参数：运营中心改了（LiveParams 改设置），下一次取就是新的。"""
     settings = KnowledgeSettings(chat_client="Service:knowledge-chat")
     chats = PlatformChats("http://gateway", keys, settings)
-    # 没配模型：不做增强、不做查询理解
     assert chats.enrich() is None and chats.query() is None
 
     settings.enrich_model = "chat-a"
     enrich, query = chats.enrich(), chats.query()
     assert enrich is not None and enrich.model == "chat-a"
-    # 查询理解没单独配模型：同入库增强，但不重试、超时短，是另一个客户端
     assert query is not None and query.model == "chat-a" and query is not enrich
 
     settings.query_model = "chat-b"
@@ -205,7 +187,6 @@ async def test_chat_refetches_the_key_after_a_reset(
     )
     assert await chat.complete([{"role": "user", "content": "x"}]) == "好"
 
-    # 管理员重置了 Key：缓存里还是旧的，LiteLLM 回 401 → 重取一次再试
     platform.assign(CHAT, ["chat-a"], "sk-new")
     litellm.valid = {"sk-new"}
     assert await chat.complete([{"role": "user", "content": "x"}]) == "好"
@@ -242,10 +223,8 @@ def test_platform_outage_keeps_the_last_key(platform: FakePlatform, keys: Servic
     assert keys.get(CHAT).key == "sk-chat"
     platform.down = True
     assert keys.get(CHAT, fresh=True).key == "sk-chat"
-    # 从没取到过的：平台不可用就是不可用
     with pytest.raises(PlatformUnavailable):
         keys.get(EMBEDDING)
-    # 短缓存：缓存期内不再请求平台
     platform.down = False
     before = platform.fetches
     keys.get(CHAT)
@@ -267,13 +246,10 @@ async def test_meta_lists_the_models_of_the_service_keys(
     meta = (await client.get("/v1/meta", headers={"X-Uid": "alice"})).json()
     remote = [m["model"] for m in meta["embedding_models"] if m["provider"] == "openai_compatible"]
     assert remote == ["emb-a", "emb-b"]
-    # 重排的 Key 平台上还没有：只列本地模型
     assert [m["provider"] for m in meta["rerank_models"]] == ["fastembed"]
 
 
 class PlatformEmbedding:
-    """模型平台上的向量模型（只看建库选了谁）。"""
-
     provider = "openai_compatible"
     model = "emb-remote"
     dim = 8
@@ -304,9 +280,7 @@ async def test_new_datasets_default_to_the_system_param_model(rt: Any, client: A
         body = {"value": "emb-remote", "expected_version": version}
         r = await client.put(path, **ops_request("PUT", path, body))
         assert r.status_code == 200, r.text
-        # 没指定模型：用系统参数定的模型平台上的模型
         assert await _embedding_of(client, "默认", {}) == ("openai_compatible", "emb-remote")
-        # 指定了的照旧
         picked = await _embedding_of(client, "指定", {"embedding_model": "fake-embedding"})
         assert picked == ("fastembed", "fake-embedding")
     finally:

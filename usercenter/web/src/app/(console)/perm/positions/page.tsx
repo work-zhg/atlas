@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 权限 › 岗位：岗位 = 一组默认角色。把岗位授给人或部门，拿到岗位的人自动拥有它的默认角色。
- */
 import { DataTable, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Form, Input, Modal, Space, Tag } from "antd";

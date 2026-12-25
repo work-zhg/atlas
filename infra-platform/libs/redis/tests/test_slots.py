@@ -1,5 +1,3 @@
-"""全部副本共用的并发名额：每个用例里两份客户端 = 两个副本，Redis 是进程内的假的。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -55,7 +53,6 @@ async def test_full_after_waiting_and_free_again_after_release(
     async with await a.acquire(what, limit=1):
         with pytest.raises(SlotsFull):
             await b.acquire(what, limit=1, wait_s=0.3)
-        # 别的东西、别的企业各算各的；0 = 不限
         async with (
             await b.acquire(what, "other", limit=1),
             await b.acquire(what, tenant=tenant, limit=1),
@@ -78,7 +75,6 @@ async def test_failure_inside_gives_the_slot_back(
 
 
 async def test_long_work_keeps_its_slot(pair: tuple[RedisClient, RedisClient], what: str) -> None:
-    """★ 租约不是工作时长上限：做得比租约久，名额还在。"""
     a, b = (SharedSlots(c, KEYS) for c in pair)
     async with await a.acquire(what, limit=1, lease_s=0.3):
         with pytest.raises(SlotsFull):
@@ -91,7 +87,7 @@ async def test_a_crashed_holder_frees_its_slot_after_the_lease(
     pair: tuple[RedisClient, RedisClient], what: str
 ) -> None:
     a, b = (SharedSlots(c, KEYS) for c in pair)
-    await a.acquire(what, limit=1, lease_s=0.3)  # 没有续期、也没有归还：进程崩了
+    await a.acquire(what, limit=1, lease_s=0.3)
     with pytest.raises(SlotsFull):
         await b.acquire(what, limit=1)
     async with await b.acquire(what, limit=1, wait_s=2.0):
@@ -122,5 +118,5 @@ async def test_redis_down_does_not_block_the_work(what: str) -> None:
                 pass
     finally:
         await down.aclose()
-    async with await SharedSlots(None, KEYS).acquire(what, limit=1):  # 没有配 Redis 的部署
+    async with await SharedSlots(None, KEYS).acquire(what, limit=1):
         pass

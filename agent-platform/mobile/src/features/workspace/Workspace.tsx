@@ -1,11 +1,3 @@
-/**
- * 工作空间（只看）：一个人的全部文件，普通的目录树（同网页 /workspace，不按对话分）。
- *
- * ★ 手机上只看不改：浏览、搜索、预览、分享、保存，以及在文件夹里新建对话；
- *   上传、新建文件夹、重命名、移动、删除留在电脑上。
- * ★ 根目录在侧边菜单里（左上是菜单）；子目录逐层推进来（左上是返回），Android 返回键回上一级。
- * ★ 目录在前；按名称排时数字按数值排，也可以按修改时间。隐藏文件（.atlas 等）不显示。
- */
 import { useNavigation, useRouter } from "expo-router";
 import { DrawerActions } from "expo-router/react-navigation";
 import { Directory, File, Paths } from "expo-file-system";
@@ -29,7 +21,6 @@ interface Entry {
   isDir: boolean;
   size: number;
   time?: string | null;
-  /** 文件夹：里面有几个文件 */
   files?: number;
 }
 
@@ -77,7 +68,6 @@ export function Workspace({ dir }: { dir: string }) {
     }
   };
   const fileUrl = (path: string) => (previewQ.data ? previewFileUrl(previewQ.data.base_url, path) : undefined);
-  /** 文件夹打包下载：走接口（要登录），下到缓存再交给分享面板 */
   const shareZip = async (path: string) => {
     const res = await send(client, "/v1/workspace/zip", { query: { path } });
     const cache = new Directory(Paths.cache, "files");

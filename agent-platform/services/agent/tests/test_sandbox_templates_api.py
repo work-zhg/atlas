@@ -1,8 +1,3 @@
-"""沙箱模板的管理接口（改造计划 B2；c4-model/agent/code-ops.html · RuntimeEnvOps）。
-
-在运营接口里（/ops/v1/sandbox-templates），只给运营中心；提交前校验；修订不生效、发布才生效。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -69,13 +64,12 @@ async def code() -> AsyncIterator[str]:
 async def test_only_the_ops_center_sees_templates(
     client: httpx.AsyncClient, users: dict[str, dict[str, str]]
 ) -> None:
-    admin = users["admin"]  # 租户管理员也不行：模板影响所有租户
+    admin = users["admin"]
     assert (await client.get("/v1/sandbox-templates", headers=admin)).status_code == 404
     assert (await client.get("/ops/v1/sandbox-templates", headers=admin)).status_code == 401
     r = await ops_call(client, "GET", "/ops/v1/sandbox-templates")
     assert r.status_code == 200, r.text
     seeded = {t["code"]: t for t in r.json()}
-    # 迁移 0035 的种子：已发布的第 1 版
     assert {"sbx-strict", "cli", "bench"} <= set(seeded)
     assert seeded["sbx-strict"]["server"] == "sbx"
     assert seeded["sbx-strict"]["published_version"] is not None
@@ -99,7 +93,6 @@ async def test_create_revise_publish(app: FastAPI, client: httpx.AsyncClient, co
     r = await ops_call(client, "PUT", f"{base}/{code}", revised)
     assert r.status_code == 200 and r.json()["version"] == 2
 
-    # 不在集群里：发布报依赖不可用，模板照样能查、能改
     r = await ops_call(client, "POST", f"{base}/{code}/publish")
     assert r.status_code == 503, r.text
 

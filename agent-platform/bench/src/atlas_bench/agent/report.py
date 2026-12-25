@@ -1,13 +1,3 @@
-"""汇总与报告（doc/agent-eval-design.html §10）。
-
-    成功率     每题 k 次的均值 → 题目层面平均；bootstrap（按题重采样）95% 置信区间
-    pass^k     k 次全成功的题目占比；与成功率差距大 = 不稳定
-    配对比较   同一题上两个配置的成功率差（按题配对 bootstrap），区间不含 0 才算显著
-    平台错误   infra_error 不进成功率分母，单列在首页
-
-产出 summary.json + report.md + report.html（与 RAG 评测同一套表格渲染）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +19,6 @@ def _load(run_dir: Path) -> dict[str, list[TrialResult]]:
     out: dict[str, list[TrialResult]] = {}
     for p in sorted((run_dir / "trials").glob("*.jsonl")):
         rows = [TrialResult.model_validate_json(x) for x in p.read_text("utf-8").splitlines() if x]
-        # 续跑时同一 (task, trial) 可能有多行（infra_error 后重跑）：取最后一行
         last: dict[tuple[str, int], TrialResult] = {}
         for r in rows:
             last[(r.task_id, r.trial)] = r
@@ -50,12 +39,10 @@ def _avg(rows: list[TrialResult], key: str) -> float | None:
     return mean(vals) if vals else None
 
 
-#: 需求澄清评测的成对任务（doc/ask-user-question-design.html §12）：同一需求的一句话版与写清楚版
 _AMBIGUOUS, _CLEAR = "ambiguous", "clear"
 
 
 def _clarify(rows: list[TrialResult], tags: dict[str, set[str]]) -> dict[str, Any] | None:
-    """提问率（模糊题里问了的比例）、误问率（清晰题里也问了的比例）与两类题各自的成功率。"""
     amb = [r for r in rows if _AMBIGUOUS in tags.get(r.task_id, set())]
     clr = [r for r in rows if _CLEAR in tags.get(r.task_id, set())]
     if not amb and not clr:
@@ -97,7 +84,6 @@ def summarize(run_dir: Path) -> dict[str, Any]:
         rows = data[v]
         tasks = _per_task(rows)
         ok_rows = [r for r in rows if r.outcome != "infra_error"]
-        # ★ 标了已知缺陷的题现在预期失败：照常进成功率与逐题，但不进硬门槛（单列「已知缺陷」）
         gated = [r for r in rows if not r.known_defect]
         gated_ok = [r for r in ok_rows if not r.known_defect]
         per_task = {t: mean(1.0 if r.passed else 0.0 for r in rs) for t, rs in tasks.items()}
@@ -117,13 +103,11 @@ def summarize(run_dir: Path) -> dict[str, Any]:
             ),
             "trials": len(rows),
             "outcomes": dict(outcomes),
-            # ★ 结果对了、但 run 没有正常结束（失败 / 中断）：成功率看不出来，平台问题会被掩盖
             "abnormal_end": sum(
                 1 for r in ok_rows if r.passed and r.error and r.outcome == "success"
             ),
             "wall_s": mean(r.wall_s for r in ok_rows) if ok_rows else None,
             "total_tokens": _avg(ok_rows, "total_tokens"),
-            # 回归比较用中位数：一次打转（几十步）就能把平均数拉高一半，而那只是一个离群值
             "wall_s_median": median(r.wall_s for r in ok_rows) if ok_rows else None,
             "total_tokens_median": (
                 median(float(r.metrics.get("total_tokens") or 0) for r in ok_rows)
@@ -138,17 +122,15 @@ def summarize(run_dir: Path) -> dict[str, Any]:
             "compactions": _avg(ok_rows, "compactions"),
             "subagent_calls": _avg(ok_rows, "subagent_calls"),
             "clarify": _clarify(ok_rows, tags),
-            # ★ 硬门槛（doc/agent-platform-eval-plan.html §8）：平台错误、沙箱不可用、过程断言
             "platform_errors": sum(1 for r in gated if r.outcome == "platform_error"),
             "retried": sum(1 for r in rows if r.retried),
             "sandbox_unavailable": sum(
                 int(r.metrics.get("sandbox_unavailable") or 0)
                 for r in gated
-                if not r.metrics.get("faults_injected")  # 注入了故障：沙箱出错是用例要的现场
+                if not r.metrics.get("faults_injected")
             ),
             "expect_checked": sum(1 for r in gated_ok if r.expect_ok is not None),
             "expect_failed": sum(1 for r in gated_ok if r.expect_ok is False),
-            # 场景前提没满足（模型没走到要测的路径）：不进硬门槛，但要看得见
             "not_exercised": sum(
                 1
                 for r in ok_rows
@@ -475,7 +457,6 @@ def write_agent_report(run_dir: Path) -> tuple[Path, Path]:
 
 
 def hard_gate_failures(summary: dict[str, Any]) -> list[str]:
-    """硬门槛（doc/agent-platform-eval-plan.html §8.1）：任何一项非零即不通过。"""
     out = []
     for v, x in summary["variants"].items():
         if x.get("platform_errors"):
@@ -487,17 +468,11 @@ def hard_gate_failures(summary: dict[str, Any]) -> list[str]:
     return out
 
 
-#: 回归判定的警告阈值（doc/agent-platform-eval-plan.html §8.2）
 _PASS_K_DROP = 0.10
 _COST_RISE = 0.20
 
 
 def compare_runs(base_dir: Path, new_dir: Path) -> dict[str, Any]:
-    """两次运行按题配对比较（同名配置之间）→ {variants: {名: 结论}, regression: bool}。
-
-    回归   成功率下降，且配对 bootstrap 的 95% 区间不含 0
-    警告   pass^k 下降 ≥ 10 个百分点；token / 耗时的中位数上升 ≥ 20%；不变量断言失败增加
-    """
     base, new = summarize(base_dir), summarize(new_dir)
     out: dict[str, Any] = {"base": str(base_dir), "new": str(new_dir), "variants": {}}
     regression = False

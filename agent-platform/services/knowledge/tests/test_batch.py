@@ -1,5 +1,3 @@
-"""批量操作的成本不随个数增长：数库语句、向量库请求、问用户中心的次数（不许循环调用，2026-12-21）。"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -37,7 +35,6 @@ def _statements() -> Iterator[list[str]]:
 
 @contextmanager
 def _vector_calls(rt: Any) -> Iterator[list[str]]:
-    """数写向量库的请求。"""
     client = rt.vectors._client
     seen: list[str] = []
     names = ("delete", "set_payload", "delete_payload", "batch_update_points", "upsert")
@@ -122,7 +119,6 @@ async def test_deleting_documents_costs_the_same_for_one_and_many(client: Any, r
     assert len(sql) == len(few_sql)
     assert vec == few_vec == ["delete"]
 
-    # 删干净、不误删：库行、子块、向量、文件都只剩留下的那份
     assert await _left(Document, ds) == 1
     assert await _left(Segment, ds) > 0
     async with get_sessionmaker()() as s:
@@ -132,7 +128,6 @@ async def test_deleting_documents_costs_the_same_for_one_and_many(client: Any, r
     collection = next(iter((await rt.vectors._client.get_collections()).collections)).name
     points, _ = await rt.vectors._client.scroll(collection, limit=100)
     assert points and {p.payload["document_uuid"] for p in points} == {keep[0]}
-    # 正在入库的任务会看到暂停标记
     assert await rt.redis.exists(*(f"kb:doc:{d}:paused" for d in many)) == len(many)
 
 
@@ -189,12 +184,10 @@ async def test_searching_many_datasets_asks_the_user_center_once(client: Any, rt
     asked, loaded, retrieval = await search(libraries)
     assert (asked, loaded) == (1, 1)
 
-    # 看检索记录：五个库也只问一次
     rt.perms.calls.clear()
     r = await client.get(f"/v1/retrievals/{retrieval}", headers=ALICE)
     assert r.status_code == 200, r.text
     assert rt.perms.calls["levels"] == 1
-    # 少一个库的权限就不给看
     rt.perms.rows[libraries[3]].clear()
     r = await client.get(f"/v1/retrievals/{retrieval}", headers=ALICE)
     assert r.status_code == 404

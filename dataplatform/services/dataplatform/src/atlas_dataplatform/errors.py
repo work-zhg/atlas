@@ -1,8 +1,3 @@
-"""错误。接口统一翻译为 `{code, message, details, request_id}`（和其他服务同一种格式）。
-
-★ 任务跑失败不是这里的错误：那是一次运行的结果（runs/model.py 的 FailureKind），记进运行表。
-"""
-
 from __future__ import annotations
 
 from atlas_base import AppError
@@ -12,7 +7,7 @@ __all__ = ["CATALOG", "Conflict", "Invalid", "NotFound", "PlatformError", "Unava
 
 
 class PlatformError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
+    pass
 
 
 class Invalid(PlatformError):
@@ -28,16 +23,10 @@ class Conflict(PlatformError):
 
 
 class Unavailable(PlatformError):
-    """依赖不可用：分析库、KMS、报表平台连不上。可以重做。
-
-    ★ 原因照实说：这些接口只给平台的运维人员用，哪一个连不上正是他要知道的。
-    """
-
     status_code = 503
     public = True
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         "BACKFILL_NOT_FOUND": (404, "这次补数据不存在"),

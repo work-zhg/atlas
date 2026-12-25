@@ -1,5 +1,3 @@
-"""组合根：各领域在这里装起来，外部依赖（分析库、Prometheus、Alertmanager、K8s、群机器人）从这里注入。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -84,7 +82,6 @@ class Monitoring:
         sender: Sender | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> Monitoring:
-        """sessions 之后的都可注入（测试）。"""
         sessions = sessions or get_sessionmaker()
         kms = kms or KmsClient.http(settings.kms_url, caller=settings.kms_caller)
         prometheus = prometheus or PrometheusClient(
@@ -147,7 +144,6 @@ class Monitoring:
         await self.kms.aclose()
 
     def export(self) -> None:
-        """查出来的数挂到指标端口上（atlas_servicekit.serve_metrics 开的那个）。"""
         REGISTRY.register(self.board)
         REGISTRY.register(self.notify.board)
 

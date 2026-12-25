@@ -1,8 +1,3 @@
-"""会话列表的 run 状态、智能体卡片的能力摘要（前端按原型改版所需的两处后端字段）。
-
-写库的用例都在最后回滚的事务里做。
-"""
-
 from __future__ import annotations
 
 import uuid
@@ -36,7 +31,6 @@ async def test_latest_run_state_per_thread_in_rolled_back_tx() -> None:
                 session.add(r)
                 return r
 
-            # 旧的失败 run 不影响：只看最近一个
             run(t_running, "failed", at=now - timedelta(minutes=5))
             run(t_running, "running", at=now)
             run(
@@ -51,7 +45,6 @@ async def test_latest_run_state_per_thread_in_rolled_back_tx() -> None:
                 at=now,
                 waiting={"c1": {"reason": "subagent", "token": "x"}},
             )
-            # 委派出去的子 run 在等审批：父会话也要算「需要我处理」
             run(
                 uuid.uuid4(),
                 "suspended",
@@ -60,7 +53,6 @@ async def test_latest_run_state_per_thread_in_rolled_back_tx() -> None:
                 parent=parent.run_uuid,
             )
             run(t_done, "succeeded", at=now)
-            # ★ 续跑中的 run 还带着上一次挂起的 waiting_on（留到 run 结束才清）—— 不算「需要我处理」
             run(t_resumed, "running", at=now, waiting={"c1": {"reason": "approval", "token": "z"}})
             await session.flush()
 
@@ -126,7 +118,6 @@ def test_agent_summary_exposes_capabilities() -> None:
         {"name": "claude-code", "kind": "cli", "permission_mode": "auto", "placement": "pod"},
         {"name": "searcher", "kind": "native", "permission_mode": None, "placement": None},
     ]
-    # 历史快照没有这些字段也不出错
     bare = AgentVersion(
         agent_version_uuid=uuid.uuid4(),
         agent_uuid=agent.agent_uuid,
@@ -138,7 +129,6 @@ def test_agent_summary_exposes_capabilities() -> None:
 
 
 async def test_activity_of_threads_in_rolled_back_tx() -> None:
-    """会话 Pod 闲置回收：几个会话一条语句，挂起也算没结束，没有 run 的不在结果里。"""
     now = datetime.now(UTC)
     busy, idle, waiting, empty = (uuid.uuid4() for _ in range(4))
     async with get_sessionmaker()() as session:

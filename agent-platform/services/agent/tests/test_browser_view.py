@@ -1,11 +1,3 @@
-"""浏览器 · 画面（c4-model/agent/browser/code-browser-view.html）。
-
-转发      两边原样转发二进制帧；客户端要的子协议交给画面服务，接受它选的那个；带上画面口令
-关闭      画面那边断了、沙箱不在了、画面服务连不上：带着原因关掉客户端
-保活      连着画面时给沙箱记活动
-核对      只给会话的创建人；浏览器没在运行不给看（不为看画面建沙箱）
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,8 +35,6 @@ TARGET = ViewTarget(uuid7(), 6080, {"Authorization": "Basic abc"}, "slot2")
 
 
 class Upstream:
-    """画面服务的替身：把收到的帧加上前缀回过去；close_after 帧之后自己断开。"""
-
     subprotocol = "binary"
 
     def __init__(self, close_after: int | None = None) -> None:
@@ -93,7 +83,7 @@ def _client(channels: Channels) -> TestClient:
     @app.websocket("/view")
     async def view(ws: WebSocket) -> None:
         live = LiveView(
-            None,  # type: ignore[arg-type]  # 核对另测
+            None,  # type: ignore[arg-type]
             channels,  # type: ignore[arg-type]
             keep_alive=ViewKeepAlive(channels, interval_s=0.01),  # type: ignore[arg-type]
         )
@@ -112,7 +102,7 @@ def test_frames_are_relayed_both_ways_with_the_view_key() -> None:
         assert ws.receive_bytes() == b"echo:more"
     [opened] = channels.opened
     assert opened["sandbox"] == TARGET.sandbox_uuid and opened["port"] == 6080
-    assert opened["path"] == "/websockify?token=slot2"  # 只连这个对话那一块屏幕
+    assert opened["path"] == "/websockify?token=slot2"
     assert opened["headers"] == {"Authorization": "Basic abc"}
     assert opened["subprotocols"] == ["binary"]
     assert TARGET.sandbox_uuid in channels.kept
@@ -154,8 +144,6 @@ class Hosts:
 
 
 class Daemon:
-    """守护的替身：记下问的是哪个对话；token=None 表示这个对话还没用过浏览器。"""
-
     def __init__(self, token: str | None = "slot1", error: Exception | None = None) -> None:
         self.token = token
         self.error = error
@@ -189,7 +177,6 @@ async def test_access_only_for_the_creator_with_a_running_browser() -> None:
         assert target == ViewTarget(
             ref.sandbox_uuid, 6080, keys.auth_header(ref.sandbox_uuid), "slot1"
         )
-        # 没有根会话的会话，对话就是它自己：按它问屏幕的哪一块
         assert daemon.asked == [str(thread_id)]
         with pytest.raises(ViewDenied) as denied:
             await access(Hosts(ref)).check(session, uuid7(), thread_id)

@@ -1,18 +1,3 @@
-"""平台服务用哪个模型（模型管理方案设计第 9 章）：会话标题、记忆补记、自动模式判断器
-这类不属于某个智能体的调用。
-
-    配置   service_model 表：每种用途一行 = 模型管理平台上的哪把客户端 Key（类型 + 编码）
-           + 其中哪个模型。
-           ★ 事先在平台上建好 Key、分配模型（管理员在页面上建，或平台的命令行 client-key ensure），
-             再在这里配（管理接口 /v1/service-models 或命令行 service-model set）
-    取用   ModelResolver.for_purpose（model_access.py）：读配置（进程内短时缓存）→ 问平台要这把
-        Key（平台不可用沿用上次的）→
-           模型在 Key 的可用模型里 → 模型网关 + Key 的端点
-
-★ 平台功能出问题不该影响对话：取不到就返回 None，调用方降级（标题用问题截断、补记下次再做），
-  原因记日志。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -54,13 +39,10 @@ __all__ = [
 @dataclass(frozen=True)
 class Purpose:
     name: str
-    #: 在页面上给它选模型时，用模型管理平台上哪把「平台服务」客户端 Key（没有就按这个编码建）
     client_code: str
-    #: 没配的时候这个功能怎么降级（给管理员看）
     without: str
 
 
-#: 用途 → 名称、Key 编码、没配会怎样。加一种用途只改这里，页面按接口返回的显示
 PURPOSES: dict[str, Purpose] = {
     "title": Purpose("会话标题", "session-title", "标题用第一句话截断"),
     "memory_backfill": Purpose("记忆补记", "memory-backfill", "对话里没记下的偏好不会补记"),
@@ -68,7 +50,6 @@ PURPOSES: dict[str, Purpose] = {
         "自动模式判断器", "approval-judge", "自动模式下要判断的操作一律转人工确认"
     ),
 }
-#: 平台服务的客户端 Key 在模型管理平台上的类型
 SERVICE_CLIENT_TYPE = "Service"
 
 
@@ -88,14 +69,12 @@ def binding_problem(key: ClientKey | None, binding: ServiceModel) -> str | None:
 class ServiceModelView:
     purpose: str
     name: str
-    #: 没配会怎样；在页面上配的时候用哪把 Key
     without: str
     default_client_type: str
     default_client_code: str
     client_type: str | None
     client_code: str | None
     model: str | None
-    #: 现在能不能用；不能用的原因
     ready: bool
     problem: str | None
 
@@ -121,8 +100,6 @@ def _view(
 
 
 class ServiceModelService:
-    """管理接口与命令行：列出、设置、清除。设置、清除在调用方提交之后通知各副本。"""
-
     def __init__(self, session: AsyncSession, settings: Settings, notices: Notices) -> None:
         self._s = session
         self._repo = ServiceModelRepository(session)
@@ -163,10 +140,6 @@ class ServiceModelService:
         model: str,
         actor: UUID | None,
     ) -> builtins.list[ServiceModelView]:
-        """这几个用途都用这把 Key 的这个模型。
-
-        ★ 要求平台上已经有这把 Key、并分配了这个模型：配错了当场报，不等到用时才发现。
-        """
         for purpose in purposes:
             if purpose not in PURPOSES:
                 raise InvalidReference(f"不认识的用途：{purpose}", purpose=purpose)

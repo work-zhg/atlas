@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 根密钥：左边是来源和文件里的每把根密钥各包着几份材料；右边是换根四步，当前做到哪一步。
- * 只有第 3 步（重新包材料）在页面上点（「全部密钥」Owner），其余是运维在 Secret 和部署上做。
- * 旧根密钥包着 0 份时提示「可以从 Secret 里去掉」；库里有材料、文件里却没有那把根密钥时标红。
- */
 import { DataTable, ErrorBox, Icon, PageHead } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Modal, Tag } from "antd";
@@ -36,7 +31,6 @@ export default function RootPage() {
   const old = (s?.roots ?? []).filter((r) => !r.current);
   const oldMaterials = old.reduce((n, r) => n + r.materials, 0);
   const missing = (s?.roots ?? []).filter((r) => r.missing && r.materials > 0);
-  // 换根做到哪一步：文件里只有一把 → 平时；有旧的还包着材料 → 第 3 步；旧的都 0 份 → 第 4 步
   const step = !s || s.roots.length <= 1 ? 0 : oldMaterials > 0 ? 3 : 4;
 
   return (

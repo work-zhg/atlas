@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 知识库详情：文档 / 召回测试 / 设置（doc/atlas-rag-design.html §13）。知识库属于一个知识集。
- * 上传抽屉：选文件 → 分段规则（预览）→ 提交后后台入库，列表轮询进度；也用它对单个文档重新分段。
- */
 import {
   DataTable,
   errorText,
@@ -80,12 +76,10 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
   const set = useKnowledgeSet(ds?.set_id ?? "");
   const [tab, setTab] = useState("documents");
   const [sharing, setSharing] = useState(false);
-  // 新建知识库后直接上传文档（SetPage 跳过来时带 ?upload=1）
   const [uploading, setUploading] = useState(false);
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).get("upload")) return;
     setUploading(true);
-    // 只在刚建完时打开一次：刷新不再弹出
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
@@ -142,15 +136,12 @@ export function DatasetPage({ datasetId }: { datasetId: string }) {
   );
 }
 
-// ═══════════════════════════════════════════════ 文档
-
 function DocumentsTab({ ds }: { ds: Dataset }) {
   const { message, modal } = App.useApp();
   const [typed, setTyped] = useState("");
   const keyword = useDebounced(typed.trim(), 300) || undefined;
   const [status, setStatus] = useState<DocumentFilter>();
   const { page, pagination } = usePaging(`${keyword}|${status}`);
-  // 重新分段的那份文档
   const [redo, setRedo] = useState<KbDocument>();
   const [selected, setSelected] = useState<string[]>([]);
   const docs = useDocuments(ds.id, { page, keyword, status });
@@ -309,8 +300,6 @@ function DocumentsTab({ ds }: { ds: Dataset }) {
   );
 }
 
-// ═══════════════════════════════════════════════ 上传
-
 function UploadDrawer({
   ds,
   open,
@@ -319,14 +308,12 @@ function UploadDrawer({
 }: {
   ds: Dataset;
   open: boolean;
-  /** 给了 = 对这份文档重新分段（用原文件，不用选） */
   redo?: KbDocument;
   onClose: () => void;
 }) {
   const { message, modal } = App.useApp();
   const meta = useKbMeta();
   const [files, setFiles] = useState<File[]>([]);
-  // 自动 = 按文档结构切（有标题、条款按它们切，没有就按段落）；自定义 = 自己定长度、分隔符
   const [mode, setMode] = useState<"automatic" | "custom">("automatic");
   const [rules, setRules] = useState<ProcessRules>();
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof kbApi.estimate>>>();
@@ -337,7 +324,6 @@ function UploadDrawer({
   );
   const resegment = useKbMutation((rule: ProcessRuleIn) => kbApi.resegment(ds.id, redo!.id, rule));
   const hierarchical = ds.doc_form === "hierarchical_model";
-  // 自定义的起点：父子分段用默认规则；通用分段用分隔符切
   const effective: ProcessRules | undefined =
     rules ??
     (hierarchical
@@ -368,7 +354,6 @@ function UploadDrawer({
     }
   }
 
-  // 内容和库里已有的完全相同：只提示，删不删由上传的人定（两份都在时检索会白占一个名额）
   function warnDuplicates(hints: DuplicateHint[]) {
     modal.warning({
       title: "这些文档和库里已有的内容完全相同",
@@ -388,7 +373,6 @@ function UploadDrawer({
     });
   }
 
-  // 名字只差年份、年份更新的：问是不是新版本。不设的话旧版一直是当前版本，检索时常排在新版前面
   function askSupersede(hints: VersionHint[]) {
     modal.confirm({
       title: "这些文档像是已有文档的新版本",
@@ -426,7 +410,6 @@ function UploadDrawer({
       } else {
         if (!files.length) return message.warning("先选择文件");
         const form = new FormData();
-        // 从文件夹选的带上相对路径（docs/README.md）：同名文件在列表里分得清
         files.forEach((f) => form.append("files", f, pathOf(f)));
         form.append("doc_form", ds.doc_form);
         form.append("process_rule", JSON.stringify(processRule()));
@@ -467,7 +450,6 @@ function UploadDrawer({
     );
   };
 
-  /** 按章节：节怎么切、按几级标题、一节最长、用来匹配的小段最长 */
   const sectionForm = () => {
     if (!effective) return null;
     const st = effective.structure ?? meta.data?.hierarchical_default_rules.structure;
@@ -593,7 +575,6 @@ function UploadDrawer({
             {Math.round((meta.data?.upload_max_bytes ?? 0) / 1024 / 1024)}MB
           </p>
         </Upload.Dragger>
-        {/* 整个文件夹：保留相对路径，文件夹里不支持的格式跳过 */}
         <Upload
           directory
           showUploadList={false}
@@ -685,8 +666,6 @@ function UploadDrawer({
   );
 }
 
-// ═══════════════════════════════════════════════ 召回测试
-
 function HitTestingTab({ ds }: { ds: Dataset }) {
   const { message } = App.useApp();
   const [query, setQuery] = useState("");
@@ -695,7 +674,6 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
   const hit = useKbMutation(() => kbApi.hitTesting(ds.id, query, cfg));
   const history = useQueries(ds.id);
   const [view, setView] = useState<"records" | "funnel">("records");
-  // 「最近检索」里点开的那次检索的过程
   const [opened, setOpened] = useState<string>();
 
   async function run() {
@@ -807,7 +785,6 @@ function HitTestingTab({ ds }: { ds: Dataset }) {
   );
 }
 
-/** 检索设置（召回测试与设置页共用） */
 function RetrievalForm({
   value,
   onChange,
@@ -817,7 +794,6 @@ function RetrievalForm({
   value: RetrievalConfig;
   onChange: (v: RetrievalConfig) => void;
   compact?: boolean;
-  /** 设置页不给：智能体每次带回几段由所属知识集定 */
   hideTopK?: boolean;
 }) {
   const meta = useKbMeta();
@@ -912,8 +888,6 @@ function RetrievalForm({
   );
 }
 
-// ═══════════════════════════════════════════════ 设置
-
 function SettingsTab({ ds }: { ds: Dataset }) {
   const { message, modal } = App.useApp();
   const router = useRouter();
@@ -923,13 +897,11 @@ function SettingsTab({ ds }: { ds: Dataset }) {
   const save = useKbMutation((body: Record<string, unknown>) => kbApi.updateDataset(ds.id, body));
   const del = useKbMutation(() => kbApi.deleteDataset(ds.id));
   const readOnly = !ds.can_write;
-  // 只能移到自己维护的知识集（还要是这个库的所有者）
   const movable = (sets.data?.data ?? []).filter((x) => x.can_manage || x.id === ds.set_id);
 
   async function submit() {
     const v = await form.validateFields();
     const body: Record<string, unknown> = { ...v, retrieval_config: cfg };
-    // 可见性、所属知识集只有所有者能改；没改就不提交
     if (v.visibility === ds.visibility) delete body.visibility;
     if (v.set_id === ds.set_id) delete body.set_id;
     try {
@@ -1035,7 +1007,6 @@ function SettingsTab({ ds }: { ds: Dataset }) {
   );
 }
 
-/** 上传时的文件名：从文件夹选的带相对路径 */
 function pathOf(f: File): string {
   return f.webkitRelativePath || f.name;
 }

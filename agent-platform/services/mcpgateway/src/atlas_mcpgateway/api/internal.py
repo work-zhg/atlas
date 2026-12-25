@@ -1,22 +1,3 @@
-"""给应用（Atlas）的内部接口。网关（nginx）一律 404，内网免令牌。
-
-    GET    /internal/metadata?names              服务、工具定义（Atlas 缓存，装配时不连网）。
-                          不给 names = 本租户的全部（智能体配置里能选的）；给了 names = 这几个，
-                          平台服务也算（业务应用建会话时附带的）
-    POST   /internal/client-keys                 申请智能体 Key（按类型 + 编码幂等）
-    GET    /internal/client-keys?client_type&client_code
-                          状态、Key 原文（正常时）、这把 Key 此刻能用的服务和工具
-    PATCH  /internal/client-keys                 改名（智能体改名时同步）
-    DELETE /internal/client-keys?client_type&client_code
-                                                 删除（智能体删除时）：用户中心里的主体一并停用
-    PUT    /internal/services/{name}             开通新租户时替租户登记服务（Atlas 按它的配置
-                                                 setup.mcp_services）；已有就跳过，不改它
-
-★ 只有客户端类型的所属应用能调（keys/policy.py，按请求头 X-Caller-App）；登记服务只认
-  系统参数 provision.apps 里的应用。
-★ 「能用的服务和工具」和数据面判权用同一份缓存：编辑器里看到的和运行时一致。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated
@@ -42,10 +23,8 @@ from .schemas import (
 )
 from .views import metadata_out
 
-# ★ 应用替自己的租户调：同样先核对、进入租户（deps.verified_tenant）
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(verified_tenant)])
 
-#: 缺了按「未知应用」处理（403），不回 422
 CallerApp = Annotated[str, Header(alias="X-Caller-App")]
 
 
@@ -68,7 +47,6 @@ async def metadata(
 async def _view(
     key: ApiKey, keys: ApiKeys, catalog: ServiceCatalog, authz: Authorization
 ) -> InternalClientKeyOut:
-    """Key 原文，加上此刻能用的服务和工具：API Key、授权、服务目录三者拼起来。"""
     out = InternalClientKeyOut(
         client_type=str(key.client_type),
         client_code=str(key.client_code),
@@ -78,8 +56,6 @@ async def _view(
     )
     if out.status is not KeyStatus.ACTIVE:
         return out
-    # ★ 和数据面一样：查 Key 的权限时 X-Auth-Uid = Key 的主体。
-    #   用户中心不可用、缓存又过期时抛 Unavailable（503）：Atlas 当作这一轮 MCP 不可用
     subject = str(key.subject_uid)
     use_outbound({"X-Uid": subject, "X-Auth-Uid": subject})
     granted = await authz.access_of(subject)
@@ -92,7 +68,6 @@ async def _view(
             if not granted.touches(svc.name):
                 continue
             tools = [t for t in tools if granted.allows(svc.name, t)]
-        # ★ 工具可以是空的（都被停用了）：服务照样列出，Atlas 据此说「工具不可用」而不是「没授权」
         servers.append(UsableServiceOut(name=svc.name, tools=tools))
     out.key, out.servers = await keys.reveal(key), servers
     return out

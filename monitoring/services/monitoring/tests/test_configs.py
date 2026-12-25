@@ -1,5 +1,3 @@
-"""告警配置：没填对的说在哪一处、草稿、试运行、和上一版比改了什么。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -138,7 +136,6 @@ async def test_preview_of_promql(world: World) -> None:
     empty = await world.m.configs.preview(d, [])
     assert empty.problems == [], "没查到数时看不出有哪些标签，不算错"
     world.prometheus.answers[query] = [({"model": "A"}, 9), ({"model": "B"}, float("inf"))]
-    # 连着 15 分钟的一段够长，单独一个点的不够
     world.prometheus.past = [600, 900, 1200, 1500, 86400]
     found = await world.m.configs.preview(d, [], backtest=True)
     assert (found.rules[0].firing, found.rules[0].past_week) == ([0, 1], 1)

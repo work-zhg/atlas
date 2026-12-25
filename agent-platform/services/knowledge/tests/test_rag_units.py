@@ -1,5 +1,3 @@
-"""纯计算部分：切分、清洗、索引处理器、解析器、重排。"""
-
 from __future__ import annotations
 
 import io
@@ -22,7 +20,6 @@ def test_splitter_respects_size_and_overlap() -> None:
     chunks = sp.split_text(text)
     assert len(chunks) > 10
     assert all(len(c) <= 100 for c in chunks)
-    # 相邻块有重叠
     assert any(chunks[i][-10:] in chunks[i + 1] for i in range(len(chunks) - 1))
 
 
@@ -32,7 +29,6 @@ def test_splitter_fixed_separator_first() -> None:
 
 
 def test_splitter_literal_separator_not_regex() -> None:
-    # ". " 不能被当成正则「任意字符 + 空格」
     sp = RecursiveSplitter(chunk_size=12, fixed_separator="", separators=[". ", ""])
     out = sp.split_text("ab cd ef gh. ij kl mn op")
     assert out[0].startswith("ab cd ef gh")
@@ -145,8 +141,6 @@ def test_reorder() -> None:
 
 
 async def test_collection_created_by_another_worker_meanwhile() -> None:
-    """新库的头两篇同时入库：查的时候还没有 collection，建的时候别的进程刚建好 → 当作已存在
-    （原先 409，那篇文档入库失败；多人验证 2026-12-14 #4）。"""
     from atlas_knowledge.index.vdb.qdrant import QdrantStore
     from qdrant_client import AsyncQdrantClient
 
@@ -157,14 +151,14 @@ async def test_collection_created_by_another_worker_meanwhile() -> None:
 
     async def stale_exists(name: str) -> bool:
         nonlocal seen_absent
-        if not seen_absent:  # 第一次查：别的进程还没建完
+        if not seen_absent:
             seen_absent = True
             return False
         return await AsyncQdrantClient.collection_exists(client, name)
 
     client.collection_exists = stale_exists  # type: ignore[method-assign]
     assert await late.create(8) is False
-    with pytest.raises(RuntimeError):  # 建失败且确实没有 collection：照常抛
+    with pytest.raises(RuntimeError):
         await QdrantStore(_Broken(), "kb_none").create(8)
     await client.close()
 
@@ -177,16 +171,13 @@ class _Broken:
         raise RuntimeError("qdrant down")
 
 
-# ───────────────────────────────────────────── 多知识集压测 / 分段与检索评估（2026-12-15）的修复
-
-
 def test_breaker_opens_after_consecutive_failures_and_cools_down() -> None:
     from atlas_knowledge.models.llm import Breaker
 
     now = [0.0]
     b = Breaker(threshold=2, cooldown_s=60, clock=lambda: now[0])
     b.failed()
-    b.succeeded()  # 成功清零：不连续的失败不熔断
+    b.succeeded()
     b.failed()
     assert not b.is_open
     b.failed()
@@ -198,7 +189,6 @@ def test_breaker_opens_after_consecutive_failures_and_cools_down() -> None:
 
 
 async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> None:
-    """建议门槛是系统参数（模型名 → 门槛）：换模型、重新校准不用发版（Demo 式代码排查 #3）。"""
     from atlas_knowledge.dataset.retrieval_config import (
         HYBRID_THRESHOLDS,
         SEMANTIC_THRESHOLDS,
@@ -220,10 +210,8 @@ async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> Non
     assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.42)
     cfg = RetrievalConfig.for_new_dataset({"search_method": "semantic_search"}, suggested=bge)
     assert (cfg["score_threshold_enabled"], cfg["score_threshold"]) == (True, 0.55)
-    # 调用方给了门槛开关：按调用方的
     cfg = RetrievalConfig.for_new_dataset({"score_threshold_enabled": False}, suggested=bge)
     assert cfg["score_threshold_enabled"] is False
-    # 没校准过的模型、只校准了语义的模型（混合不开）、关键词检索：不开门槛
     other = RetrievalConfig.for_new_dataset(
         None, suggested=await suggested_thresholds(builtin, "fake-embedding")
     )
@@ -233,7 +221,6 @@ async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> Non
     assert not RetrievalConfig.for_new_dataset(None, suggested=q4b)["score_threshold_enabled"]
     ft = RetrievalConfig.for_new_dataset({"search_method": "full_text_search"}, suggested=bge)
     assert not ft["score_threshold_enabled"]
-    # 运营登记了新模型的校准结果：马上生效
     ops = Config(
         **{
             SEMANTIC_THRESHOLDS.name: {"new-embed": 0.6},
@@ -267,14 +254,11 @@ def test_markdown_frontmatter_and_html_comments() -> None:
     assert "head:" not in text and "keywords" not in text and "markdownlint" not in text
     assert "@include" not in text and "池化技术很常见。" in text
     assert "<!-- 代码里的注释留着 -->" in text
-    # 没有 frontmatter、或者只是正文里的分隔线：原样
     plain = ParserRouter.parse("a.md", "正文\n\n---\n\n不是 frontmatter\n---\n".encode())
     assert "title" not in plain.meta and plain.blocks[0].text.startswith("正文")
 
 
 class _FakeQdrant:
-    """只实现检索用到的两个方法；按脚本先抛错再返回。"""
-
     def __init__(self, errors: list[Exception], exists: bool = True) -> None:
         self.errors = errors
         self.exists = exists
@@ -309,12 +293,10 @@ async def test_vector_reads_retry_once_cache_existence_and_treat_404_as_empty() 
     await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
     assert client.exists_calls == 1, "确认存在过就不再问"
 
-    # 连续两次读断：抛出（应用层回 503）
     client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("x"))] * 2)
     with pytest.raises(ResponseHandlingException):
         await QdrantStore(client, "kb_b", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
 
-    # 别的进程删了 collection：404 当空结果，并从缓存里去掉
     gone = UnexpectedResponse(404, "Not Found", b"{}", httpx.Headers())
     client = _FakeQdrant([gone])
     assert await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]

@@ -1,15 +1,3 @@
-"""控制连接（c4-model/agent/connector/code-connector-link.html）。
-
-    Connector      保持一条连接：断了退避重连（不设上限），被拒才停
-    ControlLink    其中一条连接：连上先发报告，收到开通道的帧交给 ChannelRouter
-    ReportBuilder  连上时的报告：系统、版本、装了哪些 CLI、本机策略、本机浏览器
-    ChannelRouter  按通道类型分发：会话流 → 本机会话，文件流 → 本机文件，
-                   浏览器请求、画面流 → 本机浏览器
-
-★ 连接只由电脑发起：电脑在路由器、防火墙后面，平台连不进来；访问 HTTPS 入口几乎处处可行。
-★ 遵守系统的代理设置（websockets 默认读系统代理）：公司网络常常只能经代理出网。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -48,7 +36,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: 网关的关闭码：这些说明重连也没用，停下来请人处理
 FATAL = {
     4401: "设备令牌无效或设备已吊销：请在网页上重新获取配对码，运行 atlas-connect pair",
     4426: "连接器版本太旧：请升级（atlas-connect upgrade）",
@@ -57,14 +44,10 @@ FATAL = {
 
 
 class Fatal(Exception):
-    """被网关拒绝：重连也没用。"""
+    pass
 
 
 def gateway_url(server: str) -> str:
-    """平台地址 → 设备网关的地址（公网入口 + /device，经 API 网关）。
-
-    开发时可以用 --gateway 直接给网关地址。旧版连接器连的 /device-api 网关还认（过渡期的旧名字）。
-    """
     return server.rstrip("/") + "/device"
 
 
@@ -98,7 +81,6 @@ class ReportBuilder:
             "connector_version": __version__,
             "clis": clis,
             "policy": self._policy.summary(),
-            # 浏览器组件装没装、版本、在不在跑、本机允许查看画面吗（平台据此判断能不能用浏览器）
             **({"browser": self._browser()} if self._browser is not None else {}),
         }
 
@@ -113,7 +95,6 @@ def _version_of(command: tuple[str, ...]) -> str | None:
 
 
 def pair(gateway: str, code: str, report: dict[str, Any]) -> DeviceCredential:
-    """用配对码换设备令牌。失败抛 Fatal（码不对、过期）或 ConnectionError（连不上）。"""
     gw = gateway.rstrip("/")
     body = json.dumps({"code": code.strip().upper(), "report": report}).encode()
     req = urllib.request.Request(
@@ -134,15 +115,11 @@ def pair(gateway: str, code: str, report: dict[str, Any]) -> DeviceCredential:
     )
 
 
-#: 网关这一个实例要停了（uvicorn 停机时关 WebSocket 用的码）：别的实例还在，马上能连
 GATEWAY_LEAVING = 1012
 
 
 class Backoff:
-    """0.5 秒起翻倍、上限 30 秒、带抖动，不设总时限。"""
-
     MAX_S = 30.0
-    #: 网关停机时，它上面的全部设备同时断开：分散在这么久之内重连，不一起涌到剩下的实例上
     SPREAD_S = 5.0
 
     def __init__(self) -> None:
@@ -154,7 +131,6 @@ class Backoff:
         return delay
 
     def spread(self) -> float:
-        """网关实例停机后第一次重连等多久。"""
         return random.uniform(0, self.SPREAD_S)
 
     def reset(self) -> None:
@@ -182,8 +158,6 @@ OnChannel = Callable[[Channel], Awaitable[None]]
 
 
 class ChannelRouter:
-    """按通道类型分发。新增一种通道只加一个处理方，连接本身不用改。"""
-
     def __init__(self, handlers: Mapping[str, OnChannel | None]) -> None:
         self._handlers = {kind: h for kind, h in handlers.items() if h is not None}
 
@@ -196,11 +170,6 @@ class ChannelRouter:
 
 
 class ControlLink:
-    """和设备网关的一条连接：连上先发报告，收到开通道的帧交给 ChannelRouter。
-
-    ★ 连接断了，上面的通道全部关闭；bridge 不受影响，照常运行，等重连后再接上。
-    """
-
     def __init__(
         self, cred: DeviceCredential, report: ReportBuilder, router: ChannelRouter
     ) -> None:
@@ -210,7 +179,6 @@ class ControlLink:
         self._ws: ClientConnection | None = None
 
     async def run(self, on_online: Callable[[], None]) -> int | None:
-        """连上、一直到断开。→ 对端给的关闭码；重连也没用的抛 Fatal。"""
         url = _ws(self._cred.gateway) + "/connect"
         ws = await connect(
             url,
@@ -255,11 +223,6 @@ class ControlLink:
 
 
 class Connector:
-    """保持一条 ControlLink：断了退避重连（不设上限），被拒才停。
-
-    state：connecting / online / backoff / stopped。
-    """
-
     def __init__(
         self,
         cred: DeviceCredential,
@@ -280,7 +243,6 @@ class Connector:
         self.connected_at: float | None = None
 
     async def run(self) -> None:
-        """连上、保持；断了退避重连。被拒抛 Fatal；stop() 后返回。"""
         while not self._stopping:
             self.state = "connecting"
             code = None

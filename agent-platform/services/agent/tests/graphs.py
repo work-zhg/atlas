@@ -1,10 +1,3 @@
-"""测试用的装配捷径 —— 走真实的 GraphBuilder，不 mock。
-
-engine 的 agent.py 防腐层删除之后，spec → 图的装配住在 server
-（executor/build.py）。测试从这里走同一条路径：装配策略被测到的
-是真的，不是测试自己拼的一份。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -29,9 +22,6 @@ __all__ = ["build_graph", "context_pipeline", "run_agent", "run_to_end"]
 
 
 def build_graph(spec: Any, model: Any, *, context: Any = None, judge: Any = None, **caps: Any):
-    """spec + 模型 + 能力 → 图。context、judge 直接交造好的那一份；extra_tools 即
-    Capabilities.tools。
-    """
     if "extra_tools" in caps:
         caps["tools"] = caps.pop("extra_tools")
     return GraphBuilder.wire(spec, Capabilities(model=model, **caps), context=context, judge=judge)
@@ -58,7 +48,6 @@ def context_pipeline(
     reminders: Reminders | None = None,
     offloader: ResultOffloader | None = None,
 ) -> ContextMiddleware:
-    """按档位工作的完整上下文流水线（压缩开着、知道窗口）—— 与 ContextManager 装的同构。"""
     compactor = Compactor(
         summarizer=summarizer,
         keep_recent_turns=keep_recent_turns,
@@ -104,24 +93,11 @@ def run_agent(
     run_state: Any = None,
     **capabilities: Any,
 ):
-    """spec + model + 能力对象 → TraceEvent 流。
-
-    capabilities 直接透传 build_graph（filesystem / sandbox / approvals /
-    context / skills / extra_tools / subagents）；cancel / clock / titler /
-    transcript / resume 是 runner 的注入点，随 run() 走；waiting_on / decisions 是
-    续跑时交回图的挂起现场（contracts/suspension.py），run_state 是上一段落库的图 state。
-
-    approval_mode：本段的审批模式。生产路径上执行器总会交进来（run.approval_mode 解析后），
-    不传时图按 spec.approval.default_mode 判定。
-
-    history 用 LangChain 消息写（测试好读）；交给 runner 的是存储格式（map_messages，不补悬空 ——
-    和库里一样：挂起时在等的调用本来就是悬空的）。
-    """
     graph = build_graph(spec, model, **capabilities)
     segment = Segment(
         spec=spec,
         input_content=input_content,
-        thread=None,  # type: ignore[arg-type]  # runner 不读会话行
+        thread=None,  # type: ignore[arg-type]
         history=map_messages(list(history)),
         resume=resume,
         base_depth=base_depth,
@@ -150,12 +126,6 @@ async def run_to_end(
     max_segments: int = 5,
     **kw: Any,
 ) -> list[TraceEvent]:
-    """跑一个会派 SubAgent 的 run 直到结束：挂起了就按执行器的方式续跑。
-
-    每段都重新装图（同一个 model / spawner），续跑的入参与执行器一致：消息原样
-    （上一段的 transcript 接在后面）+ waiting_on + decisions（spawner.result 给的结论），
-    事件序号接着上一段往下数。返回各段事件拼起来的完整流。
-    """
     history: list[Any] = [HumanMessage(content=input_content)]
     events: list[TraceEvent] = []
     waiting_on: dict[str, Any] = {}

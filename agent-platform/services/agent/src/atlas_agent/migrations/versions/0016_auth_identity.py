@@ -93,7 +93,6 @@ def upgrade() -> None:
     op.create_index("ix_thread_owner_recent", "thread", ["created_by", "updated_at", "id"])
 
     op.add_column("run", sa.Column("created_by", sa.Uuid(), nullable=True))
-    # 存量 run 的发起人 = 会话所有者（子会话的 created_by 继承自父会话，同样成立）
     op.execute(
         "UPDATE run SET created_by = (SELECT thread.created_by FROM thread "
         "WHERE thread.id = run.thread_id)"

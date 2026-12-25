@@ -1,10 +1,3 @@
-"""按登记文件登记一个服务：部署脚本（命令行 service add）和开通新租户时 Atlas 的内部调用
-（PUT /internal/services/{name}）共用。
-
-登记文件的格式见 deploy/server/mcp-*.yaml：服务的字段，加上 REST / gRPC 转换要挑的工具（tools）。
-★ 已存在就跳过（不改它）：能重做；要改请在管理端上改。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -19,7 +12,6 @@ __all__ = ["add_service"]
 async def add_service(
     catalog: ServiceCatalog, spec: Mapping[str, Any], *, owner: str
 ) -> AnyService | None:
-    """按登记文件登记一个服务（owner 成为所有者）。已存在 → None（不改它）。"""
     if await catalog.find(spec["name"]) is not None:
         return None
     credential = dict(spec.get("credential") or {"type": "none"})

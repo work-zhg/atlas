@@ -1,14 +1,3 @@
-"""账号管理的命令行。部署时由 K8s 任务跑（deploy/services/accounts.yaml）。
-
-python -m atlas_accounts apply              照清单建库、建账号、授权，口令写进 Secret；可以重复跑
-python -m atlas_accounts check              只看不改：和清单不一样的地方（有就退出码 1）
-python -m atlas_accounts rotate report kms  换这几个服务的数据库、Redis、对象存储口令，不停服务
-python -m atlas_accounts rotate --all       全部换一遍（定时任务每季度跑一次）
-python -m atlas_accounts seal               全部服务都换成自己的账号之后：数据库管理员改用随机口令，
-                                            不带账号连 Redis 的只许 PING
-python -m atlas_accounts seal --undo        退回用公用账号的旧版本之前先跑它
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -26,7 +15,6 @@ from .vault import Credential, KubeVault
 
 
 async def _postgres(settings: AccountsSettings) -> PostgresAccounts:
-    """先用正式的管理员口令；还没换过（刚装好）就用初始的。"""
     initial = settings.database_initial_password.get_secret_value()
     await PostgresAccounts(settings.database_url, initial).wait_ready()
     if settings.database_admin_password is not None:

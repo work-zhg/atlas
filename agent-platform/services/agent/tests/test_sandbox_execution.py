@@ -1,16 +1,3 @@
-"""沙箱基座 · 沙箱内执行（改造计划 B3，c4-model/agent/sandbox/code-sandbox-base-execution.html）。
-
-对着假 OpenSandbox 的 execd（真跑 bash）和只实现 access 的假生命周期：
-
-    命令      后台提交 → init 拿到 id；游标读；状态；中断
-    三种错误  SandboxGone（沙箱不在）、CommandGone（execd 的 404 和 400 两种回法合一）、
-              SubmitUnknown（init 之前断开）
-    缓存      地址和令牌在进程内缓存，连不上就作废，下一次重取
-    活动      提交、结束、打开文件各记一次；账本里残留的命令逐个确认，划掉残留不算活动
-    口径      usage 带统计口径
-    文件      上传、下载、大小、递归列出、删除
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,8 +27,6 @@ from tests.opensandbox_fake import FakeOpenSandbox, FakeSandbox
 
 
 class FakeLifecycle:
-    """只实现 access：sandbox_uuid → 假 OpenSandbox 里的一个沙箱。"""
-
     def __init__(self, fake: FakeOpenSandbox) -> None:
         self._fake = fake
         self.boxes: dict[UUID, str] = {}
@@ -127,7 +112,7 @@ async def test_background_command_is_followed_by_cursor_until_exit(
     assert await ledger.running(sid) == {cmd_id}
     out, code = await _until_done(channel, sid, cmd_id)
     assert out == b"hi\nthere\n" and code == 3
-    assert await ledger.running(sid) == set()  # 结束：划掉
+    assert await ledger.running(sid) == set()
 
 
 async def test_unknown_commands_are_command_gone_for_both_status_and_logs(
@@ -135,11 +120,11 @@ async def test_unknown_commands_are_command_gone_for_both_status_and_logs(
 ) -> None:
     sid, sb = lifecycle.add()
     cmd_id = await channel.start(sid, CommandSpec("sleep 30", cwd="/workspace"))
-    fake.restart_execd(sb.id)  # 容器重启：execd 的命令记录全丢
+    fake.restart_execd(sb.id)
     with pytest.raises(CommandGone):
-        await channel.status(sid, cmd_id)  # execd 回 404
+        await channel.status(sid, cmd_id)
     with pytest.raises(CommandGone):
-        await channel.read(sid, cmd_id, 0)  # execd 回 400
+        await channel.read(sid, cmd_id, 0)
 
 
 async def test_a_vanished_sandbox_is_sandbox_gone(
@@ -149,9 +134,9 @@ async def test_a_vanished_sandbox_is_sandbox_gone(
     assert await channel.ping(sid)
     fake.vanish(sb.id)
     with pytest.raises(ExecdUnreachable):
-        await channel.status(sid, "cmd-1")  # 缓存的地址连不上：作废
+        await channel.status(sid, "cmd-1")
     with pytest.raises(SandboxGone):
-        await channel.status(sid, "cmd-1")  # 重取时生命周期说它不在了
+        await channel.status(sid, "cmd-1")
 
 
 async def test_the_address_cache_is_dropped_on_connection_errors(
@@ -161,11 +146,11 @@ async def test_the_address_cache_is_dropped_on_connection_errors(
     cmd_id = await channel.start(sid, CommandSpec("echo ok", cwd="/workspace"))
     assert lifecycle.calls == 1
     await channel.status(sid, cmd_id)
-    assert lifecycle.calls == 1  # 命中缓存
+    assert lifecycle.calls == 1
     fake.break_execd(1)
     with pytest.raises(ExecdUnreachable):
         await channel.status(sid, cmd_id)
-    out, code = await _until_done(channel, sid, cmd_id)  # 同一个 id、同一个游标接着读
+    out, code = await _until_done(channel, sid, cmd_id)
     assert (out, code) == (b"ok\n", 0)
     assert lifecycle.calls == 2
 
@@ -177,7 +162,7 @@ async def test_a_disconnect_before_init_is_submit_unknown(
     fake.drop_init = True
     with pytest.raises(SubmitUnknown):
         await channel.start(sid, CommandSpec("echo maybe", cwd="/workspace"))
-    assert len(sb.commands) == 1  # ★ 命令其实已经开始了：不能重试
+    assert len(sb.commands) == 1
 
 
 async def test_usage_carries_its_scope(
@@ -200,7 +185,7 @@ async def test_activity_confirms_running_commands_and_drops_leftovers_quietly(
     assert act.busy() and act.running == {cmd_id}
 
     await channel.interrupt(sid, cmd_id)
-    await ledger.started(sid, "cmd-left-by-a-crashed-server")  # 进程崩在命令中途留下的
+    await ledger.started(sid, "cmd-left-by-a-crashed-server")
     before = await ledger.last_active(sid)
     await asyncio.sleep(0.05)
     for _ in range(50):
@@ -210,7 +195,7 @@ async def test_activity_confirms_running_commands_and_drops_leftovers_quietly(
         await asyncio.sleep(0.05)
     assert not act.busy()
     assert await ledger.running(sid) == set()
-    assert act.last_active_at == before  # ★ 划掉残留不算活动
+    assert act.last_active_at == before
 
 
 async def test_activity_counts_unanswered_commands_as_running(
@@ -219,7 +204,7 @@ async def test_activity_counts_unanswered_commands_as_running(
     sid, _ = lifecycle.add()
     cmd_id = await channel.start(sid, CommandSpec("sleep 30", cwd="/workspace"))
     fake.break_execd(1)
-    act = await channel.activity(sid)  # 问不到：当它还在跑，宁可晚回收
+    act = await channel.activity(sid)
     assert act.running == {cmd_id}
 
 

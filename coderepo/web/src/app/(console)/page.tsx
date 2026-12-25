@@ -1,6 +1,5 @@
 "use client";
 
-/** 首页：有实例就进第一个的项目页；一个都没有时说明怎么接入。 */
 import { ErrorBox, Icon } from "@atlas/ui";
 import { Button, Spin } from "antd";
 import { useRouter } from "next/navigation";

@@ -1,18 +1,3 @@
-"""运营中心（c4-model/opscenter/）：运营人员与模块权限、租户的开通 / 停用 / 恢复 / 关闭 / 补建、
-系统代理。
-
-
-权限     运营人员是用户中心里系统租户的人（经网关的身份头进来）；按模块授「全部」级别：只读看、
-        读写改、Owner 做不可恢复的；查审计要 ops:audit；普通租户的人进不来；系统租户不能停用、关闭
-开通     第一步在接口里同步跑，临时密码只在响应里；之后按登记顺序调各系统的创建（带上开通时给它
-        填的参数，如份额）；失败退避重试，可以立即重做
-停用     只挡住用户中心的入口，不通知业务系统（它们不知道租户状态）；恢复只放开入口
-关闭     只能关已停用的、企业代码要输对；各系统分批删到没有剩，最后删用户中心里的租户
-补建     新登记的系统：对现有每个租户调一次它的创建
-到期     不另外发起停用：用户中心把到期算作挡住
-代理     只放行白名单（应用目录、份额…）；建租户、创建、删除、挡住只能经租户操作
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +15,6 @@ from sqlalchemy import select, update
 
 
 def test_backoff_stays_at_the_cap_however_often_it_failed() -> None:
-    """卡住的操作会一直重试：失败几万次也按上限等，不能算溢出（那样等于每轮立刻重试）。"""
     assert [backoff(n, rejected=False).total_seconds() for n in (1, 2, 3)] == [10, 20, 40]
     for n in (7, 44, 50_000):
         assert backoff(n, rejected=False) == timedelta(minutes=10)
@@ -62,7 +46,6 @@ async def _settle(world: World, rounds: int = 10) -> None:
 
 
 async def _due_now() -> None:
-    """把退避等待拨到现在（测试不真等）。"""
     async with get_sessionmaker()() as s:
         await s.execute(
             update(OperationStep)
@@ -72,13 +55,9 @@ async def _due_now() -> None:
         await s.commit()
 
 
-# ───────────────────────────── 运营人员与模块权限
-
-
 async def test_without_gateway_identity_is_401_and_other_tenants_are_403(world: World) -> None:
     assert (await Console(world.ops).get("/api/me")).json()["code"] == "NOT_LOGGED_IN"
     await world.ops.state.catalog_sync.run()
-    # 普通租户（default）的人：用户中心的快照是不可访问（运营中心只能开给系统租户）
     from atlas_usercenter.db.models import Tenant
     from atlas_usercenter.db.session import get_sessionmaker as uc_sessions
     from atlas_usercenter.kernel.tenancy import platform_scope
@@ -102,7 +81,6 @@ async def test_module_levels_decide_what_one_can_do(world: World) -> None:
         "OpsBeta": "READ",
     }
     assert me["can_audit"] is False
-    # 甲：能看能改；乙：只能看；租户模块没授 → 连列表都看不到；审计要 ops:audit
     assert (await c.get("/api/systems/alpha/proxy/capacity")).status_code == 200
     some = "00000000-0000-0000-0000-0000000000a1"
     r = await c.send("PUT", f"/api/systems/alpha/proxy/quotas/{some}", {"storage_bytes": 1})
@@ -114,7 +92,6 @@ async def test_module_levels_decide_what_one_can_do(world: World) -> None:
     assert (await c.get("/api/audit")).json()["code"] == "PERMISSION_DENIED"
     r = await c.get("/api/systems/usercenter/proxy/apps")
     assert r.json()["code"] == "MODULE_FORBIDDEN"
-    # 审计记在模块下
     async with get_sessionmaker()() as s:
         rows = list(await s.scalars(select(AuditEntry).where(AuditEntry.action == "system.put")))
     assert [(r.module, r.operator_name) for r in rows] == [("OpsAlpha", "xiao.zhou")]
@@ -131,7 +108,6 @@ async def test_irreversible_operations_need_owner(world: World) -> None:
     assert (r.status_code, r.json()["code"]) == (403, "MODULE_FORBIDDEN")
     r = await c.post(f"/api/tenants/{tenant}/admin-password")
     assert r.json()["code"] == "MODULE_FORBIDDEN"
-    # 用户中心模块：建应用读写就够，轮换凭据要 Owner
     app = (
         await c.post("/api/systems/usercenter/proxy/apps", {"name": "客户管理", "code": "crm"})
     ).json()
@@ -139,7 +115,6 @@ async def test_irreversible_operations_need_owner(world: World) -> None:
     assert r.json()["code"] == "MODULE_FORBIDDEN"
     r = await boss.post(f"/api/systems/usercenter/proxy/apps/{app['app']['id']}/rotate-secret")
     assert r.status_code == 200, r.text
-    # 给租户开通应用归租户模块（不归用户中心模块）
     only_uc = await operator(world.ops, {"OpsUserCenter": "OWNER"}, account="wang.wu")
     r = await only_uc.send(
         "PUT",
@@ -163,7 +138,7 @@ async def test_system_tenant_cannot_be_suspended_or_closed(world: World) -> None
 async def test_catalog_sync_registers_every_module_and_opens_once(world: World) -> None:
     sync = world.ops.state.catalog_sync
     await sync.run()
-    await sync.run()  # 幂等
+    await sync.run()
     boss = await admin_console(world.ops)
     apps = (await boss.get("/api/systems/usercenter/proxy/apps")).json()
     app = next(a for a in apps if a["code"] == "opscenter")
@@ -187,23 +162,19 @@ async def test_open_hands_over_the_temp_password_once_then_creates_in_each_syste
     ]
 
     await _settle(world)
-    # 各系统的创建带上开通时给它填的参数：份额并进 alpha 的参数里
     assert world.alpha.created[tid]["params"] == quota
     assert world.beta.created[tid]["params"] == {"flag": True}
-    # 带上了企业基本信息（首个管理员）和初始化开关（这两个假系统没有初始化项）
     assert world.alpha.created[tid]["basics"]["admin_account"] == "wangwu"
     assert world.alpha.created[tid]["basics"]["admin_uuid"] == out["admin"]["id"]
     assert world.alpha.created[tid]["setup"] == {}
     detail = await _uc_tenant(c, tid)
     assert detail["tenant"]["code"] == "xinghe" and detail["tenant"]["status"] == "active"
     assert detail["operations"][0]["status"] == "DONE"
-    # 临时密码不进审计；「发起」的审计在操作结束后补记了结果
     async with get_sessionmaker()() as s:
         rows = list(await s.scalars(select(AuditEntry).where(AuditEntry.action == "tenant.open")))
     assert len(rows) == 1 and rows[0].result == "OK"
     assert out["temp_password"] not in str(rows[0].detail)
 
-    # 首个管理员没登录过：可以补发（旧的作废）；之后的列表里能看到它
     r = await c.post(f"/api/tenants/{tid}/admin-password")
     assert r.status_code == 200 and r.json()["temp_password"] != out["temp_password"]
     listed = {t["code"]: t for t in (await c.get("/api/tenants")).json()["data"]}
@@ -234,10 +205,8 @@ async def test_tenant_list_is_paged_searched_and_filtered(world: World) -> None:
     everyone, total, counts = await page("limit=200")
     assert total == len(everyone) == counts["all"] and counts["suspended"] == 1
     assert counts["active"] == counts["all"] - 1 and counts["expiring"] == 1
-    # 翻页：不重不漏
     pages = [(await page(f"limit=2&offset={i}"))[0] for i in range(0, total, 2)]
     assert [code for one in pages for code in one] == everyone
-    # 搜索、筛选、按 id 取
     assert (await page("q=B"))[:2] == (["bb"], 1)
     assert (await page("state=expiring"))[:2] == (["bb"], 1)
     assert (await page("state=suspended"))[:2] == (["cc"], 1)
@@ -290,7 +259,6 @@ async def test_a_failing_system_is_retried_with_the_same_key(world: World) -> No
     await _settle(world, 3)
     op = (await _uc_tenant(c, tid))["operations"][0]
     assert op["status"] == "RUNNING" and op["stuck"] is True
-    # 左侧「进行中的操作」、列表上的标签：卡住的标出来
     [mine] = (await c.get("/api/tenants/in-progress")).json()
     assert (mine["id"], mine["name"]) == (tid, "星河科技")
     assert mine["operation"] == {"id": op_id, "kind": "OPEN", "stuck": True}
@@ -298,16 +266,13 @@ async def test_a_failing_system_is_retried_with_the_same_key(world: World) -> No
     assert [t["operation"]["stuck"] for t in listed] == [True]
     failed = next(s for s in op["steps"] if s["status"] == "FAILED")
     assert failed["system"] == "beta" and "暂时不可用" in failed["last_error"]
-    # 有进行中的操作时不能再发起
     r = await c.post(f"/api/tenants/{tid}/suspend", {})
     assert r.json()["code"] == "OPERATION_RUNNING"
 
-    # 立即重做：不等退避
     assert (await c.post(f"/api/operations/{op_id}/retry")).status_code == 200
     await _settle(world)
     assert (await _uc_tenant(c, tid))["operations"][0]["status"] == "DONE"
     assert [a for a, _ in world.beta.calls] == ["create", "create"]
-    # 重做用的是同一个幂等键
     assert world.beta.idempotency[0] == world.beta.idempotency[1]
     await c.close()
 
@@ -330,9 +295,6 @@ async def test_a_rejected_step_backs_off_longer_and_is_marked(world: World) -> N
     await c.close()
 
 
-# ───────────────────────────── 停用、恢复、关闭
-
-
 async def test_suspend_and_resume_only_touch_the_user_center(world: World) -> None:
     c = await admin_console(world.ops)
     tid = (await _open(c))["tenant"]["id"]
@@ -349,7 +311,6 @@ async def test_suspend_and_resume_only_touch_the_user_center(world: World) -> No
     assert [(s["system"], s["action"]) for s in r.json()["steps"]] == [("usercenter", "UNBLOCK")]
     await _settle(world)
     assert (await _uc_tenant(c, tid))["tenant"]["status"] == "active"
-    # 业务系统不知道租户状态：停用、恢复都没调它们
     assert (world.alpha.calls, world.beta.calls) == calls
     await c.close()
 
@@ -377,7 +338,6 @@ async def test_close_only_a_suspended_tenant_and_delete_until_nothing_is_left(
     ]
     await _settle(world)
     assert [a for a, _ in world.alpha.calls].count("delete") == 3
-    # 用户中心最后删：租户没了，运营库里的操作记录还在（带企业代码快照）
     assert (await c.get(f"/api/tenants/{tid}")).status_code == 404
     async with get_sessionmaker()() as s:
         steps = list(await s.scalars(select(OperationStep).where(OperationStep.action == "DELETE")))
@@ -389,7 +349,6 @@ async def test_close_only_a_suspended_tenant_and_delete_until_nothing_is_left(
 async def test_a_long_close_stays_with_one_instance(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """★ 关闭租户要删很多批，加起来比一个租约长：做的实例每步续租，别的实例中途不接手。"""
     monkeypatch.setattr("atlas_opscenter.tenants._instance", lambda: "pod-b:1")
     other = OperationSweeper(get_sessionmaker(), world.sweeper._runner, 0.5)
     world.sweeper._lease = timedelta(seconds=0.5)
@@ -417,7 +376,6 @@ async def test_a_long_close_stays_with_one_instance(
 
 
 async def test_steps_planned_before_the_upgrade_still_finish(world: World) -> None:
-    """升级前排好、还没做完的步骤（停用时挂起各系统、关闭时 purge）照新契约做完。"""
     from uuid import uuid4
 
     from atlas_base import utcnow
@@ -463,9 +421,6 @@ async def test_steps_planned_before_the_upgrade_still_finish(world: World) -> No
     await c.close()
 
 
-# ───────────────────────────── 补建
-
-
 async def test_backfill_creates_a_new_system_for_every_existing_tenant(world: World) -> None:
     c = await admin_console(world.ops)
     tid = (await _open(c))["tenant"]["id"]
@@ -479,18 +434,13 @@ async def test_backfill_creates_a_new_system_for_every_existing_tenant(world: Wo
     assert r.json() == {"started": len(tenants), "skipped": []}
     await _settle(world)
     assert set(world.beta.created) == {t["id"] for t in tenants} and tid in world.beta.created
-    # 还有进行中操作的租户跳过，别的照补
     await _open(c, "xinyue")
     r = await c.post("/api/systems/beta/backfill")
     assert r.json() == {"started": len(tenants), "skipped": ["xinyue"]}
     await _settle(world)
-    # 只接租户的系统能补建；用户中心不行
     r = await c.post("/api/systems/usercenter/backfill")
     assert r.json()["code"] == "VALIDATION_FAILED"
     await c.close()
-
-
-# ───────────────────────────── 系统代理、到期
 
 
 async def test_proxy_passes_the_allowlist_only_and_audits_writes(world: World) -> None:
@@ -504,7 +454,6 @@ async def test_proxy_passes_the_allowlist_only_and_audits_writes(world: World) -
     assert (await c.get("/api/systems/alpha/proxy/capacity")).json() == {
         "usage": {"storage_bytes": 1}
     }
-    # 建租户、创建、删除、挡住不能从代理绕过租户操作
     for method, path in (
         ("POST", "/api/systems/usercenter/proxy/tenants"),
         ("DELETE", "/api/systems/usercenter/proxy/tenants/00000000-0000-0000-0000-000000000001"),
@@ -517,10 +466,6 @@ async def test_proxy_passes_the_allowlist_only_and_audits_writes(world: World) -
     ):
         r = await c.send(method, path, {})
         assert r.status_code == 403 and r.json()["code"] == "NOT_ALLOWED", (method, path)
-    # ★ 点段绕白名单：/apps/../tenants 会被 httpx 规整成 /tenants，带着运营签名直达白名单外的
-    #   接口。客户端发 %2e%2e（httpx 不规整编码过的点），进路由时解码成 ..
-    # ★ ? # 同理：..%23 解码成 ..#，httpx 把 # 之后当片段，发出去的是 /ops/v1；
-    #   %252f 解码一次是 %2f，匹配时是一段、发出去被当成 /
     for method, path in (
         ("POST", "/api/systems/usercenter/proxy/apps/%2e%2e/tenants"),
         ("GET", "/api/systems/alpha/proxy/capacity/%2e%2e/tenant-states"),
@@ -538,8 +483,6 @@ async def test_proxy_passes_the_allowlist_only_and_audits_writes(world: World) -
 
 
 async def test_paths_with_non_ascii_characters_pass_the_signature(world: World) -> None:
-    """★ 签名两边的路径编码要一致：业务系统验的是解码后的路径。原先签编码后的 raw_path，
-    路径里有中文、空格时一律 401。"""
     reply = await world.ops.state.ops_client.request(
         "alpha", "GET", "/echo/技能 市场", params={"q": "名 字"}, stamp=stamp_of(None, "测试")
     )
@@ -563,7 +506,6 @@ def test_only_paths_httpx_sends_unchanged_are_forwarded() -> None:
 
 
 async def test_expiry_does_not_start_a_suspend(world: World) -> None:
-    """到期不另外发起停用：用户中心把到期算作挡住（登录不了、取权限一律无权限）。"""
     c = await admin_console(world.ops)
     tid = (await _open(c))["tenant"]["id"]
     await _settle(world)
@@ -575,9 +517,6 @@ async def test_expiry_does_not_start_a_suspend(world: World) -> None:
     await c.close()
 
 
-# ───────────────────────────── 新租户初始化（c4-model/opscenter/design-tenant-setup.html）
-
-
 def test_system_order_follows_after_and_keeps_registry_order() -> None:
     from atlas_opscenter.gateway import SystemEntry
     from atlas_opscenter.order import SystemOrder
@@ -587,9 +526,7 @@ def test_system_order_follows_after_and_keeps_registry_order() -> None:
 
     order = SystemOrder([e("uc"), e("atlas", "model"), e("kb"), e("skill"), e("model"), e("tf")])
     life = ["atlas", "kb", "skill", "model", "tf"]
-    # 只把 Atlas 挪到模型平台之后，其余保持登记顺序
     assert order.for_create(life) == ["kb", "skill", "model", "atlas", "tf"]
-    # 删除：依赖别人的先删（Atlas 在模型平台之前），其余同样保持登记顺序
     assert order.for_delete(life) == ["atlas", "kb", "skill", "model", "tf"]
     with __import__("pytest").raises(ValueError, match="没登记"):
         SystemOrder([e("a", "nope")])
@@ -606,14 +543,12 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
 
     SetupCatalog.forget()
     c = await admin_console(world.ops)
-    # 汇总：只有 beta 有初始化项（alpha 有接口、清单为空）；按开通的先后排
     items = (await c.get("/api/setup/items")).json()
     assert [(i["system"], i["code"], i["default_on"]) for i in items["items"]] == [
         ("beta", "defaults", True),
         ("beta", "extra", False),
     ]
     assert items["unavailable"] == []
-    # 不认识的项拒绝
     bad = await c.post(
         "/api/tenants",
         {
@@ -628,7 +563,6 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
     out = await _open(c, setup={"beta": {"extra": True}})
     tid = out["tenant"]["id"]
     await _settle(world)
-    # 开通时补全成每一项都写明：没勾的取默认值
     assert world.beta.created[tid]["setup"] == {"defaults": True, "extra": True}
     assert world.alpha.created[tid]["setup"] == {}
     op = (await _uc_tenant(c, tid))["operations"][0]
@@ -638,7 +572,6 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
         {"item": "extra", "status": "DONE", "note": "好了"},
     ]
 
-    # 补做初始化：只调选中项所在的系统、只带这几项的开关；企业基本信息现问用户中心
     world.alpha.calls.clear()
     r = await c.post(f"/api/tenants/{tid}/setup", {"setup": {"beta": {"defaults": True}}})
     assert r.status_code == 202, r.text
@@ -654,7 +587,6 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
     assert op["steps"][0]["result"]["setup"] == [
         {"item": "defaults", "status": "ALREADY", "note": "好了"}
     ]
-    # 一项都没选：拒绝；系统租户不做初始化
     r = await c.post(f"/api/tenants/{tid}/setup", {"setup": {"beta": {"defaults": False}}})
     assert r.status_code == 422
     sys_tenant = next(t for t in (await c.get("/api/tenants")).json()["data"] if t["is_system"])
@@ -666,7 +598,6 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
 
 
 def test_model_market_proxy_lets_param_styles_through() -> None:
-    """参数写法（模型平台的 /ops/v1/param-styles）跟模型市场同一个能力：能看、能改，删要 Owner。"""
     from atlas_opscenter.gateway import Capability, SystemEntry, owner_only, proxy_rule
 
     entry = SystemEntry(
@@ -685,8 +616,6 @@ def test_model_market_proxy_lets_param_styles_through() -> None:
 
 
 def test_data_platform_is_registered_after_report() -> None:
-    """数据平台：开通企业时排在报表平台后面、关闭时在它前面；页面能看批次、重跑、补数据，
-    删不了东西，也碰不到别的运营接口。"""
     from atlas_opscenter.gateway import Capability, proxy_rule
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import system_registry
@@ -695,7 +624,6 @@ def test_data_platform_is_registered_after_report() -> None:
     registry = system_registry(settings)
     entry = registry.get("dataplatform")
     assert entry is not None and entry.has(Capability.DATA_PIPELINE)
-    # 默认没有部署：开通、关闭企业、页面都当没有它
     assert not registry.with_capability(Capability.DATA_PIPELINE)
     settings.dataplatform_url = "http://dp:8140"
     codes = [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
@@ -707,14 +635,11 @@ def test_data_platform_is_registered_after_report() -> None:
     assert not proxy_rule(entry, "GET", "/pipelines")
     report = registry.get("report")
     assert report is not None and not proxy_rule(report, "GET", "/pipeline/overview")
-    # 只有可选的系统认「地址留空」：别的当配错，照样要调（调不通会说）
     settings.report_url = ""
     assert "report" in [e.code for e in registry.with_capability(Capability.LIFECYCLE)]
 
 
 def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None:
-    """监控告警：没部署就当没有它。值班的人（读写）能静默、重发通知；改配置、试运行、改渠道
-    要 Owner：一段 SQL 查得到所有企业的数。"""
     from atlas_opscenter.gateway import Capability, owner_only, proxy_rule
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import system_registry
@@ -761,8 +686,6 @@ def test_log_query_is_read_only() -> None:
 
 
 def test_registry_comes_from_code_and_addresses_from_params() -> None:
-    """有哪些系统、能力、开通顺序在代码里，地址是系统参数：改了下一次调用就用新地址；
-    运营中心自己走本机回环（Demo 式代码排查 2026-12-17 #10）。"""
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import SYSTEMS, system_registry
 
@@ -774,13 +697,11 @@ def test_registry_comes_from_code_and_addresses_from_params() -> None:
     assert registry.user_center.base_url == "http://127.0.0.1:8030"
     assert me.base_url == "http://127.0.0.1:8199"
     assert atlas.after == ("modelgateway", "skill", "mcpgateway")
-    # LiveParams 把运营中心里改的值写回这个字段
     settings.atlas_url = "http://atlas-server.atlas-system.svc.cluster.local:8000/"
     assert atlas.base_url == "http://atlas-server.atlas-system.svc.cluster.local:8000"
 
 
 async def test_own_params_api_takes_only_own_key(world: World) -> None:
-    """运营中心自己的系统参数接口：和别的系统一样经系统代理来，只认自己那把运营密钥。"""
     import httpx
     from atlas_opsapi import sign
     from conftest import KEYS
@@ -796,7 +717,6 @@ async def test_own_params_api_takes_only_own_key(world: World) -> None:
 
 
 def test_the_rule_says_which_module_a_proxied_request_belongs_to() -> None:
-    """改租户的名额、开通应用是租户模块的事；同一个系统的别的接口是它自己的模块。"""
     from atlas_opscenter.access import ModuleCatalog
     from atlas_opscenter.gateway import proxy_rule
     from atlas_opscenter.settings import OpsSettings

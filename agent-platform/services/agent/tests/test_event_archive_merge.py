@@ -1,9 +1,3 @@
-"""归档时 message.delta 按段合并（EventArchive.archive_events）。纯逻辑，假 session，不碰库。
-
-为什么要归档 delta：正文出现在哪个位置只有它知道。只靠段末的 message.completed 回放，
-模型调工具前说的话会被排到工具后面 —— 刷新后过程性发言「掉到下面」。
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -15,8 +9,6 @@ from atlas_engine.contracts.events import EventType, TraceEvent
 
 
 class _Session:
-    """只记下 INSERT 的行。"""
-
     def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
 
@@ -66,7 +58,6 @@ async def test_consecutive_deltas_of_a_block_become_one_row_at_the_first_positio
 
 
 async def test_only_adjacent_deltas_of_the_same_run_and_block_merge() -> None:
-    """夹了别的事件、换了 run、换了段都另起一行 —— 回放时前端按段号接上，结果一样。"""
     run, child = uuid4(), uuid4()
     delta = EventType.MESSAGE_DELTA
     rows = await _archive(
@@ -84,8 +75,6 @@ async def test_only_adjacent_deltas_of_the_same_run_and_block_merge() -> None:
 
 
 async def test_thinking_is_archived_per_block_and_unstamped_events_are_dropped() -> None:
-    """思考也归档（刷新后「已思考 X 秒」和思考内容还在）：同一块连着的并成一行，completed 原样；
-    没盖会话序号的照旧丢掉；合并不改原事件。"""
     run = uuid4()
     think = EventType.THINKING_DELTA
     events = [
@@ -103,12 +92,10 @@ async def test_thinking_is_archived_per_block_and_unstamped_events_are_dropped()
         (4, "message.delta", "a"),
         (5, "thinking.delta", "再想"),
     ]
-    # 合并产生新的 data，不改原事件（它们还要发往 Redis / 交给别的消费者）
     assert [dict(e.data) for e in events] == before
 
 
 async def test_a_very_long_thinking_block_is_capped_in_the_archive() -> None:
-    """一块思考归档最多 32K 字，超出的截掉并注明（轨迹接口不至于几 MB）。"""
     from atlas_agent.repositories.event_archive import _MAX_ARCHIVED_THINKING
 
     run = uuid4()

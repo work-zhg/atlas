@@ -1,9 +1,3 @@
-"""契约：知识库服务调用户中心的唯一客户端（atlas_knowledge.access.usercenter.UserCenterGateway）对着真的用户中心。
-
-知识库自己的测试用内存替身；这里钉住替身背后的真实接口行为（参数、错误码、Owner 兜底、
-「全部知识库」授权对未登记的库也生效）。
-"""
-
 from __future__ import annotations
 
 import httpx
@@ -20,7 +14,6 @@ async def test_uc_data_permissions_adapter() -> None:
     root = await root_id(c)
     li, _ = await make_user(c, "li.gong", root)
     he, _ = await make_user(c, "he.chao", root)
-    # 内网免令牌：知识库以 Atlas 应用的身份调用（X-Caller-App: atlas，内网身份传递 §3）
     app_id = (await make_app("Atlas", "atlas"))["app"]["id"]
     ops = OpsClient()
     dt = (
@@ -34,7 +27,6 @@ async def test_uc_data_permissions_adapter() -> None:
         return (await perms.levels(user, [dataset]))[dataset]
 
     try:
-        # 新建：建库人 OWNER + 全员（根部门含下级）只读
         await perms.create(
             "kb1", "制度库", [Grant("OWNER", "user", li), Grant("READ", "dept", root, True)]
         )
@@ -43,7 +35,6 @@ async def test_uc_data_permissions_adapter() -> None:
         ids, type_level = await perms.accessible(he, "READ")
         assert ids == {"kb1": "READ"} and type_level == "NONE"
 
-        # 只有 Owner 能共享；Owner 把何超升为读写
         with pytest.raises(Forbidden):
             await perms.grant("kb1", he, [Grant("WRITE", "user", he)])
         await perms.grant("kb1", li, [Grant("WRITE", "user", he)])
@@ -53,18 +44,16 @@ async def test_uc_data_permissions_adapter() -> None:
         owner_row = next(a for a in acl if a["permission"] == "OWNER")
         await perms.update(he_row["id"], li, level="READ", include_sub=None)
         assert await level(he, "kb1") == "READ"
-        with pytest.raises(Conflict):  # 至少保留一个 Owner
+        with pytest.raises(Conflict):
             await perms.revoke(owner_row["id"], li)
         await perms.revoke(he_row["id"], li)
 
-        # 「全部知识库 · Owner」：覆盖已登记的库，也覆盖还没登记的（存量服务账号的库）
         r = await c.post(
             f"/api/v1/data-types/{dt['id']}/acl",
             {"level": "OWNER", "subjects": [{"type": "user", "id": he}]},
         )
         assert r.status_code == 201, r.text
         assert await level(he, "kb1") == "OWNER"
-        # 几个库一次判：登记过的、没登记的混在一起
         assert await perms.levels(he, ["kb1", "never-registered"]) == {
             "kb1": "OWNER",
             "never-registered": "OWNER",

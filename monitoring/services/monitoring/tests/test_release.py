@@ -1,5 +1,3 @@
-"""发布：检查、写规则文件、等 Prometheus 换上、没换上就放回去；停用、启用、回滚。"""
-
 from __future__ import annotations
 
 import pytest
@@ -164,7 +162,6 @@ async def test_keeper_rewrites_a_lost_file(world: World) -> None:
 
 
 async def test_groups_keep_their_names(world: World) -> None:
-    """Prometheus 按组名接着用原来的状态：改了甲，乙那一组一个字都不变。"""
     first = await world.publish(definition())
     group = next(g for g in world.files.groups() if g["name"].endswith(str(first)))
     await world.publish(definition(name="另一条"))

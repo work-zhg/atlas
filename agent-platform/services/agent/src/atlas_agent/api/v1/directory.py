@@ -1,8 +1,3 @@
-"""通讯录（权限设计 §12.1）：共享智能体 / 知识库时选人、选部门。转发用户中心开放接口。
-
-★ 只返回选人需要的字段（id、姓名、账号、部门）；范围 = Atlas 在用户中心的可访问范围、本租户内。
-"""
-
 from __future__ import annotations
 
 from typing import TypedDict

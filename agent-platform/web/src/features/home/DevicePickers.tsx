@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 新建本机 CLI 对话时选电脑和项目目录（agent-platform/doc/design/device-cli-design.html §2.3）。
- *
- * ★ 电脑只能选自己的、在线的、装了这种 CLI 的；默认选中默认设备。
- * ★ 目录默认是「默认项目地址 / 对话 id」（一个新的空目录）；也可以改选电脑上已有的项目（每个允许目录
- *   下一层的子目录名，标出 git 仓库），或手动输入。都必须在本机允许的目录里，最终由电脑上的连接器判。
- * ★ 建对话时定下，之后不能换：CLI 的会话记录在那台电脑上，换电脑或目录就接不上之前的上下文。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { Alert, Dropdown, Input, Modal, Spin } from "antd";
 import Link from "next/link";
@@ -17,25 +9,21 @@ import { useEffect, useState } from "react";
 import { type DeviceChoice, useDeviceChoices, useDeviceProjects } from "@/api/devices";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
 
-/** 选中的电脑和目录。dir 为空 = 新目录（默认项目地址 / 对话 id） */
 export interface DevicePick {
   deviceId?: string;
   dir?: string;
 }
 
-/** 首选：默认设备能选就是它，否则第一台能选的 */
 export function preferredDevice(choices: DeviceChoice[]): DeviceChoice | undefined {
   return choices.find((c) => c.is_default && c.selectable) ?? choices.find((c) => c.selectable);
 }
 
-/** 为什么选不了（给出去哪里处理） */
 function blocked(c: DeviceChoice, cliType: string): string {
   if (!c.online) return "不在线";
   if (!c.has_cli) return `没装 ${cliType}`;
   return "";
 }
 
-/** 路径在不在某个允许目录里：按路径段比（只是提示，连接器才是权威：它展开 ~、解析符号链接后再判） */
 function within(path: string, roots: string[]): boolean {
   const parts = (p: string) => p.trim().split("/").filter(Boolean);
   const target = parts(path);
@@ -45,7 +33,6 @@ function within(path: string, roots: string[]): boolean {
   });
 }
 
-/** 菜单里几项操作的 key（项目目录的 key 是它的路径） */
 const MANAGE_DEVICES = "manage-devices";
 const NEW_DIR = "new-dir";
 const TYPE_DIR = "type-dir";
@@ -69,7 +56,6 @@ export function DevicePickers({
   const projectsQ = useDeviceProjects(device?.id, listing);
   const [typing, setTyping] = useState<string | null>(null);
 
-  // 还没选、或选的那台不能用了：换成首选
   useEffect(() => {
     if (choicesQ.data && !device?.selectable) {
       const next = preferredDevice(choicesQ.data);
@@ -218,7 +204,6 @@ export function DevicePickers({
   );
 }
 
-/** 输入框下面的一行：没有可用的电脑时说明原因；有的话提示 CLI 以谁的身份在哪里工作 */
 export function DeviceHint({ cliType, pick }: { cliType: string; pick: DevicePick }) {
   const choicesQ = useDeviceChoices(cliType);
   const choices = choicesQ.data ?? [];

@@ -1,15 +1,3 @@
-"""管理接口：宿主挂到自己的 FastAPI 应用上（JobRoutes(jobs, guard).router）。
-
-    GET   /jobs        每个实例上的实例任务：周期、正在不在跑、下一轮、运行与失败次数、最近一轮
-
-★ 这一版只读：实例任务定义在代码里，没有可改的东西；新建、暂停、立即触发、执行历史等集群任务
-  实现后再加。
-★ 实例任务每个进程各跑一份、指标在各自的内存里：回应请求的那个实例现读，其余实例取它们最近一次
-  报到状态板上的（board.py，最多晚 12 秒左右）；没接状态板时只有回应请求的那一个。进程重启后
-  计数清零。
-★ 每个请求先经 JobGuard 鉴权。库不认识用户中心和操作码。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -26,8 +14,6 @@ __all__ = ["JobGuard", "JobRoutes"]
 
 
 class JobGuard(Protocol):
-    """谁能看定时任务：返回操作人，没权限就抛 HTTPException(403)。"""
-
     async def view(self, request: Request) -> str: ...
 
 

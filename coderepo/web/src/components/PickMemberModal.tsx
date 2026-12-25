@@ -1,6 +1,5 @@
 "use client";
 
-/** 选平台成员：按名字、账号、邮箱搜本租户的人和数字员工（/v1/directory）。 */
 import { errorText, PersonAvatar, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Modal, Select } from "antd";

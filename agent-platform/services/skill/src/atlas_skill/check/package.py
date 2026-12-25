@@ -1,9 +1,3 @@
-"""把上传的 zip / 本地目录读成内存里的技能包，同时做第 1 层（归档安全）检查。
-
-★ 归档安全必须在**读的时候**做，不能读完再查：zip 炸弹要在解压前按声明大小
-  拦住，符号链接要在跟随之前拦住。读完再查就已经晚了。
-"""
-
 from __future__ import annotations
 
 import io
@@ -17,18 +11,16 @@ from ..errors import Invalid
 
 __all__ = ["ArchiveGuard", "Limits", "RawPackage", "ScanBlocked"]
 
-#: 打包工具顺手塞进来的东西，静默丢掉 —— 拒绝它们只会让上传者困惑
 _JUNK_PARTS = ("__MACOSX", ".DS_Store", "__pycache__", ".git")
 
-#: 二进制可执行文件的魔数。技能里的脚本应当是可审查的源码，不是编译产物。
 _BINARY_MAGIC = (
-    b"\x7fELF",  # Linux
-    b"MZ",  # Windows PE
+    b"\x7fELF",
+    b"MZ",
     b"\xfe\xed\xfa\xce",
     b"\xfe\xed\xfa\xcf",
     b"\xce\xfa\xed\xfe",
-    b"\xcf\xfa\xed\xfe",  # Mach-O
-    b"\xca\xfe\xba\xbe",  # Mach-O fat / Java class
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
 )
 _BINARY_EXT = (".so", ".dll", ".dylib", ".exe", ".bin", ".class", ".jar", ".pyc")
 
@@ -41,12 +33,6 @@ class Limits:
 
 
 class ScanBlocked(Invalid):
-    """有 blocker 级命中：上传直接被拒，不生成任何记录。
-
-    ★ 400 而不是 422：包本身不合格，不是请求格式错。命中项原样给出，上传者据此改包，不必去翻
-      服务端日志。
-    """
-
     default_code = "SCAN_BLOCKED"
 
     def __init__(self, layer: str, hits: list[str]) -> None:
@@ -68,8 +54,6 @@ class RawPackage:
 
 
 class ArchiveGuard:
-    """第 1 层，归档安全：边读边拦，有一处命中整个包就不收。"""
-
     @classmethod
     def read_zip(cls, data: bytes, limits: Limits) -> RawPackage:
         hits: list[str] = []
@@ -82,7 +66,6 @@ class ArchiveGuard:
         infos = [i for i in archive.infolist() if not i.is_dir() and not cls._is_junk(i.filename)]
         if len(infos) > limits.max_files:
             raise ScanBlocked("archive", [f"文件数 {len(infos)} 超过上限 {limits.max_files}"])
-        # ★ 按 zip 里**声明**的大小先拦一次，解压炸弹不会走到 read()
         declared = sum(i.file_size for i in infos)
         if declared > limits.max_bytes:
             raise ScanBlocked("archive", [f"解压后 {declared} 字节，超过上限 {limits.max_bytes}"])
@@ -99,7 +82,6 @@ class ArchiveGuard:
                 hits.append(f"单文件超限：{path}（{info.file_size} 字节）")
                 continue
             body = archive.read(info)
-            # 声明值可以撒谎：读出来再核一次
             if len(body) > limits.max_file_bytes:
                 hits.append(f"单文件超限：{path}")
                 continue
@@ -169,8 +151,6 @@ class ArchiveGuard:
 
     @staticmethod
     def _strip_single_root(pkg: RawPackage) -> RawPackage:
-        """zip 常常多包一层目录（my-skill/SKILL.md）。只有一个顶层目录且根上没有
-        SKILL.md 时剥掉它。"""
         if "SKILL.md" in pkg.files or not pkg.files:
             return pkg
         roots = {p.split("/", 1)[0] for p in pkg.files}

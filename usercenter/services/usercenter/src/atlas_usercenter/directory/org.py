@@ -1,10 +1,3 @@
-"""组织管理（组织设计）。
-
-规则摘要：唯一根部门；最多 10 级；同级不重名；只删空部门；移动连同子树；
-负责人每部门最多一名、须为本部门子树内未停用的用户，脱离子树时自动清空；
-直属上级不存储，沿部门链向上取第一个「不是本人、未停用」的负责人。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -46,7 +39,6 @@ class DeptNodeOut(TypedDict):
     sort: int
     depth: int
     leader: UserBrief | None
-    #: 直属、含下级各有几个人
     direct_count: int
     total_count: int
 
@@ -60,8 +52,6 @@ class DeptImpact(TypedDict):
 
 @dataclass(frozen=True)
 class DeptMembers:
-    """一页部门成员。"""
-
     total: int
     users: list[User]
     leader_uuid: UUID | None
@@ -103,8 +93,6 @@ class OrgService:
         self.actor = actor
         self.guard = guard
         self.leaders = LeaderRule(session)
-
-    # ───────────────────────────── 读取
 
     async def get(self, uuid: UUID) -> Dept:
         dept = (
@@ -224,10 +212,7 @@ class OrgService:
             await self.session.execute(select(User).where(User.uuid == uuid))
         ).scalar_one_or_none()
 
-    # ───────────────────────────── 直属上级
-
     async def manager_of(self, user: User) -> tuple[User | None, ManagerSource | None]:
-        """返回 (直属上级, 是怎么定的)。根部门负责人、数字员工没有直属上级。"""
         if user.dept_uuid is None:
             return None, None
         ids = path_uuids((await self.get(user.dept_uuid)).path)
@@ -252,8 +237,6 @@ class OrgService:
                 continue
             return leader, ManagerSource.OWN_DEPT if i == 0 else ManagerSource.ANCESTOR
         return None, None
-
-    # ───────────────────────────── 写操作
 
     async def create(self, parent_uuid: UUID, name: str) -> Dept:
         await advisory_lock(self.session, "uc_dept_tree")
@@ -404,7 +387,6 @@ class OrgService:
         return result
 
     async def delete(self, uuid: UUID, impact: DeptImpact, *, dry_run: bool = False) -> DeptImpact:
-        """impact：授给这个部门的授权有多少，由入口向角色授权、数据权限问来，写进审计。"""
         await advisory_lock(self.session, "uc_dept_tree")
         dept = await self.get(uuid)
         if dept.parent_uuid is None:
@@ -425,7 +407,6 @@ class OrgService:
         if dry_run:
             return impact
         names = await self.path_names(dept)
-        # 授予该部门的授权与数据授权由外键 ON DELETE CASCADE 一并清理
         await self.session.delete(dept)
         await self.session.flush()
         record(

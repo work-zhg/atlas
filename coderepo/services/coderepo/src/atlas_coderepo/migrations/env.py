@@ -1,5 +1,3 @@
-"""代码仓库库的 alembic 环境。URL 只有一个来源：CodeRepoSettings（或 migrate 命令传进来的）。"""
-
 from __future__ import annotations
 
 import asyncio

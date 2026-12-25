@@ -1,13 +1,3 @@
-"""运营中心的设置（环境变量前缀 ATLAS_OPS_），分两类（atlas_appconfig/live.py）：
-
-部署配置   运维管的、和安全有关的：连自己的库、各系统的运营密钥（Secret，和各系统自己的 ops_api_key
-           一致）、CORS、端口
-系统参数   其余（param 字段）：各系统的地址、调用超时、同步间隔……值在应用配置里，运营中心自己的
-           「系统参数」页改。★ 不从环境变量读；部署时的初始值见 deploy/local/params/opscenter.json
-
-★ 有哪些系统、声明了哪几组能力、模块、开通顺序在代码里（systems.py），这里只有地址。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -21,9 +11,6 @@ __all__ = ["OpsSettings", "get_settings"]
 
 
 def _address(code: str, name: str, port: int | None) -> str:
-    """一个系统的地址：本机开发的默认是宿主上的默认端口，集群里的在部署初始值里。
-    port=None：可以不部署的系统，默认留空。"""
-    # 英文名和中文挨着要空一格（「调 Atlas 的」），中文名不用
     head = f"{name} " if name[-1].isascii() else name
     mid = f" {head}" if name[0].isascii() else head
     note = "。没有部署就留空" if port is None else ""
@@ -39,8 +26,6 @@ class OpsSettings(ServiceSettings):
     config_name = "opscenter"
     model_config = SettingsConfigDict(env_prefix="ATLAS_OPS_")
 
-    # ══════════════════════════════════════════ 部署配置
-
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_opscenter"
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3300", "http://127.0.0.1:3300"]
@@ -50,8 +35,6 @@ class OpsSettings(ServiceSettings):
     system_keys: dict[str, str] = Field(default_factory=dict)
     #: ★ 不叫 ATLAS_OPS_PORT：K8s Service 会注入同名遗留变量（同用户中心的坑）
     http_port: int = 8100
-
-    # ══════════════════════════════════════════ 系统参数：各系统的地址（systems.py 里登记的）
 
     usercenter_url: str = _address("usercenter", "用户中心", 8030)
     atlas_url: str = _address("atlas", "Atlas", 8000)
@@ -67,8 +50,6 @@ class OpsSettings(ServiceSettings):
     devicegw_url: str = _address("devicegw", "设备网关", 8095)
     monitoring_url: str = _address("monitoring", "监控告警", None)
     logquery_url: str = _address("logquery", "日志查询", None)
-
-    # ══════════════════════════════════════════ 系统参数：其余
 
     call_timeout_s: float = param(
         60.0,
@@ -125,7 +106,6 @@ class OpsSettings(ServiceSettings):
     )
 
     def url_of(self, code: str) -> str:
-        """一个登记了的系统的地址；运营中心自己是本机回环（自己的系统参数接口）。"""
         if code == "opscenter":
             return f"http://127.0.0.1:{self.http_port}"
         return str(getattr(self, f"{code}_url"))

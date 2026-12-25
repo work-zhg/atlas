@@ -1,16 +1,3 @@
-"""连上游：唯一连供应商的地方（UpstreamClient），连之前查地址并绑定校验后的 IP（AddressGuard）。
-
-★ 上游地址是租户自己填的，网关替它去连。平台内部服务之间凭请求头上的身份互相信任，租户能让网关
-  去连内部地址，就等于借网关冒充别人。规则、解析、钉 IP 都在 atlas_netguard（只连公网 + 部署时
-  放行的网段 settings.upstream_allow_cidrs），这里只把它的错误换成「上游连不上」。
-★ 防 DNS 重绑定（TOCTOU）：直连时在建 TCP 连接那一刻一次性解析域名、逐个校验全部 IP，直接连校验
-  通过的 IP 字面量，Host 头与 TLS SNI 仍是原主机名（atlas_netguard.pin）；同时显式禁掉重定向
-  （follow_redirects=False）。
-★ 出网代理（proxy）：海外域名在内网集群往往没有公网 DNS，不应在网关本机做外网域名解析；改为本地做
-  静态 IP 与集群内网域名拦截（localhost / 无点短名 / .svc / .cluster.local / .internal / .local），
-  由出网代理自己解析外网域名。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,8 +18,6 @@ __all__ = ["AddressGuard", "UpstreamClient", "UpstreamError"]
 
 
 class UpstreamError(Exception):
-    """一次尝试在拿到回答之前就失败了（连不上、超时、上游回了错误状态码）。"""
-
     def __init__(self, failure: UpstreamFailure) -> None:
         super().__init__(failure.message)
         self.failure = failure
@@ -43,8 +28,6 @@ def _overloaded(message: str, *, timeout: bool = False) -> UpstreamError:
 
 
 class AddressGuard:
-    """enabled=False：不按地址拦（测试里供应商是本机替身），解析照常。"""
-
     def __init__(self, allow_cidrs: Iterable[str] = (), *, enabled: bool = True) -> None:
         policy = AddressPolicy.of(public_only=enabled, allowed=allow_cidrs)
         self._guard = _NetGuard(policy)
@@ -55,7 +38,6 @@ class AddressGuard:
         return self._enabled
 
     async def resolve(self, host: str, port: int | None = None) -> list[IPAddress]:
-        """解析主机名并校验每一个 IP → 校验通过的 IP（连接时直接连它们，见 atlas_netguard.pin）。"""
         try:
             return await self._guard.resolve(host, port)
         except AddressBlocked as exc:
@@ -64,7 +46,6 @@ class AddressGuard:
             raise _overloaded(f"上游地址{exc}") from exc
 
     async def check(self, url: str) -> None:
-        """解析出来的每个地址都不能是内部地址；解析不了按连不上处理。"""
         if not self._enabled:
             return
         parts = urlsplit(url)
@@ -74,21 +55,17 @@ class AddressGuard:
         await self.resolve(host, parts.port or (443 if parts.scheme == "https" else 80))
 
     def check_proxy(self, url: str) -> None:
-        """经出网代理连接时的本地检查：不解析外网域名，只拦内部 IP 与集群内网主机名。"""
         reason = self.validate_static(url)
         if reason:
             raise _overloaded(f"上游地址 {urlsplit(url).hostname or url!r}：{reason}，不连")
 
     def validate_static(self, url: str) -> str | None:
-        """登记时及代理模式的静态检查（不解析域名）：内部 IP 或集群内网域名直接拒绝。"""
         if not self._enabled:
             return None if urlsplit(url).hostname else "地址里没有主机名"
         return self._guard.static_reason(url)
 
 
 class UpstreamClient:
-    """连接池按出网方式分两份：直连（IP 绑定防重绑定）、经出网代理（静态防内网穿透）。"""
-
     def __init__(
         self,
         *,
@@ -168,7 +145,6 @@ class UpstreamClient:
         read_timeout_s: float | None,
         method: str = "POST",
     ) -> httpx.Response:
-        """发出请求，拿到响应头就返回（流式时回答体还没读）。连不上、超时抛 UpstreamError。"""
         await self._precheck(url, egress)
         client = self.client(egress)
         request = client.build_request(
@@ -187,9 +163,6 @@ class UpstreamClient:
             try:
                 return await self._send_once(client, request, stream, read_timeout_s)
             except httpx.RemoteProtocolError as exc:
-                # 复用了对方已经关掉的空闲连接（"Server disconnected without sending a response"）：
-                # 请求没被处理，坏连接已被连接池丢掉 —— 换新连接透明地重发一次，不算上游故障，
-                # 不然一次断连就会让只有一条线路的模型进冷却（12-17 qwen4 验证 PPT）
                 logger.info("上游断开了复用的连接，重发一次：%s", exc)
                 return await self._send_once(client, request, stream, read_timeout_s)
         except UpstreamError:

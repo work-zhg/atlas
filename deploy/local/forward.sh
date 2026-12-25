@@ -1,11 +1,4 @@
 # 评测脚本共用（source 进来）：把集群内的 atlas-server、知识库转发到宿主（内网身份传递 §12）。
-#
-#   atlas-server   127.0.0.1:18000 → svc/atlas-server:8000
-#   知识库         127.0.0.1:18050 → svc/atlas-knowledge:8050
-#
-# ★ 内网接口不对宿主暴露（Service 是 ClusterIP，网关挡掉了内网路径）；port-forward 只有持
-#   kubectl 的人能用，本来就等于集群管理员，不算新增的绕过路径。脚本退出时自动关掉。
-# ★ kubectl port-forward 遇到连接中断就退出（几小时的评测会被打断）：子 shell 里断了就重新拉起
 _forward_pids=()
 
 _forward() {

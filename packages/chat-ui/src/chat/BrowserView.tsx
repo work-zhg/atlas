@@ -11,9 +11,7 @@ import styles from "./chat.module.css";
 
 interface Props {
   threadId: string;
-  /** 接管时可以操作；否则只看，免得打乱智能体 */
   interactive: boolean;
-  /** 画面（含上面一条工具栏）的高度：数字是像素；独立页面给 "100%" 占满 */
   height?: number | string;
 }
 
@@ -29,28 +27,14 @@ interface Remote {
   sendKey(keysym: number, code: string | null, down?: boolean): void;
 }
 
-/** X11 keysym：沙箱里是 Linux，复制粘贴的快捷键是 Ctrl */
 const XK_CONTROL_L = 0xffe3;
 const XK_V = 0x0076;
-/** 按下复制后等沙箱里的浏览器把选中的内容放进剪贴板，再取回来 */
 const COPY_SETTLE_MS = 300;
-/** 按下 Ctrl / ⌘ + V 后等本机的 paste 事件多久（它紧跟着按键，几毫秒就到） */
 const PASTE_FALLBACK_MS = 150;
 
-/**
- * 沙箱里浏览器的实时画面（c4-model/agent/browser/code-browser-view.html）。
- *
- * ★ 看画面的客户端（noVNC）随控制台发布，沙箱只出一条画面数据流，经 Agent 服务同源转发：
- *   不把沙箱里的网页嵌进控制台，HTTPS 页面也连不了集群里的明文地址。
- * ★ WebSocket 自己建、再交给 noVNC：关闭时服务端带的原因（不是你的会话、浏览器没在运行……）
- *   要读出来给人看，noVNC 的断开事件里没有它。
- * ★ noVNC 是 ESM、用了顶层 await：只在浏览器里按需加载。
- * ★ 工具栏在画面上方、不盖在画面上（盖住会挡到沙箱里浏览器右上角的菜单）；全屏的是整个外框。
- */
 export function BrowserView({ threadId, interactive, height = 480 }: Props) {
   const url = useBrowserViewUrl(threadId);
   const client = useAtlasClient();
-  // 握手被网关拒（访问令牌过期）时浏览器只给 1006、看不到 401：还没连上就断了先刷新一次再重连
   const refreshedRef = useRef(false);
   const frame = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
@@ -72,8 +56,6 @@ export function BrowserView({ threadId, interactive, height = 480 }: Props) {
     let cancelled = false;
     let ws: WebSocket | null = null;
     setState({ phase: "connecting" });
-    // ★ 先加载 noVNC、再建连接并立刻交给它：服务端一连上就发握手，交晚了（第一次下载 noVNC 要时间）
-    //   握手就丢了，画面一直停在「正在连接」
     void import("@novnc/novnc").then(({ default: RFB }) => {
       if (cancelled || !screen.current) return;
       const sock = new WebSocket(url, ["binary"]);
@@ -111,12 +93,10 @@ export function BrowserView({ threadId, interactive, height = 480 }: Props) {
       try {
         rfbRef.current?.disconnect();
       } catch {
-        // 已经断了
       }
       rfbRef.current = null;
       if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) ws.close();
     };
-    // interactive 不重连：下面单独切换
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, attempt]);
 
@@ -174,14 +154,6 @@ export function BrowserView({ threadId, interactive, height = 480 }: Props) {
   );
 }
 
-/**
- * 可以操作时的键盘：复制粘贴经平台进出沙箱的剪贴板；⌘ 当 Ctrl 发给沙箱里的浏览器（那边是 Linux）。
- *
- * ★ 监听挂在外框上、走捕获阶段：比 noVNC（挂在画面的 canvas 上）先拿到按键。
- * 粘贴：Ctrl / ⌘ + V 不交给 noVNC，本机浏览器照常触发 paste 事件，从事件里拿本机剪贴板的文字
- *   （不用申请读剪贴板的权限）→ 写进沙箱的剪贴板 → 再给沙箱里的浏览器按 Ctrl+V。
- * 复制：C、X 照常发过去（沙箱里的浏览器自己复制），稍等把沙箱剪贴板的文字取回、写进本机剪贴板。
- */
 function useRemoteKeys(
   frame: RefObject<HTMLDivElement | null>,
   rfb: RefObject<Remote | null>,
@@ -193,7 +165,6 @@ function useRemoteKeys(
   useEffect(() => {
     const el = frame.current;
     if (!enabled || !el) return undefined;
-    // 沙箱里的 Ctrl 此刻是不是按着：本机的 Ctrl 经 noVNC 发过去，⌘ 经这里换成 Ctrl 发过去
     let ctrlDown = false;
     let copyTimer: number | undefined;
     let pasteFallback: number | undefined;
@@ -207,7 +178,6 @@ function useRemoteKeys(
         return;
       }
       if (!text) return;
-      // 内网 http 下没有 navigator.clipboard：copyText 退到 execCommand
       if (await copyText(text)) {
         notify("已复制到你的剪贴板");
       } else {
@@ -218,7 +188,6 @@ function useRemoteKeys(
     const pressPaste = () => {
       const remote = rfb.current;
       if (!remote) return;
-      // 写剪贴板要来回一趟：这期间人可能已经松开了 Ctrl / ⌘
       const held = ctrlDown;
       if (!held) remote.sendKey(XK_CONTROL_L, "ControlLeft", true);
       remote.sendKey(XK_V, "KeyV");
@@ -228,7 +197,7 @@ function useRemoteKeys(
       const remote = rfb.current;
       if (!remote) return;
       if (isMeta(e.code)) {
-        e.stopPropagation(); // 只是不让 noVNC 当 Super 发过去；默认动作照旧（⌘V 还要触发 paste）
+        e.stopPropagation();
         if (!e.repeat) remote.sendKey(XK_CONTROL_L, "ControlLeft", true);
         ctrlDown = true;
         return;
@@ -239,8 +208,7 @@ function useRemoteKeys(
       }
       const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (shortcut && e.code === "KeyV") {
-        e.stopPropagation(); // 不交给 noVNC，也不阻止默认动作：要的就是随后的 paste 事件
-        // 本机不把这个组合当粘贴（如 Mac 上按的是 Ctrl+V）就等不到 paste：照常按给沙箱
+        e.stopPropagation();
         window.clearTimeout(pasteFallback);
         pasteFallback = window.setTimeout(pressPaste, PASTE_FALLBACK_MS);
         return;
@@ -263,14 +231,12 @@ function useRemoteKeys(
       window.clearTimeout(pasteFallback);
       e.preventDefault();
       const text = e.clipboardData?.getData("text/plain") ?? "";
-      // 本机剪贴板里没有文字（如复制的是图片）：照常按 Ctrl+V，粘沙箱里自己复制的
       if (!text) {
         pressPaste();
         return;
       }
       clipboard.write(text).then(pressPaste, (err: unknown) => notify(errorText(err, "没粘贴进去：")));
     };
-    // 切走窗口时收不到 ⌘ 的抬起：别让沙箱里的 Ctrl 一直按着
     const onBlur = () => {
       if (ctrlDown) rfb.current?.sendKey(XK_CONTROL_L, "ControlLeft", false);
       ctrlDown = false;

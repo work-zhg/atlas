@@ -1,23 +1,3 @@
-"""评测命令行（doc/rag-eval-design.html §13）。
-
-python -m atlas_bench run experiments/demo.yaml [--limit N] [--resume <运行目录>] [--no-score]
-python -m atlas_bench score <运行目录>        重新判分（不重跑平台）
-python -m atlas_bench report <运行目录>       重新生成报告
-python -m atlas_bench datasets               列出可用数据集
-python -m atlas_bench import cmteb <子集>     导入 C-MTEB 检索子集（如 EcomRetrieval）
-python -m atlas_bench import tbench [任务…]  导入 Terminal-Bench 2 任务（默认第一批 15 题）
-python -m atlas_bench cleanup                删除评测在 Atlas 上建的库（库名前缀 bench:）
-
-智能体评测（doc/agent-eval-design.html）：
-python -m atlas_bench agent run experiments/agent-demo.yaml [--limit N] [--resume <目录>] [--gate]
-    --gate：硬门槛不过（平台错误、沙箱不可用、过程断言失败）时退出码 2
-    --prepare-only：只建被测智能体并列出「id<TAB>slug」（新智能体要先在模型管理端分配模型）
-python -m atlas_bench agent report <运行目录>  重新汇总与生成报告（不重跑）
-python -m atlas_bench agent compare <基线目录> <新目录>  按题配对比较；回归或硬门槛不过时退出码 3
-python -m atlas_bench agent tasks              列出任务套件
-python -m atlas_bench agent cleanup            删除评测建的智能体（slug 前缀 bench-）
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -156,7 +136,6 @@ async def _agent(args: argparse.Namespace, settings: BenchSettings) -> int:
             yaml.safe_load(Path(args.experiment).read_text(encoding="utf-8"))
         )
         if args.prepare_only:
-            # 只建智能体：经模型管理平台时，新建的智能体要先给它的客户端 Key 分配模型才能运行
             from .agent.runner import prepare_agents
             from .agent.tasks import select_tasks
 
@@ -172,7 +151,6 @@ async def _agent(args: argparse.Namespace, settings: BenchSettings) -> int:
         from .agent.cluster import ClusterOps
         from .agent.tasks import select_tasks
 
-        # 故障注入、资源回收检查要操作集群（kubectl / ssh），只有选中的任务用得到时才带上
         needs_cluster = any(t.needs_cluster() for t in select_tasks(cfg, args.limit))
         run_dir = await run_agent_experiment(
             cfg,

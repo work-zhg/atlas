@@ -1,9 +1,3 @@
-"""密码的核对、修改、重置、解锁（c4-model/usercenter/code-directory.html CredentialService）。
-
-★ 只有这里写凭据：错误次数、锁定、要不要改密原先登录和用户两个模块都在改。
-★ 改密、重置后作废会话：只提要求（SessionRevoker），不认识会话表。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -27,8 +21,6 @@ __all__ = ["CredentialRefused", "CredentialService"]
 
 
 class CredentialRefused(Exception):
-    """密码核对没通过。error 给登录的人看；reason、user 给登录记录用（账号不存在时没有 user）。"""
-
     def __init__(self, error: UCError, reason: str, user: User | None = None) -> None:
         super().__init__(reason)
         self.error = error
@@ -51,10 +43,7 @@ class CredentialService:
             await self.session.execute(select(Credential).where(Credential.user_uuid == user_uuid))
         ).scalar_one_or_none()
 
-    # ───────────────────────────── 发密码（建人时）
-
     async def issue_temp(self, user: User) -> str:
-        """给一个临时密码（只在这次返回）：第一次登录要改成自己的。"""
         temp = self.policy.temp_password()
         self.session.add(
             Credential(
@@ -68,7 +57,6 @@ class CredentialService:
         return temp
 
     async def set_own(self, user: User, password: str) -> None:
-        """他自己设的密码（调用方已经按规则查过）：登录时不要求改密，建好就算激活。"""
         now = utcnow()
         user.activated_at = now
         self.session.add(
@@ -84,13 +72,7 @@ class CredentialService:
     def _temp_expires(self) -> datetime:
         return utcnow() + timedelta(days=self.settings.temp_password_days)
 
-    # ───────────────────────────── 核对（登录）
-
     async def authenticate(self, account: str, password: str) -> tuple[User, Credential]:
-        """账号（已经转成小写）+ 密码 → 这个人。没通过抛 CredentialRefused。
-
-        ★ 失败计数、锁定要落库：调用方先提交再把错误抛给请求（api/auth.py）。
-        """
         user = (
             await self.session.execute(select(User).where(User.account == account))
         ).scalar_one_or_none()
@@ -132,8 +114,6 @@ class CredentialService:
                     reason=f"连续 {self.settings.lock_after_failures} 次密码错误",
                 )
                 await self.session.flush()
-                # ★ 触发锁定的这一次也是「凭据不对」：回 401，网关按 IP 数登录失败时算得上它
-                #   （已经锁定的账号不验密码，回 403、不计数）
                 raise CredentialRefused(
                     Unauthorized(
                         "ACCOUNT_LOCKED",
@@ -192,11 +172,6 @@ class CredentialService:
         return user
 
     async def reset(self, uuid: UUID) -> tuple[User, str, datetime]:
-        """换成一个新的临时密码。
-
-        ★ 管理员在页面上重置走 PersonService.reset_password：那里先查有没有资格动这个人。
-        """
-        # ★ 数字员工没有凭据就不能登录 —— 重置密码会给它建一份，必须挡住
         user = human(await get_person(self.session, uuid), "数字员工不能登录，没有密码")
         if user.status == Status.DISABLED:
             raise Conflict("USER_DISABLED", "已停用的用户不能重置密码，请先启用")

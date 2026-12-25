@@ -1,10 +1,3 @@
-"""智能体接口。
-
-权限（数字员工设计 §8；auth/agent_access.py）：看得到 = AtlasAgent 级别 ≥ 该状态要求；
-编辑以人为权限的要 WRITE、以 Agent 为权限的要 OWNER；启用 / 归档、共享、切换权限类型要 OWNER。
-看不到的一律 404（不泄露存在），看得到但级别不够 403。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal, TypedDict
@@ -82,9 +75,6 @@ async def create_agent(
 ) -> AgentDetailOut:
     """创建时同时写入 version 1，status=draft；建数字员工、创建者 = OWNER（数字员工设计 §5.1）。"""
     return await service.create(payload, user_id=user_id, principal=principal)
-
-
-# ★ /default、/templates 必须声明在 /{agent_id} 之前：否则先被当成 UUID 解析，直接 422
 
 
 @router.get("/templates", response_model=list[AgentTemplateOut])
@@ -317,12 +307,8 @@ async def delete_agent(
     return await service.delete(agent_id, actor=principal.uid)
 
 
-# ───────────────────────────── 共享（用户中心数据权限 AtlasAgent，数字员工设计 §8.1）
-
-
 class AgentGrantsOut(TypedDict):
     data: list[GrantInfo]
-    #: 我对它的有效级别
     my_level: LevelName
 
 

@@ -1,5 +1,3 @@
-"""ActionPolicy：动作 → 要求，一处写全（c4-model/teamflow/code-access.html）。"""
-
 from __future__ import annotations
 
 from enum import Enum, auto
@@ -11,8 +9,6 @@ __all__ = ["Action", "ActionPolicy"]
 
 
 class Action(Enum):
-    """入口会问的动作。流程里的执行、评审在这里只判读写。"""
-
     TEAM_CREATE = auto()
     TEAM_CONFIG = auto()
     FLOW_CONFIG = auto()
@@ -21,7 +17,6 @@ class Action(Enum):
 
 
 class ActionPolicy:
-    #: 动作 → (操作码, 最低团队级别)；新建团队时还没有团队，只判操作码
     _rules: ClassVar[dict[Action, tuple[str, Level | None]]] = {
         Action.TEAM_CREATE: ("team:create", None),
         Action.TEAM_CONFIG: ("team:config", Level.OWNER),

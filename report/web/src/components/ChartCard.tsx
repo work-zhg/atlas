@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 看板上的一张卡片：自己取数（每张图一个请求，浏览器并行），取不到就在图上说一句原因，看板其他部分照常。
- *
- * ★ 看的人改了筛选只随请求带来，不存；同一条查询报表服务里所有人共用 5 分钟（指标库的 15 秒）。
- * ★ 指标库的图（live）看板开着就每 30 秒自己再取一次；页面切到后台时停。刷新失败时图上还是上一次的数，
- *   标题旁边要说清楚是什么时候的，不能让人以为是现在的。
- * ★ 指标卡要迷你趋势时再发一个 spark 请求（第一个指标按时间）。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
@@ -41,10 +33,8 @@ export function titleStyle(board: BoardStyle, chart: Chart): CSSProperties {
   };
 }
 
-/** 指标库多久采集一次，看板就多久刷新一次 */
 const LIVE_MS = 30_000;
 
-/** 这张图的数从指标库来 */
 export function isLive(board: Pick<Dashboard, "datasets">, chart: Chart): boolean {
   return board.datasets[chart.query.dataset]?.source === "promql";
 }
@@ -67,7 +57,6 @@ export function useChartData(
         refresh: nonce > 0 && !live,
       }),
     staleTime,
-    // 排队中：稍后重发同一个请求（前面的人多半已经把结果放进缓存）
     refetchInterval: (q) =>
       q.state.data && !q.state.data.ok && q.state.data.failure.code === "BUSY" ? 2000 : live && LIVE_MS,
   });
@@ -146,7 +135,6 @@ export function ChartCard({
               </span>
             </Tooltip>
           )}
-          {/* 排了序、取的就是作者自己定的条数 = 前 N 名，不算截断 */}
           {out?.ok && out.result?.truncated && !(chart.query.sort && out.result.limit === chart.query.limit) && (
             <Tooltip title={`仅显示前 ${out.result.limit} 行`}>
               <span className="rp-skip">
@@ -208,12 +196,7 @@ function Body({
   return <ChartBody view={chart.view} result={out.result} spark={spark} height={chart.height} />;
 }
 
-/**
- * 取数失败给用户看的话：按错误类型说中文，不露浏览器的原始报错（「Failed to fetch」）——
- * 产品走查 2026-12-17 #18。接口回了错误的（ApiError）用接口给的中文说明。
- */
 function fetchErrorText(error: unknown): ReactNode {
   if (error instanceof ApiError) return errorText(error);
-  // 没拿到响应：断网、网关超时、服务没起来
   return "连不上报表服务，请检查网络后重试";
 }

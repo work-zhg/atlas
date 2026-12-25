@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 一组连续的工具调用，按「步骤」呈现：进行中显示「正在阅读 xxx…」，结束后收成「已完成 N 个步骤」。
- *
- * ★ 用人话描述动作（lib/steps.ts），不直接露工具名和 JSON；点开一步才看参数与结果。
- * ★ 进行中默认展开、结束自动收起 —— 用户手动点过就按用户的来，不再自动开合。
- */
 import { Icon, type IconName } from "@atlas/ui";
 import { useEffect, useRef, useState } from "react";
 
@@ -15,7 +9,6 @@ import { stepDuration, stepsTitle, stepView } from "../lib/steps";
 import styles from "./chat.module.css";
 import { MemoryNotice } from "./MemoryNotice";
 
-/** 被 CLI 的 auto 模式判定为有风险而拦下：不是工具坏了，用户也无从批准（设计 D8-A） */
 const isAutoDenied = (call: ToolCall) => call.errorKind === "auto_mode_denied";
 
 function json(v: unknown): string {
@@ -56,7 +49,6 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
     <div className={styles.step}>
       <button type="button" className={styles.stepRow} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className={`${styles.stepIcon} ${iconClass}`}>
-          {/* 网页和后端一起发布，后端用的图标这里都有（scripts/tests/test_mirrored_constants.py 查） */}
           <Icon name={call.status === "error" && !denied ? "x" : (v.icon as IconName)} size={14} />
         </span>
         <span className={styles.stepLabel}>{v.label}</span>
@@ -72,7 +64,6 @@ function Step({ call, live }: { call: ToolCall; live: boolean }) {
         <span className={styles.stepTime}>{running ? <span className={styles.spin} /> : stepDuration(call.durationMs)}</span>
       </button>
       {open && <div className={styles.stepDetail}>{detail(call)}</div>}
-      {/* 保存 / 遗忘记忆：当场提示，可以撤销（doc/memory-design.html §4.7） */}
       {call.artifact?.memory && <MemoryNotice memory={call.artifact.memory} />}
     </div>
   );

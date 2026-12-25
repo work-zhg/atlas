@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 发起流程：选模板、写标题、填信息（流程表单，页面上叫「信息」）。角色和数字员工按项目配置；没配齐的模板不能选。
- * 发起时后端先查表单（发起阶段的规则），再向 Agent 平台申请流程空间、建流程；步骤都未开始，
- * 第一步由负责人传资料后点「开始」。
- *
- * ★ 表单只摆发起必填的字段，其余收在「展开其他字段」里（发起阶段有可改规则时只列能填的）；
- *   文件字段不出现：发起时流程里还没有文件。按字段名称传，值用接口写法。
- */
 import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";
@@ -34,7 +26,6 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
   const [tpl, setTpl] = useState<string | undefined>(ready[0]?.template.id);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
-  /** 表单（接口写法，按字段名称）；切模板时清空 */
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [more, setMore] = useState(false);
@@ -42,7 +33,6 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
   const picked = project.bindings.find((b) => b.template.id === tpl);
   const nameOf = useNameOf(Object.values(picked?.assignments ?? {}).flatMap((a) => a.members));
 
-  // 第一步的负责人：模板第一步的执行角色，现在分配给了谁
   const first = picked?.structure;
   const firstRoles = first ? first.flow.slice(0, 1).flatMap((st) => (st.type === "node" ? [st.id] : st.tracks.map((t) => t.nodes[0]!))).map((n) => first.nodes[n]?.exec_role ?? "") : [];
   const firstOwners = [...new Set(firstRoles.flatMap((r) => picked?.assignments[r]?.members ?? []))].map(nameOf).join("、");
@@ -115,7 +105,6 @@ export function StartFlowModal({ project, onClose }: { project: ProjectDetail; o
             <b className="sm">{b.template.name}</b>
             <span className="xs faint">{b.version_no ? `v${b.version_no}` : "还没发布"}</span>
           </div>
-          {/* 每张卡片都显示步骤概要：只有选中的那张显示的话，切换时弹窗高度会跳 */}
           {b.structure && <div className="mini">{summary(b.structure)}</div>}
           {!b.ready && (
             <div className="xs warn-text" style={{ marginTop: 6 }}>

@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 新建密钥（右侧抽屉）：编码（校验格式和重名）、用途说明、调用方（输入编码 + 勾操作，至少一个）。
- * KMS 不认识应用：没有「所属系统」，也不登记调用方；接一个新应用只要建密钥、写上它的编码。
- * 建好同时生成 v1 当主版本；建的人在用户中心成为这把密钥的 Owner。
- */
 import { ErrorBox } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Input, Space } from "antd";
@@ -49,7 +44,6 @@ export function NewKeyDrawer({
     mutationFn: () => api.post("/keys", { code: c, purpose: purpose.trim(), callers: cleanMatrix(callers) }),
     onSuccess: (k) => {
       void qc.invalidateQueries({ queryKey: ["keys"] });
-      // 建的人成了这把密钥的 Owner：重新取一次自己的级别
       void qc.invalidateQueries({ queryKey: ["me"] });
       message.success("已建好，v1 是主版本");
       setCode("");

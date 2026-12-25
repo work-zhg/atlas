@@ -1,22 +1,3 @@
-"""PlatformCommands：Atlas 经 execd 执行的命令行（atlas-browserd <子命令>）。
-
-    serve                                  常驻：起虚拟屏幕、Chromium、画面服务并看着
-    stop                                   停掉常驻的 serve（电脑上闲置关停；profile 留着）
-    status [--wait N]                      CDP 就绪没有（等最多 N 秒）
-    state import FILE                      导入登录态（导完删文件）
-    state export --sites a,b [--origins …] --out FILE   导出这些站点的登录态
-    state forget SITE                      清掉一个站点的 cookie 和本地存储
-    takeover open ID URL [--screen KEY]    记下此刻的 cookie，在对话 KEY 那一块屏幕上开接管窗口
-    takeover close ID [--out FILE]         关窗口；给了 --out（沙箱）再比较前后、导出登录态
-    clipboard set FILE                     把文件里的文字放进虚拟屏幕的剪贴板（放完删文件）
-    clipboard get --out FILE               把虚拟屏幕剪贴板里的文字写到文件
-    screen slot KEY                        对话 KEY 在屏幕的第几块（没用过浏览器是 null）
-    windows keep                           常驻（守护拉起）：网页弹出的窗口挪回弹出它的那一块
-
-一次性的命令把结果写成 stdout 最后一行 JSON；失败时退出码非 0，JSON 里有 error（给人看的话）。
-★ 登录态文件都在本地盘（/tmp/atlas-browser），不经过 /data；写出的文件 0600。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -51,7 +32,6 @@ def _csv(raw: str | None) -> list[str]:
 
 
 async def _with_cdp_async(work: Callable[[Any], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
-    """登录态的导入导出（浏览器级命令 + 自己开的临时页面，不附着开着的页面）。"""
     from .cdp import connect
 
     async with connect() as cdp:
@@ -63,7 +43,6 @@ def _with_cdp(work: Callable[[Any], Awaitable[dict[str, Any]]]) -> dict[str, Any
 
 
 def _with_windows(work: Callable[[Any], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
-    """只用浏览器级调试命令（不附着页面、不开 Runtime）。"""
     from .rawcdp import browser_session
 
     async def run() -> dict[str, Any]:
@@ -108,8 +87,6 @@ def _parser() -> argparse.ArgumentParser:
 
 
 class PlatformCommands:
-    """平台用的命令行：每条都是一次性的进程，做完就退出（serve 是守护本身）。"""
-
     def __init__(self, paths: Paths) -> None:
         self._paths = paths
 
@@ -157,7 +134,7 @@ class PlatformCommands:
             try:
                 bundle = json.loads(path.read_text())
             finally:
-                path.unlink(missing_ok=True)  # 登录态不在本地盘上多留
+                path.unlink(missing_ok=True)
             _emit(_with_cdp(lambda cdp: StateIO(cdp).import_(bundle)))
             return 0
         if args.action == "export":
@@ -181,7 +158,6 @@ class PlatformCommands:
             )
             return 0
         if not args.out:
-            # 电脑上：登录留在 profile 里，只关窗口
             _emit(_with_windows(lambda w: TakeoverWindows(w, self._paths).close(args.id)))
             return 0
         from .cdp import CdpSession
@@ -206,7 +182,7 @@ class PlatformCommands:
             try:
                 text = path.read_text(encoding="utf-8")
             finally:
-                path.unlink(missing_ok=True)  # 粘贴的可能是密码：不在本地盘上多留
+                path.unlink(missing_ok=True)
             Clipboard.set(text)
             _emit({"chars": len(text)})
             return 0
@@ -231,7 +207,7 @@ class PlatformCommands:
         from .windows import PopupKeeper
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-        if wait(self._paths, 60) is None:  # Chromium 还没起来：退出，守护过一会儿再拉起
+        if wait(self._paths, 60) is None:
             return 1
         _emit(_with_windows(lambda windows: PopupKeeper(windows).run()))
         return 0
@@ -241,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return PlatformCommands(Paths()).run(args)
-    except Exception as exc:  # 一次性命令：原因给 Atlas（再转给人）
+    except Exception as exc:
         _emit({"error": f"{type(exc).__name__}: {exc}"})
         return 1
 

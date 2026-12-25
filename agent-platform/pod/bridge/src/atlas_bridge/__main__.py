@@ -1,5 +1,3 @@
-"""入口：``python -m atlas_bridge``。读配置 → 构造 BridgeApp → 运行。"""
-
 from __future__ import annotations
 
 import asyncio

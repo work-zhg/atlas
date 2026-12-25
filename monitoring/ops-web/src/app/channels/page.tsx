@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 监控告警 · 通知渠道：群机器人和邮箱在这里登记一次，配告警时直接选。
- */
 import { dateTime } from "@atlas/ops-ui";
 import { DataTable, Icon, PageHead, RowActions } from "@atlas/ui";
 import { App, Button, Form, Input, Modal, Segmented, Select, Tag } from "antd";

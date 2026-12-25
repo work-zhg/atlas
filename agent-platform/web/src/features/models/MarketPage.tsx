@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 模型市场（agent-platform/doc/design/model-market-design.html）：平台提供的模型，不用准备供应商账号和
- * Key，添加到本企业就能用。上游由平台维护，企业看不到地址和密钥；用量记在本企业名下。
- *
- * ★ 添加的是「使用权」（引用），不是拷贝：平台换上游企业无感知；平台下架后已添加的照常用，
- *   平台停用时马上不能用。
- * ★ 谁都能看；添加、移除要模型管理员。添加后在「模型」列表里和自己登记的模型放在一起管。
- */
 import { CardGrid, CountFilter, EmptyState, ErrorBox, errorText, ItemCard, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
 import { App as AntdApp, Button, Modal, Radio, Skeleton, Space, Tag } from "antd";
 import Link from "next/link";

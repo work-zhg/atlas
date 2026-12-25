@@ -1,5 +1,3 @@
-"""MaterialRepository：存取包过的材料（kms_key_material）。这里只见得到包过的，原文不经过它。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -47,7 +45,6 @@ class MaterialRepository:
         )
 
     async def batch_not_wrapped_by(self, root_id: str, limit: int) -> list[KeyMaterial]:
-        """锁住一批不是这把根密钥包的；两个副本同时换根时各拿各的行（SKIP LOCKED）。"""
         return list(
             await self._session.scalars(
                 select(KeyMaterial)

@@ -1,12 +1,3 @@
-"""持久指令（doc/context-management-design.html §10）。
-
-    GET|PUT /instructions/me         当前用户的个人指令
-    GET     /instructions/tenant     本租户的租户指令（登录即可读）
-    PUT     /instructions/tenant     本租户的租户指令                         settings:manage
-
-★ 修改从下一轮生效：运行时每轮开始时读一次（executor/context.py），本轮内不变。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -32,7 +23,6 @@ class InstructionIn(BaseModel):
 
 
 class InstructionOut(BaseModel):
-    #: 整个企业的，或我自己的
     scope: InstructionScope
     content: str
     updated_at: datetime | None = None

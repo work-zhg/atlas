@@ -1,26 +1,3 @@
-"""模型网关的 HTTP 入口（gateway 子命令）。
-
-  通用接口（平台里的应用都用它：不用按模型判断该调哪种格式）
-    POST /universal/v1/messages               对话 · 按 Anthropic 格式传；线路的账号没有 Anthropic
-                                              格式地址时，网关转成它有的格式（OpenAI、Google）
-    POST /universal/v1/messages/count_tokens  数 token（Claude Code 会调）
-    GET  /universal/v1/models                 同 /v1/models
-  各格式的接口（不转换格式：模型没有这种格式的线路就报错）
-    POST /v1/messages               对话 · Anthropic 格式
-    POST /v1/messages/count_tokens  数 token
-    POST /v1/chat/completions       对话 · OpenAI 格式
-    POST /v1/embeddings             向量（OpenAI 格式）
-    POST /v1/rerank                 重排（一个问题加一组文档 → 分数）
-    GET  /v1/models                 这把 Key 能用的模型和能力
-  GET  /healthz /readyz
-
-部署在 Atlas 同一个域名的 /llm 下：Anthropic SDK、Claude Code 的 base_url 填 <域名>/llm/universal
-（只走 Anthropic 格式的线路就填 <域名>/llm），OpenAI SDK 填 <域名>/llm/v1。
-只开放这些调用接口，不开放任何管理功能。
-
-★ 每个请求从「没有租户」开始，认出 Key 才进入它的租户。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -73,8 +50,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class GatewayRuntime:
-    """网关的各个领域，装配好放在 app.state.gw 上（测试可以换掉其中的部件）。"""
-
     invocation: Invocation
     admission: Admission
     fmt: FormatGateway
@@ -85,7 +60,6 @@ class GatewayRuntime:
     redis: Any | None
     upstream: UpstreamClient
     secrets: ModelSecrets
-    #: 响应发完还要做的小事：记花费、释放并发格、重新加载配置
     background: Background
 
 
@@ -103,7 +77,6 @@ def build_runtime(
         fallback_s=settings.config_fallback_reload_s,
     )
     background = Background()
-    # 账号密钥的 KMS 密文转发时才解；调用方 llm 在 KMS 上只有 model.account 的解密
     secrets = ModelSecrets.connect(settings, caller=settings.kms_gateway_caller)
     config = ConfigSnapshot(
         sm,
@@ -126,8 +99,6 @@ def build_runtime(
                 )
         return Decimal(str(total or 0))
 
-    # ★ 不查租户状态（业务系统不知道它）：租户停用后，用户 Key 的私有模型由「重算有效模型」
-    #   任务收回（用户中心回答无权限）；已经发出去的客户端 Key 照常，直到租户被删除
     admission = Admission(
         config, QuotaGuard(redis, spend_loader=_load_monthly_spend), MarketLimiter(redis)
     )
@@ -150,7 +121,6 @@ def build_runtime(
         RouteSelector(health),
         fmt,
         Metering(records),
-        # 超时、重试次数是系统参数：每次调用按当前的值
         lambda: Timeouts(
             first_content_s=settings.first_content_timeout_s,
             total_first_content_s=settings.total_first_content_timeout_s or None,
@@ -176,7 +146,6 @@ def build_runtime(
 
 
 def _secret(request: Request) -> str | None:
-    """Anthropic SDK 用 x-api-key；Claude Code（AUTH_TOKEN）、OpenAI SDK 用 Authorization。"""
     key = request.headers.get("x-api-key")
     if key:
         return key.strip()
@@ -192,7 +161,6 @@ def _error_response(fmt: FormatGateway, entry: Entry, err: GatewayError) -> Resp
     if err.retry_after_s:
         headers["retry-after"] = str(int(err.retry_after_s))
     if err.upstream_body is not None and err.status == 400:
-        # 请求有误：上游原样的错误体（调用方能看到具体哪个字段不对）
         return Response(
             err.upstream_body, status_code=400, media_type="application/json", headers=headers
         )
@@ -205,11 +173,6 @@ def _error_response(fmt: FormatGateway, entry: Entry, err: GatewayError) -> Resp
 
 
 class LazyStream(Response):
-    """流式响应：等到第一段（内容或保活注释）才发 200 和响应头。
-
-    在那之前出错（准入、全部线路都失败），回正常的错误状态码；调用方断开就停下、关上游。
-    """
-
     def __init__(
         self,
         stream: AsyncGenerator[bytes],
@@ -260,7 +223,6 @@ class LazyStream(Response):
 
 
 def _protocol_error(body: ErrorBody) -> dict[str, Any]:
-    """没料到的错误（库连不上、代码出错）按模型协议写：两种官方 SDK 都从 error.message 取说明。"""
     return {
         "type": "error",
         "error": {"type": "api_error", "message": body.message},
@@ -275,7 +237,6 @@ def create_gateway_app(
     redis_factory: Callable[[str], Any] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
-    # 就绪探针、停机摘流
     drain = Drain()
 
     @asynccontextmanager
@@ -285,8 +246,6 @@ def create_gateway_app(
         live: ServiceParams | None = None
         rt = runtime
         if rt is None:
-            # 系统参数（settings.py 的 param 字段）：读库里的值，之后跟着运营中心的修改刷新
-            #   （key 由管理平台登记）
             live = ServiceParams(settings, platform_config())
             await live.start()
             if settings.redis_url:
@@ -313,7 +272,6 @@ def create_gateway_app(
                 yield
         finally:
             keeper.cancel()
-            # 先等最后几笔花费记上，再停写调用记录、关 Redis
             await rt.background.settle()
             if live is not None:
                 await live.stop()
@@ -429,9 +387,7 @@ def create_gateway_app(
 
     drain.mount(app)
 
-    # 请求号、访问日志、指标、错误翻译
     install(app, protocol=_protocol_error)
-    # 每个请求从「没有租户」开始
     app.add_middleware(TenantIsolation)
     return app
 

@@ -1,8 +1,3 @@
-"""每个后端服务的目录、说明文件的章节都一样：换一个服务看，不用重新找。
-
-规矩写在 docs/guides/new-service.md 的「目录」「说明文件」。
-"""
-
 from __future__ import annotations
 
 import re
@@ -14,10 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SERVICES = sorted(p.parent for p in ROOT.glob("*/services/*/pyproject.toml"))
 
 FILES = ("__main__.py", "settings.py", "params.py", "errors.py", "api/app.py")
-#: 库里只有公共库自带的表（系统参数），没有自己的迁移脚本
 NO_TABLES = {"devicegw"}
 
-#: 先是急着用的，出了事不用往下翻；中间是这个服务自己的（接口、登记……），最后是这两节
 FIRST = ["在本机跑", "配置在哪", "出事先看哪里"]
 LAST = ["运维命令", "测试"]
 

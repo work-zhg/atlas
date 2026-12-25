@@ -1,5 +1,3 @@
-"""迁移建出来的表和模型声明的一样。"""
-
 from __future__ import annotations
 
 import importlib

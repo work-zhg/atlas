@@ -1,9 +1,3 @@
-"""用户中心库的 alembic 环境。
-
-★ 版本表 alembic_version 在 atlas_usercenter 库里，与运行时库、配置库互不干扰。
-★ URL 只有一个来源：UCSettings。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +27,6 @@ def run_migrations_offline() -> None:
 def _run(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
-        # 导出视图包在迁移外面：先撤、跑完照 exports.py 建回来
         run_migrations(context, connection, EXPORTS)
 
 

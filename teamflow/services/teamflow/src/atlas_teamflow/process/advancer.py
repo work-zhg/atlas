@@ -1,14 +1,3 @@
-"""Advancer：推进规则（c4-model/teamflow/code-process.html）。
-
-    开工   上游都准出（或已通过）的待开始 / 已打回节点：有准入就开准入评审，没有就开工。首节点没有
-           上游，不在这里开，由执行人点「开始」
-    通过   节点开工后，全部下游都开工了的上游 → 已通过；全部通过 → 流程完成
-    打回   目标回到人机协同中（下一轮），它已开工的后代 → 已打回、停下、取消进行中的评审
-
-★ 不锁行、不查权限、不问用户中心：调用方（ProcessService）锁住流程行、把角色算好放进 Run 再调。
-★ 节点开工、停下只经 NodeWork 说「要做什么」，节点协作在提交后才调 Agent 平台。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
@@ -34,16 +23,10 @@ __all__ = ["Advancer", "Run"]
 
 @dataclass
 class Run:
-    """推进一条已锁住的流程要用的东西，锁外能算的都先算好。"""
-
     proc: Process
-    #: 锁定版本的模板结构
     structure: dict[str, Any]
-    #: 各角色现在是谁
     table: RoleTable
-    #: 全部节点，按节点编号
     nodes: dict[str, ProcessNode]
-    #: 工作单里成员字段写的名字（用户 id → 名字）
     names: Mapping[str, str] = field(default_factory=dict)
 
     @property
@@ -63,8 +46,6 @@ class Advancer:
         self._spaces = spaces
         self._work = work
 
-    # ───────────────────────────── 开工、完成
-
     async def start(
         self,
         run: Run,
@@ -73,7 +54,6 @@ class Advancer:
         feedback: str | None = None,
         actor: UUID | None = None,
     ) -> None:
-        """这些节点开工，或进入下一轮（上游准出后，几条并行分支一起开工）。"""
         deps = run.deps
         ups = {run.nodes[u].uuid for n in starting for u in deps.get(n.node_id, [])}
         submitted = await self._repo.latest_submissions(ups)
@@ -104,7 +84,6 @@ class Advancer:
         await self._work.kickoff(orders)
 
     async def advance(self, run: Run) -> None:
-        """每次状态迁移之后调：看哪些节点该开工、该开准入评审，流程是不是完成了。"""
         starting, admitting = ready_nodes(run)
         if starting:
             await self.start(run, starting)
@@ -127,7 +106,6 @@ class Advancer:
             self._events.emit(proc, "process.completed", to=[str(proc.started_by)])
 
     def settle_upstreams(self, run: Run, node: ProcessNode) -> None:
-        """node 开工后：它的上游里「全部下游都已开工」的待下游准入节点 → 已通过。"""
         for u in run.deps.get(node.node_id, []):
             up = run.nodes[u]
             if up.status != NodeStatus.EXITED:
@@ -141,13 +119,9 @@ class Advancer:
         node.passed_at = utcnow()
         self._events.emit(proc, "node.passed", node.node_id)
 
-    # ───────────────────────────── 评审
-
     def open_review(
         self, run: Run, n: ProcessNode, stage: str, submissions: Sequence[Submission]
     ) -> ReviewRound:
-        """开一轮评审（调用方 flush）。stage = exit 准出 / admit 准入，也是节点定义里评审设置的
-        名字；submissions 是要审的提交：准出是本节点的，准入是上游的。"""
         spec = run.spec(n)[stage]
         reviewers: list[UUID] = []
         for role in spec.get("roles") or []:
@@ -155,7 +129,6 @@ class Advancer:
         rr = ReviewRound(
             node_uuid=n.uuid,
             stage=stage,
-            # 准入发生在本节点开工之前：记为即将开始的那一轮
             round=n.round if stage == "exit" else n.round + 1,
             roles=list(spec.get("roles") or []),
             rule=spec.get("rule", "any"),
@@ -176,7 +149,6 @@ class Advancer:
         return rr
 
     async def approved(self, run: Run, n: ProcessNode, rr: ReviewRound) -> None:
-        """这一轮评审通过：准入通过就开工；准出通过就等下游准入，没有下游直接通过。"""
         rr.close(ReviewStatus.APPROVED)
         self._events.emit(run.proc, "review.approved", n.node_id, stage=rr.stage)
         if rr.stage == "admit":
@@ -200,7 +172,6 @@ class Advancer:
         *,
         actor: UUID,
     ) -> None:
-        """这一轮评审驳回：给了 return_to 就打回到那个上游，否则（准出驳回）本节点下一轮。"""
         rr.close(ReviewStatus.REJECTED)
         self._events.emit(
             run.proc,
@@ -217,16 +188,12 @@ class Advancer:
             await self.start(run, [n], feedback=comment, actor=actor)
 
     async def cancel_reviews(self, nodes: Collection[ProcessNode]) -> None:
-        """取消这些节点进行中的评审。"""
         for rr in (await self._repo.open_reviews([n.uuid for n in nodes])).values():
             rr.close(ReviewStatus.CANCELLED)
-
-    # ───────────────────────────── 打回、停下
 
     async def send_back(
         self, run: Run, by: ProcessNode, target_id: str, comment: str, *, actor: UUID
     ) -> None:
-        """打回：意见进目标的工作单；目标重新准出后，被打回的后代重新走准入。"""
         target = run.nodes[target_id]
         after = [run.nodes[d] for d in FlowStructure(run.structure).descendants(target_id)]
         await self.cancel_reviews(after)
@@ -253,7 +220,6 @@ class Advancer:
         )
 
     async def halt(self, proc: Process, nodes: Collection[ProcessNode]) -> None:
-        """流程终止：进行中的评审取消、数字员工停下、流程空间转只读。"""
         await self.cancel_reviews(nodes)
         started = [n for n in nodes if n.started_at is not None]
         if started:
@@ -262,7 +228,6 @@ class Advancer:
 
 
 def ready_nodes(run: Run) -> tuple[list[ProcessNode], list[ProcessNode]]:
-    """(该直接开工的, 该开准入评审的)。只看节点状态和模板结构。"""
     starting: list[ProcessNode] = []
     admitting: list[ProcessNode] = []
     for nid, ups in run.deps.items():

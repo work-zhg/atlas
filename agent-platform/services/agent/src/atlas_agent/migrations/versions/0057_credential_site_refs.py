@@ -55,7 +55,7 @@ def _rewrite(convert: Callable[[Any], Any]) -> None:
         sa.bindparam("sites", type_=JSON_COL)
     )
     for row_id, sites in rows:
-        if isinstance(sites, str):  # 没有 JSON 类型的库读出来是文本
+        if isinstance(sites, str):
             sites = json.loads(sites)
         if not sites:
             continue

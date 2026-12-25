@@ -1,6 +1,3 @@
-/**
- * 会话流的 SSE 客户端：断线时报「重新连接中」，重连按调用方给的游标接着要。
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { streamThreadEvents } from "./sse";
@@ -18,7 +15,6 @@ function frame(threadSeq: number): string {
   return `id: ${threadSeq}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
-/** 一次连接：发完这些帧就断开（会话流不会正常结束，断开一律当意外）。 */
 function sseResponse(frames: string[]): Response {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -44,7 +40,7 @@ describe("streamThreadEvents", () => {
         asked.push(new Headers(init.headers).get("Last-Event-ID"));
         calls += 1;
         if (calls === 1) return sseResponse([frame(4), frame(5), frame(8)]);
-        ctrl.abort(); // 第二次连上就够了
+        ctrl.abort();
         return sseResponse([]);
       }),
     );
@@ -58,7 +54,6 @@ describe("streamThreadEvents", () => {
       onEvent: (e) => seen.push(e.thread_seq),
       onOpen: () => events.push("open"),
       onDisconnect: () => events.push("disconnect"),
-      // 6、7 还没到：从 5 之后接着要（不是收到过的最大值 8）
       cursor: () => (seen.length ? 5 : 0),
     });
 
@@ -118,9 +113,8 @@ describe("streamThreadEvents", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(calls).toBe(2);
     expect(errors).toEqual([]);
-    expect(events[0]).toBe("open"); // 刷新后直接重连，中间没有「断线」
+    expect(events[0]).toBe("open");
 
-    // 刷新也不行：报被拒、不再重连
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 401 })));
     const failed: unknown[] = [];
     await streamThreadEvents({

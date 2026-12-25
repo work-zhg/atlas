@@ -1,5 +1,3 @@
-"""记忆服务的规则（doc/memory-design.html §3）：经 HTTP 接口验证。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -54,7 +52,6 @@ async def user_scope() -> None:
 async def cost(
     c: httpx.AsyncClient, method: str, url: str, **kw: Any
 ) -> tuple[int, httpx.Response]:
-    """→ (这次请求查了几次库, 响应)。"""
     seen: list[str] = []
 
     def count(_c: object, _cur: object, statement: str, *_: object) -> None:
@@ -68,9 +65,6 @@ async def cost(
         event.remove(engine, "before_cursor_execute", count)
     assert r.status_code < 300, r.text
     return len(seen), r
-
-
-# ───────────────────────────── 主题与写入
 
 
 async def test_empty_catalog_for_unknown_instance(
@@ -128,7 +122,6 @@ async def test_supersede_in_one_write(client: httpx.AsyncClient, user_scope: Non
 
 
 async def test_later_write_wins_design_example(client: httpx.AsyncClient, user_scope: None) -> None:
-    """§6.4 的例子：11:00 的写入已取代 #1；11:30 到达、时间是 10:00 的补记被丢弃。"""
     await topic(client, "项目约定")
     await write(client, topic="项目约定", content="测试命令是 pytest", occurred_at=at(9))
     await write(
@@ -154,7 +147,6 @@ async def test_newer_write_follows_supersede_chain(
     await topic(client, "工具")
     await write(client, topic="工具", content="用 pnpm", occurred_at=at(9))
     await write(client, topic="工具", content="改用 bun", remove=[1], occurred_at=at(10))
-    # 写入方只看到过 #1，但它的时间更晚：沿取代关系找到 #2 并取代它
     r = await write(client, topic="工具", content="改用 yarn", remove=[1], occurred_at=at(12))
     assert r["outcome"] == "applied"
     assert r["removed"] == [2]
@@ -176,11 +168,9 @@ async def test_forget_then_writes(client: httpx.AsyncClient, user_scope: None) -
     await write(client, topic="工具", content="用 pnpm", occurred_at=at(9))
     forget = await write(client, remove=[1], occurred_at=at(11))
     assert forget["removed"] == [1] and forget["added"] is None
-    # 遗忘更晚：丢弃
     stale = await write(client, topic="工具", content="用 npm", remove=[1], occurred_at=at(10))
     assert stale["outcome"] == "discarded"
     assert stale["conflicts"][0]["current"] is None
-    # 遗忘更早：只做新增
     newer = await write(client, topic="工具", content="用 bun", remove=[1], occurred_at=at(12))
     assert newer["outcome"] == "applied"
     assert newer["removed"] == [] and newer["skipped"] == [1]
@@ -194,7 +184,7 @@ async def test_write_validation(client: httpx.AsyncClient, user_scope: None) -> 
     r = await client.post(
         f"{U}/writes", json={"topic": "工具", "content": "x", "occurred_at": "2026-10-26T10:00:00"}
     )
-    assert r.status_code == 400  # 时间不带时区
+    assert r.status_code == 400
     r = await client.post(f"{U}/writes", json={"remove": [99], "occurred_at": at(9)})
     assert r.status_code == 404
     assert r.json()["code"] == "ENTRY_NOT_FOUND"
@@ -257,9 +247,6 @@ async def test_delete_topic_only_when_empty(client: httpx.AsyncClient, user_scop
     assert r.json()["code"] == "TOPIC_GONE"
 
 
-# ───────────────────────────── 拆分
-
-
 async def _filled_coding(client: httpx.AsyncClient) -> int:
     await topic(client, "编码", resident=True)
     await write(client, topic="编码", content="Java 偏好构造器注入", occurred_at=at(9))
@@ -296,7 +283,6 @@ async def test_split_moves_entries_atomically(client: httpx.AsyncClient, user_sc
     java = await load(client, "编码-java")
     assert [e["number"] for e in java["entries"]] == [1, 3]
     assert java["topic"]["attrs"] == {"resident": True}
-    # 写进已拆掉的主题：拒绝，并告诉客户端拆成了哪些、当前目录是什么
     r = await client.post(
         f"{U}/writes", json={"topic": "编码", "content": "x", "occurred_at": at(10)}
     )
@@ -305,7 +291,6 @@ async def test_split_moves_entries_atomically(client: httpx.AsyncClient, user_sc
     assert body["code"] == "TOPIC_GONE"
     assert body["details"]["split_into"] == ["编码-java", "编码-js"]
     assert [t["code"] for t in body["details"]["catalog"]] == ["编码-java", "编码-js"]
-    # 按编号删除照样有效
     gone = await write(client, remove=[2], occurred_at=at(10))
     assert gone["changed"][0]["topic"] == "编码-js"
 
@@ -354,9 +339,6 @@ async def test_split_may_reuse_original_code(client: httpx.AsyncClient, user_sco
     )
     assert r.status_code == 200, r.text
     assert [e["number"] for e in (await load(client, "编码"))["entries"]] == [1, 3]
-
-
-# ───────────────────────────── 撤销、恢复、彻底删除
 
 
 async def test_undo_supersede(client: httpx.AsyncClient, user_scope: None) -> None:
@@ -420,7 +402,6 @@ async def test_purge_removes_whole_chain_and_history(
 
 
 async def test_revisions_are_paged_with_total(client: httpx.AsyncClient, user_scope: None) -> None:
-    """总数是全部的，不是这一页的：页面靠它翻到更早的修订。"""
     await topic(client, "工具")
     for n in range(1, 6):
         await write(client, topic="工具", content=f"内容 {n}", occurred_at=at(9))
@@ -433,7 +414,6 @@ async def test_revisions_are_paged_with_total(client: httpx.AsyncClient, user_sc
 
 
 async def test_purge_scrubs_moves_and_splits(client: httpx.AsyncClient, user_scope: None) -> None:
-    """移动、拆分的细节里也去掉编号；没提到它的修订不动（写入结果还在，幂等重放照常）。"""
     for code in ("甲", "乙"):
         await topic(client, code)
     for n in (1, 2, 3):
@@ -461,11 +441,7 @@ async def test_purge_scrubs_moves_and_splits(client: httpx.AsyncClient, user_sco
     assert again["replayed"] is True
 
 
-# ───────────────────────────── 查库次数不随条数增长
-
-
 async def test_topics_batch(client: httpx.AsyncClient, user_scope: None) -> None:
-    """一次加载多个主题：没有的不在结果里；查库次数不随主题个数增长。"""
     codes = [f"主题{i}" for i in range(8)]
     for i, code in enumerate(codes):
         await topic(client, code)
@@ -482,12 +458,10 @@ async def test_topics_batch(client: httpx.AsyncClient, user_scope: None) -> None
 
 
 async def test_writes_do_not_query_per_entry(client: httpx.AsyncClient, user_scope: None) -> None:
-    """删 1 条和删 6 条（其中有的已被取代过几次）、移动、撤销，查库次数都一样。"""
     await topic(client, "甲")
     await topic(client, "乙")
     for n in range(1, 21):
         await write(client, topic="甲", content=f"内容 {n}", occurred_at=at(9))
-    # #13 先后被 #21、#22 取代：按 #13 删，删的是现在有效的 #22
     await write(client, topic="甲", content="改一次", remove=[13], occurred_at=at(9, 10))
     await write(client, topic="甲", content="再改一次", remove=[21], occurred_at=at(9, 20))
 
@@ -539,9 +513,6 @@ async def test_list_entries_filters(client: httpx.AsyncClient, user_scope: None)
     assert len(r.json()["data"]) == 1
 
 
-# ───────────────────────────── 并发
-
-
 async def test_concurrent_writes_are_serialized(
     client: httpx.AsyncClient, user_scope: None
 ) -> None:
@@ -556,13 +527,9 @@ async def test_concurrent_writes_are_serialized(
     assert (await load(client, "工具"))["topic"]["entry_count"] == 8
 
 
-# ───────────────────────────── 关联主键
-
-
 async def test_composite_key_and_partial_listing(client: httpx.AsyncClient) -> None:
     await add_scope("user_project", ["uid", "project"])
     a = "/v1/scopes/user_project/instances/uid=u1,project=atlas"
-    # 字段顺序不影响定位
     b = "/v1/scopes/user_project/instances/project=atlas,uid=u1"
     await topic(client, "项目约定", base=a)
     assert [t["code"] for t in (await client.get(f"{b}/topics")).json()["topics"]] == ["项目约定"]
@@ -579,9 +546,6 @@ async def test_bad_key(client: httpx.AsyncClient, user_scope: None) -> None:
     r = await client.get("/v1/scopes/nope/instances/uid=u1/topics")
     assert r.status_code == 404
     assert r.json()["code"] == "SCOPE_NOT_FOUND"
-
-
-# ───────────────────────────── 数据权限（§3.7）
 
 
 @pytest.fixture
@@ -611,7 +575,6 @@ async def test_register_then_owner_only(
     assert r.json()["owner_written"] is True
     instance_id = r.json()["id"]
     assert perms.grants[("MemoryUser", instance_id)] == {"u1": "OWNER"}
-    # 再登记（哪怕给了别的 Owner）也不改动
     again = await client.post(f"{U}/register", json={"owner_uid": "u2"})
     assert again.json()["owner_written"] is False
     assert perms.grants[("MemoryUser", instance_id)] == {"u1": "OWNER"}
@@ -622,7 +585,6 @@ async def test_register_then_owner_only(
     r = await client.get(f"{U}/topics", headers=other)
     assert r.status_code == 403
     assert r.json()["code"] == "NO_PERMISSION"
-    # X-Auth-Uid 优先于 X-Uid
     r = await client.get(f"{U}/topics", headers={**other, "X-Auth-Uid": "u1"})
     assert r.status_code == 200
 
@@ -667,7 +629,6 @@ async def test_purge_instance_cleans_uc(
     r = await client.delete(U, headers=as_user("u1"))
     assert r.status_code == 204
     assert perms.cleaned == [("MemoryUser", instance_id)]
-    # 实例没了：再访问就是「未登记」
     r = await client.get(f"{U}/topics", headers=as_user("u1"))
     assert r.json()["code"] == "NOT_REGISTERED"
 
@@ -681,9 +642,6 @@ async def test_list_instances_filtered_by_permission(
     await client.post(f"{base}/uid=u1,project=b/register", json={"owner_uid": "someone"})
     r = await client.get(base, params={"uid": "u1"}, headers=as_user("u1"))
     assert [i["key"]["project"] for i in r.json()["data"]] == ["a"]
-
-
-# ───────────────────────────── 作用域管理（运营接口）
 
 
 async def test_scope_admin_is_for_the_ops_center_only(client: httpx.AsyncClient) -> None:
@@ -702,9 +660,6 @@ async def test_scope_admin_is_for_the_ops_center_only(client: httpx.AsyncClient)
     path = "/ops/v1/scopes/team"
     r = await client.request("PATCH", path, **ops_request("PATCH", path, {"description": "团队"}))
     assert r.json()["description"] == "团队"
-
-
-# ───────────────────────────── 租户
 
 
 OTHER = "00000000-0000-0000-0000-00000000000b"
@@ -738,8 +693,6 @@ async def test_blocked_tenants_get_no_permission_and_delete_removes_their_data(
     await write(client, topic="偏好", content="默认中文", occurred_at=at(9))
     await client.post(f"{U}/topics", json={"code": "别人的"}, headers={"X-Tenant-Id": OTHER})
 
-    # 不知道租户状态、只认权限：租户停用后用户中心说这个人没有权限 → 403。
-    # 不带用户的内网调用（服务替自己的租户调）不经用户中心，照常 —— 设计接受的代价
     BLOCKED_TENANTS.add(TEST_TENANT)
     assert (await client.get(f"{U}/topics", headers=as_user("u1"))).status_code == 403
 

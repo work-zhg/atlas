@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 会话文件预览页 —— 从文件面板**新标签**打开（/files/{threadId}?path=…）。
- *
- * ★ 文件内容一律经预览站点读取（GET /v1/previews/{token}/…），不走 download：
- *   iframe / img 带不了身份头，令牌在 URL 路径里（§06）。
- * ★ 运行中文件在变：文本、图片随 etag 自动刷新；HTML 只提示「已更新」，
- *   点了才重载 —— 自动刷新会把用户在原型里点到的状态清掉（§09）。
- * ★ 本机 CLI 会话（thread.device）：文件在使用者的电脑上，元信息取所在目录那一层（经设备网关现读），
- *   版本按大小和修改时间算；页面标出设备和「只读」。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Alert, Button, Segmented, Switch, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -47,9 +37,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
   const slash = path.lastIndexOf("/");
   const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
   const name = path.slice(slash + 1);
-  // 一直轮询（标签页在后台时 react-query 自动暂停）：预览页不知道 run 是否在跑
   const filesQ = useThreadFiles(threadQ.isSuccess && !device ? threadId : undefined, true);
-  // 本机会话：所在目录那一层
   const dirQ = useDeviceDir(threadId, dir.replace(/\/$/, ""), Boolean(device));
   const session = usePreviewSession(threadId);
 
@@ -73,7 +61,6 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
   const [frameKey, setFrameKey] = useState(0);
   const [downloading, setDownloading] = useState(false);
 
-  // HTML 是一个站点：任何一个文件变了都算「已更新」，不只看入口文件（本机会话只看同一层）
   const siteSig = device
     ? (dirQ.data?.entries ?? []).map((e) => `${e.name}:${e.version ?? ""}`).join("|")
     : files.map((f) => `${f.path}:${f.etag ?? ""}`).join("|");
@@ -87,8 +74,6 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
     kind === "markdown" || kind === "text" || kind === "unknown" || (kind === "html" && view === "source");
   const textQ = usePreviewText(needsText ? url : undefined, entry?.etag);
 
-  // 令牌失效（放置超过一小时）：换一个令牌重试一次。只试一次 —— 新令牌也 410
-  // 说明不是过期问题，再换只会原地打转。
   const renewed = useRef(false);
   useEffect(() => {
     if (textQ.error instanceof PreviewFetchError && textQ.error.status === 410 && !renewed.current) {
@@ -103,7 +88,7 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
 
   const reload = useCallback(async () => {
     renewed.current = false;
-    await session.refetch(); // 新令牌 → 文本 query 的 key 变了，自动重取
+    await session.refetch();
     setFrameKey((k) => k + 1);
     setLoadedSig(siteSig);
     void listing.refetch();
@@ -139,7 +124,6 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
     if (!device && filesQ.data && !filesQ.data.configured) {
       return <Message text="这个部署没有配置对象存储，会话没有文件能力" />;
     }
-    // 列表完整却没有它 = 被删了（列表被截断时不下这个结论，直接按路径去取）
     if (listing.isSuccess && !listing.data.truncated && !entry) {
       return <Message text="文件已不存在" />;
     }
@@ -154,7 +138,6 @@ export function FilePreviewPage({ threadId, path }: { threadId: string; path: st
         if ((entry?.size ?? 0) > IMAGE_MAX_BYTES) {
           return <Message text={`图片过大（${formatBytes(entry!.size)}），请下载查看`}>{downloadButton}</Message>;
         }
-        // ?v=etag：同一个 src 的 <img> 不会重新请求，换了内容要换地址
         return <ImageView key={entry?.etag} url={`${url}?v=${entry?.etag ?? ""}`} alt={path} />;
       case "html":
         if (view === "preview") return <HtmlFrame key={frameKey} url={url} title={path} />;

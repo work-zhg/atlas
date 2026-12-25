@@ -22,13 +22,10 @@ logger = logging.getLogger("atlas_usercenter")
 
 
 def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
-    # 就绪探针、停机摘流
     drain = Drain()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        # 系统参数（params.py）：没有的 key 登记一行，运营中心才看得到；读库里的值，
-        # 之后跟着运营中心的修改刷新
         config = uc_config()
         await config.register()
         live = ServiceParams(get_settings(), config)
@@ -61,7 +58,6 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         ops.router,
     ):
         app.include_router(r)
-    # 系统参数的运营接口 /ops/v1/configs：同样只认运营中心的签名
     app.include_router(
         ConfigRoutes(
             uc_config(),
@@ -70,6 +66,5 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
             prefix="/ops/v1/configs",
         ).router
     )
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
     return app

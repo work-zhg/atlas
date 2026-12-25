@@ -1,6 +1,3 @@
-"""API Key（用户 Key、智能体 Key）、给 Key 授权（服务级 / 工具级）、所有者、
-给 Atlas 的内部接口、Trace。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -38,9 +35,6 @@ async def _crm(client: httpx.AsyncClient, base: str, *, visibility: str = "priva
     assert r.status_code == 201, r.text
 
 
-# ───────────────────────────── 用户 Key
-
-
 async def test_user_key_lifecycle(
     app: Any, client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
@@ -48,18 +42,17 @@ async def test_user_key_lifecycle(
     key = await apply_user_key(client, ALICE)
     assert key["secret"].startswith("mk-")
     assert key["masked"] == f"mk-…{key['secret'][-4:]}"
-    # Key 在用户中心有自己的主体（数字员工），负责人是本人
     assert perms.users[key["subject_uid"]]["user_type"] == "digital"
     again = await client.post("/api/v1/keys/me", headers=as_user(ALICE))
-    assert again.status_code == 409  # 一人一把
+    assert again.status_code == 409
 
     mine = (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json()
     assert "secret" not in mine
 
     reset = (await client.post("/api/v1/keys/me/reset", headers=as_user(ALICE))).json()
     assert reset["secret"] != key["secret"]
-    assert reset["subject_uid"] == key["subject_uid"]  # 重置只换原文
-    with pytest.raises(Exception, match="API Key 无效或已停用"):  # 旧原文立即失效
+    assert reset["subject_uid"] == key["subject_uid"]
+    with pytest.raises(Exception, match="API Key 无效或已停用"):
         async with mcp_client(app, "crm", key["secret"]) as c:
             await c.list_tools()
 
@@ -72,7 +65,7 @@ async def test_user_key_lifecycle(
         assert await c.list_tools()
 
     assert (await client.delete("/api/v1/keys/me", headers=as_user(ALICE))).status_code == 200
-    assert perms.users[key["subject_uid"]]["status"] == "disabled"  # 主体停用 = 授权全部失效
+    assert perms.users[key["subject_uid"]]["status"] == "disabled"
     assert (await client.get("/api/v1/keys/me", headers=as_user(ALICE))).json() is None
 
 
@@ -90,17 +83,14 @@ async def test_admin_cannot_reset_or_delete_user_key(client: httpx.AsyncClient) 
     assert (await client.get("/api/v1/keys", headers=as_user(ALICE))).status_code == 403
 
 
-# ───────────────────────────── 智能体 Key（Atlas 的内部接口）
-
-
 async def test_agent_key_via_internal_api(
     app: Any, client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     await _crm(client, upstream_base)
     view = await agent_key(client, "agt_1", name="代码评审助手")
     assert view["status"] == "active" and view["key"].startswith("mk-")
-    assert view["servers"] == []  # 新 Key 只能调公开服务（这里没有）
-    assert (await agent_key(client, "agt_1"))["key_uid"] == view["key_uid"]  # 幂等
+    assert view["servers"] == []
+    assert (await agent_key(client, "agt_1"))["key_uid"] == view["key_uid"]
     assert perms.users[view["key_uid"]]["name"].startswith("MCP · ")
 
     kid = await key_id_of(client, view["key_uid"])
@@ -114,7 +104,6 @@ async def test_agent_key_via_internal_api(
     ).json()
     assert got["servers"] == [{"name": "crm", "tools": ["get_customer"]}]
 
-    # 使用者：智能体 Key 认调用方带来的 X-Uid
     async with mcp_client(app, "crm", got["key"], **{"X-Uid": BOB}) as c:
         await c.call_tool_mcp("get_customer", {"id": "C1"})
 
@@ -173,15 +162,11 @@ async def test_metadata_marks_disabled_tools(client: httpx.AsyncClient, upstream
     assert tools["get_customer"]["status"] == "ok"
 
 
-# ───────────────────────────── 授权与所有者
-
-
 async def test_owner_grants_and_owner_sync(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     await _crm(client, upstream_base)
     key = await apply_user_key(client, ALICE)
-    # 不是所有者：不能授权
     assert (await grant(client, "crm", key["id"], "all", by=CAROL)).status_code == 403
 
     r = await client.post(
@@ -189,18 +174,15 @@ async def test_owner_grants_and_owner_sync(
     )
     assert r.status_code == 200, r.text
     assert {o["user_id"] for o in r.json()["owners"]} == {ADMIN, CAROL}
-    # 所有者能授权；工具级授权登记 McpTool，Owner 和服务一致
     r = await grant(client, "crm", key["id"], "tools", ["get_customer"], by=CAROL)
     assert r.status_code == 200, r.text
     assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN, CAROL}
     assert r.json()["keys"][0]["scope"] == "tools"
     assert r.json()["keys"][0]["tools"] == ["get_customer"]
 
-    # 新所有者同步到已登记的工具对象
     await client.post("/api/v1/services/crm/owners", json={"user_id": BOB}, headers=as_user(CAROL))
     assert perms.owners_of(DATA_TOOL, "crm/get_customer") == {ADMIN, CAROL, BOB}
 
-    # 改成服务级：工具级的收回
     r = await grant(client, "crm", key["id"], "all", by=BOB)
     assert perms.readers(DATA_SERVER, "crm") == {key["subject_uid"]}
     assert perms.readers(DATA_TOOL, "crm/get_customer") == set()
@@ -247,10 +229,8 @@ async def test_public_service_cannot_be_granted_and_visibility(
     await _crm(client, upstream_base, visibility="public")
     key = await apply_user_key(client, ALICE)
     assert (await grant(client, "crm", key["id"], "all")).status_code == 400
-    # 普通用户看得到公开服务，状态是 public
     listed = (await client.get("/api/v1/services", headers=as_user(ALICE))).json()
     assert [s["my"]["scope"] for s in listed] == ["public"]
-    # 改成私有：没授权就看不到
     await client.patch(
         "/api/v1/services/crm", json={"visibility": "private"}, headers=as_user(ADMIN)
     )
@@ -272,7 +252,6 @@ async def test_try_call_uses_the_same_checks(client: httpx.AsyncClient, upstream
         "/api/v1/services/crm/tools/get_customer/call", json=body, headers=as_user(ALICE)
     )
     assert r.json()["result"]["structuredContent"]["id"] == "C1"
-    # 别人的 Key 不能拿来试调
     other = await client.post(
         "/api/v1/services/crm/tools/get_customer/call", json=body, headers=as_user(BOB)
     )
@@ -298,9 +277,6 @@ async def test_user_center_down_denies(
     assert r.json()["error"]["data"]["reason"] == "authz_unavailable"
 
 
-# ───────────────────────────── Trace
-
-
 async def test_spans_carry_gateway_attributes(
     app: Any, client: httpx.AsyncClient, spans: Any, upstream_base: str
 ) -> None:
@@ -318,7 +294,6 @@ async def test_spans_carry_gateway_attributes(
     assert http.parent is not None and http.context.trace_id == call.context.trace_id
     outer = [s for s in finished if s.name == "POST /mcp/crm"]
     assert outer and outer[-1].attributes["mcp.gateway.key_uid"] == key["subject_uid"]
-    # 参数、结果不进 Span
     assert all("C1" not in str(dict(s.attributes or {})) for s in finished)
 
     spans.clear()

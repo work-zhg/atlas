@@ -1,13 +1,3 @@
-"""告诉模型这一轮沙箱里有哪些凭据、怎么用：CredentialNotice。
-
-模型不知道平台代它放了凭据，就会自己去找（~/.git-credentials、环境变量、别的进程），CLI 的自动模式
-把这当成翻找凭据拦下来；令牌由 egress 在出口带上，模型看不到，还会误以为网站允许匿名访问
-（2026-12-05 推送验证）。这里只给名字和用在哪，**不含原文**。
-
-    CredentialNotice.build(opened, ssh_usable)   和三条路的排布器用同一份输入，只列这一轮真放进去的
-    CredentialNotice.render(egress=…, masked=…)  原生追加进系统提示词，CLI 经 systemPromptAppend
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -25,7 +15,6 @@ __all__ = ["CredentialNotice"]
 class _Item:
     kind: CredentialKind
     name: str
-    #: SSH：主机（非 22 端口带端口）；令牌、账号密码：主机；环境变量：变量名；文件：~/ 路径
     targets: tuple[str, ...]
 
 
@@ -43,7 +32,6 @@ class CredentialNotice:
 
     @classmethod
     def build(cls, opened: Sequence[Opened], ssh_usable: set[SshEndpoint]) -> CredentialNotice:
-        """ssh_usable：这一轮写进 ~/.ssh 的主机（没有可信主机公钥的不写，也不提）。"""
         out: list[_Item] = []
         for o in opened:
             c = o.credential
@@ -68,8 +56,6 @@ class CredentialNotice:
         return not self.items
 
     def render(self, *, egress: bool, masked: bool) -> str | None:
-        """egress：这个沙箱开没开凭据代理（带浏览器的没开：令牌、账号密码不生效）。
-        masked：工具结果会不会打码（原生会；CLI 的模型看到的是原始输出）。"""
         if not self.items:
             return None
 

@@ -1,6 +1,5 @@
 "use client";
 
-/** 看板编辑、图表编辑器共用的样式小控件：色块、分段选择。 */
 import { Segmented } from "antd";
 
 export const BG_SWATCHES = ["#ffffff", "#f6f7f9", "#f8fafc", "#f5f3ff", "#f0f9ff", "#f0fdf4", "#fffbeb", "#fff1f2"];

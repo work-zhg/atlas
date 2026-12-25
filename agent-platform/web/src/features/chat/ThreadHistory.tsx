@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 智能平台左侧的「最近对话」（同 ChatGPT / Claude）：取代原来单独的一栏会话列表，对话区更宽。
- *
- * ★ 进行中 / 等你确认的会话标一个圆点：用户离开后要能一眼找回需要处理的那条。
- * ★ 搜索走后端：标题、智能体名、对话内容都能搜，不受已加载的条数限制（产品走查 2026-12-17 #2）。
- * ★ 默认只列自己发起的；业务应用（TeamFlow 等）建的对话在那边继续，这里收进筛选。
- */
 import { App as AntdApp, Dropdown, Input, Modal } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -22,9 +15,6 @@ import { appName, threadBadge } from "./threadState";
 
 const DAY = 86_400_000;
 
-/**
- * 快捷键 ⌘/Ctrl + K 打开搜索。侧栏可能还没挂上（刚从别的平台跳回首页）：先记下，挂上时照样打开。
- */
 let searchPending = false;
 const SEARCH_EVENT = "atlas:search-threads";
 export function openThreadSearch(): void {

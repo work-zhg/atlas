@@ -18,7 +18,6 @@ interface UserValues {
   dept_id: string;
 }
 
-/** 新建 / 编辑用户。★ 没有岗位、直属上级字段：岗位在权限管理中授予，直属上级由组织计算。 */
 export function UserForm({
   open,
   user,

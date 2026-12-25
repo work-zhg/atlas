@@ -1,15 +1,3 @@
-"""格式（c4-model/modelgateway/code-gateway-format.html）：直通还是转换、读写器、连上游。
-
-每个请求涉及两种格式：调用方用的（入口格式）和选中的账号用的（上游格式）。相同就直通，只换模型名、
-最大输出，别的原样带过去。参数（思考、力度、温度……）先从请求里去掉，转换完再按这条线路的写法、
-用上游格式写回去（ParamPlan.fragment，shared/params.py）。
-★ 只有通用入口转换（Anthropic 格式转成账号有的 OpenAI / Google 格式）；Anthropic、OpenAI 两个入口
-  只走同格式的线路，模型没有这种线路就报错。
-★ 二进制文档（PDF 等）在通用入口只挑能承载文档的线路（Anthropic 原生或 Google inlineData）；
-  若只有 OpenAI 线路则直接报 BEYOND_CAPABILITY，绝不静默丢弃。
-★ 只按入口格式读回答：转换过的回答已经是入口格式。
-"""
-
 from __future__ import annotations
 
 import json
@@ -54,7 +42,6 @@ __all__ = [
     "UpstreamError",
 ]
 
-#: 原样带给 Anthropic 格式上游的调用方请求头（新功能常常靠 beta 头打开）
 _PASS_HEADERS = ("anthropic-beta", "anthropic-version")
 
 _LABEL = {Format.ANTHROPIC: "Anthropic", Format.OPENAI: "OpenAI", Format.GOOGLE: "Google"}
@@ -77,8 +64,6 @@ class FrameInfo:
 
 @dataclass(frozen=True)
 class Piece:
-    """一段回答：data 已经是入口格式的字节（None = 不转给调用方），info 是它的要点。"""
-
     data: bytes | None
     info: FrameInfo
 
@@ -94,7 +79,6 @@ class Path:
         return self.converter is None
 
 
-#: 通用入口按顺序找转换目标：账号没有 Anthropic 格式地址时，先转 OpenAI，再转 Google
 _CONVERT_TO: tuple[tuple[Format, Callable[[ProviderDialect], Converter]], ...] = (
     (Format.OPENAI, AnthropicToOpenAI),
     (Format.GOOGLE, AnthropicToGoogle),
@@ -102,8 +86,6 @@ _CONVERT_TO: tuple[tuple[Format, Callable[[ProviderDialect], Converter]], ...] =
 
 
 class PathChooser:
-    """入口格式和账号登记的某个地址格式相同就直通；通用入口没有同格式地址时选转换器。"""
-
     @staticmethod
     def _target(
         entry: Entry, route: Route, *, has_documents: bool = False
@@ -121,7 +103,6 @@ class PathChooser:
 
     @classmethod
     def serves(cls, entry: Entry, route: Route, *, has_documents: bool = False) -> bool:
-        """这条线路能不能接这个入口的请求。"""
         return cls._target(entry, route, has_documents=has_documents) is not None
 
     @classmethod
@@ -130,7 +111,6 @@ class PathChooser:
     ) -> Path:
         target = cls._target(entry, route, has_documents=has_documents)
         if target is None:
-            # 调用编排选线路前已经按 serves 筛过，正常走不到这里
             raise UpstreamError(
                 UpstreamFailure(
                     FailureKind.OVERLOADED,
@@ -145,8 +125,6 @@ class PathChooser:
 
 @dataclass
 class UpstreamCall:
-    """一次尝试的上游回答，逐段给出入口格式的回答。"""
-
     response: httpx.Response
     codec: FormatCodec
     dialect: ProviderDialect
@@ -154,9 +132,7 @@ class UpstreamCall:
     path: Path
     ctx: OutContext
     dropped: list[str] = field(default_factory=list)
-    #: 按写法渲染参数时的说明（写法里没有某个 key 的写法之类）
     param_notes: tuple[str, ...] = ()
-    #: 实际写进上游请求的参数字段（调用记录里排查用）
     sent_params: dict[str, Any] = field(default_factory=dict)
 
     async def pieces(self) -> AsyncIterator[Piece]:
@@ -179,7 +155,6 @@ class UpstreamCall:
         return Piece(data, FrameInfo(peek.is_content, usage, failure, peek.stop_reason))
 
     async def read(self) -> tuple[dict[str, Any], Usage]:
-        """非流式：整个回答（入口格式）和用量。"""
         data = json.loads(await self.response.aread())
         if self.path.converter:
             data = self.path.converter.response(data)
@@ -220,7 +195,6 @@ class FormatGateway:
         *,
         summary: RequestSummary | None = None,
     ) -> list[Route]:
-        """筛这个入口能走的线路（直通缺格式或文档无承载线路直接报错）。"""
         usable = [r for r in routes if PathChooser.serves(entry, r)]
         if routes and not usable:
             raise GatewayError(
@@ -254,7 +228,6 @@ class FormatGateway:
         read_timeout_s: float | None,
         has_documents: bool = False,
     ) -> UpstreamCall:
-        """发出一次尝试。拿到 2xx 响应头就返回；连不上、超时、错误状态码抛 UpstreamError。"""
         dialect = self.catalog.dialect(route.account.provider)
         path = PathChooser.choose(entry, route, dialect, has_documents=has_documents)
         codec = self.codec(entry.wire)
@@ -324,7 +297,6 @@ class FormatGateway:
         dialect = self.catalog.dialect(route.account.provider)
         codec = self.codec(Format.ANTHROPIC)
         payload = codec.apply(codec.strip(body), plan)
-        # 思考会影响计数：按写法写回去；温度这类不收的字段写了也去掉
         deep_merge(payload, plan.fragment(Format.ANTHROPIC).fragment)
         for key in (
             "stream",
@@ -366,11 +338,6 @@ class FormatGateway:
 
 
 async def _account_secret(route: Route) -> str:
-    """账号密钥：转发的那一刻才取（KMS 密文这时解，客户端库缓存 5 分钟）。
-
-    取不到（KMS 连不上又没解过、停用了版本、去掉了调用方）按这条线路失败：换下一条线路，不标账号异常
-    —— 不是供应商那边的问题。
-    """
     try:
         return await route.account.secret.reveal()
     except SecretUnavailable as exc:

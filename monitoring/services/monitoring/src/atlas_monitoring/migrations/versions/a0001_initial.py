@@ -48,7 +48,6 @@ def _table(name: str, *cols: sa.Column[Any], unique: Sequence[str] = ()) -> None
 
 
 def upgrade() -> None:
-    # 一条告警配置现在的样子：正在用哪一版、改了还没发布的草稿
     _table(
         "mon_config",
         _c("config_uuid", sa.Uuid()),
@@ -60,7 +59,6 @@ def upgrade() -> None:
         unique=("config_uuid", "name"),
     )
 
-    # 发布过的每一版：指标、规则、路由一起存
     _table(
         "mon_config_version",
         _c("config_uuid", sa.Uuid()),
@@ -73,7 +71,6 @@ def upgrade() -> None:
         "uk_mon_config_version", "mon_config_version", ["config_uuid", "version"], unique=True
     )
 
-    # 启用着的 SQL 指标：下次几点跑、最近一次的结果
     _table(
         "mon_metric",
         _c("config_uuid", sa.Uuid()),
@@ -94,7 +91,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_mon_metric_next_run_at", "mon_metric", ["next_run_at"])
 
-    # 动一次规则文件一行；lock 唯一：全平台同时只有一次在进行
     _table(
         "mon_release",
         _c("release_uuid", sa.Uuid()),
@@ -111,7 +107,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_mon_release_config_uuid", "mon_release", ["config_uuid"])
 
-    # 一个对象超了一次；open_key 唯一：同一个对象同时只有一行没恢复的
     _table(
         "mon_alert",
         _c("alert_uuid", sa.Uuid()),
@@ -137,7 +132,6 @@ def upgrade() -> None:
     op.create_index("ix_mon_alert_ended_at", "mon_alert", ["ended_at"])
     op.create_index("ix_mon_alert_config_started", "mon_alert", ["config_uuid", "started_at"])
 
-    # 通知渠道：群机器人的地址只存 KMS 密文
     _table(
         "mon_channel",
         _c("channel_uuid", sa.Uuid()),
@@ -154,7 +148,6 @@ def upgrade() -> None:
         unique=("channel_uuid", "name"),
     )
 
-    # 要发的和发过的消息
     _table(
         "mon_message",
         _c("message_uuid", sa.Uuid()),
@@ -176,7 +169,6 @@ def upgrade() -> None:
     op.create_index("ix_mon_message_status_next", "mon_message", ["status", "next_try_at"])
     op.create_index("ix_mon_message_config_uuid", "mon_message", ["config_uuid"])
 
-    # 一个对象的这一次通知过谁、最近一次是什么时候
     _table(
         "mon_delivery",
         _c("alert_uuid", sa.Uuid()),

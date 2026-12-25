@@ -1,8 +1,3 @@
-"""给 SeaTunnel 的配置：读业务库的哪些行、每一列怎么取，写进分析库的哪一块。
-
-不跑 SeaTunnel：读的那条查询由业务库的替身算（business.select），写的那一头看配置本身。
-"""
-
 from __future__ import annotations
 
 import json
@@ -71,7 +66,6 @@ def test_reads_exactly_one_day(business: Business) -> None:
         beijing("2026-12-22 23:59"), tenant_uuid=tenant, call_uuid=empty,
         cost="123456789012.123456", first_content_ms=None, session_key=None,
     )  # fmt: skip
-    # 不该搬的：别的日子、关闭了的企业
     business.call(beijing("2026-12-23 00:00"), tenant_uuid=tenant, call_uuid=uuid4())
     business.call(beijing("2026-12-22 08:00"), tenant_uuid=closed, call_uuid=uuid4())
 
@@ -82,7 +76,6 @@ def test_reads_exactly_one_day(business: Business) -> None:
         "biz_date": D,
         "tenant_uuid": str(tenant),
         "call_uuid": str(full),
-        # 时刻按世界标准时间存
         "started_at": datetime(2026, 12, 21, 16),
         "session_key": '带"引号"、逗号,换行\n和\t制表',
         "model": "通义千问\\3",
@@ -105,7 +98,6 @@ def test_writes_only_into_the_staging_partition(business: Business) -> None:
     assert (sink["database"], sink["table"]) == ("ods", "t_seatunnel")
     assert sink["nodeUrls"] == ["sr.test:8030"]
     assert sink["base-url"] == "jdbc:mysql://sr.test:9030/"
-    # ★ 块被新的一次尝试丢掉以后，StarRocks 不收写进它的数据
     assert sink["starrocks.config"]["temporary_partitions"] == "tp_1_a1"
     assert (sink["schema_save_mode"], sink["data_save_mode"]) == (
         "ERROR_WHEN_SCHEMA_NOT_EXIST",

@@ -1,5 +1,3 @@
-"""可观测性：检索过程记录（漏斗）与链路（span 树、traceparent 串联、正文档位）。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -16,7 +14,6 @@ PARENT_SPAN = "00f067aa0ba902b7"
 
 @pytest.fixture
 def spans(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
-    """本地 TracerProvider（不动全局的）：把各模块取 tracer 的入口换掉。"""
     import atlas_knowledge.document.runner as runner
     import atlas_knowledge.retrieval.recorder as recorder
     import atlas_knowledge.retrieval.service as service
@@ -45,7 +42,6 @@ async def test_funnel_truncated_and_threshold(client: Any, rt: Any) -> None:
     ds = await _dataset(client)
     await _upload(client, rt, ds["id"], process_rule=CUSTOM)
 
-    # 混合检索、top_k=2：入选 2 个，其余（两路召回不重合的部分）是「排名靠后被截断」
     res = await _hit_raw(client, ds["id"], "怎么申请退款", search_method="hybrid_search", top_k=2)
     assert res["retrieval_id"]
     r = await client.get(f"/v1/retrievals/{res['retrieval_id']}", headers=ALICE)
@@ -61,11 +57,9 @@ async def test_funnel_truncated_and_threshold(client: Any, rt: Any) -> None:
     others = f["rows"][2:]
     assert all(o["status"] == "truncated" for o in others), others
     assert all(o["dropped_at"] == names.index("final") for o in others)
-    # 矩阵与环节对齐；最终那一列只有入选的
     assert len(top["cells"]) == len(names)
     assert all(o["cells"][-1] is None for o in others)
 
-    # 阈值卡在第一、二名之间：其余是「被阈值过滤」
     full = await _hit_raw(client, ds["id"], "怎么申请退款", search_method="hybrid_search")
     s1, s2 = full["records"][0]["score"], full["records"][1]["score"]
     res = await _hit_raw(
@@ -81,10 +75,8 @@ async def test_funnel_truncated_and_threshold(client: Any, rt: Any) -> None:
     assert f["rows"][0]["status"] == "selected"
     assert {o["status"] for o in f["rows"][1:]} == {"below_threshold"}
 
-    # 检索记录指回过程记录；别人看不到
     q = (await client.get(f"/v1/datasets/{ds['id']}/queries", headers=ALICE)).json()["data"]
     assert q[0]["retrieval_id"] == res["retrieval_id"]
-    # dev 模式下人人有 kb:manage_all —— 直接用没有操作码的主体验证
     from uuid import UUID
 
     from atlas_knowledge.access.auth import Principal
@@ -134,14 +126,11 @@ async def test_multi_dataset_stages(client: Any, rt: Any) -> None:
         "final",
     ]
     assert f["rows"][0]["dataset_name"] == "B" and f["rows"][0]["status"] == "selected"
-    # 每库各召回 1 个、合并后只留 1 个：A 的那个是「排名靠后被截断」
     assert [(x["dataset_name"], x["status"]) for x in f["rows"][1:]] == [("A", "truncated")]
 
 
 async def test_lexical_libraries_are_rescored_together(client: Any, rt: Any) -> None:
-    """用了混合 / 关键词检索的库，分数各库之间不可比：合并后在全部候选上统一重算一次加权分
-    （跨库的 rerank 环节），而不是直接按各库的原始分数排。"""
-    a = await _dataset(client, name="A")  # 新建库默认混合检索
+    a = await _dataset(client, name="A")
     b = await _dataset(client, name="B", retrieval_config={"search_method": "full_text_search"})
     await _upload(
         client,
@@ -168,7 +157,6 @@ async def test_lexical_libraries_are_rescored_together(client: Any, rt: Any) -> 
 async def _two_libraries(
     client: Any, rt: Any, cfg_a: dict[str, Any], cfg_b: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """两个库各一篇、按各自的检索设置查，请求只带 top_k（同 Atlas 查知识集）→ (结果, 检索记录)。"""
     a = await _dataset(client, name="A", retrieval_config=cfg_a)
     b = await _dataset(client, name="B", retrieval_config=cfg_b)
     await _upload(
@@ -203,12 +191,9 @@ _MODEL_RERANK = {
 
 
 async def test_same_rerank_model_scores_are_merged_as_is(client: Any, rt: Any) -> None:
-    """各库都用同一个重排模型时，分数是同一把尺子：合并后直接按分数排，不再用加权分重算一遍
-    （混合检索的库以前会被跨库重算覆盖掉重排模型的分数，重排白做）。"""
     hybrid = {"search_method": "hybrid_search", **_MODEL_RERANK}
     records, f = await _two_libraries(client, rt, hybrid, hybrid)
     assert records[0]["content"].startswith("请假需要提前一天申请")
-    # 最终分数就是重排模型（测试替身：与问题的公共字数占比）打的分
     q = set("请假要提前多久申请")
     assert records[0]["score"] == pytest.approx(len(q & set(records[0]["content"])) / len(q))
     per_lib = [s for s in f["stages"] if s["dataset_uuid"] and s["name"] == "rerank"]
@@ -220,7 +205,6 @@ async def test_same_rerank_model_scores_are_merged_as_is(client: Any, rt: Any) -
 
 
 async def test_mixed_rerankers_are_merged_by_rank(client: Any, rt: Any) -> None:
-    """一个库用重排模型、另一个没用：两种分数不可比，按名次合并（RRF），也不做跨库加权重算。"""
     _, f = await _two_libraries(
         client,
         rt,
@@ -234,14 +218,11 @@ async def test_mixed_rerankers_are_merged_by_rank(client: Any, rt: Any) -> None:
 
 
 async def test_funnel_stores_one_item_per_segment(client: Any, rt: Any) -> None:
-    """检索记录里每个分段一条（名次、分数、命中的 point 数）+ 候选总数；
-    旧记录（逐个 point 存）照样能看。"""
     from atlas_knowledge.db.models import Retrieval
     from atlas_knowledge.db.session import get_sessionmaker
     from sqlalchemy import select
 
     ds = await _dataset(client, doc_form="hierarchical_model")
-    # 一个父块里好几个子块都提到退款：同一分段多个 point 命中
     line = "退款政策：七天内可以退款，" + "退款时要提供订单号和付款凭证，" * 6
     await _upload(client, rt, ds["id"], text="\n".join([line] * 4) + "\n\n发票自动开具。")
     res = await _hit_raw(client, ds["id"], "怎么退款", search_method="semantic_search")
@@ -255,7 +236,6 @@ async def test_funnel_stores_one_item_per_segment(client: Any, rt: Any) -> None:
     assert any(it["points"] > 1 for it in semantic["items"])
     new = (await client.get(f"/v1/retrievals/{rid}", headers=ALICE)).json()
 
-    # 改成旧格式（每个 point 一条、没有 rank / points / count）：漏斗结果一样
     old = []
     for st in stages:
         items = []
@@ -344,7 +324,6 @@ async def test_trace_propagation_and_content(
     assert got["knowledge.embed_query"].attributes["openinference.span.kind"] == "EMBEDDING"
     assert got["knowledge.rerank"].attributes["knowledge.candidates"] >= 1
 
-    # io 档：根 span 带查询与结果正文；各环节候选正文（full 档）不带
     assert root.attributes["langfuse.observation.input"] == "怎么申请退款"
     assert "退款政策" in root.attributes["langfuse.observation.output"]
     assert "langfuse.observation.output" not in got["knowledge.rerank"].attributes

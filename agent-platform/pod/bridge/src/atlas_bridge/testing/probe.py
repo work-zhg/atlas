@@ -1,5 +1,3 @@
-"""UpstreamProbe：测试用的上游客户端（代码设计 §12.1）。扮演 server：发指令、收消息、答复询问。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,9 +24,7 @@ class RpcError(Exception):
 class UpstreamProbe:
     def __init__(self, ws: ClientConnection) -> None:
         self.ws = ws
-        #: bridge 发来的全部通知与请求，按到达顺序
         self.inbox: list[dict[str, Any]] = []
-        #: 全部帧（含响应），按到达顺序 —— 检查「响应排在重放之后」这类顺序
         self.frames: list[dict[str, Any]] = []
         self._ids = itertools.count(1000)
         self._waiting: dict[int, asyncio.Future[dict[str, Any]]] = {}
@@ -95,8 +91,6 @@ class UpstreamProbe:
     async def wait_for(
         self, pred: Callable[[list[dict[str, Any]]], Any], timeout: float = 10
     ) -> Any:
-        """等到 ``pred(inbox)`` 为真，返回它的值。"""
-
         async def poll() -> Any:
             while True:
                 value = pred(self.inbox)

@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 上传：排队、同名冲突（替换 / 保留两者 / 跳过，可以一并处理其余的）、进度面板。
- *
- * ★ 一个一个传：上传经 server 中转，并发多了只会互相抢带宽、占 server 内存。
- * ★ 同名按目标目录现有的文件判断：涉及的目录一次问完（文件夹上传会涉及好几层）。
- */
 import { errorText, Icon } from "@atlas/ui";
 import { App as AntdApp, Button, Checkbox, Modal } from "antd";
 import { useCallback, useRef, useState, type ReactNode } from "react";
@@ -17,7 +11,6 @@ import styles from "./workspace.module.css";
 
 export interface PickedFile {
   file: File;
-  /** 相对上传目标目录的路径（上传文件夹时带子目录） */
   rel: string;
 }
 
@@ -67,7 +60,6 @@ export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChange
       try {
         taken = new Set(await fetchFilesIn([...dirs]));
       } catch (e) {
-        // ★ 不知道有没有同名就不传：直接传会悄悄覆盖
         message.error(errorText(e));
         return;
       }
@@ -116,7 +108,6 @@ export function useUploads({ maxBytes, onChanged }: { maxBytes: number; onChange
           };
         }),
       ]);
-      // 一个一个传（多次 enqueue 也排在一起）
       while (busy.current) await new Promise((r) => setTimeout(r, 200));
       busy.current = true;
       try {
@@ -250,7 +241,6 @@ function UploadPanel({
   );
 }
 
-/** 拖进来的东西 → 文件列表（文件夹递归展开）。★ 条目要在第一个 await 之前取出来，事件结束后就失效了 */
 export async function filesFromDrop(dt: DataTransfer): Promise<PickedFile[]> {
   const entries = [...dt.items]
     .map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null))

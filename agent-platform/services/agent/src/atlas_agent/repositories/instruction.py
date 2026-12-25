@@ -1,5 +1,3 @@
-"""InstructionRepository：instruction 表，按租户自动过滤（code-tenant-settings.html）。"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -29,7 +27,6 @@ class InstructionRepository:
     async def upsert(
         self, scope: InstructionScope, owner: str, content: str, *, actor: UUID
     ) -> Instruction:
-        """整段覆盖（不提交，由调用方提交）。"""
         row = await self.get(scope, owner)
         if row is None:
             row = Instruction(scope=scope, owner_id=owner)
@@ -41,7 +38,6 @@ class InstructionRepository:
         return row
 
     async def for_user(self, user_id: UUID | str) -> dict[str, str]:
-        """{层: 内容}：租户的和这个人的，一次查出；没有的层不在里面。"""
         rows = await self._session.scalars(
             select(Instruction).where(
                 ((Instruction.scope == TENANT) & (Instruction.owner_id == ""))

@@ -1,12 +1,3 @@
-"""管理接口 · 根密钥。
-
-    GET  /v1/root           来源、文件里有哪几把、哪把是当前的、各包着几份材料（任何管理员都能看）
-    POST /v1/root/rewrap    把不是当前根密钥包的材料都改用当前的重新包（「全部密钥」Owner）
-
-换根四步（c4-model/kms/design-kms.html 原理 7）只有第 3 步在这里做；加新根密钥、滚动重启、去掉旧的
-是运维在 Secret 和部署上做。
-"""
-
 from __future__ import annotations
 
 from typing import TypedDict
@@ -19,7 +10,6 @@ from .deps import AdminDep, KmsDep, SessionDep, admin_meta
 
 router = APIRouter(prefix="/v1/root", tags=["root"])
 
-#: 一次请求最多重新包这么多批（一批 50 份）；正常只有几十份，一批就完
 _MAX_BATCHES = 40
 
 

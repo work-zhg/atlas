@@ -1,5 +1,3 @@
-"""归档安全、结构、内容模式（不需要数据库）。"""
-
 from __future__ import annotations
 
 import io
@@ -22,9 +20,6 @@ def _zip_with(entries: list[tuple[zipfile.ZipInfo | str, bytes]]) -> bytes:
         for info, data in entries:
             archive.writestr(info, data)
     return buf.getvalue()
-
-
-# ───────────────────────────────────────────── 第 1 层：归档
 
 
 def test_symlink_in_zip_is_blocked() -> None:
@@ -52,7 +47,7 @@ def test_binary_executable_is_blocked() -> None:
 
 
 def test_declared_size_is_checked_before_reading() -> None:
-    big = b"0" * (LIMITS.max_bytes + 1)  # 压缩后很小 —— 正是炸弹的样子
+    big = b"0" * (LIMITS.max_bytes + 1)
     with pytest.raises(ScanBlocked) as exc:
         PackageCheck.load_zip(_zip_with([("SKILL.md", b"x"), ("data/big.txt", big)]), LIMITS)
     assert "超过上限" in str(exc.value)
@@ -70,9 +65,6 @@ def test_load_dir_rejects_symlink(tmp_path: Path) -> None:
     (root / "link").symlink_to("/etc/hosts")
     with pytest.raises(ScanBlocked):
         PackageCheck.load_dir(root, LIMITS)
-
-
-# ───────────────────────────────────────────── 第 2 层：结构
 
 
 @pytest.mark.parametrize(
@@ -121,9 +113,6 @@ def test_has_scripts_detection(extra: dict[str, bytes]) -> None:
     assert PackageCheck.parse(
         RawPackage(files=skill_files(extra=extra)), description_max=1024
     ).has_scripts
-
-
-# ───────────────────────────────────────────── 第 3 层：内容模式
 
 
 def test_content_scan_flags_but_does_not_block() -> None:

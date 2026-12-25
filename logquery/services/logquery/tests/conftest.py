@@ -1,8 +1,3 @@
-"""日志查询测试夹具。库是内存里的替身（infra-platform/testing/mock_pg.py），日志库用 MockTransport。
-
-★ 拼出来的 LogsQL 对不对只能看文字；在真的 VictoriaLogs 上能不能跑，这里证明不了。
-"""
-
 from __future__ import annotations
 
 import os

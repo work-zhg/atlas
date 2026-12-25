@@ -1,24 +1,3 @@
-"""检索接口（c4-model/knowledge/component-api.html · 检索接口）：/v1 下和检索有关的全部。
-
-    POST /v1/retrieve                          检索：按库（Atlas、控制台），或按知识集和库的名称
-                                               （MCP 网关替 CLI 智能体调）
-    POST /v1/knowledge-sets/readable           能检索哪些知识集，每个带上其中能读的库
-    POST /v1/datasets/readable                 能读哪些库（名片）
-    POST /v1/datasets/{id}/hit-testing         召回测试（单库，可覆盖检索设置、指定索引版本）
-    GET  /v1/datasets/{id}/queries             这个库的检索记录
-    GET  /v1/retrievals/{id}                   一次检索的漏斗
-
-★ 接口按功能分，不按调用方分：浏览器经网关、Atlas、MCP 网关调的是同一套接口，身份一律取请求头
-  （X-Uid 谁在用，X-Auth-Uid 按谁判，缺 X-Uid 一律 401，没有别的兜底）。本服务不判断请求从哪来。
-★ 库级权限按 X-Auth-Uid：读不到的库进 skipped（只给 id，不暴露库是否存在），调用方提示
-  「另有 N 个库没有访问权限」；一个都读不到就返回空结果。
-★ 没有文档级权限：能读库就能检索库里全部文档。
-★ 库 id 不进工具参数：CLI 智能体经 MCP 网关调时只给知识集和库的名称（来自提示词里的目录和列库
-  工具），在 auth-uid 能用的知识集里核对后换成库。代价：CLI 能查的是「auth-uid 能用的知识集」，
-  不再钉死在智能体选的那几个。
-★ 只返回数据，不为调用方渲染文字：给 CLI 看哪些字段由 MCP 网关的工具映射挑。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -43,7 +22,6 @@ __all__ = ["base_labels", "router"]
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(verified_tenant)])
 
-#: 按名称检索时最多指定几个库（不指定就查整个知识集）
 MAX_PICK = 5
 
 Page = Annotated[int, Query(ge=1)]
@@ -51,11 +29,6 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 
 
 def base_labels(cards: list[DatasetCard]) -> dict[str, str]:
-    """库在工具里的名称 → 库 id。同一个知识集里重名的，名称后加 id 前 6 位区分。
-
-    ★ 规则与 Atlas 原生工具的一致（atlas_agent/providers/knowledge.py::base_labels）：两种智能体
-      看到的库名一样。
-    """
     counts: dict[str, int] = {}
     for c in cards:
         counts[c["name"]] = counts.get(c["name"], 0) + 1
@@ -66,8 +39,6 @@ def base_labels(cards: list[DatasetCard]) -> dict[str, str]:
 
 
 class ScopeBody(BaseModel):
-    """检索的企业级参数（§7）：对话历史（改写用）、元数据过滤、按时间点、含历史版本。"""
-
     history: list[dict[str, str]] | None = Field(default=None, max_length=50)
     filter: dict[str, Any] | None = None
     as_of: datetime | None = None
@@ -85,25 +56,18 @@ class ScopeBody(BaseModel):
 class RetrieveBody(ScopeBody):
     """按库（dataset_ids）或按名称（knowledge_set、knowledge_bases），二选一。"""
 
-    #: ★ 「使用者能读的全部」这样的知识集可能有上百个库：超过路由阈值时先按库的介绍挑库再查
     dataset_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=200)
-    #: 知识集名称。只有一个能用的知识集时可以空着
     knowledge_set: str | None = None
-    #: 只查这几个库（名称来自列库的结果）；不给就查整个知识集
     knowledge_bases: list[str] | None = Field(default=None, max_length=MAX_PICK)
     query: str
     retrieval_config: dict[str, Any] | None = None
-    #: 检索记录里的来源：api（控制台）| agent（原生智能体）| mcp（CLI 智能体，经 MCP 网关）
     source: Literal["api", "agent", "mcp"] = "api"
-    #: 会话 / run 引用，进检索记录；不给时取请求头 X-Thread-Id
     source_ref: str | None = None
 
 
 async def _by_name(
     svc: KnowledgeSetService, p: Principal, body: RetrieveBody
 ) -> tuple[list[UUID], dict[str, Any]]:
-    """知识集和库的名称 → (库, 检索设置)。在 auth-uid 能用的知识集里核对；对不上的说清楚可选什么
-    （MCP 网关把这句话原样交给模型，模型改了再调）。"""
     sets = await svc.readable(p, None)
     if not sets:
         raise Invalid("没有能检索的知识集")
@@ -128,7 +92,6 @@ async def _by_name(
                 "名称要和列库结果里的一致"
             )
         ids = [named[b] for b in dict.fromkeys(body.knowledge_bases)]
-    # 取几条用知识集的（维护人定的），门槛用各库自己的；调用方显式给了就按调用方的
     cfg = {"top_k": picked["top_k"], **(body.retrieval_config or {})}
     return [UUID(i) for i in ids], cfg
 
@@ -159,9 +122,7 @@ async def retrieve(
 
 
 class ReadableSetsBody(BaseModel):
-    #: None = 使用者能读的全部
     set_ids: list[UUID] | None = Field(default=None, max_length=50)
-    #: 只要这一个知识集（按名称；MCP 网关的列库工具用）
     name: str | None = None
 
 
@@ -200,13 +161,9 @@ async def readable(
     return {"data": await dataset_cards(session, rows)}
 
 
-# ───────────────────────────── 召回测试、检索记录与漏斗
-
-
 class HitTestingBody(ScopeBody):
     query: str
     retrieval_config: dict[str, Any] | None = None
-    #: 用指定的索引版本检索（切换前对比新旧版本，§6.2）；默认 active 版本
     index_version_id: UUID | None = None
 
 

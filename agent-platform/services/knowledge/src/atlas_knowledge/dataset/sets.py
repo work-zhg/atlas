@@ -1,14 +1,3 @@
-"""知识集的增删改查（doc/design/knowledge-set-design.html）。
-
-    谁能看到   维护人；其中至少有一个库能读的人；有「全部知识库」授权的人
-    谁能改     维护人；「全部知识库 · Owner」
-    谁能建     任何人（建的人就是维护人）
-    删         只能删空的知识集（里面的库先移走或删掉）
-
-★ 知识集只是分组，不改变权限：集里的库谁能用仍按库的可见性和数据权限。
-★ 检索设置分两半：取几条（top_k）归知识集，检索方式和门槛归各个库（库的 Owner 设）。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -45,13 +34,11 @@ class KnowledgeSetOut(TypedDict):
     name: str
     description: str
     icon: str
-    #: 智能体在这个知识集里一次取几条
     top_k: int
     maintainers: list[Maintainer]
     created_by: str
     created_at: str
     updated_at: str
-    #: 只算我能读的库
     dataset_count: int
     document_count: int
     can_manage: bool
@@ -73,8 +60,6 @@ class KnowledgeSetService:
         self._rt = rt
         self._repo = DatasetRepository(session)
 
-    # ------------------------------------------------------------------ 判定
-
     @staticmethod
     def _manages(ks: KnowledgeSet, p: Principal, vis: Visibility) -> bool:
         return p.auth_uid in ks.maintainers or vis.type_level == Level.OWNER
@@ -88,7 +73,6 @@ class KnowledgeSetService:
     async def manageable(
         self, set_uuid: UUID, p: Principal, *, doing: str = "往里面加知识库"
     ) -> KnowledgeSet:
-        """改知识集、往里面建库 / 移库：要是它的维护人。看不到的知识集一律 404。"""
         ks = await self._load(set_uuid)
         vis = await self._rt.access.visible(p)
         if self._manages(ks, p, vis):
@@ -97,8 +81,6 @@ class KnowledgeSetService:
         if not readable:
             raise NotFound("知识集不存在")
         raise Forbidden(f"只有知识集的维护人可以{doing}")
-
-    # ------------------------------------------------------------------ 查询
 
     async def list(
         self, p: Principal, *, keyword: str | None = None
@@ -160,10 +142,6 @@ class KnowledgeSetService:
     async def readable(
         self, p: Principal, set_ids: builtins.list[UUID] | None
     ) -> builtins.list[ReadableSet]:
-        """内部调用（智能体编辑、运行时）：auth-uid 能用的知识集，每个带上其中能读的库。
-
-        set_ids = None 是「使用者能读的全部」。一个能读的库都没有的知识集不返回。
-        """
         vis = await self._rt.access.visible(p)
         datasets = await self._repo.visible(vis.clause, set_uuids=set_ids)
         by_set: dict[UUID, list[Dataset]] = defaultdict(list)
@@ -183,8 +161,6 @@ class KnowledgeSetService:
             }
             for ks in sets
         ]
-
-    # ------------------------------------------------------------------ 写
 
     def _fields(self, ks: KnowledgeSet, body: dict[str, Any]) -> None:
         if "name" in body:
@@ -215,7 +191,6 @@ class KnowledgeSetService:
     async def create(
         self, p: Principal, body: dict[str, Any], *, set_uuid: UUID | None = None
     ) -> KnowledgeSet:
-        """任何人能建，建的人是维护人。set_uuid：建库时没指定知识集，给它配一个同 id 的。"""
         ks = KnowledgeSet(
             uuid=set_uuid or uuid4(), maintainers=[p.auth_uid], created_by=p.uid, top_k=4
         )
@@ -231,7 +206,6 @@ class KnowledgeSetService:
 
     async def delete(self, set_uuid: UUID, p: Principal) -> None:
         ks = await self.manageable(set_uuid, p, doing="删除知识集")
-        # 看不到的库也算：库在，知识集就不能删
         left = await self._repo.count_in_set(set_uuid)
         if left:
             raise Conflict(f"知识集里还有 {left} 个知识库，先移走或删掉")

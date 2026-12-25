@@ -1,5 +1,3 @@
-"""CLI 类型的登记：没登记的保存时就拒绝，已经存进去的跑之前说清楚。不连库。"""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -48,7 +46,6 @@ def test_the_template_uses_a_known_cli() -> None:
 
 
 async def test_an_agent_saved_before_says_why_it_cannot_run() -> None:
-    """原来不取模型也不报错，只能从 CLI 自己的报错里倒查。"""
     assembly = CliCapabilityAssembly(SimpleNamespace(), None)  # type: ignore[arg-type]
     spec = SimpleNamespace(
         cli=CliSpec(cli_type="codex", adapter="x", image="img"),
@@ -67,7 +64,6 @@ def test_claude_code_points_every_alias_at_the_same_model() -> None:
     assert {v for k, v in env.items() if k.endswith("_MODEL")} == {"m-1"}
     assert env["ANTHROPIC_CUSTOM_HEADERS"] == "X-Agent: a"
     assert env["DISABLE_PROMPT_CACHING"] == "1"
-    # Key 不在里面：由拉起脚本单独放
     assert "sk-secret" not in str(env)
 
 

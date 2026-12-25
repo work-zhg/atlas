@@ -1,15 +1,3 @@
-"""StateIO：登录态进出 Chromium（形状同 Playwright 的 storageState）。
-
-    import_(bundle)            cookie 直接写进浏览器；本地存储按源写进去
-    export(sites, origins)     这些站点的 cookie，和这些站点的源（开着的页面 + Atlas 给的）
-                               的本地存储
-    forget(site)               删掉这个站点的 cookie 和本地存储（尽力而为）
-
-    SiteMatch                  域名 / 源属不属于某个站点：站点本身或它的子域名
-
-★ 站点（可注册域名）由 Atlas 按公共后缀表算好交进来，这里只做后缀匹配。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -34,7 +22,6 @@ class SiteMatch:
         return bool(host) and self.domain(host)  # type: ignore[arg-type]
 
     def common_origins(self) -> set[str]:
-        """清站点时没有开着的页面：至少把站点本身和 www 两个源清掉。"""
         return {f"https://{p}{s}" for s in self._sites for p in ("", "www.")}
 
 

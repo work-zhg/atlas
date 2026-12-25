@@ -1,8 +1,3 @@
-"""DocumentRepository：读写文档表（c4-model/knowledge/code-document.html）。
-
-★ 「这个人看得到哪些库」由访问控制给出查询条件（Visibility.clause），这里原样放进查询。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
@@ -21,15 +16,12 @@ class DocumentRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
-    # ───────────────────────────── 取
-
     async def get(self, document_uuid: UUID) -> Document | None:
         return await self._s.scalar(select(Document).where(Document.uuid == document_uuid))
 
     async def in_dataset(
         self, dataset_uuid: UUID, document_uuids: Collection[UUID]
     ) -> dict[UUID, Document]:
-        """只取这个库里的；不在的不在结果里，由调用方决定怎么处理。"""
         rows = await self._s.scalars(
             select(Document).where(
                 Document.dataset_uuid == dataset_uuid, Document.uuid.in_(document_uuids)
@@ -40,7 +32,6 @@ class DocumentRepository:
     async def page(
         self, dataset_uuid: UUID, where: Collection[ColumnElement[bool]], *, page: int, limit: int
     ) -> tuple[list[Document], int]:
-        """一个库的文档，后传的在前 → (这一页, 总数)。"""
         conds = [Document.dataset_uuid == dataset_uuid, *where]
         total = await self._s.scalar(select(func.count()).select_from(Document).where(*conds))
         rows = await self._s.scalars(
@@ -55,7 +46,6 @@ class DocumentRepository:
     async def search(
         self, visible: ColumnElement[bool], like: str, *, page: int, limit: int
     ) -> tuple[list[tuple[Document, Dataset]], int]:
-        """在看得到的库里按文件名找现行版本，新上传的在前。like 已转义（转义符是反斜杠）。"""
         conds = [visible, Document.is_current.is_(True), Document.name.ilike(like, escape="\\")]
         total = await self._s.scalar(
             select(func.count())
@@ -90,7 +80,6 @@ class DocumentRepository:
         )
 
     async def in_progress(self) -> list[UUID]:
-        """处在入库中间状态的（巡检用，跨租户时调用方在系统范围里）。"""
         return list(
             await self._s.scalars(
                 select(Document.uuid).where(Document.indexing_status.in_(IN_PROGRESS))
@@ -98,13 +87,10 @@ class DocumentRepository:
         )
 
     async def tenant_of(self, document_uuid: UUID) -> list[tuple[UUID, UUID]]:
-        """[(文档, 它的租户)]；文档已删是空的。"""
         rows = await self._s.execute(
             select(Document.uuid, Document.tenant_uuid).where(Document.uuid == document_uuid)
         )
         return [(u, t) for u, t in rows]
-
-    # ───────────────────────────── 统计
 
     async def count(self, dataset_uuid: UUID) -> int:
         n = await self._s.scalar(
@@ -119,7 +105,6 @@ class DocumentRepository:
         return int(n or 0)
 
     async def segment_counts(self, document_uuids: Collection[UUID]) -> dict[UUID, tuple[int, int]]:
-        """文档 → (分段总数, 已完成数)。"""
         if not document_uuids:
             return {}
         rows = await self._s.execute(
@@ -133,8 +118,6 @@ class DocumentRepository:
         )
         return {u: (int(t), int(c)) for u, t, c in rows}
 
-    # ───────────────────────────── 版本、重复
-
     async def current_names(self, dataset_uuid: UUID) -> list[tuple[UUID, str]]:
         rows = await self._s.execute(
             select(Document.uuid, Document.name).where(
@@ -146,7 +129,6 @@ class DocumentRepository:
     async def same_content(
         self, dataset_uuid: UUID, hashes: Collection[str]
     ) -> list[tuple[UUID, str, str, int]]:
-        """原文件内容相同的现行文档 → [(文档, 名称, 内容哈希, 位置)]，按位置。"""
         rows = await self._s.execute(
             select(Document.uuid, Document.name, Document.content_hash, Document.position)
             .where(
@@ -161,7 +143,6 @@ class DocumentRepository:
     async def current_in_groups(
         self, groups: Collection[UUID], *, exclude: Collection[UUID]
     ) -> list[Document]:
-        """这些版本组里的当前版本，exclude 里的除外。"""
         return list(
             await self._s.scalars(
                 select(Document).where(
@@ -173,20 +154,16 @@ class DocumentRepository:
         )
 
     async def merge_groups(self, merged: Mapping[UUID, UUID]) -> None:
-        """版本组合并：{并进来的组: 并到哪一组}。"""
         await self._s.execute(
             update(Document)
             .where(Document.version_group.in_(merged))
             .values(version_group=case(dict(merged), value=Document.version_group))
         )
 
-    # ───────────────────────────── 写
-
     def add_all(self, docs: Collection[Document]) -> None:
         self._s.add_all(docs)
 
     async def set(self, document_uuid: UUID, values: Mapping[str, Any]) -> None:
-        """文档已删就什么都不做。"""
         doc = await self.get(document_uuid)
         if doc is not None:
             for k, v in values.items():

@@ -1,8 +1,3 @@
-"""/v1/knowledge-sets 知识集（doc/design/knowledge-set-design.html）。
-
-集里的库用 GET /v1/datasets?set_id= 列；建库、移库走 /v1/datasets（带 set_id）。
-"""
-
 from __future__ import annotations
 
 from typing import TypedDict
@@ -22,12 +17,9 @@ router = APIRouter(
 
 class SetBody(BaseModel):
     name: str | None = None
-    #: 给智能体看的介绍：里面有什么、能回答哪类问题
     description: str | None = None
     icon: str | None = None
-    #: 智能体在这个知识集里一次取几条
     top_k: int | None = None
-    #: 用户 id；不给 = 只有建的人
     maintainers: list[str] | None = Field(default=None, max_length=MAX_MAINTAINERS)
 
 

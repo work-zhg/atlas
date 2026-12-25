@@ -4,10 +4,6 @@ import { Icon } from "@atlas/ui";
 import type { Todo } from "../lib/events";
 import styles from "./chat.module.css";
 
-/**
- * 计划卡 —— write_todos 的可视化。
- * 数据来自 todos.updated，是**全量快照**（契约规则 1），直接整表渲染。
- */
 export function TodoCard({ todos, title = "执行计划" }: { todos: Todo[]; title?: string }) {
   if (todos.length === 0) return null;
 
@@ -34,7 +30,6 @@ export function TodoCard({ todos, title = "执行计划" }: { todos: Todo[]; tit
               .filter(Boolean)
               .join(" ")}
           >
-            {/* 状态用形状+颜色双重编码，不只靠颜色区分（a11y） */}
             <span className={styles.todoMark} aria-hidden="true" />
             <span className={styles.todoText}>{t.content}</span>
             <span className="sr-only">

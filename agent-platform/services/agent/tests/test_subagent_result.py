@@ -1,5 +1,3 @@
-"""SubAgent 结论整形（SubAgentResult.text）：成功 / 空结论 / 失败带部分结果 / 统计行。"""
-
 from __future__ import annotations
 
 from atlas_agent.services.subagent import SubAgentResult

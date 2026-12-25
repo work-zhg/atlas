@@ -1,5 +1,3 @@
-"""技能应用拉不到时用上一次的目录：重启过的实例从 Redis 取。不连库、不连 Redis。"""
-
 from __future__ import annotations
 
 import logging
@@ -19,8 +17,6 @@ from atlas_engine.contracts.spec import SkillRefSpec
 
 
 class SkillApp:
-    """技能应用：demo 有两版，可以下架、可以整个坏掉。"""
-
     def __init__(self) -> None:
         self.status = {1: "published", 2: "published"}
         self.down = False
@@ -51,7 +47,6 @@ class FakeRedis:
 
 
 def instance(app: SkillApp, redis: FakeRedis, *, ttl_s: float = 0) -> HttpSkillDirectory:
-    """一个刚启动的实例：内存里什么都没有。"""
     return HttpSkillDirectory(
         app,  # type: ignore[arg-type]
         cache_dir=None,
@@ -61,7 +56,6 @@ def instance(app: SkillApp, redis: FakeRedis, *, ttl_s: float = 0) -> HttpSkillD
 
 
 async def test_a_restarted_instance_still_knows_what_was_withdrawn() -> None:
-    """★ 技能应用坏了、实例又重启：之前下架的版本不能因此放出来。"""
     app, redis = SkillApp(), FakeRedis()
     app.status[1] = "revoked"
     await instance(app, redis).revoked()
@@ -90,7 +84,7 @@ async def test_redis_trouble_does_not_stop_a_working_skill_app() -> None:
     redis.broken = True
     directory = instance(app, redis)
     assert [c.slug for c in await directory.catalog()] == ["demo"]
-    app.down = True  # Redis 也坏着：用自己手里的
+    app.down = True
     assert [c.slug for c in await directory.catalog()] == ["demo"]
 
 

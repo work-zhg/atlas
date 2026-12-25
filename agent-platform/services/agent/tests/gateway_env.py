@@ -1,18 +1,3 @@
-"""Atlas 测 MCP 用的环境：真实的 MCP 网关（进程内）+ 上游 MCP 服务的替身（后台线程）。
-
-MCP 网关用真实现：atlas_mcpgateway 的 app 经 ASGITransport 跑在测试的 event loop 里（它自己的
-内存库），用户中心换成内存替身；上游 MCP 服务是后台线程里的替身（只认
-网关注入的上游凭据）。Atlas 的内部接口调用（McpGatewayClient）、MCP 客户端（FastMCP / httpx2）
-都经 ASGITransport 连到网关。
-
-用法（测试模块里）：
-
-    from tests.gateway_env import gateway, gateway_environment, upstream  # noqa: F401（夹具）
-    pytestmark = pytest.mark.usefixtures("gateway_environment")
-
-★ 网关测试里的替身（fake_upstreams、gateway_testkit）同一份，不复制。
-"""
-
 from __future__ import annotations
 
 import os
@@ -76,11 +61,9 @@ __all__ = [
 GATEWAY_DB = "atlas_mcpgateway_test"
 _GATEWAY_DB_URL = f"postgresql+asyncpg://unit-test.invalid/{GATEWAY_DB}"
 GATEWAY = "http://gateway"
-#: Atlas 和网关共享的身份凭据密钥
 GRANT_SECRET = "demo_grant_secret"
 
 ALICE = UUID("00000000-0000-7000-8000-0000000000a1")
-#: 测试里的智能体
 AGENT = UUID("00000000-0000-7000-8000-0000000a6e01")
 
 _UPSTREAM = FakeMcp()
@@ -89,7 +72,6 @@ _BASE: dict[str, str] = {}
 
 @pytest.fixture(scope="module")
 def gateway_environment() -> Iterator[str]:
-    """起上游替身、准备网关的库与设置。→ 上游替身的地址。"""
     from atlas_mcpgateway.settings import get_settings as gateway_settings
     from fake_upstreams import FakeRest
 
@@ -102,7 +84,6 @@ def gateway_environment() -> Iterator[str]:
             "ATLAS_MCPGW_UC_BASE_URL": "http://uc.invalid",
             "ATLAS_MCPGW_PERM_CACHE_TTL_S": "0",
             "ATLAS_MCPGW_IDENTITY_GRANT_SECRET": GRANT_SECRET,
-            # 上游替身在本机：放开回环（网关默认不许连内部地址）
             "ATLAS_MCPGW_UPSTREAM_ALLOW_CIDRS": '["127.0.0.0/8", "::1/128"]',
         }
         saved = {k: os.environ.get(k) for k in overrides}
@@ -125,7 +106,6 @@ def gateway_environment() -> Iterator[str]:
 
 @pytest.fixture
 def upstream() -> Iterator[FakeMcp]:
-    """上游 MCP 服务的替身（每个测试清空）：服务由测试自己放进 upstream.services。"""
     _UPSTREAM.services.clear()
     yield _UPSTREAM
     _UPSTREAM.services.clear()
@@ -135,7 +115,6 @@ def upstream() -> Iterator[FakeMcp]:
 async def gateway(
     monkeypatch: pytest.MonkeyPatch, upstream: FakeMcp
 ) -> AsyncIterator[tuple[Any, FakePermissions, httpx.AsyncClient]]:
-    """进程内的 MCP 网关（空库）。→ (app, 用户中心替身, 管理接口的客户端)。"""
     import httpx2
     from atlas_kmsclient import KmsClient
     from atlas_mcpgateway.api import app as gateway_app
@@ -144,10 +123,8 @@ async def gateway(
 
     from tests.conftest import LOCAL_KMS
 
-    # 网关的上游凭据、智能体 Key 原文交 KMS：换成进程内的 LocalKms，不连 KMS
     monkeypatch.setattr(gateway_app, "kms_client", lambda settings: KmsClient(LOCAL_KMS))
 
-    # 授权快照也由用户中心替身给：ADMIN 有 mcp:manage，人都在请求头写的租户里
     perms = FakePermissions()
     app = create_app(uc=perms)
     reset_gateway_cache()
@@ -166,13 +143,9 @@ async def gateway(
     get_sessionmaker.cache_clear()
 
 
-# ───────────────────────────── 网关上的操作（管理接口、内部接口）
-
-
 async def register(
     c: httpx.AsyncClient, name: str, *, visibility: str = "private", upstream: FakeMcp | None = None
 ) -> None:
-    """把上游替身里的服务 name 登记成 MCP 代理。"""
     body = {
         "kind": "mcp",
         "name": name,
@@ -183,12 +156,10 @@ async def register(
     r = await c.post("/api/v1/services", json=body, headers=as_user(ADMIN))
     assert r.status_code == 201, r.text
     if upstream is not None:
-        # 登记时网关自己拉过一次工具定义：之后只看调用
         upstream.services[name].seen.clear()
 
 
 async def register_platform(name: str) -> None:
-    """运维命令行登记一个平台服务（全平台一份）：一个只读、一个会改东西的 REST 工具。"""
     from atlas_kmsclient import KmsClient
     from atlas_mcpgateway import wiring
     from atlas_mcpgateway.__main__ import add_service
@@ -233,7 +204,6 @@ async def register_platform(name: str) -> None:
 
 
 async def agent_key(c: httpx.AsyncClient, agent: UUID = AGENT) -> dict[str, Any]:
-    """智能体的 Key（和 Atlas 建智能体时一样经内部接口申请）。→ 管理接口里的 Key。"""
     r = await c.post(
         "/internal/client-keys",
         json={
@@ -265,9 +235,6 @@ async def grant(
     forget_access(key["client_code"])
 
 
-# ───────────────────────────── Atlas 侧：装配、调用
-
-
 def ctx(user: UUID = ALICE) -> CallContext:
     return CallContext(run_id=uuid4(), thread_id=uuid4(), user_id=user)
 
@@ -281,8 +248,6 @@ async def assemble(
     digests: dict[str, str] | None = None,
     call_ctx: CallContext | None = None,
 ) -> tuple[list[Any], list[tuple[EventType, dict[str, Any]]], SegmentSessions]:
-    """和 McpToolset.tools 同一套：问网关这个智能体的 Key 能用什么
-    → 读元数据造工具。"""
     catalog = await gateway_catalog(GATEWAY, ttl_s=0, redis=None)
     access = await agent_access(GATEWAY, agent, name="测试智能体", owner=ALICE, ttl_s=0)
 

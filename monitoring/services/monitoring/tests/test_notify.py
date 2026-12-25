@@ -1,5 +1,3 @@
-"""通知：发给谁、隔多久再提醒、只在白天、恢复了告诉谁、没发出去再试；渠道的登记。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -154,7 +152,6 @@ async def test_partly_refused_mail_is_not_sent_again(world: World) -> None:
 
 
 async def test_restart_between_saving_and_sending(world: World) -> None:
-    """存好了、还没发就重启：起来接着发，不会再存一条。"""
     await firing(world, route(await world.channel()))
     await world.m.notify.plan()
     again = NotifyService(
@@ -167,9 +164,6 @@ async def test_restart_between_saving_and_sending(world: World) -> None:
     await again.plan()
     await again.deliver()
     assert len(world.sender.sent) == 1
-
-
-# ───────────────────────────── 渠道
 
 
 @pytest.mark.parametrize(

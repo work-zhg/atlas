@@ -1,6 +1,5 @@
 "use client";
 
-/** 指标编辑（指标库的数据集）：写 PromQL，边写边试算整体和按一个字段的值。 */
 import { errorText, Icon, useDebounced } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { App, Input, Modal, Select } from "antd";
@@ -20,7 +19,6 @@ export function PromqlMetricEditor({
   onSaved,
 }: {
   ds: Dataset;
-  /** null = 新建 */
   metric: DatasetMetric | null;
   onClose: () => void;
   onSaved: (d: Dataset) => void;

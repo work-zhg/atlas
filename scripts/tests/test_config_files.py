@@ -1,5 +1,3 @@
-"""配置检查脚本自己的测试：现在的部署配置是对的；故意改错一处，要能报出来。"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -23,7 +21,6 @@ MIGRATE_LOGIN = "  - {name: migrate-login, mountPath: /etc/atlas-migrate, readOn
 
 @pytest.fixture
 def deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """部署配置的一份副本，改坏了不影响别的测试。"""
     root = tmp_path / "deploy"
     for part in ("charts", "services", "local/config", "local/params"):
         shutil.copytree(config_files.DEPLOY / part, root / part)
@@ -45,7 +42,6 @@ def test_what_we_deploy_is_right() -> None:
 @pytest.mark.parametrize(
     ("file", "old", "new", "says"),
     [
-        # 账号
         ("services/accounts.yaml", "atlas-db-skill-migrate, ", "", "atlas-db-skill-migrate"),
         (POD, "name: atlas-db-{{ $name }}\n", "name: atlas-db-kms\n", "没有从 atlas-db-report 挂"),
         (POD, MIGRATE_LOGIN, "", "atlas-agent-migrate"),
@@ -57,17 +53,14 @@ def test_what_we_deploy_is_right() -> None:
         ("local/config/skill.yaml", '"atlas-dev"', '"atlas-prod"', "skill 用的桶"),
         ("local/config/accounts.yaml", ', "{uuid}/_knowledge/*"]', "]", "agent 能写 knowledge 的"),
         ("local/config/accounts.yaml", ' deny: ["{uuid}/_*"],', "", "sandbox 能写 skill 的"),
-        # 配置文件、系统参数、机密
         ("local/config/report.yaml", "database_url:", "databse_url:", "是不是 database_url"),
         ("local/params/kms.json", '": ', 'x": ', "这个系统参数"),
         ("local/params/agent.json", '_running_runs": 20', '_running_runs": "多"', "running_runs"),
         ("services/report.yaml", "  provider_keys:", "  provider_keyz:", "不对应任何设置"),
         ("services/report.yaml", "service: report", "service: report\nservice: report", "重复的键"),
-        # 容器
         (POD, "runAsNonRoot: true, ", "", "普通用户"),
         (POD, "readOnlyRootFilesystem: true, ", "", "根目录只读"),
         (POD, "- name: POD_IP", "- name: UC_BASE_URL", "用了环境变量 UC_BASE_URL"),
-        # 模板里没有这一项：写错字不会悄悄不生效
         ("services/report.yaml", "    replicas: 2", "    replica: 2", "replica"),
     ],
 )

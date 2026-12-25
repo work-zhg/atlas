@@ -34,13 +34,11 @@ _BATCH = 500
 def upgrade() -> None:
     op.add_column("thread", sa.Column("workspace_dir", sa.String(512), nullable=True))
     bind = op.get_bind()
-    # 根会话：{建会话的日期}/{会话 id}。日期在 Python 里算（各数据库的日期格式化函数不一样）
     rows = bind.execute(
         sa.text("SELECT id, thread_uuid, created_at FROM thread WHERE root_thread_uuid IS NULL")
     ).all()
     dirs = {str(r.thread_uuid): f"{_day(r.created_at)}/{r.thread_uuid}" for r in rows}
     params = [{"id": r.id, "dir": dirs[str(r.thread_uuid)]} for r in rows]
-    # 子会话：根会话的（根会话已经被删、只剩孤儿子会话时，用它自己的）
     children = bind.execute(
         sa.text(
             "SELECT id, thread_uuid, root_thread_uuid, created_at FROM thread "
@@ -68,5 +66,4 @@ def downgrade() -> None:
 
 
 def _day(created_at: object) -> str:
-    """created_at → YYYY-MM-DD（PG 给 datetime，SQLite 等给字符串）。"""
     return created_at.date().isoformat() if hasattr(created_at, "date") else str(created_at)[:10]

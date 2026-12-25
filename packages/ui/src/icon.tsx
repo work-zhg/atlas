@@ -1,8 +1,3 @@
-/**
- * 图标：Lucide 风格的描边图标，各应用同一套，要加新的加在这里（按名字排）。
- *
- * 不用 emoji 当图标：跨平台字形不一致，屏幕阅读器会把它读成表情名。应用、智能体自带的 icon 字段是数据，照常显示。
- */
 import type { CSSProperties } from "react";
 
 const PATHS = {
@@ -128,7 +123,6 @@ export type IconName = keyof typeof PATHS;
 export interface IconProps {
   name: IconName;
   size?: number;
-  /** 填充色，如收藏了的星 */
   fill?: string;
   className?: string;
   style?: CSSProperties;

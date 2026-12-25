@@ -1,15 +1,3 @@
-"""用户中心的设置，分三类（atlas_appconfig/live.py）：
-
-部署配置   运维管的、和安全有关的：连自己的库及连接池、进程数、HTTPS（Cookie Secure）、签名私钥和
-           另外发布的公钥、运营接口的密钥、API 网关上的前缀。来自配置文件 / K8s Secret
-代码里定的 访问令牌的 iss / aud：API 网关按它们验签，两边一起改
-系统参数   其余（param 字段）：密码规则、登录锁定、令牌有效期……值在应用配置里，运营应用「系统参数」
-           改，几秒内生效。★ 不从环境变量读
-
-★ 安全策略模块本期不做（总体设计 §02）：密码与登录保护先作为系统参数在运营中心改，
-  以后由安全策略模块提供配置界面接管。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -28,8 +16,6 @@ class UCSettings(ServiceSettings):
 
     http_port: int = 8030
 
-    # ══════════════════════════════════════════ 部署配置
-
     #: 用户中心库：与运行时、配置服务同一个 PG 实例上的**另一个 database**。
     #: ★ 用 localhost 而不是 127.0.0.1（同 atlas_skill 的说明：避开本机 brew 起的 PG）。
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_usercenter"
@@ -45,7 +31,6 @@ class UCSettings(ServiceSettings):
     #: 生产必须 True（HTTPS）；本机 http 开发为 False
     cookie_secure: bool = False
 
-    # ── 登录令牌（c4-model/apigateway/code-auth.html）────────────────────────
     #: 签名私钥（PKCS#8 PEM，Ed25519；部署 Secret）。空 = 每个进程临时生成一把：只适合单副本开发，
     #: 重启后旧的访问令牌全部失效（前端会自动刷新）
     jwt_signing_key: str = ""
@@ -56,19 +41,13 @@ class UCSettings(ServiceSettings):
     #: 用户中心接口的外部前缀（经网关是 /uc）：刷新令牌的 Cookie 只发给 <前缀>/api/v1/auth
     cookie_path_prefix: str = "/uc"
 
-    # ── 运营接口（/ops/v1，只给运营中心）─────────────────────────────
     #: 运营中心给本系统签名用的运营密钥（部署 Secret）。空 = 运营接口没启用，一律 403
     ops_api_key: str = ""
-
-    # ══════════════════════════════════════════ 代码里定的（不从环境变量读）
 
     #: 访问令牌的 iss / aud：API 网关按它们验签
     jwt_issuer: str = code_default("atlas-usercenter")
     jwt_audience: str = code_default("atlas-gateway")
 
-    # ══════════════════════════════════════════ 系统参数（应用配置）
-
-    # ── 密码与登录保护（见模块说明）
     password_min_len: int = param(
         8, name="password.min_length", ge=6, le=128, description="密码至少几位"
     )
@@ -98,7 +77,6 @@ class UCSettings(ServiceSettings):
     )
     lock_minutes: int = param(15, name="login.lock_minutes", ge=1, description="锁定多少分钟")
 
-    # ── 登录令牌（c4-model/apigateway/code-auth.html）
     access_minutes: int = param(
         15,
         name="token.access_minutes",

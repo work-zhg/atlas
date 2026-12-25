@@ -47,7 +47,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 只恢复列；通用助手不再种回来（要的话重跑 0002 的种子）
     op.add_column(
         "agent",
         sa.Column("is_builtin", sa.Boolean(), nullable=False, server_default=sa.text("false")),

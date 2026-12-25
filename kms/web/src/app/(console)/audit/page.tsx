@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 审计：每一次加密、解密、换新和管理操作，包括被拒的；不记明文和密文。要操作码 kms:audit。
- * 筛选：类别（加解密 / 管理）、结果、密钥、调用方、关键词（人、请求号、租户）；默认最近 7 天。
- * 链接可以带 ?key=、?caller=、?outcome=bad（列表页的「被拒 / 失败」、调用方页签的「看审计」）。
- */
 import { ListToolbar, PAGE_SIZE, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Segmented, Select } from "antd";

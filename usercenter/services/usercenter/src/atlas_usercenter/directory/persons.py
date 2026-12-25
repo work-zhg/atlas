@@ -1,9 +1,3 @@
-"""用户管理（用户设计）。
-
-账号不可改、用户不物理删除；临时密码只在响应里出现一次；停用即作废登录会话；密码在 credentials.py；
-岗位与角色不是用户属性（权限管理授予）；直属上级由组织计算。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -43,8 +37,6 @@ class PersonCounts(TypedDict):
 
 @dataclass(frozen=True)
 class PersonPage:
-    """一页人。"""
-
     total: int
     counts: PersonCounts
     rows: list[tuple[User, Credential | None]]
@@ -64,8 +56,6 @@ class PersonService:
         self.credentials = credentials
         self.revoker = revoker
         self.guard = guard
-
-    # ───────────────────────────── 读取
 
     async def get(self, uuid: UUID) -> User:
         return await get_person(self.session, uuid)
@@ -91,7 +81,6 @@ class PersonService:
         page: Page,
         user_type: str = "human",
     ) -> PersonPage:
-        """人和数字员工分开列（数字员工不进组织树，管理台单独一个入口）。"""
         st = self._status_expr().label("display_status")
         base = (
             select(User, Credential, st)
@@ -137,12 +126,9 @@ class PersonService:
         ).all()
         return PersonPage(total or 0, counts, [(u, cred) for u, cred, _ in rows])
 
-    # ───────────────────────────── 校验
-
     def _check_profile(
         self, data: dict[str, Any], *, creating: bool, email_optional: bool = False
     ) -> dict[str, Any]:
-        """email_optional：建人时可以不填邮箱（自己设了密码的首个管理员，见 create）。"""
         out: dict[str, Any] = {}
         if creating or "name" in data:
             out["name"] = require_text(data.get("name"), "name", "姓名", 32)
@@ -193,10 +179,7 @@ class PersonService:
             raise Invalid("DEPT_NOT_FOUND", "部门不存在", field="dept_id")
         return dept
 
-    # ───────────────────────────── 写操作
-
     async def _check_quota(self) -> None:
-        """租户人员配额（未停用的人；数字员工不计）。空 = 不限（租户设计 §14）。"""
         tid = current_tenant(self.session)
         if tid is None:
             return
@@ -212,14 +195,10 @@ class PersonService:
             raise Conflict("TENANT_QUOTA_EXCEEDED", f"已达到租户人员上限（{quota} 人）")
 
     async def create(self, data: dict[str, Any]) -> tuple[User, str]:
-        """建人，给一个临时密码（只在这次返回）：第一次登录要改成自己的。"""
         user = await self._add(data)
         return user, await self.credentials.issue_temp(user)
 
     async def create_with_password(self, data: dict[str, Any], password: str) -> User:
-        """建一个自己设了密码的人（自助注册的首个管理员，c4-model/opscenter/design-tenant-signup.html）：
-        密码按规则查，不合规拒绝；登录时不要求改密，建好就算激活；可以不填邮箱（他除了注册表单，和平台
-        没有别的联系方式）。"""
         self.credentials.policy.require(password)
         user = await self._add(data, email_optional=True)
         await self.credentials.set_own(user, password)
@@ -238,7 +217,6 @@ class PersonService:
         )
         self.session.add(user)
         await self.session.flush()
-        # ★ 建在「超级管理员」授给了的部门里，他一建好就是超级管理员，临时密码又在建人的人手里
         await self.guard.check_account(user.uuid)
         record(
             self.session,
@@ -277,7 +255,6 @@ class PersonService:
                 changes[key] = [old, new]
                 setattr(user, key, clean[key])
         if dept_changed:
-            # 调部门会改变继承的授权：经过超级管理员保护；负责人脱离子树的自动清空
             async with self.guard.protect():
                 user.dept_uuid = clean["dept_uuid"]
                 await self.session.flush()
@@ -343,14 +320,8 @@ class PersonService:
         return user
 
     async def reset_password(self, uuid: UUID) -> tuple[User, str, datetime]:
-        """→ (他, 临时密码, 几时过期)。
-
-        ★ 拿到临时密码就能以他的身份登录，所以超级管理员的密码只有超级管理员能重置。
-        """
         await self.guard.check_account(uuid)
         return await self.credentials.reset(uuid)
-
-    # ───────────────────────────── 个人中心
 
     async def update_self(self, user: User, data: dict[str, Any]) -> User:
         clean = self._check_profile(

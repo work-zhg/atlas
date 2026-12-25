@@ -1,5 +1,3 @@
-"""MemoryChannel —— 一对内存中的通道，用于测试（代码设计 §12.1）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +14,6 @@ class MemoryChannel:
         self._inbox: asyncio.Queue[object] = asyncio.Queue()
         self._peer: MemoryChannel | None = None
         self._closed = False
-        #: 已发出的全部消息，测试可直接检查
         self.sent: list[str] = []
 
     async def send(self, text: str) -> None:
@@ -28,12 +25,11 @@ class MemoryChannel:
     async def receive(self) -> str | None:
         item = await self._inbox.get()
         if item is _CLOSED:
-            self._inbox.put_nowait(_CLOSED)  # 之后的 receive 同样立即返回 None
+            self._inbox.put_nowait(_CLOSED)
             return None
         return item  # type: ignore[return-value]
 
     def close(self) -> None:
-        """关闭本端：本端与对端的 receive 都会返回 None。"""
         if self._closed:
             return
         self._closed = True

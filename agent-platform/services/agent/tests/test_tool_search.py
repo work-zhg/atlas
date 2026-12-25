@@ -1,5 +1,3 @@
-"""工具按需加载（doc/context-management-design.html §13）。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -54,7 +52,6 @@ async def test_unloaded_tools_are_hidden_and_catalog_listed() -> None:
         and "mcp_mail_send" in seen[0].system_message.content
     )
 
-    # 历史里有 tool_search 的结果 → 对应工具带上完整定义
     loaded = ToolMessage(
         content="找到 1 个\n[loaded] mcp_mail_send", tool_call_id="c", name=TOOL_SEARCH
     )
@@ -96,4 +93,4 @@ def test_deferred_threshold() -> None:
     assert _deferred_mcp_tools(specs[:2], s) == []
     assert [t.name for t in _deferred_mcp_tools(specs, s)] == [t.name for t in TOOLS]
     s2 = Settings(deferred_tools_min_count=100, deferred_tools_min_tokens=10)
-    assert len(_deferred_mcp_tools(specs[:1], s2)) == 1  # 定义总量超阈值
+    assert len(_deferred_mcp_tools(specs[:1], s2)) == 1

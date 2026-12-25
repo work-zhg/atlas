@@ -1,5 +1,3 @@
-"""CleanupJob：删掉太久以前的历史。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,7 +14,6 @@ from ..release import Release
 
 __all__ = ["CleanupJob"]
 
-#: 一轮最多删几条告警
 BATCH = 2000
 
 

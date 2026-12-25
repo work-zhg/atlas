@@ -1,8 +1,3 @@
-"""个人 Key 的限额：管理员定上限，本人只能在里面改。
-
-不连数据库：目录里建库、清表的夹具在这里换成空的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -67,12 +62,12 @@ async def test_the_owner_cannot_go_over_or_clear_the_cap() -> None:
 @pytest.mark.parametrize(
     ("mine", "old", "new", "then"),
     [
-        (None, None, 50, 50),  # 原来不限
-        (80, None, 50, 50),  # 原来定得比上限高
-        (30, None, 50, 30),  # 自己定得更低的不动
-        (50, 50, 100, 100),  # 一直跟着上限走的，上限调高也跟着
+        (None, None, 50, 50),
+        (80, None, 50, 50),
+        (30, None, 50, 30),
+        (50, 50, 100, 100),
         (30, 50, 100, 30),
-        (50, 50, None, None),  # 取消上限
+        (50, 50, None, None),
         (30, 50, None, 30),
     ],
 )

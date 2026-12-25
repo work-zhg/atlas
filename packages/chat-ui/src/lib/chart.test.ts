@@ -1,6 +1,3 @@
-/**
- * 图表在时间线上的位置（ChartTimeline）与能不能画（RenderGuard）、数据表。
- */
 import { describe, expect, it } from "vitest";
 
 import { cannotDraw, chartTsv } from "./chart";

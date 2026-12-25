@@ -1,21 +1,3 @@
-"""图表 · 取数（c4-model/agent/chart/code-chart-data.html）。
-
-把出图单里的数据读成带列类型的 ChartData。两种给法，恰好其一：
-
-    InlineRows      直接给的若干行（≤ 1,000）：已经在模型上下文里的查询结果、用户贴的表格
-    WorkspaceFile   会话工作区里的 CSV / JSON（≤ 5,000 行、≤ 2 MB）：数据多、或本来就是
-                    Shell 汇总出来的
-
-第二种存在是因为 token：模型每写一行都要花输出 token、还一直占着上下文，1,000 行大约三四万 token。
-
-★ 路径和文件工具同一道关卡（PathGate）：相对路径按会话的工作目录，/data/… 也认，跳不出这个会话能读的
-  范围。文件经工作区组件读（这个人的沙箱在跑时经沙箱，否则直连对象存储）。
-★ 本机 CLI 写在用户电脑上的文件平台读不到：没有文件读取器，只能直接给。
-★ 先看大小再读：超过 2 MB 不读进内存。
-
-它不检查列是不是图要的（出图），也不做汇总、过滤 —— 数据太多就按上限退回，让模型先汇总。
-"""
-
 from __future__ import annotations
 
 import csv
@@ -48,9 +30,6 @@ logger = logging.getLogger(__name__)
 
 
 class WorkspaceReader(Protocol):
-    """会话工作区（Workspace.aread_bytes）：越界抛 PathEscape、不存在抛 FileNotFoundError、超限抛
-    FileTooLarge。"""
-
     async def aread_bytes(self, path: str, *, max_bytes: int) -> bytes: ...
 
 
@@ -59,14 +38,12 @@ class DataLimits:
     inline_rows: int = 1_000
     file_rows: int = 5_000
     file_bytes: int = 2 * 1024 * 1024
-    #: 一个单元格的文字
     cell_chars: int = 200
     columns: int = 50
 
 
 @dataclass(frozen=True)
 class InlineRows:
-    #: 模型给的原样（还没核对形状）
     rows: Any
 
 
@@ -86,16 +63,9 @@ class Column:
 
 @dataclass(frozen=True)
 class ChartData:
-    """读好的数据：列（名字、类型）、行、来自哪里。
-
-    行里的值是原样（CSV 都是文字），出图按字段槽转数值。
-    """
-
     columns: list[Column]
     rows: list[dict[str, Any]]
-    #: {"kind": "inline"} 或 {"kind": "file", "path": …}
     origin: dict[str, Any]
-    #: 每一列里不是数字的行号（从 1 数）：数值槽映射到文字列时，报错指到行
     not_numbers: dict[str, list[int]] = field(default_factory=dict)
 
     def column(self, name: str) -> Column | None:
@@ -105,8 +75,6 @@ class ChartData:
         return [c.name for c in self.columns]
 
 
-# ════════════════════════════════ 列类型（ColumnTypes） ════════════════════════════════
-
 _NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 
 
@@ -115,7 +83,6 @@ def _is_null(value: Any) -> bool:
 
 
 def as_number(value: Any) -> int | float | None:
-    """数字或像数字的文字 → 数值；别的 → None。「2026-01」这样的不算。"""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -138,13 +105,10 @@ def _looks_int(text: str) -> bool:
 
 
 class ColumnTypes:
-    """推断列类型：一整列都是数字（空值不算）才算数值列，否则是文字列。"""
-
     @staticmethod
     def infer(
         names: list[str], rows: list[dict[str, Any]]
     ) -> tuple[list[Column], dict[str, list[int]]]:
-        """一整列都是数字（空值不算）才算数值列；记下每列里不是数字的行号。"""
         columns: list[Column] = []
         not_numbers: dict[str, list[int]] = {}
         for name in names:
@@ -158,9 +122,6 @@ class ColumnTypes:
             if bad:
                 not_numbers[name] = bad
         return columns, not_numbers
-
-
-# ════════════════════════════════ 读取 ════════════════════════════════
 
 
 class _Bad(Exception):
@@ -178,11 +139,8 @@ def _limit_issue(path: str, message: str, hint: str) -> _Bad:
 
 
 class CsvReader:
-    """CSV 文件 → 行。"""
-
     @staticmethod
     def read(text: str, path: str) -> list[dict[str, Any]]:
-        """UTF-8（带 BOM 也认），第一行是列名，逗号分隔；空单元格读成空值。不做类型转换。"""
         reader = csv.reader(io.StringIO(text))
         header = next(reader, None)
         if not header or not any(h.strip() for h in header):
@@ -195,7 +153,7 @@ class CsvReader:
         rows: list[dict[str, Any]] = []
         for cells in reader:
             if not any(c.strip() for c in cells):
-                continue  # 空行
+                continue
             rows.append(
                 {
                     name: (cells[i] if i < len(cells) and cells[i].strip() else None)
@@ -206,8 +164,6 @@ class CsvReader:
 
 
 class JsonReader:
-    """JSON 文件 → 行：要求对象数组。"""
-
     @staticmethod
     def read(text: str, path: str) -> list[Any]:
         try:
@@ -224,8 +180,6 @@ class JsonReader:
 
 
 class ChartDataLoader:
-    """取数的入口。所有问题都翻成 ChartIssue（类别 data / limit），由出图交给回执。"""
-
     def __init__(self, limits: DataLimits | None = None) -> None:
         self.limits = limits or DataLimits()
 
@@ -313,7 +267,6 @@ class ChartDataLoader:
         return rows
 
     def _shape(self, rows: list[Any], origin: dict[str, Any]) -> ChartData:
-        """每行是「列名 → 值」，值只能是数字、文字或空；列不超过上限；单元格文字不超长。"""
         where = "data_file" if origin["kind"] == "file" else "data"
         if not rows:
             raise _data_issue(where, "数据是空的", "至少要有几行")

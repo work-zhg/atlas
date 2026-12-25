@@ -1,6 +1,3 @@
-/* 对话工作台 —— 从 prototype/index.html 移植。
-   三段式：会话列表 | 消息区 | Inspector（MASTER.md §1 Console Shell） */
-
 .screen {
   flex: 1;
   display: flex;
@@ -30,11 +27,9 @@
   flex: 1;
   overflow-y: auto;
   min-height: 0;
-  /* 第一条消息别贴着头部：与消息之间的间距一致 */
   padding-top: var(--s-6);
 }
 
-/* ---------- 会话列表 ---------- */
 .threads {
   width: var(--list-w);
   flex: none;
@@ -127,7 +122,6 @@
   font-weight: 700;
 }
 
-/* 会话筛选（原型：全部 / 需要我处理 / 进行中） */
 .threadFilters {
   display: flex;
   gap: 4px;
@@ -194,7 +188,6 @@
   }
 }
 
-/* ---------- 消息区 ---------- */
 .chat {
   flex: 1;
   min-width: 0;
@@ -272,7 +265,6 @@ button.agentChip:hover {
   justify-content: flex-end;
 }
 
-/* 用户消息：气泡下面悬停才出现的复制、改了再发 */
 .userMsg {
   max-width: 78%;
   display: flex;
@@ -329,7 +321,6 @@ button.agentChip:hover {
   color: var(--fg-3);
 }
 
-/* ---------- markdown 正文 ---------- */
 .prose {
   font-size: 15px;
   line-height: 1.75;
@@ -337,9 +328,6 @@ button.agentChip:hover {
   word-break: break-word;
 }
 
-/* 过程性发言：模型调工具前说的「我打算怎么做」。
-   与最终回答同处一个气泡（上下文不断），但弱化到一眼能分出主次 ——
-   不弱化的话它读起来就是答案的一部分，而两轮常常还一中一英。 */
 .proseAside {
   font-size: 14px;
   color: var(--fg-3);
@@ -425,7 +413,6 @@ button.agentChip:hover {
   color: var(--fg-2);
 }
 
-/* 流式光标 —— reduced-motion 下改常亮（MASTER.md §7 StreamCursor） */
 .cursor {
   display: inline-block;
   width: 1ch;
@@ -445,7 +432,6 @@ button.agentChip:hover {
   }
 }
 
-/* ---------- 输入区 ---------- */
 .composer {
   flex: none;
   padding: var(--s-2) var(--s-6) var(--s-5);
@@ -497,7 +483,6 @@ button.agentChip:hover {
   padding: 4px 2px 2px 4px;
 }
 
-/* 底栏里的小按钮 / 选择器：圆角胶囊 */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -545,7 +530,6 @@ button.agentChip:hover {
   color: var(--primary-text);
 }
 
-/* 发送 / 停止：圆形，固定在最右 */
 .send {
   width: 34px;
   height: 34px;
@@ -577,7 +561,6 @@ button.agentChip:hover {
   background: #334155;
 }
 
-/* 发送前添加的文件 */
 .attachList {
   display: flex;
   flex-wrap: wrap;
@@ -585,7 +568,6 @@ button.agentChip:hover {
   padding: 4px 6px 2px;
 }
 
-/* 拖文件进输入框时的遮罩 */
 .dropMask {
   position: absolute;
   inset: 0;
@@ -639,7 +621,6 @@ button.agentChip:hover {
   color: var(--fg-4);
 }
 
-/* ---------- 步骤（工具调用按人话归成一组） ---------- */
 .steps {
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -753,7 +734,6 @@ button.agentChip:hover {
   color: var(--fg-2);
 }
 
-/* ---------- 思考（每次模型调用一块；进行中跳秒，结束后可展开） ---------- */
 .thinking {
   margin: 2px 0 var(--s-3);
 }
@@ -779,7 +759,6 @@ button.thinkingHead:hover {
   color: var(--fg-2);
 }
 
-/* 思考内容：弱化排版、左侧细线（和过程性发言同一种「这不是答案」的样子），太长就在里面滚 */
 .thinkingBody {
   margin: 4px 0 0 6px;
   padding: 2px 0 2px var(--s-3);
@@ -818,7 +797,6 @@ button.thinkingHead:hover {
   }
 }
 
-/* 每条回答下的操作：复制 / 重新生成 / 有帮助 / 没帮助 */
 .msgActions {
   display: flex;
   gap: 2px;
@@ -839,7 +817,6 @@ button.thinkingHead:hover {
   color: var(--primary-text);
 }
 
-/* ---------- 计划卡 / 工具行 ---------- */
 .todoCard {
   background: var(--bg-1);
   border: 1px solid var(--line);
@@ -985,7 +962,6 @@ button.thinkingHead:hover {
   overflow-y: auto;
 }
 
-/* ---------- 记忆写入的当场提示（doc/memory-design.html §4.7） ---------- */
 .memoryNotice {
   display: flex;
   align-items: center;
@@ -1044,10 +1020,8 @@ button.thinkingHead:hover {
   font-size: 12px;
 }
 
-/* ---------- 子智能体卡片（P5） ---------- */
 .subagent {
   border: 1px solid var(--line);
-  /* 左侧竖色条：与普通工具行区分开，这是「一段被委派的工作」 */
   border-left: 3px solid var(--info);
   border-radius: var(--r-md);
   background: var(--bg-1);
@@ -1073,7 +1047,6 @@ button.thinkingHead:hover {
   background: var(--bg-2);
 }
 
-/* 只转自己的箭头：卡片里嵌着子智能体的工具行、下一层卡片，它们的箭头各管各的 */
 .subagent[open] > summary > .caret {
   transform: rotate(90deg);
 }
@@ -1110,7 +1083,6 @@ button.thinkingHead:hover {
   margin-top: var(--s-4);
 }
 
-/* 子智能体的过程：整体缩小一号，与主对话分出层次 */
 .saProcess .prose {
   font-size: 13.5px;
 }
@@ -1158,7 +1130,6 @@ button.thinkingHead:hover {
   }
 }
 
-/* ---------- Inspector ---------- */
 .inspector {
   width: var(--inspector-w);
   flex: none;
@@ -1236,7 +1207,6 @@ button.thinkingHead:hover {
   font-size: 12px;
 }
 
-/* 压缩分隔条（§7.5）—— 后端 P4 尾巴接线后才会出现 */
 .compaction {
   max-width: 820px;
   margin: 0 auto var(--s-6);
@@ -1256,7 +1226,6 @@ button.thinkingHead:hover {
   background: var(--line);
 }
 
-/* ---------- 窄屏（MASTER.md §1） ---------- */
 @media (max-width: 1280px) {
   .inspector {
     display: none;
@@ -1269,7 +1238,6 @@ button.thinkingHead:hover {
   }
 }
 
-/* ── 对话里的审批卡片：与委派卡片同一套骨架，左侧色条按状态变化 ── */
 .approval {
   border: 1px solid var(--line);
   border-left: 2px solid var(--line-2);
@@ -1279,7 +1247,6 @@ button.thinkingHead:hover {
   overflow: hidden;
 }
 
-/* 等用户决定时要显眼：这一轮正停在这里 */
 .approvalActive {
   border-color: var(--warning);
   border-left-color: var(--warning);
@@ -1307,7 +1274,6 @@ button.thinkingHead:hover {
   margin-right: auto;
 }
 
-/* 调用参数：按工具渲染（命令、路径、修改前后、任务书），长内容在框内滚动 */
 .approvalArgs {
   margin: var(--s-2) 0 0;
   font-size: 12px;
@@ -1348,7 +1314,6 @@ button.thinkingHead:hover {
   margin-top: var(--s-3);
 }
 
-/* ── 问题卡片（ask_user_question）：与审批卡片同一套骨架 ── */
 .questionItem {
   margin-bottom: var(--s-4);
 }
@@ -1388,7 +1353,6 @@ button.thinkingHead:hover {
   max-width: 360px;
 }
 
-/* ── acp：CLI 权限模式标签；被 Auto 模式拦截的工具行 ── */
 .modeBadge {
   display: flex;
   align-items: center;
@@ -1415,7 +1379,6 @@ button.thinkingHead:hover {
   padding: 0 6px;
 }
 
-/* ── 浏览器（接管卡片、实时画面）：c4-model/agent/browser/design-browser.html ── */
 .takeoverUrl {
   margin: 4px 0 0;
   font-family: var(--mono);
@@ -1424,7 +1387,6 @@ button.thinkingHead:hover {
   word-break: break-all;
 }
 
-/* 外框 = 上面一条工具栏 + 画面；全屏的是它 */
 .browserView {
   display: flex;
   flex-direction: column;
@@ -1435,7 +1397,6 @@ button.thinkingHead:hover {
   overflow: hidden;
 }
 
-/* 内联的 height 要压过去：全屏时占满整块屏幕 */
 .browserView:fullscreen {
   height: 100vh !important;
   margin: 0;
@@ -1469,7 +1430,6 @@ button.thinkingHead:hover {
   min-height: 0;
 }
 
-/* noVNC 把 canvas 放进这个容器，按容器缩放 */
 .browserScreen {
   width: 100%;
   height: 100%;
@@ -1497,7 +1457,6 @@ button.thinkingHead:hover {
   color: #fff;
 }
 
-/* ── 图表卡片（chart/ChartCard.tsx）：单独成一项，和步骤卡片同一套边框 ── */
 .chartCard {
   border: 1px solid var(--line);
   border-radius: var(--r-lg);

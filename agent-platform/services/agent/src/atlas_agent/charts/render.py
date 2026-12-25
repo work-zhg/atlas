@@ -1,18 +1,3 @@
-"""图表 · 出图（c4-model/agent/chart/code-chart-render.html）。
-
-这张单子能不能画、画出来是什么。按固定顺序检查：
-
-    图表类型 → 白名单（目录）→ 数据（取数）→ 上限 → 必填字段 → 映射的列在数据里、类型说得通
-
-遇到第一类错误就停，这一类的问题一次说全 —— 类型都选错了时报「缺 angleField」毫无意义；
-十几条混在一起的错误，模型反而改不对。通过后补默认值，把数据和配置合成一份完整的
-ant-design-charts 配置，定格成 ChartSnapshot：之后数据文件改了、删了，这张图都不变。
-整张图 ≤ 256 KB —— 图表随事件保存，太大会拖慢会话打开（事件里存截图 base64 吃过这个亏）。
-
-成功、失败都给一份回执文字交给模型；整份配置不回给模型（它知道自己交了什么）。它不知道调用来自原生还是
-CLI（工具交付管），也不管界面怎么画。没有状态、不落库，一次调用一张图。
-"""
-
 from __future__ import annotations
 
 import copy
@@ -45,11 +30,9 @@ __all__ = [
     "ChartSnapshot",
 ]
 
-#: 整张图（配置 + 数据）序列化后的上限
 SNAPSHOT_MAX_BYTES = 256 * 1024
 TITLE_MAX = 60
 
-#: 检查的顺序（ChartChecks）
 _ORDER = (
     IssueCategory.TYPE,
     IssueCategory.OPTION,
@@ -62,35 +45,25 @@ _ORDER = (
 
 @dataclass(frozen=True)
 class ChartRequest:
-    """模型的出图单。值是原样（还没核对），由工具交付从工具参数解析而来。"""
-
     kind: Any
     title: Any = None
     data: Any = None
     data_file: Any = None
-    #: 字段槽：{xField: 列名, …}，只含给了的
     fields: Mapping[str, Any] = field(default_factory=dict)
-    #: 双轴图的两组图形
     children: Any = None
-    #: 显示选项（参数 options，加上写在顶层的未知项）
     options: Any = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class ChartSnapshot:
-    """定格的一张图。宽高、主题、动画不在里面，由界面定。"""
-
     id: str
     kind: str
     title: str
-    #: 完整的 ant-design-charts 配置（含 data），界面原样摊开给组件
     config: dict[str, Any]
-    #: 列（名字、类型），界面的数据表用
     columns: list[dict[str, str]]
     rows: int
     bytes: int
     catalog_version: str
-    #: 数据来源：{"kind": "inline"} 或 {"kind": "file", "path": …}
     origin: dict[str, Any]
 
     def to_json(self) -> dict[str, Any]:
@@ -111,7 +84,6 @@ class ChartSnapshot:
 class ChartRendered:
     snapshot: ChartSnapshot
     receipt: str
-    #: 照画了、但要提醒模型的（饼图分类太多）
     warnings: list[str] = field(default_factory=list)
 
 
@@ -128,10 +100,6 @@ class _Stop(Exception):
 
 
 class ChartChecks:
-    """检查的顺序和停止规则：类型 → 白名单 → 数据 → 上限 → 必填字段 → 列。遇到第一类错误就停，
-    这一类全部
-    列出 —— 一次报十几条混杂的错误，模型反而改不对。"""
-
     def __init__(self, catalog: ChartCatalog) -> None:
         self.catalog = catalog
 
@@ -153,7 +121,6 @@ class ChartChecks:
         return kind
 
     def options(self, kind: ChartKind, request: ChartRequest) -> str:
-        """白名单这一类：标题、显示选项、这种图用不到的字段、双轴图的两组图形。返回标题。"""
         issues: list[ChartIssue] = []
         title = request.title
         if title is None:
@@ -224,7 +191,6 @@ class ChartChecks:
 
     @staticmethod
     def first_category(issues: list[ChartIssue]) -> list[ChartIssue]:
-        """只留最靠前的那一类（这一类全部列出）。"""
         for category in _ORDER:
             hit = [i for i in issues if i.category is category]
             if hit:
@@ -233,11 +199,8 @@ class ChartChecks:
 
 
 class FieldBinding:
-    """核对字段映射：映射的列在数据里存在，要数值的槽映射到数值列。"""
-
     @staticmethod
     def refs(kind: ChartKind, request: ChartRequest) -> list[tuple[str, str, Expect]]:
-        """出图单里所有指向列的地方：(报错用的路径, 列名, 要什么)。"""
         refs: list[tuple[str, str, Expect]] = []
         for key, value in request.fields.items():
             slot = kind.slot(key)
@@ -266,7 +229,6 @@ class FieldBinding:
 
     @staticmethod
     def check(kind: ChartKind, request: ChartRequest, data: ChartData) -> None:
-        """映射的列在数据里；要数值的槽映射到数值列，不是就指出是哪几行。"""
         issues: list[ChartIssue] = []
         have = "、".join(data.names())
         for path, column, expects in FieldBinding.refs(kind, request):
@@ -302,8 +264,6 @@ class FieldBinding:
 
 
 class SnapshotBudget:
-    """定格前序列化量一次：整张图随事件流和消息走，超了就退回，让模型先汇总。"""
-
     @staticmethod
     def check(size: int) -> None:
         if size > SNAPSHOT_MAX_BYTES:
@@ -320,8 +280,6 @@ class SnapshotBudget:
 
 
 class ChartService:
-    """出图的入口：检查 → 取数 → 核字段 → 补默认值 → 定格 → 回执。"""
-
     def __init__(
         self, catalog: ChartCatalog | None = None, loader: ChartDataLoader | None = None
     ) -> None:
@@ -400,7 +358,6 @@ class ChartService:
 
 
 def _with_numbers(row: dict[str, Any], numeric: set[str]) -> dict[str, Any]:
-    """数值槽用到的列转成数值（CSV 读出来都是文字）；空的写 null。其余列原样。"""
     if not numeric:
         return dict(row)
     out = dict(row)
@@ -411,13 +368,10 @@ def _with_numbers(row: dict[str, Any], numeric: set[str]) -> dict[str, Any]:
 
 
 class DefaultsPolicy:
-    """按目录的默认值补齐，不改模型明确写了的项。"""
-
     @staticmethod
     def apply(
         kind: ChartKind, config: dict[str, Any], rows: list[dict[str, Any]], fields: dict[str, str]
     ) -> list[str]:
-        """返回要提醒模型的话。"""
         defaults = kind.defaults
         warnings: list[str] = []
         x = fields.get("xField")
@@ -439,7 +393,6 @@ class DefaultsPolicy:
         for key, value in defaults.config.items():
             config.setdefault(key, copy.deepcopy(value))
         if kind.dual and isinstance(config.get("children"), list) and len(config["children"]) == 2:
-            # 第二组的纵轴放右边（模型写了就按它的）
             second = config["children"][1]
             axis = second.setdefault("axis", {})
             if isinstance(axis, dict):
@@ -454,8 +407,6 @@ def _hashable(value: Any) -> Any:
 
 
 class ChartReceipt:
-    """写给模型的回执：成功说画了什么、用户已经看到图，失败说哪里不对、怎么改。"""
-
     @staticmethod
     def rendered(
         kind: ChartKind,
@@ -464,7 +415,6 @@ class ChartReceipt:
         rows: list[dict[str, Any]],
         warnings: list[str],
     ) -> str:
-        """成功的回执：画了什么、多少行、用户已经看到图。"""
         name = f"{kind.label}《{snapshot.title}》" if snapshot.title else kind.label
         parts = [f"{snapshot.rows} 行数据"]
         color = fields.get("colorField")
@@ -482,6 +432,5 @@ class ChartReceipt:
 
     @staticmethod
     def rejected(issues: list[ChartIssue]) -> str:
-        """失败的回执：哪里不对、怎么改、改好再调。"""
         lines = [f"- {issue.text()}" for issue in issues]
         return "图没画成，用户没有看到图：\n" + "\n".join(lines) + "\n改好后重新调用。"

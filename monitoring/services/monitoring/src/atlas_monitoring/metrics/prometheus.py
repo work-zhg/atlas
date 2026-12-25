@@ -1,5 +1,3 @@
-"""问 Prometheus：试运行一句 PromQL、重算过去几天、现在在算哪几条规则。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -49,7 +47,6 @@ class PrometheusClient:
     async def matrix(
         self, query: str, *, start: datetime, end: datetime, step_s: int
     ) -> list[tuple[dict[str, str], list[float]]]:
-        """每条时间序列 → 有数的那些时刻（Unix 秒）。"""
         data = await self._get(
             "query_range",
             {

@@ -1,9 +1,3 @@
-"""库的元数据字段表（c4-model/knowledge/code-dataset.html · MetadataSchema）。
-
-文档、检索、向量索引都从这里取字段、规范化取值；字段的增删在 DatasetService，文档赋值在
-document/documents.py。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -35,7 +29,6 @@ class MetadataSchema:
         self._repo = DatasetRepository(session)
 
     async def fields(self, dataset_uuids: list[UUID]) -> dict[str, dict[str, FieldDef]]:
-        """库 uuid → {字段名: 定义}（含内置字段）。"""
         out = {str(u): dict(BUILTIN_FIELDS) for u in dataset_uuids}
         if dataset_uuids:
             for r in await self._repo.fields(dataset_uuids):
@@ -43,7 +36,6 @@ class MetadataSchema:
         return out
 
     async def normalize(self, dataset_uuid: UUID, raw: Any) -> dict[str, Any] | None:
-        """校验、规范化一份文档或分段的元数据值；空的返回 None。"""
         if raw in (None, {}):
             return None
         if not isinstance(raw, dict):

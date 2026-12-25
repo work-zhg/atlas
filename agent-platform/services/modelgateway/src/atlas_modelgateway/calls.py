@@ -1,5 +1,3 @@
-"""调用记录的查询：管理员看本租户的全部，个人只看自己 Key 的。只有数字，没有请求和回答的内容。"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -19,7 +17,6 @@ __all__ = ["CallFilter", "CallLog"]
 
 @dataclass(frozen=True)
 class CallFilter:
-    #: None = 不限（管理员）；个人传自己的 Key
     key_uuids: Sequence[UUID] | None = None
     model: str | None = None
     status: str | None = None
@@ -57,7 +54,6 @@ class CallLog:
         return list(await self.session.scalars(stmt))
 
     async def summary(self, f: CallFilter, *, by: str) -> list[dict[str, Any]]:
-        """按模型、Key 或天汇总（group 是模型名、Key 的 uuid、日期）：次数、失败、用量、费用。"""
         column = {
             "model": GwModelCall.model,
             "key": GwModelCall.key_uuid,

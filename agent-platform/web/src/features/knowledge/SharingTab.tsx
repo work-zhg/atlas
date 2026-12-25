@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 知识库共享 = 用户中心数据权限（数据编码 AtlasKnowledgeBase）。
- * 只读：检索、召回测试；可编辑：上传、编辑分段、改检索设置；所有者：删除、调整共享。
- * 授给部门时可含下级；「全部知识库」的授权在用户中心维护，不在这里。
- * 也可以共享给数字员工（某个智能体的身份，doc/digital-employee-design.html §6）：
- * 以 Agent 为权限的智能体按它检索 —— 共享给它 = 共享给这个智能体的所有使用者，所以选到时强提示。
- */
 import { DataTable, errorText } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Radio, Select, Space, Tag, TreeSelect, Typography } from "antd";

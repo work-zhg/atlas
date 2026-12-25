@@ -1,11 +1,3 @@
-"""口令放哪：每个服务一个（迁移另一个）K8s Secret，挂成文件给它的容器。
-
-atlas-db-<服务>           现在用哪个运行账号、它的口令        常驻的容器挂它
-atlas-db-<服务>-migrate   迁移账号                          只有迁移的容器挂它
-atlas-redis-<服务>        Redis 账号
-atlas-oss-<名字>          对象存储现在用哪个账号、它的口令
-"""
-
 from __future__ import annotations
 
 import base64
@@ -30,7 +22,7 @@ class Credential:
     username: str
     password: str
 
-    def __repr__(self) -> str:  # 口令不进日志、不进报错
+    def __repr__(self) -> str:
         return f"Credential({self.username!r})"
 
 
@@ -71,7 +63,6 @@ class KubeVault:
         return Credential(_plain(data["username"]), _plain(data["password"]))
 
     async def write(self, name: str, credential: Credential) -> None:
-        """账号和口令一次写完：不会出现「新账号配旧口令」。"""
         body = {
             "apiVersion": "v1",
             "kind": "Secret",

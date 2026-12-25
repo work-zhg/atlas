@@ -1,29 +1,3 @@
-"""结构感知分段：按标题切小节，小节内按结构单元切子块。
-
-算法借鉴 Docling 的 HierarchicalChunker / HybridChunker（docling-core，MIT），中文编号标题的识别
-借鉴 RAGFlow 手册模板的正则规则组：
-
-  ① 解析：文本 → 单元（标题 / 段落 / 列表项 / 表格行 / 代码块）
-  ② 组装：维护标题栈，每个标题管辖到下一个同级或更高级标题为止，成为一个小节，带标题路径；
-     只有标题没有正文的小节不单独成块（它的标题留在下级小节的路径里）；
-     比层级上限更深的标题当作正文单元
-  ③ 父块：一个小节一个父块；超长的在小节内按单元边界拆开，每块都带同样的标题路径；
-     同一上级下相邻的短小节合并（只合并完整的小节）
-  ④ 子块：父块里的单元；太短的并入下一个，太长的按句切开；
-     建向量时的前缀 = 标题路径（表格行再加表头），存成 context —— 子块正文仍是原文
-
-★ 一个标题都识别不出来时，整篇是一个无标题小节，③ 会按单元边界打包 —— 自然退回按段落切。
-★ 标题层级按文档里实际出现的级别排名：只用了 ## 和 ### 的文档，它们就是第 1、2 级。
-★ 中文编号（第 X 章 / 第 X 条 / 一、……）：没有 Markdown（或 Word）标题时全靠它；有但级数不够
-  （如只有一个 # 书名）时接在最深一级之下。「第三条　职工……」这样条号和正文在同一行的，
-  条号（连同【条旨】）是标题，同一行后面是这一条的第一段正文。
-★ --- 这类分隔线是装饰，不作为单元。
-
-DocIR 入口（sections_from_blocks，doc/knowledge-enterprise-design.html §4.1 / §5.2）：
-解析器已经给出了结构化的块，① 直接由块组装，不再从文本里识别；单元带页码、坐标与图片，
-父块据此汇总出 source_locator。表格是原子块：整张表放得进一个父块时不被拆开（按 group 装箱）。
-"""
-
 from __future__ import annotations
 
 import re
@@ -41,58 +15,41 @@ _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+•]|\d{1,3}[.)、])\s+")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
-#: 中文编号接在已有标题之下时的级别基数（Markdown / Word 标题是 1 ~ 6 级）
 _CN_BASE = 10
 
-#: 文本 → 向量（语义分段用；与知识库的向量模型同一个）
 Embed = Callable[[list[str]], list[list[float]]]
 
-#: 语义切点：相邻单元相似度处于最低的这个比例时视为话题转换
 _SEMANTIC_PERCENTILE = 0.2
-#: 父块至少装到上限的这个比例才在语义切点切开（避免碎块）
 _SEMANTIC_MIN_FILL = 0.4
 
 
 @dataclass
 class StructureOptions:
-    #: 切到第几级标题（按文档里实际出现的级别排名）
     max_heading_level: int = 3
-    #: 父块（或通用分段的一段）的最大长度，字符
     max_length: int = 3000
-    #: 小于它的相邻同级小节合并成一个父块；0 = 不合并（父子分段的默认）
     min_length: int = 0
-    #: 子块最大长度；0 = 不切子块（通用分段）。同一小节的相邻单元装到这个长度
     child_max_length: int = 300
-    #: 表格行短于它时并入下一行；小节末尾短于它的残片并进上一个子块
     child_min_length: int = 20
-    #: 语义分段（§5.1）：超长小节在话题转换处切开。None = 按长度装箱
     embed: Embed | None = None
 
 
 @dataclass
 class Unit:
-    kind: (
-        str  # heading（层级上限以下的标题）| paragraph | list_item | table_head | table_row | code
-    )
+    kind: str
     text: str
-    #: 前面是否有空行（拼回父块正文时还原段落间距）
     gap: bool = False
-    #: 表格行的表头（只用于建向量的前缀）
     table_header: str = ""
-    #: 来源位置（DocIR 入口才有）：页码、页内坐标、图片在对象存储里的 key
     page: int | None = None
     bbox: list[float] | None = None
     asset: str | None = None
-    #: 原子块分组（同一张表的单元同组）：整组放得进父块时不拆开
     group: str | None = None
-    #: 和小节标题在同一行（「第三条　」后面的正文）：拼回正文时直接接在标题后面
     inline: bool = False
 
 
 @dataclass
 class Section:
     path: list[str]
-    heading: str | None  # 标题原文行；无标题小节为 None
+    heading: str | None
     units: list[Unit] = field(default_factory=list)
 
     @property
@@ -105,11 +62,9 @@ class Parent:
     path: list[str]
     content: str
     units: list[Unit]
-    #: 合并进来的各小节的路径（子块用自己所在小节的路径）
     unit_paths: list[list[str]]
 
     def locator(self) -> dict[str, object] | None:
-        """引用定位（§4.6）：涉及的页码、各单元的页内区域、图片。没有位置信息时为 None。"""
         pages: list[int] = []
         boxes: list[dict[str, object]] = []
         assets: list[str] = []
@@ -132,11 +87,7 @@ class Parent:
         return out
 
 
-# ───────────────────────────────────────────── ① 解析
-
-
 def _strip_md(title: str) -> str:
-    """标题里的 **加粗**、`代码`、链接标记去掉，路径里只留文字。"""
     title = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), title)
     title = re.sub(r"`([^`]+)`", r"\1", title)
     title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title)
@@ -144,7 +95,6 @@ def _strip_md(title: str) -> str:
 
 
 def _block_article(text: str) -> tuple[str, str, str] | None:
-    """DocIR 段落块：首行是条号和正文在同一行的条款时，后面几行（款、项）也是正文。"""
     first, nl, rest = text.partition("\n")
     art = split_article(first)
     return (art[0], art[1], art[2] + nl + rest) if art else None
@@ -156,20 +106,16 @@ def _cn_title(line: str) -> str:
 
 
 def _heading_ranks(levels: dict[int, int]) -> dict[int, int]:
-    """原始级别 → 文档内排名（1 起）：只用了 ## 和 ### 的文档，它们就是 1、2 级。"""
     order = sorted(set(levels.values()))
     rank = {lv: i + 1 for i, lv in enumerate(order)}
     return {i: rank[lv] for i, lv in levels.items()}
 
 
 class StructureChunker:
-    """按标题切小节：维护标题栈，一个小节一个父块，子块是父块里的结构单元。"""
-
     @staticmethod
     def sections(text: str, max_heading_level: int = 3) -> list[Section]:
         lines = text.split("\n")
 
-        # 标题：Markdown 标题（代码块里的不算）；级数不够切到 max_heading_level 时再试中文编号
         levels: dict[int, int] = {}
         titles: dict[int, str] = {}
         in_code = False
@@ -192,7 +138,7 @@ class StructureChunker:
         current = Section(path=[], heading=None)
         sections.append(current)
 
-        unit: Unit | None = None  # 正在累积的段落 / 列表项
+        unit: Unit | None = None
         gap = False
         i = 0
 
@@ -206,7 +152,6 @@ class StructureChunker:
             raw = lines[i]
             line = raw.rstrip()
 
-            # 代码块：整块一个单元
             if FENCE.match(line):
                 close()
                 fence = FENCE.match(line).group(1)  # type: ignore[union-attr]
@@ -222,7 +167,6 @@ class StructureChunker:
                 gap = False
                 continue
 
-            # 标题
             if i in ranks:
                 close()
                 rank = ranks[i]
@@ -255,7 +199,6 @@ class StructureChunker:
                 i += 1
                 continue
 
-            # 表格：表头 + 分隔行 + 每行一个单元（带表头）；没有分隔行就当普通段落
             if stripped.startswith("|") and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1]):
                 close()
                 header = stripped
@@ -264,7 +207,6 @@ class StructureChunker:
                 while j < len(lines) and lines[j].strip().startswith("|"):
                     rows.append(lines[j].strip())
                     j += 1
-                # 表头 + 分隔行单独一个单元：进父块正文，不进子块（每行子块的前缀里带表头）
                 current.units.append(Unit("table_head", f"{header}\n{lines[i + 1].strip()}", gap))
                 current.units.extend(Unit("table_row", r, False, header) for r in rows)
                 gap = False
@@ -282,23 +224,16 @@ class StructureChunker:
             i += 1
         close()
 
-        # 只有标题、没有正文的小节不单独成块；开头的无标题小节为空时也去掉
         return [s for s in sections if s.units]
 
     @staticmethod
     def sections_of_blocks(blocks: list, max_heading_level: int = 3) -> list[Section]:
-        """DocIR 的块 → 小节（结构由解析器给出，不再从文本里识别）。
-
-        ★ text 块（纯文本类格式混在里面时）交给 sections；heading 的层级按文档里实际出现的
-          级别排名；一个标题都没有时用中文编号规则组在短段落里找。
-        """
         from ..parse.docir import image_text, table_markdown
 
         levels: dict[int, int] = {
             i: b.level or 1 for i, b in enumerate(blocks) if b.type == "heading"
         }
         if len(set(levels.values())) < max_heading_level:
-            # 单行的段落；多行的只看条号和正文在同一行的条款（首行）
             cand = {
                 i: b.text.strip().partition("\n")[0]
                 for i, b in enumerate(blocks)
@@ -368,13 +303,11 @@ class StructureChunker:
                 kind = "list_item" if b.type == "list_item" else "paragraph"
                 current.units.append(Unit(kind, b.text.strip(), kind == "paragraph", **loc))
 
-        # 只有标题、没有正文的小节不单独成块（同 sections）
         return [s for s in sections if s.units]
 
     @staticmethod
     def parents(sections: list[Section], opts: StructureOptions) -> list[Parent]:
         parents: list[Parent] = []
-        #: 上一个父块是不是一个完整的小节（没被拆开），以及它的上级路径
         prev_whole: tuple[list[str], Section] | None = None
         for sec in sections:
             packed = _pack_section(sec, opts.max_length, opts.embed)
@@ -389,7 +322,6 @@ class StructureChunker:
                 and len(packed[0].content) < opts.min_length
                 and len(parents[-1].content) + 2 + len(packed[0].content) <= opts.max_length
             ):
-                # 同一上级下相邻的两个短小节合并：路径取共同的上级，各自的标题行留在正文里
                 last = parents[-1]
                 merged_units = [*last.units, *packed[0].units]
                 parents[-1] = Parent(
@@ -406,14 +338,6 @@ class StructureChunker:
 
     @staticmethod
     def children(parent: Parent, opts: StructureOptions) -> list[tuple[str, str]]:
-        """父块 → [(子块原文, 建向量用的前缀)]。前缀 = 子块所在小节的标题路径（表格行再加表头）。
-
-        同一小节里相邻的单元（段落、列表项、代码）装进一个子块，直到再加就超过 child_max_length；
-        表格行另算：一行（太短时几行）一个子块，前缀带表头。
-
-        ★ 原先每个不短于 child_min_length 的单元单独成块：子块中位只有 48 字，一行链接、一张图、
-          一个标题都是一个向量，查的库一多就把正确答案挤下去（分段与检索评估 2026-12-15）。
-        """
         out: list[tuple[str, str]] = []
         pending: list[Unit] = []
         pending_path: list[str] = []
@@ -451,15 +375,11 @@ class StructureChunker:
                 and size(pending) < opts.child_min_length
                 and pending_path == (parent.unit_paths[-1] if parent.unit_paths else [])
             ):
-                # 末尾太短的残片并进上一个子块（同一小节内）
                 text, ctx = out[-1]
                 out[-1] = (f"{text}\n" + "\n".join(x.text for x in pending), ctx)
             else:
                 emit(pending, pending_path)
         return out
-
-
-# ───────────────────────────────────────────── ③ 父块
 
 
 def _join_units(units: list[Unit], heading: str | None = None) -> str:
@@ -474,11 +394,6 @@ def _join_units(units: list[Unit], heading: str | None = None) -> str:
 
 
 def _split_oversized(u: Unit, limit: int) -> list[Unit]:
-    """单个单元超过上限（超长段落 / 代码 / 表格行）：按行切开，再把相邻的行装到上限。
-
-    ★ 切分器按固定分隔符切开后不合并短片段（同 Dify），超过上限的代码块原先每行一段 ——
-      「}」「/**」各成一个子块（分段与检索评估 2026-12-15：子块里 35% 是这类噪声）。
-    """
     if len(u.text) <= limit:
         return [u]
     pieces = _pack(
@@ -505,7 +420,6 @@ def _split_oversized(u: Unit, limit: int) -> list[Unit]:
 
 
 def _pack(pieces: list[str], limit: int) -> list[str]:
-    """相邻片段按行拼起来，不超过上限（单个片段本身已不超过上限）。"""
     out: list[str] = []
     for p in pieces:
         if not p.strip():
@@ -518,10 +432,6 @@ def _pack(pieces: list[str], limit: int) -> list[str]:
 
 
 def _semantic_breaks(units: list[Unit], embed: Embed) -> set[int]:
-    """话题转换处：单元 k 之前是一个切点（k 与 k-1 的相似度处于最低的 20%）。
-
-    ★ 表格行、代码不参与判断（同一张表的行之间相似度天然高，且表格已经是原子块）。
-    """
     import numpy as np
 
     idx = [k for k, u in enumerate(units) if u.kind in ("paragraph", "list_item", "heading")]
@@ -535,7 +445,6 @@ def _semantic_breaks(units: list[Unit], embed: Embed) -> set[int]:
 
 
 def _pack_section(section: Section, max_length: int, embed: Embed | None = None) -> list[Parent]:
-    """一个小节 → 一个或多个父块（按单元边界装箱；开了语义分段时优先在话题转换处切）。"""
     head = section.heading
     budget = max_length - (len(head) + 1 if head else 0)
     units: list[Unit] = []
@@ -544,7 +453,6 @@ def _pack_section(section: Section, max_length: int, embed: Embed | None = None)
     total = sum(len(u.text) + 1 for u in units) + (len(head) if head else 0)
     breaks = _semantic_breaks(units, embed) if embed is not None and total > max_length else set()
 
-    #: 每个原子组（同一张表）的总长度
     group_size: dict[str, int] = {}
     for u in units:
         if u.group:
@@ -557,10 +465,9 @@ def _pack_section(section: Section, max_length: int, embed: Embed | None = None)
     for k, u in enumerate(units):
         extra = len(u.text) + (2 if u.gap else 1)
         starts_group = u.group is not None and (k == 0 or units[k - 1].group != u.group)
-        # 原子块：整组放得进一个父块、但放不进当前这块的剩余空间 → 先收尾，整组进下一块
         need = group_size[u.group] if starts_group and u.group else extra
         if starts_group and need > max_length:
-            need = extra  # 整张表比一个父块还大：只能按行拆（每行子块的前缀带表头）
+            need = extra
         semantic_cut = k in breaks and size >= max_length * _SEMANTIC_MIN_FILL
         if window and (size + need > max_length or semantic_cut):
             parents.append(
@@ -585,9 +492,3 @@ def _pack_section(section: Section, max_length: int, embed: Embed | None = None)
             )
         )
     return parents
-
-
-# ───────────────────────────────────────────── ④ 子块
-
-
-# ───────────────────────────────────────────── DocIR 入口

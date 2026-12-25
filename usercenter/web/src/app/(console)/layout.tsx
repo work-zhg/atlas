@@ -11,7 +11,6 @@ import { AppShell } from "@/components/shell/AppShell";
 import { accessOf, allowed, landingPath } from "@/components/shell/nav";
 import { useMe } from "@/lib/session";
 
-/** 管理台外壳：导航见 components/shell/nav.ts（由登录人的菜单编码与操作码决定显示哪些）。 */
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();

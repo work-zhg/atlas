@@ -1,8 +1,3 @@
-"""mon_metric：一条启用着的 SQL 告警配置，查数查到哪一步了、最近一次的结果。
-
-★ 只有 SQL 的才有这一行：PromQL 由 Prometheus 自己算。启用时建，停用时删（release/service.py）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -44,7 +39,6 @@ class Source(StrEnum):
 @dataclass(frozen=True)
 class ResultColumn:
     name: str
-    #: 每一行都是数字（或空）：页面先猜它是「值」，人可以改
     numeric: bool
 
 
@@ -53,14 +47,11 @@ class QueryResult:
     columns: list[ResultColumn]
     rows: list[Row]
     elapsed_ms: int
-    #: 数据到几点了；PromQL 没有这一项
     data_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class MetricSpec:
-    """要跑的那一段 SQL，和每一列是什么。"""
-
     query: str
     dimensions: tuple[str, ...]
     values: tuple[str, ...]
@@ -85,10 +76,6 @@ class MetricSpec:
         return timedelta(minutes=self.every_minutes)
 
     def shape(self, result: QueryResult) -> list[Row]:
-        """核对查出来的每一列、每一行，返回能放上指标端口的行。不对就抛 RESULT_SHAPE。
-
-        ★ 漏标一列，同一个对象会出来好几行，分不清谁是谁；所以列要一个不差。
-        """
         found, wanted = {c.name for c in result.columns}, {*self.dimensions, *self.values}
         if missing := sorted(wanted - found):
             raise Invalid("RESULT_SHAPE", f"查询结果里没有这些列：{'、'.join(missing)}")
@@ -119,27 +106,19 @@ def _word(cell: Cell) -> str:
 
 
 def object_key(dimensions: Sequence[str], row: Mapping[str, Any]) -> str:
-    """一个对象（一种维度组合）的标识。用不会出现在正常文字里的分隔符，免得拼出一样的。"""
     return "\x1f".join(str(row.get(d) or "") for d in dimensions)
 
 
 def metric_name(column: str) -> str:
-    """SQL 的一个值在 Prometheus 里叫什么。前缀把业务指标和服务自己的分开。"""
     return f"biz_{column}"
 
 
 def label_of(column: str) -> str:
-    """SQL 的一个维度在 Prometheus 里叫什么。
-
-    ★ 带前缀：列名是人随便起的，叫 service、instance 就会和 Prometheus 自己加的撞上，被它改名。
-    """
     return f"d_{column}"
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    """最近一次跑成的结果。"""
-
     config_uuid: UUID
     name: str
     spec: MetricSpec
@@ -148,10 +127,6 @@ class Snapshot:
     rows: list[Row] = field(default_factory=list)
 
     def usable(self, now: datetime, stale_runs: int) -> bool:
-        """还能不能拿来判断：没跑成时最多顶 stale_runs 次。
-
-        ★ 只看时间，不数失败次数：平台自己停过一阵，恢复时一次失败都没有，数却已经旧了。
-        """
         return self.ok_at is not None and now < self.ok_at + self.spec.every * (stale_runs + 1)
 
 
@@ -160,23 +135,17 @@ class Metric(Timestamps, Base):
 
     id: Mapped[int] = pk()
     config_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, nullable=False)
-    #: 告警配置的名字：指标、日志里给人看
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    #: 跑的是哪一版：跑到一半发布了新的，旧结果不要
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     spec: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     next_run_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True, nullable=False)
-    #: 谁领走了、最晚到几点算它死了；空 = 没有在跑
     running_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    #: 最近一次跑成
     ok_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    #: 连着几次没跑成，和最近一次的原因
     failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     elapsed_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     data_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    #: 占多少条时间序列：行数 × 值的个数
     series: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     rows: Mapped[list[Row]] = mapped_column(JSONType, default=list, nullable=False)
 

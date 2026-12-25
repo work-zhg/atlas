@@ -1,5 +1,3 @@
-"""执行器进程：没有业务接口，HTTP 只有探针。停机时先不领新的，手上的等一会儿，等不完就交还。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +15,6 @@ from ..wiring import DataPlatform
 
 __all__ = ["create_worker_app"]
 
-#: 停机时手上的活等多久：短的跑完，长的交还给别的执行器（同步 Pod 不受影响，接着跑）
 GRACE_S = 15.0
 
 
@@ -27,7 +24,6 @@ def create_worker_app(
     platform: DataPlatform | None = None,
     kube: KubeNamespace | None = None,
 ) -> FastAPI:
-    """platform、kube 可注入（测试）。"""
     settings = settings or get_settings()
     drain = Drain()
     dp = platform or DataPlatform.build(settings)
@@ -44,7 +40,6 @@ def create_worker_app(
         loop = asyncio.create_task(worker.run_forever())
         stopping: list[asyncio.Task[None]] = []
         try:
-            # 信号一到就开始交接，不等 HTTP 收尾
             async with drain.running(
                 lambda: stopping.append(asyncio.ensure_future(worker.drain(GRACE_S)))
             ):

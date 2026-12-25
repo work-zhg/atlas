@@ -1,9 +1,3 @@
-"""模型里用文本写的条件、索引表达式（CheckConstraint("…")、postgresql_where=text("…")）→ 一行的值。
-
-只认这些写法：and / or / not、比较、in、between、is [not] null、coalesce、position、类型转换。
-空值照 SQL 的三值逻辑算。认不出来的抛 NotImplementedError，不猜。
-"""
-
 from __future__ import annotations
 
 import operator
@@ -71,7 +65,6 @@ class _Parser:
             self.tokens.append((kind, m.group(m.lastindex or 1)))
 
     def accept(self, *words: str) -> bool:
-        """接下来正好是这几个词就吃掉。"""
         got = self.tokens[self.i : self.i + len(words)]
         if [t.upper() for k, t in got if k != "string"] != list(words):
             return False

@@ -1,9 +1,3 @@
-"""AccountProvisioner：在实例上建账号（c4-model/coderepo/code-accounts.html）。
-
-问能力 → 按规则生成用户名和邮箱 → CodeHost.create_user（随机密码、免邮件确认）；GitHub 走邀请。
-人建好后用公司邮箱在实例上「忘记密码」设一次密码；数字员工是外部用户，没人用它登录网页。
-"""
-
 from __future__ import annotations
 
 from ..access import Member

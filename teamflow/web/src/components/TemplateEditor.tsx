@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 编排器：团队流程模板和流程市场模板共用（保存、发布由外层传入）。
- *
- * ★ 模板只存结构：顺序步骤 + 并行组（界面叫「同时进行的步骤」）；依赖由结构推导，不用连线。
- * ★ 角色只是占位（模板角色）：在项目配置里给每个角色分配成员和数字员工，和用户中心的系统角色无关。
- * ★ 第一步没有上一步，不设准入；其余步骤没配准入只给警告（直接开始）。
- * ★ 草稿自动保存（停手 1 秒后存）；「检查」列出问题，点问题跳到对应步骤（表单的问题跳到对应字段）。
- * ★ 「表单」页签配流程表单（字段 + 规则，见 FormEditor）；步骤这里不配表单。
- */
 import { errorText } from "@atlas/ui";
 import { App, Button, Input, Modal, Popconfirm, Segmented, Tag, Tooltip } from "antd";
 import Link from "next/link";
@@ -39,15 +30,11 @@ export interface EditorProps {
   backHref: string;
   tags?: ReactNode;
   structure: Structure;
-  /** 下一个版本号（按钮上写「发布 vN」） */
   nextVersion: number;
-  /** 存草稿 → 校验结果 */
   save: (s: Structure) => Promise<{ errors: Issue[]; warnings: Issue[] }>;
   publish: (note: string) => Promise<void>;
-  /** 发布前提示：发布后对谁有影响 */
   publishHint: ReactNode;
   roleHint: string;
-  /** 第一次改动时调一次：页面据此显示「有未发布的修改」 */
   onEdit?: () => void;
 }
 
@@ -58,7 +45,6 @@ export function TemplateEditor(p: EditorProps) {
   const [issues, setIssues] = useState<{ errors: Issue[]; warnings: Issue[] } | null>(null);
   const [showIssues, setShowIssues] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
-  // 「已自动保存」只在刚存完时显示几秒：一直挂着会让人以为有没发布的修改
   const [justSaved, setJustSaved] = useState(false);
   const [saveError, setSaveError] = useState<ReactNode>("");
   const [roles, setRoles] = useState(false);
@@ -85,7 +71,6 @@ export function TemplateEditor(p: EditorProps) {
     try {
       const r = await saveFn.current(cur);
       setIssues(r);
-      // 存的时候又改了：再存一次（状态回到 dirty，下面的定时器接着存）
       setSaveState(latest.current === cur ? "saved" : "dirty");
       setJustSaved(true);
       return r;
@@ -97,7 +82,6 @@ export function TemplateEditor(p: EditorProps) {
       inflight.current = false;
     }
   }, []);
-  // 自动保存：停手 1 秒后存
   useEffect(() => {
     if (saveState !== "dirty") return;
     const t = setTimeout(() => void save(), 1000);
@@ -108,7 +92,6 @@ export function TemplateEditor(p: EditorProps) {
     const t = setTimeout(() => setJustSaved(false), 3000);
     return () => clearTimeout(t);
   }, [justSaved]);
-  // 离开前提醒还没存下
   useEffect(() => {
     if (saveState === "saved") return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -137,7 +120,6 @@ export function TemplateEditor(p: EditorProps) {
   };
 
   const bad = new Set(showIssues ? (issues?.errors ?? []).map((i) => i.node).filter((x): x is string => !!x) : []);
-  // 点问题：表单的跳到表单页签的那个字段，其余跳到步骤
   const goIssue = (i: Issue) => {
     if (i.field === "form") {
       setTab("form");
@@ -152,7 +134,6 @@ export function TemplateEditor(p: EditorProps) {
     change(r[0]);
     if (r[1]) setSel(r[1]);
   };
-  // 加步骤：接在选中的那一步后面（没选就加在最后）；同时进行：和选中的那一步并排
   const at = sel ? stepOf(s, sel) : s.flow.length - 1;
   const addStep = () => add(addNode(s, at < 0 ? s.flow.length - 1 : at));
   const addParallel = () => {

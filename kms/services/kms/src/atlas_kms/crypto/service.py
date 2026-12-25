@@ -1,12 +1,3 @@
-"""CryptoService：加密、解密、换新、数据密钥（c4-model/kms/code-crypto.html）。
-
-调用前入口已经认过调用方、查过授权（授权按 key_uuid，所以入口先按编码取到密钥再交进来）。
-加解密只读密钥、不改：「这把密钥能不能用、主版本是几、这个版本还能不能解」每次查库，停用、待销毁、
-已销毁立刻在所有副本生效。明文只在一次请求的内存里。
-
-失败一律抛 CryptoFailure：对外的错误码 + 进审计的内部原因（解不开不分原因，免得试探的人一点点猜）。
-"""
-
 from __future__ import annotations
 
 import os
@@ -20,8 +11,6 @@ __all__ = ["CryptoFailure", "CryptoService", "DataKey", "Sealed"]
 
 
 class CryptoFailure(Exception):
-    """code：对外的错误码（errors.py）；reason：进审计的内部原因。"""
-
     def __init__(
         self,
         code: str,
@@ -73,7 +62,6 @@ class CryptoService:
     def _readable(self, key: Key, ct: Ciphertext) -> KeyVersion:
         v = key.version(ct.version)
         if v is None:
-            # 版本号比任何版本都大：密文头被改过
             raise CryptoFailure(
                 "DECRYPT_FAILED", "version_not_found", _DECRYPT_FAILED, version=ct.version
             )
@@ -112,16 +100,14 @@ class CryptoService:
         return await self._open(key, ct)
 
     async def rewrap(self, key: Key, ct: Ciphertext) -> tuple[Sealed, bool]:
-        """旧版本的密文改用主版本重新加密；明文只在这个方法里。已是主版本的原样返回（False）。"""
         self._usable_key(key)
         if ct.version == key.primary_version:
-            await self._open(key, ct)  # 也要校验：换新接口不能拿来「原样回显」一条被改过的密文
+            await self._open(key, ct)
             return Sealed(ct, ct.version), False
         plain = await self._open(key, ct)
         return await self._seal(key, plain), True
 
     async def data_key(self, key: Key) -> DataKey:
-        """一次性 32 字节数据密钥：明文和用主版本加密后的密文一起返回，KMS 不存它。"""
         self._usable_key(key)
         plain = os.urandom(32)
         sealed = await self._seal(key, plain)

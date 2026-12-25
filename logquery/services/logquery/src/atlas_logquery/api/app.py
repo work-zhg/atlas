@@ -1,11 +1,3 @@
-"""日志查询服务：只有运营接口（/ops/v1，运营中心签名），没有给浏览器直接用的，不经 API 网关。
-
-页面是日志查询的运营应用（logquery/ops-web），接口经运营中心转发，人的登录、权限在那里判。
-
-★ 没有企业的创建、删除（和设备网关一样只挂系统参数、系统任务）：这里没有一张表按企业分。
-★ 领域少，不另设 wiring.py，在这里直接装起来。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -38,7 +30,6 @@ def create_app(
     sessions: Sessions | None = None,
     store: LogStore | None = None,
 ) -> FastAPI:
-    """sessions、store 可注入（测试）。"""
     settings = settings or get_settings()
     sessions = sessions or get_sessionmaker()
     store = store or LogStore(settings.logs_url, timeout_s=settings.query_timeout_s)
@@ -48,7 +39,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await config.register()
-        # settings.py 的 param 字段：读库里的值，之后跟着运营中心的修改刷新
         live = ServiceParams(settings, config)
         await live.start()
         jobs.register(
@@ -81,6 +71,5 @@ def create_app(
     ops.include_router(LogRoutes(LogSearch(store, settings), records).router)
     app.include_router(ops)
 
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
     return app

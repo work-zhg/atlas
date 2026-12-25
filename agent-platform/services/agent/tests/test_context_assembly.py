@@ -1,5 +1,3 @@
-"""持久指令与记忆附件的装配（doc/context-management-design.html §10 / §11）。"""
-
 from __future__ import annotations
 
 from typing import Any, ClassVar
@@ -27,8 +25,6 @@ class _FS:
 
 
 class _Store:
-    """库里的平台 / 个人指令（InstructionService 的替身）。"""
-
     payload: ClassVar[dict[str, str]] = {}
     fail = False
 
@@ -91,7 +87,6 @@ def test_extract_summary_falls_back_to_unclosed_analysis() -> None:
 
     assert _extract_summary("<analysis>草稿</analysis>\n<summary>正文</summary>") == "正文"
     assert _extract_summary("<analysis>草稿</analysis>\n直接写的摘要") == "直接写的摘要"
-    # 模型只写了草稿就结束：退回草稿，而不是空串
     assert _extract_summary("<analysis>\n1. 用户要写 wordfreq") == "1. 用户要写 wordfreq"
     assert _extract_summary("<analysis>草稿</analysis>\n<summary>") == "草稿"
 
@@ -105,7 +100,6 @@ def test_summarizer_model_defaults_to_the_agent_model() -> None:
 
 
 def test_migration_clears_the_legacy_summarizer_default() -> None:
-    """旧版编辑器写进去的 claude-haiku-4-5 不是用户的选择：迁移 0056 清成空（含子智能体）。"""
     import importlib.util
     from pathlib import Path
 
@@ -127,6 +121,5 @@ def test_migration_clears_the_legacy_summarizer_default() -> None:
     fixed = module._cleared(spec)
     assert fixed["compaction"]["summarizer_model"] == ""
     assert fixed["subagents"][0]["compaction"]["summarizer_model"] == ""
-    # 用户自己选的、没设置的不动
     assert module._cleared({"compaction": {"summarizer_model": "qwen-max"}}) is None
     assert module._cleared({"model": {"model": "claude-haiku-4-5"}}) is None

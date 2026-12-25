@@ -1,21 +1,3 @@
-"""沙箱模板：进数据库，按 code 管理；发布 = 写 ConfigMap + 滚动重启绑定的 lifecycle server。
-
-c4-model/agent/sandbox/code-sandbox-base-lifecycle.html。
-
-    SandboxTemplates    管理入口：新建、修订、发布、查询。提交前经 TemplatePolicy 校验；修订只改
-                        数据库、版本加一，发布后才对新建的沙箱生效
-    TemplatePolicy      准入规则：拒绝特权、宿主命名空间和 hostPath，要求 seccomp 和名为 sandbox 的
-                        主容器，不加 sidecar
-    TemplatePublisher   写 ConfigMap opensandbox-{server}-template，改 Deployment 上的模板哈希注解
-                        触发滚动重启，等新 Pod 就绪；也能读回 server 上生效内容的哈希
-
-★ 一个模板绑定一个 lifecycle server：OpenSandbox 1.1.1 的创建请求不能选模板，模板文件由 server
-  在启动时读一次。已建沙箱的 Pod spec 在建 BatchSandbox 时就定了，发布不影响它们。
-★ 模板决定 Pod 的 securityContext：能改模板就能建特权 Pod、挂宿主目录，等于拿到节点。所以发布前
-  强制校验，K8s 权限也收到最小。
-★ 模板不留历史版本：回滚就是用旧内容再修订一次，版本号照样加一。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,12 +33,11 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: lifecycle server 的 Pod 注解：模板内容的哈希（前 16 位）。变了 Deployment 就滚动重启
 SHA_ANNOTATION = "atlas/template-sha"
 
 
 class TemplateRejected(ValueError):
-    """模板不合规（TemplatePolicy）。"""
+    pass
 
 
 class TemplateNotFound(LookupError):
@@ -64,12 +45,10 @@ class TemplateNotFound(LookupError):
 
 
 class TemplateConflict(ValueError):
-    """code 或 server 已经被别的模板占用。"""
+    pass
 
 
 class TemplatePolicy:
-    """模板的准入规则。模板里多写的容器会被 OpenSandbox 覆盖，也一并拒绝。"""
-
     def check(self, text: str) -> None:
         try:
             doc = yaml.safe_load(text)
@@ -125,12 +104,6 @@ class TemplatePublisher(Protocol):
 
 
 class KubeTemplatePublisher:
-    """写到 K8s：ConfigMap opensandbox-{server}-template，和 Deployment 的哈希注解。
-
-    ★ 与 deploy/local/opensandbox.sh 的 install_server 同一套命名：首次部署由脚本建 ConfigMap，
-      之后由这里发布；脚本重跑时只在 ConfigMap 不在时才写，不会盖掉发布过的模板。
-    """
-
     def __init__(
         self,
         api: KubeApi,
@@ -170,7 +143,6 @@ class KubeTemplatePublisher:
         return template_sha(text) if text is not None else None
 
     async def _rolled_out(self, path: str) -> None:
-        """等滚动重启完成：新一代的 Pod 全部就绪。"""
         deadline = time.monotonic() + self._timeout
         while True:
             d = await self._api.get(path)
@@ -190,7 +162,6 @@ class KubeTemplatePublisher:
 
 
 def template_publisher(settings: Settings) -> TemplatePublisher | None:
-    """集群里才能发布（要 ServiceAccount）；不在集群里返回 None，模板照样能查、能修订。"""
     try:
         api = KubeApi.in_cluster()
     except KubeError:
@@ -200,8 +171,6 @@ def template_publisher(settings: Settings) -> TemplatePublisher | None:
 
 
 class SandboxTemplates:
-    """模板管理的入口。请求作用域：一个 AsyncSession，由调用方提交。"""
-
     def __init__(
         self,
         session: AsyncSession,
@@ -241,11 +210,10 @@ class SandboxTemplates:
         return template.revise(text, description, by=by)
 
     async def publish(self, code: str, *, by: UUID) -> SandboxTemplate:
-        """写到绑定的 server 并等它滚动完成，再记下 published。之后新建的沙箱用这一版。"""
         if self._publisher is None:
             raise KubeError(0, "这个部署没有配置模板发布（不在集群里）")
         template = await self._get(code)
-        self._policy.check(template.yaml)  # 规则可能比入库时更严
+        self._policy.check(template.yaml)
         version, sha = template.version, template.sha()
         await self._publisher.publish(template)
         template.mark_published(version, sha, at=datetime.now(UTC), by=by)
@@ -258,10 +226,6 @@ class SandboxTemplates:
         return await self._repo.list()
 
     async def drifted(self, code: str) -> bool | None:
-        """server 上生效的内容是不是被手工改过（和已发布的哈希对不上）。
-
-        没发布过或查不到返回 None。
-        """
         template = await self._get(code)
         if self._publisher is None or template.published_sha is None:
             return None

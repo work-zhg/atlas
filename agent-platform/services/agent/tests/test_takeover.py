@@ -1,13 +1,3 @@
-"""请人接管浏览器（c4-model/agent/browser/code-browser-takeover.html）。
-
-request_takeover 的挂起与续跑：
-
-挂起      首次调用登记 kind=takeover、发接管卡片事件、挂起，不写工具结果
-参数      地址只能是 http(s)：不合法的回工具错误让模型改，不登记
-续跑      交还 → 「先重新拍快照」，附上说明、登录态没存下来的提示；不处理 → 不要再请求；作废
-装配      只在开了浏览器、有沙箱时装上；没有门禁时不挂起
-"""
-
 from __future__ import annotations
 
 import json
@@ -124,9 +114,6 @@ def _tool_result(model: TurnModel) -> ToolMessage:
     return seen[0]
 
 
-# ---------------------------------------------------------------- 挂起
-
-
 async def test_request_suspends_and_registers_a_takeover() -> None:
     gate = ScriptedGate("pending")
     events = await _collect(gate)
@@ -166,7 +153,6 @@ async def test_without_gate_it_does_not_suspend() -> None:
 
 
 async def test_tool_only_with_browser_and_sandbox() -> None:
-    """没开浏览器、或没有沙箱：模型看不到 request_takeover（调了也是未知工具）。"""
     for spec, sandbox in ((_spec(browser=False), Shell()), (_spec(), None)):
         model = _model()
         gate = ScriptedGate("pending")
@@ -177,12 +163,8 @@ async def test_tool_only_with_browser_and_sandbox() -> None:
             )
         ]
         assert gate.asked == []
-        # 未知工具：工具节点回错误，没有登记、没有挂起
         assert EventType.APPROVAL_REQUIRED not in [e.type for e in events]
         assert events[-1].type is EventType.RUN_FINISHED
-
-
-# ---------------------------------------------------------------- 续跑
 
 
 async def test_handed_back_tells_the_model_to_snapshot_again() -> None:

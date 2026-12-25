@@ -1,5 +1,3 @@
-"""数据集：按注释预填、默认私有并登记用户中心、指标表达式、公开 / 私有切换、表结构变了怎么办。"""
-
 from __future__ import annotations
 
 from conftest import Env
@@ -19,10 +17,8 @@ async def test_create_prefills_from_comments_and_registers_private(env: Env) -> 
     assert names["销售额"]["display"] == "SUM([销售额])"
     assert names["订单数"]["data_type"] == "integer"
     assert names["销售额"]["data_type"] == "decimal"
-    # 默认私有：登记成「报表数据集」的数据对象，所有者是建的人
     assert ds["visibility"] == "private"
     assert env.uc.objects[ds["dataset_uuid"]][:2] == ("销售月汇总", env.lina.uid)
-    # 建的人马上能看
     assert ds["readable"] is True
 
 
@@ -36,7 +32,6 @@ async def test_public_not_registered_and_switching(env: Env) -> None:
     )
     assert r.status_code == 200, r.text
     assert env.uc.objects[ds["dataset_uuid"]][1] == env.zhang.uid
-    # 改回公开：注销，授权随之删掉
     env.uc.grant(env.wang, ds["dataset_uuid"])
     r = await env.http.put(
         url,
@@ -79,12 +74,10 @@ async def test_metric_expression_rules(env: Env) -> None:
     r = await put("SUM([毛利]) / SUM([销售额])")
     assert r.status_code == 201, r.text
     m = next(x for x in r.json()["metrics"] if x["name"] == "毛利率")
-    # 库里存编码，给人看显示名
     assert m["expr"] == "SUM(gross_profit) / SUM(amount)"
     assert m["display"] == "SUM([毛利]) / SUM([销售额])"
     r = await put("COUNT(DISTINCT [大区])", name="有销售的大区数")
     assert r.status_code == 201
-    # 名字重复
     r = await put("SUM([成本])", name="毛利率")
     assert r.status_code == 409
 
@@ -94,7 +87,6 @@ async def test_non_manager_cannot_edit_but_can_read_definitions(env: Env) -> Non
     ds = await env.add_dataset(conn["conn_uuid"])
     r = await env.http.get(f"/v1/datasets/{ds['dataset_uuid']}", headers=env.as_(env.wang))
     assert r.status_code == 200
-    # 看得到定义，看不了数据
     assert r.json()["readable"] is False
     r = await env.http.post(
         f"/v1/datasets/{ds['dataset_uuid']}/metrics",
@@ -139,7 +131,6 @@ async def test_schema_drift_marked_then_field_removed(env: Env, dw: FakeWarehous
     assert detail["schema"]["missing"] == ["discount_amt"]
     assert detail["schema"]["added"] == ["coupon_amt"]
     assert detail["drifted"] is True
-    # 影响面：连带删的指标
     r = await env.http.get(
         f"/v1/datasets/{ds['dataset_uuid']}/fields/discount_amt/impact",
         headers=env.as_(env.lina),
@@ -155,7 +146,6 @@ async def test_schema_drift_marked_then_field_removed(env: Env, dw: FakeWarehous
     assert "discount_amt" not in {f["code"] for f in after["fields"]}
     assert "折扣金额" not in {m["name"] for m in after["metrics"]}
     assert after["schema"]["missing"] == []
-    # 新列加入
     r = await env.http.post(
         f"/v1/datasets/{ds['dataset_uuid']}/columns/coupon_amt/accept",
         json={"version": after["version"]},
@@ -189,7 +179,6 @@ async def test_dataset_in_use_cannot_be_deleted(env: Env) -> None:
 
 
 async def test_schema_check_job_claims_across_tenants(env: Env, dw: FakeWarehouse) -> None:
-    """定时核对：系统作用域里抢活，逐个进入所属企业核对；核对时间先推后，不会重复抢。"""
     from datetime import UTC, datetime
 
     from atlas_jobs import JobContext, NoParams
@@ -204,7 +193,6 @@ async def test_schema_check_job_claims_across_tenants(env: Env, dw: FakeWarehous
     ).json()
     assert detail["schema"]["missing"] == ["discount_amt"]
     assert detail["schema"]["checked_at"] is not None
-    # 刚核对过：下一轮不会再抢到它（库改回来了，标记也不会被清掉，直到下一次到期）
     dw.tables["dws_sales_m"].add_column("discount_amt", "numeric(14,2)", "折扣金额（元）")
     await job.execute(JobContext("report.schema_check", datetime.now(UTC)), NoParams())
     detail = (
@@ -227,11 +215,10 @@ async def test_list_pages_filters_and_summary(env: Env) -> None:
 
     assert await ls() == (["A 公开", "B 授权给王磊", "C 没授权"], 3)
     assert await ls(size=2, page=2) == (["C 没授权"], 3)
-    # 在库里按授权筛：总数也只算能看的
     assert await ls(readable="yes", size=1) == (["A 公开"], 2)
     assert await ls(visibility="private") == (["B 授权给王磊", "C 没授权"], 2)
     assert await ls(q="授权给") == (["B 授权给王磊"], 1)
-    assert await ls(q="_") != ([], 0)  # 表名里有下划线
+    assert await ls(q="_") != ([], 0)
     assert await ls(q="%") == ([], 0)
     assert (await ls(sort="updated"))[0][0] == "C 没授权"
     assert pub["conn_name"] == conn["name"]

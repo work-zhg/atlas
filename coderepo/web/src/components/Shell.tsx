@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * coderepo-ui 的骨架（原型 coderepo.html 第二版）：先选实例再看内容。
- *
- *   顶栏   品牌 · 实例切换器（切换器里有「当前实例设置」「接入实例」）· 项目 / 成员 · 我
- *   路由   /i/{实例}/projects、/i/{实例}/members
- *
- * ★ 成员菜单只给对当前实例只读以上的人；项目维护者只看得到「项目」（他能管成员的那些）。
- * ★ 接入实例要「全部实例」读写；实例设置的修改要这个实例的 Owner（弹窗里再置灰）。
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@atlas/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";

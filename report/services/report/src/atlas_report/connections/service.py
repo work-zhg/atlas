@@ -1,16 +1,3 @@
-"""ConnectionService：管理分析库连接的唯一入口（c4-model/report/code-connections.html）。
-
-    添加    测试通过才保存（服务端自己测，不信界面上的结果）；密码交 KMS 加密，只存密文
-    改      地址、库、账号、密码任何一项变了要重新测试；版本号 + 1，旧连接池作废
-    删      还有数据集建在上面就拒绝（扩展点 ConnectionUsage 由数据集领域实现）
-    看表    列表和字段带库里的注释；进程里缓存 1 分钟。指标库没有表，能试一句 PromQL（sample）
-    登记    平台提供的连接（register_provided）：同一个提供方只有一条，再登记一次就是覆盖
-    撤销    清掉密码、标成已撤销（revoke_provided），行留着
-
-前几样只有报表管理员能做，入口先判；登记、撤销只有平台自己的系统能做（运营接口，api/provided.py）。
-平台提供的，企业来改、来删一律拒绝。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -47,19 +34,14 @@ __all__ = ["ConnectionDraft", "ConnectionService", "ConnectionUsage"]
 
 
 class ConnectionUsage(Protocol):
-    """删除前问「还有几个数据集建在这个库上」。本领域定义、数据集领域实现，装配时登记。"""
-
     async def datasets_on(self, session: AsyncSession, conn_uuid: UUID) -> int: ...
 
 
 @dataclass
 class ConnectionDraft:
-    """界面上填的一个分析库。改的时候 password 为空 = 不改密码。"""
-
     name: str
     kind: DbKind
     host: str
-    #: 指标库没有库，可以不登录：这两样留空
     database: str = ""
     account: str = ""
     port: int | None = None
@@ -76,7 +58,6 @@ class ConnectionDraft:
         return self.kind.sql or bool(self.account.strip())
 
     def secret(self) -> SecretStr | None:
-        """要存的密码；不用登录的是 None。该填没填抛 Invalid。"""
         if not self.needs_password:
             return None
         if self.password is None:
@@ -122,13 +103,10 @@ class ConnectionService:
         self._params = params
         self._usage = usage
 
-    # ── 查
-
     async def list(self) -> list[Connection]:
         return await self.repo.list()
 
     async def names(self, uuids: Iterable[UUID]) -> dict[UUID, str]:
-        """一批分析库的名字，给数据集列表显示用；已删的不在结果里。"""
         return await self.repo.names(uuids)
 
     async def get(self, conn_uuid: UUID, *, lock: str | None = None) -> Connection:
@@ -151,14 +129,12 @@ class ConnectionService:
     async def describe(
         self, conn_uuid: UUID, table: str, *, fresh: bool = False, lock: str | None = None
     ) -> builtins.list[ColumnInfo]:
-        """表的字段（带注释）。lock="share"：建数据集时和删除分析库互斥。"""
         conn = await self.get(conn_uuid, lock=lock)
         return await self.describe_conn(conn, table, fresh=fresh)
 
     async def describe_conn(
         self, conn: Connection, table: str, *, fresh: bool = False
     ) -> builtins.list[ColumnInfo]:
-        """抛 DbError：调用方决定连不上时怎么办（核对表结构时连不上不改状态）。"""
         self._require_sql(conn)
         system = await self._params()
         if fresh:
@@ -178,7 +154,6 @@ class ConnectionService:
             )
 
     async def sample(self, conn: Connection, promql: str) -> builtins.list[Series]:
-        """一句 PromQL 现在的结果。抛 DbError：写得不对是 BAD_QUERY，带着 Prometheus 的原话。"""
         if conn.sql:
             raise Invalid(
                 "CONNECTION_KIND_MISMATCH", f"「{conn.name}」不是指标库，数据集从它的表建"
@@ -189,13 +164,10 @@ class ConnectionService:
 
         return await self.runner.query(conn, fetch, system=await self._params())
 
-    # ── 测试
-
     async def test_draft(self, draft: ConnectionDraft) -> TestReport:
         return await self._test(draft.spec(), _plain(draft.secret()))
 
     async def test_saved(self, conn_uuid: UUID, draft: ConnectionDraft | None = None) -> TestReport:
-        """测试已保存的连接；draft 给了就按改过的地址测（密码没填用原来的）。"""
         conn = await self.get(conn_uuid)
         if draft is not None:
             self._editable(conn)
@@ -227,8 +199,6 @@ class ConnectionService:
             allowed=system.allowed_networks,
             trusted=trusted,
         )
-
-    # ── 改
 
     async def add(self, draft: ConnectionDraft, operator: str) -> tuple[Connection, TestReport]:
         password = draft.secret()
@@ -299,11 +269,7 @@ class ConnectionService:
         await self.repo.delete(conn)
         await self.runner.drop(conn_uuid)
 
-    # ── 平台提供的
-
     async def register_provided(self, provider: str, draft: ConnectionDraft) -> Connection:
-        """平台给当前企业登记一个连接。连得上才存；再登记一次就是覆盖（换密码、换地址、撤销之后
-        重新开通都走这里），连接编号不变，建在上面的数据集接着用。"""
         password = draft.secret()
         spec = draft.spec()
         report = await self._test(spec, _plain(password), trusted=True)
@@ -330,7 +296,6 @@ class ConnectionService:
         return conn
 
     async def revoke_provided(self, provider: str) -> None:
-        """清掉密码、标成已撤销，立刻取不到数。没登记过、撤过了都算成功。"""
         conn = await self.repo.by_provider(provider)
         if conn is None or conn.revoked:
             return
@@ -346,10 +311,8 @@ class ConnectionService:
             )
 
     async def mark_failure(self, conn: Connection, status: ConnStatus, reason: str) -> None:
-        """取数时连不上、认证失败：记在连接上，分析库页能看到。不动版本号。"""
         await self.session.execute(
             update(Connection)
-            # 撤销了的不改回「连不上」
             .where(
                 Connection.conn_uuid == conn.conn_uuid,
                 Connection.status != ConnStatus.REVOKED.value,
@@ -359,7 +322,6 @@ class ConnectionService:
         )
 
     async def _record(self, conn: Connection, report: TestReport) -> None:
-        """测试结果写回连接：只是一次观测，不动版本号（不让前端手里的版本过期，也不换连接池）。"""
         probe = Connection()
         self._mark(probe, report)
         values: dict[str, Any] = {
@@ -378,8 +340,6 @@ class ConnectionService:
             .values(**values)
             .execution_options(synchronize_session=False)
         )
-
-    # ── 内部
 
     async def _unique_name(self, name: str) -> None:
         if not name.strip():

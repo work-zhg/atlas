@@ -29,6 +29,5 @@ def get_sessionmaker() -> Sessions:
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI 依赖：一个请求一个事务，异常回滚。"""
     async with transaction(get_sessionmaker()) as session:
         yield session

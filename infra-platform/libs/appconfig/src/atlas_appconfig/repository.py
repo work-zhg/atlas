@@ -1,12 +1,3 @@
-"""ConfigRepository：读写 app_config 和 app_config_revision，使用调用方传入的会话。
-
-★ 登记用 INSERT … ON CONFLICT DO NOTHING：多个实例同时启动不会互相冲突。
-★ 保存用版本号做 CAS（UPDATE … WHERE version = 期望版本）：没更新到行就抛 VersionConflict；
-  修订行在同一个事务里追加。租户的值第一次写入是 INSERT，两个人同时第一次写，后到的冲突。
-★ 一个 key 有一行系统值，再加改过它的每个租户各一行；tenant_uuid=None 指系统值（库里存
-  SYSTEM_ROW，见 db.py），只在这一层换算。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -86,7 +77,7 @@ def _insert_ignoring_conflicts(session: AsyncSession, items: list[ConfigItem]) -
         return stmt.on_conflict_do_nothing(constraint="uk_app_config_key_tenant")
     if dialect in ("mysql", "mariadb"):
         return sa.insert(C).values(values).prefix_with("IGNORE")
-    return sa.insert(C).values(values).prefix_with("OR IGNORE")  # sqlite
+    return sa.insert(C).values(values).prefix_with("OR IGNORE")
 
 
 def _of(name: str, tenant_uuid: UUID | None) -> Any:
@@ -103,7 +94,6 @@ class ConfigRepository:
     async def get_many(
         self, session: AsyncSession, names: list[str], tenant_uuid: UUID | None = None
     ) -> dict[tuple[str, UUID | None], ConfigItem]:
-        """系统值，以及给了租户时这个租户的值，一条查询。键是 (key, 租户或 None)。"""
         owners = [SYSTEM_ROW] if tenant_uuid is None else [SYSTEM_ROW, tenant_uuid]
         rows = (
             await session.execute(
@@ -114,7 +104,6 @@ class ConfigRepository:
         return {(i.name, i.tenant_uuid): i for i in items}
 
     async def marker(self, session: AsyncSession) -> tuple[int, Any]:
-        """系统值的行数和最后修改时间（改值、恢复默认、新登记都会变）。"""
         row = (
             await session.execute(
                 sa.select(sa.func.count(), sa.func.max(C.c.updated_at)).where(
@@ -127,7 +116,6 @@ class ConfigRepository:
     async def list(
         self, session: AsyncSession, tenant_uuid: UUID | None = None
     ) -> builtins.list[ConfigItem]:
-        """系统值；给了租户就只列这个租户的值。"""
         rows = (
             await session.execute(
                 sa.select(C).where(C.c.tenant_uuid == _row_tenant(tenant_uuid)).order_by(C.c.key)
@@ -136,7 +124,6 @@ class ConfigRepository:
         return [_item(row) for row in rows]
 
     async def add(self, session: AsyncSession, item: ConfigItem, revision: ConfigRevision) -> bool:
-        """租户的值第一次写入：新建一行。已经有了返回 False。"""
         result = await session.execute(_insert_ignoring_conflicts(session, [item]))
         if affected(result) != 1:
             return False
@@ -146,18 +133,14 @@ class ConfigRepository:
     async def register(
         self, session: AsyncSession, new: builtins.list[tuple[ConfigItem, ConfigRevision]]
     ) -> dict[tuple[str, UUID | None], ConfigItem]:
-        """登记一批系统值，别的实例已经登记的跳过。→ 这批 key 现在在库里的样子。"""
-        # ★ 按 key 排好再插：几个实例同时登记时按同一个顺序等对方，不会互相等成死锁
         new = sorted(new, key=lambda pair: pair[0].name)
         await session.execute(_insert_ignoring_conflicts(session, [item for item, _ in new]))
         found = await self.get_many(session, [item.name for item, _ in new])
-        # uuid 是我们生成的那个，才是我们插进去的
         ours = [rev for item, rev in new if found[(item.name, None)].uuid == item.uuid]
         await self._append(session, ours)
         return found
 
     async def describe(self, session: AsyncSession, descriptions: dict[str, str]) -> None:
-        """按代码刷新说明（不算一个版本）。系统值和各租户的值都刷新。"""
         if descriptions:
             await session.execute(
                 sa.update(C)
@@ -167,7 +150,6 @@ class ConfigRepository:
             )
 
     async def lock(self, session: AsyncSession, names: builtins.list[str]) -> dict[str, ConfigItem]:
-        """锁住这些系统值，到事务结束。"""
         rows = await session.execute(
             sa.select(C)
             .where(C.c.key.in_(names), C.c.tenant_uuid == SYSTEM_ROW)
@@ -179,7 +161,6 @@ class ConfigRepository:
     async def save_locked(
         self, session: AsyncSession, changes: builtins.list[tuple[ConfigItem, ConfigRevision]]
     ) -> None:
-        """写一批已经锁住的（lock）：不用再比版本号。"""
         if not changes:
             return
         await session.execute(
@@ -212,7 +193,6 @@ class ConfigRepository:
         expected_version: int,
     ) -> None:
         if expected_version == 0:
-            # 租户的值第一次写入：建行。两个人同时第一次写，后到的冲突
             if not await self.add(session, item, revision):
                 current = await self.get(session, item.name, item.tenant_uuid)
                 raise VersionConflict(item.name, 0, current.version if current else 0)
@@ -235,7 +215,6 @@ class ConfigRepository:
     async def history(
         self, session: AsyncSession, name: str, tenant_uuid: UUID | None = None
     ) -> builtins.list[ConfigRevision]:
-        """最新的在前。"""
         rows = (
             await session.execute(
                 sa.select(R)

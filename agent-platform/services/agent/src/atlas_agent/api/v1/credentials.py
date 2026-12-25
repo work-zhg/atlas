@@ -1,29 +1,3 @@
-"""凭据管理（c4-model/agent/credentials/design-credentials.html · 入口组件的 HTTP 接口）。
-
-主体用 owner 参数写：me（我的）、shared（共享，租户的）、agent:<智能体 id>（这个智能体的数字员工）。
-
-    GET    /credential-owners                         左侧菜单：我、我是所有者的数字员工、共享
-    GET    /credentials?owner=                        一个主体的凭据（非共享时附共享凭据和覆盖关系）
-    POST   /credentials?owner=                        添加（register：同时登记到这些 coderepo 实例）
-    POST   /credentials/inspect-ssh                   当场认私钥：类型、指纹、备注（不保存）
-    PUT    /credentials/settings?owner=agent:<id>     数字员工的「使用共享凭据」
-    GET    /credentials/repo-accounts?owner=          代码仓库账号（现问 coderepo）
-    POST   /credentials/repo-accounts?owner=agent:<id>  为数字员工一键建账号
-    GET    /credential-sites                          可选网站
-    POST   /credential-sites/hosts/{host}/{port}/accept  主机身份变了：信任新身份
-    GET    /credentials/{id}                          一条
-    PATCH  /credentials/{id}                          修改，或启用 / 停用（{enabled}）
-    POST   /credentials/{id}/rotate                   更换平台生成的 SSH 密钥
-    DELETE /credentials/{id}                          删除（登记过的公钥一并从代码仓库账号上删掉）
-    POST   /credentials/{id}/registrations            把 SSH 公钥登记到账号上：{instance_id}
-    POST   /credentials/{id}/registrations/{rid}/retry  重试失败的登记、再删待删除的
-    DELETE /credentials/{id}/registrations/{rid}      从实例上删掉这把公钥（密钥本身不动）
-    GET    /agents/{id}/credential-summary            智能体编辑页的一行摘要
-
-★ 人只管自己的；数字员工的归智能体的所有者；共享的人人能看、settings:manage 才能改。看不到的 404。
-★ 没有原文：不能下载、接口里也不出现密文。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -80,8 +54,6 @@ router = APIRouter(tags=["credentials"])
 
 
 class _Wiring:
-    """一次请求装好的凭据组件：凭据库（带判权、网站）、代码仓库账号（订阅凭据库的领域事件）。"""
-
     def __init__(self, request: Request, session: SessionDep) -> None:
         client = make_client(get_settings())
         self.session = session
@@ -122,9 +94,6 @@ def _ref(owner: CredentialOwner) -> str:
     if owner.kind is OwnerKind.TENANT:
         return "shared"
     return f"agent:{owner.agent_uuid}"
-
-
-# ───────────────────────────── 出参
 
 
 def registration_out(r: KeyRegistration) -> CredentialRegistrationOut:
@@ -214,7 +183,7 @@ async def _outs(
 
 async def credential_out(w: _Wiring, row: Credential) -> CredentialOut:
     await w.session.flush()
-    await w.session.refresh(row)  # created_at / updated_at 是库里给的
+    await w.session.refresh(row)
     return (await _outs(w, [row]))[0]
 
 
@@ -240,13 +209,9 @@ def _input(body: CredentialIn | CredentialPatchIn) -> CredentialInput:
     )
 
 
-# ───────────────────────────── 主体
-
-
 async def _my_employees(
     session: AsyncSession, agents: AgentAccess, principal: Principal
 ) -> list[Agent]:
-    """我是所有者、以自己的身份运行、有数字员工的智能体。"""
     stmt = (
         select(Agent)
         .where(
@@ -321,9 +286,6 @@ async def _owner_out(
     )
 
 
-# ───────────────────────────── 列表、添加
-
-
 @router.get("/credentials", response_model=CredentialListOut)
 async def list_credentials(
     w: WiringDep, principal: PrincipalDep, owner: OwnerQuery = "me"
@@ -356,7 +318,7 @@ async def add_credential(
 ) -> CredentialOut:
     who = await _owner(w.session, principal, owner)
     row = await w.store.add(principal, who, CredentialKind(body.kind), _input(body))
-    if body.register_to:  # 登记失败不回滚凭据：标在登记上，页面上能重试
+    if body.register_to:
         await w.repo.register_many(principal, row.credential_uuid, body.register_to)
     return await credential_out(w, row)
 
@@ -381,9 +343,6 @@ async def set_owner_setting(
     who = await _owner(w.session, principal, owner)
     await w.store.set_use_shared(principal, who, body.use_shared)
     return await _owner_out(w, principal, who)
-
-
-# ───────────────────────────── 代码仓库账号
 
 
 def _instance_out(i: RepoInstance) -> RepoInstanceOut:
@@ -446,9 +405,6 @@ async def create_agent_account(
     )
 
 
-# ───────────────────────────── 网站
-
-
 @router.get("/credential-sites", response_model=SiteListOut)
 async def sites(w: WiringDep) -> SiteListOut:
     found, error = await w.sites.pickable()
@@ -470,7 +426,6 @@ async def accept_host(
 
 
 async def _require_user_of(w: _Wiring, principal: Principal, endpoint: SshEndpoint) -> None:
-    """确认新身份要求操作人能管一条用于这台主机的 SSH 密钥（自己的、所有者的数字员工、共享）。"""
     slot = f"ssh:{endpoint.host}:{endpoint.port}"
     owners = [CredentialOwner.person(principal.uid)]
     if OwnerAccess.can_manage_shared(principal):
@@ -480,9 +435,6 @@ async def _require_user_of(w: _Wiring, principal: Principal, endpoint: SshEndpoi
     ]
     if not await CredentialRepository(w.session).any_holds(owners, slot):
         raise NotFound(f"你没有用于 {endpoint} 的 SSH 密钥")
-
-
-# ───────────────────────────── 按条
 
 
 @router.get("/credentials/{credential_id}", response_model=CredentialOut)
@@ -553,9 +505,6 @@ async def unregister_key(
     """删掉了回 204；coderepo 连不上时回这条登记（待删除），维护任务会再删。"""
     row = await w.repo.unregister(principal, credential_id, registration_id)
     return registration_out(row) if row is not None else Response(status_code=204)
-
-
-# ───────────────────────────── 智能体编辑页的摘要
 
 
 @router.get("/agents/{agent_id}/credential-summary", response_model=CredentialSummaryOut)

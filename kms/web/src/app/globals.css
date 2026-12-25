@@ -1,5 +1,3 @@
-/* 设计变量（:root）在共享包 @atlas/ui 的 theme/tokens.css，由 layout.tsx 引入。 */
-
 *,
 *::before,
 *::after {
@@ -37,7 +35,6 @@ body {
   border-radius: var(--r-sm);
 }
 
-/* ---------- 页面骨架 ---------- */
 .kms-page {
   max-width: 1280px;
   margin: 0 auto;
@@ -93,7 +90,6 @@ body {
   color: var(--fg-4) !important;
 }
 
-/* ---------- 指标卡 ---------- */
 .kms-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -161,7 +157,6 @@ body {
   font-weight: 600;
 }
 
-/* ---------- 操作标签（加密 / 解密 / 换新 / 数据密钥） ---------- */
 .kms-optag {
   display: inline-block;
   font-size: 12px;
@@ -193,7 +188,6 @@ body {
   color: #b45309;
 }
 
-/* ---------- 一句提示 ---------- */
 .kms-hint {
   display: inline-flex;
   align-items: flex-start;
@@ -218,7 +212,6 @@ body {
   color: var(--danger);
 }
 
-/* ---------- 密文的样子 ---------- */
 .kms-cipher {
   font-family: var(--mono);
   font-size: 13px;
@@ -264,7 +257,6 @@ body {
   color: var(--fg-3);
 }
 
-/* ---------- 柱状图（近 14 天） ---------- */
 .kms-bars {
   display: flex;
   align-items: flex-end;
@@ -310,7 +302,6 @@ body {
   color: var(--fg-3);
 }
 
-/* ---------- 步骤（接入、换根） ---------- */
 .kms-steps {
   display: flex;
   flex-direction: column;
@@ -360,7 +351,6 @@ body {
   height: 100%;
 }
 
-/* ---------- 无权限的整页说明 ---------- */
 .kms-lock {
   text-align: center;
   padding: 64px 24px;
@@ -373,7 +363,6 @@ body {
   color: var(--fg);
 }
 
-/* ---------- 键值对（抽屉、根密钥来源） ---------- */
 .kms-kv {
   display: grid;
   grid-template-columns: 96px 1fr;

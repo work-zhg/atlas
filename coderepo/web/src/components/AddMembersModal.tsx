@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 添加成员：选平台成员（人或数字员工）、角色（不高于自己）、到期（只有 GitLab）。
- * 没有账号的人：实例能建就当场建（人用平台账号和公司邮箱，数字员工建成外部用户）；GitHub 只能先邀请。
- */
 import { errorText } from "@atlas/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Alert, App, Form, Modal, Select } from "antd";
@@ -43,9 +39,7 @@ export function AddMembersModal({
   open: boolean;
   instance: Instance;
   kind: "projects" | "groups";
-  /** 项目或群组在实例上的编号 */
   id: string;
-  /** 能授的角色（已经按「不高于自己」截好） */
   roles: Role[];
   existing: Set<string>;
   onClose: () => void;

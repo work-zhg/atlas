@@ -11,13 +11,11 @@ import { retryServerError } from "@atlas/web-core";
 
 
 export function Providers({ children }: { children: ReactNode }) {
-  // useState 而非模块级单例：模块级会在 SSR 时被多个请求共享
   const [client] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
           queries: {
-            // ★ 项目、成员、公钥都是从实例现取的：不在前端多缓存，切回来就重新取
             staleTime: 0,
             retry: retryServerError,
             refetchOnWindowFocus: false,

@@ -1,6 +1,5 @@
 "use client";
 
-/** 选一把 API Key：输入名字在后端搜（一个企业可能有几百把），分成用户 Key、智能体 Key 两组。 */
 import { Select } from "antd";
 import { useState } from "react";
 
@@ -14,7 +13,6 @@ export function KeySelect({
 }: {
   value: GwKeyRef | undefined;
   onChange: (key: GwKeyRef) => void;
-  /** 只列正常的（试调）；缺省也列已停用的（授权保留，启用后生效） */
   activeOnly?: boolean;
 }) {
   const [keyword, setKeyword] = useState("");
@@ -32,7 +30,6 @@ export function KeySelect({
       filterOption={false}
       onSearch={setKeyword}
       loading={optionsQ.isFetching}
-      // labelInValue：搜索换了一批选项后，选中的那把照样显示名字
       labelInValue
       value={value && { value: value.id, label: label(value) }}
       onChange={(v) => {

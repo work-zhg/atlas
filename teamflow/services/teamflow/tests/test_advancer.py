@@ -1,5 +1,3 @@
-"""推进规则里不连库的部分：哪些节点该开工、哪些该开准入评审。"""
-
 from __future__ import annotations
 
 from typing import Any

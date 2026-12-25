@@ -1,13 +1,3 @@
-"""路由表的领域模型（c4-model/apigateway/code-routing.html）：站点、服务路由、认证模式、转发档位。
-
-routes.yaml 是唯一来源：每个对外的后端或前端只登记名字、种类、子路径、认证模式和档位，不写地址。
-外部路径第一段 = 名字 = 内部域名第一段：后端 /<名>/… 去掉 /<名> 发往 <名>.internal…，
-前端 /<名>-ui/… 原样发往 <名>-ui.internal…。
-
-★ 环境相关的值（域名、内部 Ingress 的地址、白名单网段）在 routes.yaml 里写成 ${VAR} / ${VAR:-默认}，
-  加载时从环境变量取；没给又没默认值的一次列全再报错。host 取值为空的站点不渲染（可选站点）。
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -21,7 +11,6 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
-#: 禁区段：路径里出现「/段/」就 404（各系统的内网接口、运营接口、用户中心的开放接口）
 FORBIDDEN_SEGMENTS = ("internal", "ops", "open", "keys/clients")
 
 
@@ -31,13 +20,9 @@ class Kind(StrEnum):
 
 
 class AuthMode(StrEnum):
-    #: 验 JWT 并写身份头
     AUTH = "auth"
-    #: 不验，原样转给用户中心（登录、刷新、登出）
     PASSTHROUGH = "passthrough"
-    #: 不验，凭据（专属 Key、设备令牌）由后面的子网关自己认
     SELF_AUTH = "self_auth"
-    #: 不验（页面、静态资源、带令牌的预览站点）
     PUBLIC = "public"
 
 
@@ -50,35 +35,25 @@ class ProxyProfile(StrEnum):
 
 
 class SiteKind(StrEnum):
-    #: 走 Atlas 的完整规则
     ATLAS = "atlas"
-    #: 只清身份头，整域转给 <name>.internal…
     PASSTHROUGH = "passthrough"
 
 
 class ConfigError(ValueError):
-    """routes.yaml 读不进来（格式、缺环境变量）。硬规则不通过是 rules.Problem，不是它。"""
+    pass
 
 
 @dataclass(frozen=True)
 class Route:
-    """一条对外路由：服务里认证模式或档位相同的一段路径。"""
-
     service: str
     kind: Kind
-    #: 服务内的路径：/ 是整个服务；以 / 结尾是前缀；否则精确匹配。* 只能占一整段，匹配一段
     subpath: str
     mode: AuthMode
     proxy: ProxyProfile
-    #: 改密前能否使用（mcp=true 的令牌只放行这些路由）
     pending_password_ok: bool = False
-    #: 登录接口：回 401 计入这个 IP 的登录失败
     login: bool = False
-    #: 预览站点：路径里带令牌，可以 public，访问日志不记路径
     preview: bool = False
-    #: 匿名接口：给还没有账号的人用（自助注册），可以 public；服务自己限频、只能做一件事
     anonymous: bool = False
-    #: 过渡期保留的旧外部路径（完整前缀，如 /v1/previews/），转到同一个上游路径
     legacy_paths: tuple[str, ...] = ()
 
     @property
@@ -99,7 +74,6 @@ class Service:
     name: str
     kind: Kind
     routes: tuple[Route, ...]
-    #: 过渡期保留的旧名字（如 atlas-api）：每条路由在旧名字下也生成一份，去掉的是旧名字
     legacy_names: tuple[str, ...] = ()
 
 
@@ -107,14 +81,11 @@ class Service:
 class Site:
     host: str
     kind: SiteKind
-    #: 透传站点拼内部域名用（langfuse → langfuse.internal…）
     name: str | None = None
 
 
 @dataclass(frozen=True)
 class Redirect:
-    """旧页面地址 → 新前端：/atlas/… 301 到 /atlas-ui/…（只剩没被路由占用的部分）。"""
-
     source: str
     target: str
 
@@ -132,7 +103,6 @@ class JwtSettings:
 
 @dataclass(frozen=True)
 class JwksSettings:
-    #: 公钥集在哪个服务上（经内部 Ingress，Host = <service>.internal…）
     service: str = "uc"
     path: str = "/api/v1/auth/jwks"
     cache: str = "/var/lib/atlas-gateway/jwks.json"
@@ -153,17 +123,13 @@ class RedisTarget:
 @dataclass(frozen=True)
 class BanSettings:
     window: int = 600
-    #: 同一 IP 的登录失败（兜底，防换着账号试）
     threshold: int = 100
-    #: 同一 IP 上同一账号的登录失败
     account_threshold: int = 10
     duration: int = 1800
     allow: tuple[str, ...] = ()
-    #: 几台网关合起来数用的 Redis：redis://[:密码@]IPv4:端口[/库]；空 = 每台各数各的
     redis: str = ""
 
     def redis_target(self) -> RedisTarget | None:
-        """写错了抛 ConfigError。"""
         if not self.redis:
             return None
         try:
@@ -177,7 +143,6 @@ class BanSettings:
                 db=int(url.path.strip("/") or 0),
             )
         except ValueError:
-            # ★ 不带原文：里面有密码
             raise ConfigError(
                 "gateway.ban.redis 要写成 redis://[:密码@]IPv4:端口[/库]（网关不解析域名）"
             ) from None
@@ -220,7 +185,6 @@ class RouteTable:
 
     @classmethod
     def load(cls, path: str | Path, env: dict[str, str] | None = None) -> RouteTable:
-        """读 routes.yaml；${VAR} 从 env 取（默认是进程的环境变量）。写错了抛 ConfigError。"""
         env = dict(os.environ) if env is None else env
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
@@ -245,7 +209,6 @@ class RouteTable:
         extra = set(gw) - scalar - {"jwt", "jwks", "ban"}
         if extra:
             raise ConfigError(f"gateway 有不认识的字段：{sorted(extra)}")
-        # 环境变量给了空值 = 用默认
         plain = {k: gw[k] for k in scalar if gw.get(k) not in (None, "")}
         if "internal_ingress" not in plain:
             raise ConfigError("gateway.internal_ingress 必填（内部 Ingress 的 IP:端口）")
@@ -262,7 +225,7 @@ class RouteTable:
         sites = []
         for s in raw.get("sites") or []:
             if not s.get("host"):
-                continue  # 可选站点：环境变量没给域名就不渲染
+                continue
             try:
                 sites.append(
                     Site(host=str(s["host"]).lower(), kind=SiteKind(s["kind"]), name=s.get("name"))
@@ -281,8 +244,6 @@ class RouteTable:
     def service(self, name: str) -> Service | None:
         return next((s for s in self.services if s.name == name), None)
 
-
-# ─────────────────────────────────────────────── 加载
 
 _VAR = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}")
 
@@ -317,7 +278,6 @@ def _section(raw: dict[str, Any], key: str, cls: Any) -> Any:
         raise ConfigError(f"gateway.{key} 有不认识的字段：{sorted(extra)}")
     if key == "ban" and "allow" in data:
         data = {**data, "allow": tuple(_split_list(data["allow"]))}
-    # 来自环境变量的数字是字符串：按字段的默认值类型转
     defaults = cls()
     out: dict[str, Any] = {}
     for k, v in data.items():
@@ -331,7 +291,6 @@ def _section(raw: dict[str, Any], key: str, cls: Any) -> Any:
 
 
 def _split_list(value: Any) -> list[str]:
-    """白名单可以写成列表，也可以是逗号分隔的一个字符串（来自环境变量）。"""
     if value is None:
         return []
     if isinstance(value, str):
@@ -381,7 +340,6 @@ def _service(raw: dict[str, Any]) -> Service:
         kind = Kind(raw["kind"])
     except (KeyError, ValueError) as exc:
         raise ConfigError(f"服务 {name} 的 kind 只能是 api 或 ui") from exc
-    # 只有一条整服务路由时，可以把 mode / proxy 直接写在服务上
     base: dict[str, Any] = {k: raw[k] for k in ("mode", "proxy") if k in raw}
     routes_raw = raw.get("routes") or [{}]
     routes = tuple(_route(name, kind, {**base, **r}) for r in routes_raw)

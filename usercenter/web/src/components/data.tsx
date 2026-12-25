@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 数据权限（「权限 › 数据」，需要 data:view）：谁能访问哪些数据，两种授权放在一页 ——
- *   整类授权  某类数据的全部（如「全部智能体 · Owner」），给管理员管理全部数据用；
- *   单条数据  每条数据的授权（Owner 在各应用里共享时写入）。
- * 两种授权取高。点一行在右侧抽屉里看授权、改授权，不离开列表。
- */
 import { DataTable, errorText, Icon, PAGE_SIZE, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Drawer, Modal, Radio, Select, Space, Tag } from "antd";
@@ -249,7 +243,6 @@ function AddAcl({
   add: (body: NewAcl) => Promise<Granted>;
   name: string;
   ownerHint: string;
-  /** 能不能选数字员工：整类授权不能授给数字员工 */
   digital?: boolean;
   onClose: () => void;
   onDone: () => void;
@@ -286,9 +279,6 @@ function AddAcl({
   );
 }
 
-// ───────────────────────────────────────────── 整类授权（某类数据的全部）
-
-/** 整类授权：表里的摘要一次取齐（all），抽屉里的明细按编码取；改了授权两边一起刷新 */
 const TYPE_ACL_KEY = ["data-type-acl"];
 const typeAclKey = (id: string) => [...TYPE_ACL_KEY, id];
 const typeSubjectText = (a: TypeAcl) => (a.subject.type === "USER" ? a.subject.name : `${a.subject.name}${a.include_sub ? "（含下级）" : ""}`);

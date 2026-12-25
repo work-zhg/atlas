@@ -1,12 +1,3 @@
-"""浏览器 · 登录态（c4-model/agent/browser/code-browser-login.html）。
-
-站点      可注册域名：子域名、带点的 cookie 域都归一处；IP、localhost 用主机名本身
-拆分合并  cookie 看 domain、本地存储看源；只留某些站点；去掉过期 cookie；最晚过期时间
-加密      AES-256-GCM，附加数据绑人和站点：换人、换站点解不开；旧版本密钥照样能解
-入口      交还时按给的站点存；刷新只更新已存过的站点；只用更新的覆盖；导入跳过过期的；
-          我的登录列出、删除
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -75,9 +66,6 @@ def _bundle() -> StateBundle:
     )
 
 
-# ---------------------------------------------------------------------------- 站点
-
-
 @pytest.mark.parametrize(
     ("domain", "site"),
     [
@@ -99,9 +87,6 @@ def test_site_of_origin() -> None:
     assert Site.of_origin("https://www.taobao.com:443") == Site("taobao.com")
     with pytest.raises(ValueError):
         Site.of_origin("not a url")
-
-
-# ---------------------------------------------------------------------------- 拆分合并
 
 
 def test_split_by_site_groups_cookies_and_local_storage() -> None:
@@ -128,12 +113,8 @@ def test_expiry() -> None:
     session = _cookie("a.com", "sess")
     bundle = StateBundle.parse({"cookies": [expired, fresh, session]})
     assert {c["name"] for c in bundle.without_expired(NOW).cookies} == {"new", "sess"}
-    # 有会话 cookie：不按时间过期
     assert bundle.expires_at() is None
     assert StateBundle.parse({"cookies": [expired, fresh]}).expires_at() == LATER
-
-
-# ---------------------------------------------------------------------------- 加密
 
 
 def test_cipher_binds_user_and_site() -> None:
@@ -163,9 +144,6 @@ def test_keyring_requires_configuration_and_32_bytes() -> None:
         KeyRing({1: SecretStr(base64.b64encode(b"short").decode())})
 
 
-# ---------------------------------------------------------------------------- 入口（库）
-
-
 class _Clock:
     def __init__(self) -> None:
         self.now = NOW
@@ -188,7 +166,7 @@ async def test_hand_back_saves_only_the_given_sites(vault: tuple[LoginVault, _Cl
     [summary] = await v.sites(user)
     assert summary.site == "taobao.com"
     assert summary.captured_from == thread
-    assert summary.expires_at is None  # _tb_token_ 是会话 cookie
+    assert summary.expires_at is None
     loaded = await v.load(user)
     assert loaded.sites() == {Site("taobao.com")}
     assert {c["name"] for c in loaded.cookies} == {"cookie2", "_tb_token_"}
@@ -222,7 +200,6 @@ async def test_older_capture_never_overwrites_newer(vault: tuple[LoginVault, _Cl
 async def test_several_sites_are_written_in_one_statement(
     vault: tuple[LoginVault, _Clock],
 ) -> None:
-    """几个站点一条语句写完，各自比各自的捕获时间：只报告真的写进去的。"""
     v, _ = vault
     user, sites = uuid7(), [Site("jd.com"), Site("taobao.com")]
     both = StateBundle.parse({"cookies": [_cookie(s.name, "c", value="v2") for s in sites]})
@@ -248,7 +225,6 @@ async def test_several_sites_are_written_in_one_statement(
 
 
 def test_mysql_upsert_compares_before_captured_at_changes() -> None:
-    """MySQL 从左往右赋值：captured_at 要最后写，否则排在它后面的列永远不更新。"""
     from sqlalchemy.dialects import mysql
 
     seen: list[str] = []
@@ -286,7 +262,6 @@ async def test_load_skips_expired_sites_and_forget_deletes(
     assert not summaries["taobao.com"].expired
     loaded = await v.load(user)
     assert loaded.sites() == {Site("taobao.com")}
-    # 过期的 cookie2 去掉，会话 cookie 留着
     assert {c["name"] for c in loaded.cookies} == {"_tb_token_"}
     assert await v.forget(user, Site("taobao.com"))
     assert not await v.forget(user, Site("taobao.com"))

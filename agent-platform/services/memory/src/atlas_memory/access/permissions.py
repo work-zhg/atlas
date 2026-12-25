@@ -1,20 +1,3 @@
-"""数据权限（§3.7）：打开开关的作用域 = 用户中心里的一个数据编码，挂在本服务的应用名下；
-作用域下的每个实例是这个编码下的一条数据，数据标识用实例的 uuid。
-
-    只读  列出主题目录、加载主题、浏览条目与修订
-    读写  写入、新建 / 修改主题、拆分、移动、撤销、恢复
-    Owner 彻底删除（单条，或整个实例）
-    登记  不校验：第一次登记的 Owner 生效，之后的登记不改动
-
-★ 由本服务代为登记：用户中心只允许数据编码的所属应用登记和查询授权，客户端调用本服务的
-  「登记实例归属」，本服务去用户中心写第一个 Owner。已有授权的数据用户中心只允许 Owner 修改
-  （OWNER_REQUIRED）—— 这正好就是「已登记，直接返回成功」。
-★ 用户中心不可用时一律拒绝（Unavailable），不放行。
-★ 只缓存「有权限」的结果：刚登记的实例如果先被查过一次「没有权限」，缓存会让它在 TTL 内一直被拒。
-
-两个实现：UCDataPermissions（用户中心）；测试里的内存实现（tests/conftest.py）。
-"""
-
 from __future__ import annotations
 
 import time
@@ -28,28 +11,18 @@ __all__ = ["CachedPermissions", "DataPermissions", "Level", "UCDataPermissions"]
 
 
 class DataPermissions(Protocol):
-    async def level(self, user_id: str, data_code: str, data_id: str) -> str:
-        """有效级别 NONE | READ | WRITE | OWNER（含用户中心的编码级授权）。"""
-        ...
+    async def level(self, user_id: str, data_code: str, data_id: str) -> str: ...
 
     async def accessible(
         self, user_id: str, data_code: str, min_level: str = "READ"
-    ) -> tuple[set[str], str]:
-        """→ (级别够的数据标识, 编码级授权的级别)。编码级 ≥ min_level 时该编码下全部可访问。"""
-        ...
+    ) -> tuple[set[str], str]: ...
 
-    async def register(self, data_code: str, data_id: str, data_name: str, owner: str) -> bool:
-        """写第一个 Owner。返回 True = 这次写入的；False = 早已有授权（不改动）。"""
-        ...
+    async def register(self, data_code: str, data_id: str, data_name: str, owner: str) -> bool: ...
 
-    async def cleanup(self, data_code: str, data_id: str) -> None:
-        """实例被彻底删除：清掉这条数据的全部授权。"""
-        ...
+    async def cleanup(self, data_code: str, data_id: str) -> None: ...
 
 
 class UCDataPermissions:
-    """用户中心里的数据权限（经 usercenter.py 的客户端）。"""
-
     def __init__(self, client: UserCenterClient) -> None:
         self._client = client
 
@@ -68,7 +41,7 @@ class UCDataPermissions:
         except Forbidden as exc:
             if exc.code != "OWNER_REQUIRED":
                 raise
-            return False  # 已有授权：第一次登记的 Owner 生效
+            return False
         return True
 
     async def cleanup(self, data_code: str, data_id: str) -> None:
@@ -76,8 +49,6 @@ class UCDataPermissions:
 
 
 class CachedPermissions:
-    """level() 结果的短时缓存（风险表「每次读写多一次权限查询」）。只缓存级别 > NONE 的结果。"""
-
     def __init__(self, inner: DataPermissions, ttl_s: float) -> None:
         self.inner = inner
         self._ttl = ttl_s

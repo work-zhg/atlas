@@ -1,5 +1,3 @@
-"""导航页 / 目录页识别：解析报告里提示「建议停用」，不卡入库。"""
-
 from __future__ import annotations
 
 from atlas_knowledge.parse import ParserRouter
@@ -40,7 +38,6 @@ def test_navigation_page_is_flagged() -> None:
 
 def test_external_link_lists_and_articles_are_not_flagged() -> None:
     assert _warnings("books.md", BOOKS) == []
-    # 正文里零星几处站内链接、图片、代码块里的链接都不算
     article = "\n\n".join(
         [f"第 {i} 段正文，讲线程池参数怎么配，详见 [线程池](./pool.md)。" for i in range(3)]
         + ["![架构图](./img/arch.png)"] * 5

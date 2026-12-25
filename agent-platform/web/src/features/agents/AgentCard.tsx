@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 智能体卡片：谁的、做什么、我最近用没用过；主操作是「对话」，能改的才有「编辑」。
- *
- * ★ 不显示标识、版本号、工具个数这类实现信息 —— 用户挑智能体看的是它能帮自己做什么。
- */
 import { errorText, Icon, ItemCard, RowActions } from "@atlas/ui";
 import { App as AntdApp, Button, Tag, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
@@ -18,7 +13,6 @@ import styles from "./agents.module.css";
 import { avatarBackground, avatarLetter } from "./avatar";
 import { newSlug } from "./templates";
 
-/** 能不能改它：以使用者身份的要「编辑」，以它自己身份的要「所有者」 */
 export function canEditAgent(a: Pick<Agent, "my_level" | "auth_subject">): boolean {
   return a.my_level === "OWNER" || (a.my_level === "WRITE" && a.auth_subject === "user");
 }
@@ -34,7 +28,6 @@ export function AgentCard({
   isDefault: boolean;
   isAdmin: boolean;
   archivedView?: boolean;
-  /** 只能使用的：点开是简介 */
   onProfile: (a: Agent) => void;
 }) {
   const router = useRouter();

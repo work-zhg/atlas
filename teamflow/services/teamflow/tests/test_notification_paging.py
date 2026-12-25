@@ -1,9 +1,3 @@
-"""通知一页页取：每条都取得到，正好取完时不给下一页。
-
-不连数据库：仓储用假的（按真仓储的约定排序、接在 after 后面取）；目录里建库、清表的夹具
-在这里换成空的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -48,7 +42,6 @@ def _inbox(times: list[datetime]) -> tuple[InboxService, list[UUID]]:
 
 
 async def test_every_notification_is_reached_even_with_equal_times() -> None:
-    """通知器一批写进来的几条，更新时间可能完全一样：不能漏也不能重。"""
     inbox, want = _inbox([_NOW] * 5 + [_NOW - timedelta(minutes=1)] * 2)
     seen: list[UUID] = []
     cursor: str | None = None

@@ -1,5 +1,3 @@
-"""本机策略：权限模式上限、开会话前的核对、项目目录。"""
-
 from __future__ import annotations
 
 import re
@@ -29,7 +27,7 @@ def test_default_config_parses() -> None:
         ("acceptEdits", "default", True),
         ("default", "plan", True),
         ("plan", "default", False),
-        ("auto", "bypassPermissions", False),  # 不认识的不放
+        ("auto", "bypassPermissions", False),
     ],
 )
 def test_mode_cap(cap: str, mode: str, allowed: bool) -> None:
@@ -81,7 +79,6 @@ def test_default_dir_is_created_but_chosen_dir_must_exist(tmp_path: Path) -> Non
 
 
 def test_mode_names_are_the_ones_shown_on_the_web() -> None:
-    """连接器单独安装，名称自己有一份：要和网页、手机用的那份一样。"""
     labels = Path(__file__).parents[4] / "packages/chat-ui/src/lib/labels.ts"
     block = (
         labels.read_text(encoding="utf-8").split("export const CLI_MODES", 1)[1].split("];", 1)[0]

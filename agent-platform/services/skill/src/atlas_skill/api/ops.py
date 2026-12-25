@@ -1,21 +1,3 @@
-"""运营接口（/ops/v1）：技能市场，以及租户的创建、删除。只给运营中心（先验签名）。
-
-    GET   /ops/v1/market/skills                              市场里的技能和版本
-    POST  /ops/v1/market/skills                              上传一个版本（zip），直接发布
-    POST  /ops/v1/market/skills/{slug}/versions/{v}/revoke   下架（不能再装；装走的不动）
-    PUT    /ops/v1/tenants/{tenant}                          创建（运营接口库给的）：参数 skills
-                                                             给了就装这些（运营中心补建时用）
-    DELETE /ops/v1/tenants/{tenant}                          删除（运营接口库给的）
-
-★ 市场是产品自带的技能，不属于任何租户；装进租户以后才是租户的（market/service.py）。
-★ 新租户装哪些由 Atlas 的配置定，Atlas 开通时经内部接口装（api/internal.py）：技能应用自己没有
-  初始化项，市场里也不标「默认安装」（用户 12-09 定：只在一处配置）。
-★ 写操作在返回前提交。
-★ 删除租户：先删对象存储里这个租户的包（{租户}/_skills/、{租户}/_skills_drafts/），再分批删
-  数据库里的行。多租户之前发布的在桶根 _skills/ 下、按 storage_key 逐个版本删。
-  ★ 只删自己的子目录，不删整个 {租户}/：桶和 Atlas 的工作空间、知识库共用。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -109,13 +91,6 @@ def _storage(app: FastAPI, settings: SkillSettings) -> Any:
 
 
 class SkillTenantLifecycle(TenantLifecycle):
-    """技能应用的租户接入。
-
-    创建：参数 skills（slug 或 slug@版本）给了就装这些（运营中心补建时用）。能重做：已经装过的
-      版本不再装一遍。新租户默认装哪些不在这里：Atlas 按自己的配置经内部接口装。
-    删除：先删对象存储里这个租户的包，再分批删数据库里的行（基类）。
-    """
-
     purge_order = (SkillAudit, SkillVersion, Skill)
 
     def __init__(self, app: FastAPI) -> None:
@@ -132,7 +107,6 @@ class SkillTenantLifecycle(TenantLifecycle):
             await self.install(skills)
 
     async def install(self, refs: list[str]) -> list[str]:
-        """从技能市场装进当前租户。→ 装上的技能（slug）。"""
         settings = get_settings()
         async with self._sessions() as session:
             service = MarketService(
@@ -147,7 +121,7 @@ class SkillTenantLifecycle(TenantLifecycle):
         try:
             storage = _storage(self._app, get_settings())
         except StorageNotConfigured:
-            return report  # 没配对象存储：没有包要删
+            return report
         async with self._sessions() as session:
             legacy = [
                 key

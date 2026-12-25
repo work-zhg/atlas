@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 编辑器里的「知识」：选这个智能体能查哪些知识集（doc/design/knowledge-set-design.html）。
- *
- * 三选一：不使用 / 指定知识集 / 使用者能读的全部知识集。不能单独选知识库。
- * 知识集归知识库：名称、介绍、里面的库、每次带回几段都由知识集的维护人定，这里只选。
- * 知识集的名称和介绍会追加进提示词里的「可查的知识」，模型据此判断什么时候查、查哪个。
- *
- * ★ 选了不是授权：运行时知识库按这一轮的权限主体（X-Auth-Uid）判 —— 以人为权限是使用者本人，
- *   以 Agent 为权限是它的数字员工。用不了的知识集不列出、跳过并提示（同 MCP）。
- * ★ 能选的知识集 = 权限主体能用的（Atlas /v1/knowledge-sets）；保存时服务端再校验一次新选的。
- */
 import { errorText } from "@atlas/ui";
 import { Alert, Button, Checkbox, Input, Modal, Radio, Skeleton, Space, Tag } from "antd";
 import Link from "next/link";
@@ -39,10 +28,8 @@ export function KnowledgeSection({
 }: {
   value: Knowledge;
   readOnly: boolean;
-  /** 编辑已有的 Agent：按它的权限主体列知识集；新建时按 authSubject */
   agentId?: string;
   authSubject: "user" | "agent";
-  /** CLI 智能体看到的工具名和原生的不一样：预览要按它生成 */
   kind: "native" | "cli";
   onChange: (v: Knowledge) => void;
 }) {
@@ -226,7 +213,6 @@ function SetPicker({
 }: {
   options: KnowledgeSetInfo[];
   initial: string[];
-  /** 最多选几个；还没取到上限时不拦，保存时服务端会核对 */
   max: number | undefined;
   loading: boolean;
   onCancel: () => void;

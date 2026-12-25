@@ -1,22 +1,3 @@
-"""数据平台的入口与运维命令（kubectl exec 进 Pod 里跑）。
-
-python -m atlas_dataplatform serve       目录、调度、企业发布库、运维接口（默认 :8140）
-python -m atlas_dataplatform worker      执行器：领任务、起同步 Pod、发加工 SQL（探针也在 :8140）
-python -m atlas_dataplatform migrate     升级元数据库（本服务的表，和运营接口库、应用配置库的表）
-python -m atlas_dataplatform params | config | openapi    见 atlas_servicekit/service.py
-python -m atlas_dataplatform bootstrap [--compute-node 主机名:9050 …] [--rotate]
-                                         装好 StarRocks、加了计算节点之后跑：登记计算节点；第一次
-                                         再建库、三个平台账号、只读角色。root 密码从标准输入读；
-                                         账号密码随机生成，加密存进元数据库。--rotate：再换一遍密码
-python -m atlas_dataplatform sources list
-                                         登记了哪些业务库（JSON：编码、状态、为什么读不到）
-python -m atlas_dataplatform sources register
-                                         登记业务库，内容从标准输入读（JSON 数组，每项
-                                         {code, host, port, database, account, password}）
-
-★ 密码一律从标准输入读，不放命令行参数：参数在进程列表、K8s 审计日志里都看得到。
-"""
-
 from __future__ import annotations
 
 import argparse

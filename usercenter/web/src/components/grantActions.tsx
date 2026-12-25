@@ -51,7 +51,6 @@ export function useGrantMutations() {
 }
 
 
-/** 从岗位 / 角色出发：一次授予多个部门和用户。 */
 export function GrantToModal({ kind, target, onClose }: { kind: "role" | "position"; target: { id: string; name: string }; onClose: () => void }) {
   const { message } = App.useApp();
   const actions = useGrantMutations();

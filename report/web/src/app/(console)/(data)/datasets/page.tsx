@@ -1,6 +1,5 @@
 "use client";
 
-/** 数据集列表：能搜，按分析库、权限筛；新建只有报表管理员能做。 */
 import { DataTable, Icon, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { Button, Select, Tooltip } from "antd";
 import { useRouter } from "next/navigation";
@@ -11,7 +10,6 @@ import { relTime } from "@/lib/format";
 import { useDatasets, useDatasetSummary, useMe } from "@/lib/hooks";
 import type { DatasetBrief, Visibility } from "@/lib/types";
 
-/** 按权限筛：公开、私有是数据集自己的设置，「我可查看」看我有没有权限 */
 type Access = Visibility | "readable";
 
 export default function DatasetsPage() {

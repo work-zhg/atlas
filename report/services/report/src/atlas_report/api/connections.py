@@ -1,20 +1,3 @@
-"""分析库接口（只有报表管理员能用；分析库的密码谁都看不到）。
-
-GET    /v1/connection-kinds                      能添加的类型（其余的写「以后加」）
-GET    /v1/connections                           本企业的分析库（带在用的数据集数）；平台提供的
-                                                 不带地址和账号，改、删都回 403
-POST   /v1/connections/test                      测试一个还没保存的连接（要填密码）
-POST   /v1/connections                           添加：服务端先测试，通过才保存（201）
-GET    /v1/connections/{conn}                    一个分析库
-PUT    /v1/connections/{conn}                    改：地址、库、账号、密码变了要重新测试；带 version
-POST   /v1/connections/{conn}/test               测试已保存的连接（可带改过的地址，
-密码不填用原来的）
-DELETE /v1/connections/{conn}                    删：还有数据集在用就 409
-GET    /v1/connections/{conn}/tables             库里的表（带注释）；指标库没有表
-GET    /v1/connections/{conn}/tables/{table}     表的字段（带注释），以及已经用它建的数据集
-POST   /v1/connections/{conn}/promql             试一句 PromQL：现在有几条序列、带哪些标签
-"""
-
 from __future__ import annotations
 
 from typing import Self, TypedDict
@@ -44,7 +27,6 @@ from .views import ConnectionOut, connection_view
 router = APIRouter(prefix="/v1", tags=["分析库"])
 
 
-#: 界面上列出的类型：后面几种灰着，写「以后加」
 class KindOut(TypedDict):
     """一种分析库；enabled=False 是还没支持的，界面上灰着。"""
 
@@ -94,17 +76,14 @@ class ConnectionIn(BaseModel):
     kind: DbKind
     host: str = Field(min_length=1, max_length=255)
     port: int | None = Field(default=None, ge=1, le=65535)
-    #: 指标库没有库，可以不登录：这两样留空
     database: str = Field(default="", max_length=128)
     schema_: str | None = Field(default=None, alias="schema", max_length=128)
     ssl_mode: SslMode = SslMode.DISABLE
     account: str = Field(default="", max_length=128)
-    #: 改的时候不填 = 不改密码
     password: SecretStr | None = None
     description: str | None = Field(default=None, max_length=500)
     timeout_s: int | None = Field(default=None, ge=1)
     max_concurrent: int | None = Field(default=None, ge=1)
-    #: 改的时候带上读到的版本号
     version: int | None = None
 
     model_config = {"populate_by_name": True}
@@ -283,12 +262,10 @@ class PromqlIn(BaseModel):
 
 class PromqlLabel(TypedDict):
     name: str
-    #: 出现过的值，最多 5 个
     examples: list[str]
 
 
 class PromqlOut(TypedDict):
-    #: 现在有几条序列
     series: int
     labels: list[PromqlLabel]
 

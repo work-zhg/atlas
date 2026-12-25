@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 新建数据集（报表管理员）：① 选分析库和表 ② 按库里的类型和注释预填的字段，勾上的数值字段建成 SUM 指标
- * ③ 名称、说明、谁能看（默认私有：口径确认没问题再公开；私有的在用户中心登记，授权在用户中心做）。
- * 选的是指标库（Prometheus）时没有表，只有一步：写 PromQL。
- */
 import { DataTable, ErrorBox, errorText, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Checkbox, Empty, Input, Modal, Radio, Select, Spin, Steps } from "antd";
@@ -21,7 +16,6 @@ import { VisibilityChoice } from "./VisibilityChoice";
 
 type Grain = "month" | "day";
 
-/** 从表名看粒度，只用来预选 */
 function grainHint(table: string): Grain | undefined {
   if (/_(d|day|daily)$/i.test(table)) return "day";
   if (/_(m|month|monthly)$/i.test(table)) return "month";
@@ -79,7 +73,6 @@ export function NewDatasetWizard({
   useEffect(() => {
     if (!conn && conns[0]) setConn(conns[0].conn_uuid);
   }, [conns, conn]);
-  // 换了表：按表名预选，看不出来的不选，让人自己定
   useEffect(() => setGrain(table ? grainHint(table) : undefined), [table]);
 
   const needle = q.trim().toLowerCase();

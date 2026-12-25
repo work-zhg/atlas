@@ -1,8 +1,3 @@
-"""领域错误。管理 / 内部接口统一翻译成 {"detail": 说明, "code": 错误码, "context": {...}}。
-
-★ 数据面（/mcp/*）的拒绝不走这里：那里要按 MCP 协议回 JSON-RPC 错误体（invocation/rejection.py）。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -25,8 +20,6 @@ __all__ = [
 
 
 class GatewayError(AppError):
-    """业务错误的基类；怎么翻译成响应见 atlas_servicekit.errors。"""
-
     default_code = "INVALID"
 
     def __init__(self, message: str, *, code: str | None = None, **details: Any) -> None:
@@ -64,13 +57,10 @@ class TooSoon(GatewayError):
 
 
 class Unavailable(GatewayError):
-    """依赖的服务（用户中心、上游）暂不可用。判权查不到时一律拒绝，不放行（§5.8）。"""
-
     status_code = 503
     default_code = "UNAVAILABLE"
 
 
-#: 这个服务会回的错误码。发出去以后不改名、不改含义（atlas_servicekit.ErrorCatalog）
 CATALOG = ErrorCatalog(
     {
         **FORWARDED_CODES,

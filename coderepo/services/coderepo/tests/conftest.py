@@ -1,10 +1,3 @@
-"""代码仓库测试夹具。
-
-★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
-★ 用户中心、GitLab 是进程内的替身（fakes.py）；KMS 是客户端库的 LocalKms，不连真服务，
-  也不会读到 .env 里的地址。
-"""
-
 from __future__ import annotations
 
 import os
@@ -40,7 +33,6 @@ def _database() -> Iterator[None]:
     from atlas_coderepo.settings import get_settings
 
     get_settings.cache_clear()
-    # 系统参数（settings.py 的 param 字段）不读环境变量：建好设置后直接写上
     get_settings().uc_base_url = "http://uc"
     get_settings().kms_url = "http://kms.invalid"
     try:
@@ -73,15 +65,12 @@ class Env:
     uc: FakeUserCenter
     gl: FakeGitLab
     hosts: Hosts
-    #: 「全部实例」Owner：总管理员
     admin: Person
-    #: 没有实例权限、在 GitLab 群组 platform 上是维护者
     zhou: Person
     zhao: Person
     chen: Person
     sun: Person
     wang: Person
-    #: 代码审查助手，所有者周景行
     bot: Person
 
     @staticmethod
@@ -115,7 +104,6 @@ class Env:
 
 
 def new_keypair() -> tuple[str, str]:
-    """→ (OpenSSH 公钥一行，不带备注；PEM 私钥)。"""
     key = ed.Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(
         serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH

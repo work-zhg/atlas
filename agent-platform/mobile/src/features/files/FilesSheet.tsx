@@ -1,10 +1,3 @@
-/**
- * 对话的文件（从对话头部的文件按钮打开，底部弹出）。
- *
- * ★ 工作目录：按目录树显示，目录默认收起，空目录不显示（接口只列文件，目录从路径推出来，同网页抽屉）。
- * ★ 本机会话：分「改动 / 全部」；打开时经设备网关从电脑上现读，只读；电脑离线时看不到。
- * ★ 点文件进入全屏预览；返回时回到对话，面板还开着（由对话页处理）。
- */
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -24,7 +17,6 @@ interface Node {
   children: Node[];
 }
 
-/** 文件路径列表 → 目录树（目录在前；名称里的数字按数值排） */
 function buildTree(files: { path: string; size: number; modified_at?: string | null }[]): Node[] {
   const root: Node = { name: "", path: "", isDir: true, children: [] };
   for (const f of files) {
@@ -207,7 +199,6 @@ function DeviceFiles({ threadId, online, enabled, onOpenFile }: { threadId: stri
   );
 }
 
-/** 电脑上的一层目录，展开时才读下一层 */
 function DeviceDir({ threadId, path, depth, onOpenFile }: { threadId: string; path: string; depth: number; onOpenFile: (p: string) => void }) {
   const q = useDeviceDir(threadId, path, true);
   const [openDirs, setOpenDirs] = useState<Set<string>>(new Set());

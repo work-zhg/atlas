@@ -1,13 +1,3 @@
-/**
- * 文件预览（全屏一页）。src = "ws"（工作空间）或会话 id（这个会话的工作目录；本机会话是电脑上的项目目录）。
- *
- * ★ 内容一律从预览站点读（GET /v1/previews/{令牌}/…），令牌在路径里，WebView / 图片带不了身份头也能看。
- * ★ 用哪种方式显示查 chat-ui 的 previewKind（与网页同一张表）。
- * ★ PDF 用原生渲染（react-native-pdf）：Android 的 WebView 不能直接显示 PDF。
- * ★ 图片放进一个可缩放的网页里：双指缩放、双击放大由系统处理。
- * ★ HTML 在 WebView 里运行：站点响应头带 CSP sandbox（不透明 origin），页面拿不到登录信息。
- * ★ 会话还在跑时文件可能在变：每 10 秒核对一次版本，变了提示「已更新」，点了才刷新（同网页 §09）。
- */
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
@@ -28,12 +18,10 @@ import { baseName, dirName, fmtSize, lookOf } from "./look";
 
 interface Meta {
   size?: number;
-  /** 版本：变了就是文件被改了 */
   version?: string;
   time?: string;
 }
 
-/** 文件的大小和版本：从所在目录的列表里取（工作空间 / 会话文件 / 电脑上的目录） */
 function useMeta(src: string, path: string, isDevice: boolean, running: boolean): Meta | undefined {
   const isWs = src === "ws";
   const wsDir = useWorkspaceDir(isWs ? dirName(path) : "");
@@ -58,7 +46,6 @@ interface PreviewText {
   binary: boolean;
 }
 
-/** 读文件开头的 maxBytes 字节（Range）。小文件 S3 返回 200 而不是 206，两种都接受（同网页） */
 async function fetchPreviewText(url: string, maxBytes: number): Promise<PreviewText> {
   const res = await fetch(url, { headers: { Range: `bytes=0-${maxBytes - 1}` } });
   if (!res.ok) throw new Error(res.status === 410 ? "预览已过期，返回再打开一次" : res.status === 404 ? "文件已不存在" : `读取失败（${res.status}）`);
@@ -83,7 +70,6 @@ export function Preview({ src, path }: { src: string; path: string }) {
   const running = Boolean(threadQ.data?.active_run_id);
   const sessionQ = usePreviewSession(src);
   const meta = useMeta(src, path, isDevice, running && !isWs);
-  // 打开时的版本；之后版本变了就提示
   const [seen, setSeen] = useState<string | undefined>();
   if (seen === undefined && meta?.version) setSeen(meta.version);
   const updated = Boolean(seen && meta?.version && meta.version !== seen);
@@ -113,7 +99,6 @@ export function Preview({ src, path }: { src: string; path: string }) {
       if (ok) toast(typeof r === "string" ? `${ok}：${r}` : ok);
     } catch (e) {
       const msg = (e as Error).message;
-      // 用户在系统面板里取消了，不算错误
       if (!/cancel/i.test(msg)) toast(msg);
     } finally {
       setBusy(false);
@@ -307,11 +292,9 @@ function PdfView({ url }: { url: string }) {
   );
 }
 
-/** 代码 / 文本：带行号、等宽；默认不换行（横向滑动），可以打开自动换行 */
 function CodeView({ text, wrap, bottom }: { text: string; wrap: boolean; bottom: number }) {
   const lines = useMemo(() => text.replace(/\r\n/g, "\n").split("\n"), [text]);
   const gutter = String(lines.length).length * 8 + 16;
-  // 不换行时按最长一行估一个宽度（等宽字体，中文按两个字符算）
   const width = useMemo(() => {
     let max = 0;
     for (const l of lines) {

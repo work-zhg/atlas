@@ -16,8 +16,6 @@ function makeQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
-        // 4xx 是业务错误（not_found / conflict / 校验失败），重试没有意义，
-        // 只会让用户多等三倍时间才看到同一条报错。
         retry: retryServerError,
         refetchOnWindowFocus: false,
       },
@@ -27,7 +25,6 @@ function makeQueryClient(): QueryClient {
 }
 
 export function Providers({ children }: { children: ReactNode }) {
-  // useState 而非模块级单例：模块级会在 SSR 时被多个请求共享，串数据。
   const [queryClient] = useState(makeQueryClient);
 
   return (
@@ -35,7 +32,6 @@ export function Providers({ children }: { children: ReactNode }) {
       <ConfigProvider theme={atlasTheme} locale={zhCN} componentSize="middle" button={{ autoInsertSpace: false }}>
         <AntdApp>
           <QueryClientProvider client={queryClient}>
-            {/* 对话组件（共享包）向 Atlas 自己的后端发请求 */}
             <AtlasClientProvider config={atlasClient}>{children}</AtlasClientProvider>
           </QueryClientProvider>
         </AntdApp>

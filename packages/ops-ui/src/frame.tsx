@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 运营应用的外壳：顶栏 + 左侧菜单（可收缩）+ 内容区。运营中心和各系统的运营应用同一个样子。
- *
- * ★ 品牌处点开能切到别的运营应用：只列这个人有权限的系统（模块级别只读以上）。
- * ★ 品牌旁的「平台」标签 + 环境名：和给企业用的页面长得像，靠这两处提醒「这里改的是整个平台」。
- * ★ 收起状态记在本机（localStorage），各应用同源，共用一份。
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { Dropdown } from "antd";
 import Link from "next/link";
@@ -30,19 +23,14 @@ export interface NavLink {
   label: string;
 }
 
-/** 当前路径在不在这个菜单下：/tenants/xxx 也算「/tenants」 */
 export const isUnder = (href: string, path: string) => path === href || path.startsWith(`${href}/`);
 
 export interface FrameProps {
   me: Me;
-  /** 哪个应用：系统编码，运营中心自己是 opscenter */
   system: string;
   title: string;
-  /** 顶部的一级菜单；只有一组菜单的应用不给 */
   groups?: (NavLink & { current: boolean })[];
-  /** 左侧菜单 */
   items: NavLink[];
-  /** 左侧菜单下面的列表（进行中的操作、已接入的应用），收起时不显示 */
   side?: ReactNode;
   children: ReactNode;
 }
@@ -146,7 +134,6 @@ export function Frame({ me, system, title, groups = [], items, side, children }:
   );
 }
 
-/** 当前是哪个应用；点开切到别的 */
 function Switcher({ me, system, title }: { me: Me; system: string; title: string }) {
   const { data: systems = [] } = useSystems();
   const acc = access(me, systems);
@@ -176,7 +163,6 @@ function Switcher({ me, system, title }: { me: Me; system: string; title: string
   );
 }
 
-/** 左侧菜单下面的列表：一行一个，点了直达 */
 export function SideList({ head, items }: { head: string; items: { key: string; href: string; icon: ReactNode; name: string; tag?: { text: string; tone: "danger" | "primary" | "plain" } }[] }) {
   const pathname = usePathname();
   if (!items.length) return <div className={styles.spacer} />;

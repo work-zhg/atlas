@@ -1,6 +1,3 @@
-/**
- * 类型对不对由 tsc 查（pnpm typecheck）：每个 @ts-expect-error 下面那行必须报错，不报错反而不过。
- */
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import { typedHttp } from "./typed";
@@ -11,7 +8,6 @@ interface Thing {
 }
 type Json<T> = { content: { "application/json": T } };
 
-/** 和 openapi-typescript 生成的 paths 一个样子 */
 interface paths {
   "/v1/things": {
     get: {
@@ -59,7 +55,6 @@ const api = typedHttp<paths, "/v1">({ apiBase: "/demo/v1" });
 const id = "a1" as string;
 const version = 3 as number;
 
-/** 只看类型，不发请求 */
 const never = () => expect(true).toBe(true);
 
 afterEach(() => vi.unstubAllGlobals());
@@ -69,11 +64,9 @@ describe("按路径得到类型", () => {
     expectTypeOf(() => api.get("/things")).returns.resolves.toEqualTypeOf<{ items: Thing[]; total: number }>();
     expectTypeOf(() => api.get(`/things/${id}`)).returns.resolves.toEqualTypeOf<Thing>();
     expectTypeOf(() => api.del(`/things/${id}`)).returns.resolves.toEqualTypeOf<undefined>();
-    // 路径参数是数字也认得
     expectTypeOf(() => api.get(`/things/${id}/versions/${version}`)).returns.resolves.toEqualTypeOf<{
       version: number;
     }>();
-    // 写死的路径优先，不会当成 /things/{thing_id}
     expectTypeOf(() => api.get("/things/batch", { ids: ["a"] })).returns.resolves.toEqualTypeOf<Thing[]>();
     never();
   });
@@ -107,7 +100,6 @@ describe("按路径得到类型", () => {
     void (() => api.post("/things", { name: "x" }));
     void (() => api.post(`/things/${id}/versions/${version}`));
     void (() => api.put(`/things/${id}`, new FormData()));
-    // 接口说请求体可以不给；给了就要写对
     void (() => api.post(`/things/${id}/check`));
     void (() => api.post(`/things/${id}/check`, { level: 1 }));
     // @ts-expect-error 少了必填的 level

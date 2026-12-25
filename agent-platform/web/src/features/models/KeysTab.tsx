@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * API Key：两类 Key 都经模型网关调模型，平台管它们能用哪些模型、花多少钱。
- *
- *   个人 Key     一人可以多把（按用途分：Claude Code、脚本……），只能为本人新建；从公有模型和授权给
- *                自己（或所在部门）的私有模型里选。原文只在新建、重置时显示一次
- *   客户端 Key   应用调接口创建（Atlas 建智能体时：类型 Agent，编码 = 智能体 id），按「类型 + 编码」唯一；
- *                应用经内部接口取原文。平台服务的 Key（类型 Service）由管理员在这里事先建好
- *   限额         月预算（元，到了就拒绝）、每分钟次数、到期时间；都不填 = 不限
- *
- * ★ 管理员对个人 Key 只能改限额、停用（要写原因，本人看得到）、删除：模型由本人选，重置只能本人做。
- */
 import {
   Alert,
   App as AntdApp,
@@ -86,12 +75,10 @@ function KeysPage({ title, sub, action, toolbar, children }: {
   );
 }
 
-/** 我的 Key：在 Claude Code、Cursor、脚本里用平台上的模型 */
 export function MgUserKeyPage() {
   return <MgGate>{(me) => <MyKeys gatewayUrl={me.gateway_url} />}</MgGate>;
 }
 
-/** Key 管理（管理员）：全部个人 Key 和客户端 Key */
 export function MgKeyAdminPage() {
   return (
     <MgGate>
@@ -108,7 +95,6 @@ export function MgKeyAdminPage() {
   );
 }
 
-/** 能放进 Key 的模型：启用的（个人 Key 的列表后端已按权限过滤） */
 const selectable = (models: MgModel[]) => models.filter((m) => m.enabled);
 
 function KeyModels({ k }: { k: MgKey }) {
@@ -178,8 +164,6 @@ function Limits({ k }: { k: MgKey }) {
     </div>
   );
 }
-
-// ═══════════════════════════════════════════════ 我的 Key
 
 function MyKeys({ gatewayUrl }: { gatewayUrl: string | null }) {
   const { modal, message } = AntdApp.useApp();
@@ -335,7 +319,6 @@ function SecretModal({ title, k, gatewayUrl, onClose }: { title: string; k: MgKe
         </Button>
       }
     >
-      {/* antd 的 copyable 在 http 下会回落到 execCommand（112 不是 HTTPS，浏览器的剪贴板接口不可用） */}
       <Typography.Paragraph copyable={{ text: k.secret }} className={styles.code} style={{ marginBottom: 0 }}>
         {k.secret}
       </Typography.Paragraph>
@@ -357,8 +340,6 @@ function SecretModal({ title, k, gatewayUrl, onClose }: { title: string; k: MgKe
     </Modal>
   );
 }
-
-// ═══════════════════════════════════════════════ Key 管理（管理员）
 
 function AllKeys() {
   const { modal, message } = AntdApp.useApp();
@@ -661,8 +642,6 @@ function NewClientModal({
   );
 }
 
-// ═══════════════════════════════════════════════ 新建 / 编辑：用途名、模型、限额
-
 const DAY = 86_400_000;
 const EXPIRY = [
   { value: "never", label: "永久" },
@@ -680,10 +659,6 @@ interface KeyValues {
   expiry: string;
 }
 
-/**
- * 只有「指定模型」：从可选范围里逐个勾，新登记的模型不会自动进任何 Key。
- * 修改时只发改了的字段（后端：不传 = 不改，传 null = 清掉限额）。
- */
 function KeyFormModal({
   title,
   okText,
@@ -704,7 +679,6 @@ function KeyFormModal({
   allowed: MgModel[];
   withLabel?: boolean;
   withModels?: boolean;
-  /** 管理员给个人 Key 定上限：填的是上限，不是这把 Key 现在的限额 */
   asCaps?: boolean;
   intro?: string;
   empty: string;
@@ -715,10 +689,8 @@ function KeyFormModal({
   const [form] = Form.useForm<KeyValues>();
   const names = allowed.map((m) => m.name);
   const assigned = current?.models ?? [];
-  // 分配过、但已不在可选范围里的：保存时移除
   const stale = assigned.filter((m) => !names.includes(m.name));
   const now = asCaps ? current?.caps : current;
-  // 本人改自己的 Key 时，管理员定的上限
   const caps = asCaps ? null : (current?.caps ?? null);
   const budgetCap = caps?.monthly_budget == null ? undefined : Number(caps.monthly_budget);
   const capDay = caps?.expires_at ? fmtTime(caps.expires_at).slice(0, 10) : "";

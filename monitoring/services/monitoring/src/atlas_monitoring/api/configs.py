@@ -1,11 +1,3 @@
-"""/ops/v1/monitoring/configs：告警配置。
-
-看   列表 · 一条（正在用的和草稿） · 每一版 · 基础告警（只读）
-做   存草稿 · 试运行 · 发布 · 回滚 · 停用、启用 · 删除
-
-★ 试运行会查到所有企业的数，和改配置要一样的权限（运营中心的 owner_only）。
-"""
-
 from __future__ import annotations
 
 import math
@@ -31,7 +23,6 @@ WEEK = timedelta(days=7)
 
 class PreviewIn(BaseModel):
     definition: Definition
-    #: 用过去 7 天的数重算一遍；只有 PromQL 算得出来
     backtest: bool = False
 
 
@@ -55,7 +46,6 @@ class ReleaseOut(TypedDict):
     action: ReleaseAction
     status: ReleaseStatus
     author: str
-    #: 为什么放回了上一版
     reason: str | None
     started_at: str
     finished_at: str | None
@@ -77,15 +67,12 @@ class ConfigRow(TypedDict):
     config_uuid: UUID
     name: str
     state: ConfigState
-    #: 改了还没发布
     dirty: bool
     source: Source
     dimensions: list[str]
     values: list[str]
-    #: 每条规则翻成的中文
     rules: list[str]
     channels: list[str]
-    #: 现在有几个对象在触发、近 7 天触发过几次
     firing: int
     week: int
     collect: CollectOut | None
@@ -95,10 +82,8 @@ class ConfigRow(TypedDict):
 class ConfigsOut(TypedDict):
     data: list[ConfigRow]
     total: int
-    #: 全部 SQL 指标现在占多少条时间序列、最多多少
     series: int
     max_series: int
-    #: 有没有分析库；没有就只能写 PromQL
     sql_open: bool
 
 
@@ -161,7 +146,6 @@ class PreviewRoute(TypedDict):
 
 class PreviewOut(TypedDict):
     columns: list[PreviewColumn]
-    #: 最多给 200 行；total_rows 是一共几行
     rows: list[dict[str, Cell]]
     total_rows: int
     elapsed_ms: int
@@ -189,7 +173,6 @@ class BaseRulesOut(TypedDict):
     total: int
 
 
-#: 页面上一次最多看这么多行
 PREVIEW_ROWS = 200
 
 
@@ -213,8 +196,6 @@ class ConfigureRoutes:
         add("/configs/{config_uuid}/enable", self.enable, methods=["POST"])
         add("/configs/{config_uuid}/disable", self.disable, methods=["POST"])
 
-    # ───────────────────────────── 看
-
     async def list(self, search: Search = "", limit: Limit = 20, offset: Offset = 0) -> ConfigsOut:
         m = self._m
         configs, total = await m.configs.page(search=search.strip(), offset=offset, limit=limit)
@@ -230,7 +211,7 @@ class ConfigureRoutes:
             uuid = config.config_uuid
             definition = live.get(uuid) or config.draft_definition
             if definition is None:
-                continue  # 没发布过的一定有草稿
+                continue
             channels = [names.get(r.channel_uuid, "") for r in definition.routes if r.channel_uuid]
             data.append(
                 {
@@ -302,8 +283,6 @@ class ConfigureRoutes:
                 )
         return {"data": data, "total": len(data)}
 
-    # ───────────────────────────── 试
-
     async def check(self, body: CheckIn) -> CheckOut:
         names = {v.column: ValueName(v.title, v.unit) for v in body.values}
         try:
@@ -349,8 +328,6 @@ class ConfigureRoutes:
             "max_series": m.settings.max_series,
         }
 
-    # ───────────────────────────── 改
-
     async def create(self, body: Definition, who: Operator) -> ConfigCreatedOut:
         return {"config_uuid": (await self._m.configs.create(body, who)).config_uuid}
 
@@ -379,11 +356,7 @@ class ConfigureRoutes:
         return _release(await self._m.releases.disable(config_uuid, who))
 
 
-# ───────────────────────────── 拼响应
-
-
 def _printable(row: Row) -> dict[str, Cell]:
-    """PromQL 会算出无穷大、NaN，JSON 里写不了。"""
     return {
         k: str(v) if isinstance(v, float) and not math.isfinite(v) else v for k, v in row.items()
     }
@@ -394,7 +367,7 @@ def _conditions(definition: Definition) -> list[str]:
     for rule in definition.rules:
         try:
             out.append(condition_text(definition, rule))
-        except ExpressionError:  # 草稿还没写对
+        except ExpressionError:
             out.append(rule.expression or "（还没填）")
     return out
 

@@ -1,9 +1,3 @@
-"""SyncJobSpec：生成一次同步的 SeaTunnel 配置。
-
-只选导出视图里的列；条件是这一天的起止时刻，关闭了的企业的行在这里就滤掉 —— 和数行用的是同一个条件，
-两边才对得上。
-"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +13,6 @@ from ..warehouse import Staging, WarehouseAccount
 
 __all__ = ["SinkAddress", "SyncJobSpec"]
 
-#: 一批写多少行、多大：Stream Load 一批一个事务，太小会产生很多小文件
 BATCH_ROWS = 50_000
 BATCH_BYTES = 64 * 1024 * 1024
 FETCH_ROWS = 5_000
@@ -32,18 +25,14 @@ class SinkAddress:
     http_port: int
 
 
-#: 分析库的列类型 → 业务库那边怎么取；没列出来的原样取
 _CASTS = {
-    # uuid 也写成文本
     "VARCHAR(36)": "{col}::text",
     "STRING": "{col}::text",
-    # 时刻一律按世界标准时间存（Pod 里 TZ=UTC，不带时区的列也按它理解）
     "DATETIME": "({col}::timestamptz AT TIME ZONE 'UTC')",
 }
 
 
 def _expr(column: Column) -> str:
-    """业务库的列 → 能直接写进分析库的样子。"""
     col = quote(column.name)
     return f"{_CASTS.get(column.type, '{col}').format(col=col)} AS {col}"
 
@@ -58,7 +47,6 @@ class SyncJobSpec:
     staging: Staging
     sink: SinkAddress
     account: WarehouseAccount
-    #: 配置里有哪些不能出现在日志、报错里的字
     secrets: tuple[str, ...] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -99,13 +87,11 @@ class SyncJobSpec:
                     "batch_max_rows": BATCH_ROWS,
                     "batch_max_bytes": BATCH_BYTES,
                     "max_retries": 3,
-                    # 表已经由平台建好、列已经对齐，不让它动表结构
                     "schema_save_mode": "ERROR_WHEN_SCHEMA_NOT_EXIST",
                     "data_save_mode": "APPEND_DATA",
                     "starrocks.config": {
                         "format": "JSON",
                         "strip_outer_array": True,
-                        # ★ 只写进这一次的临时块；块被丢掉了就写不进去
                         "temporary_partitions": self.staging.name,
                     },
                 }

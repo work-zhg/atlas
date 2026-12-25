@@ -45,7 +45,6 @@ export default function OrgPage() {
   const [moveIn, setMoveIn] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["org"] });
 
-  // 搜索：命中的部门连同它的上级都留下，并全部展开
   const { treeData, expanded } = useMemo(() => {
     const rows = tree.data ?? [];
     const kw = q.trim();
@@ -279,7 +278,6 @@ export default function OrgPage() {
   );
 }
 
-/** 下拉框一次列多少个候选人；找不到就输入关键字 */
 const LEADER_CANDIDATES = 50;
 
 function DeptForm({
@@ -299,7 +297,6 @@ function DeptForm({
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
   const editing = mode === "edit";
-  // 负责人候选：部门可能有几百人，按输入的姓名、账号去后端找
   const [leaderQ, setLeaderQ] = useState("");
   const leaderKw = useDebounced(leaderQ.trim(), 300);
   const candidates = useQuery({
@@ -309,9 +306,7 @@ function DeptForm({
     placeholderData: keepPreviousData,
   });
   const leaderOptions = (candidates.data?.items ?? []).filter((u) => u.status !== "disabled").map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }));
-  // 现任负责人不一定在这一批里：补上，否则下拉框里显示成一串 id
   if (!leaderKw && dept.leader && !leaderOptions.some((o) => o.value === dept.leader!.id)) leaderOptions.unshift({ value: dept.leader.id, label: dept.leader.name });
-  // 上级下拉排除自己及全部下级
   const exclude = useMemo(() => {
     const out = new Set<string>([dept.id]);
     let grew = true;

@@ -1,5 +1,3 @@
-"""系统租户与「仅系统租户」的应用（c4-model/opscenter/design-opscenter.html）。"""
-
 from __future__ import annotations
 
 from atlas_usercenter.db.models import TenantApp
@@ -66,7 +64,6 @@ async def test_system_tenant_cannot_be_blocked_deleted_or_expire() -> None:
         await ops.patch(f"/ops/v1/tenants/{sys_id}", {"expires_at": "2030-01-01T00:00:00Z"}),
     ):
         assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_TENANT"), r.text
-    # 改名照常
     assert (await ops.patch(f"/ops/v1/tenants/{sys_id}", {"name": "平台运营部"})).status_code == 200
     await ops.close()
     await boss.close()
@@ -80,7 +77,6 @@ async def test_catalog_sync_is_idempotent() -> None:
     assert first["system_only"] is True and first["code"] == "opscenter"
     again = (await ops.put("/ops/v1/catalog/apps/opscenter", OPSCENTER)).json()
     assert again["id"] == first["id"] and again["version"] == first["version"]
-    # 加一个模块、改个名字：只增只改
     more = {
         **OPSCENTER,
         "data_types": [*OPSCENTER["data_types"], {"code": "OpsModel", "name": "模型平台运营"}],
@@ -114,7 +110,6 @@ async def test_system_only_app_only_for_system_tenant() -> None:
         return {"status": r.status_code, **r.json()}
 
     assert (await snapshot(sys_boss))["can_access"] is True
-    # 就算普通租户里硬塞了一条开通记录，也不可访问
     async with get_sessionmaker()() as s:
         from uuid import UUID
 
@@ -128,7 +123,6 @@ async def test_system_only_app_only_for_system_tenant() -> None:
 
 
 async def _move_system(code: str) -> tuple[str, str | None, list[str]]:
-    """→ (现在的, 原来的, 跟着搬的应用)。"""
     async with get_sessionmaker()() as s:
         moved = await TenantProvisioning(s, Actor.system(), get_settings()).move_system(code)
         got = (
@@ -146,7 +140,6 @@ async def _opened_apps(ops: OpsClient, tenant_id: str) -> set[str]:
 
 
 async def test_move_system_tenant_to_existing_company() -> None:
-    """换成已有的企业：标记和「仅系统租户」的应用一起搬，原来的变成普通企业、可以删掉。"""
     _, sys_boss = await _system_tenant()
     ops = OpsClient()
     app = (await ops.put("/ops/v1/catalog/apps/opscenter", OPSCENTER)).json()
@@ -160,12 +153,10 @@ async def test_move_system_tenant_to_existing_company() -> None:
     assert (rows["acme"], rows["platform"]) == (True, False)
     assert "opscenter" in await _opened_apps(ops, acme_id)
     assert "opscenter" not in await _opened_apps(ops, old_id)
-    # 新的受保护，原来的不再受保护
     r = await ops.post(f"/ops/v1/tenants/{acme_id}/block")
     assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_TENANT")
     assert (await ops.post(f"/ops/v1/tenants/{old_id}/block")).status_code == 200
     assert (await ops.delete(f"/ops/v1/tenants/{old_id}")).status_code == 200
-    # 再跑一遍什么都不做
     assert await _move_system("acme") == ("acme", None, [])
     for x in (ops, sys_boss, acme_boss):
         await x.close()

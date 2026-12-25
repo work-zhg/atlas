@@ -1,14 +1,3 @@
-"""Prometheus：用它的 HTTP 接口查指标，返回一组带标签的序列。
-
-    instant   某一刻的值，每条序列一个数
-    range     一段时间，隔 step 秒一个数
-
-★ 只用查询接口（/api/v1/query、query_range、status/buildinfo），写不进去东西。
-★ 直连检查过的 IP（atlas_netguard.pin）；Host 头、TLS 用的主机名还是填的那个。TLS 不校验证书，和别的
-  库的「加密」是同一个意思（SslMode.REQUIRE）。
-★ 写错的 PromQL 把它的原话带回去（BAD_QUERY）：写的人要看得到错在第几个字符。
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -27,21 +16,16 @@ from .base import DbError, DbErrorKind, Driver, Probe
 
 __all__ = ["PromSession", "PrometheusDriver", "Series"]
 
-#: 一次最多收多少内容：几条线、几百个点只有几十 KB，超过它是条件没写好
 MAX_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True)
 class Series:
-    """一条序列：标签，和 (时间戳, 值)。算不出来的值（NaN、无穷）是 None。"""
-
     labels: dict[str, str]
     points: list[tuple[float, float | None]]
 
 
 class _Fixed:
-    """pin() 要的「解析」：地址已经检查过了，永远给那一个。"""
-
     def __init__(self, ip: str) -> None:
         self._ip = ipaddress.ip_address(ip)
 
@@ -50,7 +34,6 @@ class _Fixed:
 
 
 def pinned_transport(ip: str) -> httpx.AsyncBaseTransport:
-    """测试里换成假的 Prometheus。"""
     return pin(httpx.AsyncHTTPTransport(verify=False), _Fixed(ip))
 
 
@@ -76,7 +59,6 @@ class PromSession:
     async def range(
         self, promql: str, *, start: int, end: int, step: int, timeout_s: float
     ) -> list[Series]:
-        """从 start 到 end（含）每 step 秒一个点；没有数的点不在结果里。"""
         form = {"query": promql, "start": str(start), "end": str(end), "step": str(step)}
         data = await self._post("query_range", form, timeout_s)
         return [
@@ -86,7 +68,6 @@ class PromSession:
         ]
 
     async def version(self) -> str:
-        """托管的 Prometheus 不一定开放这个接口，问不到就只写名字。"""
         try:
             info = await self._send("GET", "status/buildinfo", None, None)
         except DbError as exc:
@@ -141,8 +122,6 @@ def _translate(answer: dict[str, Any]) -> DbError:
 
 
 class _Pool:
-    """httpx 自己管连接；同时查几条由取数槽位控制。"""
-
     def __init__(self, http: httpx.AsyncClient) -> None:
         self._http = http
         self._session = PromSession(http)
@@ -187,6 +166,5 @@ class PrometheusDriver(Driver[PromSession]):
         return _Pool(self._client(ip, spec, password, timeout))
 
     async def probe(self, session: PromSession, spec: ConnectionSpec) -> Probe:
-        # 先真的查一次：能查才算连上，版本接口可能没开放
         await session.instant("vector(1)", at=0, timeout_s=5)
         return Probe(await session.version())

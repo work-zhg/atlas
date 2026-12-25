@@ -1,10 +1,3 @@
-"""远程向量 / 重排模型不可用时（如部署在 Colab 上、隧道断了）：
-
-- 熔断：重试完仍失败的调用连续 3 次后，60 秒内直接 503，不再每次检索都白等一轮重试；
-- 查询向量、重排少重试（用户等着），入库照旧多重试；
-- 重排模型不可用 → 降级为不重排；多库检索时向量模型不可用的库跳过，别的库照常。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -20,8 +13,6 @@ from test_api import ALICE, CUSTOM, _dataset, _upload
 
 
 class Upstream:
-    """模型服务：status 为 None 时正常，否则回这个状态码。"""
-
     def __init__(self) -> None:
         self.status: int | None = None
         self.calls = 0
@@ -55,11 +46,11 @@ def test_query_retries_less_than_ingestion() -> None:
     up.status, up.calls = 502, 0
     with pytest.raises(ModelUnavailable):
         emb.embed_query("问题")
-    assert up.calls == 2  # 查询：重试 1 次
+    assert up.calls == 2
     up.calls = 0
     with pytest.raises(ModelUnavailable):
         emb.embed_documents(["一段"])
-    assert up.calls == 4  # 入库：重试 3 次
+    assert up.calls == 4
 
 
 def test_breaker_opens_after_repeated_failures_and_recovers() -> None:
@@ -71,19 +62,16 @@ def test_breaker_opens_after_repeated_failures_and_recovers() -> None:
     for _ in range(3):
         with pytest.raises(ModelUnavailable):
             emb.embed_query("问题")
-    # 熔断中：不再请求上游，立即 503
     up.calls = 0
     with pytest.raises(ModelUnavailable, match="暂时不可用") as err:
         emb.embed_query("问题")
     assert up.calls == 0 and err.value.status_code == 503
-    # 冷却过后放行，上游恢复了就正常
     now[0] += 61
     up.status = None
     assert emb.embed_query("问题") == pytest.approx([0.1, 0.2])
 
 
 def test_client_errors_do_not_trip_the_breaker() -> None:
-    """4xx 是请求本身的问题（输入太长、参数不对），不算模型不可用。"""
     breaker = Breaker(threshold=1)
     up = Upstream()
     rr = RemoteReranker(
@@ -166,7 +154,6 @@ async def test_libraries_on_a_down_embedding_model_are_skipped(client: Any, rt: 
     skipped = [s for s in stages if s["name"] == "unavailable"]
     assert [s["dataset_name"] for s in skipped] == ["Colab"]
 
-    # 全都用不了：503，说清楚是哪个模型
     r = await client.post(
         "/v1/retrieve", json={"dataset_ids": [bad["id"]], "query": "请假"}, headers=ALICE
     )

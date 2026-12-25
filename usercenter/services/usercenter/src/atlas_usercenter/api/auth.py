@@ -1,12 +1,3 @@
-"""登录、令牌、个人中心（c4-model/apigateway/code-auth.html、dynamic-web-jwt.html、dynamic-mobile-jwt.html）。
-
-Web：登录、刷新都写 HttpOnly Cookie —— uc_access（访问 JWT，Path=/）、uc_refresh（刷新令牌，
-     Path=<前缀>/api/v1/auth，平时的业务请求不带它）、uc_csrf（可读，写请求带进 X-UC-CSRF）。
-手机：/auth/token 系列用 JSON 收发令牌，业务请求带 Authorization: Bearer。
-★ 这些接口经网关原样透传（passthrough）：网关只看登录接口回的状态码
-  （凭据不对一律 401，按 IP 数失败）。
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -45,7 +36,6 @@ router = APIRouter(prefix="/api/v1", tags=["auth"])
 class LoginBody(BaseModel):
     account: str
     password: str
-    #: 企业代码（租户）。只有一个租户的部署可以不填
     tenant: str | None = None
 
 
@@ -67,7 +57,6 @@ def _client_ip(request: Request) -> str | None:
 
 
 def _cookie_paths(settings: Any) -> tuple[str, str]:
-    """(访问令牌、CSRF 的 Path, 刷新令牌的 Path)。"""
     return "/", f"{settings.cookie_path_prefix.rstrip('/')}/api/v1/auth"
 
 
@@ -76,8 +65,6 @@ def _set_session_cookies(
 ) -> None:
     root, refresh_path = _cookie_paths(settings)
     max_age = settings.refresh_days * 86400
-    # ★ 访问令牌的 Cookie 和刷新令牌活得一样久：过期的令牌照样带上来，
-    #   网关回 TOKEN_EXPIRED，前端据此刷新
     response.set_cookie(
         ACCESS_COOKIE,
         access,
@@ -121,7 +108,6 @@ async def _login(body: LoginBody, request: Request, session: Any, settings: Any)
     try:
         return await svc.login(body.account, body.password, _client_ip(request), body.tenant)
     except UCError:
-        # ★ 失败计数、锁定、登录日志必须落库：先提交再抛错（请求事务否则会回滚它们）
         await session.commit()
         raise
 
@@ -176,7 +162,7 @@ async def refresh(
     try:
         issued = await LoginService(session, settings).refresh(request.cookies.get(REFRESH_COOKIE))
     except UCError:
-        await session.commit()  # 发现被盗用时作废会话：要落库
+        await session.commit()
         raise
     _set_session_cookies(response, settings, issued.access_token, issued.refresh_token, csrf=False)
     return {"must_change_password": issued.must_change_password}
@@ -257,7 +243,6 @@ class PasswordPolicyOut(TypedDict):
 
 
 class MyProfile(UserOut):
-    #: 从根部门到所在部门
     dept_path: list[str]
 
 
@@ -302,7 +287,6 @@ async def me(principal: PrincipalDep, session: SessionDep, settings: SettingsDep
 def _password_policy(settings: Any) -> PasswordPolicyOut:
     return {
         "password_policy": PasswordPolicy(settings).text(),
-        #: 与 password_policy 同一份规则的结构化形式：前端逐条打勾用
         "password_rules": {
             "min_len": settings.password_min_len,
             "need_upper": settings.password_need_upper,

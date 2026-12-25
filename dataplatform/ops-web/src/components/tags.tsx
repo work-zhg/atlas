@@ -1,6 +1,5 @@
 "use client";
 
-/** 数据平台各页共用的状态标签和小格式 */
 import { Tag } from "antd";
 
 import type { BatchStatus, FailureKind, Run, RunStatus } from "@/lib/pipeline";
@@ -22,7 +21,6 @@ const BATCH: Record<BatchStatus, [string, string]> = {
   cancelled: ["已取消", "default"],
 };
 
-/** 失败的种类：说清楚会不会自己好、该谁处理 */
 export const FAILURE: Record<FailureKind, string> = {
   transient: "临时故障，会自动重试",
   stalled: "一直没有进展，会自动重试",
@@ -43,7 +41,6 @@ export function BatchTag({ status }: { status: BatchStatus }) {
   return <Tag color={color}>{text}</Tag>;
 }
 
-/** 用了多久：还没结束就算到现在 */
 export function elapsed(from: string | null, to: string | null): string {
   if (!from) return "—";
   const s = Math.max(0, Math.round(((to ? new Date(to).getTime() : Date.now()) - new Date(from).getTime()) / 1000));

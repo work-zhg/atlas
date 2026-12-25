@@ -35,13 +35,11 @@ down_revision: str | Sequence[str] | None = "0034_approval_execution_modes"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: (code, server, 说明)
 SEED = [
     ("sbx-strict", "sbx", "原生沙箱 strict 档：UID 1000、根只读、drop ALL、seccomp RuntimeDefault"),
     ("cli", "cli", "CLI 智能体的会话 Pod：UID 1000 只设在主容器上（egress sidecar 要 root 跑 nft）"),
     ("bench", "bench", "评测档：root、根可写，只给评测题镜像用"),
 ]
-#: 种子由系统写入，不是某个人
 SYSTEM = UUID(int=0)
 
 
@@ -89,7 +87,6 @@ def upgrade() -> None:
         sa.Column("updated_at", TS_COL, nullable=False, server_default=now_default()),
         sa.PrimaryKeyConstraint("id", name="pk_sandbox_instance"),
         sa.UniqueConstraint("sandbox_uuid", name="uk_sandbox_instance_uuid"),
-        # NULL 不参与唯一：还没回填 id 的登记可以有多个
         sa.UniqueConstraint("external_id", name="uk_sandbox_instance_external"),
     )
     op.create_index("ix_sandbox_instance_template", "sandbox_instance", ["template_uuid"])

@@ -1,23 +1,3 @@
-"""凭据 · 下发领域（c4-model/agent/credentials/code-credentials-delivery.html）。
-
-这一轮往沙箱里放什么、让 egress 带上什么、工具输出里遮掉什么。
-
-    CredentialDelivery.for_turn(thread)  每轮开始时调一次：向生效领域要这一轮生效的凭据、向凭据库要
-                                         原文，按类型分三条路排好，连同打码规则交出，再记使用记录
-    TurnCredentials                      home（SSH、文件）· env（环境变量）
-                                         · egress（令牌、账号密码）· mask（打码规则）
-    layouts.py                           SshHomeLayout · FileLayout · EnvLayout · EgressBindings
-    mask.py                              SecretMask
-    notice.py                            CredentialNotice：告诉模型有哪些凭据、怎么用（不含原文）
-    UsageLog                             credential_usage：同一条凭据的同一个版本在同一个根
-                                         会话里一行，一小时内不重复更新
-
-★ 每条路都是整份覆盖：沙箱重建、停用、删除、上一轮写到一半，下一轮都自然补齐。主体没有生效的凭据
-  时交出空的，沙箱照样整份覆盖（等于清掉上一轮的）。
-★ 评测档沙箱、本机 CLI 不调这里：调用方知道档位和运行位置。
-★ 不管怎么写进沙箱（沙箱组件按 HomeSecrets、SandboxEnv、CredentialBinding 写）。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -74,8 +54,6 @@ def _empty_home() -> HomeSecrets:
 
 @dataclass(frozen=True)
 class TurnCredentials:
-    """一轮要交给沙箱和运行时的东西。只在这一轮的内存里，不落库、不进事件。"""
-
     home: HomeSecrets = field(default_factory=_empty_home)
     env: SandboxEnv = field(default_factory=SandboxEnv)
     egress: tuple[CredentialBinding, ...] = ()
@@ -89,14 +67,10 @@ class TurnCredentials:
         return self.mask.redactor()
 
     def hint(self, *, egress: bool, masked: bool) -> str | None:
-        """交给模型的说明；没有凭据时 None。参数见 CredentialNotice.render。"""
         return self.notice.render(egress=egress, masked=masked)
 
 
 class UsageLog:
-    """credential_usage 的读写：页面上的「最近使用」和出事后查「哪些会话拿到过」都查它。"""
-
-    #: 同一行多久内不重复更新 last_at
     THROTTLE = timedelta(hours=1)
 
     def __init__(self, session: AsyncSession) -> None:
@@ -105,12 +79,11 @@ class UsageLog:
     async def touch(
         self, items: Sequence[Opened], root_thread_uuid: UUID, *, now: datetime | None = None
     ) -> None:
-        """这一轮交出去的凭据各记一次，一条语句写完；一小时内记过的不动。"""
         now = now or datetime.now(UTC)
         used = {(i.credential.credential_uuid, i.credential.version) for i in items}
         if not used:
             return
-        tenant = TenantScope.require()  # 不经 flush 的插入，租户要自己写（atlas_tenancy）
+        tenant = TenantScope.require()
         stmt = pg_insert(CredentialUsage).values(
             [
                 {
@@ -133,7 +106,6 @@ class UsageLog:
         )
 
     async def last_used(self, credential_uuids: Sequence[UUID]) -> dict[UUID, datetime]:
-        """每条凭据最近一次被取的时间（任何版本、任何会话）。"""
         if not credential_uuids:
             return {}
         rows = await self._session.execute(
@@ -156,8 +128,6 @@ class UsageLog:
 
 
 class CredentialDelivery:
-    """sessions：每轮自己开一个短事务读凭据、记使用。kms 不给就用进程里那一份。"""
-
     def __init__(
         self, sessions: async_sessionmaker[AsyncSession], *, kms: KmsClient | None = None
     ) -> None:
@@ -165,7 +135,6 @@ class CredentialDelivery:
         self._kms = kms
 
     async def for_turn(self, thread: Any) -> TurnCredentials:
-        """thread：这一轮所在的会话（db.models.Thread）。主体按文件主体算，子会话和根会话相同。"""
         async with self._sessions() as session:
             effective = await EffectiveCredentials(session).for_run(thread)
             opened = await self._open(session, effective)
@@ -177,7 +146,6 @@ class CredentialDelivery:
             turn = _arrange(opened, ssh_items, known)
             if opened:
                 try:
-                    # 记在会话树的根上：用户看得到的是它
                     await UsageLog(session).touch(opened, thread.stream_thread_id)
                     await session.commit()
                 except Exception:
@@ -201,8 +169,6 @@ class CredentialDelivery:
 def _arrange(
     opened: list[Opened], ssh_items: list[Opened], known: dict[SshEndpoint, HostKeys]
 ) -> TurnCredentials:
-    """按类型的下发方式分三条路：HOME（SSH、文件）、命令环境（环境变量）、egress（令牌、账号密码）。"""
-
     def of(route: DeliveryRoute) -> list[Opened]:
         return [
             o

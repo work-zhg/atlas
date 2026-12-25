@@ -1,8 +1,3 @@
-"""上下文管理各策略共用的小工具：取消息文本、粗估 token、发事件。
-
-刻意只依赖 langchain_core 的消息类型 —— 各策略都能脱离图单独测。
-"""
-
 from __future__ import annotations
 
 import json
@@ -16,12 +11,10 @@ from atlas_engine.kernel.tokens import weigh
 
 logger = logging.getLogger(__name__)
 
-#: 摘要回填时的前缀。重建历史（server）和构成统计都靠它认出摘要消息
 SUMMARY_PREFIX = "【以下是早期对话的摘要】\n"
 
 
 def text_of(message: BaseMessage) -> str:
-    """估算用的文本：文本块，加上工具结果块的 content、tool_use 块的 input。"""
     content = message.content
     if isinstance(content, str):
         return content
@@ -39,7 +32,6 @@ def text_of(message: BaseMessage) -> str:
 
 
 def plain_text(message: BaseMessage) -> str:
-    """只取文本块（图片等多模态块不算）—— 外置写进文件的就是这一份。"""
     content = message.content
     if isinstance(content, str):
         return content
@@ -51,7 +43,6 @@ def plain_text(message: BaseMessage) -> str:
 
 
 def estimate_tokens(messages: Sequence[BaseMessage]) -> int:
-    """粗估一批消息的 tokens。tool_use 的入参也算进来（往往是大头）。"""
     total = 0.0
     for m in messages:
         total += weigh(text_of(m))
@@ -61,10 +52,9 @@ def estimate_tokens(messages: Sequence[BaseMessage]) -> int:
 
 
 def emit(payload: dict[str, Any]) -> None:
-    """经 custom stream 发一条上下文事件（context.usage / cleared / compacted）。"""
     try:
         from langgraph.config import get_stream_writer
 
         get_stream_writer()(payload)
-    except Exception:  # 图外调用（单测）时没有 writer
+    except Exception:
         logger.debug("无 stream writer，跳过 %s 事件", payload.get("kind"))

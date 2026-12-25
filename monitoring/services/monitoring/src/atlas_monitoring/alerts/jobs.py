@@ -1,5 +1,3 @@
-"""AlertSync：定时和 Alertmanager 对一遍，核对说恢复了的。"""
-
 from __future__ import annotations
 
 import logging
@@ -25,6 +23,5 @@ class AlertSync(Job):
         try:
             await self._alerts.reconcile()
         except Unavailable as exc:
-            # 问不到就先不对：已经收到的照样核对
             logger.warning("这次没和 Alertmanager 对上：%s", exc.message)
         await self._alerts.settle()

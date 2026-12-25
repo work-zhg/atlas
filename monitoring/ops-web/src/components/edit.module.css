@@ -16,7 +16,6 @@
   gap: 16px;
 }
 
-/* antd 的输入框自己定了字体 */
 input.code,
 textarea.code {
   font-family: var(--mono);

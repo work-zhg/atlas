@@ -1,9 +1,3 @@
-"""数字员工（doc/digital-employee-design.html §3–§4）。
-
-一种用户：接入应用经开放接口创建、维护；和人一样被授权；不能登录、不进组织树（没有部门，
-部门授权落不到它身上）、不能持有用户中心的角色和「全部数据」授权、不占人员配额。
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -48,30 +42,25 @@ async def test_create_is_idempotent_and_outside_org_tree() -> None:
     assert de["user_type"] == "digital" and de["account"].startswith("dw-")
     assert len(de["account"]) == 13 and de["owner_id"] == zhang
     assert de["source_app"] == "atlas" and de["external_ref"] == "agent-1"
-    # 幂等：同一外部引用返回同一个
     again = await _create(c, "agent-1", zhang, name="改了名也一样")
     assert again.status_code == 200 and again.json()["id"] == de["id"]
     found = await c.http.get(
         "/open/v1/digital-employees", params={"external_ref": "agent-1"}, headers=H
     )
     assert found.json()["id"] == de["id"]
-    # 名字超长截断而不是失败
     long = await _create(c, "agent-2", zhang, name="🤖 " + "很长的名字" * 10)
     assert long.status_code == 201 and len(long.json()["name"]) == 32
 
-    # 用户信息：没有部门、没有直属上级
     info = (await c.http.get(f"/open/v1/users/{de['id']}", headers=H)).json()
     assert info["user_type"] == "digital" and info["dept"] is None and info["manager"] is None
     assert info["email"] is None and info["owner_id"] == zhang
 
-    # 不进组织树：部门成员、按部门选人、管理台默认列表都没有它
     members = (await c.get(f"/api/v1/depts/{root}/members", params={"include_sub": True})).json()
     assert de["id"] not in [u["id"] for u in members["items"]]
     picked = (await c.http.get("/open/v1/users", headers=H)).json()
     assert de["id"] not in [u["id"] for u in picked["items"]]
     both = (await c.http.get("/open/v1/users", params={"types": "human,digital"}, headers=H)).json()
     assert de["id"] in [u["id"] for u in both["items"]]
-    # 代码仓库按邮箱找候选、显示数字员工的所有者：列表里一次给齐
     mine = next(u for u in both["items"] if u["id"] == de["id"])
     assert mine["email"] is None and mine["owner_id"] == zhang
     owner = next(u for u in both["items"] if u["id"] == zhang)
@@ -88,7 +77,6 @@ async def test_create_is_idempotent_and_outside_org_tree() -> None:
     row = next(u for u in digital["items"] if u["id"] == de["id"])
     assert row["status"] == "active" and row["owner"]["id"] == zhang
     assert row["source_app"]["code"] == "atlas" and row["dept_id"] is None
-    # 通讯录：缺省只有人；授权选人时连数字员工一起
     d0 = (await c.get("/api/v1/directory/users", params={"q": "dw-"})).json()
     assert d0 == []
     d1 = (await c.get("/api/v1/directory/users", params={"q": "dw-", "digital": True})).json()
@@ -105,17 +93,14 @@ async def test_owner_rules_and_only_source_app_writes() -> None:
     await _app(c, "AI TeamFlow", "teamflow")
 
     de = (await _create(c, "agent-1", zhang)).json()
-    # 负责人必须是人
     r = await _create(c, "agent-x", de["id"])
     assert r.json()["code"] == "OWNER_NOT_HUMAN"
-    # 别的应用：能读，不能改
     tf = {"X-Caller-App": "teamflow"}
     assert (
         await c.http.get(f"/open/v1/digital-employees/{de['id']}", headers=tf)
     ).status_code == 200
     r = await c.http.patch(f"/open/v1/digital-employees/{de['id']}", json={"name": "x"}, headers=tf)
     assert r.status_code == 403 and r.json()["code"] == "NOT_SOURCE_APP"
-    # 来源应用：改名、换负责人、停用、启用
     r = await c.http.patch(
         f"/open/v1/digital-employees/{de['id']}",
         json={"name": "🤖 新名字", "owner_id": li},
@@ -128,7 +113,6 @@ async def test_owner_rules_and_only_source_app_writes() -> None:
     assert snap["can_access"] is False
     r = await c.http.post(f"/open/v1/digital-employees/{de['id']}/enable", headers=H)
     assert r.json()["status"] == "active"
-    # 人的 id 不是数字员工
     r = await c.http.get(f"/open/v1/digital-employees/{zhang}", headers=H)
     assert r.status_code == 404
     await c.close()
@@ -150,10 +134,8 @@ async def test_cannot_login_and_console_is_readonly() -> None:
         assert r.json()["code"] == "DIGITAL_READONLY", path
     r = await c.patch(f"/api/v1/users/{de['id']}", {"name": "改"})
     assert r.json()["code"] == "DIGITAL_READONLY"
-    # 管理台可以停用 / 启用（紧急止血）
     assert (await c.post(f"/api/v1/users/{de['id']}/disable", {})).json()["status"] == "disabled"
     assert (await c.post(f"/api/v1/users/{de['id']}/enable")).json()["status"] == "active"
-    # 不能做部门负责人、不能调入部门
     r = await c.patch(f"/api/v1/depts/{root}", {"leader_id": de["id"]})
     assert r.json()["code"] == "DIGITAL_NOT_ALLOWED"
     r = await c.post(f"/api/v1/depts/{root}/members/move-in", {"user_ids": [de["id"]]})
@@ -162,7 +144,6 @@ async def test_cannot_login_and_console_is_readonly() -> None:
 
 
 async def test_only_direct_grants_count() -> None:
-    """部门授权（含下级）落不到数字员工身上；直接授给它的才算。"""
     c = await admin_client()
     root = await root_id(c)
     zhang, _ = await make_user(c, "zhang.ming", root)
@@ -207,7 +188,6 @@ async def test_only_direct_grants_count() -> None:
     own = (await c.get(f"/api/v1/subjects/user/{de['id']}/grants")).json()
     assert len(own["own"]) == 1 and own["inherited"] == []
 
-    # 用户中心自身的角色不能授给数字员工（直接或经岗位）
     super_role = await role_id(c, "UC_SUPER")
     r = await c.post(
         "/api/v1/grants",
@@ -233,7 +213,6 @@ async def test_only_direct_grants_count() -> None:
 
 
 async def test_data_permissions() -> None:
-    """单条数据可以共享给数字员工；部门 ACL 落不到它身上；「全部数据」授权不能授给它。"""
     c = await admin_client()
     root = await root_id(c)
     zhang, _ = await make_user(c, "zhang.ming", root)
@@ -297,11 +276,9 @@ async def test_data_permissions() -> None:
         )
     ).json()
     assert [i["data_id"] for i in acc["items"]] == ["kb-1"]
-    # 持有人列表里数字员工也能显示（没有部门）
     obj = (await c.get("/api/v1/data", params={"scope": "all", "q": "HR"})).json()["items"][0]["id"]
     holders = (await c.get(f"/api/v1/data/{obj}/holders")).json()
     assert any(h["user"]["id"] == de["id"] for h in holders["items"])
-    # 一页一条：总数不变，翻得到下一个
     first, second = [
         (await c.get(f"/api/v1/data/{obj}/holders", params={"page": n, "size": 1})).json()
         for n in (1, 2)
@@ -318,7 +295,6 @@ async def test_data_permissions() -> None:
 
 
 async def test_not_counted_in_quota() -> None:
-    """人员配额只算人：数字员工不占，也不因配额满而建不出来。"""
     c = await admin_client()
     root = await root_id(c)
     zhang, _ = await make_user(c, "zhang.ming", root)
@@ -326,7 +302,7 @@ async def test_not_counted_in_quota() -> None:
     me = (await c.get("/api/v1/auth/me")).json()
     tenant = me["tenant"]["id"]
     ops = OpsClient()
-    r = await ops.patch(f"/ops/v1/tenants/{tenant}", {"max_users": 2})  # admin + zhang
+    r = await ops.patch(f"/ops/v1/tenants/{tenant}", {"max_users": 2})
     assert r.status_code == 200, r.text
     assert (await _create(c, "agent-1", zhang)).status_code == 201
     r = await c.post(

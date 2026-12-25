@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 统一登录：Atlas、TeamFlow、运营中心未登录都跳到 /uc-ui/login?next=<原页面>，登录后回去。
- *
- * - 企业：单租户部署不用填企业代码，只展示企业名；多租户记住上次的企业（显示企业名，可「更换」），只有第一次要输入。
- * - 须改密（首次登录、管理员重置后）：同一张卡片进入第二步设置新密码；刚输过的临时密码在内存里带过去。
- * - 运营中心打开了自助注册时，底部多一行「还没有企业？注册新企业」（c4-model/opscenter/design-tenant-signup.html）。
- */
 import { Icon } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Form, Input, Popover } from "antd";
@@ -31,7 +24,6 @@ export default function LoginPage() {
   const [tenant, setTenant] = useState<RememberedTenant | null>(null);
   const [step, setStep] = useState<{ me: Me; old: string } | null>(null);
   const [hasNext, setHasNext] = useState(false);
-  // 提交过程中自己处理须改密（进第二步），不要被下面的跳转抢先
   const submitting = useRef(false);
   useEffect(() => {
     setTenant(rememberedTenant());
@@ -39,12 +31,9 @@ export default function LoginPage() {
   }, []);
   const needTenant = useQuery({
     queryKey: ["tenant-required"],
-    // tenant：单租户时是那家企业（只给名称），多租户时为空
     queryFn: () => api.get("/auth/tenant-required"),
   });
-  // 运营中心关着注册（或连不上）时不显示入口
   const signup = useQuery({ queryKey: ["signup-status"], queryFn: signupApi.status, staleTime: 60_000 });
-  // 已登录但须先改密（各应用经网关拿到 401 跳来的）：直接去改密，改完回原页面
   const me = useMe();
   useEffect(() => {
     if (me.data?.must_change_password && !step && !submitting.current) router.replace(withNext("/change-password"));
@@ -90,7 +79,6 @@ export default function LoginPage() {
     );
 
   const showTenantInput = needTenant.data?.required && !tenant;
-  // 单租户：只展示企业名，不能更换
   const soleTenant = needTenant.data?.required ? null : needTenant.data?.tenant;
   return (
     <AuthCard>

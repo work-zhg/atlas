@@ -1,5 +1,3 @@
-"""模型网关测试的替身和造数：假供应商（httpx.MockTransport）、往（内存）库里登记账号、模型、线路、Key。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -25,7 +23,6 @@ TENANT_B = UUID("00000000-0000-0000-0000-00000000000b")
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
-#: 测试模型默认登记的参数：和迁移给 Claude 5 写的一样（思考按需 / 关、力度、思考正文；不收温度）
 CLAUDE_5_PARAMS: list[dict[str, Any]] = [
     {"key": "thinking", "choices": ["adaptive", "off"]},
     {"key": "effort", "choices": ["low", "medium", "high", "xhigh", "max"]},
@@ -33,14 +30,9 @@ CLAUDE_5_PARAMS: list[dict[str, Any]] = [
 ]
 
 
-# ── 假供应商的回答 ──────────────────────────────────────────────────────
-
-
 def sse(
     events: Sequence[tuple[str | None, Any]], *, delay_s: float = 0.0, status: int = 200
 ) -> Handler:
-    """一串 SSE 事件。delay_s > 0 时每段之间停一下（测保活、超时）。"""
-
     def encode(name: str | None, data: Any) -> bytes:
         text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
         return ((f"event: {name}\n" if name else "") + f"data: {text}\n\n").encode()
@@ -149,8 +141,6 @@ class Seen:
 
 
 class FakeUpstream:
-    """按主机名分派：每个主机一串回答，按顺序用，最后一个一直用下去。"""
-
     def __init__(self) -> None:
         self.script: dict[str, list[Handler]] = {}
         self.seen: list[Seen] = []
@@ -174,9 +164,6 @@ class FakeUpstream:
             )
         handler = queue.pop(0) if len(queue) > 1 else queue[0]
         return handler(request)
-
-
-# ── 造数 ────────────────────────────────────────────────────────────────
 
 
 @dataclass

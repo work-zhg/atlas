@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 监控告警 · 编辑一条告警：查什么数、多少算超、通知谁，三块在一页；右边试运行。
- * 存草稿不影响正在用的那一版，发布才生效。
- */
 import { ErrorBox, PageHead, errorText } from "@atlas/ui";
 import { App, Button, Card, ConfigProvider, Input, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -29,7 +25,6 @@ export default function Page() {
 function EditPage() {
   const id = useSearchParams().get("id");
   const config = useConfig(id);
-  // 新建时要知道有没有分析库
   const list = useConfigs("", 1);
   const q = id ? config : list;
   if (q.isLoadingError) return <ErrorBox error={q.error} onRetry={() => void q.refetch()} />;
@@ -38,7 +33,6 @@ function EditPage() {
   return <Editor key={id ?? "new"} id={id} config={id ? config.data : undefined} sqlOpen={sqlOpen} />;
 }
 
-/** 发布被拒时，后端把哪几处没填对放在 details.problems */
 function problemsOf(e: unknown): Problem[] {
   const found = (e as { details?: { problems?: Problem[] } } | null)?.details?.problems;
   return Array.isArray(found) ? found : [];
@@ -57,18 +51,15 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
   const [problems, setProblems] = useState<Problem[]>([]);
   const [result, setResult] = useState<Preview | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
-  // 新建的存过一次就有了：再存、再发布还是它，不会又建一条
   const [own, setOwn] = useState(id);
   const [busy, setBusy] = useState<"preview" | "save" | "publish" | null>(null);
 
   const change = (part: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...part }));
     setTouched(true);
-    // 换了数据来源，刚才查出来的就不是它的了
     if (part.source) setResult(null);
   };
 
-  // 没存就关页面，浏览器问一声
   useEffect(() => {
     if (!touched) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -91,7 +82,6 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     }
   };
 
-  /** 存成草稿，返回编号 */
   const store = async (): Promise<string> => {
     if (own) {
       await api!.put(`/monitoring/configs/${own}`, draft);
@@ -121,7 +111,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
       setTouched(false);
       await api!.post(`/monitoring/configs/${saved}/publish`);
       message.success("正在生效，一般一两分钟");
-      await act(async () => {}); // 只刷新列表
+      await act(async () => {});
       router.push("/configs");
     } catch (e) {
       setProblems(problemsOf(e));
@@ -169,7 +159,6 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
       />
       <div className={styles.grid}>
         <ConfigProvider componentDisabled={!owner}>
-          {/* 样式放在外层：antd 的卡片会盖掉直接加在它身上的间距和定位 */}
           <div className={styles.sections}>
             <Card size="small">
               <Input

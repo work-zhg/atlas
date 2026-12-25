@@ -1,5 +1,3 @@
-"""CliSupervisor：对真实子进程测试（代码设计 §7.4）。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -88,13 +86,12 @@ async def test_restart_replaces_the_process_without_reporting_an_exit(tmp_path: 
     assert sup.pid != old and not alive(old)
     assert sup.restarts == 1
     assert (await sup.client.new_session("/w", [], timeout=5)).startswith("fake-")
-    assert events.lost == []  # 主动终止不是意外退出
+    assert events.lost == []
     await sup.shutdown()
     assert events.lost == []
 
 
 async def test_restart_throttle(tmp_path: Path) -> None:
-    """10 分钟内最多重启 3 次；窗口滑过之后恢复（§5.6）。"""
     sup, _, clock = supervisor(tmp_path)
     await sup.boot()
     for _ in range(3):
@@ -103,7 +100,7 @@ async def test_restart_throttle(tmp_path: Path) -> None:
         await sup.restart("crash")
     assert info.value.cause == "agent_crash_loop"
     clock.advance(600)
-    await sup.restart("crash")  # 窗口滑过
+    await sup.restart("crash")
     await sup.shutdown()
 
 
@@ -125,12 +122,11 @@ async def test_backoff_grows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 
 async def test_boot_failure_is_retried_then_given_up(tmp_path: Path) -> None:
-    """版本协商不通过的 agent：按节制重试，最后放弃（预热失败也计入节制）。"""
     sup, events, _ = supervisor(tmp_path, Script(protocol_version=2))
     with pytest.raises(AgentUnavailable) as info:
         await sup.boot()
     assert info.value.cause == "agent_crash_loop"
-    assert events.lost == []  # 预热期间的退出不报告
+    assert events.lost == []
 
 
 async def test_missing_executable_is_a_boot_failure(tmp_path: Path) -> None:

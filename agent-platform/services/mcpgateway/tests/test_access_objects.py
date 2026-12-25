@@ -1,5 +1,3 @@
-"""授权的数据对象（mcp_data_object）、目录事件，以及迁移 g0004 的回填。"""
-
 from __future__ import annotations
 
 import importlib
@@ -34,7 +32,6 @@ def test_key_access_groups_tools_by_service() -> None:
     assert access.allows("crm", "anything")
     assert access.allows("jira", "search") and not access.allows("jira", "delete")
     assert access.tools_of("jira") == {"search", "create"}
-    # 服务名是另一个服务名的前缀时不串（原来按「服务名/」前缀匹配）
     assert not access.touches("crm2/") and access.touches("crm2")
     assert not access.touches("cr")
 
@@ -43,7 +40,6 @@ async def test_tool_objects_follow_grants_and_tool_deletion(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
     assert (await _crm(client, upstream_base)).status_code == 201
-    # 登记服务时授权在用户中心登记 McpServer，并记下
     assert _objects() == {(DATA_SERVER, "crm")}
 
     key = await apply_user_key(client, ALICE)
@@ -55,7 +51,6 @@ async def test_tool_objects_follow_grants_and_tool_deletion(
         (key["id"], "tools", ["get_customer"])
     ]
 
-    # 删工具 → 目录发 tools_removed → 授权删掉用户中心里的对象和登记记录
     r = await client.delete("/api/v1/services/crm/tools/get_customer", headers=as_user(ADMIN))
     assert r.status_code == 200, r.text
     assert _objects() == {(DATA_SERVER, "crm")}
@@ -81,19 +76,16 @@ async def test_mcp_refresh_drops_objects_of_removed_tools(
 async def test_register_rolls_back_when_user_center_fails(
     client: httpx.AsyncClient, perms: FakePermissions, upstream_base: str
 ) -> None:
-    """目录事件在同一个事务里同步分发：用户中心登记失败，服务就登记不上。"""
     perms.down = True
     assert (await _crm(client, upstream_base)).status_code == 503
     perms.down = False
     r = await client.get("/api/v1/services/crm", headers=as_user(ADMIN))
     assert r.status_code == 404
     assert _objects() == set()
-    # 用户中心恢复后照常登记
     assert (await _crm(client, upstream_base)).status_code == 201
 
 
 def test_g0004_backfills_data_objects() -> None:
-    """g0003 → g0004：每个服务一条 McpServer，uc_registered 的工具各一条 McpTool。"""
     module = importlib.import_module("atlas_mcpgateway.migrations.versions.g0004_data_objects")
     tenant, svc = uuid4(), uuid4()
     op = mock_alembic.run(
@@ -112,5 +104,4 @@ def test_g0004_backfills_data_objects() -> None:
         (tenant, DATA_SERVER, "jira", svc),
         (tenant, DATA_TOOL, "jira/search", svc),
     }
-    # 登记完才删旧列
     assert op.steps("mcp_tool")[-1] == "drop_column uc_registered"

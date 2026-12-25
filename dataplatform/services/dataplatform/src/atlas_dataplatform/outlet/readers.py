@@ -1,5 +1,3 @@
-"""ReaderRegistry：告诉读者「这个企业的只读连接是这个」。现在只有报表平台一个读者，以后有别的加一个实现。"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +17,6 @@ __all__ = ["ReaderConnection", "ReaderRegistry", "ReportConnections"]
 
 @dataclass(frozen=True)
 class ReaderConnection:
-    #: 企业在报表平台里看到的连接名
     name: str
     host: str
     port: int
@@ -32,16 +29,12 @@ class ReaderConnection:
 
 
 class ReaderRegistry(Protocol):
-    async def register(self, tenant_uuid: UUID, connection: ReaderConnection) -> UUID:
-        """同一个企业重复登记是覆盖，不会多出一条。返回读者那边的连接编号。"""
+    async def register(self, tenant_uuid: UUID, connection: ReaderConnection) -> UUID: ...
 
-    async def revoke(self, tenant_uuid: UUID) -> None:
-        """没登记过也算成功。"""
+    async def revoke(self, tenant_uuid: UUID) -> None: ...
 
 
 class ReportConnections:
-    """报表平台的「登记连接」接口。用单独的一把密钥签名，它只能登记和撤销，做不了别的。"""
-
     def __init__(
         self,
         base_url: str,
@@ -71,7 +64,6 @@ class ReportConnections:
         except httpx.HTTPError as exc:
             raise Unavailable("REPORT_UNREACHABLE", f"报表平台连不上：{exc}") from exc
         if response.is_error:
-            # ★ 不带请求内容：里面有密码
             raise Unavailable(
                 "REPORT_REFUSED",
                 f"报表平台没有接受（{response.status_code}）：{response.text[:300]}",

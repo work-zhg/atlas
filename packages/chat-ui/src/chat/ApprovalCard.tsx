@@ -17,7 +17,6 @@ import { useConversationReadOnly } from "./readOnly";
 
 interface Props {
   approval: PendingApproval;
-  /** run 还在等它（reducer 的 pendingApprovals 里有它）。run 走到终态后为 false */
   waiting: boolean;
 }
 
@@ -26,36 +25,20 @@ type ExecutionMode = Exclude<ApprovalMode, "plan">;
 
 interface Decided {
   decision: Decision;
-  /** 计划获批时选的执行模式 */
   mode?: ExecutionMode;
 }
 
-/**
- * 对话里的审批卡片：工具调用的确认，或规划模式提交的计划（doc/native-approval-mode-design.html）。
- *
- * ★ 在对话流里，不弹窗：审批发生在哪一步，卡片就出现在哪一步 —— 用户能看到
- *   它前面模型说了什么、在委派谁，判断才有依据。弹窗把它从上下文里摘出来，
- *   还挡住了下面正在发生的事。
- * ★ 没有等待上限：在用户做决定之前一直停在这里，系统不会替用户按拒绝处理。
- * ★ 处理完不消失：卡片留在原位显示结果，对话才是完整的记录。
- * ★ 展示调用参数（设计 §8）：用户只看工具名没法判断批不批 —— 派活要看到完整任务书，
- *   执行命令要看到命令本身。长内容（写文件的整段内容）折叠起来，不把对话撑长。
- */
 export function ApprovalCard({ approval, waiting }: Props) {
   const vocab = useToolSteps();
   const readOnly = useConversationReadOnly();
   const decide = useDecideApproval();
   const [decided, setDecided] = useState<Decided | null>(null);
   const [feedback, setFeedback] = useState("");
-  // ★ 以库为准：事件回放只说明「曾经要求过审批」。刷新后首连回放会把早已处理
-  //   过的 approval.required 再送来一遍，只凭它就会出现一张还能点的旧卡片。
   const stillPending = useApprovalStillPending(
     waiting && !decided ? approval.runId : undefined,
     approval.approvalId,
   );
-  // 查库失败时宁可让用户能点：藏掉一个真在等的审批，run 就一直停在那里
   const pending = waiting && !decided && (stillPending.data === true || stillPending.isError);
-  // 只读：看得到在等，但不能替人决定
   const canDecide = pending && !readOnly;
   const closedElsewhere = waiting && !decided && stillPending.isSuccess && !stillPending.data;
   const isPlan = approval.kind === "plan";
@@ -72,10 +55,8 @@ export function ApprovalCard({ approval, waiting }: Props) {
         feedback: decision === "rejected" && reason ? reason : undefined,
       },
       {
-        // ★ 只有提交成功才算已决策：网络失败时按钮要留着，用户才能重试
         onSuccess: () => setDecided({ decision, mode }),
         onError: (err) => {
-          // 409 = 已在别处处理过（另一个标签页、或这一轮已经结束）
           if (err instanceof ApiError && err.status === 409) void stillPending.refetch();
         },
       },
@@ -138,7 +119,6 @@ export function ApprovalCard({ approval, waiting }: Props) {
               approval.executionModes.map((mode) => (
                 <Button
                   key={mode}
-                  // 按严格程度排（手动在前），最右边那个是主按钮 —— antd 惯例
                   type={mode === approval.executionModes.at(-1) ? "primary" : "default"}
                   loading={decide.isPending}
                   onClick={() => submit("approved", mode as ExecutionMode)}
@@ -177,16 +157,11 @@ function text(a: Record<string, unknown>, key: string): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
-/** 规划模式提交的计划（exit_plan_mode 的 plan 参数，Markdown） */
 function PlanView({ args }: { args: unknown }) {
   const plan = text(asRecord(args), "plan") ?? "";
   return <Markdown className={`${styles.prose} ${styles.approvalPlan}`}>{plan}</Markdown>;
 }
 
-/**
- * 按工具渲染调用参数。工具名就是 kernel 注册的名字（kernel/middleware 与 sandbox）；
- * 认不出的工具（MCP、acp 的 CLI 工具）显示格式化的 JSON。
- */
 function ArgsView({ name, args }: { name: string; args: unknown }) {
   const a = asRecord(args);
   const path = text(a, "file_path");

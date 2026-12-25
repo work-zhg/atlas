@@ -1,8 +1,3 @@
-"""组合根：两个进程共用的东西在这里装一遍。服务（serve）和执行器（worker）用的是同一份，各取各的。
-
-★ 领域之间的扩展点在这里接：调度、执行要知道哪些企业已经关闭，由企业发布库提供。
-"""
-
 from __future__ import annotations
 
 import socket
@@ -44,8 +39,6 @@ WAREHOUSE_EVERY_S = 300
 
 
 class WarehouseSettingsJob(Job):
-    """★ 不放在服务启动里：分析库连不上时服务照样要起得来，运维页面上才看得到出了什么事。"""
-
     type = "dataplatform.warehouse-settings"
     description = "把资源组（报表、加工各分多少算力）和语句黑名单对一遍"
 
@@ -98,7 +91,6 @@ class DataPlatform:
         reader: SourceReader | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> DataPlatform:
-        """sessions 之后的都可注入（测试）。"""
         sessions = sessions or get_sessionmaker()
         kms = kms or KmsClient.http(settings.kms_url, caller=settings.kms_caller)
         accounts = AccountStore(sessions, kms, kms_key=settings.kms_key)
@@ -170,10 +162,7 @@ class DataPlatform:
     def today(self) -> date:
         return self.calendar.biz_date(self.clock())
 
-    # ───────────────────────────── 服务
-
     async def prepare(self) -> None:
-        """服务启动时：装载加工定义（不合规就不启动）。"""
         await self.catalog.load_repo()
 
     def register_service_jobs(self) -> None:
@@ -200,8 +189,6 @@ class DataPlatform:
             jitter=60,
         )
 
-    # ───────────────────────────── 执行器
-
     def _pods(self, kube: KubeNamespace) -> SyncPods:
         s = self.settings
         return SyncPods(kube, lambda: PodTemplate(s.sync_image, s.sync_memory_mb))
@@ -223,7 +210,6 @@ class DataPlatform:
         s = self.settings
         return Worker(
             self.sessions,
-            # Pod 名：运维页面上看得出是谁在跑
             name=socket.gethostname(),
             slots=s.worker_slots,
             catalog=self.catalog,

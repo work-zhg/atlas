@@ -75,7 +75,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 有数字员工时回不去：email / dept_uuid 恢复 NOT NULL 会失败 —— 先删掉它们
     op.execute(
         "DELETE FROM uc_grant WHERE user_uuid IN (SELECT uuid FROM uc_user WHERE user_type = 'digital')"
     )

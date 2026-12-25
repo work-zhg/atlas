@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 权限 › 角色：全部应用的角色集中在这里 —— 左边按应用分组（可筛选应用），右边看 / 改一个角色。
- * ?app=<应用 id> 预先筛好（应用详情「操作」页签跳过来时带）。
- */
 import { ErrorBox, Icon, PageHead } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Empty, Select, Spin, Tag } from "antd";
@@ -34,7 +30,6 @@ function RolesInner() {
   const [sel, setSel] = useState<string>();
   const [form, setForm] = useState<{ open: boolean; mode?: "new" | "edit" | "copy" }>({ open: false });
   const all = useAllRoles();
-  // 新建角色时选应用：全部应用（还没有角色的也要能选）
   const apps = useQuery({ queryKey: ["apps"], queryFn: () => api.get("/apps") });
   const groups = (all.data ?? []).filter((g) => !appFilter || g.app.id === appFilter);
   const roles = groups.flatMap((g) => g.roles.map((role) => ({ role, app: g.app })));

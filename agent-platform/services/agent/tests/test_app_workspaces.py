@@ -1,13 +1,3 @@
-"""按权限主体分的工作空间与沙箱、应用工作空间（sandbox/design-workspace-subject.html）。
-
-布局       应用工作空间在相对路径里是保留段 space/：对象存储 {应用}/{编号}/，沙箱 /space
-沙箱       以数字员工为权限一棵会话树一个沙箱（原生不给共享键、会话 Pod 的键带根会话），挂 /space；
-           配额按主体种类分开
-接口       应用按编号申请（幂等）、读写文件、释放；只认登记它的应用
-会话       建会话时定文件主体（数字员工）、挂空间；有使用权的人能看、能停；开新一轮只认建会话的
-           应用；空间释放后开新一轮 410
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
@@ -50,9 +40,6 @@ SPEC = {"system_prompt": "p", "model": {"model": "claude-opus-5"}, "tool_names":
 TEXT = {"content": [{"type": "text", "text": "hi"}]}
 
 
-# ──────────────────────────────────────────────── 布局与路径关卡（纯计算）
-
-
 def _space_layout() -> WorkspaceLayout:
     return WorkspaceLayout.of("de", "t", "workspace", space=app_space_prefix("teamflow", "s1"))
 
@@ -63,16 +50,13 @@ def test_space_is_a_reserved_segment_mapped_to_its_own_prefix() -> None:
     assert layout.atlas_dir == "space/.atlas/t"
     assert layout.key("space/编码/变更.patch") == "teamflow/s1/编码/变更.patch"
     assert layout.real("space/编码/变更.patch") == "/space/编码/变更.patch"
-    # 主体前缀下的照旧（技能、home 都在数字员工名下）
     assert layout.key("skills/a/1/SKILL.md") == "de/skills/a/1/SKILL.md"
     assert layout.real("home/.claude") == "/data/home/.claude"
-    # 反算
     assert layout.rel_of_key("teamflow/s1/编码/x") == "space/编码/x"
     assert layout.rel_of_key("de/skills/a/1/x") == "skills/a/1/x"
     assert layout.rel_of_real("/space/编码/x") == "space/编码/x"
     assert layout.rel_of_real("/space") == "space"
     assert layout.rel_of_real("/data/skills/a/1/x") == "skills/a/1/x"
-    # 没用应用工作空间的会话：space 不是保留段，就是 files/ 下的普通名字
     plain = WorkspaceLayout.of("u", "t", "workspace")
     assert plain.key("space/x") == "u/space/x" and plain.real("space/x") == "/data/space/x"
 
@@ -84,13 +68,9 @@ def test_path_gate_confines_space_sessions_to_the_space_and_skills() -> None:
     assert gate.resolve("/data/skills/a/1/SKILL.md").rel == "skills/a/1/SKILL.md"
     assert gate.shown("space/编码/变更.patch") == "编码/变更.patch"
     assert gate.shown("skills/a/1/SKILL.md") == "/data/skills/a/1/SKILL.md"
-    # 数字员工自己的 files/ 不在这个会话能用的根里；越出空间的也不行
     for bad in ("/data/files/workspace/x", "/space/../files/x", "../x", "/space"):
         with pytest.raises(PathEscape):
             gate.resolve(bad)
-
-
-# ──────────────────────────────────────────────── 沙箱：共享、挂载、配额
 
 
 def _native() -> NativeSandboxKind:
@@ -110,7 +90,6 @@ def test_digital_employee_sessions_get_their_own_sandbox_with_the_space_mounted(
     mounts = {v.mount_path: v.sub_path for v in spec.volumes}
     assert mounts == {"/data": str(agent.user_uuid), "/space": "teamflow/s1"}
     assert agent.biz().subject is Subject.AGENT
-    # 按人共享的沙箱只挂 /data
     plain = kind.build(NativeRequest(SandboxSpec(), person), person.biz())
     assert [v.mount_path for v in plain.volumes] == ["/data"]
 
@@ -132,7 +111,7 @@ def test_cli_pods_of_a_digital_employee_are_shared_only_within_one_session_tree(
     b = kind.share(PodRequest(**base, tree=tree_b))
     assert len({person.key, a.key, b.key}) == 3
     req = PodRequest(**base, tree=tree_a, space="teamflow/s1")
-    assert kind.share(req).key == a.key  # 同一棵树的子会话共用
+    assert kind.share(req).key == a.key
     assert [v.mount_path for v in kind._volumes(req.layout)] == ["/data", "/space"]
     assert req.layout.workdir == "/space"
 
@@ -146,12 +125,9 @@ def test_quota_is_configured_per_subject_kind() -> None:
     quota = QuotaPolicy(3, agent_limit=10)
     with pytest.raises(QuotaExceeded):
         quota.admit(account)
-    quota.admit(account, Subject.AGENT)  # 数字员工的上限另配
+    quota.admit(account, Subject.AGENT)
     with pytest.raises(QuotaExceeded):
-        QuotaPolicy(3).admit(account, Subject.AGENT)  # 没另配就和人一样
-
-
-# ──────────────────────────────────────────────── 接口（moto 内存桶 + 内存库）
+        QuotaPolicy(3).admit(account, Subject.AGENT)
 
 
 class _NoopExecutor:
@@ -232,7 +208,6 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         personal = await _agent(gw_li, auth_subject="user")
         fake.share("AtlasAgent", de_agent, zhou, "READ")
 
-        # ── 申请：按编号幂等；别的应用、网关来的用不了
         r = await tf_li.post("/v1/app-workspaces", json={"space_uuid": space, "title": "F-1001"})
         assert r.status_code == 201, r.text
         assert r.json()["app_code"] == "teamflow"
@@ -244,7 +219,6 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         assert (await bench.get(f"/v1/app-workspaces/{space}/files")).status_code == 404
         assert (await gw_li.get(f"/v1/app-workspaces/{space}/files")).status_code == 404
 
-        # ── 文件：直连对象存储，目录 teamflow/{编号}/
         r = await tf_li.put(
             f"/v1/app-workspaces/{space}/files", params={"path": "资料/现状.md"}, content=b"# x"
         )
@@ -269,7 +243,6 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         )
         assert bad.status_code == 400
 
-        # ── 建会话：只给以数字员工为权限的智能体，只有登记它的应用能指定
         body = {"agent_id": personal, "title": "编码", "app_workspace": space}
         assert (await tf_li.post("/v1/threads", json=body)).status_code == 409
         body["agent_id"] = de_agent
@@ -285,12 +258,10 @@ async def test_app_workspace_files_and_digital_employee_sessions(
             assert str(thread.created_by_uuid) == li
             assert thread.space_prefix == f"teamflow/{space}"
 
-        # ── 看：有使用权的人从网关也能看（会话的文件就是空间里的），没有的看不到
         files = (await gw_zhou.get(f"/v1/threads/{tid}/files")).json()
         assert [f["path"] for f in files["data"]] == ["资料/现状.md"]
         assert (await gw_chen.get(f"/v1/threads/{tid}")).status_code == 404
 
-        # ── 开新一轮只认 TeamFlow；停止前端直连
         assert (await gw_zhou.post(f"/v1/threads/{tid}/runs", json=TEXT)).status_code == 403
         r = await tf_zhou.post(f"/v1/threads/{tid}/runs", json=TEXT)
         assert r.status_code == 202, r.text
@@ -298,7 +269,6 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         assert (await gw_zhou.post(f"/v1/runs/{run_id}/cancel")).status_code == 200
         assert (await gw_chen.post(f"/v1/runs/{run_id}/cancel")).status_code == 404
 
-        # ── 释放：删目录；之后开新一轮、读写都报已释放（不回落到别处）
         assert (await tf_li.delete(f"/v1/app-workspaces/{space}")).status_code == 204
         assert (await tf_li.delete(f"/v1/app-workspaces/{space}")).status_code == 204
         assert "Contents" not in oss.list_objects_v2(Bucket=BUCKET, Prefix=f"teamflow/{space}/")
@@ -312,7 +282,6 @@ async def test_app_workspace_files_and_digital_employee_sessions(
 async def test_only_apps_can_attach_platform_services_to_their_sessions(
     app: Any, fake_user_center: FakeUC
 ) -> None:
-    """应用给自己的会话带上自己的工具；人直接建的不行；子会话没有（应用不认识子会话的号）。"""
     li = fake_user_center.add("li", ["chat:use", "agent:create"])
     async with _client(app, li, "teamflow") as tf, _client(app, li) as gw:
         body = {"agent_id": await _agent(gw, auth_subject="agent"), "title": "编码"}
@@ -345,7 +314,6 @@ async def test_only_apps_can_attach_platform_services_to_their_sessions(
 async def test_personal_sessions_keep_files_under_the_creator(
     app: Any, fake_user_center: FakeUC
 ) -> None:
-    """以人为权限：文件主体是创建人，别人用同一个智能体看不到。"""
     fake = fake_user_center
     li = fake.add("li", ["chat:use", "agent:create"])
     zhou = fake.add("zhou", ["chat:use"])
@@ -362,7 +330,6 @@ async def test_personal_sessions_keep_files_under_the_creator(
 
 
 async def test_release_several_spaces_at_once(app: Any, oss: Any, fake_user_center: FakeUC) -> None:
-    """应用删租户时一次释放几个：释放过的、没有的、别的应用的跳过，目录删干净。"""
     li = fake_user_center.add("li", ["chat:use"])
     mine, foreign = [str(uuid4()) for _ in range(3)], str(uuid4())
     async with _client(app, li, "teamflow") as tf, _client(app, li, "bench") as bench:

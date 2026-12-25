@@ -1,15 +1,3 @@
-"""系统参数（c4-model/report/code-ops.html 的 ReportSettings）：用 atlas_appconfig 声明成系统一档，
-运营人员在运营中心改（/ops/v1/configs）。
-
-★ 进程里留几秒（ParamSource.ttl_s），同一时刻只读一次库：取数请求已经占着一个数据库连接，
-  每个请求再另开一个连接读参数，并发一高连接池就被占满、互相等（12-14 实测 22 个并发卡 30 秒）。
-  改了参数几秒内生效。
-
-★ 每个分析库可以在自己的设置里把超时、
-  同时查询数设得更严（connections/model.py 的 QueryLimits.clamp），
-  不能更松。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -71,7 +59,6 @@ SCHEMA_DUE_MINUTES = ConfigKey(
     description="每个数据集多久和分析库核对一次表结构（分钟）",
 )
 
-#: ParamSource 按请求读的
 _SOURCE_KEYS = [
     ROW_LIMIT,
     DEFAULT_TIMEOUT_S,
@@ -82,8 +69,6 @@ _SOURCE_KEYS = [
     ALLOWED_NETWORKS,
     SCHEMA_DUE_MINUTES,
 ]
-#: 本服务在应用配置库里登记的全部 key（系统参数，只有运营中心能改）：
-#: 加上 settings.py 的 param 字段（LiveParams 刷新）
 CONFIG_KEYS = [*_SOURCE_KEYS, *param_keys(ReportSettings)]
 
 
@@ -100,12 +85,6 @@ class Params:
 
 
 class ParamSource:
-    """取全部系统参数。fixed 给了就不读库（测试）。
-
-    读到的值留 ttl_s 秒；过期后第一个来的人去读，同时来的人等他的结果（一个进程同一时刻最多
-    一个连接在读参数）。
-    """
-
     def __init__(
         self, config: AppConfig | None, *, fixed: Params | None = None, ttl_s: float = 5.0
     ) -> None:

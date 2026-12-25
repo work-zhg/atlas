@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 密钥详情 · 调用方：谁能对这把密钥做什么。直接输入编码（= X-Caller-App）加上、勾操作，改完底部出保存条。
- * 保存 = 按差异逐条加、去，每条记审计；去掉立刻生效（KMS 每次查库），应用缓存里已解出来的最多还能用 5 分钟。
- * 近 24 小时不在调用方里、来调被拒的（例如评测脚本 bench）：页签顶部一条红色横幅，给「看审计」入口。
- */
 import { ErrorBox, Icon } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button } from "antd";

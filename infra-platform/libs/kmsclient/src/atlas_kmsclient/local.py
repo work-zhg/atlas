@@ -1,15 +1,3 @@
-"""LocalKms：进程内的 KMS，给应用的测试用（c4-model/kms/code-client.html）。
-
-和 KMS 同样的密文格式（kms:v1:<编码>:<版本>:<正文>）、同样的失败种类，不连网络；
-材料是进程内的随机数，
-进程退出就没了。第一次用到某个编码时自动建密钥，不用先登记。
-
-    kms = KmsClient(LocalKms())
-    ct = await kms.encrypt("mcp.upstream", "token")
-
-测试里要显式换成它：不该依赖一个在跑的 KMS，也不该因为读到 .env 里的地址去连真服务。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -26,35 +14,25 @@ __all__ = ["LocalKms"]
 
 _PREFIX = "kms:v1"
 _CODE = re.compile(r"^[a-z][a-z0-9]*([.-][a-z0-9]+)*$")
-#: KMS 直接加解密的明文上限；超过的用 seal / open
 MAX_PLAINTEXT = 32 * 1024
 
 
 class LocalKms:
     def __init__(self) -> None:
-        #: 编码 → 各版本的材料（下标 0 是 v1）；最后一个是主版本
         self._keys: dict[str, list[bytes]] = {}
         self._disabled: set[tuple[str, int]] = set()
-        #: 每次调用记一条（操作，编码；批量的记条数）：测试用它断言缓存命中时没有再问 KMS、
-        #: 多条只问一次
         self.calls: list[tuple[str, str]] = []
 
-    # ── 测试控制
-
     def rotate(self, code: str) -> int:
-        """生成新版本当主版本，返回新版本号。旧版本照样能解（换新用）。"""
         versions = self._keys.setdefault(_check_code(code), [])
         versions.append(AESGCM.generate_key(bit_length=256))
         return len(versions)
 
     def disable(self, code: str, version: int) -> None:
-        """停用一个版本：之后用它的解密、换新都被拒（DENIED）。"""
         self._disabled.add((code, version))
 
     def enable(self, code: str, version: int) -> None:
         self._disabled.discard((code, version))
-
-    # ── KmsApi
 
     async def encrypt(self, code: str, plaintext: bytes) -> str:
         self.calls.append(("encrypt", code))
@@ -89,8 +67,6 @@ class LocalKms:
         self.calls.append(("data_key", code))
         plain = AESGCM.generate_key(bit_length=256)
         return plain, self._seal(code, plain)
-
-    # ── 内部
 
     def _rewrap(self, ciphertext: str) -> str:
         code, version, body = _parse(ciphertext)

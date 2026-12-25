@@ -1,10 +1,3 @@
-"""AI TeamFlow 的入口与运维命令。
-
-python -m atlas_teamflow serve      起 HTTP 服务（默认 :8040；内嵌投递器和通知器）
-python -m atlas_teamflow migrate    升级 TeamFlow 库（本服务的表 + 运营接口库、应用配置的表）
-python -m atlas_teamflow params | config | openapi    见 atlas_servicekit/service.py
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

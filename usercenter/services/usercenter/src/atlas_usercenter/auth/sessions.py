@@ -1,5 +1,3 @@
-"""登录会话的读写（uc_session）：只有这里碰这张表。实现人员与组织的 SessionRevoker。"""
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -20,7 +18,6 @@ class SessionStore:
         self.session = session
 
     async def open(self, user_uuid: UUID, ip: str | None, days: int) -> tuple[Session, str]:
-        """建一个会话 → (会话, 刷新令牌明文)。到期从现在算起，之后轮换不延长。"""
         raw = new_token()
         sess = Session(
             token_hash=hash_token(raw),
@@ -33,7 +30,6 @@ class SessionStore:
         return sess, raw
 
     async def by_token(self, digest: str) -> Session | None:
-        """按刷新令牌找：当前的，或轮换前的那一个。"""
         return await self.session.scalar(
             select(Session).where(
                 or_(Session.token_hash == digest, Session.prev_token_hash == digest)

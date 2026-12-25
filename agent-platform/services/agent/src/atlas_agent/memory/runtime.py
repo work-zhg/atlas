@@ -1,33 +1,3 @@
-"""Atlas 怎么取、怎么在对话中存（doc/memory-design.html §4.1、§4.4、§5）。
-
-    MemoryRuntime   进程级：登记实例归属、读写会话的记忆状态（thread_memory）、为一轮组装 MemoryTurn
-    MemoryTurn      一轮（一段 run）：常驻块、更新提示、load_memory / save_memory / forget_memory
-
-## 常驻块与快照（§5.2、§5.3）
-
-常驻块放在系统提示词里，按会话存成快照，只在缓存本来就会失效、或者用户明确做了操作时重建：
-
-    还没有快照 / 会话发生过压缩 / 距上次回复超过缓存有效期 / 用户在管理界面操作过（epoch 变了）
-
-重建时比对版本号：没变的常驻主题沿用快照里的条目，变了的才重新拉取。续跑段（resume）
-永不重建 —— 同一个 run 的系统提示词必须前后一致。Agent 在本会话里写入不触发重建。
-
-## 版本表（§5.5）
-
-known[作用域][主题] = Agent 在上下文里看到的内容（常驻块 + 对话历史里的加载、写入结果）是哪个
-版本。和服务端的当前版本比：
-
-    Run 开始       列主题目录。不是刷新时机时，在请求末尾附一条「哪些主题有更新」
-                   （只列主题，不带内容）
-    加载主题       版本一致 → 只说「已在上下文中，没有变化」；不一致 → 返回全部条目并记下版本
-    保存记忆       版本不一致（或没看过）→ 不写入，先把最新条目返回给 Agent，由它重新判断（§4.4）
-    写入之后       写入前的版本等于已知版本 → 已知版本推进到写入后；否则保持原值（中间有别人写过）
-
-★ 记忆**绝不能成为会话的硬依赖**：登记、列目录失败时本轮不用记忆（不加载、不写入），对话照常。
-★ 关联主键由会话确定（会话所属用户），工具参数里没有这一项（§4.8）。
-★ SubAgent 只读：有常驻块和 load_memory，没有写入工具（§4.8）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -82,7 +52,6 @@ LOAD_MEMORY_TOOL = "load_memory"
 SAVE_MEMORY_TOOL = "save_memory"
 FORGET_MEMORY_TOOL = "forget_memory"
 
-#: 条目的来源标签（§6.3）：可信度从高到低 用户亲自 → Agent 写入 → 会话后补记
 SOURCE_USER = "user"
 SOURCE_AGENT = "agent"
 SOURCE_BACKFILL = "backfill"
@@ -91,8 +60,6 @@ T = TypeVar("T")
 
 
 class _Known:
-    """{作用域: {主题: 版本}} 的小包装。"""
-
     def __init__(self, raw: dict[str, Any] | None = None) -> None:
         self.data: dict[str, dict[str, int]] = {
             str(s): {str(c): int(v) for c, v in (codes or {}).items()}
@@ -116,8 +83,6 @@ class _Known:
 
 
 class MemoryRuntime:
-    """进程级。构造便宜（只持有客户端与会话工厂），但仍随执行器建一个复用。"""
-
     def __init__(
         self,
         settings: Settings,
@@ -128,10 +93,7 @@ class MemoryRuntime:
         self.sessionmaker = sessionmaker
         self.client = client
 
-    # ── 作用域
-
     def scopes_for(self, owner: UUID) -> list[ScopeRef]:
-        """本会话用到的作用域实例。本期只用「用户」（§4.1；「用户项目」等 Q1 定了项目再接）。"""
         return [
             ScopeRef(
                 name="user",
@@ -144,15 +106,12 @@ class MemoryRuntime:
     def user_scope(self, owner: UUID) -> ScopeRef:
         return self.scopes_for(owner)[0]
 
-    # ── 登记归属（§3.7、§4.1）
-
     async def register(self, owner: UUID) -> None:
         # 逐个：记忆作用域目前只有「用户」一个
         for scope in self.scopes_for(owner):
             await self.client.register(scope, owner=owner)
 
     async def register_thread(self, thread_id: UUID, owner: UUID) -> bool:
-        """建会话时登记本会话用到的实例。失败不阻塞会话（返回 False，下个 Run 开始时再登记）。"""
         try:
             await self.register(owner)
         except (MemoryUnavailable, MemoryRejected) as exc:
@@ -162,7 +121,6 @@ class MemoryRuntime:
         return True
 
     async def call(self, owner: UUID, fn: Callable[[], Awaitable[T]]) -> T:
-        """调记忆服务；实例还没登记（或被整个删除过）就先登记再试一次。"""
         try:
             return await fn()
         except MemoryRejected as exc:
@@ -170,8 +128,6 @@ class MemoryRuntime:
                 raise
         await self.register(owner)
         return await fn()
-
-    # ── 状态
 
     async def state(self, thread_id: UUID) -> ThreadMemory | None:
         async with self.sessionmaker() as session:
@@ -188,10 +144,6 @@ class MemoryRuntime:
     async def _upsert(
         self, model: Any, where: Any, values: dict[str, Any], *, insert: dict[str, Any]
     ) -> None:
-        """先改、改不到再插；并发插入撞了主键就再改一次。
-
-        ★ 不用 PG 的 ON CONFLICT：Atlas 的库要兼容 MySQL（db/models.py 的约定）。
-        """
         async with self.sessionmaker() as session:
             result = await session.execute(update(model).where(where).values(**values))
             if affected(result):
@@ -210,7 +162,6 @@ class MemoryRuntime:
         await self.update_state(thread_id, known=known)
 
     async def user_setting(self, user_id: UUID) -> tuple[bool, int]:
-        """(是否暂停写入, 管理操作计数)。"""
         async with self.sessionmaker() as session:
             row = await fetch_one(
                 session, MemoryUserSetting, MemoryUserSetting.user_uuid == user_id
@@ -218,7 +169,6 @@ class MemoryRuntime:
         return (row.paused, row.epoch) if row is not None else (False, 0)
 
     async def bump_epoch(self, user_id: UUID) -> None:
-        """用户在管理界面做了影响记忆的操作：各会话的常驻块在下一轮刷新（§5.3）。"""
         await self._upsert(
             MemoryUserSetting,
             MemoryUserSetting.user_uuid == user_id,
@@ -227,15 +177,12 @@ class MemoryRuntime:
         )
 
     async def set_paused(self, user_id: UUID, paused: bool) -> None:
-        """暂停 / 恢复两条写入路径（§7）。已有记忆照常常驻、照常可以加载。"""
         await self._upsert(
             MemoryUserSetting,
             MemoryUserSetting.user_uuid == user_id,
             {"paused": paused},
             insert={"user_uuid": user_id, "paused": paused},
         )
-
-    # ── 一轮
 
     async def turn(
         self,
@@ -248,10 +195,6 @@ class MemoryRuntime:
         occurred_at: datetime | None,
         compact_count: int = 0,
     ) -> MemoryTurn | None:
-        """为这一段 run 组装记忆。会话关了记忆、或记忆服务不可用时返回 None（本轮不用记忆）。
-
-        compact_count：会话压缩过几次（thread_context）。变了就重建常驻快照（§5.3）。
-        """
         if thread.memory == "off":
             return None
         owner = thread.created_by_uuid
@@ -358,7 +301,6 @@ class MemoryRuntime:
         reason: str,
         compact_count: int,
     ) -> tuple[dict[str, Any], _Known]:
-        """重建常驻块。没变的常驻主题沿用快照里的条目，变了的才重新拉取。"""
         owner = thread.created_by_uuid
         budget = self.settings.memory_resident_budget_chars
         old_resident = dict(old.get("resident") or {})
@@ -375,13 +317,12 @@ class MemoryRuntime:
                 for code, item in dict(old_resident.get(scope.name) or {}).items()
                 if versions.get(code) == int(item.get("version", -1))
             }
-            # ★ 变了的主题一次取完：压缩、换会话时是全部常驻主题，不能一个主题一次请求
             changed = [t.code for t in resident if t.code not in contents]
             contents |= await self.client.load_many(scope, changed, as_user=owner)
             for topic in resident:
                 entries = contents.get(topic.code)
                 if entries is None:
-                    continue  # 列目录之后刚被删除、拆分：这次不带，目录变了下次会重建
+                    continue
                 size = sum(len(e.content) for e in entries)
                 if size > budget:
                     demoted.add(topic.code)
@@ -397,8 +338,6 @@ class MemoryRuntime:
             }
             sections.append((scope, catalogs[scope.name], shown, demoted))
 
-        # 已知版本：压缩（或首次）之后，对话历史里的加载结果都没了，只剩常驻块；否则保留
-        # 历史里加载过的主题，去掉已经不存在的
         fresh = _Known() if reason in ("initial", "compaction") else known
         for scope in scopes:
             current = {t.code for t in catalogs[scope.name]}
@@ -417,9 +356,6 @@ class MemoryRuntime:
             "built_at": datetime.now(UTC).isoformat(),
         }
         return snapshot, fresh
-
-
-# ───────────────────────────── 一轮
 
 
 class _LoadArgs(BaseModel):
@@ -459,18 +395,13 @@ class MemoryTurn:
     owner: UUID
     run_id: UUID
     scopes: list[ScopeRef]
-    #: Run 开始时的主题目录
     catalogs: dict[str, list[MemoryTopic]]
-    #: 常驻块里的主题目录 {作用域: {主题: 版本}}
     snapshot_catalog: dict[str, dict[str, int]]
     known: _Known
-    #: 放进系统提示词的文本（常驻块 + 写入指引）
     block: str
     writable: bool
-    #: 写入时间：这一轮用户发话的时间（§6.4）
     occurred_at: datetime
     writes: int = 0
-    #: 服务端的最新版本（Run 开始时的目录，加上本轮加载、写入的结果）
     server: _Known = field(default_factory=_Known)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -479,10 +410,7 @@ class MemoryTurn:
             for t in topics:
                 self.server.set(name, t.code, t.version)
 
-    # ── 更新提示（§5.5）
-
     def reminders(self) -> list[tuple[str, str]]:
-        """每次调模型时取一次：Agent 重新加载过的主题不再列出。"""
         lines: list[str] = []
         for scope in self.scopes:
             current = {t.code for t in self.catalogs.get(scope.name, [])}
@@ -498,8 +426,6 @@ class MemoryTurn:
             for code in sorted((known | snap) - current):
                 lines.append(f"{scope.label} · {code}：已拆分或删除")
         return [("memory_updates", render_updates(lines))] if lines else []
-
-    # ── 工具
 
     def tools(self) -> list[ToolSpec]:
         out = [
@@ -552,7 +478,6 @@ class MemoryTurn:
         await self.runtime.save_known(self.thread_id, self.known.to_json())
 
     async def _apply(self, scope: ScopeRef, changed: list[dict[str, Any]]) -> None:
-        """写入结果的版本号：写入前 = 已知 → 已知推进到写入后；否则保持原值（中间有别人写过）。"""
         dirty = False
         for c in changed:
             code = str(c["topic"])
@@ -650,7 +575,6 @@ class MemoryTurn:
                     await self._remember(ref.name, found.code, found.version)
                 self.server.set(ref.name, found.code, found.version)
                 if self.known.get(ref.name, found.code) != found.version:
-                    # §4.4：写之前必须看过目标主题的最新内容
                     await self._remember(ref.name, found.code, found.version)
                     return (
                         "这次没有保存：写入前要先看过该主题的最新内容（本会话还没看过，或之后有更新）。"
@@ -774,8 +698,6 @@ def _conflicts(result: dict[str, Any]) -> str:
 def _with_artifact(
     call: Callable[..., Awaitable[tuple[str, dict[str, Any] | None]]],
 ) -> Callable[..., Awaitable[ToolResult]]:
-    """(给模型的文本, 给事件的 artifact) → ToolResult。"""
-
     async def wrapped(**arguments: Any) -> ToolResult:
         text, artifact = await call(**arguments)
         return ToolResult(content=text, artifact=artifact)

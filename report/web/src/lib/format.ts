@@ -1,14 +1,3 @@
-/**
- * 数值格式（概要设计 §4.3、§6）：数据集只说指标是什么数（整数 / 小数 / 百分比），怎么显示在图表里定。
- *
- *   整数     60,340
- *   小数     过万用万、过亿用亿：3.58 亿、7,037 万、5,931
- *   百分比   存的是 0.29 这样的小数 → 29.2%
- *   容量     存的是字节数，按 1024 进位：201326592 → 192 MB
- *
- * short = 坐标轴刻度、图上的数字：小数最多 1 位，大数自动换成万 / 亿（整数换了单位也留 1 位：1.2 亿、
- * 1 亿，都取整的话相邻刻度会变成同一个数）。不到 1 的按大小多留几位（0.02、0.04），也是同一个道理。
- */
 import type { DataType, MetricProps, NumberFormat } from "./types";
 
 export const UNIT_TEXT: [NonNullable<NumberFormat["unit"]>, string][] = [
@@ -49,10 +38,8 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
   const a = Math.abs(n);
   if (f.type === "bytes") {
     let i = a < 1 ? 0 : Math.min(BYTE_UNITS.length - 1, Math.floor(Math.log2(a) / 10));
-    // 差一点到 1 GB 的，四舍五入后是 1024 MB：写成 1 GB
     if (i < BYTE_UNITS.length - 1 && Number((a / 1024 ** i).toFixed(i ? dec : 0)) >= 1024) i += 1;
     const x = n / 1024 ** i;
-    // 刻度隔 256 MB 时会有 1.25 GB，只留 1 位就不准了
     if (short) dec = Math.abs(x) < 10 ? 2 : Math.min(dec, 1);
     return `${pre}${numStr(x, i ? dec : 0, false, true)} ${BYTE_UNITS[i]}${suf}`;
   }
@@ -60,9 +47,7 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
   if (u === "auto" || (short && u === "none" && a >= 1e4)) u = a >= 1e8 ? "yi" : a >= 1e4 ? "w" : "none";
   const ud = UNIT_DIV[u];
   const x = ud ? n / ud[0] : n;
-  // 自动单位：大数少留小数（7,037 万、5,931、3.58 亿）
   if (f.unit === "auto") {
-    // 很小的多留一位：0.004 不写成 0.00
     dec = Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? Math.min(dec, 1) : a > 0 && a < 0.1 ? Math.max(dec, 3) : dec;
   }
   if (short) {
@@ -72,7 +57,6 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
   return `${pre}${numStr(x, dec, f.sep !== false, short)}${ud ? ` ${ud[1]}` : ""}${suf}`;
 }
 
-/** 这张图里一个指标的显示名和格式 */
 export function metricLook(
   props: Record<string, MetricProps> | undefined,
   metric: string | null,
@@ -104,7 +88,6 @@ export function clock(iso: string | null | undefined): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** 列表、标题下的时间：刚刚、3 分钟前、2 小时前、昨天、5 天前，再早显示日期 */
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);

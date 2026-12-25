@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 一张图的图表区：统计图交给 @ant-design/plots（和 Atlas 对话里的图表卡片同一个库、同一套写法），
- * 指标卡、表格自己画。数值都按这张图里每个指标的显示名和格式（不设就按数据类型的默认格式）。
- *
- * ★ 图表库体积大：第一次需要时才 import()，之后复用。
- */
 import { DataTable, Icon, LOCAL_PAGING } from "@atlas/ui";
 import { Component, memo, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 
@@ -17,7 +11,6 @@ import type { ChartViewSpec, QueryResult } from "@/lib/types";
 type Plots = Record<string, ComponentType<any>>;
 let loading: Promise<Plots> | null = null;
 
-/** 看板、编辑器一打开就开始下载图表库，和取数并行（不等数回来才下载） */
 export function preloadCharts(): void {
   void loadPlots().catch(() => undefined);
 }
@@ -109,7 +102,6 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-/** 指标卡：一个关键数字；可以和去年同期或上一段时间比，带迷你趋势。过了参考线数字变红，并写明过了哪条 */
 function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryResult; spark: QueryResult | null }) {
   const col = result.columns.find((c) => c.kind === "metric");
   const idx = col ? result.columns.indexOf(col) : -1;
@@ -123,7 +115,6 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
     delta = <span className="rp-muted">{result.compare_note}</span>;
   } else if (compare && typeof value === "number" && typeof prev === "number" && prev !== 0) {
     const pct = col.data_type === "percent" || look.fmt.type === "percent";
-    // 按显示的一位小数判涨跌：舍入后是 0 就是持平，不显示「−0.0」
     const diff = Math.round((pct ? (value - prev) * 100 : ((value - prev) / Math.abs(prev)) * 100) * 10) / 10;
     const up = diff > 0;
     const good = view.options?.upBad ? !up : up;
@@ -145,7 +136,6 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
   const over = typeof value === "number" ? refs.filter((r) => value > r.value).at(-1) : undefined;
   return (
     <div className="rp-kpi">
-      {/* 参考线的说明和数字同一行：不然这张卡片比旁边的高一截 */}
       <div className="rp-row rp-wrap" style={{ alignItems: "baseline", columnGap: 8, rowGap: 0 }}>
         <span className="v" style={over ? { color: "var(--danger)" } : undefined}>
           {formatValue(value, look.fmt)}
@@ -164,7 +154,6 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
   );
 }
 
-/** 没有数的地方断开，不当成 0 */
 function Spark({ result }: { result: QueryResult }) {
   const values = result.rows.map((r) => (typeof r[1] === "number" ? r[1] : null));
   const known = values.filter((v) => v !== null);
@@ -206,7 +195,6 @@ function TableView({ view, result, height }: { view: ChartViewSpec; result: Quer
       inset
       rowKey="i"
       dataSource={rows}
-      // 图表的结果随图一次取回（行数有上限），翻页在本地；卡片里地方小，一页多放一些
       pagination={{ ...LOCAL_PAGING, pageSize: 50 }}
       scroll={{ x: "max-content", y: Math.max(120, height - 40) }}
       columns={result.columns.map((c, idx) => ({

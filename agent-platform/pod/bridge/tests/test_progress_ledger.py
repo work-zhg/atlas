@@ -1,5 +1,3 @@
-"""ProgressTracker 与 TurnLedger。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -20,14 +18,13 @@ def test_threshold_follows_tools_in_progress() -> None:
     p = ProgressTracker(idle_s=120, tool_idle_s=600)
     assert p.idle_threshold == 120
     p.observe(tool("a", "pending", kind="tool_call"))
-    # ★ 出现了、没到终态就算在执行：适配器可能从 pending 直接跳到 completed
     assert p.idle_threshold == 600
     p.observe(tool("a", "in_progress"))
     p.observe(tool("b", "in_progress", kind="tool_call"))
     assert p.idle_threshold == 600
-    p.observe(tool("a", None))  # 只更新了内容，没带状态
+    p.observe(tool("a", None))
     p.observe(tool("a", "completed"))
-    assert p.idle_threshold == 600  # b 还在执行
+    assert p.idle_threshold == 600
     p.observe(tool("b", "failed"))
     assert p.idle_threshold == 120
 

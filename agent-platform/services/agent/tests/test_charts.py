@@ -1,6 +1,3 @@
-"""图表组件（c4-model/agent/chart/design-chart.html）：目录、取数、出图、工具交付，以及 CLI 把图表按
-调用 id 补进 tool.completed。"""
-
 from __future__ import annotations
 
 import json
@@ -33,8 +30,6 @@ SALES = [
 
 
 class Files:
-    """会话工作区的替身：路径 → 字节。"""
-
     def __init__(self, files: dict[str, bytes]) -> None:
         self.files = files
 
@@ -56,9 +51,6 @@ async def render(files: Any = None, **arguments: Any) -> ChartRendered | ChartRe
 def rejected(outcome: ChartRendered | ChartRejected) -> str:
     assert isinstance(outcome, ChartRejected), outcome
     return outcome.receipt
-
-
-# ──────────────────────────────────────────────── 出图：画成了
 
 
 async def test_a_line_chart_is_frozen_into_a_full_config() -> None:
@@ -84,7 +76,6 @@ async def test_a_line_chart_is_frozen_into_a_full_config() -> None:
         {"name": "amount", "type": "number"},
     ]
     assert 0 < snap["bytes"] <= SNAPSHOT_MAX_BYTES
-    # 宽高、主题不在快照里：界面统一定
     assert not {"width", "height", "theme", "autoFit"} & set(snap["config"])
     assert "折线图《2026 年各地区月销售额》" in out.receipt and "36 行" in out.receipt
     assert "3 个分组" in out.receipt and "直接说结论" in out.receipt
@@ -97,7 +88,6 @@ async def test_csv_numbers_become_numbers_only_for_value_slots() -> None:
     )
     assert isinstance(out, ChartRendered)
     data = out.snapshot.config["data"]
-    # 横轴的年份保持文字（分类轴），数值列转成数，空单元格是 null
     assert data == [
         {"year": "2024", "amount": 82},
         {"year": "2025", "amount": None},
@@ -148,13 +138,9 @@ async def test_dual_axes_puts_the_second_axis_on_the_right() -> None:
 
 
 async def test_case_of_the_type_and_flat_options_are_forgiven() -> None:
-    # 模型常把整份配置平铺着写：顶层的未知项并进 options 一起检查
     out = await render(type="column", data=SALES, xField="region", yField="amount", stack=True)
     assert isinstance(out, ChartRendered)
     assert out.snapshot.kind == "Column" and out.snapshot.config["stack"] is True
-
-
-# ──────────────────────────────────────────────── 出图：退回，并说清楚
 
 
 async def test_a_wrong_column_names_what_the_data_has() -> None:
@@ -169,7 +155,6 @@ async def test_an_unknown_type_lists_the_ten_kinds() -> None:
 
 
 async def test_only_the_first_category_is_reported() -> None:
-    # 白名单这一类有错时不去读数据：远程取数的错误等下一次再说
     out = await render(
         type="Line",
         data={"type": "fetch", "value": "https://evil.example/x.json"},
@@ -277,9 +262,6 @@ async def test_an_oversized_snapshot_is_rejected() -> None:
     assert isinstance(out, ChartRejected) and "超过上限 256 KB" in out.receipt
 
 
-# ──────────────────────────────────────────────── 目录：说明、参数定义
-
-
 def test_description_and_parameters_come_from_the_catalog() -> None:
     catalog = ChartCatalog()
     text = catalog.describe()
@@ -289,12 +271,8 @@ def test_description_and_parameters_come_from_the_catalog() -> None:
     params = catalog.parameters()
     assert params["properties"]["type"]["enum"] == catalog.names()
     assert "data_file" in params["properties"]
-    # 本机 CLI：平台读不到它的文件，说明和参数里都不提
     assert "data_file" not in catalog.describe(files=False)
     assert "data_file" not in catalog.parameters(files=False)["properties"]
-
-
-# ──────────────────────────────────────────────── 工具交付
 
 
 async def test_native_tool_returns_the_chart_as_artifact_only() -> None:
@@ -303,14 +281,12 @@ async def test_native_tool_returns_the_chart_as_artifact_only() -> None:
     ok = await spec.call(type="Line", data=SALES, xField="month", yField="amount")
     assert not ok.is_error and isinstance(ok.content, str) and "已在对话里展示" in ok.content
     assert ok.artifact["chart"]["kind"] == "Line"
-    assert "data" not in ok.content  # 整份配置不回给模型
+    assert "data" not in ok.content
     bad = await spec.call(type="Line", data=SALES, xField="month", yField="nope")
     assert bad.is_error and bad.artifact is None
 
 
 async def test_native_chart_reaches_tool_completed_through_the_engine() -> None:
-    # 经引擎的适配器（ToolSpec → 框架工具）和事件翻译：图表在 tool.completed 的 artifact 里，
-    # 模型看到的 ToolMessage.content 只有回执
     from atlas_engine.runtime.translator import tool_result_from
 
     from tests.fakes import invoke
@@ -373,9 +349,6 @@ def test_chart_is_read_only_and_cli_agents_may_tick_it() -> None:
         ).validate()
     native = AgentSpec(slug="n", name="n", system_prompt="", model=model, tool_names=(CHART_TOOL,))
     assert TOOL_REGISTRY.unsupported(native) == []
-
-
-# ──────────────────────────────────────────────── CLI：按调用 id 补进 tool.completed
 
 
 def _tool_call(call_id: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -458,9 +431,6 @@ async def test_cli_permission_for_the_chart_is_granted_without_asking() -> None:
     assert await desk.ask(PermissionAsk.of({"request": request})) == {"optionId": "allow"}
 
 
-# ──────────────────────────────────────────────── 工作区：整文件读
-
-
 def test_workspace_reads_whole_files_through_the_path_gate() -> None:
     import asyncio
 
@@ -483,7 +453,6 @@ def test_workspace_reads_whole_files_through_the_path_gate() -> None:
 
 
 def test_snapshot_is_plain_json() -> None:
-    # 快照随事件落库、走 SSE：必须能原样 JSON 序列化
     import asyncio
 
     out = asyncio.run(render(type="Bar", data=SALES[:5], xField="region", yField="amount"))

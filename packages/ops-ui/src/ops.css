@@ -1,5 +1,3 @@
-/* 设计变量（:root）在共享包 @atlas/ui 的 theme/tokens.css，由 layout.tsx 引入。 */
-
 *,
 *::before,
 *::after {
@@ -42,7 +40,6 @@ body {
   border-radius: var(--r-sm);
 }
 
-/* ---------- 页面骨架：标题 + 右侧主操作，内容最宽 1280 居中（同 Atlas） ---------- */
 .ops-page {
   max-width: 1280px;
   margin: 0 auto;
@@ -93,7 +90,6 @@ body {
   margin: 0;
 }
 
-/* 左栏（树 / 列表）+ 右侧详情 */
 .ops-split {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -127,7 +123,6 @@ body {
   flex: 1;
 }
 
-/* 列表项（角色、选人） */
 .ops-li {
   display: flex;
   align-items: center;
@@ -164,11 +159,6 @@ body {
   padding: 10px 10px 4px;
 }
 
-/*
- * 勾选项（授予角色 / 岗位、岗位的默认角色）：整行可点、悬停有底色。
- * ★ antd 的复选框是 align-self: center，说明一换行就对着整块居中、跟名称错开 —— 改为对齐第一行。
- * ★ 已授予的项禁用，但文字不置灰（antd 默认置灰），靠「已授予」标签区分。
- */
 .ops-opt.ant-checkbox-wrapper {
   display: flex;
   align-items: flex-start;
@@ -193,7 +183,6 @@ body {
   color: inherit;
 }
 
-/* 三格摘要（部门信息） */
 .ops-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -223,7 +212,6 @@ body {
   font-weight: 600;
 }
 
-/* 方形图标（应用、部门、数字员工） */
 .ops-sq {
   display: inline-grid;
   place-items: center;
@@ -232,8 +220,6 @@ body {
   color: var(--primary);
 }
 
-/* 人：圆形头像 */
-/* 只显示一次的凭据 */
 .ops-once {
   background: var(--bg-side);
   border: 1px solid var(--line);
@@ -254,7 +240,6 @@ body {
   border-bottom: none;
 }
 
-/* 单选卡片（可访问范围） */
 .ops-radio-card {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -293,7 +278,6 @@ body {
   border: 5px solid var(--primary);
 }
 
-/* 菜单预览（应用详情 › 菜单） */
 .ops-pv {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -315,11 +299,6 @@ body {
   color: var(--fg-2);
 }
 
-/* ======================================================================
- * 运营中心补的（agent-platform/doc/prototype/opscenter.html）
- * ====================================================================== */
-
-/* 人数 / 名额：短进度条 + 数字 */
 .ops-meter {
   display: inline-flex;
   align-items: center;
@@ -347,7 +326,6 @@ body {
   background: var(--warning);
 }
 
-/* 用量 / 份额：一行文字 + 长进度条 */
 .ops-ubar {
   font-size: 13px;
 }
@@ -366,7 +344,6 @@ body {
   gap: 18px;
 }
 
-/* 键值列表（基本信息） */
 .ops-kv {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
@@ -388,7 +365,6 @@ body {
   min-width: 0;
 }
 
-/* 详情：左右两栏 */
 .ops-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
@@ -396,7 +372,6 @@ body {
   align-items: start;
 }
 
-/* 租户操作：每个系统一步 */
 .ops-op {
   background: var(--bg-1);
   border: 1px solid var(--line);
@@ -470,7 +445,6 @@ body {
   color: #b45309;
 }
 
-/* 表单分区标题（开通租户） */
 .ops-section {
   font-size: 13px;
   font-weight: 650;
@@ -514,7 +488,6 @@ body {
   padding: 6px 0;
 }
 
-/* 份额与容量：系统卡片里的默认份额行 */
 .ops-def-row {
   display: flex;
   align-items: center;
@@ -551,7 +524,6 @@ a.ops-chip:hover {
   margin: 16px 0 8px;
 }
 
-/* 发布技能：拖入区 */
 .ops-drop {
   border: 1.5px dashed var(--line-2);
   border-radius: 12px;

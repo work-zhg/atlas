@@ -1,5 +1,3 @@
-"""部门负责人的规则：必须在本部门子树里且在职；不合规的自动清空并记审计（组织设计 §07）。"""
-
 from __future__ import annotations
 
 from uuid import UUID
@@ -35,7 +33,6 @@ class LeaderRule:
         return bool(path and path.startswith(root.path))
 
     async def clear_invalid(self) -> list[str]:
-        """负责人不再位于部门子树内的，自动清空（组织设计 §07）。返回被清空的部门名。"""
         ud = Dept.__table__.alias("ud")
         rows = (
             await self.session.execute(

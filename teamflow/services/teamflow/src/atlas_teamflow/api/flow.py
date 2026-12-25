@@ -1,12 +1,3 @@
-"""流程接口（/api/v1）：发起、流程列表与详情、首节点开始、流程表单、提交评审、评审、终止、追溯、
-实时事件、流程空间的文件、等你处理与通知；还有「我」和选人。
-
-★ 流程的执行人、评审人是流程运行判的（模板角色，项目里分配）；这里只判操作码 ∧ 团队级别。
-★ 流程表单的两个接口也是数字员工的 MCP 工具（deploy/server/mcp-teamflow.yaml，经 MCP 网关转来，
-  X-Auth-Uid = 数字员工）：数字员工不是团队成员，按会话号（X-Thread-Id）找到它所在的节点，再由流程
-  运行核对就是这个节点锁定的数字员工。它能不能调、怎么调由 MCP 网关定，改什么按表单规则。
-"""
-
 from __future__ import annotations
 
 import json
@@ -67,11 +58,7 @@ __all__ = ["router"]
 
 router = APIRouter(prefix="/api/v1", tags=["flow"])
 
-#: 实时推送一次从库里取多少条事件；取满了说明后面还有，接着取
 _STREAM_PAGE = 500
-
-
-# ───────────────────────────── 我、选人
 
 
 class MeOut(TypedDict):
@@ -111,20 +98,14 @@ async def people_names(p: PrincipalDep, people: PeopleDep, ids: str = "") -> dic
     return await people.names(uids[:200])
 
 
-# ───────────────────────────── 流程
-
-
 class StartIn(BaseModel):
     template_id: UUID
     title: str
-    #: 流程表单：按字段名称传，值用给人看的写法（选项写文字、是否写「是 / 否」、成员写账号）
     form: dict[str, Any] = Field(default_factory=dict)
 
 
 class FormIn(BaseModel):
-    #: 改了的字段：{字段名称: 新的值}，清空写 null
     changes: dict[str, Any] = Field(min_length=1)
-    #: 在哪个步骤里改（步骤页）；流程概览上改不带。数字员工调用时按会话号定，不看这个
     node: str | None = None
 
 
@@ -152,16 +133,13 @@ class StepBrief(TypedDict):
     name: str
     status: NodeStatus
     round: int
-    #: 这一步现在谁负责；数字员工开工后是锁定的那个，之前是角色当前分配的
     executors: list[str]
     atlas_agent_id: str | None
 
 
 class ProcessRow(ProcessOut):
     nodes: list[StepBrief]
-    #: 等我评审的步骤
     todos: list[WaitingStep]
-    #: 最近一条事件的时间
     updated_at: str | None
 
 
@@ -205,7 +183,6 @@ async def list_processes(
     )
     ids = [x.uuid for x in procs]
     touched = await svc.process.last_activity(ids)
-    # 谁负责：各角色现在的人、数字员工
     tables = await svc.process.roles_of(pr.uuid, procs)
     nodes_of = await svc.process.nodes_of(ids)
     out: list[ProcessRow] = []
@@ -365,12 +342,10 @@ async def get_node(
 
 
 class ReviewWithFilesOut(ReviewOut):
-    #: 这一轮审的文件：准出是本步骤的提交，准入是上一步的提交
     files: list[str]
 
 
 async def _reviews_out(svc: Services, n: ProcessNode) -> list[ReviewWithFilesOut]:
-    """评审记录：每一轮带上它审的文件（准出是本节点的提交，准入是上游的提交）。"""
     reviews = await svc.process.reviews(n)
     ids = [UUID(x) for r, _ in reviews for x in r.submissions]
     subs = await svc.process.submissions_by_uuid(ids)
@@ -381,11 +356,7 @@ async def _reviews_out(svc: Services, n: ProcessNode) -> list[ReviewWithFilesOut
     return out
 
 
-# ───────────────────────────── 流程表单
-
-
 async def _agent_node(svc: Services, request: Request, process_id: UUID) -> str:
-    """数字员工的调用：按 MCP 网关转来的会话号找它所在的节点，要是这条流程的、会话在协同中。"""
     ns = await svc.collab.node_of_thread((request.headers.get("x-thread-id") or "").strip())
     if ns is None or ns.process_uuid != process_id:
         raise Forbidden("NOT_NODE_SESSION", "只能在这条流程的节点会话里读、改它的表单")
@@ -555,9 +526,6 @@ async def stream(
     )
 
 
-# ───────────────────────────── 流程空间
-
-
 class SpaceEntryOut(TypedDict):
     path: str
     name: str
@@ -588,7 +556,6 @@ async def space_list(
     return {
         "dir": got.dir,
         "truncated": got.truncated,
-        #: 上传的单个文件上限（系统参数 space.upload_max_mb）：页面上提示用
         "upload_max_bytes": await teamflow_config().get(UPLOAD_MAX_MB) * MB,
         "entries": [
             {
@@ -639,9 +606,6 @@ async def space_upload(
         proc.uuid, "space.uploaded", actor=p.uid, path=got["path"], size=len(data)
     )
     return got
-
-
-# ───────────────────────────── 等你处理与通知
 
 
 class ReadIn(BaseModel):

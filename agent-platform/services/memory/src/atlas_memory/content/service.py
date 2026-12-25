@@ -1,11 +1,3 @@
-"""主题与条目的全部入口（doc/memory-design.html §3.3–§3.6）。
-
-★ 写操作拿到的实例都已锁住（SELECT … FOR UPDATE，AccessControl.lock）：同一个作用域实例的写入
-  一次只执行一个，锁随请求的事务提交释放。用数据库行锁而不是 Redis 锁：锁和事务同生共死，多副本
-  部署同样有效，没有「锁过期了事务还在写」的窗口；条目编号、版本号也就能直接在实例行上递增。
-  读不加锁。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -59,8 +51,6 @@ class ContentService:
         self._entry_max = entry_max_chars
         self._max_removes = max_removes
 
-    # ── 主题
-
     async def catalog(self, inst: MemoryInstance | None) -> list[Topic]:
         return [] if inst is None else await self._repo.catalog(inst)
 
@@ -71,8 +61,6 @@ class ContentService:
     async def load_many(
         self, inst: MemoryInstance | None, codes: Iterable[str]
     ) -> list[tuple[Topic, list[Entry]]]:
-        """若干主题和它们的全部有效条目，一次取完（Atlas 重建常驻块）。
-        不存在、已拆分的不在结果里。"""
         if inst is None:
             return []
         topics = await self._repo.active_topics(inst, codes)
@@ -103,24 +91,17 @@ class ContentService:
     ) -> tuple[Topic, TopicChange]:
         topic = await self._repo.require_topic(inst, code)
         topic.revise(description, check_attrs(attrs) if attrs is not None else None)
-        # ★ 描述、扩展属性变了也换版本号：客户端的常驻快照里有它们
         [change] = await self._versioning.touch(inst, [topic], recount=False)
         return topic, change
 
     async def delete_topic(self, inst: MemoryInstance, code: str) -> None:
-        """删除空主题。有有效条目的不能删 —— 先移走或遗忘（删除条目要经修订历史，不能连带）。"""
         topic = await self._repo.require_topic(inst, code)
         if topic.entry_count:
             raise Conflict(f"主题 {code} 里还有 {topic.entry_count} 条有效条目，不能删除")
         topic.retire()
         await self._versioning.touch(inst, [topic], recount=False)
 
-    # ── 写入（§3.5）
-
     async def write(self, inst: MemoryInstance, req: WriteRequest) -> WriteResult:
-        """一次写入 = 删除若干旧条目 + 至多新增一条，在一个事务里完成。以客户端时间判先后
-        （LatestWins）。
-        """
         if req.idempotency_key:
             replay = await self._journal.replay(inst, req.idempotency_key)
             if replay is not None:
@@ -140,7 +121,6 @@ class ContentService:
             return {**_unchanged("discarded"), "conflicts": verdict.conflicts, "reason": "newer"}
         heads = verdict.heads
         if content is None and not heads:
-            # 要遗忘的都已被更早地遗忘：什么都不用做
             return {**_unchanged("applied"), "skipped": verdict.skipped}
 
         change = ChangeRecord(
@@ -188,12 +168,9 @@ class ContentService:
         )
         return result
 
-    # ── 移动（§3.3）
-
     async def move(
         self, inst: MemoryInstance, numbers: list[int], to_code: str
     ) -> list[TopicChange]:
-        """把条目移到另一个主题。不改条目的内容、编号、时间和来源。"""
         if not numbers:
             raise Invalid("至少给出一条条目")
         target = await self._repo.require_topic(inst, to_code)
@@ -220,15 +197,9 @@ class ContentService:
         )
         return changes
 
-    # ── 拆分（§3.6）
-
     async def split(
         self, inst: MemoryInstance, code: str, plan: SplitPlan
     ) -> tuple[list[Topic], list[TopicChange]]:
-        """按客户端给的分组拆分主题：新建子主题、移动条目、原主题标为已拆分，一个事务完成。
-
-        ★ 只移动、不改写。
-        """
         topic = await self._repo.require_topic(inst, code)
         taken = await self._repo.active_topics(inst, set(plan.codes) - {code})
         entries = (await self._repo.active_entries([topic])).get(topic.uuid, [])
@@ -238,7 +209,6 @@ class ContentService:
         version_before = topic.version
         version = inst.next_version()
         topic.mark_split(plan.codes, version)
-        # ★ 先让原主题让出编码（部分唯一索引只管有效主题），子主题才能沿用同一个编码
         await self._repo.flush()
 
         created = [_new_topic(inst, g.code, g.description, g.attrs, version) for g in plan.groups]
@@ -263,15 +233,12 @@ class ContentService:
         changes += [TopicChange(c.code, 0, version) for c in created]
         return created, changes
 
-    # ── 浏览
-
     async def browse(
         self, inst: MemoryInstance | None, want: EntryFilter
     ) -> tuple[list[tuple[Entry, str]], int]:
         return ([], 0) if inst is None else await self._repo.search(inst, want)
 
     async def detail(self, inst: MemoryInstance | None, number: int) -> EntryChainOut:
-        """一条条目和它的演变过程（取代链上的全部条目，按编号排）。"""
         if inst is None:
             raise NotFound(f"条目 #{number} 不存在", code="ENTRY_NOT_FOUND")
         entry, chain = await self._chain.component(inst, number)

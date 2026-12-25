@@ -7,7 +7,6 @@ import { useAct } from "@/lib/monitoring";
 
 const HOURS = [1, 4, 12, 24, 72, 168].map((h) => ({ value: h, label: h < 24 ? `${h} 小时` : `${h / 24} 天` }));
 
-/** 静默：期间不发消息，页面上照样看得到；恢复了自动结束。 */
 export function SilenceModal({ title, ids, onClose }: { title: string; ids: string[]; onClose: () => void }) {
   const [form] = Form.useForm<{ hours: number; reason: string }>();
   const [saving, setSaving] = useState(false);

@@ -1,8 +1,3 @@
-"""向用户提问（doc/ask-user-question-design.html）：ask_user_question 的挂起、续跑与答案。
-
-server 侧的接口链路（答案校验、盲批按推荐）见 test_ask_user_api.py。
-"""
-
 from __future__ import annotations
 
 import json
@@ -137,17 +132,12 @@ async def _resume(outcome: dict[str, Any], *, mode: str = "manual") -> tuple[lis
 
 
 def _tool_result(model: TurnModel) -> ToolMessage:
-    """续跑后模型看到的那条工具结果。"""
     seen = [m for m in model.seen[-1] if isinstance(m, ToolMessage)]
     assert len(seen) == 1, seen
     return seen[0]
 
 
-# ---------------------------------------------------------------- 提问：挂起
-
-
 async def test_asking_suspends_and_registers_a_question() -> None:
-    """★ 首次调用：登记 kind=question、发卡片事件、挂起，不写工具结果。"""
     gate = ScriptedGate("pending")
     events = await _collect(_spec(), gate)
     types = [e.type for e in events]
@@ -170,7 +160,6 @@ async def test_asking_suspends_and_registers_a_question() -> None:
 
 
 async def test_asking_is_allowed_in_plan_mode() -> None:
-    """规划模式下也能问（问用户不改变任何东西）—— 不能被当成有副作用的调用拦下。"""
     gate = ScriptedGate("pending")
     events = await _collect(_spec("plan"), gate, mode="plan")
     assert gate.asked and gate.asked[0]["kind"] == "question"
@@ -179,7 +168,6 @@ async def test_asking_is_allowed_in_plan_mode() -> None:
 
 
 async def test_invalid_questions_go_back_to_the_model_without_asking() -> None:
-    """参数不合法（选项只有一个、两个推荐）：回工具错误让模型改，不登记、不挂起。"""
     bad = [
         {
             "question": "选哪个？",
@@ -199,7 +187,6 @@ async def test_invalid_questions_go_back_to_the_model_without_asking() -> None:
 
 
 async def test_without_a_gate_the_question_is_not_a_dead_end() -> None:
-    """没有门禁（没人能回答）：不挂起，告诉模型按推荐继续 —— 一轮不能卡死在这里。"""
     events = await _collect(_spec(), None)
     failed = [e for e in events if e.type is EventType.TOOL_FAILED]
     assert failed and failed[0].data.get("result") == NO_GATE_RESULT
@@ -207,17 +194,12 @@ async def test_without_a_gate_the_question_is_not_a_dead_end() -> None:
 
 
 async def test_the_tool_exists_only_when_enabled() -> None:
-    """没勾这个工具的智能体看不到它：模型调了也只是「不是有效工具」，不会登记问题。"""
     gate = ScriptedGate("pending")
     await _collect(_spec(ask=False), gate)
     assert gate.asked == []
 
 
-# ---------------------------------------------------------------- 回答：续跑
-
-
 async def test_answers_reach_the_model_and_the_card() -> None:
-    """★ 续跑：答案整理成工具结果交给模型，并发 question.answered（卡片显示答案）。"""
     answers = [
         {"selected": ["工单流转"], "other": None, "by": "user"},
         {"selected": ["条件分支", "并行"], "other": "还要能回退", "by": "user"},
@@ -240,14 +222,12 @@ async def test_answers_reach_the_model_and_the_card() -> None:
 
 
 async def test_skipping_everything_leaves_the_choice_to_the_agent() -> None:
-    """「跳过，你来定」：每题都是 skipped → 按推荐继续并写明假设。"""
     skipped = [{"selected": [], "other": None, "by": "skipped"}] * 2
     _, model = await _resume({"status": "approved", "answers": skipped})
     assert _tool_result(model).content == ALL_SKIPPED_RESULT
 
 
 async def test_approving_without_answers_takes_the_recommendations() -> None:
-    """不带答案的批准（不认识问题的调用方）= 全部按推荐；没有推荐项的题交给智能体定。"""
     _, model = await _resume({"status": "approved"})
     assert _tool_result(model).content == "\n".join(
         [
@@ -261,11 +241,6 @@ async def test_approving_without_answers_takes_the_recommendations() -> None:
 
 
 async def test_declining_in_manual_mode_is_not_a_refused_tool() -> None:
-    """★ 用户不按选项回答（rejected + 原话）：原话交给模型。
-
-    手动模式下 PermissionMiddleware 也在图里 —— 问题的等待项不能落到它手里，否则这里会变成
-    「用户拒绝执行该工具」（设计里提问中间件装在它外层的原因）。
-    """
     events, model = await _resume(
         {"status": "rejected", "feedback": "我要的是 BPMN 编辑器"}, mode="manual"
     )
@@ -276,9 +251,6 @@ async def test_declining_in_manual_mode_is_not_a_refused_tool() -> None:
     assert result.content != REJECTED_RESULT and result.status != "error"
     answered = next(e for e in events if e.type is EventType.QUESTION_ANSWERED)
     assert answered.data["answers"] == [] and answered.data["feedback"] == "我要的是 BPMN 编辑器"
-
-
-# ---------------------------------------------------------------- 答案校验（server 用它判 400）
 
 
 def test_answers_are_checked_against_the_questions() -> None:
@@ -314,11 +286,7 @@ def test_an_empty_answer_is_a_skip() -> None:
     assert [a["by"] for a in resolved] == ["skipped", "skipped"]
 
 
-# ---------------------------------------------------------------- SubAgent
-
-
 def test_a_subagent_does_not_ask_the_user() -> None:
-    """子智能体不向用户提问（设计 D6）：派生子 spec 时去掉这个工具，其余工具照常。"""
     parent = AgentSpec(
         slug="lead",
         name="主",
@@ -340,15 +308,7 @@ def test_a_subagent_does_not_ask_the_user() -> None:
     assert "write_todos" in child.tool_names
 
 
-# ---------------------------------------------------------------- 压缩
-
-
 def test_answers_survive_compaction_as_user_messages() -> None:
-    """★ 用户的回答是工具结果，但摘要里要算用户说的话 —— 否则第 6 段「全部用户消息（不含工具结果）」
-    恰好把它排除，长对话压缩后用户确认过的需求就丢了。
-
-    按工具名判断，所以先过一遍落库 / 读回：工具名要经得起存储往返（domain/messages.py）。
-    """
     stored = to_storage(
         [
             HumanMessage(content="做个工作流的原型"),

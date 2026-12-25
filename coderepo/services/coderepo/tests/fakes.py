@@ -1,10 +1,3 @@
-"""测试替身：用户中心、GitLab（进程内 ASGI），以及按主机名把请求分给它们的 httpx transport。
-
-★ 假 GitLab 只实现本服务用到的 REST v4 接口，但行为按 GitLab 的规则来：管理员令牌、api/sudo 权限、
-  /members/all 含上级群组继承和群组共享（按共享的最高角色封顶）、Sudo 头按某人身份筛项目、
-  一把公钥只能挂在一个用户上。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -23,12 +16,7 @@ OTHER_TENANT = UUID("00000000-0000-0000-0000-0000000c0de2")
 DATA_CODE = "CodeRepoInstance"
 
 
-# ───────────────────────────── 按主机名分发
-
-
 class Hosts(httpx.AsyncBaseTransport):
-    """主机名 → ASGI 应用；不认识的主机当连不上（ConnectError）。"""
-
     def __init__(self, apps: dict[str, Any] | None = None) -> None:
         self.apps: dict[str, httpx.ASGITransport] = {}
         self.down: set[str] = set()
@@ -45,9 +33,6 @@ class Hosts(httpx.AsyncBaseTransport):
         return await self.apps[host].handle_async_request(request)
 
 
-# ───────────────────────────── 假用户中心
-
-
 @dataclass
 class Person:
     uid: str
@@ -59,9 +44,7 @@ class Person:
     tenant: UUID = TENANT
     status: str = "active"
     can_access: bool = True
-    #: 「代码仓库实例」编码级（全部实例）的级别
     all_level: str = "NONE"
-    #: 逐个实例的级别
     instances: dict[str, str] = field(default_factory=dict)
     dept_id: str | None = "d-platform"
 
@@ -69,7 +52,6 @@ class Person:
 @dataclass
 class FakeUserCenter:
     people: dict[str, Person] = field(default_factory=dict)
-    #: 登记过的数据对象：instance_uuid → (名称, Owner)
     registered: dict[str, tuple[str, str]] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)
     calls: list[tuple[str, str]] = field(default_factory=list)
@@ -224,9 +206,6 @@ class FakeUserCenter:
         return app
 
 
-# ───────────────────────────── 假 GitLab
-
-
 def fingerprint_of(key: str) -> str:
     blob = base64.b64decode(key.split()[1])
     return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
@@ -240,9 +219,7 @@ class FakeGitLab:
     keys: dict[int, dict[str, Any]] = field(default_factory=dict)
     groups: dict[int, dict[str, Any]] = field(default_factory=dict)
     projects: dict[int, dict[str, Any]] = field(default_factory=dict)
-    #: (projects|groups, id) → {user_id: {access_level, expires_at}}，只有直接成员
     members: dict[tuple[str, int], dict[int, dict[str, Any]]] = field(default_factory=dict)
-    #: 令牌 → {user, scopes, expires_at}
     tokens: dict[str, dict[str, Any]] = field(default_factory=dict)
     next_id: int = 1000
     calls: list[tuple[str, str]] = field(default_factory=list)
@@ -250,8 +227,6 @@ class FakeGitLab:
     @property
     def base_url(self) -> str:
         return f"https://{self.host}"
-
-    # ── 造数据
 
     def user(self, uid: int, username: str, email: str | None = None, **kw: Any) -> dict[str, Any]:
         row = {
@@ -309,8 +284,6 @@ class FakeGitLab:
             "expires_at": expires,
         }
 
-    # ── 规则
-
     def _ancestors(self, group_id: int) -> list[int]:
         out = []
         g = self.groups.get(group_id)
@@ -347,8 +320,6 @@ class FakeGitLab:
             for u, m in self._group_all(s["group_id"]).items():
                 take(u, {**m, "access_level": min(m["access_level"], s["group_access_level"])})
         return out
-
-    # ── 应用
 
     def app(self) -> FastAPI:
         app = FastAPI()
@@ -664,7 +635,6 @@ class FakeGitLab:
 
 
 def seed_company(gl: FakeGitLab) -> None:
-    """原型里的例子：群组 platform、frontend；platform/atlas 共享给 frontend（报告者）。"""
     gl.user(1, "root", "root@company.com", is_admin=True)
     gl.token("glpat-admin-3f9a", 1)
     gl.user(101, "zhou.jx", "zhou.jx@company.com", name="周景行")
@@ -679,10 +649,10 @@ def seed_company(gl: FakeGitLab) -> None:
     gl.group(20, "frontend")
     gl.project(1027, "platform/atlas", 10, shared=[(20, 20)])
     gl.project(1028, "platform/infra-charts", 10)
-    gl.grant("groups", 10, 101, 40)  # 周景行：platform 维护者
-    gl.grant("groups", 10, 102, 50)  # 李工：platform 所有者
-    gl.grant("groups", 10, 103, 20, "2026-12-31")  # 王芳：platform 报告者
-    gl.grant("projects", 1027, 104, 30)  # 赵强：atlas 开发者（直接）
-    gl.grant("projects", 1027, 201, 30)  # old-contractor：atlas 开发者（直接）
-    gl.grant("groups", 20, 107, 30)  # 孙磊：frontend 开发者 → 共享到 atlas 封顶报告者
-    gl.grant("projects", 1028, 104, 40)  # 赵强：infra-charts 维护者
+    gl.grant("groups", 10, 101, 40)
+    gl.grant("groups", 10, 102, 50)
+    gl.grant("groups", 10, 103, 20, "2026-12-31")
+    gl.grant("projects", 1027, 104, 30)
+    gl.grant("projects", 1027, 201, 30)
+    gl.grant("groups", 20, 107, 30)
+    gl.grant("projects", 1028, 104, 40)

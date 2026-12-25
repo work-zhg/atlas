@@ -1,5 +1,3 @@
-"""取数：看板筛选落到每张图、私有数据集的权限、缓存与合并、指标卡对比、迷你趋势、试算、字段已变、排队、导出。"""
-
 from __future__ import annotations
 
 import io
@@ -11,11 +9,9 @@ from openpyxl import load_workbook
 
 
 async def _board(env: Env) -> dict[str, Any]:
-    """经营分析库 + 两个数据集（销售月汇总公开、人力成本私有）+ 一个已发布的看板。"""
     conn = await env.add_dw()
     sales = await env.add_dataset(conn["conn_uuid"], name="销售月汇总", visibility="public")
     hr = await env.add_dataset(conn["conn_uuid"], table="dws_hr_cost_m", name="人力成本")
-    # 毛利率
     r = await env.http.post(
         f"/v1/datasets/{sales['dataset_uuid']}/metrics",
         json={
@@ -105,14 +101,11 @@ async def test_board_filters_and_cache(env: Env) -> None:
     assert out["ok"], out
     res = out["result"]
     assert [c["key"] for c in res["columns"]] == ["d0", "d1", "m0"]
-    # 今年（2026-01 ~ 2026-11）× 两个渠道
     months = sorted({r[0] for r in res["rows"]})
     assert months[0] == "2026-01" and months[-1] == "2026-11" and len(months) == 11
     assert res["cached"] is False
-    # 华东、直销、2026-01：订单 = 100 × 1.6 × 1.0 + 12，金额 = 订单 × 1000
     row = next(r for r in res["rows"] if r[0] == "2026-01" and r[1] == "直销")
     assert row[2] == (160 + 12) * 1000
-    # 同一条查询第二次命中缓存（别人看也一样：没有行级权限）
     again = await _q(
         env, env.lina, dashboard=board["dashboard_uuid"], chart=line, filters={region: ["华东"]}
     )
@@ -127,12 +120,9 @@ async def test_private_dataset_needs_data_permission(env: Env) -> None:
     out = await _q(env, env.wang, dashboard=board["dashboard_uuid"], chart=hr_chart)
     assert out["ok"] is False
     assert out["failure"]["code"] == "NO_PERMISSION"
-    # 找谁申请：数据对象的所有者
     assert out["failure"]["details"]["ask"] == ["李娜"]
-    # 报表管理员也一样要数据权限
     out = await _q(env, env.zhang, dashboard=board["dashboard_uuid"], chart=hr_chart)
     assert out["failure"]["code"] == "NO_PERMISSION"
-    # 在用户中心授权后（快照过期后）能看
     env.uc.grant(env.wang, s["hr"]["dataset_uuid"])
     env.rp.access.forget(env.wang.uid, env.wang.tenant)
     out = await _q(env, env.wang, dashboard=board["dashboard_uuid"], chart=hr_chart)
@@ -147,7 +137,6 @@ async def test_kpi_compare_and_spark(env: Env) -> None:
     res = out["result"]
     assert len(res["rows"]) == 1
     assert res["compare_rows"] is not None and len(res["compare_rows"]) == 1
-    # 今年比去年同期多（订单数每月 +1）
     assert res["rows"][0][0] > res["compare_rows"][0][0]
     spark = await _q(env, env.wang, dashboard=board["dashboard_uuid"], chart=kpi, variant="spark")
     rows = spark["result"]["rows"]
@@ -159,7 +148,6 @@ async def test_draft_preview_and_skipped_filters(env: Env) -> None:
     board = s["board"]
     hr = s["hr"]
     env.uc.grant(env.lina, hr["dataset_uuid"])
-    # 编辑器里没保存的图：人力成本没有「大区」字段，大区筛选不受影响
     out = await _q(
         env,
         env.lina,
@@ -180,7 +168,6 @@ async def test_field_changed_does_not_query(env: Env, dw: FakeWarehouse) -> None
     s = await _board(env)
     sales = s["sales"]
     dw.tables["dws_sales_m"].rename_column("amount", "amount_tax")
-    # 库里报字段不存在：马上核对表结构，这一次回「字段已变」
     out = await _q(
         env,
         env.lina,
@@ -192,7 +179,6 @@ async def test_field_changed_does_not_query(env: Env, dw: FakeWarehouse) -> None
         await env.http.get(f"/v1/datasets/{sales['dataset_uuid']}", headers=env.as_(env.lina))
     ).json()
     assert detail["schema"]["missing"] == ["amount"]
-    # 之后核对就挡下了：用不到失效字段的图照常出图
     out = await _q(
         env,
         env.lina,
@@ -277,7 +263,6 @@ async def test_ordered_dimension(env: Env) -> None:
 async def test_busy_when_slots_full(env: Env) -> None:
     s = await _board(env)
     conn = s["conn"]
-    # 占满这个分析库的槽位（上限改成 1）
     r = await env.http.put(
         f"/v1/connections/{conn['conn_uuid']}",
         json={
@@ -326,5 +311,4 @@ async def test_export_workbook(env: Env) -> None:
         "渠道",
         "销售额",
     )
-    # 王磊看不了人力成本：那一页写一句说明
     assert "没有数据集「人力成本」的查看权限" in next(wb["人力成本"].iter_rows(values_only=True))[0]

@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 编辑器里与权限相关的三节（doc/digital-employee-design.html）：
- *
- *   权限类型  创建时选；之后只有所有者能切换（§7.1）
- *   身份      数字员工、所配知识库它能不能读（§6.1）—— 能用这个智能体的人都能看
- *   共享      谁能用 / 改它：用户中心数据权限 AtlasAgent（§8.1），所有者维护
- */
 import { DataTable, errorText } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Descriptions, Radio, Select, Space, Switch, Tag, TreeSelect, Typography } from "antd";
@@ -37,7 +30,6 @@ export const AUTH_SUBJECT_META: Record<AuthSubject, { label: string; desc: strin
 const LEVEL_LABEL: Record<AgentLevel, string> = { READ: "使用", WRITE: "编辑", OWNER: "所有者" };
 const LEVEL_OPTS = (["READ", "WRITE", "OWNER"] as const).map((l) => ({ value: l, label: LEVEL_LABEL[l] }));
 
-/** 新建时选权限类型（必选，默认以人为权限）。 */
 export function AuthSubjectPicker({
   value,
   onChange,
@@ -64,7 +56,6 @@ export function AuthSubjectPicker({
   );
 }
 
-/** 已有智能体：当前权限类型；所有者可切换（只影响之后新建的会话轮次）。 */
 export function AuthSubjectSwitch({ detail }: { detail: AgentDetail }) {
   const { modal, message } = App.useApp();
   const setSubject = useSetAuthSubject(detail.id);
@@ -104,7 +95,6 @@ export function AuthSubjectSwitch({ detail }: { detail: AgentDetail }) {
   );
 }
 
-/** 身份：数字员工与它对所配知识库的权限摘要。 */
 export function IdentityPanel({ agentId }: { agentId: string }) {
   const q = useAgentIdentity(agentId);
   const ident = q.data;
@@ -167,7 +157,6 @@ function deptTree(rows: DirDept[]): DeptNode[] {
   return build(null);
 }
 
-/** 共享：谁能用 / 改这个智能体。使用 = 能对话；编辑 = 改以人为权限的配置；所有者 = 一切含共享。 */
 export function SharingPanel({ detail }: { detail: AgentDetail }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
@@ -186,7 +175,6 @@ export function SharingPanel({ detail }: { detail: AgentDetail }) {
   const [pickedDepts, setPickedDepts] = useState<string[]>([]);
   const [includeSub, setIncludeSub] = useState(true);
   const tree = useMemo(() => deptTree(depts.data ?? []), [depts.data]);
-  // 所有人可用 = 共享给根部门（含下级部门），可使用
   const root = (depts.data ?? []).find((d) => !d.parent_id);
   const everyone = (grants.data?.data ?? []).find(
     (g) => g.subject.type === "DEPT" && g.subject.id === root?.id && g.include_sub,

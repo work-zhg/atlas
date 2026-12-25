@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * 账号（管理员）：公司在各供应商的账号。模型的线路指向账号，同一个账号可以给很多模型用。
- *
- *   状态     正常 / 冷却中（限流、过载后歇一会，自动恢复）/ 异常（密钥失效、欠费：要人处理，
- *            测试连接通过后解除）/ 已停用
- *   余额     能查余额的供应商定时查；低于提醒线标出来
- *   测试连接 连通 → 列模型 → 发 1 个 token → 查余额，逐步给结果
- *
- * ★ 密钥加密保存，只显示末四位；修改时留空 = 不改。
- */
 import { DataTable, EmptyState, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { Alert, App as AntdApp, Button, Form, Input, InputNumber, Modal, Radio, Select, Space, Tag } from "antd";
 import { useState, type ReactNode } from "react";
@@ -291,7 +281,6 @@ function AccountFormModal({ account: a, providers, onClose }: { account?: MgAcco
     enabled: a?.enabled ?? true,
   });
 
-  /** 编辑时密钥留空：测已保存的配置（密钥只在服务端）；填了新密钥就按填的测 */
   const runTest = async () => {
     const v = await form.validateFields();
     const upstream = v.upstream_model?.trim() || undefined;

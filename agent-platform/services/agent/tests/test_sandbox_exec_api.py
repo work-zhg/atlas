@@ -1,8 +1,3 @@
-"""接线：智能体的 sandbox 配置进出版本快照；POST /v1/threads/{id}/sandbox/exec 不新建沙箱。
-
-执行本身（只认评测档、先写文件再执行）见 test_sandbox_bench_profile.py。
-"""
-
 from __future__ import annotations
 
 import httpx

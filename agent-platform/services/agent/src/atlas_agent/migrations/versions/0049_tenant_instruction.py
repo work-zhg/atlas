@@ -22,7 +22,6 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
-#: 0027 建的约束名被命名约定又加了一次前缀
 _OLD_CK = "ck_instruction_ck_instruction_scope_enum"
 _NEW_CK = "ck_instruction_scope_enum"
 

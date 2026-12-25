@@ -33,12 +33,9 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.alter_column("run", "agent_version_id", existing_type=UUID_COL, nullable=True)
-    # spec_snapshot 与 agent_version.spec 同构（都是 AgentSpecIn 的 JSON 形态）。
-    # 输入另立一列而不是塞进 spec_snapshot —— 后者的名字只承诺装 spec。
     op.add_column("run", sa.Column("spec_snapshot", JSON_COL_NULLABLE, nullable=True))
     op.add_column("run", sa.Column("input_snapshot", JSON_COL_NULLABLE, nullable=True))
 
-    # 恰好有一个来源 —— 两个都空会让执行器拿不到 spec，两个都有则语义不明
     op.create_check_constraint(
         "run_spec_source",
         "run",

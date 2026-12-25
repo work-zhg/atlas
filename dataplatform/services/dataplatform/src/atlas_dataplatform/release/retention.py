@@ -1,10 +1,3 @@
-"""Retention：清掉过期的日期块、没人要的临时块。每小时跑一次，每个副本都跑也没关系（删两遍结果一样）。
-
-留几个月     按表的保留期；没写的一直留
-快照         90 天内每天一份，更早的每月只留最后一天
-临时块       不属于正在跑的尝试的
-"""
-
 from __future__ import annotations
 
 import logging
@@ -27,7 +20,6 @@ def _months_before(day: date, months: int) -> date:
 
 
 def expired(table: TableInfo, dates: Sequence[date], today: date) -> list[date]:
-    """哪几天该清了。"""
     if table.span is Span.WHOLE:
         return []
     gone: set[date] = set()
@@ -53,7 +45,6 @@ class Retention:
         *,
         in_use: Callable[[], Awaitable[set[str]]],
     ) -> None:
-        """in_use：正在跑的尝试用着哪些临时块。"""
         self._sessions = sessions
         self._warehouse = warehouse
         self._catalog = catalog
@@ -66,8 +57,8 @@ class Retention:
                 await self._table(table, today)
             except WarehouseError as exc:
                 if exc.kind is not WarehouseErrorKind.REJECTED:
-                    raise  # 分析库连不上：这一轮不做了
-                logger.info("清理 %s 跳过：%s", table.code, exc)  # 表还没建过
+                    raise
+                logger.info("清理 %s 跳过：%s", table.code, exc)
 
     async def _table(self, table: TableInfo, today: date) -> None:
         async with self._sessions() as s:
@@ -78,8 +69,6 @@ class Retention:
             async with self._sessions() as s, s.begin():
                 await ReleaseRepository(s).forget(table.table_uuid, old)
             logger.info("%s 清掉 %s 天：%s … %s", table.code, len(old), old[0], old[-1])
-        # ★ 先看分析库里有哪些，再查谁在用：名字总是先记进运行表、再去开块，
-        #   所以这一眼看到的块，要是有人在用，后面一定查得到
         temps = await self._warehouse.temps(table.spec())
         if temps:
             used = await self._in_use()

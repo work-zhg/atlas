@@ -1,14 +1,3 @@
-"""有效权限的计算（权限设计 §06，c4-model/usercenter/code-authz.html EffectivePermissions）。
-
-命中规则见 directory/subjects.py（角色授权与数据授权同一规则）。
-有效角色 = 命中的角色授权 ∪ 命中岗位的默认角色（记录每个来源）；已停用用户为空。
-
-★ 首版不加缓存：按索引查询，数万用户规模足够快。需要时再按「用户 + 授权版本号」缓存
-  （总体设计 §13），计算入口只有这里，加缓存不影响调用方。
-★ 每个计算都按「一批」写（一批用户、一批应用、一批角色），查询条数固定、不随数量增长；
-  单个的（roles、snapshot）是一批里只有一个的特例，规则只有一份。
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -33,7 +22,7 @@ __all__ = ["AuthzSnapshot", "EffectivePermissions", "EffectiveRole", "RoleSource
 
 @dataclass
 class RoleSource:
-    kind: str  # user | dept | position
+    kind: str
     label: str
     grant_uuid: UUID
 
@@ -53,14 +42,9 @@ class AuthzOut(TypedDict):
 
 @dataclass(frozen=True)
 class AuthzSnapshot:
-    """一个人在一个应用里能做什么：给业务系统的答案。不可访问的应用，后三样一律为空。"""
-
     can_access: bool = False
-    #: 角色编码
     roles: list[str] = field(default_factory=list)
-    #: 操作码
     permissions: list[str] = field(default_factory=list)
-    #: 可见菜单（树）
     menus: list[MenuNode] = field(default_factory=list)
 
     @classmethod
@@ -78,12 +62,9 @@ class AuthzSnapshot:
 
 @dataclass
 class _Loaded:
-    """一批用户命中的授权，和用得到的部门名、岗位、角色。"""
-
     hits: dict[UUID, list[Grant]]
     dept_names: dict[UUID, str]
     positions: dict[UUID, Position]
-    #: {岗位: 它的默认角色}
     position_roles: dict[UUID, list[UUID]]
     roles: dict[UUID, Role]
 
@@ -105,8 +86,6 @@ class EffectivePermissions:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.subjects = SubjectResolver(session)
-
-    # ───────────────────────────── 有效角色
 
     async def _load(self, users: Sequence[User]) -> _Loaded:
         hits = await self.subjects.match(Grant, users)
@@ -164,7 +143,6 @@ class EffectivePermissions:
         return out
 
     async def roles_of(self, users: Sequence[User]) -> dict[UUID, dict[UUID, EffectiveRole]]:
-        """→ {用户: {角色: 有效角色和它的全部来源}}。每个用户都在结果里。"""
         able = [u for u in users if u.status != Status.DISABLED]
         loaded = await self._load(able) if able else None
         return {u.uuid: self._roles(u, loaded) if loaded else {} for u in users}
@@ -173,10 +151,6 @@ class EffectivePermissions:
         return (await self.roles_of([user]))[user.uuid]
 
     async def titles(self, users: Sequence[User]) -> dict[UUID, tuple[list[str], list[str]]]:
-        """人员列表上的两列 → {用户: (内置角色名, 岗位名)}，整页一起查。
-
-        岗位 = 命中的全部岗位授权（可多个，可经部门获得）；已停用的人岗位照列，没有有效角色。
-        """
         loaded = await self._load(users)
         out: dict[UUID, tuple[list[str], list[str]]] = {}
         for u in users:
@@ -187,8 +161,6 @@ class EffectivePermissions:
             )
         return out
 
-    # ───────────────────────────── 授权快照
-
     async def snapshots(
         self,
         user: User,
@@ -196,11 +168,6 @@ class EffectivePermissions:
         *,
         roles: dict[UUID, EffectiveRole] | None = None,
     ) -> dict[UUID, AuthzSnapshot]:
-        """这个用户在每个应用里的授权快照。
-
-        不可访问的应用，角色、操作码、菜单一律为空（应用接入设计 §14）。
-        roles：已经算过有效角色的直接传进来，不再算一遍。
-        """
         access = await AppEnablement.on(self.session).accessible(user, apps)
         if not access:
             return {a.uuid: AuthzSnapshot.denied() for a in apps}
@@ -224,13 +191,9 @@ class EffectivePermissions:
         }
 
     async def snapshot(self, user: User, app: App) -> AuthzSnapshot:
-        """授权快照：只含该应用。"""
         return (await self.snapshots(user, [app]))[app.uuid]
 
-    # ───────────────────────────── 角色给了谁
-
     async def holders(self, role_uuids: Iterable[UUID]) -> dict[UUID, dict[UUID, list[Grant]]]:
-        """每个角色的持有人（含已停用，调用方按需过滤）：直接授予该角色 + 授予带有它的岗位。"""
         rids = list(dict.fromkeys(role_uuids))
         out: dict[UUID, dict[UUID, list[Grant]]] = {r: {} for r in rids}
         if not rids:
@@ -256,7 +219,6 @@ class EffectivePermissions:
         return out
 
     async def usage(self, role: Role) -> RoleUsageOut:
-        """删角色的影响面（租户里看）：几条授权、哪些岗位带着它、多少人因此有它。"""
         positions = list(
             await self.session.scalars(
                 select(Position.name)
@@ -271,15 +233,12 @@ class EffectivePermissions:
         }
 
     async def usage_numbers(self, role: Role) -> RoleUsageNumbers:
-        """删应用内置角色的影响面（运营接口看，在跨租户范围里调）：各租户授了多少只给数字，
-        不给租户里的岗位名、人。"""
         return {
             "grants": await self._count(Grant, Grant.role_uuid == role.uuid),
             "positions": await self._count(PositionRole, PositionRole.role_uuid == role.uuid),
         }
 
     async def dept_grants(self, dept_uuid: UUID) -> int:
-        """直接授给这个部门的授权有几条：删部门的影响面。"""
         return await self._count(Grant, Grant.dept_uuid == dept_uuid)
 
     async def _count(self, model: Any, *where: Any) -> int:

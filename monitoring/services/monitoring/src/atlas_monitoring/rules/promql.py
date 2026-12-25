@@ -1,11 +1,3 @@
-"""条件翻成 PromQL。
-
-★ 每个值先 `max by (维度)`：服务换副本的那一会儿，同一个数会有新旧两份，不先并成一份，两个值
-  相除时 Prometheus 会报「多对多」，整条规则都不算。
-★ 两个值放在一起时写明 `on (维度)`：只有同一家企业、同一个模型的费用和次数才能相除、相比。
-★ 除数写成 `(b != 0)`：等于 0 的那一行直接没了，不会得到无穷大而误响。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -14,7 +6,6 @@ from .syntax import Arith, Column, Compare, Logic, Node, Number, columns_of
 
 __all__ = ["MetricRef", "to_promql"]
 
-#: 列名 → 取这个值的 PromQL（一个指标加选择条件，或者用户自己写的那句）
 type MetricRef = Callable[[str], str]
 
 

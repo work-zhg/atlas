@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 模型市场（agent-platform/doc/design/model-market-design.html）：「模型市场」页和「企业添加的模型」页共用的部分。
- *
- * ★ 企业添加的是「使用权」（引用），上游和密钥留在平台；这里只看到企业从市场添加了哪些、
- *   在不在用、上限，看不到企业自己登记的模型，也不放调用统计。
- */
 import { DataTable, errorText, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, InputNumber, Modal, Space, Tag } from "antd";
@@ -26,7 +20,6 @@ const ADOPTION_SOURCE: Record<AdoptionSource, string> = {
   MIGRATED: "由企业自己登记的转来",
 };
 
-/** 模型支持的接口（中文） */
 export function interfacesText(caps: Pick<MarketCaps, "interfaces">): string {
   return caps.interfaces.map((i) => INTERFACE_LABEL[i]).join("、");
 }
@@ -41,7 +34,6 @@ export function MarketStatusTag({ status, text }: { status: MarketStatus; text?:
   return <Tag color={color}>{text ?? { listed: "上架中", delisted: "已下架", disabled: "已停用" }[status]}</Tag>;
 }
 
-/** 每分钟几次、同时几个。留空的含义看调用方（模型上的默认值：不限；单个企业：用默认值） */
 export function LimitModal({
   title,
   value,
@@ -105,7 +97,6 @@ export function LimitModal({
   );
 }
 
-/** 一个企业从市场添加了哪些；调上限、撤回 */
 export function TenantMarket({ system, tenantId, admin }: { system: string; tenantId: string; admin: boolean }) {
   const qc = useQueryClient();
   const { message, modal } = App.useApp();

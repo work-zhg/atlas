@@ -30,7 +30,6 @@ _LEGACY = "claude-haiku-4-5"
 
 
 def _cleared(spec: Any) -> dict[str, Any] | None:
-    """→ 改过的 spec；没有要改的返回 None。"""
     if isinstance(spec, str):
         spec = json.loads(spec)
     if not isinstance(spec, dict):
@@ -64,5 +63,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 改写前后含义相同，不还原
     pass

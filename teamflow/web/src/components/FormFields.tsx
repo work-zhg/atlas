@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 流程表单字段的输入和显示：发起弹窗、流程概览的表单卡片、步骤页的交付表单、编排器的预览共用。
- *
- * ★ 值都是接口的写法（读表单的 input）：成员写账号、是否写「是 / 否」、文件写流程空间里的路径。
- * ★ onChange 每次变都调；onDone 是「填完了」：选择类的控件选了就调，打字的失焦时调（步骤页据此保存）。
- */
 import { Button, Checkbox, Input, InputNumber, Radio, Select } from "antd";
 import { useState } from "react";
 
@@ -41,7 +35,6 @@ export function FieldInput({
   onChange?: (v: unknown) => void;
   onDone?: (v: unknown) => void;
   members?: MemberOption[];
-  /** 选文件要从这条流程的文件里选；没有（发起时、编排器预览）就不能选 */
   processId?: string;
   disabled?: boolean;
   invalid?: boolean;
@@ -185,7 +178,6 @@ export function FieldInput({
   }
 }
 
-/** 一个字段的值（只读）：文件画成可点的文件，链接可点，多行文本保留换行 */
 export function FieldText({ field: f, processId }: { field: FormFieldView; processId: string }) {
   if (emptyValue(f.value)) return <span className="faint">未填</span>;
   if (f.type === "file") {

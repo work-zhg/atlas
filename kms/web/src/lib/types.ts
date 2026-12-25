@@ -1,4 +1,3 @@
-/** 接口的返回形状：由后端生成（@atlas/api-types），这里只起页面上用的名字。时间都是 ISO 字符串。 */
 export type { Level } from "@atlas/web-core";
 export type {
   AuditEventOut as AuditEvent,

@@ -1,14 +1,3 @@
-"""浏览器 · 宿主（c4-model/agent/browser/code-browser-host.html）。
-
-附加件扩展点   通用供给建好后回调 on_created（只对它认的请求）、失败按建失败处理；退役前回调
-              before_retire，失败不拦退役
-共享键         带浏览器的原生沙箱另成一组
-守护客户端     起守护 → 等就绪 → 导入（文件传完即删）；导出、关接管窗口取走结果文件；失败带原因
-画面口令       按 sandbox_uuid 派生、可复现
-附加件         建好后导入登录态并登记宿主；checkpoint 只导出存过的站点；退役前导出再注销
-换算与校验     开了才换镜像、加技能；保存时要 Shell、不能配自定义镜像、本机 CLI 不行
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,8 +49,6 @@ from sqlalchemy import delete, select
 
 from tests.opensandbox_fake import FakeOpenSandbox
 from tests.sandbox_env import published_template, runtime_for, simple_spec
-
-# ---------------------------------------------------------------------------- 附加件扩展点
 
 
 @dataclass(frozen=True)
@@ -165,10 +152,8 @@ async def test_addon_runs_once_after_creation_for_requests_it_applies_to(
     biz = _biz(p)
     ref = await p.ensure(biz, _Req(browser=True))
     assert addon.created == [(ref.sandbox_uuid, BizType.NATIVE, biz.user_uuid)]
-    # 复用不再回调
     assert await p.ensure(biz, _Req(browser=True)) == ref
     assert len(addon.created) == 1
-    # 不是带浏览器的请求：不管
     await p.ensure(_biz(p), _Req(browser=False))
     assert len(addon.created) == 1
 
@@ -182,8 +167,7 @@ async def test_addon_failure_is_a_failed_creation(
     with pytest.raises(RuntimeError, match="守护起不来"):
         await p.ensure(biz, _Req(browser=True))
     assert await p.current(biz) is None
-    assert fake.deleted  # 退役了，下次 ensure 换一个重建
-    # 退役前的回调照样有（附加件自己判断有没有要导出的）
+    assert fake.deleted
     assert [reason for _, reason in addon.retired] == ["broken"]
 
 
@@ -209,9 +193,6 @@ def test_browser_sandboxes_share_among_themselves_only() -> None:
     assert kind.share(NativeRequest(SandboxSpec(profile="bench"), ws)) is None
 
 
-# ---------------------------------------------------------------------------- 守护客户端
-
-
 class _Files:
     def __init__(self, store: dict[str, bytes]) -> None:
         self.store = store
@@ -234,8 +215,6 @@ class _Files:
 
 
 class _FakeExec:
-    """按命令脚本回结果：script(argv) → (退出码, stdout, 要写的文件)。"""
-
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
         self.spawned: list[tuple[str, dict[str, str]]] = []
@@ -293,7 +272,7 @@ async def test_start_waits_for_ready_then_imports_and_deletes_the_file() -> None
     assert "status --wait" in ex.spawned[1][0]
     assert "state import /tmp/atlas-browser/import-" in ex.spawned[2][0]
     assert imported[0]["cookies"][0]["domain"] == "taobao.com"
-    assert ex.files == {}  # 不在本地盘上留登录态
+    assert ex.files == {}
 
 
 async def test_start_skips_import_when_there_is_nothing_to_import() -> None:
@@ -344,16 +323,12 @@ def test_view_key_is_derived_per_sandbox() -> None:
     assert base64.b64decode(header.removeprefix("Basic ")).decode() == f"atlas:{keys.secret_for(a)}"
 
 
-# ---------------------------------------------------------------------------- 附加件（库）
-
-
 class _FakeDaemon:
     def __init__(self) -> None:
         self.started: list[tuple[UUID, str, StateBundle]] = []
         self.exported: list[set[Site]] = []
         self.state = StateBundle()
         self.fail_export = False
-        #: 前几次拉起失败（冷启动时守护的命令结果丢了）
         self.fail_starts = 0
 
     async def start(self, ref: SandboxRef, key: str, bundle: StateBundle) -> None:
@@ -398,7 +373,6 @@ async def test_on_created_imports_logins_and_registers_the_host(
 async def test_on_created_retries_a_daemon_that_did_not_come_up_once(
     addon: tuple[BrowserAddon, _FakeDaemon, LoginVault, HostRegistry],
 ) -> None:
-    """冷启动时守护偶尔起不来：再拉一次（start 可重入），两次都不行才算建沙箱失败（#11）。"""
     a, daemon, _vault, registry = addon
     user, ref = uuid7(), SandboxRef(uuid7())
     daemon.fail_starts = 1
@@ -414,10 +388,8 @@ async def test_on_created_retries_a_daemon_that_did_not_come_up_once(
 async def test_parallel_commands_register_the_same_host_together(
     addon: tuple[BrowserAddon, _FakeDaemon, LoginVault, HostRegistry],
 ) -> None:
-    """模型一次发几条命令：各自确保同一个沙箱就绪，一起登记，谁都不能因为撞了唯一键而失败。"""
     _addon, _daemon, _vault, registry = addon
     user = uuid7()
-    # 先让连接池里有几条现成的连接：现建连接的快慢会把几次登记错开，撞不到一起
     await asyncio.gather(*(registry.of_user(user) for _ in range(5)))
     refs = [SandboxRef(uuid7()) for _ in range(10)]
     for ref in refs:
@@ -426,7 +398,6 @@ async def test_parallel_commands_register_the_same_host_together(
     ref = refs[0]
     first = await registry.get(ref.sandbox_uuid)
     assert first is not None
-    # 重入：刷新拉起时间，导出时间不动
     await registry.exported(ref.sandbox_uuid, first.started_at)
     await registry.register(ref, user, "native")
     again = await registry.get(ref.sandbox_uuid)
@@ -440,7 +411,7 @@ async def test_checkpoint_exports_only_stored_sites(
     a, daemon, vault, registry = addon
     user, ref = uuid7(), SandboxRef(uuid7())
     await registry.register(ref, user, "native")
-    assert await a.checkpoint(ref) == []  # 一个都没存过：不导出
+    assert await a.checkpoint(ref) == []
     assert daemon.exported == []
     stored = StateBundle.parse(
         {
@@ -452,7 +423,6 @@ async def test_checkpoint_exports_only_stored_sites(
     daemon.state = _bundle("taobao.com", "ads.example.com")
     assert await a.checkpoint(ref) == [Site("taobao.com")]
     assert daemon.exported == [{Site("taobao.com")}]
-    # 存过本地存储的源告诉守护（没开着页面它不知道）
     assert daemon.origins == {"https://www.taobao.com"}
     assert {s.site for s in await vault.sites(user)} == {"taobao.com"}
     host = await registry.get(ref.sandbox_uuid)
@@ -469,11 +439,7 @@ async def test_before_retire_exports_then_unregisters_even_on_failure(
     daemon.fail_export = True
     await a.before_retire(ref, "idle")
     assert await registry.get(ref.sandbox_uuid) is None
-    # 不是浏览器宿主：什么都不做
     await a.before_retire(SandboxRef(uuid7()), "idle")
-
-
-# ---------------------------------------------------------------------------- 换算与校验
 
 
 def _spec(**kw: Any) -> AgentSpec:
@@ -516,7 +482,6 @@ def test_plan_without_image_is_not_configured() -> None:
 def test_parse_skill_ref() -> None:
     assert parse_skill_ref("") is None
     assert parse_skill_ref("browser@3") == SkillPick("browser", 3)
-    # 只写 slug：用当前租户装的最新版本（各租户从技能市场装的版本号不一样）
     assert parse_skill_ref(" browser ") == SkillPick("browser", None)
     for bad in ("Browser", "browser@", "browser@x", "@3", "browser@3@4"):
         with pytest.raises(ValueError):
@@ -544,13 +509,12 @@ def test_check_browser_accepts_and_needs_deployment_keys() -> None:
     check_browser(_spec(browser=True), _settings())
     cli = CliSpec("claude-code", image="atlas-cli-bridge:1")
     check_browser(_spec(browser=True, kind="cli", tool_names=(), cli=cli), _settings())
-    check_browser(_spec(), get_settings())  # 没开浏览器：什么都不判
+    check_browser(_spec(), get_settings())
     with pytest.raises(InvalidSpec, match="没有开浏览器能力"):
         check_browser(_spec(browser=True), _settings(browser_state_keys={}))
 
 
 def test_device_cli_can_open_the_browser_where_there_is_a_device_gateway() -> None:
-    """本机 CLI：浏览器在使用者自己的电脑上，不要登录态密钥、不换镜像、不投送技能；要设备网关。"""
     device = CliSpec("claude-code", placement="device", default_project_dir="~/p")
     spec = _spec(browser=True, kind="cli", tool_names=(), cli=device)
     gateway = {"device_gateway_url": "http://devicegw:8095"}
@@ -590,9 +554,6 @@ def test_captured_sites_ignore_unparseable_domains() -> None:
     assert Captured(("", "login.taobao.com"), StateBundle()).sites() == {Site("taobao.com")}
 
 
-# ---------------------------------------------------------------------------- CLI 智能体
-
-
 def test_cli_pods_with_browser_share_among_themselves_and_get_the_session_name() -> None:
     from atlas_agent.sandbox.session_pod import BridgeLauncher, CliPodKind, PodRequest
 
@@ -630,7 +591,6 @@ async def test_pod_host_switches_to_the_browser_image() -> None:
     (plain_cli, plain_kw), (browser_cli, browser_kw) = seen
     assert plain_cli.image == "atlas-cli-bridge:1" and "browser" not in plain_kw
     assert browser_cli.image == "atlas-cli-browser:1" and browser_kw["browser"] is True
-    # 会话名 = 这个会话；屏幕的那一块按对话（根会话）分
     assert browser_kw["agent_env"] == {
         "ATLAS_BROWSER_SESSION": str(thread.thread_uuid),
         "ATLAS_BROWSER_SCREEN": str(thread.sandbox_thread_id),

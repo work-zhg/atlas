@@ -1,23 +1,3 @@
-"""开放接口 /open/v1（应用接入设计 §14、权限设计 §16、内网身份传递 §11）。
-
-★ 内网调用免令牌：调用方应用 = 请求头 X-Caller-App（应用编码），租户 = X-Tenant-Id
-  （缺省按 X-Uid 推，见 access/resolver.py；只有 GET /tenants 不要租户）。网关不转发 /open/*。
-★ 每个请求都限定在调用方应用：只能看到本应用的角色 / 菜单 / 数据编码、本应用可访问范围内的用户。
-★ 也限定在租户（租户设计 §09）：别的租户的用户 / 部门 / 数据一律 404。
-★ 租户停用、到期：只读的权限查询（授权快照、操作码判定、数据权限的 check / type / accessible）
-  照常回答「无权限」，其余接口 403 TENANT_DISABLED。业务系统不知道租户状态、只认权限。
-★ 批量接口（/batch 结尾，一次最多 BATCH_MAX 个）：业务系统要问「一页数据 / 一批人」时用它们，
-  不许循环调单条接口，并发发出多个单条请求也不行。单条接口是批量的特例，判权规则只有一份。
-      POST /users/batch                        一批人的名字、账号、状态
-      POST /data-permissions/check/batch       一个人对多条数据的级别
-      POST /data-permissions/type/batch        一个人在多个编码上的整类级别
-      POST /data-permissions/accessible/batch  多个人各自能访问哪些数据（可以一次问几个编码）
-      POST /data-permissions/acl/batch         多条数据各自的授权
-      POST /data-permissions/objects/batch     给多条数据写授权（登记也用它）
-      POST /data-permissions/objects/delete    清掉多条数据
-      POST /data-permissions/acl/revoke        收回多条授权
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -56,7 +36,6 @@ from .deps import CallerDep, CallingAppDep, ReadCallerDep, SessionDep
 
 router = APIRouter(prefix="/open/v1", tags=["open"])
 
-#: 批量接口一次最多多少个：再多的由调用方分批
 BATCH_MAX = 500
 
 type Uuids = Annotated[list[UUID], Field(max_length=BATCH_MAX)]
@@ -182,7 +161,6 @@ def _user_brief(u: User) -> OpenUserOut:
 
 
 async def _source_app(session: SessionDep, u: User) -> App | None:
-    """数字员工是哪个应用建的；人没有。"""
     if u.source_app_uuid is None:
         return None
     return (await AppCatalog(session, Actor.system()).by_ids([u.source_app_uuid])).get(
@@ -230,7 +208,6 @@ async def _user_info(session: SessionDep, u: User) -> OpenUserInfoOut:
         "name": u.name,
         "email": u.email,
         "status": Status(u.status),
-        # 数字员工不进组织树：没有部门、没有直属上级
         "dept": {
             "id": str(dept.uuid),
             "path": " / ".join((await org.path_names(dept))[1:]) or dept.name,
@@ -273,7 +250,6 @@ async def tenants(app: CallingAppDep, session: SessionDep) -> list[OpenTenantOut
             "code": t.code,
             "name": t.name,
             "status": TenantStatus(t.status),
-            # 系统租户（运营团队所在的）：业务系统据此判「运营管理员」这类只在系统租户里成立的权限
             "is_system": t.is_system,
         }
         for t in await AppEnablement.on(session).tenants_of(app)
@@ -334,9 +310,6 @@ async def list_users(
         "total": total,
         "items": [_user_brief(u) for u in users],
     }
-
-
-# ───────────────────────────── 数字员工（数字员工设计 §4）
 
 
 class DigitalCreate(BaseModel):
@@ -462,7 +435,6 @@ async def authz(user_id: UUID, caller: ReadCallerDep, session: SessionDep) -> Op
     u = await get_person(session, user_id)
     snap = await EffectivePermissions(session).snapshot(u, caller.app)
     return {
-        # tenant_id：各应用以它为准建立租户上下文，并核对请求头里的 X-Tenant-Id
         "user": {
             "id": str(u.uuid),
             "account": u.account,
@@ -490,7 +462,6 @@ async def check(body: CheckBody, caller: ReadCallerDep, session: SessionDep) -> 
 async def _grants(
     session: SessionDep, items: Sequence[DataWrite | GrantItem]
 ) -> list[tuple[Any, Subject, bool]]:
-    """请求里的授权 → (级别, 对象, 含下级)。按账号给的用户一次查出 id。"""
     accounts = {
         g.subject_account.lower()
         for g in items
@@ -570,7 +541,6 @@ async def data_delete_objects(
 
 
 class AclBatchOut(TypedDict):
-    #: {数据 id: 授权明细}
     items: dict[str, list[AclOut]]
 
 
@@ -645,7 +615,6 @@ async def data_rename(body: DataRename, caller: CallerDep, session: SessionDep) 
     return {"ok": True}
 
 
-#: 租户停用、到期时数据权限的查询结果：无权限（业务系统按普通的无权限处理）
 _NO_PERMISSION: LevelOut = {"permission": "NONE", "sources": []}
 
 
@@ -665,7 +634,6 @@ async def data_check(
 
 
 class LevelsOut(TypedDict):
-    #: {数据 id 或数据编码: 级别}
     levels: dict[str, LevelName]
 
 
@@ -703,7 +671,6 @@ async def data_type_level_batch(
 
 
 class AccessibleBatchOut(TypedDict):
-    #: {用户 id: {编码: 能访问什么}}
     users: dict[str, dict[str, AccessibleDataOut]]
 
 

@@ -1,12 +1,3 @@
-"""计量（c4-model/modelgateway/code-gateway-metering.html）：花了多少钱，记一条调用记录。
-
-★ 以供应商回答里给的用量为准，网关不自己数 token；最后一段没收到时才估算，并且标出来。
-★ 价格挂在模型上（对内统一价），记录里存下当时的单价；缓存写入默认按输入价算，也可单设 cache_write。
-★ 调用记录先放进内存队列，后台批量写库，不让调用方多等；瞬时断连放回队列重试，单条脏数据降级逐条
-  隔离丢弃，避免毒丸记录卡死整队。
-★ 不存请求和回答的内容。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,14 +32,11 @@ logger = logging.getLogger(__name__)
 
 _MILLION = Decimal(1_000_000)
 _SIX = Decimal("0.000001")
-#: 估算 token：输出按字符数 / 3
 _CHARS_PER_TOKEN = 3
-#: 同一批头元素连续非断连失败超过此次数则降级逐条写入，防止毒丸死锁整队
 _MAX_BATCH_FAILURES = 3
 
 
 def _clean_json(value: Any) -> Any:
-    """清理 PostgreSQL jsonb / varchar 不接受的 NUL 字节。"""
     if isinstance(value, str):
         return value.replace("\x00", "")
     if isinstance(value, list):
@@ -79,8 +67,6 @@ class CostCalculator:
 
 
 class UsageEstimator:
-    """最后一段没收到时估算：已知的（比如开头给的输入用量）照用，缺的按内容长度估。"""
-
     @staticmethod
     def estimate(known: Usage, *, input_tokens: int, output_chars: int) -> Usage:
         return Usage(
@@ -99,7 +85,7 @@ class CallRecord:
     started_at: datetime
     model: str
     entry_format: str
-    status: str  # ok / error / interrupted
+    status: str
     duration_ms: int
     key_uuid: UUID | None = None
     key_kind: str = ""
@@ -140,8 +126,6 @@ class CallRecord:
 
 
 class RecordQueue:
-    """内存里的有界队列，后台批量写库。"""
-
     def __init__(
         self,
         sessionmaker: async_sessionmaker[AsyncSession],
@@ -173,7 +157,6 @@ class RecordQueue:
         return len(self._queue)
 
     async def flush(self) -> int:
-        """写一批；连接瞬断放回队列下次再试，数据错误降级逐条隔离毒丸。返回写了多少条。"""
         written = 0
         while self._queue:
             batch = [self._queue.popleft() for _ in range(min(self._batch, len(self._queue)))]
@@ -215,7 +198,6 @@ class RecordQueue:
             await session.commit()
 
     async def _write_isolated(self, batch: list[CallRecord]) -> tuple[int, list[CallRecord]]:
-        """批量失败后逐条写入：正常记录照常入库，坏行记错误并丢弃，遇到网络断连则把剩余放回队列。"""
         written = 0
         # 逐个：整批写失败以后才走到这里，就是要一条条试出坏的那条
         for idx, record in enumerate(batch):

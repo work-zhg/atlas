@@ -1,11 +1,3 @@
-"""RunQueue：运行的唯一入口（c4-model/dataplatform/code-runs.html）。
-
-    调度    create（一个批次一次建完）· release_ready（上游都成功的放行）· reset（重跑）
-    执行器  claim · renew · note · progress · begin_publish · finish · fail · give_back
-
-★ 续租、换表、记结果都要带着尝试号，对不上就是已经被别人接走了，抛 LeaseLost，自己的结果作废。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -41,17 +33,14 @@ __all__ = ["LEASE_S", "RENEW_EVERY_S", "LeaseLost", "RunQueue"]
 LEASE_S = 60
 RENEW_EVERY_S = 20
 
-#: 领取时全集群一个一个来：「同一个业务库只有一路」「同一个任务只跑一条」要看全局，
-#: 两个执行器同时领会各自都以为没人在跑
-_CLAIM_LOCK = 0x64705F636C6D  # "dp_clm"
-#: 一次最多看这么多条候选
+_CLAIM_LOCK = 0x64705F636C6D
 _CANDIDATES = 200
 
 _ACTIVE = [s.value for s in ACTIVE]
 
 
 class LeaseLost(Exception):
-    """这条已经被别人接走了：停手，不记结果。"""
+    pass
 
 
 def _expect(result: Result[Any]) -> None:
@@ -64,8 +53,6 @@ class RunQueue:
         self._sessions = sessions
         self._policy = policy or RetryPolicy()
 
-    # ───────────────────────────── 调度用
-
     async def create(
         self,
         session: AsyncSession,
@@ -75,7 +62,6 @@ class RunQueue:
         priority: int,
         runs: Sequence[NewRun],
     ) -> None:
-        """一个批次的全部运行，和批次在同一个事务里建。"""
         ids = {r.task_uuid: uuid7() for r in runs}
         now = utcnow()
         await session.execute(
@@ -112,7 +98,6 @@ class RunQueue:
             await session.execute(insert(RunUpstream), edges)
 
     async def release_ready(self) -> int:
-        """上游都成功的，「等上游」→「排队」。一条 SQL 改一批；改成功的那个副本算数，不用选主。"""
         up = aliased(TaskRun)
         unmet = (
             select(RunUpstream.id)
@@ -133,7 +118,6 @@ class RunQueue:
         return affected(result)
 
     async def reset(self, session: AsyncSession, run_uuid: UUID, *, with_downstream: bool) -> UUID:
-        """重跑：这一条改回排队，连下游时下游改回等上游。返回它的批次。"""
         run = await session.scalar(
             select(TaskRun).where(TaskRun.run_uuid == run_uuid).with_for_update()
         )
@@ -158,7 +142,6 @@ class RunQueue:
             "finished_at": None,
             "updated_at": utcnow(),
         }
-        # 先改回「等上游」：上游还没成功的话不能直接跑
         await session.execute(
             update(TaskRun)
             .where(TaskRun.run_uuid.in_([run_uuid, *below]))
@@ -181,7 +164,6 @@ class RunQueue:
         return [r[0] if isinstance(r[0], UUID) else UUID(str(r[0])) for r in rows]
 
     async def cancel(self, session: AsyncSession, batch_uuids: Iterable[UUID]) -> int:
-        """还没跑的、失败了等人处理的都取消（失败原因留着）；正在跑的让它跑完。"""
         result = await session.execute(
             update(TaskRun)
             .where(
@@ -195,16 +177,13 @@ class RunQueue:
         )
         return affected(result)
 
-    # ───────────────────────────── 执行器用
-
     async def claim(self, worker: str, slots: int) -> list[Lease]:
-        """领几条：排队的，和租约到期没人续的。先补每天的批次，再按日期先后。"""
         if slots <= 0:
             return []
         now = utcnow()
         async with self._sessions() as s, s.begin():
             if not await s.scalar(select(func.pg_try_advisory_xact_lock(_CLAIM_LOCK))):
-                return []  # 别的执行器正在领，下一轮再来
+                return []
             waiting = and_(
                 TaskRun.status == RunStatus.QUEUED.value,
                 or_(TaskRun.not_before.is_(None), TaskRun.not_before <= now),
@@ -230,14 +209,11 @@ class RunQueue:
             for run in picked:
                 old = prior.get(run.run_uuid)
                 run.attempt_no += 1
-                # 正在换上去时断的，仍然是「正在换上去」：再断一次，下一个接手的也知道
                 if old is None or not old.publishing:
                     run.status = RunStatus.RUNNING.value
                 run.lease_owner, run.lease_until = worker, until
                 run.progress_at = now
                 run.started_at = run.started_at or now
-                # ★ 上一次的临时块、Pod 名字抄到自己名下：定时清理只认当前这次尝试的，
-                #   不抄的话，接手的人还没来得及用就可能被清掉
                 s.add(
                     RunAttempt(
                         run_uuid=run.run_uuid,
@@ -265,7 +241,6 @@ class RunQueue:
 
     @staticmethod
     async def _prior(s: AsyncSession, runs: Sequence[TaskRun]) -> dict[UUID, PriorAttempt]:
-        """从别人手里接过来的：上一次尝试记下的名字。"""
         taken = {
             r.run_uuid: (r.attempt_no, r.status == RunStatus.PUBLISHING.value)
             for r in runs
@@ -332,7 +307,6 @@ class RunQueue:
         external_ref: str | None = None,
         rows_read: int | None = None,
     ) -> None:
-        """先记名字，再去做：做完还没记就挂了的话，接手的人不知道有这么个东西。"""
         given = {"staging": staging, "external_ref": external_ref, "rows_read": rows_read}
         async with self._sessions() as s, s.begin():
             await self._update_run(s, lease)
@@ -341,7 +315,6 @@ class RunQueue:
             )
 
     async def progress(self, lease: Lease, *, rows_written: int) -> None:
-        """行数在涨就记一笔。"""
         async with self._sessions() as s, s.begin():
             await self._update_run(s, lease, progress_at=utcnow())
             await self._update_attempt(s, lease, rows_written=rows_written)
@@ -349,7 +322,6 @@ class RunQueue:
     async def begin_publish(
         self, lease: Lease, *, rows_read: int | None, rows_written: int, borrowed_from: date | None
     ) -> None:
-        """检查过了，马上换上去。连同结果一起记：换到一半断了，接手的人照着它记完。"""
         async with self._sessions() as s, s.begin():
             await self._update_run(s, lease, status=RunStatus.PUBLISHING.value)
             await self._update_attempt(
@@ -363,7 +335,6 @@ class RunQueue:
     async def finish(
         self, session: AsyncSession, lease: Lease, *, rows_read: int | None, rows_written: int
     ) -> None:
-        """和发布记录在同一个事务里记，调用方提交。"""
         now = utcnow()
         await self._update_run(
             session,
@@ -385,7 +356,6 @@ class RunQueue:
         )
 
     async def fail(self, lease: Lease, kind: FailureKind, error: str, *, copied: bool) -> bool:
-        """返回会不会自动重试。"""
         now = utcnow()
         async with self._sessions() as s, s.begin():
             run = await s.scalar(select(TaskRun).where(self._mine(lease)).with_for_update())
@@ -406,16 +376,12 @@ class RunQueue:
         return delay is not None
 
     async def give_back(self, lease: Lease) -> None:
-        """停机交还：租约马上到期，别的执行器立刻能接手，不用等 60 秒。"""
         async with self._sessions() as s, s.begin():
             await self._update_run(s, lease, lease_until=utcnow() - timedelta(seconds=1))
-
-    # ───────────────────────────── 查
 
     async def standing(
         self, session: AsyncSession, batch_uuids: Iterable[UUID]
     ) -> dict[UUID, Standing]:
-        """这几个批次各自跑到哪了。"""
         up = aliased(TaskRun)
         unmet = (
             select(RunUpstream.id)
@@ -443,7 +409,6 @@ class RunQueue:
     async def find(
         self, session: AsyncSession, batch_uuid: UUID, task_uuids: Iterable[UUID]
     ) -> list[UUID]:
-        """这几个任务在这个批次里的运行。"""
         return list(
             await session.scalars(
                 select(TaskRun.run_uuid).where(
@@ -474,7 +439,6 @@ class RunQueue:
             return out
 
     async def waits_for(self, run_uuids: Iterable[UUID]) -> dict[UUID, list[UUID]]:
-        """每条运行在等哪几条。"""
         async with self._sessions() as s:
             rows = await s.execute(
                 select(RunUpstream.run_uuid, RunUpstream.upstream_run_uuid)
@@ -499,7 +463,6 @@ class RunQueue:
             return run, list(attempts)
 
     async def in_use(self) -> tuple[set[str], set[str]]:
-        """正在跑的尝试记下的临时块名、Pod 名：清理时不能动它们。"""
         async with self._sessions() as s:
             rows = await s.execute(
                 select(RunAttempt.staging, RunAttempt.external_ref)
@@ -521,11 +484,6 @@ def _pick(
     busy: Sequence[tuple[UUID, UUID, UUID | None]],
     slots: int,
 ) -> list[TaskRun]:
-    """同一个业务库同时只有一路；同一个任务同时只跑一条（临时块一张表只能有一个，
-    「见过的会话」这种在上一版上累加的表，两天一起算会互相盖掉）。
-
-    到期没人续的那条自己也在 busy 里：它占的位子留给它自己。
-    """
     held_tasks = {task: run for run, task, _ in busy}
     held_sources = {source: run for run, _, source in busy if source}
     out: list[TaskRun] = []

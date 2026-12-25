@@ -22,7 +22,6 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 可空：MySQL 的 JSON 列不支持字面量默认值；NULL 在代码里按空字典处理
     op.add_column("thread", sa.Column("context_state", JSON_COL_NULLABLE, nullable=True))
 
 

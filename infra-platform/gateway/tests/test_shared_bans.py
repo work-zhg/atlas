@@ -1,5 +1,3 @@
-"""两台网关合起来数登录失败：共用一个 Redis（假的）；Redis 停了各数各的，登录照常。"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -36,13 +34,11 @@ def _login(g: Gateway, account: str, password: str) -> int:
 def test_two_gateways_count_together(tmp_path: Path, hosts: RedisHosts) -> None:
     a, b = (_gateway(tmp_path / name, hosts) for name in ("a", "b"))
     store = redis.Redis(HOST, PORT, db=DB)
-    # 账号阈值 2：两台各失败一次就满了；在哪台上都不能登录
     assert _login(a, "zhang", "bad") == 401
     assert store.hexists(FAILURES, "/zhang")
     assert _login(b, "zhang", "bad") == 401
     assert _login(a, "zhang", "good") == _login(b, "zhang", "good") == 403
     assert _login(a, "li", "good") == _login(b, "li", "good") == 200
-    # IP 阈值 3：第三次失败封这个 IP
     assert _login(b, "wang", "bad") == 401
     assert _login(a, "li", "good") == 403
 
@@ -51,13 +47,11 @@ def test_two_gateways_count_together(tmp_path: Path, hosts: RedisHosts) -> None:
     assert sorted(x.get("account", "") for x in listed["bans"]) == ["", "/zhang"]
     assert all(x["minutes_left"] == 2 for x in listed["bans"])
 
-    # 在一台上解封，两台都解了，计数也清了
     assert a.admin("DELETE", f"/bans/{CLIENT_IP}").json() == {"ip": CLIENT_IP, "was_banned": True}
     assert b.admin("GET", "/bans").json()["bans"] == []
     assert _login(b, "zhang", "good") == 200
     assert not store.exists(FAILURES)
 
-    # Redis 停了：登录照常；各台退回本机计数，封的只是自己这台
     hosts.down(HOST, PORT)
     assert _login(a, "zhang", "good") == 200
     assert _login(a, "zhang", "bad") == _login(a, "zhang", "bad") == 401

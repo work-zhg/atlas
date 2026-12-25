@@ -1,10 +1,3 @@
-"""给数据平台的导出视图（c4-model/dataplatform/code-catalog.html）：会话是谁建的、智能体叫什么。
-
-视图在每次迁移时照这里重建（migrations/env.py），改了声明重新部署就生效。
-★ 只加不改：改名、改含义、删列会让下游算错。新旧一起放一段时间。
-★ 不放：会话标题、消息内容、智能体的配置。
-"""
-
 from __future__ import annotations
 
 from atlas_dataexport import ExportColumn as C

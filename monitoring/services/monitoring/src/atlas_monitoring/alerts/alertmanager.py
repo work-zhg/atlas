@@ -1,5 +1,3 @@
-"""和 Alertmanager 打交道：读它转来的、问它现在有哪些、在它上面静默。"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -21,8 +19,6 @@ def summary_of(annotations: Mapping[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class Incoming:
-    """它说的一条告警，不管是转来的还是问来的。"""
-
     labels: dict[str, str]
     summary: str
     firing: bool
@@ -46,14 +42,12 @@ class AlertmanagerClient:
         await self._http.aclose()
 
     async def firing(self) -> list[Incoming]:
-        """现在在响的全部，静默、抑制着的也算。"""
         found = await self._call("GET", "/api/v2/alerts", params={"active": "true"})
         return [Incoming.read(a, firing=True) for a in found]
 
     async def silence(
         self, labels: Mapping[str, str], *, start: datetime, end: datetime, who: str, reason: str
     ) -> str:
-        """只静默标签一模一样的这一条，返回编号。"""
         body = {
             "matchers": [
                 {"name": k, "value": v, "isRegex": False, "isEqual": True}

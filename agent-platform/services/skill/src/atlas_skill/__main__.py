@@ -1,22 +1,3 @@
-"""技能应用的入口与运维命令。
-
-    python -m atlas_skill serve                       起 HTTP 服务（默认 :8020）
-    python -m atlas_skill migrate                     升级技能库到最新（含运营接口、应用配置的表）
-    python -m atlas_skill params | config | openapi    见 atlas_servicekit/service.py
-    python -m atlas_skill skill --tenant <租户 uuid> publish <目录|zip>   上传到这个租户（待审查）
-    python -m atlas_skill skill --tenant <租户 uuid> approve|reject <upload_id> --note …
-    python -m atlas_skill skill --tenant <租户 uuid> disable|enable|revoke|rescan <slug> <version>
-    python -m atlas_skill skill --tenant <租户 uuid> adopt <slug> <version>  登记桶根已有的技能
-    python -m atlas_skill skill --tenant <租户 uuid> list
-    python -m atlas_skill market publish <目录|zip>   发布到技能市场（产品自带的技能）
-    python -m atlas_skill market list
-    python -m atlas_skill market install --tenant <租户 uuid> slug[@版本] …   给租户装
-
-★ 租户技能的命令都要写明是哪个租户的（多租户）；技能市场不属于任何租户（用户 11-19 定）。
-
-★ 命令行与 HTTP 调同一个 SkillService —— 发布规则只有一份实现。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -67,9 +48,6 @@ def serve() -> Any:
     return create_app(cors_origins=get_settings().cors_origins)
 
 
-# ───────────────────────────────────────────── 参数
-
-
 def _actor_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--actor", help="操作人（默认当前系统用户）")
 
@@ -109,9 +87,6 @@ def _market_args(parser: argparse.ArgumentParser) -> None:
     minst.add_argument("skills", nargs="+", help="slug 或 slug@版本")
 
 
-# ───────────────────────────────────────────── skill / market
-
-
 def _actor(args: argparse.Namespace) -> str:
     return args.actor or getpass.getuser()
 
@@ -123,7 +98,7 @@ async def _with_service(fn: Callable[[SkillService], Awaitable[Any]]) -> Any:
         async with get_sessionmaker()() as session:
             service = SkillService(session=session, storage=storage, settings=settings)
             result = await fn(service)
-            await service.commit()  # 提交之后再删发布、被拒的草稿
+            await service.commit()
             return result
     finally:
         await get_engine().dispose()
@@ -214,7 +189,6 @@ def _skill_command(args: argparse.Namespace) -> int:
         async def _publish(svc: SkillService) -> Any:
             row = await svc.ingest(pkg, source=args.source, actor=actor, origin_url=args.origin_url)
             if row.status == VersionStatus.PENDING_REVIEW and args.reviewed_by:
-                # 命令行的审查 = 代码评审里的那位 reviewer 签字（设计 §6.1）
                 row = await svc.review(
                     row.uuid,
                     reviewer=args.reviewed_by,

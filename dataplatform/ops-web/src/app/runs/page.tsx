@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 数据平台 · 批次：每个主题的数据到哪天了，每天的批次成没成。点一个批次看里面的任务。
- */
 import { DataTable, ErrorBox, ListToolbar, PageHead, usePaging } from "@atlas/ui";
 import { Segmented, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -13,7 +10,6 @@ import { BatchDrawer } from "@/components/BatchDrawer";
 import { BatchTag, elapsed } from "@/components/tags";
 import { useBatches, useOverview, type Batch, type BatchKind, type Overview } from "@/lib/pipeline";
 
-/** useSearchParams 要包在 Suspense 里，静态导出才不报错 */
 export default function Page() {
   return (
     <Suspense>
@@ -28,7 +24,6 @@ function RunsPage() {
   const q = useBatches(kind, paging.page);
   const overview = useOverview();
   const router = useRouter();
-  // 打开的是哪个批次写在地址里：告警、补数据页能直接链过来
   const opened = useSearchParams().get("batch");
   const open = (id: string | null) => router.replace(id ? `/runs?batch=${id}` : "/runs", { scroll: false });
 
@@ -79,7 +74,6 @@ function RunsPage() {
   );
 }
 
-/** 每个主题一行：数据到哪天、什么时候发布的、有没有晚 */
 function Topics({ data }: { data: Overview }) {
   return (
     <div style={{ marginBottom: 20 }}>

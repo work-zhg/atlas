@@ -1,5 +1,3 @@
-"""定时：等发布生效、隔一阵对一遍规则文件。"""
-
 from __future__ import annotations
 
 import logging

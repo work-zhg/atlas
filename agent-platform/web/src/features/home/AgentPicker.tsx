@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 首页输入框里选智能体：「最近用过」在前（默认的排第一），再是其他的，最后是「浏览全部智能体」。
- * ★ 以 Agent 为权限的（数字员工，多半是 TeamFlow 等业务应用在用）自己没用过的不列：要找它们去「全部智能体」
- *   （产品走查 2026-12-17 #7）。
- */
 import { Dropdown } from "antd";
 import { useRouter } from "next/navigation";
 
@@ -47,7 +42,6 @@ export function AgentPicker({
   onChange: (id: string) => void;
 }) {
   const router = useRouter();
-  // 最近用过的（默认的排第一，其余按我最近一次用的时间）；没用过的里不列数字员工
   const recent = agents
     .filter((a) => a.id === defaultId || a.last_used_at)
     .sort(

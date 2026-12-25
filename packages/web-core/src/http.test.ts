@@ -7,7 +7,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** 依次回这些响应，记下每次请求 */
 function serve(...responses: Response[]) {
   const mock = vi.fn(async (_url: string, _init: RequestInit) => responses.shift()!);
   vi.stubGlobal("fetch", mock);

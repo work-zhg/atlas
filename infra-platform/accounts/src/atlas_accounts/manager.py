@@ -1,17 +1,3 @@
-"""照清单核对账号、换口令。
-
-换数据库口令不停服务：每个服务有 a、b 两个运行账号，平时只用一个。
-
-    1. 给闲着的 b 设新口令，登录试一次
-    2. Secret 改成 b。约一分钟内各副本挂着的文件都变了，新建的连接用 b
-    3. 旧连接到了寿命自己收掉（连接池里一个连接最多活 30 分钟），a 的连接数归零
-    4. 停用 a。下次就是从 b 换回 a
-
-对象存储也是 a、b 两个轮流用，但没有长连接：做完第 2 步，等各副本都换过来，a 就能停用。
-
-★ 哪一步断了都不影响服务：Secret 没改之前没人用 b；a 停用之前两个都能用。重跑一次接着来。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,14 +19,12 @@ from .vault import (
 
 __all__ = ["AccountManager", "RotationIncomplete"]
 
-#: Secret 改了以后，各副本挂着的文件多久一定都换过来（kubelet 一分钟同步一次，它的缓存再加一分钟）
 _SETTLE_S = 150
-#: 旧账号的连接最多等多久：连接寿命 30 分钟，加上跑着的长查询
 _DRAIN_S = 45 * 60
 
 
 class RotationIncomplete(Exception):
-    """口令已经换好、服务在用新的，但旧账号还有连接没收掉。"""
+    pass
 
 
 class AccountManager:
@@ -67,10 +51,7 @@ class AccountManager:
         self._say = say
         self._settle_s, self._drain_s, self._poll_s = settle_s, drain_s, poll_s
 
-    # ------------------------------------------------------------ 核对
-
     async def apply(self) -> None:
-        """每个服务的库、账号、权限、口令都照清单对齐。可以重复跑。"""
         async with self._pg.exclusive(self._waiting):
             # 逐个：每个服务是一个库，要各自连上去改权限；十几个服务，部署时跑一次
             for name, spec in self._services.items():
@@ -105,7 +86,6 @@ class AccountManager:
             await self._pg.enable(current)
             await self._vault.write(database_secret(name), current)
         elif not await self._pg.works(spec.database, current):
-            # 库是新装的，或从备份恢复的：以 Secret 里的为准
             await self._pg.enable(current)
         idle = roles.other(current.username)
         if not (await self._pg.connections([idle]))[idle].count:
@@ -137,11 +117,9 @@ class AccountManager:
             await self._storage.enable(name, current)
             await self._vault.write(storage_secret(name), current)
         elif not await self._storage.works(current):
-            # 对象存储是新装的，或从备份恢复的：以 Secret 里的为准
             await self._storage.enable(name, current)
         idle = _other(name, current.username)
         if await self._storage.enabled(idle):
-            # 上次换口令停在半路：可能刚写完 Secret，等各副本都换过来再停
             self._say(
                 f"  {name}：上次换对象存储的口令没收尾，等 {self._settle_s:.0f} 秒再停用 {idle}"
             )
@@ -149,7 +127,6 @@ class AccountManager:
             await self._storage.disable(idle)
 
     async def check(self) -> list[str]:
-        """只看不改：和清单不一样的地方。"""
         out = []
         # 逐个：每个服务一个库，要各自连上去看
         for name, spec in self._services.items():
@@ -169,11 +146,8 @@ class AccountManager:
         return out
 
     def _grants(self) -> dict[str, StorageGrant]:
-        """清单里要碰对象存储的，全部。"""
         services = {n: s.storage for n, s in self._services.items() if s.storage is not None}
         return {**services, **self._storage_clients}
-
-    # ------------------------------------------------------------ 换口令
 
     async def rotate(self, names: Sequence[str]) -> None:
         unknown = [n for n in names if n not in self._services]
@@ -193,12 +167,10 @@ class AccountManager:
             for name in names:
                 await self._retire_redis(name)
                 await self._retire_storage(name)
-        # 等旧连接收完要半个多小时，不占着锁：这期间部署照常跑，它不会动还有连接的账号
         self._say("新口令都用上了，等旧账号的连接收完（连接最长用 30 分钟）")
         await self._drain(retiring)
 
     async def _switch_database(self, name: str) -> str:
-        """换到闲着的那个账号上。返回旧账号的名字。"""
         spec, roles = self._services[name], Roles(name)
         old = await self._vault.read(database_secret(name))
         if old is None:
@@ -262,7 +234,6 @@ class AccountManager:
             await self._storage.disable(_other(name, current.username))
 
     async def _drain(self, retiring: dict[str, str]) -> None:
-        """旧账号的连接归零一个，停用一个。"""
         deadline = asyncio.get_running_loop().time() + self._drain_s
         waiting = dict(retiring)
         while True:
@@ -286,6 +257,5 @@ class AccountManager:
 
 
 def _other(name: str, user: str) -> str:
-    """对象存储的两个账号里，另一个。"""
     a, b = pair(name)
     return b if user == a else a

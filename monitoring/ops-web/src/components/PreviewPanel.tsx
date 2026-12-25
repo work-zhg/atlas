@@ -8,13 +8,11 @@ import { useChannels, type Preview } from "@/lib/monitoring";
 
 import styles from "./edit.module.css";
 
-/** 查出来的一行，和它是第几行 */
 interface Line {
   at: number;
   cells: Preview["rows"][number];
 }
 
-/** 试运行的结果：查出来什么、哪几行超了、对方会收到什么 */
 export function PreviewPanel({ result, error, onRetry }: { result: Preview | null; error: unknown; onRetry: () => void }) {
   const { data: channels } = useChannels();
   if (error) return <ErrorBox error={error} onRetry={onRetry} />;

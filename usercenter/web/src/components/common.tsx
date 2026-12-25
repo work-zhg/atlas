@@ -23,7 +23,6 @@ export function LevelTag({ level }: { level: Level }) {
   return <Tag color={l.color}>{l.label}</Tag>;
 }
 
-/** 方形图标：部门、数字员工、角色等 */
 export function SquareIcon({ icon, size = 36, color }: { icon: IconName; size?: number; color?: string }) {
   return (
     <span
@@ -36,7 +35,6 @@ export function SquareIcon({ icon, size = 36, color }: { icon: IconName; size?: 
   );
 }
 
-/** 应用：方形底 + 应用自己的图标（emoji 是应用登记时填的数据） */
 export function AppIcon({ app, size = 36 }: { app: { icon: string | null; name: string }; size?: number }) {
   return (
     <span className="uc-sq" style={{ width: size, height: size, borderRadius: Math.round(size * 0.28), fontSize: Math.round(size * 0.5) }} aria-hidden>
@@ -45,7 +43,6 @@ export function AppIcon({ app, size = 36 }: { app: { icon: string | null; name: 
   );
 }
 
-/** 人员单元格：头像 + 姓名（+ 标签）+ 账号 */
 export function PersonCell({ name, account, digital, extra }: { name: string; account: string; digital?: boolean; extra?: ReactNode }) {
   return (
     <div className="uc-row" style={{ gap: 10 }}>
@@ -61,10 +58,6 @@ export function PersonCell({ name, account, digital, extra }: { name: string; ac
   );
 }
 
-/**
- * 临时密码 / Secret：只显示这一次，不可点遮罩关闭。每行可复制，「复制全部」一次带走整段
- * （新建用户时直接发给本人：登录地址、企业代码、账号、临时密码）。
- */
 export function showOnce(modal: ReturnType<typeof Modal.useModal>[0], title: string, rows: [string, string][], warn: string) {
   const all = rows.map(([k, v]) => `${k}：${v}`).join("\n");
   modal.info({
@@ -106,7 +99,6 @@ function CopyAll({ text }: { text: string }) {
   );
 }
 
-/** 发给本人的登录信息：登录地址、企业代码（多租户时）、账号、临时密码 */
 export function useLoginInfo(): (account: string, temp: string) => [string, string][] {
   const { data: me } = useMe();
   const tenantRequired = useQuery({
@@ -181,10 +173,6 @@ export function DeptSelect({
   );
 }
 
-/**
- * 选人。digital：连数字员工一起，单独一组（授权时可以选到 Agent 的身份；它们不在组织树里，
- * 数字员工设计 §3.4）。
- */
 export function UserSelect({
   value,
   onChange,
@@ -233,7 +221,6 @@ export interface SubjectValue {
   includeSub: boolean;
 }
 
-/** 授权对象：多个部门（可含下级）+ 多个用户。digital：用户里也能选数字员工。 */
 export function SubjectPicker({
   value,
   onChange,

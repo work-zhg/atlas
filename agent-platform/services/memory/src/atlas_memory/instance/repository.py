@@ -1,5 +1,3 @@
-"""读写 mem_scope、mem_instance。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
@@ -49,18 +47,12 @@ class InstanceRepository:
         )
 
     async def lock(self, scope: Scope, key: ScopeKey, *, create: bool) -> MemoryInstance | None:
-        """锁住实例行（不存在且 create 时先建）。
-
-        ★ populate_existing：实例行可能在加锁前就被读进了会话（权限检查），那时的计数器
-          可能已被别的事务推进 —— 必须以加锁后读到的为准。
-        """
         key_text = key.canonical()
         if create:
             now = utcnow()
             await self._session.execute(
                 pg_insert(MemoryInstance)
                 .values(
-                    # ★ 插入语句不经 flush，租户要自己写（查询才自动过滤）
                     tenant_uuid=TenantScope.require(),
                     uuid=uuid7(),
                     scope_uuid=scope.uuid,
@@ -93,7 +85,6 @@ class InstanceRepository:
         if partial:
             stmt = stmt.where(json_contains(MemoryInstance.key, partial))
         if only is not None:
-            # ★ 放进查询条件而不是取回来再筛：先截断再筛会漏掉排在后面、本来能看的实例
             stmt = stmt.where(MemoryInstance.uuid.in_(only))
         rows = await self._session.scalars(stmt.order_by(MemoryInstance.id).limit(limit))
         return [*rows.all()]

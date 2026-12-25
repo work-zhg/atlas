@@ -1,6 +1,5 @@
 "use client";
 
-/** 密钥详情 · 用量：近 14 天每天解密次数；按调用方、按版本的近 24 小时。都从审计记录现算，不另存计数。 */
 import { DataTable, ErrorBox } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "antd";

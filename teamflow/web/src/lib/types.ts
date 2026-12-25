@@ -1,4 +1,3 @@
-/** 接口的返回形状：由后端生成（@atlas/api-types），这里只起页面上用的名字。uuid 都是字符串，时间都是 ISO 字符串。 */
 import type { MeOut, TeamMemberOut } from "@atlas/api-types/teamflow";
 
 export type { Level } from "@atlas/web-core";
@@ -54,12 +53,9 @@ export type {
 } from "@atlas/api-types/teamflow";
 
 export type MarketLevel = MeOut["market"];
-/** 团队里能授的级别：没有「无」 */
 export type TeamLevel = TeamMemberOut["level"];
-/** 阶段：发起，或者某个节点（发起不混进节点 id） */
 export type FormStage = { stage: "start" } | { stage: "node"; node: string };
 
-/** 表单违规：422 FORM_INVALID 的 details.violations（错误响应的 details 不在接口说明里） */
 export interface FormViolation {
   field: string;
   rule: string;

@@ -1,17 +1,3 @@
-"""DashboardService：看板的唯一入口（c4-model/report/code-dashboards.html）。
-
-    建、改、删    任何成员都能建（草稿）；主人、报表管理员能改删
-    存图          编辑器保存一张图；只能用自己能看的数据集；存结构化定义，不存 SQL
-    系统预置      部署装进来的看板谁都不能改、不能删；要改就复制一份
-    发布、复制    发布后企业里人人能打开；没编辑权的人「复制一份」到自己名下（草稿），
-    之后和原看板无关
-    绑定筛选      给取数接口：看板上的图（或编辑器里没保存的图）+ 筛选值 → 结构化查询 + 条件
-    影响面        哪些图用到了某个数据集的某些字段、指标：在哪个看板、谁的
-    导出数据      每张图一个工作表（export.py）
-
-★ 看不到的看板（别人的草稿）一律 404，不暴露它存在。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -62,8 +48,6 @@ class ChartUsage:
 
 @dataclass
 class Bound:
-    """一张图要取的数：定义 + 看板筛选落下来的条件 + 不受影响的筛选器 + 画法。"""
-
     query: StructuredQuery
     conditions: list[Condition]
     skipped: list[SkippedFilter]
@@ -82,8 +66,6 @@ class DashboardService:
         self.datasets = datasets
         self.access = access
 
-    # ── 查
-
     async def page(
         self,
         caller: Caller,
@@ -93,14 +75,9 @@ class DashboardService:
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[list[DashboardRow], int]:
-        """→ (这一页, 总数)：已发布的，加上我自己的草稿。
-
-        默认按分组、名称排；newest 按最近更新排。
-        """
         return await self.repo.page(caller, flt, newest=newest, offset=offset, limit=limit)
 
     async def summary(self, caller: Caller) -> DashboardSummary:
-        """列表上面的分类计数和分组下拉用。"""
         return await self.repo.summary(caller)
 
     async def get(self, caller: Caller, dashboard_uuid: UUID) -> Dashboard:
@@ -111,8 +88,6 @@ class DashboardService:
 
     async def starred(self, caller: Caller, dashboard_uuid: UUID) -> bool:
         return await self.repo.starred(dashboard_uuid, caller.operator_uid)
-
-    # ── 建、改、删
 
     async def create(
         self, caller: Caller, name: str, *, group: str | None = None, description: str | None = None
@@ -137,7 +112,6 @@ class DashboardService:
     async def save(
         self, caller: Caller, dashboard_uuid: UUID, doc: DashboardDoc, *, expected_version: int
     ) -> Dashboard:
-        """看板编辑：整份替换名字、分组、样式、图表（排版顺序、大小）和筛选器。"""
         d = await self._editable(caller, dashboard_uuid, expected_version)
         if not doc.name.strip():
             raise Invalid("NAME_REQUIRED", "看板要有名字")
@@ -166,7 +140,6 @@ class DashboardService:
     async def put_chart(
         self, caller: Caller, dashboard_uuid: UUID, doc: ChartDoc, *, expected_version: int
     ) -> Chart:
-        """图表编辑器保存一张图（新图加在最后）。"""
         d = await self._editable(caller, dashboard_uuid, expected_version)
         chart = d.chart(doc.chart_uuid) if doc.chart_uuid else None
         if doc.chart_uuid and chart is None:
@@ -219,7 +192,6 @@ class DashboardService:
     async def copy(
         self, caller: Caller, dashboard_uuid: UUID, name: str | None = None
     ) -> Dashboard:
-        """复制一份到自己名下（草稿），连同图表；之后和原看板没有关系。"""
         src = await self.get(caller, dashboard_uuid)
         d = Dashboard(
             dashboard_uuid=uuid7(),
@@ -264,7 +236,6 @@ class DashboardService:
         *,
         expected_version: int,
     ) -> Chart:
-        """「复制到其他看板」：拷一份加在目标看板最后。"""
         src = await self.get(caller, dashboard_uuid)
         chart = src.chart(chart_uuid)
         if chart is None:
@@ -284,8 +255,6 @@ class DashboardService:
         else:
             await self.repo.unstar(dashboard_uuid, caller.operator_uid)
 
-    # ── 给取数
-
     async def bind_saved(
         self,
         caller: Caller,
@@ -304,7 +273,6 @@ class DashboardService:
     async def bind_board(
         self, d: Dashboard, values: dict[str, Any], now: datetime
     ) -> list[tuple[Bound, DatasetDef | None]]:
-        """整个看板的图一起绑，和 d.charts 的顺序一致；用到的数据集一次取齐。"""
         queries = [StructuredQuery.model_validate(c.query) for c in d.charts]
         defs = await self.datasets.definitions(list({q.dataset for q in queries}))
         return [
@@ -324,7 +292,6 @@ class DashboardService:
         *,
         chart_uuid: UUID | None = None,
     ) -> tuple[Bound, DatasetDef | None]:
-        """编辑器里还没保存的图：按看板当前的筛选（没看板就没有条件）。"""
         filters = (await self.get(caller, dashboard_uuid)).filters if dashboard_uuid else []
         key = str(chart_uuid) if chart_uuid else None
         return await self._bind(filters, q, key, values, now, {}, "")
@@ -358,8 +325,6 @@ class DashboardService:
         b: Binding = FilterBinding.bind(filters, values, key, defn, now)
         return Bound(q, b.conditions, b.skipped, view, title), defn
 
-    # ── 影响面
-
     async def usage(
         self,
         dataset_uuid: UUID,
@@ -367,8 +332,6 @@ class DashboardService:
         metrics: Iterable[UUID],
         fields: Iterable[str],
     ) -> list[ChartUsage]:
-        """哪些图用到了这个数据集的这些指标、字段：删字段前要看到全部，不分页。
-        全企业的看板都算，含别人的草稿。"""
         want_metrics = {str(m) for m in metrics}
         want_fields = set(fields)
         out = []
@@ -385,14 +348,11 @@ class DashboardService:
     async def usage_page(
         self, dataset_uuid: UUID, *, offset: int, limit: int
     ) -> tuple[list[ChartUsage], int]:
-        """→ (这一页, 总数)：哪些图在用这个数据集。全企业的看板都算，含别人的草稿。"""
         rows = await self.repo.charts_on(dataset_uuid, offset=offset, limit=limit)
         return [_usage(r) for r in rows], await self.charts_on(dataset_uuid)
 
     async def charts_on(self, dataset_uuid: UUID) -> int:
         return await self.repo.count_charts_on(dataset_uuid)
-
-    # ── 内部
 
     async def _editable(
         self, caller: Caller, dashboard_uuid: UUID, expected_version: int
@@ -408,7 +368,6 @@ class DashboardService:
         return d
 
     async def _check_datasets(self, caller: Caller, charts: list[ChartDoc]) -> None:
-        """建图、换数据集时只能用自己能看的数据集。"""
         uuids = list({c.query.dataset for c in charts})
         defs = await self.datasets.definitions(uuids)
         # 逐个：在已经取好的权限快照里判断；碰到看不了的那个才去问找谁申请，然后就抛出去
@@ -474,7 +433,6 @@ def _find(filters: list[BoardFilter], filter_uuid: UUID | None) -> BoardFilter |
 
 
 def _changed(doc: ChartDoc, existing: dict[UUID, Chart]) -> bool:
-    """新图或换了数据集的图才要核对能不能看这个数据集。"""
     if doc.chart_uuid is None or doc.chart_uuid not in existing:
         return True
     return existing[doc.chart_uuid].dataset_uuid != doc.query.dataset

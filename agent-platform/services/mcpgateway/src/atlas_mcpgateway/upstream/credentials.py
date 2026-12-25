@@ -1,22 +1,3 @@
-"""上游凭据：网关调上游时注入，调用方拿不到。
-
-    类型        适用          不保密的部分（credential）      保密的值（credential_secret）
-    none        全部          —                              —
-    apikey      REST          key（名称）、where（header|query）  值
-    bearer      MCP、REST     —                              Token
-    header      MCP           key（请求头名称）                 值
-    basic       REST          user                           密码
-    oauth2      MCP、REST     token_url、user（client_id）、scope  client_secret
-    metadata    gRPC          key（metadata 键）               值
-    mtls        gRPC          cert（客户端证书 PEM）            私钥 PEM
-
-★ OAuth2 客户端凭据：网关用 client_credentials 换 Token，按（地址, client_id, scope）缓存到过期前
-  30 秒；各实例各自换。
-★ 保存后不回显：接口只给「••••末 4 位」。
-★ 保密的值交 KMS 加密存（mcp.upstream，kms.py）：从库里读出来时只有密文（sealed），
-  UpstreamGateway 调上游之前才解开（unseal），明文不进服务目录。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -37,13 +18,11 @@ type CredentialType = Literal[
     "none", "apikey", "bearer", "header", "basic", "oauth2", "metadata", "mtls"
 ]
 
-#: 每种服务能用哪些凭据类型
 BY_KIND: dict[str, tuple[CredentialType, ...]] = {
     "mcp": ("none", "bearer", "header", "oauth2"),
     "rest": ("none", "apikey", "bearer", "basic", "oauth2"),
     "grpc": ("none", "metadata", "mtls"),
 }
-#: 类型 → 必填的不保密字段
 _REQUIRED: dict[CredentialType, tuple[str, ...]] = {
     "none": (),
     "apikey": ("key", "where"),
@@ -58,14 +37,12 @@ _FIELDS = ("key", "where", "user", "token_url", "scope", "cert")
 
 
 def hint(tail: str | None) -> str | None:
-    """页面上显示的「••••末 4 位」。tail：保存时记下的末 4 位。"""
     return f"••••{tail}" if tail else None
 
 
 def _validate(
     kind: str, raw: Mapping[str, Any], secret: str | None, *, previous: Mapping[str, Any] | None
 ) -> dict[str, Any]:
-    """接口给的凭据 → 存库的不保密部分。secret 为 None = 沿用原来的（类型没变时）。"""
     kind_types = BY_KIND[kind]
     ctype = str(raw.get("type") or "none")
     if ctype not in kind_types:
@@ -88,15 +65,11 @@ def _validate(
 
 @dataclass(frozen=True)
 class UpstreamCredential:
-    """上游凭据：不保密的部分（存在服务的 credential 上）和保密的值。只在网关里。"""
-
     type: str
     fields: Mapping[str, Any]
     secret: str | None = field(default=None, repr=False)
-    #: 保密的值的 KMS 密文：调上游之前由 UpstreamGateway 解开、填进 secret
     sealed: str | None = field(default=None, repr=False)
 
-    #: 接口给的凭据 → 存库的不保密部分（服务目录登记、改凭据时用）
     validate = staticmethod(_validate)
 
     @classmethod
@@ -115,7 +88,6 @@ class UpstreamCredential:
         return str(value) if value else None
 
     async def http(self, tokens: TokenCache) -> tuple[dict[str, str], dict[str, str]]:
-        """HTTP 上游（MCP、REST）：→ (请求头, 查询参数)。"""
         secret = self.secret or ""
         match self.type:
             case "apikey":
@@ -142,13 +114,6 @@ class UpstreamCredential:
 
 
 class TokenCache:
-    """OAuth2 client_credentials 换来的 Token。
-
-    ★ 缓存键带上 secret 的摘要：只按 (地址, client_id, scope) 缓存的话，另一个租户填同样的
-      token 地址和 client_id、随便写个 secret，就能从缓存里拿到别人换来的 Token —— client_id
-      不是秘密。secret 相同就是同一份凭据，共用 Token 没有问题。
-    """
-
     def __init__(self, http: httpx.AsyncClient) -> None:
         self._http = http
         self._rows: dict[tuple[str, str, str | None, str], tuple[float, str]] = {}

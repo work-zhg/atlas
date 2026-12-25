@@ -1,11 +1,3 @@
-/**
- * 当前主体（GET /v1/me）：操作码、菜单（doc/auth-permission-design.html §12–§13）。
- * 菜单与按钮按操作码显隐只是体验，权限在服务端。
- *
- * 登录统一在用户中心：API 网关本地验访问 JWT、把身份写进请求头；令牌过期时请求层先刷新再重放，
- * 刷新也不行（接口仍 401）才整页跳到统一登录页（/uc-ui/login?next=<当前页>），登录后回来。
- */
-
 import type { MeOut } from "@atlas/api-types/agent";
 import { useQuery } from "@tanstack/react-query";
 

@@ -1,10 +1,3 @@
-"""接口依赖：数据库会话、组合根、管理员、审计用的请求身份。
-
-★ 管理接口经 API 网关进来：网关验过访问 JWT、校过 CSRF，写上 X-Uid、X-Tenant-Id
-  （外部带来的早被清掉）。
-★ scope="function"：请求事务在响应发出之前提交（管理操作和它的审计在同一个事务里）。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated
@@ -46,7 +39,6 @@ def uuid_header(request: Request, name: str) -> UUID | None:
 
 
 def request_id() -> str:
-    """这一次请求的编号：底座从请求头取，没有就生成；审计、日志、错误体里是同一个。"""
     here = current_context()
     return here.request_id if here else new_request_id()
 

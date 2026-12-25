@@ -1,12 +1,3 @@
-"""把分段写进向量库（入库第 ⑥ 步；分段编辑后重建也走这里）。
-
-    text_model          每个分段一个 point（id = 分段 uuid）
-    hierarchical_model  每个子块一个 point（id = 子块 uuid），payload.segment_uuid 指回父分段
-
-★ point id 用库里的 uuid：重跑是覆盖不是追加，入库可以安全重试。
-★ 写进所有 collection 还在的索引版本（versions.WriteTargets）：换模型构建期间双写。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,26 +27,19 @@ __all__ = [
     "segment_prefix",
 ]
 
-#: 通用分段里也要单独建 point 的子块类型（额外的检索入口）
 EXTRA_ENTRY_TYPES = frozenset({"summary"})
-#: 指向子块表的 point 类型（命中后从 kb_child_chunk 取正文）
 CHILD_KINDS = frozenset({"child", "summary"})
 
 
 def embed_text(content: str, prefix: str | None) -> str:
-    """建向量（与 BM25）用的文本 = 前缀（标题路径 / 表头）+ 原文。存储的正文不含前缀。"""
     return f"{prefix}\n{content}" if prefix else content
 
 
 def segment_prefix(seg: Segment) -> str:
-    """分段的向量化前缀：新分段存了完整前缀（文档标题 + 标题路径 + LLM 上下文）；
-    老分段用标题路径。"""
     return seg.context if seg.context is not None else path_text(seg.title_path)
 
 
 class PointPayload:
-    """point 的 payload。文档级的部分一份文档算一次，所有分段共用；正文不存在向量库里。"""
-
     @staticmethod
     def kind(child: ChildChunk | None) -> str:
         if child is None:
@@ -64,10 +48,6 @@ class PointPayload:
 
     @staticmethod
     def document_part(doc: Document) -> dict[str, Any]:
-        """文档级 payload（§6.3）：可用、元数据、版本与时效。变更时按文档整体覆盖。
-
-        时间存 epoch 秒；没有生效区间的键为 None（写入时不写、更新时删掉），检索按「不限」处理。
-        """
         ext = (doc.data_source_info or {}).get("extension") or doc.name.rsplit(".", 1)[-1]
         builtin = {
             "doc_type": str(ext).lower().lstrip("."),
@@ -86,7 +66,6 @@ class PointPayload:
 
     @staticmethod
     def meta(shared: dict[str, Any], seg: Segment) -> dict[str, Any]:
-        """point 的 meta = 文档元数据 + 分段覆盖（同名以分段为准）。"""
         return {**shared["meta"], **(seg.meta or {})}
 
     @staticmethod
@@ -98,7 +77,6 @@ class PointPayload:
         ds: Dataset,
         keywords: list[str],
     ) -> dict[str, Any]:
-        """shared：document_part 的结果；child：子块、摘要的 point 才有。"""
         return {
             **{k: v for k, v in shared.items() if v is not None},
             "meta": PointPayload.meta(shared, seg),
@@ -112,17 +90,11 @@ class PointPayload:
 
 
 class VectorIndex:
-    """向量库的写入口：分段（通用）或子块（父子）各一个 point，写进 collection 还在的各版本。"""
-
     def __init__(self, session: AsyncSession, rt: Runtime) -> None:
         self._s = session
         self._rt = rt
 
     async def sync_documents(self, ds: Dataset, docs: Sequence[Document]) -> None:
-        """文档级字段变了：按文档整体覆盖，再把有分段级覆盖的分段补写回去。
-
-        ★ 几份文档一起写：每个索引版本两次请求（文档级、分段级），不随文档数增长。
-        """
         if not docs:
             return
         shared = {doc.uuid: PointPayload.document_part(doc) for doc in docs}
@@ -153,10 +125,6 @@ class VectorIndex:
         *,
         targets: list[Target] | None = None,
     ) -> int:
-        """向量化并写入；返回写入的 point 数（每个目标版本各算一次）。调用方负责提交事务。
-
-        targets：只写这些索引版本（重建新版本时）；默认写所有 collection 还在的版本。
-        """
         if not segments:
             return 0
         units: list[tuple[str, str, Segment, ChildChunk | None]] = []
@@ -172,7 +140,6 @@ class VectorIndex:
                 (str(seg.uuid), embed_text(seg.content, segment_prefix(seg)), seg, None)
                 for seg in segments
             ]
-            # 通用分段也可以有额外的检索入口（大表摘要，§5.5）：各自一个 point，命中回到分段
             for seg in segments:
                 for child in children.get(str(seg.uuid), []):
                     if child.type in EXTRA_ENTRY_TYPES:
@@ -182,7 +149,6 @@ class VectorIndex:
 
         texts = [u[1] for u in units]
         shared = PointPayload.document_part(doc)
-        # 稀疏向量（BM25）和加权重排的关键词都只看文本、和向量模型无关：每个版本共用一份
         sparse, keywords = (
             await asyncio.to_thread(
                 lambda: (
@@ -231,7 +197,6 @@ class VectorIndex:
         return written
 
     async def remove_segments(self, ds: Dataset, segments: Sequence[Segment]) -> None:
-        """删向量（分段与子块），再删库行。"""
         if not segments:
             return
         ids = await self.point_ids(segments)
@@ -248,7 +213,6 @@ class VectorIndex:
     async def _segment_metas(
         self, shared: dict[UUID, dict[str, Any]], segments: Sequence[Segment]
     ) -> dict[str, dict[str, Any]]:
-        """→ {point id: {"meta": 合并了分段覆盖的元数据}}。"""
         points = await self._points_of(segments)
         return {
             pid: {"meta": PointPayload.meta(shared[seg.document_uuid], seg)}
@@ -257,7 +221,6 @@ class VectorIndex:
         }
 
     async def _points_of(self, segments: Sequence[Segment]) -> dict[UUID, list[str]]:
-        """→ {分段 id: 它的 point id}（分段自己的、它的子块的）。"""
         out = {s.uuid: [s.index_node_id] if s.index_node_id else [] for s in segments}
         for children in (await self._children(segments)).values():
             for c in children:
@@ -291,7 +254,6 @@ class VectorIndex:
 
 
 async def point_texts(session: AsyncSession, hits: Sequence[Hit]) -> dict[str, tuple[str, str]]:
-    """point id → (原文, 建向量用的文本)。按 payload 的 kind 分别从子块表、分段表取。"""
     child_ids = [UUID(h.id) for h in hits if h.payload.get("kind") in CHILD_KINDS]
     seg_ids = [UUID(h.id) for h in hits if h.payload.get("kind") not in CHILD_KINDS]
     out: dict[str, tuple[str, str]] = {}

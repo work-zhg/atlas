@@ -1,5 +1,3 @@
-"""/ops/v1/monitoring/alerts、/messages：在响的、以前的、发过的通知；静默。值班的人用。"""
-
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -43,16 +41,13 @@ class ToldOut(TypedDict):
     channel: str
     level: Level
     at: str
-    #: 发出去了没有：存下要发的不等于收到了
     status: MessageStatus
 
 
 class AlertObject(TypedDict):
     alert_uuid: UUID
-    #: 「企业甲 / 模型 A」；基础告警是服务、实例这些标签
     name: str
     rule: str
-    #: 「模型费用 8,030 元」
     values: list[str]
     started_at: str
     ended_at: str | None
@@ -65,9 +60,7 @@ class AlertGroupOut(TypedDict):
     name: str
     config_uuid: UUID | None
     summary: str
-    #: 基础告警的级别；业务告警的级别跟着收的人走，这里是空的
     level: str
-    #: 哪个服务的，去日志查询时带过去
     service: str
     conditions: list[str]
     started_at: str
@@ -200,10 +193,6 @@ class AlertRoutes:
         }
 
 
-# ───────────────────────────── 拼响应
-
-#: 基础告警里这几个标签不用给人看：名字和级别另外显示，cause 只给 Alertmanager 压住重复的，
-#: 其余是采集时加的
 _PLUMBING = frozenset({"alertname", "severity", "cause", "job", "origin", "prometheus"})
 
 
@@ -221,7 +210,6 @@ def _object(
             if (number := alert.values.get(v.column)) is not None
         ]
     else:
-        # 同一个名字可能占两个标签（service 就是 container），只写一次
         shown = dict.fromkeys(v for k, v in sorted(alert.labels.items()) if k not in _PLUMBING)
         name = " / ".join(shown) or "—"
     silence: SilenceOut | None = None

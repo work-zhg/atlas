@@ -1,15 +1,3 @@
-"""MCP 网关的设置（环境变量前缀 ATLAS_MCPGW_），分两类（atlas_appconfig/live.py）：
-
-    部署配置   运维管的、和安全有关的：连自己的库、运营接口和身份凭据的密钥、允许连的内网网段
-               （防 SSRF）。来自配置文件 / K8s Secret
-    系统参数   其余全部（param 字段，和 params.py 里的 key 一起）：用户中心、KMS 的地址，缓存时间，
-               客户端类型……值在应用配置里，运营应用「系统参数」改，几秒内生效（标了「重启生效」的
-               要等重启）。★ 不从环境变量读；部署时的初始值见 deploy/local/params/mcpgateway.json
-
-★ 上游的凭据不在这里：是服务上的密钥，在管理端登记、交 KMS 加密存。
-★ Trace 发到 otel_endpoint；没配时仍认 OpenTelemetry 的标准环境变量（invocation/trace.py）。
-"""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -28,8 +16,6 @@ class GatewaySettings(ServiceSettings):
 
     http_port: int = 8070
 
-    # ══════════════════════════════════════════ 部署配置
-
     #: 网关库：同一 PG 实例上的独立 database
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_mcpgateway"
     #: 允许连的内部网段（CIDR）。上游地址由租户填写，默认不许指向回环、私有网段、链路本地等
@@ -43,9 +29,6 @@ class GatewaySettings(ServiceSettings):
     identity_grant_secret: SecretStr | None = None
     #: OTel Collector 的地址（OTLP/HTTP，如 http://host:4318）；空 = 不导出 Trace
     otel_endpoint: str | None = None
-
-    # ══════════════════════════════════════════ 系统参数（应用配置）
-    #   ★ 发现超时、工具定义重拉间隔、立即刷新最小间隔在 params.py
 
     public_url: str = param(
         "",
@@ -73,7 +56,6 @@ class GatewaySettings(ServiceSettings):
         ),
     )
 
-    # ── 用户中心
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
         name="uc.base_url",
@@ -104,8 +86,6 @@ class GatewaySettings(ServiceSettings):
         description="管理接口的授权快照（操作码）缓存多久（秒）",
     )
 
-    # ── 密钥管理服务 KMS（c4-model/kms/design-kms.html 接入 4）：上游凭据、智能体 Key 原文
-    #    交它加解密
     kms_url: str = param(
         "http://127.0.0.1:8110",
         name="kms.url",
@@ -120,7 +100,6 @@ class GatewaySettings(ServiceSettings):
         description="多久把旧版本加密的 KMS 密文换新一次（秒，KMS 每年轮换）。0 = 不跑",
     )
 
-    # ── 智能体 Key
     client_types: dict[str, str] = param(
         {"Agent": "atlas"},
         name="client_key.types",
@@ -138,7 +117,6 @@ class GatewaySettings(ServiceSettings):
     )
 
     def client_type_apps(self) -> dict[str, list[str]]:
-        """客户端类型 → 能操作它的应用（client_key.types 里逗号隔开的应用编码拆开）。"""
         return {
             t: [a.strip() for a in apps.split(",") if a.strip()]
             for t, apps in self.client_types.items()

@@ -1,22 +1,3 @@
-"""MarketService：技能市场（用户 2026-11-19 定）。
-
-产品自带的技能（浏览器、computer use……）不属于任何租户。
-
-    发布   运营中心经运营接口上传，发布即生效（运营中心就是审核人），版本号在市场里递增
-    安装   租户从市场拷一个版本进来：对象拷到 {租户}/_skills/{slug}/{version}/，在租户里登记成
-           来源 market 的已发布版本，版本号与市场一致 —— 系统参数里写的「browser@3」在每个装了
-           v3 的租户里都指同一份内容
-    开通   新租户装哪些由 Atlas 的配置定（setup.skills）：Atlas 开通时经内部接口按清单装
-           （install_listed）；市场里不再标「默认安装」（用户 12-09 定：只在一处配置）
-    下架   市场里下架只是不能再装；已经装进租户的是租户自己的了，要停用由租户自己停
-
-★ 拷贝而不是引用：装进来以后就是租户的技能（审计、停用都在租户里），市场后来改了不会悄悄改变
-  租户正在用的内容；运行时也只认租户里的技能，不跨租户读。
-★ 市场的 slug 装进租户后就被它占用：租户自己有同名技能（来源不是 market）时安装报冲突；
-  来源是 market 的技能不能在租户里上传新版本（versions/policy.py），新版本从市场装。
-★ 装进租户的那一步交给技能版本（install_from_market）：技能、版本的表只有技能版本领域写。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -51,7 +32,6 @@ __all__ = ["MarketService", "parse_ref"]
 
 
 def parse_ref(ref: str) -> tuple[str, int | None]:
-    """「slug」或「slug@版本」。"""
     slug, _, version = ref.strip().partition("@")
     if not slug:
         raise Invalid(f"技能写法不对：{ref!r}（slug 或 slug@版本）")
@@ -72,10 +52,7 @@ class MarketService:
     def __post_init__(self) -> None:
         self.store = SkillStore(self.storage)
 
-    # ================================================================ 市场（运营接口）
-
     async def publish(self, pkg: RawPackage, *, actor: str) -> MarketSkillVersion:
-        """上传一个新版本，直接发布。内容扫描照做、结果记下来（运营中心上传前自己看过）。"""
         parsed = PackageCheck.parse(pkg, description_max=self.settings.skill_description_max_chars)
         skill = await self.session.scalar(
             select(MarketSkill).where(MarketSkill.slug == parsed.slug).with_for_update()
@@ -132,7 +109,6 @@ class MarketService:
         return row
 
     async def listing(self) -> list[MarketSkillOut]:
-        """市场里的全部技能和版本（不分租户；租户视角的「已安装」由 for_tenant 补上）。"""
         skills = (await self.session.scalars(select(MarketSkill).order_by(MarketSkill.slug))).all()
         rows = (await self.session.scalars(select(MarketSkillVersion))).all()
         by_skill: dict[object, list[MarketSkillVersion]] = {}
@@ -154,10 +130,7 @@ class MarketService:
             )
         return out
 
-    # ================================================================ 租户（在租户的上下文里调）
-
     async def for_tenant(self) -> list[MarketSkillOut]:
-        """市场里还能装的（已发布）技能，带上本租户已经装了哪些版本。"""
         installed = await self._tenant_skills().installed_from_market()
         out = []
         for item in await self.listing():
@@ -169,7 +142,6 @@ class MarketService:
         return out
 
     async def install(self, slug: str, version: int | None, *, actor: str) -> MarketInstalled:
-        """把市场里的一个版本拷进当前租户（技能版本领域登记成本租户的技能）。幂等。"""
         market = (await self._find([(slug, version)])).get((slug, version))
         return await self._install(slug, version, market, actor=actor)
 
@@ -206,7 +178,6 @@ class MarketService:
         return SkillService(session=self.session, storage=self.storage, settings=self.settings)
 
     async def install_many(self, refs: list[str], *, actor: str) -> list[MarketInstalled]:
-        """按清单装（slug = 最新的已发布版本）。市场里没有已发布版本的跳过（记日志）。"""
         wanted = [parse_ref(r) for r in refs]
         found = await self._find(wanted)
         out = []
@@ -220,10 +191,6 @@ class MarketService:
         return out
 
     async def install_listed(self, refs: list[str], *, actor: str) -> MarketInstallReport:
-        """开通新租户时按清单装（Atlas 的配置 setup.skills）：一个装不上不影响别的，逐个说明原因。
-
-        装不上 = 市场里没有、已下架、租户里已有同名的自己的技能（多租户之前登记的那种）。
-        """
         report = MarketInstallReport()
         wanted = [parse_ref(r) for r in refs]
         found = await self._find(wanted)
@@ -236,8 +203,6 @@ class MarketService:
             except (NotFound, Conflict) as exc:
                 report.skipped.append(MarketSkipped(ref=ref, reason=str(exc)))
         return report
-
-    # ================================================================ 内部
 
     async def _version(self, slug: str, version: int) -> MarketSkillVersion:
         row = await self.session.scalar(
@@ -252,7 +217,6 @@ class MarketService:
     async def _find(
         self, refs: Sequence[tuple[str, int | None]]
     ) -> dict[tuple[str, int | None], MarketSkillVersion]:
-        """（slug，版本）→ 市场里的那一版，一次查完；版本 None = 最新的已发布。没有的不在里面。"""
         if not refs:
             return {}
         rows = await self.session.execute(
@@ -265,7 +229,7 @@ class MarketService:
         for slug, row in rows:
             out[(slug, row.version)] = row
             if row.status == VersionStatus.PUBLISHED:
-                out[(slug, None)] = row  # 按版本号从小到大：最后留下的就是最新的
+                out[(slug, None)] = row
         return out
 
 

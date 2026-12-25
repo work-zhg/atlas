@@ -1,5 +1,3 @@
-"""账号清单。集群里是 deploy/local/config/accounts.yaml，加一个服务就加一行。"""
-
 from __future__ import annotations
 
 from atlas_appconfig import AppSettings
@@ -12,35 +10,24 @@ __all__ = ["AccountsSettings", "RedisGrant", "ServiceAccounts", "StorageGrant"]
 class RedisGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    #: 能碰哪些键（Redis 的通配写法）。新的键一律 atlas:<服务>: 开头
     keys: tuple[str, ...]
-    #: 能收发哪些频道
     channels: tuple[str, ...] = ()
 
 
 class StorageGrant(BaseModel):
-    """能碰对象存储的哪些目录。写成键的样子，* 是任意一段，{uuid} 是一个编号（租户、用户）。"""
-
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    #: 能读、写、删
     write: tuple[str, ...]
-    #: 只能读，哪怕也在 write 的范围里
     read: tuple[str, ...] = ()
-    #: 在 write 的范围里、但归别的服务的：完全不能碰
     deny: tuple[str, ...] = ()
-    #: 上面那些之外，还能列出哪些目录里有什么名字（内容读不了）。空串 = 最上面一层；* = 整个桶
     browse: tuple[str, ...] = ()
 
 
 class ServiceAccounts(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    #: 它的库。没有就建
     database: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
-    #: 每个运行账号最多同时几个连接：（连接池 + 忙时多开）× 副本，再留滚动更新时新旧并存的份
     connections: int = Field(default=60, ge=2)
-    #: 有导出视图给数据平台读：抽数账号的名字
     export: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,40}$")
     redis: RedisGrant | None = None
     storage: StorageGrant | None = None

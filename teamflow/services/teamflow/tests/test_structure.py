@@ -1,5 +1,3 @@
-"""共享内核：流程结构的依赖推导和发布校验（纯函数）。"""
-
 from __future__ import annotations
 
 import copy
@@ -26,9 +24,7 @@ def test_deps_roots_and_descendants() -> None:
 def test_sample_is_valid_and_roles_can_both_execute_and_review() -> None:
     errors, warnings = FlowStructure(sample()).validate()
     assert errors == []
-    # PRD 没配准入：上游准出后直接开工（只提示）
     assert [w["node"] for w in warnings if w["field"] != "form"] == ["prd"]
-    # 没有表单字段：只提示（流程页不显示表单）
     assert [w["field"] for w in warnings if w["node"] is None] == ["form"]
 
 
@@ -41,9 +37,9 @@ def test_validation_errors() -> None:
     s["nodes"]["cases"]["exit"] = {"roles": [], "rule": "any"}
     errors, _ = FlowStructure(s).validate()
     fields = {(e["node"], e["field"]) for e in errors}
-    assert ("clarify", "admit") in fields  # 没有上游的节点不能配准入
-    assert ("prd", "name") in fields  # 节点名重复（也是目录名）
-    assert ("code", "exec_role") in fields  # 角色不在角色表里
+    assert ("clarify", "admit") in fields
+    assert ("prd", "name") in fields
+    assert ("code", "exec_role") in fields
     assert ("cases", "instructions") in fields
     assert ("cases", "exit") in fields
 

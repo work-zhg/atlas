@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 智能体编辑（同 Coze / Dify / GPTs 的「编排 + 调试预览」）：左边折叠分组的配置，右边直接试。
- *
- * ★ 修改自动存成草稿（不产生版本），「发布」后新对话才用 —— 右边的调试预览始终用当前的修改。
- * ★ 名称、描述、头像点头像改，立即生效（不是配置，不走版本）；共享、历史版本、发布在右上角。
- * ★ 页面只讲能做什么，不讲实现：工具英文名、执行形态这类概念不出现在这里。
- */
 import { ErrorBox, errorText, Icon, type IconName, LoadMore } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -72,11 +65,6 @@ import { coEditorsText, useCoEditors } from "./useCoEditors";
 const SUBAGENT_TOOL = "task";
 const SAVE_DELAY_MS = 800;
 
-/**
- * 浏览器能力（c4-model/agent/browser/design-browser.html）：智能体在沙箱里用浏览器操作网页，遇到登录请你接管。
- * 开了就换带浏览器的工作环境、自动带上浏览器技能。本机 CLI 智能体的浏览器在使用者自己的电脑上
- * （design-browser-device.html）：电脑主人装好浏览器组件，画面经连接器到网页。
- */
 function BrowserCap({
   on,
   disabled,
@@ -102,10 +90,6 @@ function BrowserCap({
   );
 }
 
-/**
- * 识图（inspect_screenshot）：模型要看截图、图片时，交给主模型单独看一次、回一段文字，图片不进对话上下文。
- * 主模型能看图才装；关了模型要看图只能直接读图片（图片进上下文，图一多对话就变慢）。
- */
 function VisionCap({
   on,
   vision,
@@ -113,7 +97,6 @@ function VisionCap({
   onChange,
 }: {
   on: boolean;
-  /** 当前模型能不能看图；undefined = 还不知道（模型列表没取到） */
   vision: boolean | undefined;
   disabled: boolean;
   onChange: (v: boolean) => void;
@@ -136,10 +119,6 @@ function VisionCap({
   );
 }
 
-/**
- * CLI 智能体的图表（c4-model/agent/chart/design-chart.html）：CLI 的内置工具都是它自带的，平台工具里只有
- * 图表能勾（经 bridge 的本机 MCP 交给 CLI）。本机 CLI 的文件平台读不到，只能直接给数据。
- */
 function ChartCap({
   on,
   onDevice,
@@ -169,7 +148,6 @@ function ChartCap({
   );
 }
 
-/** 委派要靠 task 工具：有协作智能体就带上，没有就去掉（作者不用知道这个工具） */
 function withTask(spec: ResolvedSpec): ResolvedSpec {
   const has = spec.tool_names.includes(SUBAGENT_TOOL);
   if (spec.subagents.length > 0 && !has) return { ...spec, tool_names: [...spec.tool_names, SUBAGENT_TOOL] };
@@ -180,8 +158,6 @@ function withTask(spec: ResolvedSpec): ResolvedSpec {
 function modelLabel(m: ModelInfo): string {
   return m.display_name || m.model;
 }
-
-// ───────────────────────────────────────────── 小组件
 
 function Group({
   title,
@@ -242,8 +218,6 @@ function Choice({
     </div>
   );
 }
-
-// ───────────────────────────────────────────── 弹窗 / 抽屉
 
 function BasicInfoModal({ detail, onClose }: { detail: AgentDetail; onClose: () => void }) {
   const { message } = AntdApp.useApp();
@@ -402,8 +376,6 @@ function PublishModal({
   );
 }
 
-// ───────────────────────────────────────────── 调试预览
-
 function Preview({
   agentId,
   flush,
@@ -413,7 +385,6 @@ function Preview({
   agentId: string;
   flush: () => Promise<void>;
   name: string;
-  /** 本机 CLI：调试预览跑在编辑者自己的默认设备上（设计 §2.7） */
   onDevice: boolean;
 }) {
   const { message } = AntdApp.useApp();
@@ -496,8 +467,6 @@ function Preview({
   );
 }
 
-// ───────────────────────────────────────────── 编辑页
-
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 export function AgentStudio({ agentId }: { agentId: string }) {
@@ -517,14 +486,12 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const setStatus = useSetAgentStatus(agentId);
   const setSubject = useSetAuthSubject(agentId);
   const createAgent = useCreateAgent();
-  // 能编辑的人开着编辑器时才登记「我在编辑」（同下面的 canEdit；hook 要在提前 return 之前）
   const coEditors = useCoEditors(
     agentId,
     !!detail && (detail.my_level === "OWNER" || (detail.my_level === "WRITE" && detail.auth_subject === "user")),
   );
 
   const [spec, setSpecState] = useState<ResolvedSpec | null>(null);
-  // 最新的配置：同一个事件里连着改两处时，第二处要基于第一处改完的结果
   const specRef = useRef<ResolvedSpec | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -546,10 +513,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const [showParams, setShowParams] = useState(false);
   const [dialog, setDialog] = useState<"basic" | "share" | "versions" | "publish" | null>(null);
 
-  // 编辑版本：载入时看到的，每次保存后换成新的；保存、发布、放弃修改都带上（别人改过 → 409）
   const revRef = useRef(0);
   const load = useCallback((d: AgentDetail) => {
-    // 旧快照缺的字段、旧格式的知识配置，后端给出来之前已经补齐、换成新格式（schemas/agent.py 的 filled_spec）
     const s = (d.draft_spec ?? d.spec) as unknown as ResolvedSpec;
     specRef.current = s;
     setSpecState(s);
@@ -557,7 +522,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     revRef.current = d.draft_rev ?? 0;
   }, []);
 
-  // 载入：草稿优先（上次没发布的修改）。只在换了智能体时载入 —— 自动保存后的刷新不能把正在打的字冲掉
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!detail || loadedFor.current === detail.id) return;
@@ -565,11 +529,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     load(detail);
   }, [detail, load]);
 
-  // ── 自动保存草稿 ──
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<ResolvedSpec | null>(null);
-  // 别人在这期间存过草稿或发布了（409 draft_conflict）：只能载入最新的再改，自己没存上的修改丢掉。
-  // 原先后存的悄悄盖掉先存的，还会把别人的草稿当成自己的发布出去
   const refetchDetail = detailQ.refetch;
   const onConflict = useCallback(
     (e: unknown): boolean => {
@@ -621,7 +582,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     const value = withTask(typeof next === "function" ? next(prev) : next);
     specRef.current = value;
     setSpecState(value);
-    // 停手一小会儿再存：打字时不每个字都发请求
     pending.current = value;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void saveNow().catch(onConflict), SAVE_DELAY_MS);
@@ -657,7 +617,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const canEdit = isOwner || (detail.my_level === "WRITE" && detail.auth_subject === "user");
   const readOnly = !canEdit;
   const cli = spec.kind === "cli";
-  // 本机 CLI：跑在使用者自己的电脑上（agent-platform/doc/design/device-cli-design.html §2）
   const onDevice = cli && spec.cli?.placement === "device";
   const localLogin = onDevice && spec.cli?.model_source === "local_login";
   const isDefault = defaultQ.data?.id === detail.id;
@@ -759,8 +718,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     });
   };
 
-  // 能力：平台自带、能用的内置工具（不含委派 task：由协作智能体自动管）。图标、名字、说明、顺序都按
-  // 后端的工具注册表（/v1/tools），这里不再写一份
   const capsList = (toolsQ.data?.data ?? []).filter((t) => t.kind !== "mcp" && t.available && t.name !== SUBAGENT_TOOL);
   const visionOn = spec.inspect_screenshot && modelInfo?.supports_vision !== false;
   const capOn = capsList.filter((t) => spec.tool_names.includes(t.name)).length + (visionOn ? 1 : 0) + (spec.browser ? 1 : 0);
@@ -1103,7 +1060,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                         onChange={(v) =>
                           patch({
                             tool_names: v ? [...spec.tool_names, t.name] : spec.tool_names.filter((n) => n !== t.name),
-                            // 浏览器命令在沙箱里执行：关掉执行命令，浏览器也一起关
                             ...(t.name === "bash" && !v ? { browser: false } : {}),
                           })
                         }
@@ -1121,7 +1077,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   on={Boolean(spec.browser)}
                   disabled={readOnly || Boolean(spec.sandbox?.image)}
                   hint={spec.sandbox?.image ? "用了自定义工作环境的智能体不能开浏览器" : undefined}
-                  // 浏览器命令在沙箱里执行：开浏览器顺带开执行命令
                   onChange={(v) =>
                     patch({
                       browser: v,
@@ -1286,8 +1241,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   />
                 </div>
                 {!isOwner && <p className={styles.hint} style={{ marginTop: 6 }}>只有所有者能修改</p>}
-                {/* 凭据（c4-model/agent/credentials/design-credentials.html）：在一级菜单「凭据管理」里设置，
-                    这里只留一行摘要。以使用者身份运行的用每个使用者自己的 */}
                 {!onDevice && <CredentialSummaryLine agentId={detail.id} actsAsItself={detail.auth_subject === "agent"} />}
               </div>
 
@@ -1371,8 +1324,6 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   );
 }
 
-// ───────────────────────────────────────────── 推荐问题
-
 function SuggestedQuestions({
   value,
   readOnly,
@@ -1411,8 +1362,6 @@ function SuggestedQuestions({
   );
 }
 
-// ───────────────────────────────────────────── 协作智能体
-
 function SubagentPicker({
   spec,
   agentId,
@@ -1429,10 +1378,6 @@ function SubagentPicker({
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
 
-  /**
-   * 选中一个已有智能体 → 把它当时的配置**拷贝**进来。
-   * ★ 拷贝而不是存 id：配置是版本快照，存活引用的话来源一改，历史对话的含义都跟着变（§5.4）。
-   */
   const add = async (id: string) => {
     setAdding(true);
     try {

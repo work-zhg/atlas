@@ -1,10 +1,3 @@
-"""主题的版本号和大小（§3.3）。
-
-主题里的条目有任何变化（新增、删除、移动、撤销、恢复、拆分），或主题的描述、扩展属性变了，
-版本号就变。一次操作从实例计数器取一个新值，写给所有受影响的主题；写入返回每个受影响主题
-写入前、写入后的版本号，客户端据此判断本地内容是否最新（§5.5）。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -23,7 +16,6 @@ class TopicVersioning:
     async def touch(
         self, inst: MemoryInstance, topics: Iterable[Topic], *, recount: bool = True
     ) -> list[TopicChange]:
-        """给受影响的主题换一个新版本号（同一次操作共用一个值），按需重算大小。"""
         unique = list({t.uuid: t for t in topics}.values())
         if not unique:
             return []

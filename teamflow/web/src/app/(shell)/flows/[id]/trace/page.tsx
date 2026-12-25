@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 流程 · 记录：从发起到结束的里程碑，按步骤分组（谁开始、谁下指令、谁上传、谁提交、谁同意或退回）。
- * 系统内部的步骤不显示，系统跟着推进的结果接在人的操作后面；对话原文点步骤名到步骤里看。
- * 导出的是全部原始事件。
- */
 import { usePathParams } from "@atlas/site";
 import { Button, Checkbox, Select } from "antd";
 import { saveFile } from "@atlas/web-core";
@@ -69,7 +64,6 @@ export default function RecordsPage() {
               <div key={n || "_"}>
                 <div className="tnode">
                   {n && <StepNo n={no[n]} status={byId[n]?.status} />}
-                  {/* 点步骤名到步骤里看对话原文 */}
                   {n ? (
                     <Link href={`/flows/${p.id}/n/${n}`} style={{ color: "inherit" }}>
                       {name}

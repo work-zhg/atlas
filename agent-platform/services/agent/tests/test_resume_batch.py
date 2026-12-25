@@ -1,5 +1,3 @@
-"""续跑前后的查询一次问完：一批等着的审批、SubAgent，查库次数不随个数增长（事务内，最后回滚）。"""
-
 from __future__ import annotations
 
 import uuid
@@ -14,8 +12,6 @@ from sqlalchemy import event
 
 
 class _Statements:
-    """这段代码发了几条 SQL。"""
-
     def __enter__(self) -> list[str]:
         self.seen: list[str] = []
         event.listen(get_engine().sync_engine, "before_cursor_execute", self._count)

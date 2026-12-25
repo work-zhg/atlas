@@ -1,5 +1,3 @@
-"""DeadlineWatch：到了主题的最晚完成时间还没发布，记一条告警通知平台数据运维。"""
-
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -33,7 +31,6 @@ class DeadlineWatch:
         self._calendar = calendar
 
     async def of(self, biz_date: date) -> dict[str, datetime]:
-        """每个主题这一天最晚几点要发布。刚装好、第一批过了点才开的，不催。"""
         async with self._sessions() as s:
             first = await BatchRepository(s).first_daily()
         if first is None:
@@ -45,7 +42,6 @@ class DeadlineWatch:
         }
 
     async def overdue(self, now: datetime) -> list[str]:
-        """到了最晚完成时间还没发布的主题；每个主题每天只告警一次。"""
         biz_date = self._calendar.due(now)
         deadlines = await self.of(biz_date)
         tables = await self._schedule.topic_tables()

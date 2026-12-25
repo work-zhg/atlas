@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 流程页的头：标题、状态、谁什么时候发起，三个标签（概览 · 文件 · 记录）和「终止流程」。
- * 三个标签各是一个地址（/flows/{id}、/space、/trace），刷新、分享都停在原处。
- */
 import { errorText, PageHead, RowActions } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal } from "antd";

@@ -1,8 +1,3 @@
-"""InboxRepository：读写站内通知、渠道设置和通知器的游标。
-
-★ 通知器跨租户处理一批事件：流程、节点、渠道各查一次，通知一条语句写完，和事件数、收件人数无关。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
@@ -20,14 +15,11 @@ from .models import ChannelBinding, Notification, NotifyCursor, TeamChannel
 
 __all__ = ["InboxRepository", "Notice"]
 
-#: 一条 INSERT 最多写几行（PostgreSQL 一条语句最多 32767 个参数，一行 9 个）
 SAVE_ROWS = 1000
 
 
 @dataclass(frozen=True)
 class Notice:
-    """给一个人的一条站内通知。"""
-
     tenant_uuid: UUID
     uid: UUID
     process_uuid: UUID
@@ -47,8 +39,6 @@ class InboxRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
-    # ───────────────────────────── 站内通知
-
     async def notifications(
         self,
         uid: UUID,
@@ -57,7 +47,6 @@ class InboxRepository:
         limit: int,
         after: tuple[datetime, UUID] | None = None,
     ) -> list[Notification]:
-        """最近改过的在前；after：接在这一条（更新时间，uuid）后面取。"""
         stmt = select(Notification).where(Notification.uid == uid)
         if after is not None:
             at, last = after
@@ -86,14 +75,12 @@ class InboxRepository:
         )
 
     async def mark_read(self, uid: UUID, ids: Collection[UUID] | None) -> None:
-        """ids 为空 = 全部。"""
         stmt = update(Notification).where(Notification.uid == uid, Notification.read_at.is_(None))
         if ids:
             stmt = stmt.where(Notification.uuid.in_(ids))
         await self._session.execute(stmt.values(read_at=utcnow()))
 
     async def add_notifications(self, notices: Sequence[Notice]) -> None:
-        """★ 一条语句写 SAVE_ROWS 个人的，只有收件人特别多的一批才会分几条。"""
         for i in range(0, len(notices), SAVE_ROWS):
             await self._upsert(notices[i : i + SAVE_ROWS])
 
@@ -115,7 +102,6 @@ class InboxRepository:
                 for n in notices
             ]
         )
-        # 有了就改成这次的状态、重新标未读（只认更新的事件：重放不会倒回旧状态）
         await self._session.execute(
             stmt.on_conflict_do_update(
                 constraint="uq_tf_notification_process",
@@ -130,10 +116,7 @@ class InboxRepository:
             )
         )
 
-    # ───────────────────────────── 通知器：游标和要处理的事件
-
     async def lock_cursor(self, name: str) -> NotifyCursor | None:
-        """锁住游标行；锁不到（别的副本在推）返回 None。第一次用先建一行并提交。"""
         await self._session.execute(
             insert(NotifyCursor).values(name=name, last_event_id=0).on_conflict_do_nothing()
         )
@@ -164,10 +147,7 @@ class InboxRepository:
         )
         return {(process, node): name for process, node, name in rows}
 
-    # ───────────────────────────── 渠道
-
     async def channels(self, team_uuids: Collection[UUID]) -> dict[UUID, TeamChannel]:
-        """{团队: 渠道设置}；没设过的不在里面。"""
         rows = await self._session.scalars(
             select(TeamChannel).where(TeamChannel.team_uuid.in_(team_uuids))
         )

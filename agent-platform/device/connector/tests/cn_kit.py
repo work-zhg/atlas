@@ -1,5 +1,3 @@
-"""连接器测试的辅助：内存里的一对多路复用、假适配器的命令、策略。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +37,6 @@ class Pipe:
 
 @contextlib.asynccontextmanager
 async def linked(on_open: Callable[[Channel], Awaitable[None]]) -> AsyncIterator[Mux]:
-    """网关一侧的 Mux（开通道）；连接器一侧把通道交给 on_open。"""
     a, b = Pipe(), Pipe()
     a.peer, b.peer = b, a
     gw = Mux(a, opener=True)

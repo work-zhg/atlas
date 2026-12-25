@@ -1,5 +1,3 @@
-"""一整套装好的数据平台，给各个用例用。"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -34,7 +32,6 @@ class World:
     async def build(
         cls, sessions: Sessions, business: Business, *, registered: bool = True, **overrides: Any
     ) -> World:
-        """registered=False：刚装好，业务库还没登记。"""
         warehouse, registry = overrides.pop("warehouse", None) or FakeWarehouse(), FakeRegistry()
         clock = Clock(beijing("2026-12-23 02:00"))
         dp = DataPlatform.build(
@@ -66,7 +63,6 @@ class World:
         return (await self.dp.catalog.tables())[code]
 
     async def runs(self, batch_uuid: Any = None) -> dict[str, TaskRun]:
-        """最近一个批次的运行，按任务名。"""
         if batch_uuid is None:
             batches, _ = await self.dp.schedule.batches(kind=None, offset=0, limit=1)
             batch_uuid = batches[0].batch_uuid
@@ -78,15 +74,12 @@ class World:
         return {c: RunStatus(r.status) for c, r in (await self.runs(batch_uuid)).items()}
 
     async def drive(self, worker: Worker | None = None, rounds: int = 12) -> None:
-        """调度、执行交替推进，直到没有活。"""
         worker = worker or self.worker()
         quiet = 0
-        # 逐个：调度走一步、执行做完，再走下一步
         for _ in range(rounds):
             released = await self.dp.schedule.advance()
             taken = await worker.take()
             await worker.idle()
-            # 补数据这一轮开了批次，下一轮才放行：连着两轮没动静才算完
             quiet = 0 if released or taken else quiet + 1
             if quiet == 2:
                 break

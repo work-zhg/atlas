@@ -1,19 +1,3 @@
-"""PlatformMcp：把平台工具（request_takeover……）以 MCP 的形式提供给 CLI。
-
-只听 127.0.0.1、带随机令牌；session.open 里 server 给了平台工具才把它放进 CLI 的 mcpServers
-（名字 atlas，CLI 里的工具名形如 mcp__atlas__request_takeover）。工具调用经上游的 tool.call 交给
-server，在线等结果 —— 和 CLI 的权限请求一样。
-
-只实现 MCP streamable HTTP 里用得到的一小部分，无状态：
-    POST /mcp   initialize · notifications/* · ping · tools/list · tools/call
-    其余        405
-
-★ tools/call 用 SSE 回：先回响应头，等的时候每 15 秒发一行注释（有 progressToken 再发一条进度）。
-  接管可能等很久，CLI 的 HTTP 客户端在没有数据的连接上会超时断开。
-★ 为什么不用 Shell 命令：Claude Code 的 Shell 最长 10 分钟，接管却不设期限（design-browser-device
-  原理 4）。CLI 一侧的两个时限由 bridge 拉起 CLI 时放开（app.py）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -32,15 +16,12 @@ __all__ = ["MCP_NAME", "PlatformMcp"]
 
 logger = logging.getLogger(__name__)
 
-#: CLI 里的服务名：工具名是 mcp__atlas__<工具>
 MCP_NAME = "atlas"
 PATH = "/mcp"
 KEEPALIVE_S = 15.0
 MAX_BODY = 4 * 1024 * 1024
-#: Claude Code 在 tools/call 的 _meta 里带上这次调用的 tool_use id
 TOOL_USE_META = "claudecode/toolUseId"
 
-#: (工具名, 参数, 调用 id) → ToolCallResult 的线上形态 {content, isError}
 CallTool = Callable[[str, dict[str, Any], str], Awaitable[dict[str, Any]]]
 
 
@@ -76,15 +57,12 @@ class PlatformMcp:
                 await self._server.wait_closed()
 
     def entry(self) -> dict[str, Any]:
-        """放进 CLI 的 mcpServers（ACP 的格式：headers 是数组）。"""
         return {
             "type": "http",
             "name": MCP_NAME,
             "url": f"http://127.0.0.1:{self.port}{PATH}",
             "headers": [{"name": "Authorization", "value": f"Bearer {self._token}"}],
         }
-
-    # ------------------------------------------------------------------ HTTP
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -117,17 +95,15 @@ class PlatformMcp:
             token.strip().encode(), self._token.encode()
         )
 
-    # ------------------------------------------------------------------ JSON-RPC
-
     async def _dispatch(self, writer: asyncio.StreamWriter, message: Any) -> None:
         if not isinstance(message, dict) or not isinstance(message.get("method"), str):
-            if isinstance(message, dict) and "id" in message:  # 客户端回的响应：没有要回的
+            if isinstance(message, dict) and "id" in message:
                 await _respond(writer, 202, b"", "text/plain")
                 return
             await _json(writer, 400, _error(None, -32600, "不是 JSON-RPC 请求"))
             return
         method, msg_id = message["method"], message.get("id")
-        if msg_id is None:  # 通知（notifications/initialized、cancelled……）
+        if msg_id is None:
             await _respond(writer, 202, b"", "text/plain")
             return
         params = _obj(message.get("params"))
@@ -186,7 +162,6 @@ class PlatformMcp:
                     writer.write(_event(note))
                 await writer.drain()
         except (ConnectionError, OSError):
-            # CLI 断开了这次调用：取消等待（broker 据此告诉 server 作废）
             call.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await call
@@ -202,9 +177,6 @@ class PlatformMcp:
         }
         writer.write(_event(_ok(msg_id, payload)))
         await writer.drain()
-
-
-# ---------------------------------------------------------------------------- HTTP 小工具
 
 
 async def _read_request(

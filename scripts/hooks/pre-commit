@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# 提交前的快检查（几秒）：这次要提交的 Python 文件格式对不对，有没有把密钥写进去。
-#
-# 打开：  make hooks        关掉：  git config --unset core.hooksPath
-#
-# ★ 只看暂存区里的内容，不改文件、不动暂存区。同一个文件只暂存了一半也查得对。
-# ★ 完整的检查是 make check；流水线（.github/workflows/ci.yml）只手动跑，推送时没有别的地方再查密钥。
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 

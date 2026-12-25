@@ -1,20 +1,3 @@
-"""CredentialService：凭据库的唯一入口。
-
-    list(principal, owner)            一个主体的凭据（共享的人人能看）
-    get(principal, uuid)              一条（看得到才给）
-    add(principal, owner, kind, input)  新建：判权 → 网站领域解析网站 → 类型领域校验、算槽 →
-                                      记住 SSH 主机 → 查占槽 → KMS 加密 → 入库（凭据、槽、事件
-                                      一个事务）
-    update · set_enabled · rotate · remove
-    set_use_shared(principal, owner, on)  数字员工的「使用共享凭据」
-    open(rows)                        只给下发领域：解密后包在 SecretStr 里；解不开的跳过并记日志
-    purge_owner(owner)                主体没了（归档智能体）：全部删掉，逐条发 CredentialRemoved
-
-★ 原文交 KMS 加密后才入库，明文不落库；解密只在 open 一处。
-★ 删除、换新发领域事件（CredentialEvents），代码仓库账号领域据此去 coderepo 删旧公钥、登记新的；
-  凭据库不认识 coderepo。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -55,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 
 def stored_sites(row: Credential) -> tuple[SiteRef, ...]:
-    """凭据上记的网站：库里每项是 {source, ref}（迁移 0057 之前是拼了前缀的字符串）。"""
     return tuple(SiteRef.from_json(x) for x in row.sites or ())
 
 
@@ -69,9 +51,6 @@ KIND_LABEL = {
 
 
 class CredentialService:
-    """access：管理类方法要；内部调用（下发、清理）不给。sites：解析网站、记住主机（管理类方法要）。
-    kms 不给就用进程里那一份（kms.get_kms，测试里换成 LocalKms）。"""
-
     def __init__(
         self,
         session: AsyncSession,
@@ -91,7 +70,6 @@ class CredentialService:
         self._events = events
 
     def subscribe(self, events: CredentialEvents) -> None:
-        """装配时接上领域事件的订阅方（代码仓库账号领域）。"""
         self._events = events
 
     @property
@@ -120,14 +98,11 @@ class CredentialService:
         await self.require(principal, CredentialOwner.of_row(row))
         return row
 
-    # ------------------------------------------------------------------ 查
-
     async def list(self, principal: Principal, owner: CredentialOwner) -> list[Credential]:
         await self.require(principal, owner, manage=False)
         return await self._repo.of_owner(owner)
 
     async def get(self, principal: Principal, credential_uuid: UUID) -> Credential:
-        """不锁行：给只读、登记这类不改凭据本身的操作用。"""
         return await self._row(principal, credential_uuid, lock=False)
 
     async def slots(self, rows: Sequence[Credential]) -> dict[UUID, builtins.list[str]]:
@@ -138,8 +113,6 @@ class CredentialService:
 
     async def use_shared_of(self, owners: Sequence[CredentialOwner]) -> dict[CredentialOwner, bool]:
         return await self._repo.use_shared_of(owners)
-
-    # ------------------------------------------------------------------ 改
 
     async def add(
         self,
@@ -171,7 +144,6 @@ class CredentialService:
         actor: UUID,
         repo: bool = False,
     ) -> Credential:
-        """为数字员工建代码仓库账号时一起生成的那把（调用方已判过权）。repo：页面标「代码仓库」。"""
         validated = self._kinds.generate_ssh(sites, comment, name=name)
         if repo:
             validated.public["repo"] = True
@@ -259,7 +231,6 @@ class CredentialService:
         return row
 
     async def rotate(self, principal: Principal, credential_uuid: UUID) -> Credential:
-        """平台生成的 SSH 密钥换一对新的（version 加 1）：旧的下一轮起不再下发。"""
         row = await self._row(principal, credential_uuid, lock=True)
         public = dict(row.public or {})
         if row.kind != CredentialKind.SSH or public.get("source") != "generate":
@@ -290,7 +261,6 @@ class CredentialService:
         await self._delete([row], principal.uid)
 
     async def set_use_shared(self, principal: Principal, owner: CredentialOwner, on: bool) -> bool:
-        """只有数字员工有这个开关：人的智能体总是能用共享凭据。"""
         if owner.kind is not OwnerKind.AGENT:
             raise Conflict("只有数字员工能关掉共享凭据")
         await self.require(principal, owner)
@@ -303,7 +273,6 @@ class CredentialService:
         return on
 
     async def purge_owner(self, owner: CredentialOwner, actor: UUID | None = None) -> int:
-        """主体没了（智能体归档）：名下全部删掉，每条记一个 deleted、发 CredentialRemoved。"""
         rows = await self._repo.of_owner(owner)
         await self._delete(rows, actor)
         await self._repo.remove_setting(owner)
@@ -323,14 +292,7 @@ class CredentialService:
             for event in removed:  # 逐个：领域事件，一条凭据一个；订阅方去各个代码仓库删公钥
                 await self._events.removed(event, actor)
 
-    # ------------------------------------------------------------------ 下发
-
     async def open(self, rows: Sequence[Credential]) -> builtins.list[OpenCredential]:
-        """解密这几条交出，一次请求解完。
-
-        ★ 解不开的（KMS 不可用且没有缓存、版本被停用）跳过并记日志：这一轮照常，只是少这一条；
-          不为一条凭据让整轮失败。
-        """
         secrets = await self.kms.decrypt_many([row.sealed for row in rows if row.sealed])
         out: list[OpenCredential] = []
         for row in rows:
@@ -349,8 +311,6 @@ class CredentialService:
                 )
             )
         return out
-
-    # ------------------------------------------------------------------ 内部
 
     async def _resolve(
         self, kind: CredentialKind, refs: tuple[SiteRef, ...] | None, *, required: bool
@@ -380,7 +340,6 @@ class CredentialService:
     async def _check_slots(
         self, owner: CredentialOwner, slots: Sequence[str], own: UUID | None
     ) -> None:
-        """占槽冲突当场拒，并说出被谁占了。"""
         holders = {s: u for s, u in (await self._repo.holders(owner, slots)).items() if u != own}
         if not holders:
             return

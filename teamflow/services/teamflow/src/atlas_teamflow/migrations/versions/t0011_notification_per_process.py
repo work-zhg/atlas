@@ -35,7 +35,6 @@ def upgrade() -> None:
         WHERE e.id = n.event_id
         """
     )
-    # 来源事件已经不在的（不会再有）直接删；每人每条流程只留事件最新的那条
     op.execute("DELETE FROM tf_notification WHERE process_uuid IS NULL")
     op.execute(
         """
@@ -53,7 +52,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # 合掉的旧通知不还原
     op.drop_constraint("uq_tf_notification_process", "tf_notification", type_="unique")
     op.create_unique_constraint("uq_tf_notification", "tf_notification", ["event_id", "uid"])
     op.drop_column("tf_notification", "updated_at")

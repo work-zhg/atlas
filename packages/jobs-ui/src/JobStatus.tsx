@@ -1,11 +1,5 @@
 "use client";
 
-/**
- * 名称与状态（列表和详情共用）。
- *
- * 状态只有「启用 / 运行中」（原型的「已暂停」要等集群任务）；连续失败单独一行红字 —— 系统机制一直
- * 失败时列表上要看得出来，不能只显示一个绿点。
- */
 import { Badge, Tooltip, Typography, theme } from "antd";
 
 import type { InstanceJobOut, JobReplica, JobRow } from "./api";
@@ -40,7 +34,6 @@ function Sub({ children, danger }: { children: React.ReactNode; danger?: boolean
 const latest = (times: (string | null)[]) =>
   times.reduce<string | null>((a, b) => (b && (!a || Date.parse(b) > Date.parse(a)) ? b : a), null);
 
-/** 一个任务在全部实例上的概况：有实例在跑就算运行中；有实例连续失败就写出有几个 */
 export function JobSummary({ replicas, now }: { replicas: JobReplica[]; now: number }) {
   const [first, ...others] = replicas;
   if (first && others.length === 0) return <JobStatus job={first.job} now={now} />;

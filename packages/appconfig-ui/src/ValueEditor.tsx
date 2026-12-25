@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 按类型编辑一个值。编辑中的内容是草稿（Draft，保留原始文本，「1.」这种输入到一半的也留得住），
- * readDraft 把草稿读成值或错误；草稿不合规时不能保存。
- *
- *   整数、小数   数字框，按类型校验
- *   开关         开关控件
- *   文本         多行输入框
- *   列表         一行一项，可以增删、上下移动
- *   映射         键 + 值两列，键不能为空、不能重复
- *   列表和映射都可以切到 JSON 编辑；从 JSON 切回逐项编辑前 JSON 必须合规。
- */
 import { Button, Flex, Input, Segmented, Select, Switch, Typography } from "antd";
 import { useState } from "react";
 
@@ -19,23 +8,17 @@ import { type ConfigValue, type Scalar, type ScalarKind, type ValueType, checkVa
 
 export interface Row {
   id: number;
-  /** 映射的键；列表不用 */
   key: string;
-  /** 元素的文本（开关是 "true" / "false"） */
   text: string;
 }
 
 export interface Draft {
   mode: "form" | "json";
-  /** 基本类型的文本（开关是 "true" / "false"） */
   text: string;
-  /** 列表、映射逐项编辑的行 */
   rows: Row[];
-  /** JSON 编辑的文本 */
   json: string;
 }
 
-/** 逐项编辑时某一行错在哪一格 */
 export interface RowError {
   field: "key" | "value";
   message: string;
@@ -93,7 +76,6 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
       const out: Scalar[] = [];
       draft.rows.forEach((r, i) => {
         const c = parseScalar(type.element, r.text);
-        // ★ 空项多半是「加一项」后忘了填；白名单这类配置里空前缀等于全放行。真要空字符串就切到 JSON
         if (r.text === "") rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项是空的：不要就删掉，确实要空字符串请切到 JSON 编辑` });
         else if (c.ok) out.push(c.value);
         else rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项：${c.error}` });
@@ -153,7 +135,6 @@ function ElementInput({
       value={value}
       placeholder={placeholder}
       status={invalid ? "error" : undefined}
-      // 文本元素和键平分一行；数字元素不需要那么宽
       style={kind === "string" ? { ...mono, flex: 1, minWidth: 0 } : { ...mono, flex: "none", width: 200 }}
       onChange={(e) => onChange(e.target.value)}
     />
@@ -221,7 +202,6 @@ export function ValueEditor({
   function switchTo(mode: Draft["mode"]) {
     if (mode === draft.mode) return;
     if (mode === "json") {
-      // 逐项 → JSON 总能切：读不成值的格子按原文本写进去，到 JSON 里再改
       const cell = (r: Row) => {
         const c = parseScalar(element, r.text);
         return c.ok ? c.value : r.text;

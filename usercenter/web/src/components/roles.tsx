@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 角色（「权限 › 角色」）：角色属于应用，只能包含该应用的操作与菜单。
- * 原来在「应用 › 应用详情 › 角色」页签里，挪到权限下集中管理（应用详情的「操作」页签有入口跳过来）。
- */
 import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, RowActions, usePaging } from "@atlas/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Empty, Form, Input, Modal, Select, Space, Tabs, Tag } from "antd";
@@ -22,7 +18,6 @@ export function menuRows(items: MenuItem[], parent: string | null = null, depth 
     .flatMap((m) => [{ ...m, depth }, ...menuRows(items, m.id, depth + 1)]);
 }
 
-/** 新建 / 编辑 / 复制角色。新建时没指定应用就让人选（角色属于应用）。 */
 export function RoleForm({
   app,
   apps,
@@ -82,7 +77,6 @@ export function RoleForm({
   );
 }
 
-/** 一个角色的详情：操作权限 / 菜单权限 / 授权 / 拥有者 */
 export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; roleId: string; onEdit: (mode: "edit" | "copy") => void; onDeleted: () => void }) {
   const can = useCan();
   const qc = useQueryClient();
@@ -108,7 +102,6 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
       setMenuIds(r.menu_ids ?? []);
     }
   }, [r]);
-  // 应用内置角色（所有租户共用）由运营中心维护：租户里只能看、复制
   const editable = !!r && can("role:manage") && !r.is_builtin && !r.shared;
   const modules = useMemo(() => {
     const m = new Map<string, Operation[]>();

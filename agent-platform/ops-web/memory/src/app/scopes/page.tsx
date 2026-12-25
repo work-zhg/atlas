@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 记忆作用域：产品自带的定义（所有企业共用），决定记忆按什么字段隔离、要不要校验数据权限。
- * 关联主键的字段建好后不能改。打开数据权限开关后，它的数据编码要在「应用目录 › 记忆服务」里录入。
- */
 import { DataTable, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Empty, Form, Input, Modal, Switch, Tag, Tooltip } from "antd";
@@ -31,7 +27,6 @@ function Scopes({ code }: { code: string }) {
   const ops = memoryOps(code);
   const qc = useQueryClient();
   const { message } = App.useApp();
-  // 这个系统的运营模块：改要读写
   const acc = useAccess();
   const admin = acc.write(acc.moduleOf(code));
   const key = ["scopes", code];

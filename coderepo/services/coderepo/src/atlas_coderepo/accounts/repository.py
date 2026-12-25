@@ -1,5 +1,3 @@
-"""AccountRepository：读写表 cr_account（按当前租户自动过滤）。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection
@@ -58,7 +56,6 @@ class AccountRepository:
     async def linked_remotes(
         self, instance_uuid: UUID, remote_user_ids: Collection[str]
     ) -> set[str]:
-        """这些实例账号里，哪些已经有对应了（已关联、已邀请）。"""
         if not remote_user_ids:
             return set()
         return set(

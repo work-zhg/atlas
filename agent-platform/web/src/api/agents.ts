@@ -19,16 +19,10 @@ export interface AgentListParams {
   q?: string;
   status?: AgentStatus | "all";
   model?: string;
-  /** mine = 我创建的；shared = 共享给我的 */
   scope?: "mine" | "shared";
-  /** 每页几个（≤200） */
   limit?: number;
 }
 
-/**
- * 看得到的智能体：跟着 next_cursor 一页页取全。原先只取一页（100 个），看得到的超过 100 个时，
- * 最早建的常用智能体（部门助手、制度问答）从列表和选择器里消失（多人验证 2026-12-14 #9）。
- */
 export function useAgents(params: AgentListParams = {}) {
   const { q, status, model, scope, limit = 200 } = params;
   return useQuery({
@@ -53,7 +47,6 @@ export function useAgents(params: AgentListParams = {}) {
   });
 }
 
-/** 下拉框里按名字搜智能体：只取一页（匹配的前 50 个），更多的靠输入关键字缩小 */
 export function useAgentSearch(q: string) {
   return useQuery({
     queryKey: [...qk.agents.list("all"), "search", q],
@@ -80,7 +73,6 @@ export function useAgentVersions(agentId: string | undefined) {
   });
 }
 
-/** 取某一版的配置（恢复成草稿时才取：一份可能几十 KB）。 */
 export function useAgentVersionDetail(agentId: string) {
   return useMutation({
     mutationFn: (version: number) =>
@@ -96,10 +88,6 @@ export function useCreateAgent() {
   });
 }
 
-/**
- * 保存 = 新建版本，不是就地覆盖（§5.4）。
- * 历史 run 仍指向旧版本快照，所以详情和版本列表都要失效。
- */
 export function useUpdateAgent(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -108,7 +96,6 @@ export function useUpdateAgent(agentId: string) {
   });
 }
 
-/** 归档/启用。★ 是软删除语义 —— 物理删除会毁掉历史 run 的可复现性。 */
 export function useSetAgentStatus(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -118,7 +105,6 @@ export function useSetAgentStatus(agentId: string) {
   });
 }
 
-/** 切换权限类型（只有所有者）：只影响之后新建的会话轮次，进行中的不变。 */
 export function useSetAuthSubject(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -128,7 +114,6 @@ export function useSetAuthSubject(agentId: string) {
   });
 }
 
-/** 「身份」：数字员工、权限类型、所配知识库它能不能读（数字员工设计 §6.1）。 */
 export function useAgentIdentity(agentId: string | undefined) {
   return useQuery({
     queryKey: ["agents", "identity", agentId ?? ""],
@@ -136,8 +121,6 @@ export function useAgentIdentity(agentId: string | undefined) {
     enabled: Boolean(agentId),
   });
 }
-
-// ---------- 共享（用户中心数据权限 AtlasAgent，数字员工设计 §8.1）
 
 export type { AgentGrantsOut as AgentGrants, GrantInfo as AgentGrant, GrantLevel as AgentLevel } from "@atlas/api-types/agent";
 
@@ -156,9 +139,6 @@ export const agentGrantsApi = {
   revoke: (agentId: string, aclId: string) => http.del(`/v1/agents/${agentId}/grants/${aclId}`),
 };
 
-// ---------- 默认智能体（租户设置 tenant.default_agent；首页输入框默认用它）
-
-/** 创建智能体的起点：默认值都在后端；spec.model.model 为空，建的时候填上这个企业能用的模型。 */
 export type { AgentTemplateOut as AgentTemplate } from "@atlas/api-types/agent";
 
 export function useAgentTemplates(enabled = true) {
@@ -166,7 +146,6 @@ export function useAgentTemplates(enabled = true) {
     queryKey: ["agents", "templates"],
     queryFn: () => http.get("/v1/agents/templates"),
     enabled,
-    // 运营改了通用助手要能看到，不用太实时
     staleTime: 5 * 60_000,
   });
 }
@@ -186,7 +165,6 @@ export function useDefaultAgent() {
   });
 }
 
-/** 设为默认（只有租户管理员：settings:manage）。agentId 为 null = 取消默认 */
 export function useSetDefaultAgent() {
   const qc = useQueryClient();
   return useMutation({
@@ -195,26 +173,17 @@ export function useSetDefaultAgent() {
   });
 }
 
-// ---------- 草稿 / 发布 / 调试预览（编辑页：修改自动存草稿，发布后新对话才用）
-
-/**
- * rev：编辑器载入时（或上次保存后）的编辑版本 draft_rev。这期间别人存过草稿或发布了 →
- * 409 draft_conflict（多人同时编辑不互相覆盖）。保存成功回新的编辑版本。
- */
 export const agentDraftApi = {
   save: (agentId: string, spec: AgentDraftIn["spec"], rev: number) =>
     http.put(`/v1/agents/${agentId}/draft`, { spec, rev }),
   discard: (agentId: string, rev: number) => http.del(`/v1/agents/${agentId}/draft`, { rev }),
   publish: (agentId: string, note: string, rev: number) =>
     http.post(`/v1/agents/${agentId}/publish`, { note, rev }),
-  /** 调试预览用的会话：不进会话列表，每一轮按草稿运行 */
   previewThread: (agentId: string) => http.post(`/v1/agents/${agentId}/preview-thread`),
 };
 
-/** 也开着这个智能体编辑器的人（不含自己）；seen_s：多少秒前还在 */
 export type { AgentEditorOut as AgentEditor } from "@atlas/api-types/agent";
 
-/** 编辑器开着时的心跳（60 秒没心跳算离开）、关掉时离开 */
 export const agentEditingApi = {
   heartbeat: (agentId: string) => http.post(`/v1/agents/${agentId}/editing`),
   leave: (agentId: string) => http.del(`/v1/agents/${agentId}/editing`),

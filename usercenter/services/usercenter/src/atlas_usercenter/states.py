@@ -1,11 +1,3 @@
-"""用户中心里各种状态、类型的取值（Demo 式代码排查 2026-12-17 #8）。
-
-★ 只在这里定义一次：库里的 CHECK 约束、服务里的判断都从这些枚举来，拼错一个值会直接报错，不会让
-  判断「永远不成立」。StrEnum 和字符串比较相等，库里读出来的值不用转换。
-★ 接口上的取值（开放接口的 USER / DEPT、列表筛选的 all）是对外契约，写在各自的 schema 里，
-  不在这里。
-"""
-
 from __future__ import annotations
 
 from enum import StrEnum
@@ -43,7 +35,6 @@ class PersonStatus(StrEnum):
     """页面上显示的人的状态：由启停、登录锁定、激活推出来的，不存库（见 common.person_status）。"""
 
     ACTIVE = "active"
-    #: 还没登录过
     PENDING = "pending"
     LOCKED = "locked"
     DISABLED = "disabled"
@@ -51,7 +42,6 @@ class PersonStatus(StrEnum):
 
 class UserType(StrEnum):
     HUMAN = "human"
-    #: 数字员工：没有部门，挂在所有者和来源应用下
     DIGITAL = "digital"
 
 
@@ -96,8 +86,6 @@ class CatalogSource(StrEnum):
 
 
 class ActorType(StrEnum):
-    """审计里谁做的：人、接入应用、系统自己、运营中心。"""
-
     USER = "user"
     APP = "app"
     SYSTEM = "system"
@@ -105,5 +93,4 @@ class ActorType(StrEnum):
 
 
 def check_in(column: str, values: type[StrEnum]) -> str:
-    """CHECK 约束的表达式：status IN ('a','b',…)，从枚举生成。"""
     return f"{column} IN ({','.join(repr(v.value) for v in values)})"

@@ -1,15 +1,3 @@
-"""SqlCompiler：结构化查询 → SQL（c4-model/report/code-query.html）。
-
-    FROM、列名    只来自数据集定义（都和分析库核对过）
-    指标          从语法树生成：除法分子转小数、分母包 NULLIF（分母为 0 得空值，不报错）
-    时间分组      按方言（各方言给出同样形状的文本：2026-01、2026-Q1……）
-    筛选          值一律作为参数；先按列的类型转好（日期、整数、小数、文本）
-    排序          有排序依据的维度（阶段按阶段序号）按 MIN(依据) 排
-    条数          LIMIT 条数 + 1：多出来就说明超了，不用另发 COUNT(*)
-
-★ 用户没有写 SQL 的入口；这里也不拼任何用户输入的文字。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -31,12 +19,10 @@ class Compiled:
     sql: str
     params: list[Any]
     columns: list[ResultColumn]
-    #: 结果里前多少列是要给出去的（后面是排序用的辅助列）
     width: int
 
 
 def coerce(db_type: str, value: Any) -> Any:
-    """筛选值按列的类型转好：参数的类型要和列对得上（PostgreSQL 按列推断参数类型）。"""
     if value is None:
         return None
     t = db_type.lower()
@@ -67,8 +53,6 @@ def _iso(value: Any) -> date | None:
 
 
 class SqlCompiler:
-    """结构化查询 → 一条参数化的 SQL。"""
-
     @staticmethod
     def metric_sql(node: Node | None, w: SqlWriter) -> str:
         if node is None:
@@ -101,7 +85,6 @@ class SqlCompiler:
         limit: int,
         extra_metrics: Sequence[tuple[str, MetricExpr]] = (),
     ) -> Compiled:
-        """extra_metrics：指标试算时还没保存的表达式（名字, 语法树）。"""
         w = dialect.writer()
         select: list[str] = []
         order_cols: list[str] = []

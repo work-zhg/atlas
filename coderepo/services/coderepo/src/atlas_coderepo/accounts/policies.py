@@ -1,11 +1,3 @@
-"""账号领域的两条策略（c4-model/coderepo/code-accounts.html 的 EmailMatcher、AccountNaming）。
-
-EmailMatcher   现算候选：实例用户没有已关联、已邀请的对应；邮箱和某个成员完全一致（忽略大小写）；
-               这一对没被否认过；成员没离职、在本实例还没有账号。数字员工没有邮箱，不参与。
-AccountNaming  按实例的新账号规则定用户名和邮箱：人用平台账号或邮箱前缀、公司邮箱；
-               数字员工用前缀 + 名字、noreply 邮箱、外部用户。自动生成的用户名被占用时加数字后缀。
-"""
-
 from __future__ import annotations
 
 import re
@@ -49,7 +41,6 @@ _INVALID = re.compile(r"[^a-z0-9._-]+")
 
 
 def slug(raw: str) -> str:
-    """GitLab 用户名：字母数字和 . _ -，不能以符号开头结尾。"""
     s = _INVALID.sub("-", raw.strip().lower())
     s = re.sub(r"[-._]{2,}", "-", s).strip("-._")
     return s[:50]
@@ -90,13 +81,11 @@ class AccountNaming:
         return UserSpec(username=base, email=member.email, name=member.name, external=False)
 
     def with_username(self, spec: UserSpec, username: str) -> UserSpec:
-        """换一个用户名（被占用时加后缀）：数字员工的 noreply 邮箱跟着换。"""
         email = f"{username}@{self.rule.agent_mail_domain}" if spec.external else spec.email
         return UserSpec(username=username, email=email, name=spec.name, external=spec.external)
 
     @staticmethod
     def alternatives(base: str, *, auto: bool, tries: int = 5) -> Iterator[str]:
-        """自动生成的用户名被占用时依次试 base2、base3……；手填的只试它自己。"""
         yield base
         if auto:
             for n in range(2, tries + 2):

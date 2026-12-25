@@ -1,8 +1,3 @@
-"""审计动作的登记：名字、分类、没写结果时算什么。
-
-不连数据库：目录里建库、清表的夹具在这里换成空的。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -56,7 +51,6 @@ def test_what_the_page_shows() -> None:
         "修改自助注册设置",
         "自助注册",
     )
-    # 以后版本退回来时库里会有这版不认识的动作
     assert _describe(_entry("x.y", "z"), registry) == ("x.y", "z")
 
 

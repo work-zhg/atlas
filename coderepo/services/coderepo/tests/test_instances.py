@@ -1,5 +1,3 @@
-"""实例：接入、设置、换令牌、断开、连接状态（c4-model/coderepo/dynamic/dynamic-onboard.html）。"""
-
 from __future__ import annotations
 
 from atlas_coderepo.db.models import Instance
@@ -57,7 +55,6 @@ async def test_connect_stores_ciphertext_and_registers_owner(env: Env) -> None:
     assert inst["level"] == "OWNER"
     assert inst["credential_hint"] == "root ••••3f9a"
     assert inst["ssh_endpoint"] == "gitlab.test:22"
-    # 用户中心里登记成「代码仓库实例」的一条数据，接入的人是 Owner
     assert env.uc.registered[iid] == ("公司 GitLab", env.admin.uid)
     async with get_sessionmaker()() as s:
         with TenantScope.enter(TENANT):
@@ -65,7 +62,6 @@ async def test_connect_stores_ciphertext_and_registers_owner(env: Env) -> None:
     assert row is not None
     assert row.credential_kms.startswith("kms:v1:coderepo.instance-credential:")
     assert "glpat" not in row.credential_kms
-    # 同一个地址只接一次
     r = await env.http.post(
         "/v1/instances",
         json={
@@ -131,7 +127,7 @@ async def test_everyone_sees_instances_but_only_owner_changes_settings(env: Env)
 async def test_unauthorized_token_marks_instance_and_blocks_writes(env: Env) -> None:
     inst = await env.connect_gitlab()
     iid = inst["instance_uuid"]
-    env.gl.tokens.clear()  # 令牌在 GitLab 上被吊销了
+    env.gl.tokens.clear()
 
     r = await env.http.get(f"/v1/instances/{iid}/projects", headers=env.as_(env.admin))
     assert r.status_code == 503
@@ -140,14 +136,12 @@ async def test_unauthorized_token_marks_instance_and_blocks_writes(env: Env) -> 
     assert got["health"] == "unauthorized"
     assert got["health_text"] == "令牌失效"
 
-    # 写操作直接拒，不去试
     r = await env.http.post(
         f"/v1/instances/{iid}/members/{env.chen.uid}/account", json={}, headers=env.as_(env.admin)
     )
     assert r.status_code == 409
     assert r.json()["code"] == "INSTANCE_NOT_WRITABLE"
 
-    # 换了令牌就恢复
     env.gl.token("glpat-new-0001", 1)
     r = await env.http.put(
         f"/v1/instances/{iid}/credential",
@@ -183,9 +177,7 @@ async def test_disconnect_drops_accounts_and_uc_object(env: Env) -> None:
     assert r.status_code == 204
     assert iid in env.uc.dropped
     assert (await env.http.get("/v1/instances", headers=env.as_(env.admin))).json() == []
-    # 实例上的账号一样不动
     assert env.gl.users[101]["state"] == "active"
-    # 重新接入后对应关系要重新确认
     inst = await env.connect_gitlab()
     rows = (
         await env.http.get(

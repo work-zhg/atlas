@@ -1,11 +1,3 @@
-"""本机 CLI · 整条链路（agent-platform/doc/design/device-cli-design.html §3 · §4 · §5）。
-
-Agent 服务的 CliRuntime（设备会话 DeviceSessions 作 CliHost）→ 真的设备网关（uvicorn、Redis 15）
-→ 真的连接器 → 真的 bridge 进程 → 假适配器。设备、会话归属在内存里的假数据库。
-
-跑一轮、本机拒绝的原因原样回到网页、电脑不在线、被委派时按规则定目录、能力登记、读本机文件。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -48,13 +40,11 @@ from pydantic import SecretStr
 REDIS_URL = "redis://unit-test.invalid:6379/15"
 OWNER = UUID("0193f1a0-0000-7000-8000-0000000000aa")
 DEVICE = UUID("0193f1a0-0000-7000-8000-0000000000d1")
-#: 配对过、但没连上的另一台电脑
 ASLEEP = UUID("0193f1a0-0000-7000-8000-0000000000d2")
 INTERNAL = "internal-secret"
 
 
 def agent_api(request: httpx.Request) -> httpx.Response:
-    """设备网关核对设备令牌时问的 Agent 服务（这里只验证链路，登记本身见 test_device_api）。"""
     body = json.loads(request.content or b"{}")
     if request.url.path == "/internal/devices/authenticate" and body.get("token") == "dvt_good":
         return httpx.Response(
@@ -222,13 +212,12 @@ async def running(tmp_path: Path, **policy_kw: Any) -> AsyncIterator[Env]:
         device_gateway_url=gw,
         device_gateway_token=SecretStr(INTERNAL),
         device_gateway_timeout_s=5.0,
-        # 没配身份凭据的密钥：CLI 经网关调服务时不带凭据
         mcp_identity_grant_secret=None,
     )
     runtime = CliRuntime(
         get_sessionmaker(),
         settings,  # type: ignore[arg-type]
-        SimpleNamespace(),  # type: ignore[arg-type]  会话 Pod 用不到
+        SimpleNamespace(),  # type: ignore[arg-type]
         devices=DeviceSessions(get_sessionmaker(), DeviceGateway(settings)),  # type: ignore[arg-type]
         approvals=lambda run_id: Approvals(),  # type: ignore[arg-type,return-value]
         sessions=Sessions(),
@@ -270,9 +259,6 @@ def kinds(events: list[TraceEvent]) -> list[str]:
     return [e.type.value for e in events]
 
 
-# ═══════════════════════════════════ 一轮 ═══════════════════════════════════
-
-
 async def test_a_turn_runs_on_the_users_computer(
     tmp_path: Path, devices: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -284,9 +270,8 @@ async def test_a_turn_runs_on_the_users_computer(
         thread = env.thread()
         events = await env.run(thread, cli_spec(env.root, model_source="platform"))
         assert kinds(events)[0] == "run.started" and kinds(events)[-1] == "run.finished", events
-        assert (env.root / "p").is_dir()  # 目录由连接器建
+        assert (env.root / "p").is_dir()
 
-        # 能力登记：真实凭据只在设备网关，CLI 拿到的是网关地址和会话令牌
         binding = json.loads(await env.redis.get(f"devicegw:session:{thread.thread_uuid}"))
         assert binding["upstreams"]["model"] == {
             "kind": "model",
@@ -355,7 +340,7 @@ async def _id_of(session: Any, device: UUID) -> int:
 async def test_delegated_thread_uses_default_device_and_root_dir(
     tmp_path: Path, devices: None
 ) -> None:
-    async with get_sessionmaker()() as session:  # 默认设备换成在线的那台
+    async with get_sessionmaker()() as session:
         from sqlalchemy import update
 
         await session.execute(update(Device).values(is_default=False))
@@ -371,9 +356,6 @@ async def test_delegated_thread_uses_default_device_and_root_dir(
         assert thread.device_uuid == DEVICE
         assert thread.device_project_dir == f"{env.root}/{root_thread}"
         assert (env.root / str(root_thread)).is_dir()
-
-
-# ═══════════════════════════════════ 能力交接 ═══════════════════════════════════
 
 
 async def test_mcp_servers_point_at_the_gateway_with_the_session_token() -> None:
@@ -417,10 +399,7 @@ async def test_mcp_servers_point_at_the_gateway_with_the_session_token() -> None
     assert server["url"] == f"https://atlas.example/device-api/u/{upstream.id}"
     assert server["headers"] == [{"name": "Authorization", "value": "Bearer dst_x"}]
     assert registered["launch"]["mode"] == "manual" and "model" not in registered["launch"]
-    assert caps.mcp_servers[0]["url"] == "http://gw:8070/mcp/knowledge"  # 平台这边的原样不动
-
-
-# ═══════════════════════════════════ 本机文件 ═══════════════════════════════════
+    assert caps.mcp_servers[0]["url"] == "http://gw:8070/mcp/knowledge"
 
 
 async def test_files_are_read_from_the_computer(tmp_path: Path, devices: None) -> None:
@@ -433,7 +412,7 @@ async def test_files_are_read_from_the_computer(tmp_path: Path, devices: None) -
         target = DeviceTarget(OWNER, DEVICE, str(project), "MacBook")
 
         listed = await files.list_dir(target, "")
-        assert [e.name for e in listed.entries] == ["src"]  # 以点开头的不列
+        assert [e.name for e in listed.entries] == ["src"]
         changes = await files.changes(target)
         assert not changes.is_repo and changes.entries == []
 

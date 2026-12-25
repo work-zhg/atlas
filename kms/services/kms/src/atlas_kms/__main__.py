@@ -1,15 +1,3 @@
-"""KMS 的入口与运维命令（kubectl exec 进 KMS 的 Pod 里跑，不经网络）。
-
-python -m atlas_kms serve                  起 HTTP 服务（默认 :8110）
-python -m atlas_kms migrate                升级 KMS 库（含应用配置的表）
-python -m atlas_kms params | config | openapi    见 atlas_servicekit/service.py
-python -m atlas_kms bootstrap FILE|-       按清单建密钥并写上调用方（幂等，见 bootstrap.py）
-python -m atlas_kms root status            根密钥：文件里有哪几把、各包着几份材料
-python -m atlas_kms root rewrap            换根第 3 步：把旧根密钥包的材料都改用当前的重新包
-python -m atlas_kms root new ID            生成一把新根密钥（一行 ID=base64），
-                                           运维加到 Secret 文件最前面
-"""
-
 from __future__ import annotations
 
 import argparse

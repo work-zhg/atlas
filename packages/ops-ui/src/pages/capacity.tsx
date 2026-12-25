@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 份额与容量：总量 → 企业份额 → 每人上限（每人上限由企业管理员在份额内自己定，不在这里）。
- * 各系统各管自己的共用设施（Atlas：同时运行的对话、沙箱、工作空间存储；知识库：知识库文件），只有数字。
- * 份额可以多分：总量占满时所有企业按先来后到排队。
- */
 import { DataTable, ErrorBox, errorText, Icon, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Tooltip } from "antd";
@@ -31,7 +26,6 @@ export function CapacityPage({ system: code }: { system: string }) {
 }
 
 function SystemCapacity({ system }: { system: SystemInfo }) {
-  // 份额存在各系统里：改这个系统的份额，要这个系统的模块读写
   const acc = useAccess();
   const admin = acc.write(system.module);
   const qc = useQueryClient();
@@ -65,7 +59,6 @@ function SystemCapacity({ system }: { system: SystemInfo }) {
 
   const used: Usage = total.data?.usage ?? {};
   const stats: [string, string][] = quotaFields(used).map((k) => [`当前用量 · ${QUOTA_LABEL[k]}`, quotaText(k, used[k])]);
-  // 知识库没有「每个实例跑几个对话」这回事
   if (total.data && "runs_per_instance" in total.data) stats.unshift(["每个实例的并发槽位", String(total.data.runs_per_instance)]);
 
   return (

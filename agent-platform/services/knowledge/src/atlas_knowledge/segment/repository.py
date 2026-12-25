@@ -1,5 +1,3 @@
-"""SegmentRepository：读写分段、子块、处理规则三张表（c4-model/knowledge/code-segment.html）。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
@@ -16,8 +14,6 @@ __all__ = ["SegmentRepository"]
 class SegmentRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
-
-    # ───────────────────────────── 分段
 
     async def get(self, document_uuid: UUID, segment_uuid: UUID) -> Segment | None:
         return await self._s.scalar(
@@ -39,7 +35,6 @@ class SegmentRepository:
         page: int,
         limit: int,
     ) -> tuple[list[Segment], int]:
-        """按在文档里的先后 → (这一页, 总数)。"""
         where = [Segment.document_uuid == document_uuid]
         if keyword:
             where.append(Segment.content.ilike(f"%{keyword.strip()}%"))
@@ -56,7 +51,6 @@ class SegmentRepository:
         return list(rows), int(total or 0)
 
     async def unindexed(self, document_uuid: UUID, limit: int) -> list[Segment]:
-        """还没写进向量索引的，按先后取一批（入库断点续跑就靠它）。"""
         return list(
             await self._s.scalars(
                 select(Segment)
@@ -85,7 +79,6 @@ class SegmentRepository:
     async def replace(
         self, document_uuid: UUID, rows: Iterable[tuple[Segment, list[ChildChunk]]]
     ) -> None:
-        """整份换掉一个文档的分段和子块（入库、重新分段）。"""
         await self.delete_of_documents([document_uuid])
         for segment, children in rows:
             self._s.add(segment)
@@ -95,10 +88,7 @@ class SegmentRepository:
         for model in (ChildChunk, Segment):
             await self._s.execute(delete(model).where(model.document_uuid.in_(document_uuids)))
 
-    # ───────────────────────────── 子块
-
     async def children(self, segment_uuids: Collection[UUID]) -> dict[UUID, list[ChildChunk]]:
-        """{分段: 它的子块，按先后}；没有子块的不在里面。"""
         rows = await self._s.scalars(
             select(ChildChunk)
             .where(ChildChunk.segment_uuid.in_(segment_uuids))
@@ -131,8 +121,6 @@ class SegmentRepository:
         await self._s.delete(child)
         await self._s.flush()
 
-    # ───────────────────────────── 处理规则、删库
-
     async def rule(self, rule_uuid: UUID | None) -> ProcessRule | None:
         return await self._s.scalar(select(ProcessRule).where(ProcessRule.uuid == rule_uuid))
 
@@ -141,6 +129,5 @@ class SegmentRepository:
         await self._s.flush()
 
     async def purge(self, dataset_uuid: UUID) -> None:
-        """删库：这个库的子块、分段和处理规则。"""
         for model in (ChildChunk, Segment, ProcessRule):
             await self._s.execute(delete(model).where(model.dataset_uuid == dataset_uuid))

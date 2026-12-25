@@ -1,9 +1,5 @@
 "use client";
 
-/**
- * 从其他文件夹选文件（步骤页「交付」里提交评审时用）：在流程文件里逐层进文件夹、勾文件。
- * 选好的交回给交付页签，一起提交。
- */
 import { errorText } from "@atlas/ui";
 import { Checkbox, Modal, Spin } from "antd";
 import { useState } from "react";
@@ -21,7 +17,6 @@ export function PickFilesModal({
 }: {
   processId: string;
   startDir: string;
-  /** 已经选了的（打勾显示） */
   picked: string[];
   onPick: (paths: string[]) => void;
   onClose: () => void;

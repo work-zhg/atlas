@@ -1,5 +1,3 @@
-"""验证 atlas_modelgateway 接入 atlas_redis：AtomicQuota 原子限流与 Fail-Open 容灾。"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -80,7 +78,6 @@ async def test_quota_guard_uses_atomic_lua_and_fail_open_with_redis_client() -> 
     await guard.charge(key.key_uuid, Decimal("2.5"))
     assert await guard.spent(key.key_uuid) == Decimal("2.5")
 
-    # Redis 故障时 Fail-Open 降级，不阻塞推理请求
     raw.fail = True
     await guard.check(key)
     await guard.charge(key.key_uuid, Decimal("1.0"))
@@ -88,9 +85,8 @@ async def test_quota_guard_uses_atomic_lua_and_fail_open_with_redis_client() -> 
 
 
 async def test_the_month_total_survives_a_redis_wipe() -> None:
-    """★ Redis 清空后先来的是一笔扣费（在途的调用做完了）：先从调用记录补回基数，预算不会清零。"""
     runtime = RedisRuntime(RedisConfig(url="redis://unit-test.invalid:6379/15", service="modelgw"))
-    recorded = Decimal("8")  # 调用记录里这个月已经花的
+    recorded = Decimal("8")
     loads = 0
 
     async def load(tenant: UUID, key: UUID, since: datetime) -> Decimal:
@@ -108,7 +104,7 @@ async def test_the_month_total_survives_a_redis_wipe() -> None:
 
         [name] = [k async for k in runtime.commands.raw.scan_iter(f"*{key}*")]
         await runtime.commands.delete(name)
-        recorded = Decimal("9.5")  # 最后一笔还没写进调用记录
+        recorded = Decimal("9.5")
         await there.charge(key, Decimal("0.5"), tenant_uuid=tenant)
         assert await here.spent(key, tenant_uuid=tenant) == Decimal("10.5")
     finally:

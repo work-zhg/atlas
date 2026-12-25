@@ -43,12 +43,6 @@ down_revision: str | Sequence[str] | None = "0010_run_suspended"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: ★ 主键约束的**真名**（查库确认：`pk_run_event`）。
-#:
-#:   写死并走 raw SQL，不用 `op.drop_constraint` —— naming_convention 会对
-#:   传进去的名字再加一层前缀，而 0001 建表时给的名字本身可能已带一层。
-#:   迁移 0010 正是这么撞上「约束 ck_run_status_enum 不存在」的
-#:   （库里实际叫 ck_run_ck_run_status_enum）。
 _PK = "pk_run_event"
 
 
@@ -71,8 +65,6 @@ def _add_pk(columns: str) -> None:
 
 
 def upgrade() -> None:
-    # 轨迹历史可弃 —— 见文件头的论证。必须先清，否则新列的 NOT NULL
-    # 无从填值。
     op.execute("TRUNCATE TABLE run_event")
 
     op.add_column("run_event", sa.Column("thread_id", UUID_COL, nullable=False))
@@ -81,7 +73,6 @@ def upgrade() -> None:
     _drop_pk()
     _add_pk("thread_id, thread_seq")
 
-    # 按 run 查轨迹仍要支持（单个 run 的详情页、诊断）
     op.create_index("ix_run_event_run", "run_event", ["run_id", "seq"])
 
     op.create_foreign_key(

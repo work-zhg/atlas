@@ -1,6 +1,3 @@
-"""上游凭据、智能体 Key 原文交 KMS（c4-model/kms/design-kms.html 接入 3、4）：保存时加密、
-调上游时才解、认 Key 只按摘要、迁移命令搬旧列、轮换后换新。KMS 是 conftest 里的 LOCAL_KMS。"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -56,7 +53,6 @@ async def _service(client: httpx.AsyncClient, base: str) -> None:
 
 
 async def _agent(client: httpx.AsyncClient) -> dict[str, Any]:
-    """智能体 Key，授了 crm 的全部工具。"""
     key = await agent_key(client, "agent-1")
     r = await grant(client, "crm", await key_id_of(client, str(key["key_uid"])), "all")
     assert r.status_code == 200, r.text
@@ -64,7 +60,6 @@ async def _agent(client: httpx.AsyncClient) -> dict[str, Any]:
 
 
 async def _fetch(client: httpx.AsyncClient) -> str:
-    """Atlas 来取智能体 Key 的原文。"""
     r = await client.get(
         "/internal/client-keys",
         params={"client_type": "Agent", "client_code": "agent-1"},
@@ -94,7 +89,6 @@ async def _plain(ciphertext: str | None) -> str:
 
 
 def _version(ciphertext: str | None) -> int:
-    """kms:v1:<编码>:<版本>:<正文>"""
     assert ciphertext
     return int(ciphertext.split(":")[3])
 
@@ -106,7 +100,6 @@ async def test_secrets_are_sealed_and_used_at_call_time(
     created = await _agent(client)
 
     svc, key = await _rows()
-    # 库里只有 KMS 密文、摘要和末 4 位
     assert svc.credential_secret_kms and svc.credential_secret_kms.startswith(
         f"kms:v1:{UPSTREAM_KEY}:"
     )
@@ -114,10 +107,8 @@ async def test_secrets_are_sealed_and_used_at_call_time(
     assert await _plain(svc.credential_secret_kms) == REST_KEY
     assert key.secret is None and key.secret_digest == KeySecret(created["key"]).digest
     assert key.secret_kms and key.secret_kms.startswith(f"kms:v1:{CLIENT_KEY}:")
-    # Atlas 再来取，经 KMS 解出同一把
     assert await _fetch(client) == created["key"]
 
-    # 认 Key 按摘要；上游凭据由网关解开后注入
     result = await _call(app, created["key"])
     assert result.is_error is False
     assert fake_rest.seen[-1][3]["x-api-key"] == REST_KEY
@@ -128,7 +119,6 @@ async def test_secrets_are_sealed_and_used_at_call_time(
 async def test_upstream_secret_denied_is_upstream_unavailable(
     app: Any, client: httpx.AsyncClient, fake_rest: FakeRest, upstream_base: str
 ) -> None:
-    # 这个测试单独用一个版本：停用它不影响别的测试
     version = LOCAL_KMS.rotate(UPSTREAM_KEY)
     await _service(client, upstream_base)
     created = await _agent(client)
@@ -140,7 +130,7 @@ async def test_upstream_secret_denied_is_upstream_unavailable(
     finally:
         LOCAL_KMS.enable(UPSTREAM_KEY, version)
     assert denied.value.error.data["reason"] == "upstream_unavailable"
-    assert len(fake_rest.seen) == seen  # 没去调上游
+    assert len(fake_rest.seen) == seen
 
 
 async def test_kms_migrate_moves_legacy_columns(
@@ -148,7 +138,6 @@ async def test_kms_migrate_moves_legacy_columns(
 ) -> None:
     await _service(client, upstream_base)
     created = await _agent(client)
-    # 回到迁移前：上游凭据、智能体 Key 原文都是旧列里的明文（摘要已由迁移 g0006 算好）
     with TenantScope.enter(UUID(TEST_TENANT)):
         async with get_sessionmaker()() as session:
             await session.execute(
@@ -157,7 +146,6 @@ async def test_kms_migrate_moves_legacy_columns(
             await session.execute(update(ApiKey).values(secret=created["key"], secret_kms=None))
             await session.commit()
 
-    # 新代码在新列为空时读旧列：先发版、后跑命令，调用不断
     assert await _fetch(client) == created["key"]
     assert (await _call(app, created["key"])).is_error is False
     assert fake_rest.seen[-1][3]["x-api-key"] == REST_KEY
@@ -168,21 +156,19 @@ async def test_kms_migrate_moves_legacy_columns(
         "智能体 Key 原文": (1, 0),
         "平台服务的上游凭据": (0, 0),
     }
-    # 可以重复跑：新列有了就不再动
     assert await kms_migrate(kms) == {
         "服务的上游凭据": (0, 0),
         "智能体 Key 原文": (0, 0),
         "平台服务的上游凭据": (0, 0),
     }
     svc, key = await _rows()
-    assert svc.credential_secret == REST_KEY  # 旧列先留着，下个版本删
+    assert svc.credential_secret == REST_KEY
     assert await _plain(svc.credential_secret_kms) == REST_KEY
     assert await _plain(key.secret_kms) == created["key"]
 
     calls = sum(1 for op, code in LOCAL_KMS.calls if op == "decrypt" and code == UPSTREAM_KEY)
     assert (await _call(app, created["key"])).is_error is False
     assert fake_rest.seen[-1][3]["x-api-key"] == REST_KEY
-    # 这次调上游走的是 KMS
     assert sum(1 for op, c in LOCAL_KMS.calls if op == "decrypt" and c == UPSTREAM_KEY) > calls
 
 

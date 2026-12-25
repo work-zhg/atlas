@@ -1,18 +1,3 @@
-"""PDF 版面感知解析（doc/knowledge-enterprise-design.html §4.3–4.5、§4.7）。
-
-基于 pdfplumber 的字符坐标与字体，CPU 即可，不依赖版面模型：
-
-  ① 逐页：词 → 行（同一高度、间隔过大的拆开 —— 双栏时左右两栏的字在同一 y 上）；
-     有框线的表格（lines 策略，不用 text 策略以免把对齐的正文误判成表格）；图片
-  ② 跨页：页面顶部 / 底部区域里跨页重复的文本（数字归一化后比较）= 页眉页脚，剔除；单独的页码剔除
-  ③ 阅读顺序：双栏页以通栏内容为分隔分成若干段，每段先左栏后右栏；单栏按 (top, x0)
-  ④ 块：行按行距、缩进、字号合并成段落；标题优先用 PDF 书签，没有书签用字号 / 加粗 / 编号打分；
-     跨页续表合并；图片用 pypdfium2 按坐标裁剪渲染，并关联紧邻的「图 X」图注
-  ⑤ 质量：扫描页（无文本层且被图片覆盖，不做 OCR，只标记）、乱码比例、标题 / 表格 / 图片数
-
-★ 坐标统一为 pdfplumber 的点坐标：[x0, top, x1, bottom]，左上为原点。
-"""
-
 from __future__ import annotations
 
 import io
@@ -31,9 +16,7 @@ __all__ = ["PdfLayoutParser"]
 
 logger = logging.getLogger(__name__)
 
-#: 页面顶部 / 底部多大比例的区域算页眉页脚候选
 _EDGE = 0.08
-#: 图片：小于这么大（点）的不抽；单文档最多抽多少张
 _IMG_MIN_W, _IMG_MIN_H, _IMG_MAX = 60.0, 40.0, 60
 _RENDER_SCALE = 2.0
 _SENT_END = tuple("。；;，,：:！!？?")
@@ -60,14 +43,12 @@ class _Line:
     bold: bool
     mono: bool
     page: int
-    col: str = "F"  # L | R | F（通栏）
+    col: str = "F"
 
 
 @dataclass
 class _Item:
-    """排序用：行 / 表格 / 图片统一成带坐标的项。"""
-
-    kind: str  # line | table | image
+    kind: str
     x0: float
     x1: float
     top: float
@@ -92,9 +73,6 @@ class _Page:
     two_column: bool = False
 
 
-# ───────────────────────────────────────────── 工具
-
-
 def _is_cjk(ch: str) -> bool:
     return bool(ch) and (
         "\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff00" <= ch <= "\uffef"
@@ -102,7 +80,6 @@ def _is_cjk(ch: str) -> bool:
 
 
 def _join(a: str, b: str) -> str:
-    """两段文字拼接：英文行尾连字符去掉；中文边界不加空格；其余加一个空格。"""
     if not a:
         return b
     if not b:
@@ -115,7 +92,6 @@ def _join(a: str, b: str) -> str:
 
 
 def _bad(ch: str) -> bool:
-    """替换符与私用区字符：字体编码无法映射时 pdfminer 会产出它们。"""
     return ch == "\ufffd" or "\ue000" <= ch <= "\uf8ff" or unicodedata.category(ch) == "Co"
 
 
@@ -123,11 +99,7 @@ def _inside(cx: float, cy: float, box: tuple[float, float, float, float]) -> boo
     return box[0] - 1 <= cx <= box[2] + 1 and box[1] - 1 <= cy <= box[3] + 1
 
 
-# ───────────────────────────────────────────── ① 逐页
-
-
 def _page_lines(words: list[dict[str, Any]], page_no: int) -> list[_Line]:
-    """词 → 行。同一高度上间隔过大的词分属不同的行（双栏）。"""
     words = sorted(words, key=lambda w: (round(w["top"] / 2), w["x0"]))
     rows: list[list[dict[str, Any]]] = []
     for w in words:
@@ -156,8 +128,6 @@ def _page_lines(words: list[dict[str, Any]], page_no: int) -> list[_Line]:
 
 
 def _make_line(words: list[dict[str, Any]], page_no: int) -> _Line:
-    # ★ 词与词之间按实际间距决定是否留空格：pdfplumber 按空格切词，「第一章 总则」「图 1 组织架构」
-    #   里的空格是原文的一部分；只按字符类别拼会把它们吞掉
     text = ""
     prev: dict[str, Any] | None = None
     for w in words:
@@ -193,7 +163,7 @@ def _analyze_page(page: Any, number: int) -> _Page:
         found = page.find_tables(
             table_settings={"vertical_strategy": "lines", "horizontal_strategy": "lines"}
         )
-    except Exception:  # pdfplumber 对个别畸形页会抛错：当作没有表格
+    except Exception:
         found = []
     for t in found:
         rows = [[(c or "").strip() for c in r] for r in (t.extract() or [])]
@@ -227,16 +197,11 @@ def _analyze_page(page: Any, number: int) -> _Page:
     return p
 
 
-# ───────────────────────────────────────────── ② 页眉页脚
-
-
 def _norm(text: str) -> str:
     return re.sub(r"\d+", "#", re.sub(r"\s+", "", text))
 
 
 def _strip_headers_footers(pages: list[_Page]) -> list[str]:
-    """剔除跨页重复的页眉页脚与单独的页码；返回被剔除的样例（报告用）。"""
-
     def zone(p: _Page, ln: _Line) -> bool:
         return ln.bottom <= p.height * _EDGE or ln.top >= p.height * (1 - _EDGE)
 
@@ -259,8 +224,6 @@ def _strip_headers_footers(pages: list[_Page]) -> list[str]:
 
 
 def _strip_repeated_images(pages: list[_Page]) -> None:
-    """跨页同一位置、同一尺寸的图片（logo、页眉装饰）不抽。"""
-
     def key(it: _Item) -> tuple[int, int, int, int]:
         return (round(it.x0 / 5), round(it.top / 5), round(it.x1 / 5), round(it.bottom / 5))
 
@@ -270,9 +233,6 @@ def _strip_repeated_images(pages: list[_Page]) -> None:
     need = max(2, int(0.5 * len(pages) + 0.5))
     for p in pages:
         p.images = [it for it in p.images if counts[key(it)] < need or len(pages) < 2]
-
-
-# ───────────────────────────────────────────── ③ 阅读顺序
 
 
 def _assign_columns(p: _Page, items: list[_Item]) -> None:
@@ -328,9 +288,6 @@ def _reading_order(p: _Page) -> list[_Item]:
     return ordered
 
 
-# ───────────────────────────────────────────── ④ 标题
-
-
 def _body_size(pages: list[_Page]) -> float:
     weights: Counter[float] = Counter()
     for p in pages:
@@ -340,7 +297,6 @@ def _body_size(pages: list[_Page]) -> float:
 
 
 def _toc_levels(data: bytes) -> dict[tuple[int, str], int]:
-    """PDF 书签 → {(页码, 归一化标题): 层级}。"""
     try:
         import pypdfium2 as pdfium
 
@@ -361,21 +317,19 @@ def _toc_levels(data: bytes) -> dict[tuple[int, str], int]:
 
 
 def _heading_candidate(ln: _Line, body: float, bold_is_body: bool) -> float:
-    """标题打分：0 = 不是标题；> 0 的值越大级别越高（用于分级）。"""
     text = ln.text.strip()
     if not text or len(text) > 60 or text.endswith(_SENT_END) or _LIST_START.match(text):
         return 0.0
     if ln.size >= body * 1.15:
         return ln.size
     if ln.bold and not bold_is_body and ln.size >= body * 0.95:
-        return body  # 与正文同字号的加粗行：最低一级
+        return body
     return 0.0
 
 
 def _assign_headings(
     pages: list[_Page], ordered: dict[int, list[_Item]], toc: dict[tuple[int, str], int]
 ) -> dict[int, int]:
-    """返回 id(_Line) → 标题层级。"""
     lines = [it.line for p in pages for it in ordered[p.number] if it.line is not None]
     levels: dict[int, int] = {}
     if len(toc) >= 3:
@@ -400,7 +354,6 @@ def _assign_headings(
             s = scores[id(ln)]
             if s > 0:
                 levels[id(ln)] = rank[round(s * 2) / 2]
-    # 同一编号模式 = 同一级别：按字号认出了「第一章 总则」，与正文同字号的「第二章 考勤」也是同级
     by_pattern: dict[str, int] = {}
     for ln in lines:
         if id(ln) in levels and (pat := _numbering(ln.text)):
@@ -413,7 +366,6 @@ def _assign_headings(
             and (pat := _numbering(ln.text)) in by_pattern
         ):
             levels[id(ln)] = by_pattern[pat]
-    # 其余编号标题（第一章 / 一、/ 1.1）：字号与正文一样的文档靠它
     short = [ln for ln in lines if id(ln) not in levels and len(ln.text) <= 50]
     cn = detect_cn_levels([ln.text for ln in short])
     base = max(levels.values(), default=0)
@@ -435,15 +387,11 @@ _NUMBERING = [
 
 
 def _numbering(text: str) -> str | None:
-    """标题的编号模式（第X章 / 一、/ 1.1 …）；不是编号标题返回 None。"""
     text = text.strip()
     for name, pat in _NUMBERING:
         if pat.match(text):
             return name
     return None
-
-
-# ───────────────────────────────────────────── ④ 段落 / 块
 
 
 def _same_paragraph(prev: _Line, cur: _Line) -> bool:
@@ -454,10 +402,8 @@ def _same_paragraph(prev: _Line, cur: _Line) -> bool:
     gap = cur.top - prev.bottom
     if gap < -2 or gap > 0.8 * max(prev.size, 1.0):
         return False
-    # 首行缩进 = 新段落
     if cur.x0 - prev.x0 > 1.2 * cur.size:
         return False
-    # 上一行以句末标点结束、而且明显没写满一行 = 段落结束
     return not (
         prev.text.endswith(("。", "！", "？", ".", "!", "?")) and prev.x1 < cur.x1 - 2 * cur.size
     )
@@ -481,8 +427,6 @@ def _render_image(
 
 
 class PdfLayoutParser:
-    """PDF 版面感知解析（步骤见模块说明）。"""
-
     @staticmethod
     def parse(data: bytes, filename: str = "") -> DocIR:
         import pdfplumber
@@ -494,9 +438,6 @@ class PdfLayoutParser:
                 try:
                     pages.append(_analyze_page(page, number))
                 finally:
-                    # ★ 每页分析完就放掉 pdfplumber 的缓存：它把每个字符缓存成一个 dict（约 2 KB），
-                    #   不关的话要等整份解析完才释放，内存 ≈ 4 MB × 页数（500 页峰值 2 GB）。
-                    #   分析结果已经在 _Page 里，之后不再回头读 pdfplumber 的页面
                     page.close()
 
         removed = _strip_headers_footers(pages)
@@ -518,7 +459,6 @@ class PdfLayoutParser:
                         level = headings.get(id(ln))
                         if level is not None:
                             prev = ir.blocks[-1] if ir.blocks else None
-                            # 换行的长标题：同级、同页、紧挨着 → 合并
                             if (
                                 prev is not None
                                 and prev.type == "heading"
@@ -571,7 +511,6 @@ class PdfLayoutParser:
                     para, para_line = None, None
                     if it.kind == "table" and it.rows:
                         prev = ir.blocks[-1] if ir.blocks else None
-                        # 跨页续表：本页第一个内容就是表格，上一页以同列数的表格结束
                         if (
                             first_item
                             and prev is not None
@@ -634,19 +573,14 @@ def _union(bbox: list[float] | None, ln: _Line) -> list[float]:
 
 
 def _attach_pdf_captions(blocks: list[Block]) -> None:
-    """图片紧邻的 caption 块 → 图片的图注。"""
     for i, b in enumerate(blocks):
         if b.type != "image":
             continue
         for j in (i + 1, i - 1):
             if 0 <= j < len(blocks) and blocks[j].type == "caption" and blocks[j].page == b.page:
                 b.attrs["caption"] = blocks[j].text
-                # 图注已经挂到图片上：分段时跳过这一块，避免同一段文字出现两次
                 blocks[j].attrs["attached"] = True
                 break
-
-
-# ───────────────────────────────────────────── ⑤ 质量
 
 
 def _report(pages: list[_Page], ir: DocIR, removed: list[str]) -> ParseReport:

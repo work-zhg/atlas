@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 一次检索的过程（漏斗）：每个候选分段在各环节的名次与分数，以及它在哪一环掉的。
- * 排查「为什么没检索到 / 为什么排在后面」—— 是没召回、重排后被截断，还是被分数阈值滤掉。
- * 有链路 id 时可以跳到 Jaeger 看各环节耗时（地址模板来自服务端设置）。
- */
 import { DataTable, errorText } from "@atlas/ui";
 import { Alert, Empty, Spin, Tag, Tooltip, Typography } from "antd";
 
@@ -42,7 +37,6 @@ export function RetrievalFunnel({ id }: { id: string }) {
   if (!data) return null;
 
   const stages = data.stages;
-  // 远程模型不可用：跳过的库（unavailable）、降级为不重排的（rerank.degraded）
   const outages = [
     ...stages
       .filter((st) => st.name === "unavailable")

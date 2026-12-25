@@ -1,6 +1,3 @@
-"""平台提供的连接：由平台的系统签名登记、撤销；企业看不到地址和账号，改不了、删不掉；企业自己填
-同一个地址仍然被拒。"""
-
 from __future__ import annotations
 
 import json
@@ -46,7 +43,6 @@ async def call(
 
 @pytest.fixture
 def inside(env: Env) -> Env:
-    """分析库在平台自己的网络里（本机这一段也算进去）：企业填不了，平台登记的可以。"""
     source = env.rp.params
     source.fixed = replace(
         source.fixed, denied_networks=(*source.fixed.denied_networks, "127.0.0.0/8")
@@ -60,18 +56,15 @@ async def test_register_use_and_revoke(inside: Env) -> None:
     assert r.status_code == 200, r.text
     conn_uuid = r.json()["uuid"]
 
-    # 企业自己填同一个地址：还是不行
     mine = {**BODY, "name": "自己填的"}
     r = await env.http.post("/v1/connections", json=mine, headers=env.as_(env.lina))
     assert r.status_code == 422
     assert r.json()["details"]["report"]["failure"] == "unsafe_address"
 
-    # 列表里有它，不带地址、账号
     (seen,) = (await env.http.get("/v1/connections", headers=env.as_(env.lina))).json()
     assert (seen["conn_uuid"], seen["name"], seen["source"]) == (conn_uuid, "平台数据", "provided")
     assert {seen[k] for k in ("host", "port", "database", "account")} == {None}
 
-    # 能看表、建数据集、取数
     url = f"/v1/connections/{conn_uuid}"
     tables = (await env.http.get(f"{url}/tables", headers=env.as_(env.lina))).json()
     assert "dws_sales_m" in {t["name"] for t in tables}
@@ -80,9 +73,7 @@ async def test_register_use_and_revoke(inside: Env) -> None:
     r = await env.http.post("/v1/query", json=query, headers=env.as_(env.lina))
     assert r.json()["result"]["rows"][0][0] > 0, r.text
 
-    # 改不了、删不掉，也不能借「测试」把密码发到别的地址去
     edit = {**BODY, "name": "改名", "version": 1}
-    # 逐个：三种企业不能做的操作
     for method, path, body in (
         ("PUT", url, edit),
         ("DELETE", url, None),
@@ -90,11 +81,9 @@ async def test_register_use_and_revoke(inside: Env) -> None:
     ):
         r = await env.http.request(method, path, json=body, headers=env.as_(env.lina))
         assert (r.status_code, r.json()["code"]) == (403, "CONNECTION_PROVIDED"), path
-    # 不带地址的测试可以
     r = await env.http.post(f"{url}/test", headers=env.as_(env.lina))
     assert r.json()["ok"] is True
 
-    # 撤销：立刻取不到数（缓存里有也不给），数据集还在
     assert (await call(env, "DELETE")).status_code == 204
     r = await env.http.post("/v1/query", json=query, headers=env.as_(env.lina))
     assert r.json()["failure"]["code"] == "CONNECTION_REVOKED"
@@ -106,7 +95,6 @@ async def test_register_use_and_revoke(inside: Env) -> None:
 
     assert mock_pg.rows("rp_connection")[0]["password_kms"] is None
 
-    # 再开通：编号不变，数据集接着能用
     r = await call(env, "PUT", BODY)
     assert r.json()["uuid"] == conn_uuid
     r = await env.http.post("/v1/query", json=query, headers=env.as_(env.lina))
@@ -119,12 +107,10 @@ async def test_register_again_overwrites(env: Env) -> None:
     assert r.json()["uuid"] == first
     rows = (await env.http.get("/v1/connections", headers=env.as_(env.lina))).json()
     assert [r["name"] for r in rows] == ["平台数据（新）"]
-    # 连不上的不存：原来那条照样能用
     r = await call(env, "PUT", {**BODY, "password": "wrong"})
     assert (r.status_code, r.json()["code"]) == (422, "CONNECTION_TEST_FAILED")
     r = await env.http.post(f"/v1/connections/{first}/test", headers=env.as_(env.lina))
     assert r.json()["ok"] is True
-    # 企业可以有一个同名的
     assert (await env.add_dw(name="平台数据（新）"))["source"] == "own"
 
 
@@ -141,16 +127,13 @@ async def test_each_tenant_has_its_own(env: Env) -> None:
 
 
 async def test_only_that_key_and_that_provider(env: Env) -> None:
-    # 运营中心的密钥、别的提供方名下、没签名：都不行
     assert (await call(env, "PUT", BODY, key=OPS_KEY)).status_code == 401
     assert (await call(env, "PUT", BODY, provider="someone")).status_code == 403
     path = f"/ops/v1/tenants/{TENANT}/provided-connections/dataplatform"
     assert (await env.http.delete(path)).status_code == 401
-    # 反过来，这把密钥也删不了企业
     path = f"/ops/v1/tenants/{TENANT}"
     headers = sign(PROVIDER_KEY.encode(), "DELETE", path)
     assert (await env.http.delete(path, headers=headers)).status_code == 401
-    # 没登记过，撤销也算成功
     assert (await call(env, "DELETE", tenant=uuid4())).status_code == 204
 
 

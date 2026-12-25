@@ -58,7 +58,7 @@ def downgrade() -> None:
     bind = op.get_bind()
     rows = bind.execute(sa.select(thread.c.id, thread.c.credential_profiles)).all()
     for row_id, profiles in rows:
-        if isinstance(profiles, str):  # MySQL 的 JSON 可能按字符串读回
+        if isinstance(profiles, str):
             profiles = json.loads(profiles)
         if profiles:
             bind.execute(

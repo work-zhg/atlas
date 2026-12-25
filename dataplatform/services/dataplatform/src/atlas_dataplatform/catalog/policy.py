@@ -1,11 +1,3 @@
-"""ColumnPolicy：导出视图的列变了怎么办。
-
-    多了列                自动加上
-    少了列、类型放不下    这张表的同步停下并报警
-
-★ 少列不补空值：补空值会让费用、人数悄悄变成 0，报表上看不出是坏了。停下来，数据只是晚一天。
-"""
-
 from __future__ import annotations
 
 import re
@@ -19,7 +11,6 @@ __all__ = ["ColumnPolicy", "SchemaChange", "warehouse_type"]
 _NUMERIC = re.compile(r"^numeric\((\d+),(\d+)\)$")
 _DECIMAL = re.compile(r"^DECIMAL\((\d+),(\d+)\)$")
 
-#: PostgreSQL 类型 → StarRocks 类型。没列出来的（json、数组、bytea）不收：多半装着内容，不该导出
 _TYPES = {
     "uuid": "VARCHAR(36)",
     "text": "STRING",
@@ -31,11 +22,9 @@ _TYPES = {
     "real": "DOUBLE",
     "double precision": "DOUBLE",
     "date": "DATE",
-    # 时刻一律按世界标准时间存
     "timestamp with time zone": "DATETIME",
     "timestamp without time zone": "DATETIME",
 }
-#: 从左到右越来越宽：新类型在旧类型左边（或相同）就放得下
 _WIDENING = (
     ("BOOLEAN",),
     ("SMALLINT", "INT", "BIGINT"),
@@ -46,11 +35,9 @@ _WIDENING = (
 
 
 def warehouse_type(source_type: str) -> str | None:
-    """format_type() 给出的类型名 → 分析库类型；不支持时返回 None。"""
     m = _NUMERIC.match(source_type)
     if m:
         return f"DECIMAL({m[1]},{m[2]})" if int(m[1]) <= 38 else None
-    # character varying(128) 这类带长度的：分析库按字节算长度，统一用 STRING
     return _TYPES.get(source_type.split("(", 1)[0].strip())
 
 
@@ -68,7 +55,6 @@ def _fits(new: str, old: str) -> bool:
 class SchemaChange:
     added: tuple[Column, ...] = ()
     missing: tuple[str, ...] = ()
-    #: (列, 旧类型, 新类型)
     misfit: tuple[tuple[str, str, str], ...] = ()
 
     @property

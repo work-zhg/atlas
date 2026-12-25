@@ -167,8 +167,6 @@ def _create_tables() -> None:
     op.create_index("ix_credential_usage_last", "credential_usage", ["credential_uuid", "last_at"])
 
 
-# ---------------------------------------------------------------------- 存量搬迁
-
 ssh_key = sa.table(
     "ssh_key",
     *(

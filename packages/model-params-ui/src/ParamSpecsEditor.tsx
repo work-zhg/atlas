@@ -1,14 +1,5 @@
 "use client";
 
-/**
- * 登记模型参数：登记了什么，调用方（Atlas 的智能体、Claude Code……）就能传什么，没登记的模型网关去掉。
- *
- *   通用参数   勾上就是登记；枚举可以只留一部分可选值，数值可以收窄范围；默认值 = 调用方没给时
- *              模型平台补的（不填就不传，用厂商自己的默认）。写成厂商的哪个字段由线路的「参数写法」决定
- *   定制参数   厂商私有的能力：自己起 key，填写到上游请求的字段，原样透传；可以只用于某些账号的线路
- *
- * 受控组件（value / onChange），可以直接放进 antd 的 Form.Item。
- */
 import { DataTable } from "@atlas/ui";
 import { Button, Checkbox, Input, InputNumber, Select, Space, Tag, Tooltip, Typography } from "antd";
 
@@ -17,9 +8,7 @@ import type { GenericKey, ParamSpec, ParamType } from "./types";
 export interface ParamSpecsEditorProps {
   value?: ParamSpec[];
   onChange?: (next: ParamSpec[]) => void;
-  /** 通用参数的清单（param-catalog 的 generic） */
   generic: GenericKey[];
-  /** 定制参数「只用于哪些账号的线路」可选的账号；不给就不显示这一列（市场模型只有一条上游） */
   accountOptions?: { value: string; label: string }[];
   disabled?: boolean;
 }
@@ -41,7 +30,6 @@ function numeric(type: ParamType | undefined): boolean {
   return type === "int" || type === "float";
 }
 
-/** 默认值的输入：按类型给开关、下拉、数字或文字 */
 function DefaultInput({
   type,
   choices,
@@ -120,7 +108,6 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
     const rest = value.filter((p) => p.custom || p.key !== key);
     if (patch === null) return emit(rest);
     const current = byKey.get(key) ?? { key };
-    // 保持通用参数在前、顺序跟清单一致
     const order = generic.map((g) => g.key);
     const merged = [...rest.filter((p) => !p.custom), { ...current, ...patch }].sort(
       (a, b) => order.indexOf(a.key) - order.indexOf(b.key),

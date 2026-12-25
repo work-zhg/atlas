@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 编辑抽屉：当前值与版本 → 按类型编辑新值 → 修改前后对比 → 修改说明 → 保存 / 恢复默认。
- *
- * ★ 期望版本取打开抽屉时的那一版（base），不跟着列表的后台刷新走 —— 否则别人先改了，这里会悄悄把
- *   别人的改动覆盖掉。版本对不上（409）时不覆盖：取最新的一版给人看，由人决定「用最新值重新编辑」。
- * ★ 恢复默认 = 值写成 null，以后跟着代码里的默认值走；同样记一个新版本。
- */
 import { errorText } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, Flex, Input, Tag, Typography, theme } from "antd";
@@ -30,7 +23,6 @@ function hint(type: ValueType, def: ConfigValue): string {
 
 export interface EditDrawerProps {
   api: AppConfigApi;
-  /** 打开时的样子：期望版本以它为准 */
   entry: ConfigOut;
   type: ValueType;
   open: boolean;
@@ -38,7 +30,6 @@ export interface EditDrawerProps {
   renderUser: (by: string) => ReactNode;
   notify: (text: string) => void;
   onClose: () => void;
-  /** 关闭动画结束 */
   onClosed: () => void;
   onHistory: () => void;
 }
@@ -50,7 +41,6 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
   const [base, setBase] = useState(entry);
   const [draft, setDraft] = useState(() => draftOf(type, entry.effective));
   const [note, setNote] = useState("");
-  /** 409 之后取到的最新一版 */
   const [latest, setLatest] = useState<ConfigOut | null>(null);
   const [error, setError] = useState<ReactNode>(null);
   const result = useMemo(() => readDraft(type, draft), [type, draft]);

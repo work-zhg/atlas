@@ -1,15 +1,10 @@
 "use client";
 
-/**
- * 值的展示：列表里的「当前值」、抽屉里的「当前」、历史里每一版的值，以及修改前后的差异。
- * 样式只用 antd 的主题变量，跟着宿主的主题走（深色 / 浅色都行）。
- */
 import { Tag, Typography, theme } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
 import { type ConfigValue, type Scalar, type ScalarKind, type ValueType, diffList, diffMap, sameValue, scalarLabel } from "./value";
 
-/** 列表、映射在表格里最多显示几项 */
 const SHORT_ITEMS = 3;
 
 export function useMono(): CSSProperties {
@@ -41,7 +36,6 @@ function ScalarView({ kind, value }: { kind: ScalarKind; value: Scalar }) {
   }
 }
 
-/** short：表格里用，列表、映射只显示前几项，长文本截两行 */
 export function ValueView({ type, value, short = false }: { type: ValueType | null; value: ConfigValue; short?: boolean }) {
   const mono = useMono();
   if (type === null) return <span style={mono}>{JSON.stringify(value)}</span>;
@@ -89,7 +83,6 @@ export function ValueView({ type, value, short = false }: { type: ValueType | nu
   }
 }
 
-/** 修改前后：基本类型「旧 → 新」；列表、映射逐项标出增加、删除、改动的，避免误删一项还不知道。 */
 export function ChangePreview({ type, before, after }: { type: ValueType; before: ConfigValue; after: ConfigValue }) {
   const { token } = theme.useToken();
   const mono = useMono();

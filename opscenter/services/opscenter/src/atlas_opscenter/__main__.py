@@ -1,15 +1,3 @@
-"""运营中心的入口与运维命令。
-
-python -m atlas_opscenter serve                 起 HTTP 服务（默认 :8100）
-python -m atlas_opscenter migrate               升级运营库（含应用配置的表）
-python -m atlas_opscenter sync-catalog          把自己的应用目录同步进用户中心、给系统租户开通
-                                                （服务里也定时做）
-python -m atlas_opscenter params | config | openapi    见 atlas_servicekit/service.py
-
-★ 运营人员不在这里建：先在用户中心建系统租户（python -m atlas_usercenter bootstrap-system），
-  系统租户的管理员在用户中心里开账号、授运营模块。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -47,7 +35,6 @@ def serve() -> Any:
 
 @service.command("sync-catalog", help="把自己的应用目录同步进用户中心、给系统租户开通")
 def sync_catalog(_: argparse.Namespace) -> None:
-    """运营服务启动后也会定时做：部署后想马上登录时用。"""
     from .access import CatalogSync, ModuleCatalog
     from .gateway import OpsClient
     from .systems import system_registry

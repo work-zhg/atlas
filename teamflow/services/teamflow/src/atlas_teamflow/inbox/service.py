@@ -1,11 +1,3 @@
-"""InboxService：待办与通知的唯一入口（c4-model/teamflow/code-inbox.html）。
-
-等你        现算：评审名单里有我、我还没表态的评审（数字员工的提问、审批在节点页对话里以卡片出现，
-            不进这里）
-站内通知    通知器按流程事件生成（notifier.py）；这里列、标已读
-渠道        团队开哪些渠道（团队 Owner），个人绑定哪个账号（本人）；两者都有才推
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -40,7 +32,6 @@ class Todo:
 @dataclass(frozen=True)
 class NotificationPage:
     items: list[Notification]
-    #: 还有就给：下一页带上它
     next_cursor: str | None
 
 
@@ -67,8 +58,6 @@ class InboxService:
             )
         return out
 
-    # ───────────────────────────── 站内通知
-
     async def notifications(
         self, uid: UUID, *, unread_only: bool = False, limit: int = 30, cursor: str | None = None
     ) -> NotificationPage:
@@ -88,10 +77,7 @@ class InboxService:
         return await self.repo.unread(uid)
 
     async def mark_read(self, uid: UUID, ids: list[UUID] | None) -> None:
-        """ids 为空 = 全部标已读。"""
         await self.repo.mark_read(uid, ids)
-
-    # ───────────────────────────── 渠道
 
     async def team_channels(self, team_uuid: UUID) -> TeamChannel:
         row = (await self.repo.channels([team_uuid])).get(team_uuid)

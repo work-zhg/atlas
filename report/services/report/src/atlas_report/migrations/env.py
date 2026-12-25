@@ -1,5 +1,3 @@
-"""报表平台元数据库的 alembic 环境。URL 只有一个来源：ReportSettings（或 migrate 命令传进来的）。"""
-
 from __future__ import annotations
 
 import asyncio

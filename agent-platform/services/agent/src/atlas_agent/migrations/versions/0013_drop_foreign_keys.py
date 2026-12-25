@@ -30,7 +30,6 @@ down_revision: str | Sequence[str] | None = "0012_suspension_reasons"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: 0012 时的全部外键：(表, 约束名, 本表列, 引用表, 引用列, ondelete)
 _FOREIGN_KEYS: tuple[tuple[str, str, str, str, str, str | None], ...] = (
     ("agent", "fk_agent_created_by_app_user", "created_by", "app_user", "id", None),
     ("agent", "fk_agent_current_version", "current_version_id", "agent_version", "id", None),

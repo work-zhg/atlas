@@ -1,5 +1,3 @@
-"""告警：同一个对象同时只有一条、看到数回去了才算恢复、静默。"""
-
 from __future__ import annotations
 
 from datetime import timedelta

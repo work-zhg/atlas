@@ -1,9 +1,3 @@
-"""表的公共底座。各领域的表定义在各自的包里（keys/、material/、access/、audit/），读写自己的表。
-
-★ 主键约定：id 自增，只在库内用；xxx_uuid 是逻辑主键，引用和接口都用它。不建外键，引用由代码维护。
-★ 时间一律 UTC。
-"""
-
 from __future__ import annotations
 
 from sqlalchemy import BigInteger, MetaData

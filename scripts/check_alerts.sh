@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 用 Prometheus、Alertmanager 自带的工具检查 deploy/local/observability/（要 Docker；镜像和部署的是同一个）：
-#   基础告警在假数据上该响的响、不该响的不响；消息模板渲染得出来；Alertmanager 认得这份配置；
-#   报表平台「主机与容器」看板的每一句 PromQL 算得对（board_promql.py）。
-#
-# ★ 模板写错了 Alertmanager 照样启动，到真要发的那一刻才报错，一条都发不出去：只有渲染一遍才看得出来。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

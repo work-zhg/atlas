@@ -1,12 +1,3 @@
-"""报表平台测试夹具。
-
-★ 不连任何外部服务：元数据库在内存里（mock_pg），Redis 是进程内的（unit_env），分析库是替身
-  （fake_dw.py：publish 这个 Schema 里放几张汇总表，只读账号 report_ro），每个用例都是新的。
-★ 指标库也是替身（fake_prom.py）：记下发来的 PromQL，按用例给的序列回答。
-★ 用户中心是进程内的替身（fakes.py）；KMS 是客户端库的 LocalKms；地址解析是测试表：
-  dw.test → 127.0.0.1（系统参数里放行本机），svc.test → 10.43.0.5（平台网段，拒绝）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -35,10 +26,8 @@ DW_URL = f"postgresql+asyncpg://unit-test.invalid/{DW_DB}"
 REDIS_URL = "redis://unit-test.invalid:6379/13"
 REDIS_SERVICE = "report-test"
 OPS_KEY = "ops-test-key"
-#: 数据平台登记连接用的那一把（和运营中心的不是同一把）
 PROVIDER_KEY = "provider-test-key"
 RO_PASSWORD = "ro-pass-1"
-#: 演示数据的「今天」：今年 = 2026-01 ~ 2026-11
 NOW = datetime(2026, 12, 9, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
 
 LOCAL_KMS = LocalKms()
@@ -51,8 +40,6 @@ async def resolver(host: str) -> list[str]:
         return HOSTS[host]
     raise OSError(f"解析不了 {host}")
 
-
-# ───────────────────────────── 分析库：几张汇总表
 
 REGIONS = {"华东": 1.6, "华南": 1.2}
 CHANNELS = {"直销": 1.0, "电商": 0.6}
@@ -67,7 +54,6 @@ def _months() -> list[date]:
     return out
 
 
-#: 列名里有这几样的：文本、整数、金额
 MONEY = "numeric(14,2)"
 
 
@@ -142,7 +128,6 @@ def _tables() -> dict[str, Table]:
 
 @pytest.fixture(autouse=True)
 def dw(monkeypatch: pytest.MonkeyPatch) -> FakeWarehouse:
-    """分析库：只读账号 report_ro，和一个能写的 atlas。"""
     from atlas_report.connections.dialects import postgres
 
     fake = FakeWarehouse(DW_DB, {"report_ro": (RO_PASSWORD, False), "atlas": ("atlas", True)})
@@ -162,7 +147,6 @@ def prom(monkeypatch: pytest.MonkeyPatch) -> FakePrometheus:
 
 
 def _claim_due(params: dict[str, Any]) -> tuple[list[str], list[Any]]:
-    """定时核对抢活的那条 UPDATE（datasets/job.py 的 _CLAIM）：到期的、没核对过的先来，打上时间。"""
     now = datetime.now(UTC)
     due = now - timedelta(minutes=params["due"])
     rows = [
@@ -194,7 +178,6 @@ def _database() -> Iterator[None]:
     from atlas_report.settings import get_settings
 
     get_settings.cache_clear()
-    # 系统参数（settings.py 的 param 字段）不读环境变量：建好设置后直接写上
     settings = get_settings()
     settings.uc_base_url = "http://uc"
     settings.kms_url = "http://kms.invalid"
@@ -237,11 +220,8 @@ class Env:
     app: FastAPI
     http: httpx.AsyncClient
     uc: FakeUserCenter
-    #: 报表管理员 + 管理层（能看人力成本）
     lina: Person
-    #: 普通成员
     wang: Person
-    #: 报表管理员，没有数据权限
     zhang: Person
 
     @staticmethod

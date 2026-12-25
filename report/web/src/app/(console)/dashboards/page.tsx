@@ -1,6 +1,5 @@
 "use client";
 
-/** 看板列表：全部、收藏、我创建的、草稿；能搜、按分组筛。点一行打开。 */
 import {
   CountFilter,
   DataTable,

@@ -1,8 +1,3 @@
-"""和界面各写一份的规则：两边跑同一份用例（teamflow/testdata/flow-cases.json）。
-
-不连数据库：目录里建库、清表的夹具在这里换成空的。
-"""
-
 from __future__ import annotations
 
 import json
@@ -19,7 +14,6 @@ _CASES = json.loads(
     (Path(__file__).resolve().parents[3] / "testdata" / "flow-cases.json").read_text("utf-8")
 )
 
-#: 界面上的叫法 → 后端的动作
 _ACTIONS = {
     "createTeam": Action.TEAM_CREATE,
     "configTeam": Action.TEAM_CONFIG,

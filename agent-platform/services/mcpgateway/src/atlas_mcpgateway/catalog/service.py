@@ -1,21 +1,3 @@
-"""ServiceCatalog：服务目录的唯一入口（c4-model/mcpgateway/code-catalog.html）。
-
-登记服务：① 校验连接与凭据 → ② 发现工具（上游接入：MCP 拉 tools/list；REST 解析 OpenAPI；gRPC
-反射 / 描述文件）→ ③ 存库 → ④ 发 service_registered（授权在用户中心登记 McpServer，登记人成为
-所有者；失败则整个登记回滚）。
-
-    MCP 代理      工具定义从上游拉来，全部登记；定期重新拉取（维护任务），也可以手动刷新
-                  （DefinitionSync）。上游删掉的工具标成已删除
-    REST / gRPC  工具由管理员挑选、编辑；改动保存即生效
-
-★ 不认识用户中心：登记、改名、删工具时发目录事件（CatalogEvents），用户中心里的数据对象由授权去改。
-★ 不连上游：连接、凭据、映射转成值对象交给上游接入（McpService.upstream_spec、McpTool.binding）。
-★ 网络 I/O（发现、拉取）在锁外做；写库时锁住服务行，多个实例的刷新串行。
-★ 平台服务（ServiceCatalog(…, platform=True)，只有运维命令行这样建）：登记一次，所有租户可见；
-  只能是 REST、gRPC 转换，都是公开的，不在用户中心登记数据对象，不记租户的管理审计。租户的目录里
-  看得到、改不了（写操作一律 403），租户也不能再建同名服务。
-"""
-
 from __future__ import annotations
 
 import builtins
@@ -78,7 +60,6 @@ def _http_url(value: Any, label: str, *, required: bool = True) -> str:
 
 
 def validate_connection(kind: str, raw: Mapping[str, Any]) -> dict[str, Any]:
-    """接口给的连接 → 存库的形状；不合规抛 Invalid。"""
     kind = ServiceKind.parse(kind)
     if kind == ServiceKind.MCP:
         transport = str(raw.get("transport") or "streamable")
@@ -112,8 +93,6 @@ def _defined(
 
 @dataclass(frozen=True)
 class NewTool:
-    """REST：手工添加的一个接口。"""
-
     name: str
     description: str
     effect: Effect
@@ -122,8 +101,6 @@ class NewTool:
 
 @dataclass
 class Preview:
-    """登记前、重新导入时给管理员看的：上游接入发现的，加上 MCP 代理规范化后的工具定义。"""
-
     found: Discovered
     definitions: list[ToolDefinition] = field(default_factory=list)
 
@@ -142,19 +119,14 @@ class ServiceCatalog:
         self.settings = settings
         self.upstream = upstream
         self.events = events
-        #: 平台服务的目录（运维命令行）；否则是当前租户的
         self.platform = platform
         self.repo = ServiceRepository(session, platform=platform)
         self.sync = DefinitionSync(self.repo, upstream)
 
-    # ------------------------------------------------------------------ 读目录
-
     async def list(self) -> list[AnyService]:
-        """本租户的服务（平台目录：全部平台服务）。智能体配置里选服务用它：平台服务另有入口。"""
         return await self.repo.list()
 
     async def platform_services(self) -> builtins.list[McpPlatformService]:
-        """平台服务：租户的管理员看得到、改不了。"""
         return await self.repo.platform_services()
 
     async def find(self, name: str) -> AnyService | None:
@@ -164,7 +136,6 @@ class ServiceCatalog:
         return await self.repo.get(name)
 
     async def named(self, names: Collection[str]) -> dict[str, AnyService]:
-        """按名字取（本租户的和平台服务），不存在的不在里面。"""
         return await self.repo.named(names)
 
     async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
@@ -178,10 +149,7 @@ class ServiceCatalog:
     async def tools_of(
         self, services: Collection[AnyService], *, include_removed: bool = False
     ) -> dict[UUID, builtins.list[AnyTool]]:
-        """多个服务的工具：{服务 uuid: 工具}。"""
         return await self.repo.tools_of(services, include_removed=include_removed)
-
-    # ------------------------------------------------------------------ 发现（预览）
 
     async def discover(
         self,
@@ -194,11 +162,9 @@ class ServiceCatalog:
         service: str = "preview",
         previous: AnyService | None = None,
     ) -> Preview:
-        """登记前、重新导入时给管理员看：能转换成哪些工具。不写库。"""
         conn = validate_connection(kind, connection)
         sealed = None
         if previous is not None and not secret:
-            # 沿用原来的保密值：KMS 密文由上游接入在发现前解开；迁移期间可能还在旧列
             sealed = previous.credential_secret_kms
             secret = None if sealed else previous.credential_secret
         cred = UpstreamCredential.validate(
@@ -225,13 +191,10 @@ class ServiceCatalog:
         return Preview(found, [normalize(service, t) for t in found.tools])
 
     async def _check_addresses(self, spec: UpstreamSpec) -> None:
-        """登记、改连接、改凭据时：租户填的地址不能指向平台内部（upstream/guard.py）。"""
         try:
             await self.upstream.check_addresses(spec)
-        except UpstreamUnavailable as exc:  # 含 UpstreamBlocked
+        except UpstreamUnavailable as exc:
             raise Invalid(str(exc), code="UPSTREAM_ADDRESS") from exc
-
-    # ------------------------------------------------------------------ 登记 / 修改
 
     async def register(
         self,
@@ -304,8 +267,6 @@ class ServiceCatalog:
             row.content_hash = content_hash(t.digest for t in tools)
         await self.session.flush()
         if not self.platform:
-            # 授权在用户中心登记 McpServer；失败则异常往上抛，整个登记回滚。
-            # 平台服务都是公开的，不登记数据对象
             await self.events.service_registered(row, actor)
         self._audit(
             actor=actor,
@@ -318,7 +279,6 @@ class ServiceCatalog:
         return row
 
     async def _taken_by_a_tenant(self, name: str) -> bool:
-        """平台服务的名字全平台保留：哪个租户已经用了这个名字就不能登记（运维命令行，系统范围）。"""
         with TenantScope.system(SystemReason.OPS):
             hit = await self.session.scalar(
                 select(McpService.id).where(McpService.name == name).limit(1)
@@ -326,14 +286,12 @@ class ServiceCatalog:
         return hit is not None
 
     async def _editable(self, name: str) -> AnyService:
-        """要改的服务。租户的目录里，平台服务看得到、改不了。"""
         row = await self.repo.get(name)
         if row.platform and not self.platform:
             raise Forbidden(f"{name} 是平台服务：只能由运维命令行修改")
         return row
 
     def _audit(self, *, actor: str, action: str, target: str, **detail: Any) -> None:
-        """管理审计记在租户里；平台服务的改动（运维命令行）只写日志。"""
         if self.platform:
             logger.info("平台服务 %s：%s（%s）%s", target, action, actor, detail)
             return
@@ -390,7 +348,6 @@ class ServiceCatalog:
         return tool
 
     async def update(self, name: str, changes: Mapping[str, Any], *, actor: str) -> AnyService:
-        """基本信息：显示名称、描述、可见性。改了显示名称发 service_renamed。"""
         row = await self._editable(name)
         if "visibility" in changes and changes["visibility"] not in ("public", "private"):
             raise Invalid("可见性只能是 public 或 private")
@@ -407,7 +364,6 @@ class ServiceCatalog:
     async def change_connection(
         self, name: str, connection: Mapping[str, Any], *, pass_identity: bool, actor: str
     ) -> AnyService:
-        """MCP 代理改了连接立即重新拉一次。"""
         row = await self._editable(name)
         conn = validate_connection(row.kind, connection)
         await self._check_addresses(
@@ -444,7 +400,6 @@ class ServiceCatalog:
         return row
 
     async def set_enabled(self, name: str, enabled: bool, *, actor: str) -> AnyService:
-        """停用在网关立即生效：所有调用都经过网关。"""
         row = await self._editable(name)
         row.status = "enabled" if enabled else "disabled"
         row.updated_by = actor
@@ -455,8 +410,6 @@ class ServiceCatalog:
         )
         return row
 
-    # ------------------------------------------------------------------ MCP 代理：刷新定义
-
     async def claim_due(self) -> builtins.list[tuple[str, UUID]]:
         return await self.sync.claim_due()
 
@@ -466,8 +419,6 @@ class ServiceCatalog:
             await self.events.tools_removed(row, removed)
         return row
 
-    # ------------------------------------------------------------------ REST / gRPC：重新导入
-
     async def reimport(
         self,
         name: str,
@@ -476,10 +427,6 @@ class ServiceCatalog:
         descriptor: bytes | None,
         actor: str,
     ) -> builtins.list[str]:
-        """重新导入（REST）/ 重新发现（gRPC）后，把挑中的、还没有的工具加进来。→ 加了哪些。
-
-        gRPC 同时换成新的描述（已有工具的映射按类型名引用，新描述里没了的类型调用时会报错）。
-        """
         row = await self._editable(name)
         if row.kind == ServiceKind.MCP:
             raise Invalid("MCP 代理的工具从上游拉取，用「立即刷新」")
@@ -502,7 +449,6 @@ class ServiceCatalog:
         return [t.name for t in tools]
 
     async def preview_of(self, row: AnyService, *, descriptor: bytes | None = None) -> Preview:
-        """按保存的连接和凭据发现一次（测试连接、重新发现）。不写库。"""
         return await self.discover(
             kind=row.kind,
             connection=row.connection,
@@ -513,12 +459,9 @@ class ServiceCatalog:
             previous=row,
         )
 
-    # ------------------------------------------------------------------ 工具
-
     async def add_tools(
         self, name: str, tools: Sequence[NewTool], *, actor: str
     ) -> Sequence[AnyTool]:
-        """REST：手工添加接口（管理页面一次一个；登记文件里可以有好几个）。"""
         row = await self._editable(name)
         if row.kind != ServiceKind.REST:
             raise Invalid("只有 REST 转换的服务能手工添加接口")
@@ -552,8 +495,6 @@ class ServiceCatalog:
         mapping: Mapping[str, Any] | None,
         actor: str,
     ) -> AnyTool:
-        """REST / gRPC：改描述、副作用（REST 还能改映射）。工具名不能改：它是智能体配置里的
-        引用、用户中心里工具级授权的数据标识。"""
         row = await self._editable(name)
         if row.kind == ServiceKind.MCP:
             raise Invalid("MCP 代理的工具定义来自上游，不能在网关里改")
@@ -592,7 +533,6 @@ class ServiceCatalog:
         return tool
 
     async def delete_tool(self, name: str, tool_name: str, *, actor: str) -> None:
-        """REST / gRPC：删掉一个工具；发 tools_removed（授权删掉用户中心里它的对象和授权）。"""
         row = await self._editable(name)
         if row.kind == ServiceKind.MCP:
             raise Invalid("MCP 代理的工具来自上游，不能删除，可以停用")

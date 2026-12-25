@@ -1,13 +1,3 @@
-"""参数写法（shared/params.py 的 ParamStyle）：平台级，平台运营在运营中心维护，企业加线路时选。
-
-    列出 / 查看      企业的模型管理员加线路时要选（只读）；运营中心要编辑
-    新建 / 修改      模板按 style_problems 校验；改完全平台的网关重新加载（全局配置版本号）
-    删除            内置的不能删；还有线路、市场模型用着的不能删
-
-★ 来了一家新厂商、某个通用参数换了写法：运营新建一个写法（可以在已有写法的基础上只改不一样的），
-  企业在线路上选它，不用发版。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -123,6 +113,5 @@ class StyleService:
 
 
 def _changed(session: AsyncSession, actor: str, action: str, code: str) -> None:
-    """写法是平台级的：不进各租户的操作日志（运营中心那边有运营审计），只记日志；全平台重新加载。"""
     logger.info("参数写法：%s %s（%s）", action, code, actor)
     ConfigNotifier.mark(session, tenant_changed=True)

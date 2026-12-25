@@ -1,15 +1,3 @@
-"""NodeCollab：节点协作的唯一入口（c4-model/teamflow/code-collab.html）。
-
-一个节点一个 Agent 平台会话，挂这条流程的流程空间，跨轮次复用。开 run 都经这里：
-    系统指令    流程运行经 NodeWork 说「开工、冻结、停下」：在调用方的事务里排指令、标状态，
-                提交后由投递器（dispatcher.py）开 run、取消 run
-    人发的消息  节点对话接口核对执行人后，当场以作者的身份开 run，也记一条指令
-    接管、交还  接管：挡住开新 run、取消最后开的 run；交还：把说明排成下一条指令
-
-★ 看对话、回答提问和审批、接管浏览器、停止都由节点页直连 Agent 平台，不经这里；TeamFlow 不跟随
-  会话事件，只记「哪个 run 属于哪个节点」，停下节点时知道取消哪一个。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
@@ -36,8 +24,6 @@ __all__ = ["NodeCollab"]
 
 
 class NodeCollab:
-    """实现 NodeWork。"""
-
     def __init__(
         self,
         session: AsyncSession,
@@ -52,20 +38,17 @@ class NodeCollab:
         self.notices = notices
 
     async def sessions_of(self, node_uuids: Collection[UUID]) -> dict[UUID, NodeSession]:
-        """{节点: 它的会话}；还没开工过的不在里面。"""
         return await self.repo.of_nodes(node_uuids)
 
     async def session_of(self, node_uuid: UUID) -> NodeSession | None:
         return (await self.sessions_of([node_uuid])).get(node_uuid)
 
     async def node_of_thread(self, thread_id: str) -> NodeSession | None:
-        """按 Agent 平台的会话号找节点（数字员工调表单工具时，MCP 网关转来 X-Thread-Id）。"""
         if not thread_id:
             return None
         return await self.repo.by_thread(thread_id)
 
     async def _ensure(self, nodes: Sequence[ProcessNode]) -> dict[UUID, NodeSession]:
-        """这些节点的会话，没有的建一行（真正的会话在投递时才向 Agent 平台要）。"""
         out = await self.sessions_of([n.uuid for n in nodes])
         for node in nodes:
             ns = out.get(node.uuid)
@@ -82,7 +65,6 @@ class NodeCollab:
         return out
 
     async def _cancel_work(self, sessions: Collection[NodeSession]) -> None:
-        """排着的指令取消；最后开的 run 提交后由投递器取消。"""
         if not sessions:
             return
         await self.repo.cancel_queued([ns.uuid for ns in sessions])
@@ -90,8 +72,6 @@ class NodeCollab:
             if ns.last_run_id:
                 ns.cancel_pending = True
                 self.notices.after_commit(self.session, NODE_PENDING, ns.node_uuid)
-
-    # ───────────────────────────── NodeWork（在调用方的事务里）
 
     async def kickoff(self, orders: Sequence[tuple[ProcessNode, WorkOrder]]) -> None:
         sessions = await self._ensure([node for node, _ in orders])
@@ -121,8 +101,6 @@ class NodeCollab:
             ns.state = state
         await self._cancel_work(sessions)
 
-    # ───────────────────────────── 节点对话接口
-
     @staticmethod
     def can_send(node: ProcessNode, ns: NodeSession | None) -> bool:
         return (
@@ -141,7 +119,6 @@ class NodeCollab:
         author: UUID,
         idem: str,
     ) -> str:
-        """人在对话框里发的消息：当场以作者的身份开 run，记一条 HUMAN 指令。执行人由入口判过。"""
         text = "\n".join(
             str(b.get("text") or "") for b in content if b.get("type") == "text"
         ).strip()
@@ -227,7 +204,6 @@ class NodeCollab:
 
 
 def _idem_uuid(idem: str) -> UUID:
-    """幂等键 → 指令号：同一个键重发拿到同一行（对话组件生成 uuid；不是 uuid 的按内容派生）。"""
     import uuid as _uuid
 
     try:

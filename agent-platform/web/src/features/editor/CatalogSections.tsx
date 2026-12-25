@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * 编辑器里的「技能」与「MCP」两节（prototype/atlas-v2.html 编辑器 ⑧⑨；
- * doc/skill-mcp-backend-design.html §7.2、§9）。
- *
- * ★ 版本钉死与指纹记录都由**服务端**在保存时完成 —— 这里只负责让人选、并把
- *   保存后会发生什么提前说清楚（新版本可升级、已下架要移除、定义变了会提示）。
- */
 import { Alert, Button, Checkbox, Input, Progress, Select, Space, Tag } from "antd";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -25,7 +18,6 @@ function Section({
   id?: string;
   title: string;
   desc?: string;
-  /** 放在编辑页的折叠分组里：不要自己的标题和说明 */
   bare?: boolean;
   children: React.ReactNode;
 }) {
@@ -44,8 +36,6 @@ const VERSION_STATUS: Record<string, { label: string; color: string }> = {
   disabled: { label: "已停用", color: "default" },
   revoked: { label: "已下架", color: "error" },
 };
-
-// ═══════════════════════════════════════════════ 技能
 
 export function SkillsSection({
   skills,
@@ -75,9 +65,7 @@ export function SkillsSection({
     setManual("");
   }
 
-  // 预算只能估：目录里只有各技能**最新版**的描述。引用旧版本时按最新版的长度算
   const used = skills.reduce((n, s) => n + (bySlug.get(s.slug)?.description?.length ?? 0), 0);
-  // 描述常驻每一轮上下文，加起来有上限；超了保存会被拒，这里提前让人看见
   const budget = useSpecLimits().data?.skill_index_budget_chars;
   const over = budget != null && used > budget;
 
@@ -136,7 +124,6 @@ export function SkillsSection({
                 options={(item.versions ?? []).map((v) => ({
                   value: v.version,
                   label: `v${v.version} · ${VERSION_STATUS[v.status]?.label ?? v.status}`,
-                  // 停用 / 下架的版本不能新选（当前已在用的那个照常显示）
                   disabled: v.status !== "published" && v.version !== ref.version,
                 }))}
               />
@@ -199,8 +186,6 @@ export function SkillsSection({
   );
 }
 
-// ═══════════════════════════════════════════════ MCP
-
 const REVIEW_TAG: Record<string, { label: string; color: string }> = {
   invalid: { label: "定义不合规", color: "error" },
   pending_review: { label: "待复核", color: "warning" },
@@ -217,7 +202,6 @@ const KEY_STATUS: Record<string, string> = {
   none: "保存后申请 MCP Key",
 };
 
-/** 经 MCP 网关时：MCP 工具按这个智能体的 Key 列出；Key 的状态、它用不了的服务个数 */
 function McpSubjectBanner({ subject }: { subject: McpSubjectInfo }) {
   const keyOk = subject.key_status === "active";
   return (
@@ -255,7 +239,6 @@ export function McpToolsSection({
 }: {
   bare?: boolean;
   tools: ToolInfo[];
-  /** 经 MCP 网关时才有 */
   subject?: McpSubjectInfo | null;
   servers: McpServerSummary[];
   picked: string[];
@@ -271,7 +254,6 @@ export function McpToolsSection({
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [tools]);
   const serverInfo = new Map(servers.map((s) => [s.name, s]));
-  // 引用了、但目录里已经找不到的工具：server 停用 / 工具被删 —— 保存会被拒
   const known = new Set(tools.map((t) => t.name));
   const missing = picked.filter((n) => n.startsWith("mcp:") && !known.has(n));
 
@@ -330,7 +312,6 @@ export function McpToolsSection({
                 >
                   <Checkbox
                     checked={on}
-                    // 不可用的工具：已选的允许取消，没选的不能选
                     disabled={readOnly || (!t.available && !on)}
                     onChange={(e) => onToggle(t.name, e.target.checked)}
                   />

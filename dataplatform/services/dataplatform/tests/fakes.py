@@ -1,5 +1,3 @@
-"""进程内的替身：分析库、Kubernetes、报表平台、时钟。"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,17 +41,13 @@ class Clock:
 
 
 def beijing(text: str) -> datetime:
-    """「2026-12-23 02:00」北京时间 → 世界标准时间。"""
     return (datetime.fromisoformat(text) - timedelta(hours=8)).replace(tzinfo=UTC)
 
 
 class FakeWarehouse:
-    """内存里的分析库：正式的日期块、临时块、标签。加工的结果由 results 给出。"""
-
     def __init__(self) -> None:
         self.live: dict[tuple[str, str], list[Row]] = {}
         self.staged: dict[str, dict[str, tuple[date, list[Row]]]] = {}
-        #: 表 → 某一天算出来的行；没给的算出 0 行
         self.results: dict[str, Callable[[date], list[Row]]] = {}
         self.sql: dict[str, str] = {}
         self.labels: dict[str, LoadState] = {}
@@ -63,9 +57,7 @@ class FakeWarehouse:
         self.small: dict[str, dict[str, tuple[object, ...]]] = {}
         self.ensured: set[str] = set()
         self.purged: list[tuple[str, UUID]] = []
-        #: 这张表发语句时抛这个错；弹出来用一次
         self.errors: dict[str, list[Exception]] = {}
-        #: 语句卡在这里直到放行
         self.gate: asyncio.Event | None = None
 
     @staticmethod
@@ -88,7 +80,6 @@ class FakeWarehouse:
         return found[1]
 
     def load(self, table: str, name: str, rows: Sequence[Row]) -> None:
-        """同步 Pod 写进来。"""
         self.staged[table][name][1].extend(rows)
 
     async def replace(self, staging: Staging) -> None:
@@ -203,8 +194,6 @@ class FakePod:
 
 
 class FakeKube:
-    """Kubernetes API：Pod、Secret。Secret 一到就「跑」：run 拿到配置，返回 Pod 的结局。"""
-
     def __init__(self) -> None:
         self.pods: dict[str, FakePod] = {}
         self.secrets: dict[str, dict[str, Any]] = {}
@@ -236,7 +225,7 @@ class FakeKube:
             return httpx.Response(404, json={"message": "not found"})
         if request.method == "DELETE":
             del self.pods[name]
-            self.secrets.pop(name, None)  # 挂在 Pod 名下，跟着没
+            self.secrets.pop(name, None)
             return httpx.Response(200, json={})
         if log:
             return httpx.Response(200, text=pod.log)

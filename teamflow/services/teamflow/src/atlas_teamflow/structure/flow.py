@@ -1,25 +1,3 @@
-"""流程结构：模板角色表 + 步骤 + 节点。依赖不存，由步骤推出来。
-
-结构的 JSON（模板草稿、模板版本、市场版本里存的都是它）：
-
-    {
-      "roles": {"pm": "产品", "dev": "开发"},            # 模板角色：键 → 名字（模板自己的概念）
-      "flow": [                                          # 步骤：一个节点，或一个并行组
-        {"type": "node", "id": "n1"},
-        {"type": "parallel", "tracks": [{"nodes": ["n2"]}, {"nodes": ["n3", "n4"]}]}
-      ],
-      "nodes": {
-        "n1": {"name": "需求澄清", "instructions": "…", "exec_role": "pm",
-               "admit": null,                            # 准入：没有上游的节点不配
-               "exit": {"roles": ["pm"], "rule": "any"}} # 准出：any 一人同意即过，all 全部同意
-      },
-      "form": {"fields": [...], "rules": [...]}          # 流程表单：见 form.py
-    }
-
-★ 节点名在流程里唯一，也是流程空间里放它产出的目录名，所以不能带 / 、不能以 . 开头。
-★ 并行组至少两条轨道，每条至少一个节点，不嵌套；并行组的每条轨道接上一步，下一步等所有轨道。
-"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -32,7 +10,6 @@ from .form import FormDef, Issue
 
 __all__ = ["FlowStructure", "Issue", "ReviewRule", "StructureOut", "structure_out"]
 
-#: 评审怎么算过：any 一人同意即过，all 全部同意
 type ReviewRule = Literal["any", "all"]
 RULES: tuple[str, ...] = get_args(ReviewRule.__value__)
 NAME_MAX = 32
@@ -66,9 +43,7 @@ class NodeSpec(TypedDict):
     name: str
     instructions: str
     exec_role: str
-    #: 准入：没有上游的节点不配
     admit: ReviewSpec | None
-    #: 准出
     exit: ReviewSpec
 
 
@@ -78,18 +53,13 @@ class Structure(TypedDict):
     roles: dict[str, str]
     flow: list[Step]
     nodes: dict[str, NodeSpec]
-    #: 加表单之前发布的版本没有
     form: NotRequired[FormDef]
 
 
-#: 接口里给的流程结构。
-#: ★ 只声明形状、不核对：草稿可以没写完（步骤、规则还没填对），照样要能打开、能存，
-#:   问题由 validate 说
 type StructureOut = Annotated[Structure, SkipValidation]
 
 
 def structure_out(raw: dict[str, Any]) -> Structure:
-    """存库的结构 → 接口的形状：存的时候已经规范化过（FlowStructure.normalized）。"""
     return cast("Structure", raw)
 
 
@@ -122,8 +92,6 @@ def _bad_dir_name(name: str) -> bool:
 
 
 class FlowStructure:
-    """一份流程结构。raw 是存库、给接口的 JSON 形状；这里全是对它的推导，不改它。"""
-
     def __init__(self, raw: dict[str, Any]) -> None:
         self.raw = raw
 
@@ -133,7 +101,6 @@ class FlowStructure:
 
     @classmethod
     def blank(cls) -> FlowStructure:
-        """空白模板：一个空白节点，没有角色。"""
         return cls(
             {
                 "roles": {},
@@ -153,11 +120,6 @@ class FlowStructure:
 
     @classmethod
     def normalized(cls, structure: dict[str, Any]) -> FlowStructure:
-        """规范化：删空轨道；只剩一条轨道的并行组拆成顺序步骤；删没出现在步骤里的节点配置。
-
-        结构本身不合法（步骤类型不认识、节点 id 不是字符串）的直接丢掉，留给 validate 报
-        「至少一个节点」。
-        """
         flow: list[dict[str, Any]] = []
         for step in structure.get("flow") or []:
             if not isinstance(step, dict):
@@ -196,12 +158,9 @@ class FlowStructure:
         return cls({"roles": roles, "flow": flow, "nodes": nodes, "form": form})
 
     def node_ids(self) -> list[str]:
-        """按步骤顺序的全部节点 id。"""
         return _flow_ids(self.raw.get("flow") or [])
 
     def deps(self) -> dict[str, list[str]]:
-        """节点 → 上游节点。单节点、轨道的第一个节点依赖上一步的全部出口；轨道里后面的节点
-        依赖前一个。"""
         out: dict[str, list[str]] = {}
         prev: list[str] = []
         for step in self.raw.get("flow") or []:
@@ -217,11 +176,9 @@ class FlowStructure:
         return out
 
     def roots(self) -> list[str]:
-        """没有上游的节点：流程开始时由执行人点「开始」的那些（第一步是并行组时不止一个）。"""
         return [nid for nid, ups in self.deps().items() if not ups]
 
     def downstreams(self, nid: str) -> list[str]:
-        """直接下游。"""
         return [d for d, ups in self.deps().items() if nid in ups]
 
     def ancestors(self, nid: str) -> set[str]:
@@ -250,7 +207,6 @@ class FlowStructure:
         return out
 
     def exec_roles(self) -> list[str]:
-        """用到的执行角色（按出现顺序去重）。执行角色要有成员和数字员工。"""
         out: list[str] = []
         for nid in self.node_ids():
             r = ((self.raw.get("nodes") or {}).get(nid) or {}).get("exec_role") or ""
@@ -259,7 +215,6 @@ class FlowStructure:
         return out
 
     def review_roles(self) -> list[str]:
-        """用到的评审角色（按出现顺序去重）。评审角色只要成员。"""
         out: list[str] = []
         for nid in self.node_ids():
             node = (self.raw.get("nodes") or {}).get(nid) or {}
@@ -270,7 +225,6 @@ class FlowStructure:
         return out
 
     def validate(self) -> tuple[list[Issue], list[Issue]]:
-        """发布校验 → (错误, 警告)。错误挡发布；警告只提示。"""
         errors: list[Issue] = []
         warnings: list[Issue] = []
 
@@ -366,6 +320,5 @@ class FlowStructure:
     def _with_form(
         self, ids: list[str], errors: list[Issue], warnings: list[Issue]
     ) -> tuple[list[Issue], list[Issue]]:
-        """流程表单的问题由表单自己说（form.py），接在结构的问题后面。"""
         fe, fw = self.form.validate(ids)
         return [*errors, *fe], [*warnings, *fw]

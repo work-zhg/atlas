@@ -1,14 +1,3 @@
-"""CliSupervisor：拉起、握手、退出监视与重启节制（Bridge 设计 §5.5 · §5.6 · §6.5）。
-
-CliPort 的生产实现。只管进程与 ACP 握手，不知道会话与轮次：
-「重启之后恢复哪个会话」由 SessionHost 决定。
-
-★ 退出只报告一次，而且只报告「意外」的退出：主动终止（restart / shutdown）与预热期间的
-  退出不报告。报告发生在 stdout 读完之后 —— agent 最后的输出先于退出事件处理完。
-★ 节制：窗口（默认 10 分钟）内最多重启 3 次，间隔按 1 s、5 s、30 s 递增；预热失败也计入。
-  超过则抛 AgentUnavailable("agent_crash_loop")（§5.6）。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +24,6 @@ logger = logging.getLogger(__name__)
 class RestartPolicy:
     max_restarts: int = 3
     window_s: float = 600
-    #: 第 n 次（从 0 起）启动前等待 backoff_s[n]，超出取最后一个
     backoff_s: tuple[float, ...] = (1, 5, 30)
 
 
@@ -65,15 +53,10 @@ class CliSupervisor:
         self._client: AcpClient | None = None
         self._negotiated: Negotiated | None = None
         self._watch: asyncio.Task[None] | None = None
-        #: 握手完成、尚未被主动终止：此时的退出才算「意外」
         self._live = False
         self._stopping = False
-        #: 窗口内每次（重新）启动的时刻
         self._starts: deque[float] = deque()
-        #: 会话期间累计的重启次数（上报给 server）
         self.restarts = 0
-
-    # ------------------------------------------------------------------ CliPort
 
     def bind(self, events: CliEvents) -> None:
         self._events = events
@@ -93,7 +76,6 @@ class CliSupervisor:
         return self._proc.pid if self._proc is not None else None
 
     async def boot(self) -> Negotiated:
-        """拉起 + initialize；失败按节制重试，超过节制抛 AgentUnavailable。"""
         first = not self._starts
         while True:
             if not first:
@@ -106,7 +88,6 @@ class CliSupervisor:
                 await self._stop_current()
 
     async def restart(self, cause: str) -> Negotiated:
-        """终止当前进程 → 按节制等待 → 重新启动。"""
         logger.warning("重启 agent：%s", cause)
         await self._stop_current()
         self.restarts += 1
@@ -123,15 +104,12 @@ class CliSupervisor:
         self._stopping = True
         await self._stop_current()
 
-    # ------------------------------------------------------------------ 内部
-
     async def _throttle(self) -> None:
         if self._stopping:
             raise AgentUnavailable("shutdown")
         now = self._clock.now()
         while self._starts and now - self._starts[0] >= self._policy.window_s:
             self._starts.popleft()
-        # 第一次启动也记入 _starts，所以窗口内允许的启动次数 = 1 + max_restarts
         restarts_in_window = max(len(self._starts) - 1, 0)
         if restarts_in_window >= self._policy.max_restarts:
             raise AgentUnavailable("agent_crash_loop")
@@ -172,10 +150,10 @@ class CliSupervisor:
                 await watch
 
     async def _watch_exit(self, proc: CliProcess, client: AcpClient) -> None:
-        await client.run()  # stdout 读完（agent 的全部输出都已处理）
-        code = await proc.terminate(self._kill_grace_s)  # 已退出则立即返回；只关了 stdout 的也收掉
+        await client.run()
+        code = await proc.terminate(self._kill_grace_s)
         if proc is not self._proc or not self._live:
-            return  # 主动终止，或预热期间的退出（由 boot 处理）
+            return
         self._live = False
         logger.warning("agent 意外退出（退出码 %s）", code)
         assert self._events is not None

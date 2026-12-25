@@ -1,13 +1,3 @@
-"""平台给企业登记、撤销分析库连接（c4-model/report/code-ops.html）。调用方是平台自己的系统
-（现在是数据平台：给一个企业开通发布库之后登记，关闭时撤销）；API 网关不转发 /ops。
-
-PUT    /ops/v1/tenants/{企业}/provided-connections/{提供方}   登记；已经有就覆盖。连得上才存
-DELETE /ops/v1/tenants/{企业}/provided-connections/{提供方}   撤销；没登记过也算成功（204）
-
-★ 每个提供方一把密钥，签名写法和运营接口一样（atlas_opsapi）。用单独的密钥：它只能动自己名下的连接，
-  丢了也创建、删除不了企业。运营中心的密钥反过来也用不了这里。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated, TypedDict
@@ -70,8 +60,6 @@ class RegisteredOut(TypedDict):
 
 
 class ProvidedConnectionRoutes:
-    """每个接口都先验提供方自己的那把密钥（verified_provider）。"""
-
     def __init__(self) -> None:
         self.router = APIRouter(
             prefix="/ops/v1/tenants/{tenant_uuid}/provided-connections", tags=["运营接口"]

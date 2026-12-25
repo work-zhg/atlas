@@ -1,8 +1,3 @@
-"""ToolCatalog：原生运行时这一段的外部工具（c4-model/agent/tools/code-tools.html）。
-
-只把 MCP 工具和知识库工具两个领域的结果拼在一起，不属于任何一个。CLI 那边是 cli/tool_handoff.py。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
@@ -31,9 +26,7 @@ __all__ = ["SegmentTools", "ToolCatalog"]
 class SegmentTools:
     mcp: list[ToolSpec] = field(default_factory=list)
     knowledge: list[ToolSpec] = field(default_factory=list)
-    #: 要告诉用户的：跳过了哪些工具、哪些定义变了
     notices: list[Notice] = field(default_factory=list)
-    #: 段末要关的（MCP 会话）
     closers: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
 
@@ -49,7 +42,6 @@ class ToolCatalog:
             run_id=run_id,
             thread_id=segment.thread_id,
             user_id=segment.thread.created_by_uuid,
-            # 执行器在 run 开始时设好的出站身份（以 Agent 为权限时是数字员工）
             auth_uid=ident.auth_uid if ident else None,
             grant=identity_grant(self._settings, thread=segment.thread_id),
         )
@@ -60,8 +52,6 @@ class ToolCatalog:
             attached=segment.thread.platform_services or (),
         )
         out = SegmentTools(tools, notices=notices, closers=[closer] if closer else [])
-        # 知识集（doc/design/knowledge-set-design.html §3.2 第二层）：knowledge_list /
-        # knowledge_search。集合和库由工具持有，参数里只有名称
         if segment.knowledge is not None:
             out.knowledge = KnowledgeService(self._settings).tools(
                 segment.knowledge, source_ref=f"thread:{segment.thread_id}/run:{run_id}"

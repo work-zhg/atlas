@@ -1,8 +1,3 @@
-"""「父已结束时的停止」（2026-09-30 真机问题）。
-
-★ 不碰数据库：cancel 用替身仓储与执行器。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -38,7 +33,6 @@ class _Runs:
             finished_at=None,
             created_at=datetime.now(UTC),
         )
-        #: 父 run → 还没结束的直接子 run。nested 的键是子 run 的 str(id)
         self.children: dict[UUID, list[UUID]] = {self.run.run_uuid: children}
         self.children.update({UUID(k): v for k, v in nested.items()})
 
@@ -70,7 +64,7 @@ async def test_stopping_a_finished_parent_still_cancels_its_running_children() -
     runs = _Runs("interrupted", [child])
     service, executor = _service(runs)
     await service.cancel(runs.run.run_uuid)
-    assert executor.cancelled == [child]  # 父不再取消（已结束），只级联子
+    assert executor.cancelled == [child]
 
 
 async def test_stopping_a_finished_run_without_children_is_still_a_conflict() -> None:
@@ -90,11 +84,6 @@ async def test_stopping_a_running_parent_cancels_it_and_its_children() -> None:
 
 
 async def test_stopping_cancels_the_whole_subtree() -> None:
-    """★ SubAgent 可以继续派 SubAgent：停止要一层层往下走。
-
-    只取消直接子 run 的话，挂起中的子 run 被收尾了，它派出去的孙 run 却还在跑 ——
-    跑完还会去叫醒一个已经被取消的父 run。
-    """
     child, grandchild, great = uuid4(), uuid4(), uuid4()
     runs = _Runs("suspended", [child], **{str(child): [grandchild], str(grandchild): [great]})
     service, executor = _service(runs)

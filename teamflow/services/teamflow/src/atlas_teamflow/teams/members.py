@@ -1,9 +1,3 @@
-"""TeamMembers：用户中心「团队」数据编码的授权（防腐层）。团队成员和级别只存在那里。
-
-建团队时第一次授权不带操作人（这时还没有 Owner）；之后都以当前用户为操作人，
-「至少保留一个 Owner」等规则由用户中心兜底。
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,7 +11,6 @@ from ..usercenter import TEAM_CODE, UserCenter
 
 __all__ = ["LEVELS", "GrantOut", "PersonOut", "TeamMember", "TeamMembers"]
 
-#: 团队级别：Owner = 团队管理员，读写 = 成员，只读 = 只能看
 LEVELS = ("OWNER", "WRITE", "READ")
 
 

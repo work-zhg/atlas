@@ -1,12 +1,3 @@
-"""NotifyService：该通知谁、什么时候再提醒，存下来，再发。
-
-plan      在响的逐条对路由，到了该发的时候就存一条消息；恢复了的，告诉收过「严重」的人
-deliver   把存下的发出去；没成就过一会儿再试
-
-★ 先存再发，存消息和记「通知过谁」在同一个事务里：发到一半重启了，起来接着发，不漏也不重。
-★ 一批只发一条：同一条配置、同一个收的人，这一轮该发的对象写在一条消息里。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -45,21 +36,15 @@ __all__ = ["FailureBoard", "NotifyService", "Told"]
 logger = logging.getLogger(__name__)
 
 _AGAIN = {Repeat.HOURLY: timedelta(hours=1), Repeat.DAILY: timedelta(days=1)}
-#: 第几次没发出去，隔多久再试；用完了就不试了（一共约 9 小时）
 BACKOFF = [timedelta(minutes=m) for m in (0.5, 1, 2, 5, 10, 15, 30, 60, 60, 60, 60, 60, 60, 60, 60)]
-#: 领走以后多久没有结果，就当那个副本死了
 LEASE = timedelta(minutes=5)
 BATCH = 20
-#: 恢复通知一次最多处理几个对象
 RECOVERED_BATCH = 500
-#: 刚收到的告警还没有数（AlertSync 每半分钟填一次）：最多等这么久，等不到就不带数发出去
 WAIT_NUMBERS = timedelta(seconds=60)
 
 
 @dataclass
 class _Batch:
-    """同一条配置发给同一个收的人的一条消息。"""
-
     definition: Definition
     channel: Channel
     level: Level
@@ -70,15 +55,11 @@ class _Batch:
 
 @dataclass(frozen=True)
 class Told:
-    """通知过谁，那一条消息发出去了没有。"""
-
     delivery: Delivery
     status: MessageStatus
 
 
 class FailureBoard(Collector):
-    """连着几次没发出去，给「业务告警失灵」那条基础告警用。"""
-
     def __init__(self) -> None:
         self._failures: dict[str, int] = {}
 
@@ -114,8 +95,6 @@ class NotifyService:
         self._clock = clock
         self.board = FailureBoard()
 
-    # ───────────────────────────── 存
-
     async def plan(self) -> None:
         now = self._clock()
         live = await self._configs.live()
@@ -123,7 +102,7 @@ class NotifyService:
             channels = {c.channel_uuid: c for c in await s.scalars(select(Channel))}
             fixed = next((c for c in channels.values() if c.fixed), None)
             if fixed is None:
-                return  # 启动时才建；还没建好就等下一轮
+                return
             await self._plan_firing(s, now, live, channels, fixed)
             await self._plan_recovered(s, now, live, channels)
 
@@ -135,7 +114,6 @@ class NotifyService:
         channels: dict[UUID, Channel],
         fixed: Channel,
     ) -> None:
-        # ★ 锁住再看：多副本同时跑，也不会给同一个对象存两条
         rows = await s.scalars(
             select(Alert)
             .where(
@@ -162,7 +140,6 @@ class NotifyService:
             if not alert.values and now < alert.created_at + WAIT_NUMBERS:
                 continue
             for route in routes_for(definition, alert.rule_id or "", alert.labels):
-                # 渠道刚被删掉的，也发给运维群：不能没人收
                 channel = channels.get(route.channel_uuid or fixed.channel_uuid, fixed)
                 key = f"{channel.channel_uuid}:{route.level.value}"
                 last = told.get((alert.alert_uuid, key))
@@ -223,7 +200,6 @@ class NotifyService:
             .order_by(Delivery.id)
         ):
             alert = alerts[told.alert_uuid]
-            # 停用、删除的配置不说恢复：没有人看到数回去了
             definition = live.get(alert.config_uuid) if alert.config_uuid else None
             channel = channels.get(told.channel_uuid)
             if definition is None or alert.config_uuid is None or channel is None:
@@ -267,8 +243,6 @@ class NotifyService:
                     next_try_at=now,
                 )
             )
-
-    # ───────────────────────────── 发
 
     async def deliver(self) -> None:
         now = self._clock()
@@ -340,8 +314,6 @@ class NotifyService:
             rows = await s.execute(select(Channel.name, Channel.failures))
             self.board.replace({name: failures for name, failures in rows})
 
-    # ───────────────────────────── 看
-
     async def messages(
         self, *, search: str, status: Sequence[MessageStatus], offset: int, limit: int
     ) -> tuple[list[Outgoing], int]:
@@ -356,7 +328,6 @@ class NotifyService:
             return [*rows], total or 0
 
     async def retry(self, message_uuid: UUID) -> bool:
-        """没发出去的再发一次。返回有没有这样一条。"""
         async with self._sessions() as s, s.begin():
             row = await s.scalar(
                 select(Outgoing)
@@ -373,7 +344,6 @@ class NotifyService:
             return True
 
     async def told(self, alert_uuids: Sequence[UUID]) -> dict[UUID, list[Told]]:
-        """这几个对象通知过谁、发出去了没有。"""
         async with self._sessions() as s:
             rows = await s.execute(
                 select(Delivery, Outgoing.status)
@@ -383,7 +353,6 @@ class NotifyService:
             )
             found: dict[UUID, list[Told]] = {}
             for delivery, status in rows:
-                # 消息过了保留期已经清掉：早就发完了
                 one = Told(delivery, MessageStatus(status or MessageStatus.SENT))
                 found.setdefault(delivery.alert_uuid, []).append(one)
             return found

@@ -1,10 +1,3 @@
--- 指标：GET /metrics（只听本机的运维端口），Prometheus 文本格式。名字、档位和各服务的一样
--- （infra-platform/libs/servicekit 的 metrics.py），同一个看板能一起看。
---   record()   挂在 http 级的 log_by_lua：每个请求一笔。登录路由自己有 log_by_lua，在那里一起调
---   render()   把共享内存里的数写成文本
--- ★ 分类只用「有限几个」的：路由（routes.yaml 里的）、方法、状态码。不记路径、IP、企业、用户：
---   每多一个取值就多一条线，扫描器随便试几个地址就能把指标库撑垮。
--- ★ 共享内存里的数 reload 不丢，restart 清零（采集器认得归零）。
 local keyring = require "atlas_gw.keyring"
 
 local dict = ngx.shared.gw_metrics
@@ -14,7 +7,6 @@ local BUCKETS = { 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 3, 5, 10,
 local METHODS = {
   GET = true, HEAD = true, POST = true, PUT = true, PATCH = true, DELETE = true, OPTIONS = true,
 }
--- 键：类别|分类…；分类里不会有 |（路由来自 routes.yaml，方法、状态码都收过口）
 local SEP = "|"
 
 local function incr(value, ...)
@@ -25,7 +17,6 @@ local function incr(value, ...)
   end
 end
 
--- 事件流、WebSocket 开多久取决于用户，不算耗时
 local function streaming(status)
   local kind = ngx.header.content_type
   return status == 101 or (type(kind) == "string" and kind:sub(1, 17) == "text/event-stream")
@@ -40,14 +31,12 @@ local function bucket_of(seconds)
   return #BUCKETS + 1
 end
 
--- 转发给上游的结果：分清是上游回的 5xx，还是网关根本没连上。重试过的以最后一次为准
 local function upstream_outcome()
   local last = (ngx.var.upstream_status or ""):match("(%d+)%s*$")
   if not last then
     return ngx.var.upstream_addr and "unreachable" or nil
   end
   local code = tonumber(last)
-  -- 502、504 而且没收到响应头：Nginx 自己填的，上游没有应答
   if code >= 500 and (ngx.var.upstream_header_time or "-"):match("%-%s*$") then
     return "unreachable"
   end
@@ -55,7 +44,6 @@ local function upstream_outcome()
 end
 
 function _M.record()
-  -- 请求行就不合法的（%00 之类）没走到 rewrite，变量是空的
   local route = ngx.var.gw_route
   if not route or route == "" then
     route = "-"
@@ -71,7 +59,6 @@ function _M.record()
   end
   local outcome = upstream_outcome()
   if outcome then
-    -- 路由叫「服务:子路径」，透传站点叫「site:名字」
     incr(1, "call", route:match("^site:(.+)$") or route:match("^[^:]+") or route, outcome)
   end
 end
@@ -102,7 +89,6 @@ local function split(key)
   return parts
 end
 
--- 共享内存里的键按类别分好
 local function stored()
   local kinds = { req = {}, bucket = {}, sum = {}, call = {} }
   for _, key in ipairs(dict:get_keys(0)) do

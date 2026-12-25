@@ -1,20 +1,3 @@
-"""入库增强（doc/knowledge-enterprise-design.html §5.3 / §5.5）：上下文补全 L2、大表摘要。
-
-都用 LLM、都按知识库开关（kb_dataset.enhancements），都可以失败：
-单个分段的调用失败只是这个分段少了增强，不影响入库。
-
-    contextual      每个父分段生成一句「这一段在全文中讲什么」，拼进向量化前缀
-                    （Contextual Retrieval）。
-                    文档正文作为固定前缀（同一文档的所有调用前缀相同 → 命中网关的前缀缓存）；
-                    超长文档改用分段所在的邻近内容。
-                    结果按（模型, 提示词版本, 文档哈希, 分段哈希）缓存在知识库的库里
-                    （segment/enhance_cache.py，保留 30 天）
-    table_summary   行数达到阈值的表格生成一段摘要（主题、维度、关键数字），作为子块入口
-                    （type=summary）：汇总类的问题（「哪种假期最长」）匹配不到任何单行时，由它召回。
-                    表格从 DocIR 取（不从分段里找：普通分段可能把一张表切成很多段），
-                    摘要挂到包含这张表单元格最多的分段上
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -55,18 +38,13 @@ _TABLE_PROMPT = """下面是一张表格（Markdown）及它所在的章节。�
 
 {table}"""
 
-#: 提示词版本 = 模板文字的哈希，写进缓存键：改了提示词，重新入库就不会读到旧提示词的结果
 _CONTEXT_VERSION = text_hash(_CONTEXT_PROMPT)[:12]
 _TABLE_VERSION = text_hash(_TABLE_PROMPT)[:12]
 
 
 class Enhancer:
-    """入库增强：给分段补上下文、给大表写摘要。按库开关，单项失败只跳过那一项。"""
-
     @staticmethod
     def tables(ir: DocIR) -> list[list[list[str]]]:
-        """文档里的表格（每张表 = 行列表，第一行是表头）：
-        表格块直接取；纯文本类格式找 Markdown 表格。"""
         out: list[list[list[str]]] = []
         for b in ir.blocks:
             if b.type == "table" and b.table and b.table.get("rows"):
@@ -94,18 +72,12 @@ class Enhancer:
         doc_chars: int = 30_000,
         concurrency: int = 4,
     ) -> EnhanceStats:
-        """就地增强分段：metadata.llm_context（拼进向量化前缀），表格摘要追加为 summary 子块。
-
-        cache：增强结果缓存（重跑入库不用再调模型）；None = 不缓存。
-        返回统计（写进解析报告）：生成了多少上下文、多少摘要、失败多少。
-        """
         stats: EnhanceStats = {"contextual": 0, "table_summaries": 0, "failed": 0}
         if llm is None or not (cfg["contextual"] or cfg["table_summary"]):
             return stats
         sem = asyncio.Semaphore(max(1, concurrency))
         doc_hash = text_hash(full_text)
 
-        # 要增强的：(缓存键, 给模型的提示词, 最多几个 token, 结果怎么用)
         jobs: list[tuple[str, str, int, Any]] = []
         if cfg["contextual"]:
             for node in nodes:
@@ -129,7 +101,6 @@ class Enhancer:
         if not jobs:
             return stats
 
-        # 开始前一次取回全部命中的；没命中的调模型，每次成功就存一条（中途被杀，做完的不丢）
         hits = await cache.get_many(k for k, *_ in jobs) if cache is not None else {}
 
         async def run(key: str, prompt: str, max_tokens: int, use: Any) -> None:
@@ -157,7 +128,6 @@ class Enhancer:
 
     @staticmethod
     def apply_context(nodes: list[Document]) -> None:
-        """把生成的上下文拼进分段与它所有子块的向量化前缀（metadata.context）。"""
         for node in nodes:
             extra = node.metadata.pop("llm_context", None)
             if not extra:
@@ -172,7 +142,6 @@ class Enhancer:
 
 
 def _owner(nodes: list[Document], rows: list[list[str]]) -> Document | None:
-    """包含这张表单元格最多的分段（并列取靠前的）。"""
     cells = {c for r in rows[1:] for c in r if len(c) >= 2}
     best, best_score = None, 0
     for node in nodes:
@@ -183,7 +152,6 @@ def _owner(nodes: list[Document], rows: list[list[str]]) -> Document | None:
 
 
 def _doc_excerpt(full: str, chunk: str, limit: int) -> str:
-    """长文档：取片段所在位置的前后各一半预算；找不到片段就取开头。"""
     if len(full) <= limit:
         return full
     pos = full.find(chunk[:80])

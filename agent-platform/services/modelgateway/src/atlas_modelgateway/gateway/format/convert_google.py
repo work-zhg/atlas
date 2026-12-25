@@ -1,18 +1,3 @@
-"""Anthropic（入口）→ Google（Gemini 原生接口）。
-
-    请求    system → systemInstruction；消息 → contents（assistant 叫 model）；
-            文字、图片与 base64 文档（inlineData，含 PDF）、
-            工具调用（functionCall）、工具结果（functionResponse，函数名从前面的工具调用块查）；
-            tools → functionDeclarations（参数 schema 去掉 Gemini 不收的字段）；
-            最大输出、停止词写进 generationConfig（温度、思考由线路的写法写，见 shared/params.py）
-    回答    文字（thought=true 的是思考）、functionCall → 工具调用块；
-            finishReason、usageMetadata 换过来
-    去掉    缓存标记、思考块的签名；不支持的外部 URL 文档明确报错
-
-★ 没有 Google 的读写器：最大输出在这里按 ParamPlan 写。模型名在地址里（方言拼地址）。
-★ 各家写法以文档和实测为准：Gemini 的 schema 只认 OpenAPI 子集，思考额度 -1 = 由模型自己定。
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +18,6 @@ _FINISH = {
     "SAFETY": "refusal",
     "RECITATION": "refusal",
 }
-#: Gemini 的函数参数只认 OpenAPI 子集
 _SCHEMA_DROP = {
     "$schema",
     "additionalProperties",
@@ -89,7 +73,7 @@ class AnthropicToGoogle:
 
     def request(self, body: Mapping[str, Any], plan: ParamPlan) -> tuple[dict[str, Any], list[str]]:
         dropped: set[str] = set()
-        names: dict[str, str] = {}  # 工具调用 id → 函数名
+        names: dict[str, str] = {}
         contents: list[dict[str, Any]] = []
         for m in body.get("messages") or []:
             role = "model" if m.get("role") == "assistant" else "user"
@@ -239,9 +223,6 @@ class AnthropicToGoogle:
 
 
 class _GoogleToAnthropicStream:
-    """Gemini 的流式（alt=sse）每段是一个完整的 GenerateContentResponse 片段：文字一段段来，
-    函数调用整个来，用量是累计的。"""
-
     def __init__(self, conv: AnthropicToGoogle) -> None:
         self.conv = conv
         self.started = False

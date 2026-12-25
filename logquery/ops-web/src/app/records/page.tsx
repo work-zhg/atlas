@@ -1,8 +1,5 @@
 "use client";
 
-/**
- * 日志查询 · 查询记录：日志里有所有企业的事，谁、什么时候、查了什么都记着。
- */
 import { dateTime } from "@atlas/ops-ui";
 import { DataTable, PageHead, usePaging } from "@atlas/ui";
 

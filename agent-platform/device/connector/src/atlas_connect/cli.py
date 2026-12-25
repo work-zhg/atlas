@@ -1,20 +1,3 @@
-"""命令行：atlas-connect。
-
-atlas-connect pair <平台地址> [--code 配对码] [--gateway 网关地址]   配对
-atlas-connect run                     启动：连上平台并保持（Ctrl-C 退出，正在跑的会话一起停）
-atlas-connect status                  正在跑的会话
-atlas-connect stop <会话 id 前缀>     结束会话
-atlas-connect log [-n 50]             本机日志：平台在这台电脑上做过的事
-atlas-connect doctor                  自检：CLI、适配器、允许的目录、能不能连上平台
-atlas-connect config                  本机策略文件在哪、内容
-atlas-connect unpair                  删掉这台电脑上的设备令牌
-                                      （网页上的设备还在，要吊销请在网页上点）
-atlas-connect browser install         装本机浏览器组件（虚拟屏幕、Chrome、browser 命令、浏览器技能）
-atlas-connect browser status          本机浏览器装没装、在不在跑
-atlas-connect browser stop            关掉本机浏览器（登录还在，下次用时自动拉起）
-atlas-connect browser reset           关掉并清掉本机浏览器里的全部登录
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -252,7 +235,6 @@ def cmd_browser(args: argparse.Namespace, paths: Paths) -> int:
     if args.action == "stop":
         print(f"{OK} 已关掉本机浏览器" if stopped else "本机浏览器没在跑")
         return 0
-    # reset：清掉 profile（这台电脑上浏览器里的全部登录）
     if not args.yes:
         answer = input("会清掉这台电脑上本机浏览器里的全部登录，继续？[y/N] ").strip().lower()
         if answer not in ("y", "yes"):

@@ -1,5 +1,3 @@
-"""当前主体（权限设计 §12）。登录 / 登出在用户中心，网关把身份写进请求头（内网身份传递 §4）。"""
-
 from __future__ import annotations
 
 from typing import TypedDict
@@ -19,10 +17,8 @@ class MeOut(TypedDict):
     name: str
     account: str | None
     email: str | None
-    #: 部门路径（一级部门 / 二级部门）
     dept: str | None
     operations: list[str]
-    #: 数据权限领域：对各数据编码下全部数据的级别（前端据此显示「全部」视图）
     data_levels: dict[str, str]
 
 

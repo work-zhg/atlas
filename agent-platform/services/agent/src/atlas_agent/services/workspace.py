@@ -1,15 +1,3 @@
-"""工作空间：一个人的全部文件（{user}/files/）。
-
-★ 文件本身和会话无关（providers/filesystem/user_files.py）。会话只在两处出现：
-    - 会话的工作目录建会话时定下、之后不变（沙箱里的 cwd）。所以有会话在用的目录（它本身或它下面
-      有会话的工作目录）不能改名、移动 —— 要换目录就在新目录里新开会话。
-    - 删除时，正在运行的会话的工作目录不能删；没在运行的可以删，会话保留，下次运行从空目录开始。
-★ 上传的两个上限都读运行期配置（workspace.upload_max_mb、每人存储配额 capacity.storage_mb_per_person
-  是租户设置），改了不用重启。配额按 files/ 下的全部对象算，智能体写的也在内；只在上传时检查
-  （智能体在沙箱里写拦不住）。还要在租户的存储份额之内（容量组件，各人最近一次的用量之和）。
-★ 只有本人：路径里有 user 段，接口只按当前主体取前缀，管理员也看不到别人的。
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,15 +28,11 @@ __all__ = ["UploadTooLarge", "WorkspaceInUse", "WorkspaceService"]
 
 
 class UploadTooLarge(AppError):
-    """单个文件超过上限，或者超出存储配额。"""
-
     status_code = 413
     code = "UPLOAD_TOO_LARGE"
 
 
 class WorkspaceInUse(Conflict):
-    """目录是会话的工作目录（或含有），这次操作不允许。"""
-
     code = "WORKSPACE_IN_USE"
 
 
@@ -59,10 +43,7 @@ class WorkspaceService:
         self._session = session
         self._settings = settings
         self._threads = ThreadRepository(session)
-        #: 租户的存储份额（code-capacity.html）；None = 不判
         self._capacity = capacity
-
-    # ------------------------------------------------------------------ 读
 
     async def overview(self, owner: UUID, limits: WorkspaceLimits) -> WorkspaceOut:
         files = make_user_files(self._settings, owner)
@@ -114,11 +95,7 @@ class WorkspaceService:
             raise NotFound(f"工作空间里没有文件夹 {path}", path=path)
         return files.zip(rel)
 
-    # ------------------------------------------------------------------ 写
-
     async def check_upload(self, owner: UUID, size: int, limits: WorkspaceLimits) -> None:
-        """上传前检查：单个文件上限、每人存储配额、租户的存储份额（覆盖同名文件时多算了一份，
-        宁可严一点）。用量按目录现算，两层都不限时不算。"""
         if limits.upload_max and size > limits.upload_max:
             raise UploadTooLarge(f"文件超过单个 {_mb(limits.upload_max)} 的上限", size=size)
         files = make_user_files(self._settings, owner)
@@ -140,7 +117,6 @@ class WorkspaceService:
                     quota=limits.quota,
                 )
         if self._capacity is not None:
-            # 份额配置先读好再进准入（capacity.py：准入里不再另借连接）
             quota_limits = await self._capacity.limits()
             admission = await self._capacity.admit_storage(
                 self._session, owner, measure=measure, adding=size, limits=quota_limits
@@ -179,7 +155,6 @@ class WorkspaceService:
         return await _call(files.move, src, dst)
 
     async def delete(self, owner: UUID, paths: list[str]) -> None:
-        """删一批文件、文件夹：其中有正在运行的会话的工作目录就一个都不删。"""
         files = self._files(owner)
         rels = _rels(files, paths)
         if "" in rels:
@@ -195,8 +170,6 @@ class WorkspaceService:
         async with self._routed(owner) as routed:
             await _acall(routed.delete, paths)
 
-    # ------------------------------------------------------------------ 内部
-
     def _files(self, owner: UUID) -> UserFiles:
         files = make_user_files(self._settings, owner)
         if files is None:
@@ -208,8 +181,6 @@ class WorkspaceService:
 
 
 class _Routed:
-    """写操作用的 UserFiles：这个人的沙箱在跑时经沙箱写（只有一个写入方）。"""
-
     def __init__(self, settings: Settings, owner: UUID) -> None:
         self._settings = settings
         self._owner = owner
@@ -219,7 +190,6 @@ class _Routed:
         routing = None
         if self._settings.sandbox_enabled:
             sandbox = SandboxComponent.build(self._settings, shared_redis())
-            # ★ 文件区不属于哪个会话：绑定键用人的 id 占位，选路落到这个人任一个 READY 的原生沙箱
             routing = WorkspaceRouting(
                 sandbox.native, sandbox.exec, WorkspaceRef(self._owner, self._owner)
             )
@@ -240,7 +210,6 @@ def _rels(files: UserFiles, paths: list[str]) -> list[str]:
 
 
 async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
-    """在线程里跑同步的文件操作，把文件层的异常换成接口错误。"""
     try:
         return await asyncio.to_thread(fn, *args, **kwargs)
     except Exception as exc:
@@ -265,7 +234,7 @@ def _translate(exc: Exception, args: tuple[Any, ...]) -> Exception:
         return Conflict(str(exc), path=path)
     if isinstance(exc, FileNotFoundError):
         return NotFound(f"工作空间里没有 {path}", path=path)
-    if isinstance(exc, OSError):  # 沙箱在跑却不响应：不悄悄改写对象存储
+    if isinstance(exc, OSError):
         return DependencyUnavailable(str(exc), path=path)
     return exc
 

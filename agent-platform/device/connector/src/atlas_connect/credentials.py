@@ -1,10 +1,3 @@
-"""保管设备令牌（c4-model/agent/connector/code-connector-link.html · CredentialStore）。
-
-★ 优先放系统钥匙串（macOS 的 security 命令）：CLI 以电脑主人的身份跑任意命令，令牌要尽量远离它，
-  钥匙串的访问还要经过系统一道。没有钥匙串时退回只有本人可读的文件（0600）。
-★ 不放进环境变量：环境变量会被 bridge 和 CLI 继承。
-"""
-
 from __future__ import annotations
 
 import json
@@ -22,8 +15,6 @@ _SERVICE = "atlas-connect"
 
 @dataclass(frozen=True)
 class DeviceCredential:
-    """配对的结果：连哪个平台、我是哪台设备、凭什么连。"""
-
     gateway: str
     device_uuid: str
     name: str

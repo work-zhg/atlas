@@ -1,6 +1,5 @@
 "use client";
 
-/** 流程市场模板的编排（运营管理员）：草稿存在模板行上，发布出新版本（第一次发布即上架） */
 import { usePathParams } from "@atlas/site";
 import { errorText } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";

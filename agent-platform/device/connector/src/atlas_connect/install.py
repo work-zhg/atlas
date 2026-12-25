@@ -1,21 +1,3 @@
-"""装本机浏览器组件（atlas-connect browser install）。
-
-电脑主人自己装，只有要用浏览器的人才装（Chrome 加中文字体几百 MB）。装的东西和平台的浏览器沙箱
-镜像是同一套（docker/browser/install.sh）：
-
-    系统包        虚拟屏幕 Xvfb、画面服务 x11vnc、系统键鼠 xdotool、剪贴板 xclip、中文字体
-                  （apt，要 sudo）
-    浏览器        已经有 Chrome / Chromium 就用它；没有：x86_64 装 Google Chrome，
-                  arm64 装 Debian 的 chromium
-    atlas-browserd  守护和 browser 命令（装进连接器自己的 Python 环境）
-    Playwright CLI  快照方式的后端（npm 全局装）
-    browser 命令    ~/.atlas/bin/browser（连接器拉起 CLI 时加在 PATH 前面）
-    两个浏览器技能  ~/.claude/skills/{browser,browser-computer-use}，版本跟着组件走
-
-★ 首版只支持 Linux（包括 Windows 的 WSL）：虚拟屏幕用 Xvfb，macOS 上没有现成的。
-★ 不碰电脑主人日常用的 Chrome 的 profile：本机浏览器的 profile 在 ~/.atlas/browser 下。
-"""
-
 from __future__ import annotations
 
 import importlib.resources
@@ -46,7 +28,6 @@ APT_PACKAGES = (
 )
 CHROME_DEB = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
 SKILLS = ("browser", "browser-computer-use")
-#: 我们装的技能目录里放这个文件：重装时覆盖自己的，不覆盖电脑主人自己的同名技能
 SKILL_MARKER = ".atlas-browserd"
 
 
@@ -66,13 +47,11 @@ class BrowserInstaller:
         self._env = env
         self._browserd = browserd
         self._system = system
-        # 立刻输出：和 apt、pip 的输出按先后排在一起
         self._say = say or (lambda text: print(text, flush=True))
 
     def install(self) -> None:
         if platform.system() != "Linux":
             raise InstallFailed("首版只支持 Linux（包括 Windows 的 WSL）：macOS 上没有虚拟屏幕")
-        # 先装守护：缺轮子时立刻停下，不先跑几分钟 apt
         self._python_package()
         if self._system:
             self._system_packages()
@@ -80,8 +59,6 @@ class BrowserInstaller:
         self._playwright_cli()
         self._command()
         self._skills()
-
-    # ------------------------------------------------------------------ 系统包、浏览器
 
     def _system_packages(self) -> None:
         if shutil.which("apt-get") is None:
@@ -108,13 +85,7 @@ class BrowserInstaller:
         self._say("· 装 chromium（Debian；Ubuntu 上的 chromium 是 snap，起不来时请自己装 Chrome）")
         _root(["apt-get", "install", "-y", "--no-install-recommends", "chromium"])
 
-    # ------------------------------------------------------------------ 守护、Playwright CLI
-
     def _python_package(self) -> None:
-        """atlas-browserd 装进连接器自己的 Python 环境（browser 命令、守护都用这个 Python 跑）。
-
-        ★ 还没有公开的包源：和连接器一样随轮子发，--browserd 给轮子的路径。
-        """
         installed = importlib.util.find_spec("atlas_browserd") is not None
         if self._browserd is None:
             if installed:
@@ -127,7 +98,7 @@ class BrowserInstaller:
             )
         self._say(f"· 装 atlas-browserd（{self._browserd}）到连接器的 Python 环境")
         _run([sys.executable, "-m", "pip", "install", "--upgrade", self._browserd])
-        importlib.invalidate_caches()  # 同一个进程里接着要读它带的技能
+        importlib.invalidate_caches()
 
     def _playwright_cli(self) -> None:
         if shutil.which("playwright-cli"):
@@ -153,10 +124,7 @@ class BrowserInstaller:
             env={**os.environ, "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"},
         )
 
-    # ------------------------------------------------------------------ browser 命令、技能
-
     def _command(self) -> None:
-        """~/.atlas/bin/browser：用连接器的 Python 跑 browser 命令。"""
         bin_dir = self._env.paths.bin
         bin_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         script = bin_dir / "browser"
@@ -165,10 +133,6 @@ class BrowserInstaller:
         self._say(f"· browser 命令：{script}")
 
     def _skills(self) -> None:
-        """装进 Claude Code 的技能目录。
-
-        平台在会话开始时告诉 CLI 这次能用哪几个（按模型能不能看图）。
-        """
         source = importlib.resources.files("atlas_browserd") / "skills"
         target_root = Path.home() / ".claude" / "skills"
         for name in SKILLS:
@@ -184,7 +148,6 @@ class BrowserInstaller:
 
 
 def _root(argv: list[str]) -> None:
-    """以 root 执行：已经是 root 就直接跑，否则加 sudo（会在终端里问密码）。"""
     prefix = [] if os.geteuid() == 0 else ["sudo"]
     _run([*prefix, *argv], env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
 

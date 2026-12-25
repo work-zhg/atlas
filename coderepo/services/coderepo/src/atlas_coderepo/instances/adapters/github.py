@@ -1,16 +1,3 @@
-"""GitHubHost：GitHub 组织，REST API，组织安装的 GitHub App。
-
-    认证     用 App 私钥签 JWT（RS256，10 分钟）→ 换安装令牌（1 小时，进程内缓存到快过期）
-    账号     组织成员；不能建用户，只能邀请已有账号进组织（再看时查邀请状态）；
-             不能停用，只能移出组织
-    公钥     不能代管：GitHub 只能给令牌所属用户自己加公钥
-    项目     组织的仓库；不能按某人的身份筛（没有 sudo）
-    成员     协作者 affiliation=all 是有效权限，direct 是直接授权；团队 = 共享；组织 Owner = 继承
-
-★ App 的令牌不挂在某个人身上，管理员离职不会让实例失联。App 要的权限：组织 Members 读写（邀请）、
-  仓库 Administration 读写（协作者）、Metadata 只读。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -47,7 +34,6 @@ from .base import HttpHost, error_text
 
 __all__ = ["GitHubHost", "GitHubTokenCache", "github_api_url", "github_org"]
 
-#: 仓库权限：GitHub 接口里的叫法 ↔ 角色（原生叫法，role_name）
 _PERMISSION_OF = {
     "read": "pull",
     "triage": "triage",
@@ -56,12 +42,10 @@ _PERMISSION_OF = {
     "admin": "admin",
 }
 _ROLE_OF = {v: k for k, v in _PERMISSION_OF.items()}
-#: App 必须有的安装权限
 _REQUIRED = {"members": "write", "administration": "write"}
 
 
 def github_org(base_url: str) -> str:
-    """https://github.com/company-org → company-org。"""
     path = urlsplit(base_url).path.strip("/")
     if not path or "/" in path:
         raise Invalid("BAD_GITHUB_URL", "GitHub 实例的地址要写成 https://github.com/{组织}")
@@ -78,9 +62,6 @@ def _b64(raw: bytes) -> str:
 
 
 def app_jwt(app_id: int, private_key_pem: str, now: float | None = None) -> str:
-    """App 自己的身份：RS256 签的 JWT，有效 9 分钟。
-
-    GitHub 上限 10 分钟；签发时间往前拨 60 秒，抵掉时钟偏差。"""
     try:
         key = serialization.load_pem_private_key(private_key_pem.encode(), password=None)
     except (ValueError, TypeError) as exc:
@@ -99,8 +80,6 @@ def app_jwt(app_id: int, private_key_pem: str, now: float | None = None) -> str:
 
 @dataclass
 class GitHubTokenCache:
-    """安装令牌：（App, 安装号）→ (过期时刻, 令牌)。进程内，不进库。"""
-
     rows: dict[tuple[int, int], tuple[float, str]] = field(default_factory=dict)
 
     def get(self, key: tuple[int, int]) -> str | None:
@@ -174,7 +153,6 @@ class GitHubHost(HttpHost):
             if r.status_code >= 400:
                 raise self.rejected(r)
             token = str(r.json()["token"])
-            # 1 小时有效，提前 5 分钟换
             self._tokens.put(key, token, 55 * 60)
         return {**self._ACCEPT, "Authorization": f"Bearer {token}"}
 
@@ -188,8 +166,6 @@ class GitHubHost(HttpHost):
         if ref.kind is not ProjectKind.PROJECT:
             raise NotFound("NOT_FOUND_ON_INSTANCE", "GitHub 只有仓库，没有群组")
         return dict(await self.get_json(f"/repositories/{quote(ref.id, safe='')}"))
-
-    # ── 连接
 
     async def info(self) -> HostInfo:
         r = await self.request(
@@ -210,7 +186,6 @@ class GitHubHost(HttpHost):
         for name, need in _REQUIRED.items():
             if perms.get(name) != need:
                 problems.append(f"App 缺「{name}」{need} 权限")
-        # 顺便换一次安装令牌：私钥不对这里就失败
         await self._auth_headers()
         host = urlsplit(self.base_url).hostname or "github.com"
         return HostInfo(
@@ -223,10 +198,7 @@ class GitHubHost(HttpHost):
             problems=problems,
         )
 
-    # ── 账号
-
     async def users(self, page: int = 1, q: str | None = None) -> HostUserPage:
-        # 组织成员没有搜索接口：取回来再筛
         rows = await self.page(f"/orgs/{self.org}/members", page=page)
         users = [_user(u) for u in rows]
         if q:
@@ -260,7 +232,6 @@ class GitHubHost(HttpHost):
             json={"invitee_id": int(user.id), "role": "direct_member"},
         )
         if r.status_code == 422:
-            # 已经是成员、或已经邀请过：都按成功处理
             text = error_text(r).lower()
             if "already" not in text:
                 raise Invalid("INSTANCE_REJECTED", f"GitHub 拒绝了邀请：{error_text(r)}")
@@ -277,8 +248,6 @@ class GitHubHost(HttpHost):
             raise self.rejected(r)
         return InviteState.ACCEPTED if r.json().get("state") == "active" else InviteState.PENDING
 
-    # ── 公钥：GitHub 不能代管
-
     async def keys(self, user_id: str) -> list[HostKey]:
         raise self._unsupported(Capability.MANAGE_KEYS)
 
@@ -287,8 +256,6 @@ class GitHubHost(HttpHost):
 
     async def delete_key(self, user_id: str, key_id: str) -> None:
         raise self._unsupported(Capability.MANAGE_KEYS)
-
-    # ── 项目
 
     async def projects(
         self,
@@ -344,12 +311,9 @@ class GitHubHost(HttpHost):
             name=base.name,
             description=base.description,
             web_url=base.web_url,
-            # 组织 Owner 对所有仓库都是管理（「继承自组织」）
             ancestors=[HostGroup(id=f"org:{self.org}", path=self.org)],
             shares=shares,
         )
-
-    # ── 成员
 
     @staticmethod
     def _member(c: dict[str, Any]) -> HostMember:

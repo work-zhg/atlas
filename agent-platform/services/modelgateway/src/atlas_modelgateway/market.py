@@ -1,19 +1,3 @@
-"""模型市场（c4-model/modelgateway/code-market.html）：平台提供给企业的模型。
-
-    市场模型   运营人员在运营中心上架：名字、能力、价格、每个企业的上限，以及只有平台知道的上游
-              （一条：供应商、地址、上游模型名、密钥、出网方式）。不属于任何租户
-    添加       企业的模型管理员把它加到本企业（或开通时默认添加、运营人员提供）。只是引用：
-              上游不拷贝进企业，换上游、停用改一处，所有添加了它的企业马上生效
-    下架       不再给新企业，已添加的照常用
-    停用       所有企业马上不能用（可恢复）
-    撤回       运营人员收回某个企业的添加
-
-★ 模型名全平台唯一（MarketNames）：一个名字在任何企业里只指向一个模型，网关按名字找不会有歧义。
-★ 企业里市场模型和自己登记的模型放在同一张表里（ModelRegistry.catalog），Key、授权、模型列表
-  都一样对待；不同只在：上游看不到、能力和价格改不了、按企业限流（网关的 MarketLimiter）。
-★ 改了市场模型：递增所有添加了它的企业的配置版本，网关重新加载这些企业的配置。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -75,17 +59,12 @@ STATUS_TEXT: dict[MarketStatus, str] = {
 
 @dataclass(frozen=True)
 class TenantLimit:
-    """给一个企业的上限：每分钟最多几次、同时最多几个请求；None = 不限。"""
-
     rpm: int | None = None
     concurrency: int | None = None
 
 
 @dataclass(frozen=True)
 class Adoption:
-    """企业添加的一个市场模型，投影成和企业自己的模型一样的样子（只读）：Key、授权、模型列表、
-    内部目录都按它的名字、能力、可见范围、启用来判断。"""
-
     market: GwMarketModel
     adoption: GwMarketAdoption
     origin: str = field(default="market", init=False)
@@ -124,7 +103,6 @@ class Adoption:
 
     @property
     def enabled(self) -> bool:
-        """本企业没停用，市场也没停用。下架的照常用。"""
         return self.adoption.enabled and self.market.status != "disabled"
 
     def limit(self) -> TenantLimit:
@@ -138,7 +116,6 @@ class Adoption:
 
 
 def market_account(row: GwMarketModel, secrets: ModelSecrets) -> AccountRef:
-    """市场模型的上游，按账号的样子给网关和测试连接用（密钥用到时才解）。"""
     known = {f.value for f in Format}
     secret: Secret = KmsSecret(secrets.kms, row.secret_kms) if row.secret_kms else PlainSecret("")
     return AccountRef(
@@ -154,12 +131,7 @@ def market_account(row: GwMarketModel, secrets: ModelSecrets) -> AccountRef:
     )
 
 
-# ───────────────────────────── 名字
-
-
 class MarketNames:
-    """模型名全平台唯一：市场模型和任何企业自己登记的模型都不能重名。"""
-
     def __init__(self, session: AsyncSession) -> None:
         self.repo = MarketRepository(session)
 
@@ -167,25 +139,18 @@ class MarketNames:
         return await self.repo.by_name(name)
 
     async def check_market_name(self, name: str) -> None:
-        """上架前：市场里没有、也没有任何企业登记了同名的模型。"""
         if await self.market(name) is not None:
             raise Conflict(f"模型市场里已经有 {name} 了")
         if await self.repo.used_by_tenants(name):
             raise Conflict(f"有企业自己登记了叫 {name} 的模型：模型名全平台唯一，换一个名字")
 
     async def check_tenant_name(self, name: str) -> None:
-        """企业登记模型前：不能和市场里的模型重名。"""
         if await self.market(name) is not None:
             raise Conflict(f"{name} 是模型市场里的模型名：模型名全平台唯一，换一个名字")
 
 
-# ───────────────────────────── 服务
-
-
 @dataclass(frozen=True)
 class MarketInput:
-    """上架、编辑市场模型。secret：None = 不改（编辑时）；空串 = 清掉（自部署可以没有密钥）。"""
-
     display_name: str
     provider: str
     endpoints: dict[str, str]
@@ -193,7 +158,6 @@ class MarketInput:
     secret: str | None
     description: str = ""
     caps: ModelCaps | None = None
-    #: 参数写法；空 = 供应商的默认写法
     param_style: str = ""
     price: Price = field(default_factory=Price)
     egress: str = "direct"
@@ -218,8 +182,6 @@ class MarketService:
         self.names = MarketNames(session)
         self.repo = MarketRepository(session)
 
-    # ── 查 ─────────────────────────────────────────────────────────────
-
     async def models(self, *, statuses: Sequence[str] | None = None) -> list[GwMarketModel]:
         return await self.repo.models(statuses=statuses)
 
@@ -230,11 +192,9 @@ class MarketService:
         return row
 
     async def adoptions(self) -> list[GwMarketAdoption]:
-        """当前租户的添加记录（在租户上下文里调）。"""
         return await self.repo.adoptions()
 
     async def views(self) -> list[Adoption]:
-        """当前租户添加的市场模型（投影）。"""
         adoptions = await self.adoptions()
         if not adoptions:
             return []
@@ -247,10 +207,7 @@ class MarketService:
         ]
 
     async def adopters(self, model_uuid: UUID) -> list[GwMarketAdoption]:
-        """添加了这个市场模型的全部企业（运营接口用，跨租户）。"""
         return await self.repo.adopters(model_uuid)
-
-    # ── 企业侧（在租户上下文里）─────────────────────────────────────────
 
     async def adopt(
         self,
@@ -285,7 +242,6 @@ class MarketService:
         source: AdoptionSource,
         actor: str,
     ) -> list[GwMarketAdoption]:
-        """登记本企业添加了这几个，一次写完。能不能加由调用方先判断。"""
         rows = [
             GwMarketAdoption(
                 market_model_uuid=m.uuid,
@@ -344,7 +300,6 @@ class MarketService:
         return row
 
     async def remove(self, uuid: UUID, *, actor: str, action: str = "market.remove") -> None:
-        """移除（企业自己）或撤回（运营人员）：各 Key 里它不再生效；想用再从市场添加。"""
         row, model = await self.adoption(uuid)
         await self.session.delete(row)
         await self.session.flush()
@@ -359,7 +314,6 @@ class MarketService:
         self._changed_in_tenant(model.name)
 
     async def adopt_defaults(self, *, source: AdoptionSource, actor: str) -> list[GwMarketModel]:
-        """添加全部上架中、且「开通时默认添加」的市场模型（已经添加过、和本企业模型重名的跳过）。"""
         done = {a.market_model_uuid for a in await self.adoptions()}
         own = await self.repo.own_names()
         added = []
@@ -374,11 +328,8 @@ class MarketService:
         return added
 
     def _changed_in_tenant(self, name: str) -> None:
-        """本企业的配置变了；勾选了这个模型的 Key 重算有效模型（下一步由调用方做）。"""
         ConfigNotifier.mark(self.session, tenant_changed=True)
         self.session.info.setdefault("market_keys", set()).add(name)
-
-    # ── 运营侧（平台范围）──────────────────────────────────────────────
 
     async def create(self, name: str, data: MarketInput, *, actor: str) -> GwMarketModel:
         name = name.strip()
@@ -421,9 +372,6 @@ class MarketService:
         row.updated_by = actor
         _platform_log(actor, "market.update", row.name)
         await self._changed_for_adopters(row)
-        # ★ 改了上游（常见的是换密钥）：解除网关标的异常（密钥失效、余额不足）。不解除的话，
-        #   企业侧一直 no_route「暂时用不了」，平台侧探测却是正常的（12-15 qwen4 换 Key 时遇到）。
-        #   配置还是不对的话，下一次调用会再标上
         await self._clear_issue(row)
         return row
 
@@ -447,7 +395,6 @@ class MarketService:
         _platform_log(actor, "market.delete", row.name)
 
     async def offer(self, uuid: UUID, tenants: Sequence[UUID], *, actor: str) -> int:
-        """提供给已有企业：逐个进入企业添加（全员可选）；已经添加过、名字撞了的跳过。→ 加了几个。"""
         model = await self.model(uuid)
         if not model.adoptable:
             raise Conflict(f"{model.name} {STATUS_TEXT[model.status]}，不能提供给企业")
@@ -483,7 +430,6 @@ class MarketService:
                 concurrency=limit.concurrency,
             )
             ConfigNotifier.mark(self.session, tenant=tenant, tenant_changed=True)
-            # 在这个企业的上下文里写下去：审计是这个企业的数据
             await self.session.flush()
             return Adoption(model, row)
 
@@ -509,17 +455,15 @@ class MarketService:
             if result.ok
             else "；".join(f"{s.name}：{s.message}" for s in result.steps if not s.ok)[:1000]
         )
-        if result.ok:  # 同企业账号的 record_check：测通了就解除异常
+        if result.ok:
             await self._clear_issue(row)
         return result
 
     async def _clear_issue(self, row: GwMarketModel) -> None:
-        """市场模型的上游在网关里按「账号」记异常，键是市场模型的 id（market_account）。"""
         if self.accounts is not None:
             await self.accounts.health.clear(row.uuid)
 
     async def probe_draft(self, data: MarketInput, client: Any) -> Any:
-        """保存前测试连接：用表单里的上游。"""
         assert self.accounts is not None
         endpoints = self._validate(data, creating=True)
         known = {f.value for f in Format}
@@ -539,10 +483,7 @@ class MarketService:
             interface=probe_interface(data.caps or ModelCaps()),
         )
 
-    # ── 小步骤 ─────────────────────────────────────────────────────────
-
     def _validate(self, data: MarketInput, *, creating: bool) -> dict[str, str]:
-        """上游的校验和账号一样：供应商认识、地址格式对、不是内网地址、密钥（要的话）给了。"""
         _check_limit(data.limit)
         if not data.upstream_model.strip():
             raise Invalid("上游模型名不能为空")
@@ -563,7 +504,6 @@ class MarketService:
     @staticmethod
     def _apply(row: GwMarketModel, data: MarketInput, endpoints: dict[str, str]) -> None:
         caps = data.caps or ModelCaps()
-        # 市场模型只有一条上游：定制参数不按账号区分
         check_caps(caps, accounts=set())
         row.display_name = (data.display_name or row.name)[:100]
         row.description = data.description
@@ -582,13 +522,11 @@ class MarketService:
         row.secret_tail = secret[-4:]
 
     async def _changed_for_adopters(self, row: GwMarketModel) -> None:
-        """市场模型改了：递增所有添加了它的企业的配置版本（网关重新加载这些企业）。"""
         for a in await self.adopters(row.uuid):
             ConfigNotifier.mark(self.session, tenant=a.tenant_uuid, tenant_changed=True)
 
 
 def _platform_log(actor: str, action: str, target: str, **detail: Any) -> None:
-    """市场模型是平台级的，不属于任何租户：不进各租户的操作日志（运营中心那边有运营审计），只记日志。"""
     logger.info("模型市场：%s %s（%s）%s", action, target, actor, detail or "")
 
 
@@ -599,7 +537,6 @@ def _check_limit(limit: TenantLimit) -> None:
 
 
 async def keys_to_refresh(session: AsyncSession) -> list[GwApiKey]:
-    """这次请求里添加、停用、移除过的市场模型：本企业勾选了它们的 Key（调用方接着重算有效模型）。"""
     names = session.info.pop("market_keys", set())
     if not names:
         return []
@@ -610,12 +547,7 @@ async def keys_to_refresh(session: AsyncSession) -> list[GwApiKey]:
     return out
 
 
-# ───────────────────────────── 初始化项「默认模型」
-
-
 class DefaultAdoption(SetupItem):
-    """新企业开通时添加模型市场里标了「开通时默认添加」的模型（全员可选）。"""
-
     code = "default_models"
     name = "默认模型"
     description = "添加模型市场里标了「开通时默认添加」的模型，全员可选"
@@ -630,7 +562,6 @@ class DefaultAdoption(SetupItem):
             await session.commit()
             await ConfigNotifier.flush(session)
         if not added:
-            # 已经全部添加过也算：初始化记录里会记下这一项（重做时回「做过」）
             done = await _adopted_defaults(self._sessions)
             if done:
                 return SetupOutcome.done(self.code, "、".join(done))
@@ -645,5 +576,4 @@ async def _adopted_defaults(sessions: Any) -> list[str]:
 
 
 async def delete_adoptions_of(session: AsyncSession, model_uuid: UUID) -> None:
-    """测试、命令行用：删掉一个市场模型的全部添加记录（跨租户）。"""
     await MarketRepository(session).delete_adoptions_of(model_uuid)

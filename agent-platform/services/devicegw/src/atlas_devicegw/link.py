@@ -1,25 +1,3 @@
-"""设备连接（c4-model/agent/devicegw/code-devicegw-link.html）。
-
-    LinkServer   接住连接器的控制连接：查版本 → 核对令牌 → 本实例登记 → 写在线表；
-                 心跳续期（登记丢了补写、被别的实例上的新连接取代就关掉自己）
-    DeviceLink   本实例上一台设备的连接，里面多路复用会话流和文件流
-    VersionGate  连接器版本太旧就拒绝
-    Heartbeat    一条连接的心跳：续期在线表，被取代了就收掉
-    DeviceAuth   Agent 服务内部接口的客户端：核对设备令牌、兑换配对码
-
-握手（连接器 → 网关）：
-    1. 带 Authorization: Bearer <设备令牌>、X-Connector-Version 连 /connect
-    2. 第一条消息 {"t": "hello", "report": {...}}（系统、版本、装了哪些 CLI、允许的目录）
-    3. 网关回 {"t": "welcome", "device": ..., "name": ...}，之后这条连接上只走多路复用的帧
-
-关闭码（连接器据此决定要不要重连）：
-    4401 令牌无效或设备已吊销  → 不重连，请重新配对
-    4426 连接器版本太旧        → 不重连，请升级
-    4409 被同一台设备的新连接取代 → 不重连（别处有一个连接器在用同一份凭据）
-    1013 Agent 服务暂时问不到   → 稍后重连
-    其他                       → 退避重连
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -59,7 +37,6 @@ HELLO_TIMEOUT_S = 10.0
 
 
 def fit_reason(reason: str, limit: int = 123) -> str:
-    """WebSocket 的关闭原因最多 123 字节（UTF-8）：按字符边界截短。完整原因另经消息送达。"""
     raw = reason.encode()
     if len(raw) <= limit:
         return reason
@@ -67,12 +44,10 @@ def fit_reason(reason: str, limit: int = 123) -> str:
 
 
 class AuthUnavailable(RuntimeError):
-    """Agent 服务暂时问不到。"""
+    pass
 
 
 class DeviceAuth:
-    """★ Agent 服务的地址每次调用时从 settings 读（系统参数，运营中心改了下一次就用新的）。"""
-
     def __init__(self, settings: GatewaySettings, client: httpx.AsyncClient) -> None:
         self._settings = settings
         self._client = client
@@ -106,16 +81,10 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 
 class VersionGate:
-    """连接器版本低于最低要求就拒绝。
-
-    帧格式和启动参数随版本演进，旧版本连上来也只会在中途出错。
-    """
-
     def __init__(self, settings: GatewaySettings) -> None:
         self._settings = settings
 
     def check(self, version: str) -> str | None:
-        """→ 拒绝的原因（带升级提示）；None = 可以连。"""
         minimum = self._settings.min_connector_version
         if _version_tuple(version) >= _version_tuple(minimum):
             return None
@@ -123,8 +92,6 @@ class VersionGate:
 
 
 class StarletteTransport:
-    """把 Starlette 的 WebSocket 适配成多路复用要的 Transport。"""
-
     def __init__(self, ws: WebSocket) -> None:
         self._ws = ws
         self._closed = False
@@ -159,8 +126,6 @@ class StarletteTransport:
 
 @dataclass
 class DeviceLink:
-    """本实例上一台设备的控制连接。"""
-
     device: str
     owner: str
     name: str
@@ -172,17 +137,11 @@ class DeviceLink:
         return await self.mux.open(kind, head)
 
     async def supersede(self) -> None:
-        """被同一台设备的新连接取代：上面的通道以「可以重连」关闭，Agent 服务重连后落到新连接上。"""
         self.mux.lost_code, self.mux.lost_reason = GOING_AWAY, "设备换了一条连接"
         await self.mux.close(SUPERSEDED, "被同一台设备的新连接取代")
 
 
 class Heartbeat:
-    """心跳：给在线表续期，登记丢了补写；设备已经连到别的实例上了，就关掉这条没人用的旧连接。
-
-    电脑睡眠、换网络这种断开由 WebSocket 自带的 ping 发现（连接器 20 秒一次），连接一断这里随之停。
-    """
-
     def __init__(
         self,
         table: PresenceTable,
@@ -202,10 +161,9 @@ class Heartbeat:
                 return
 
     async def tick(self) -> bool:
-        """→ False：这条连接已经被取代、关掉了。"""
         try:
             mine = await self._table.keep(self._presence)
-        except Exception as exc:  # Redis 暂时连不上：下一次心跳再写
+        except Exception as exc:
             logger.warning("设备 %s 的在线登记没续上：%s", self._link.device, exc)
             return True
         if mine:
@@ -216,8 +174,6 @@ class Heartbeat:
 
 
 class LinkServer:
-    """★ 最低版本、窗口超时用的时候才从 settings 读：运营中心改了，之后的新连接就按新的来。"""
-
     def __init__(
         self, presence: PresenceTable, auth: DeviceAuth, settings: GatewaySettings
     ) -> None:
@@ -233,7 +189,6 @@ class LinkServer:
         return link if link is not None and not link.mux.done else None
 
     async def presence(self, devices: Sequence[str]) -> dict[str, Presence]:
-        """几台设备一次查；不在线的不在结果里。"""
         return await self._presence.get_many(devices)
 
     async def pair(self, code: str, report: dict[str, Any]) -> dict[str, Any] | None:

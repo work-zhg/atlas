@@ -1,8 +1,3 @@
-"""对象存储的账号：MinIO 是内存里的（fake_minio），照策略判断每个请求许不许。
-
-权限写得对不对，要真的去读、去写、去列才知道，所以不比策略的文字，比各账号能做什么。
-"""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -24,8 +19,6 @@ SKILL, DOC, OTHER = f"{TENANT}/_skills/x/SKILL.md", f"{TENANT}/_knowledge/d.pdf"
 
 
 class Bucket:
-    """一个桶，里面放着各家的文件。"""
-
     def __init__(self) -> None:
         self.name = "accounts"
         self.root = Credential("root", "root-pw")
@@ -38,7 +31,6 @@ class Bucket:
         return self.server.client(login.username, login.password)
 
     def can(self, login: Credential, key: str) -> str:
-        """能读、能写、能删：拼成「读写删」。"""
         client, out = self.client(login), ""
         for word, call in (
             ("读", lambda: client.get_object(self.name, key).read()),
@@ -54,7 +46,6 @@ class Bucket:
         return out
 
     def names(self, login: Credential, prefix: str, *, deep: bool = False) -> list[str] | None:
-        """列出来的名字；不让列是 None。"""
         try:
             found = self.client(login).list_objects(self.name, prefix, recursive=deep)
             return sorted(str(item.object_name) for item in found)
@@ -71,7 +62,6 @@ def bucket(monkeypatch: pytest.MonkeyPatch) -> Bucket:
 
 
 def _with_storage(world: World, bucket: Bucket) -> None:
-    """a 像智能体：写人的目录和应用空间，只读技能，碰不到知识库。clients 里的 b 像沙箱的挂载。"""
     grant = StorageGrant(
         write=("{uuid}/*", "teamflow/*"),
         read=("{uuid}/_skills/*",),
@@ -100,7 +90,7 @@ async def test_each_account_reaches_only_what_the_list_says(world: World, ready:
     assert got == {
         FILE: ("读写删", "读写删"),
         SPACE: ("读写删", ""),
-        SKILL: ("读", ""),  # 在能写的范围里，但单列成只读
+        SKILL: ("读", ""),
         DOC: ("", ""),
         OTHER: ("", ""),
     }
@@ -118,7 +108,6 @@ async def test_names_are_visible_only_where_allowed(world: World, ready: Bucket)
 
 
 async def test_a_missing_file_is_missing_not_forbidden(world: World, ready: Bucket) -> None:
-    """「没有」和「不让看」要分得开：智能体靠它判断文件在不在。"""
     client = ready.client(world.vault.items[storage_secret(world.a)])
     with pytest.raises(S3Error) as found:
         client.stat_object(ready.name, f"{USER}/files/nope")
@@ -157,7 +146,7 @@ async def test_rotation_switches_to_the_other_account(world: World, ready: Bucke
     write = world.vault.write
 
     async def watching(name: str, credential: Credential) -> None:
-        if name == storage_secret(world.a):  # 换的那一刻，新旧两个都能用
+        if name == storage_secret(world.a):
             seen.extend([await ready.accounts.works(old), await ready.accounts.works(credential)])
         await write(name, credential)
 
@@ -175,7 +164,7 @@ async def test_rotation_switches_to_the_other_account(world: World, ready: Bucke
 
 async def test_an_interrupted_rotation_is_finished_by_apply(world: World, ready: Bucket) -> None:
     old = world.vault.items[storage_secret(world.a)]
-    await world.manager._switch_storage(world.a)  # Secret 换了，还没停用旧的，任务被杀了
+    await world.manager._switch_storage(world.a)
     assert await ready.accounts.works(old)
     await world.manager.apply()
     assert any("没收尾" in line for line in world.said)

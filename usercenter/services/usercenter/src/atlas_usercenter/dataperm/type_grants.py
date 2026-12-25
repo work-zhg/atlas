@@ -1,5 +1,3 @@
-"""整类授权：对某个数据编码下的全部数据（如「全部智能体 · Owner」）。只在管理台维护。"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -56,7 +54,6 @@ class TypeGrants:
         return dt
 
     async def _require_manager(self, by: GrantAuthority, dt: DataType) -> None:
-        """改编码级授权：用户中心的 data:type_grant，或该编码的编码级 Owner。"""
         if by.can_grant_types:
             return
         if by.person and (await self.levels.of_type(by.person, dt.uuid))[0] >= Level.OWNER:
@@ -87,10 +84,6 @@ class TypeGrants:
         }
 
     async def all(self, me: User, *, can_view_all: bool) -> dict[str, list[AclOut]]:
-        """各编码的编码级授权 → {编码 id: 授权}：「整类授权」表一次取齐，不逐个编码问。
-
-        只含有授权的编码；没有 data:view 的人只看得到自己有级别的编码。
-        """
         stmt = select(DataTypeAcl).order_by(DataTypeAcl.level.desc(), DataTypeAcl.id)
         if not can_view_all:
             mine = await self.subjects.match(DataTypeAcl, [me])

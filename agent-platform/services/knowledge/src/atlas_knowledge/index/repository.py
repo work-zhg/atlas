@@ -1,5 +1,3 @@
-"""IndexRepository：读写索引版本，和重建时要按进度读的文档、分段（c4-model/knowledge/code-index.html）。"""
-
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
@@ -27,13 +25,10 @@ class IndexRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
-    # ───────────────────────────── 索引版本
-
     async def version(self, version_uuid: UUID) -> IndexVersion | None:
         return await self._s.scalar(select(IndexVersion).where(IndexVersion.uuid == version_uuid))
 
     async def history(self, dataset_uuid: UUID) -> list[IndexVersion]:
-        """新的在前，含已删除 collection 的。"""
         return list(
             await self._s.scalars(
                 select(IndexVersion)
@@ -43,7 +38,6 @@ class IndexRepository:
         )
 
     async def active(self, dataset_uuids: Collection[UUID]) -> dict[UUID, IndexVersion]:
-        """库 → 它的 active 版本。"""
         if not dataset_uuids:
             return {}
         rows = await self._s.scalars(
@@ -54,7 +48,6 @@ class IndexRepository:
         return {v.dataset_uuid: v for v in rows}
 
     async def live(self, dataset_uuid: UUID) -> list[IndexVersion]:
-        """collection 还在的版本，active 在前。"""
         rows = await self._s.scalars(
             select(IndexVersion)
             .where(
@@ -66,7 +59,6 @@ class IndexRepository:
         return sorted(rows, key=lambda v: v.status != "active")
 
     async def building(self, dataset_uuid: UUID | None = None) -> list[UUID]:
-        """正在构建的；不给库 = 全部（巡检用，跨租户时调用方在系统范围里）。"""
         stmt = select(IndexVersion.uuid).where(IndexVersion.status == "building")
         if dataset_uuid is not None:
             stmt = stmt.where(IndexVersion.dataset_uuid == dataset_uuid)
@@ -90,8 +82,6 @@ class IndexRepository:
     async def purge(self, dataset_uuid: UUID) -> None:
         await self._s.execute(delete(IndexVersion).where(IndexVersion.dataset_uuid == dataset_uuid))
 
-    # ───────────────────────────── 重建时读的
-
     async def dataset(self, dataset_uuid: UUID) -> Dataset | None:
         return await self._s.scalar(select(Dataset).where(Dataset.uuid == dataset_uuid))
 
@@ -101,7 +91,6 @@ class IndexRepository:
     async def documents_after(
         self, dataset_uuid: UUID, cursor: int, limit: int
     ) -> list[tuple[int, UUID]]:
-        """已完成的文档按 id 顺序，从 cursor 之后取一批 → [(id, uuid)]。"""
         rows = await self._s.execute(
             select(Document.id, Document.uuid)
             .where(
@@ -115,7 +104,6 @@ class IndexRepository:
         return [(i, u) for i, u in rows]
 
     async def early_documents(self, dataset_uuid: UUID) -> list[UUID]:
-        """正在向量化的，加上没完成却已有分段写过向量的（暂停、失败、排队中的续跑）。"""
         written = select(Segment.id).where(
             Segment.document_uuid == Document.uuid, Segment.status == "completed"
         )
@@ -137,14 +125,12 @@ class IndexRepository:
         return {str(u): status for u, status in rows}
 
     async def segments(self, document_uuid: UUID, *, done_only: bool) -> Collection[Segment]:
-        """按先后；done_only：只取已写过向量的。"""
         stmt = select(Segment).where(Segment.document_uuid == document_uuid)
         if done_only:
             stmt = stmt.where(Segment.status == "completed")
         return (await self._s.scalars(stmt.order_by(Segment.position))).all()
 
     async def point_ids(self, dataset_uuid: UUID) -> set[str]:
-        """库里分段、子块对应的全部 point：collection 里多出来的就是孤儿。"""
         out: set[str] = set()
         for model in (Segment, ChildChunk):
             rows = await self._s.scalars(
@@ -156,10 +142,7 @@ class IndexRepository:
             out |= {str(x) for x in rows}
         return out
 
-    # ───────────────────────────── 文档向量缓存（全局表，不分租户）
-
     async def cached(self, provider: str, model: str, hashes: Collection[str]) -> dict[str, bytes]:
-        """{文本哈希: 存的向量}；没有的不在里面。"""
         rows = await self._s.execute(
             select(EmbeddingCache.text_hash, EmbeddingCache.embedding).where(
                 EmbeddingCache.provider == provider,
@@ -170,7 +153,6 @@ class IndexRepository:
         return {h: raw for h, raw in rows}
 
     async def put_cache(self, provider: str, model: str, vectors: Mapping[str, bytes]) -> None:
-        """别的任务已经写过的跳过。"""
         await self._s.execute(
             pg_insert(EmbeddingCache)
             .values(

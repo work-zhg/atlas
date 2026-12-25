@@ -1,12 +1,3 @@
-"""KMS 测试夹具。
-
-★ 数据库是内存里的假的（unit_env），每个用例从空的开始。
-★ 根密钥用内存里的（StaticRootKeyring），不读文件。
-★ 用户中心是假的（进程内 ASGI）：按开放接口的契约回答授权快照、「密钥」数据权限，
-  记下登记的数据对象。
-★ 定时任务不起（background=False）：测试里直接调 job.run()。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -66,17 +57,12 @@ async def _clean() -> AsyncIterator[None]:
     await get_engine().dispose()
 
 
-# ───────────────────────────── 假用户中心
-
-
 @dataclass
 class Person:
     uid: UUID
     name: str
     tenant: UUID = SYSTEM_TENANT
-    #: 「全部密钥」的级别
     key_all: str = "NONE"
-    #: 单把密钥的级别
     keys: dict[str, str] = field(default_factory=dict)
     ops: set[str] = field(default_factory=set)
 
@@ -84,7 +70,6 @@ class Person:
 @dataclass
 class FakeUserCenter:
     people: dict[UUID, Person] = field(default_factory=dict)
-    #: 登记过的数据对象：data_id → (data_name, Owner 的 uid)
     registered: dict[str, tuple[str, str]] = field(default_factory=dict)
     calls: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
     fail_register: bool = False
@@ -107,7 +92,6 @@ class FakeUserCenter:
             p = self.people.get(uid)
             if p is None:
                 return JSONResponse({"code": "USER_NOT_FOUND"}, status_code=404)
-            # kms 是「仅系统租户」的应用：别的租户的人 can_access 为假
             system = p.tenant == SYSTEM_TENANT
             return {
                 "user": {

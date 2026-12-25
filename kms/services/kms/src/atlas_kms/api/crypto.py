@@ -1,17 +1,3 @@
-"""加解密接口（c4-model/kms/component-server.html）：只在集群内，API 网关不登记。
-
-    POST /v1/encrypt    {key, plaintext}   → {ciphertext, key, version}
-    POST /v1/decrypt    {ciphertext}       → {plaintext, key, version}
-    POST /v1/rewrap     {ciphertext}       → {ciphertext, version, rewrapped}
-    POST /v1/data-keys  {key}              → {plaintext, ciphertext, version}
-    POST /v1/decrypt/batch、/v1/rewrap/batch  {ciphertexts}      → {items}：逐条的结果或 error，
-    POST /v1/encrypt/batch                    {key, plaintexts}  → {items}  和请求里的顺序一致
-
-明文在线路上是 base64。每个请求：认调用方（X-Caller-App）→ 按编码（或密文头）取密钥 → 查授权 →
-加解密 → 记审计。被拒、失败的也记，审计和这次请求同步写：写不进去这次请求就失败（503）。
-★ 不用请求级的事务依赖：被拒的请求也要先把审计提交了再回 403。
-"""
-
 from __future__ import annotations
 
 import base64
@@ -58,7 +44,6 @@ class CiphertextIn(BaseModel):
     ciphertext: str = Field(max_length=200_000)
 
 
-#: 批量接口一次最多几条
 BATCH_MAX = 100
 
 
@@ -99,7 +84,6 @@ class EncryptedOut(TypedDict):
 
 
 class DecryptedOut(TypedDict):
-    #: base64
     plaintext: str
     key: str
     version: int
@@ -108,19 +92,16 @@ class DecryptedOut(TypedDict):
 class RewrappedOut(TypedDict):
     ciphertext: str
     version: int
-    #: 本来就是主版本加密的：原样还回来，不用存
     rewrapped: bool
 
 
 class DataKeyOut(TypedDict):
-    #: base64。只在内存里用，用完就丢；存的是 ciphertext
     plaintext: str
     ciphertext: str
     version: int
 
 
 class ItemFault(TypedDict):
-    #: 单条接口这时会回的状态码
     status: int
     code: str
     message: str
@@ -137,15 +118,12 @@ class BatchOut[T](TypedDict):
     items: list[T | ItemFailedOut]
 
 
-#: 做完的结果，审计里记的版本和补充说明
 type _Done[T] = tuple[T, int | None, dict[str, Any] | None]
 type Work[T] = Callable[[CryptoService, Key], Awaitable[_Done[T]]]
 
 
 @dataclass(frozen=True)
 class _Item[T]:
-    """请求里的一条：用哪把密钥的哪个版本、做什么。code 为空 = 密文头解不开。"""
-
     code: str | None
     version: int | None
     work: Work[T]
@@ -154,11 +132,6 @@ class _Item[T]:
 async def _handle[T](
     request: Request, *, op: Operation, action: AuditAction, items: Sequence[_Item[T]]
 ) -> list[T | KmsError]:
-    """逐条的结果或失败原因，和 items 一一对应。单条接口就是只有一条的批量（_only）。
-
-    ★ 一条没过（没授权、解不开、版本停用）不影响别的；认不出调用方是整个请求被拒。
-    ★ 密钥、授权、材料各查一次库，不随条数增长；审计一条一行，和这次请求一起提交。
-    """
     kms: Kms = request.app.state.kms
     meta = RequestMeta(
         caller_code=(request.headers.get("x-caller-app") or "").strip()[:64] or None,
@@ -212,7 +185,7 @@ async def _handle[T](
                 result, reason = _public(f), f.reason
                 outcome = Outcome.DENIED if denied else Outcome.FAILED
                 used = f.version if f.version is not None else item.version
-            except Unavailable as e:  # 材料或根密钥出了问题：记下来，这一条回 503
+            except Unavailable as e:
                 result, outcome, reason = e, Outcome.FAILED, e.code.lower()[:64]
             audit.record(
                 meta,
@@ -232,7 +205,6 @@ async def _handle[T](
 def _versions(
     items: Sequence[_Item[Any]], keys: Mapping[str, Key], granted: Collection[UUID]
 ) -> Iterator[tuple[UUID, int]]:
-    """这一批会用到哪些版本的材料：密文写的那个版本，和主版本（加密、换新用）。"""
     for item in items:
         key = keys.get(item.code) if item.code else None
         if key is None or key.key_uuid not in granted:
@@ -274,7 +246,6 @@ async def _commit(session: AsyncSession) -> None:
 
 
 def _parse(text: str) -> Ciphertext | None:
-    """解不开头的返回 None：和「被改过」一样回 DECRYPT_FAILED，不说是哪种原因。"""
     try:
         return Ciphertext.parse(text)
     except MalformedCiphertext:
@@ -303,7 +274,6 @@ def _rewrap(text: str) -> _Item[RewrappedOut]:
             "version": sealed.version,
             "rewrapped": changed,
         }
-        # 审计里的版本是读的那个（旧版本）：「最近一次解密」据此判断旧版本还有没有人用
         return out, ct.version, ({"to": sealed.version} if changed else None)
 
     return _Item(ct.code if ct else None, ct.version if ct else None, work)

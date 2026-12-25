@@ -1,17 +1,3 @@
-"""管理平台的定时任务（atlas_jobs 实例任务；接 Redis 时加轻量互斥，多副本不重复探测与刷库）。
-
-    AccountCheck     每 5 分钟：网关标了异常的账号按已配线路测一次，好了就解除；
-                     能查余额的账号顺带查余额，低于提醒线的在账号列表顶部标出来。
-                     模型市场的模型（上游也按账号记异常，平台级、不在 gw_account 里）同样巡检
-    KeyRefresh       每 5 分钟：重算用户 Key 的有效模型 —— 用户中心那边的变化（调部门、被停用、
-                     授权变了）没有通知，只能定期重算
-    CallRetentionJob    每天：调用记录保留期之外的分区整块删掉
-    KmsRewrap        每天：KMS 轮换出新版本以后，把账号密钥、客户端 Key 原文的密文换成主版本加密的
-                     （明文不出 KMS）；账号的换了就让网关重新加载配置，旧版本才会没人用
-
-★ 跨租户的固定写法（TenantSweep）：先在系统范围里只取 (待办, 租户)，再逐条进入各自的租户处理。
-"""
-
 from __future__ import annotations
 
 import logging
@@ -43,12 +29,10 @@ __all__ = ["AccountCheck", "CallRetentionJob", "KeyRefresh", "KmsRewrap"]
 
 logger = logging.getLogger(__name__)
 
-#: 重算有效模型一批多少把 Key
 _REFRESH_BATCH = 500
 
 
 async def _try_job_lock(redis: Any | None, name: str, *, ttl_s: int) -> bool:
-    """多副本互斥：同周期只有一个副本跑巡检；无 Redis 或不可达时退回各自执行（幂等）。"""
     if redis is None or not hasattr(redis, "set"):
         return True
     try:
@@ -142,9 +126,6 @@ class AccountCheck(Job):
         await self._check_market(abnormal)
 
     async def _abnormal(self) -> set[UUID]:
-        """网关标了异常的账号和市场模型：先从库里取有哪些，再一次问它们的标记。
-
-        ★ 不在 Redis 里扫键：扫描会看到别的服务的键，运行账号没有这个权限。"""
         with TenantScope.system(SystemReason.SWEEP):
             async with self._sm() as session:
                 accounts = await session.scalars(select(GwAccount.uuid).where(GwAccount.enabled))
@@ -156,7 +137,6 @@ class AccountCheck(Job):
         return set(issues)
 
     async def _check_market(self, abnormal: set[UUID]) -> None:
-        """标了异常的市场模型测一次，好了就解除（MarketService.probe）。停用的不测。"""
         if not abnormal:
             return
         async with self._sm() as session:
@@ -206,8 +186,6 @@ class KeyRefresh(Job):
             await self.refresh()
 
     async def refresh(self) -> None:
-        """重算一遍（命令行也能直接调）。"""
-
         async def fetch() -> list[tuple[UUID, UUID]]:
             async with self._sm() as session:
                 tenants = await session.scalars(
@@ -216,7 +194,6 @@ class KeyRefresh(Job):
                 return [(t, t) for t in tenants]
 
         async def handle(_: UUID) -> None:
-            # 一个企业一批批地算：每批的持有人问用户中心一次，单独一个事务
             after = 0
             while True:
                 async with self._sm() as session:
@@ -253,7 +230,6 @@ class CallRetentionJob(Job):
         redis: Any | None = None,
         lock_ttl_s: int = 3600,
     ) -> None:
-        """months 给函数时每次跑都取一次（保留期是系统参数，运营中心改了下一次就按新的）。"""
         self._keeper = PartitionKeeper(sessionmaker)
         self._months = months
         self._redis = redis
@@ -328,7 +304,6 @@ class KmsRewrap(Job):
                 rows = [(u, a.secret_kms or "") for u, a in accounts.items()]
                 changed = await self._rewrap.run(rows, save_account)
                 if changed:
-                    # 网关的配置快照里是账号密钥的密文：不重新加载就一直用旧版本解
                     ConfigNotifier.mark(session, tenant=tenant, tenant_changed=True)
                 await self._rewrap.run([(u, k.secret_kms or "") for u, k in keys.items()], save_key)
                 await session.commit()

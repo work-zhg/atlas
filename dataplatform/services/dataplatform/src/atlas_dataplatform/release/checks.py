@@ -1,9 +1,3 @@
-"""Check：发布前的一项检查。加一项检查只加一个实现，登记进 default_checks。
-
-拦下  行数对账（同步）· 不变少（按天追加的）· 主键 · 企业编号 · 总额对账（加工）· 说明
-提醒  波动：可能真的是业务变化，照常发布，请人看一眼
-"""
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -28,9 +22,7 @@ __all__ = [
 
 
 class CheckLevel(StrEnum):
-    #: 不过就不换上去
     BLOCK = "block"
-    #: 只提醒
     WARN = "warn"
 
 
@@ -64,17 +56,12 @@ class CheckReport:
 
 @dataclass(frozen=True)
 class CheckContext:
-    """检查要用的东西。"""
-
     table: TableInfo
     staging: Staging
     filled: Filled
-    #: 临时块的行数（几项检查都要用，只数一次）
     rows: int
     totals: Sequence[tuple[TotalRule, TableInfo]]
-    #: 前 7 天每天的行数
     recent_rows: Sequence[int]
-    #: 这一天现在有多少行；None = 还没发布过
     current_rows: int | None
     warehouse: Warehouse
 
@@ -84,7 +71,6 @@ class Check(ABC):
     level: ClassVar[CheckLevel] = CheckLevel.BLOCK
 
     def applies(self, ctx: CheckContext) -> bool:
-        """这张表要不要查这一项。"""
         return True
 
     @abstractmethod
@@ -99,7 +85,6 @@ class Check(ABC):
         expected: Decimal | int | None = None,
         actual: Decimal | int | None = None,
     ) -> CheckResult:
-        """ok、bad：通过、没通过时各怎么说。通过的也写清查了什么，运维页面上照着显示。"""
         return CheckResult(
             self.code,
             self.level,
@@ -111,8 +96,6 @@ class Check(ABC):
 
 
 class RowCount(Check):
-    """搬过来的行数 = 业务系统那一天的行数。两边都是 0 也算对上，说明那天真的没有数据。"""
-
     code = "row_count"
 
     def applies(self, ctx: CheckContext) -> bool:
@@ -134,9 +117,6 @@ class RowCount(Check):
 
 
 class NotShrunk(Check):
-    """业务库只留几个月的调用记录。去补一个它已经清掉的日期，读到的是 0 行，「行数对账」也对得上，
-    换上去就把手上唯一的一份冲掉了。所以：比已经发布的还少，不换。"""
-
     code = "not_shrunk"
 
     def applies(self, ctx: CheckContext) -> bool:
@@ -157,8 +137,6 @@ class NotShrunk(Check):
 
 
 class PrimaryKey(Check):
-    """主键不重复、不为空。同步中途重试可能把同一批写了两遍，也是在这里露出来。"""
-
     code = "primary_key"
 
     async def run(self, ctx: CheckContext) -> list[CheckResult]:
@@ -177,8 +155,6 @@ class PrimaryKey(Check):
 
 
 class TenantId(Check):
-    """每一行都有企业编号。没有的分不出是谁的，不能发布。"""
-
     code = "tenant_id"
 
     async def run(self, ctx: CheckContext) -> list[CheckResult]:
@@ -195,8 +171,6 @@ class TenantId(Check):
 
 
 class TotalMatch(Check):
-    """汇总里的次数、费用加起来 = 原始数据里的。拼表拼错、一行变多行，会在这里露出来。"""
-
     code = "total"
 
     def applies(self, ctx: CheckContext) -> bool:
@@ -226,8 +200,6 @@ class TotalMatch(Check):
 
 
 class Documented(Check):
-    """表和每个字段都有中文说明。"""
-
     code = "documented"
 
     async def run(self, ctx: CheckContext) -> list[CheckResult]:
@@ -242,14 +214,10 @@ class Documented(Check):
 
 
 class Fluctuation(Check):
-    """和前 7 天的平均比，少了一半以上或多了一倍以上。"""
-
     code = "fluctuation"
     level = CheckLevel.WARN
 
-    #: 至少有这么多天可比才查：刚上线时没有「平时」
     MIN_DAYS = 3
-    #: 平均不到这么多行不查：几行的小表翻一倍很正常
     MIN_ROWS = 100
 
     def applies(self, ctx: CheckContext) -> bool:

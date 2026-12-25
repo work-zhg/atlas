@@ -1,14 +1,3 @@
-"""接口依赖：会话、对象存储、各领域的应用服务，以及调用身份（访问控制）。
-
-  /api/v1/*    用户（经网关）。缺 X-Uid 一律 401；操作码按 X-Auth-Uid 取用户中心授权快照，不在本应用
-               可访问范围内的人一律 403。登录、CSRF 在网关 + 用户中心，这里不再处理。
-  /internal/*  运行时进程。网关一律 404（只在内网可达）；内网免令牌。
-
-租户（多租户设计 §5）：两类接口都要 X-Tenant-Id。带了用户的，以本次请求的租户取快照（用户中心只在
-这个租户里找这个人，找不到就是 401），然后进入这个租户，数据按它自动过滤。
-不知道租户状态、只认权限：租户停用、到期后，用户中心给的快照里没有本应用的访问权 → 403。
-"""
-
 from __future__ import annotations
 
 from typing import Annotated
@@ -37,13 +26,11 @@ __all__ = [
     "verified_tenant",
 ]
 
-#: scope="function"：请求事务在响应发出之前提交（不然调用方拿到 200 时库里可能还没写）
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 SettingsDep = Annotated[SkillSettings, Depends(get_settings)]
 
 
 def get_storage(request: Request, settings: SettingsDep) -> SkillStorage:
-    """进程内单例，测试可预先放进 app.state.storage（moto）。"""
     storage = getattr(request.app.state, "storage", None)
     if storage is None:
         try:
@@ -73,9 +60,6 @@ SkillServiceDep = Annotated[SkillService, Depends(get_skill_service)]
 MarketServiceDep = Annotated[MarketService, Depends(get_market_service)]
 
 
-# ───────────────────────────── 租户与调用身份
-
-
 def get_access(request: Request) -> AccessControl:
     return request.app.state.access
 
@@ -83,10 +67,6 @@ def get_access(request: Request) -> AccessControl:
 async def verified_tenant(
     request: Request, access: Annotated[AccessControl, Depends(get_access)]
 ) -> UUID:
-    """管理接口、运行时接口的入口：取请求头里的租户，核对后进入它。
-
-    带了用户的经用户中心核对他在这个租户里；没带的（运行时替自己的租户调）按请求头。
-    """
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
         raise Unauthorized("缺少租户（X-Tenant-Id）")
@@ -108,8 +88,6 @@ PrincipalDep = Annotated[Principal, Depends(current_principal)]
 
 
 def require_any(*ops: str):
-    """有其中任一操作码即可（前端隐藏只负责「看不到」）。"""
-
     def dep(principal: PrincipalDep) -> Principal:
         if not principal.has_any(*ops):
             raise Forbidden("没有权限执行该操作")

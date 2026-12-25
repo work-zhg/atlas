@@ -1,11 +1,3 @@
-"""容量（c4-model/agent/code-capacity.html、dynamic-tenant-quota.html）：租户份额和每人上限的准入。
-
-run     份额满了，多出来的留在排队里（不算失败），有空了再抢得到；接管孤儿 run 不会被
-        它自己挡住；每人上限按发起人数；别的租户的 run 不算
-沙箱    要登记新沙箱时判租户份额，几个人并发新建也不超
-存储    租户的用量 = 各人最近一次现算的用量之和；份额不限时不现算
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -33,8 +25,6 @@ OTHER_TENANT = UUID("00000000-0000-0000-0000-00000000000b")
 
 
 class _ParkedSegment:
-    """一段一直跑到测试放行：只为让 run 持有租约。"""
-
     def __init__(self) -> None:
         self.release = asyncio.Event()
 
@@ -101,7 +91,6 @@ async def _finish(run_id: UUID) -> None:
 
 
 async def _take(capacity: CapacityService, run_id: UUID, owner: str) -> Any:
-    """仓库层抢锁 + 准入，同一个事务（与 RunWorker.try_take 一样：配置在开事务之前读）。"""
     limits = await capacity.limits()
     async with get_sessionmaker()() as s:
         taken = await RunQueue(s).take(run_id, owner=owner, lease_s=30.0)
@@ -112,9 +101,6 @@ async def _take(capacity: CapacityService, run_id: UUID, owner: str) -> Any:
         else:
             await s.rollback()
         return admission
-
-
-# --------------------------------------------------------------------------- run
 
 
 async def test_runs_over_the_quota_stay_queued_until_one_finishes(
@@ -135,11 +121,6 @@ async def test_runs_over_the_quota_stay_queued_until_one_finishes(
 
 
 async def test_more_runs_starting_at_once_than_db_connections_do_not_deadlock() -> None:
-    """准入不在认领事务里另借连接（capacity.py 模块说明）：池里只有 2 个连接、同时开跑 8 个，
-    都要很快认领成功，不能「拿着一个、等第二个」卡到超时。
-
-    2026-11-26 日本服务器压测：24 个同时开跑就卡死 30 秒。
-    """
     settings = get_settings()
     engine = create_async_engine(settings.database_url, pool_size=2, max_overflow=0, pool_timeout=5)
     sm = async_sessionmaker(engine, expire_on_commit=False)
@@ -166,7 +147,6 @@ async def test_more_runs_starting_at_once_than_db_connections_do_not_deadlock() 
 
 
 async def test_taking_over_an_orphan_is_not_blocked_by_itself(capacity: CapacityService) -> None:
-    """份额 1，唯一的 run 所在实例崩了：租约过期后别的实例要能接管它。"""
     await _set_quota(capacity, Quota(running_runs=1))
     run_id = await _queued()
     assert (await _take(capacity, run_id, "dead")).allowed
@@ -179,7 +159,7 @@ async def test_taking_over_an_orphan_is_not_blocked_by_itself(capacity: Capacity
 
 async def test_per_person_limit_counts_runs_by_who_started_them(capacity: CapacityService) -> None:
     config = RuntimeConfig(get_settings(), get_sessionmaker()).config
-    await config.register()  # 宿主启动时做的登记
+    await config.register()
     tenant = UUID(TEST_TENANT)
     entry = await config.entry("capacity.runs_per_person", tenant_uuid=tenant)
     version = entry.item.version
@@ -229,9 +209,6 @@ async def test_quota_defaults_and_usage(capacity: CapacityService) -> None:
     await _set_quota(capacity, None)
     async with get_sessionmaker()() as s:
         assert await capacity.quota(s) == (Quota(), True), "回到默认份额"
-
-
-# --------------------------------------------------------------------------- 存储
 
 
 async def test_storage_sums_everyones_last_measured_usage(capacity: CapacityService) -> None:

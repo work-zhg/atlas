@@ -1,9 +1,3 @@
-/**
- * 根布局：登录会话 → 接口（react-query + chat-ui 的 AtlasClientProvider）→ 页面。
- *
- * ★ 没登录只看得到登录页（Stack.Protected）；接口回 401 = 会话过期，回到登录页。
- * ★ 换账号 / 退出时清空缓存，不让上一个人的数据留在内存里。
- */
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";

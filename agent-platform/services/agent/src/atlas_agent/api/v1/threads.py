@@ -62,7 +62,6 @@ from .workspace import capacity, read_upload, workspace_limits
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
-# nginx 会缓冲响应导致"流式"变成一次性吐出；关掉它与 gzip（§10.3）
 SSE_HEADERS = {
     "Cache-Control": "no-cache, no-transform",
     "Connection": "keep-alive",
@@ -153,7 +152,6 @@ async def delete_thread(
     """
 
     async def cancel(run_id: UUID) -> None:
-        # 执行器用到才取：没有挂起的 run 时删会话不依赖它
         await get_executor(request).cancel(run_id)
 
     await ensure_thread_owner(session, thread_id, principal, write=True)
@@ -187,7 +185,6 @@ async def create_preview(
     service = PreviewTokens(redis, settings)
     thread = await _device_thread(session, thread_id)
     if thread is not None:
-        # 本机 CLI 会话：预览电脑上的项目目录（签发时核对一次归属，之后令牌里带着目标）
         target = await DeviceFiles(DeviceGateway(settings), session).target(principal.uid, thread)
         token, expires_at = await service.issue_device(target)
     else:
@@ -211,7 +208,6 @@ async def download_file(
     """下载工作区里的一个文件（流式，不整个读进内存）。本机 CLI 会话从电脑上现读。"""
     await ensure_thread_owner(session, thread_id, principal)
     name = path.rstrip("/").rsplit("/", 1)[-1] or "file"
-    # RFC 5987：中文文件名要走 filename*，否则浏览器拿到的是乱码
     disposition = f"attachment; filename*=UTF-8''{quote(name)}"
     thread = await _device_thread(session, thread_id)
     if thread is not None:
@@ -275,7 +271,6 @@ async def _thread(session: AsyncSession, thread_id: UUID) -> Thread:
 
 
 async def _device_thread(session: AsyncSession, thread_id: UUID) -> Thread | None:
-    """本机 CLI 会话（定了电脑）才返回；别的会话 None。"""
     thread = await _thread(session, thread_id)
     return thread if thread.device_uuid is not None else None
 
@@ -298,7 +293,6 @@ async def upload_file(
     await ensure_thread_owner(session, thread_id, principal, write=True)
     limits = await workspace_limits(request)
     data = await read_upload(request, limits.upload_max)
-    # 配额按文件主体算（以数字员工为权限的会话，文件在数字员工名下）
     owner = await session.scalar(select(Thread.owner_uuid).where(Thread.thread_uuid == thread_id))
     if owner is not None:
         workspace = WorkspaceService(session, settings, capacity(request))
@@ -329,7 +323,6 @@ def _relay(settings: Settings) -> EventRelay:
 
 
 class CompactIn(BaseModel):
-    #: 可选：希望摘要重点保留什么
     focus: str = Field(default="", max_length=2000)
 
 
@@ -380,8 +373,6 @@ async def create_run(
     带 Idempotency-Key 时重复提交返回同一个 run，不会变成两条消息（§11.2）。
     """
     await ensure_thread_owner(session, thread_id, principal, write=True)
-    # 发消息也要能用这个 Agent（数字员工设计 §8.1）：收回使用权后不能在已有会话里接着用
-    # —— 以 Agent 为权限时这道闸门就是全部的人这一侧
     agent = await session.scalar(
         select(Agent)
         .join(Thread, Thread.agent_uuid == Agent.agent_uuid)
@@ -389,18 +380,15 @@ async def create_run(
     )
     if agent is not None:
         await AgentAccess(uc_client(request)).require_use(principal, agent)
-    # 挂着的应用工作空间释放了：这一轮写不进去，明确报错（不悄悄回落到别的目录）
     space = await session.scalar(
         select(Thread.app_workspace_uuid).where(Thread.thread_uuid == thread_id)
     )
     if space is not None and await AppWorkspaces(session, settings).released(space):
         raise SpaceReleased("会话用的应用工作空间已释放", app_workspace=str(space))
-    # 调试预览的会话：这一轮按草稿运行（拍一个快照，run 指向它）。只有能编辑的人建得出这种会话
     version_id = None
     preview = await session.scalar(select(Thread.status).where(Thread.thread_uuid == thread_id))
     if preview == "preview" and agent is not None:
         version_id = await agents.preview_version(agent.agent_uuid, user_id=principal.uid)
-    # 幂等键按使用者隔离：否则别人用同一个键能拿到这个 run
     key = f"{principal.uid}:{idempotency_key}" if idempotency_key else None
     return await service.create(
         thread_id,
@@ -441,8 +429,6 @@ async def stream_thread_events(
         resume_from = after_seq if resume_from is None else max(resume_from, after_seq)
 
     await ensure_thread_owner(session, thread_id, principal)
-    # 会话在不在、名额、归档段都在这里做完：响应还没开始，才能是 404 / 503；请求的 session 随本函数
-    # 返回就关了，生成器里不能再用它
     frames = await stream.open(thread_id, after_seq=resume_from)
     return StreamingResponse(
         frames,
@@ -463,9 +449,6 @@ async def list_messages(
     """倒序分页，返回**完整原文** —— 上下文压缩只改写 checkpoint（§7.4）。"""
     await ensure_thread_owner(session, thread_id, principal)
     return await service.list_messages(thread_id, cursor=cursor, limit=limit)
-
-
-# ───────────────────────────────────────────── 回答反馈
 
 
 def _feedback_out(row: MessageFeedback) -> FeedbackOut:

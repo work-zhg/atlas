@@ -1,13 +1,3 @@
-"""SnapshotBoard：SQL 查出来的数放在指标端口上，等 Prometheus 来取。
-
-    biz_model_cost{config="<配置编号>", d_tenant_name="企业甲", d_model="模型 A"} 8030
-    sql_metric_consecutive_failures{name="企业本月模型费用偏高"} 0
-
-★ 只在内存里：Prometheus 来取时不碰数据库。数据由 CollectJob 每几秒换一次，多副本时各副本看到的
-  一样（规则里先 max by 并成一份）。
-★ 数太旧就不给了：宁可没有数，也不拿旧数说「没超」。
-"""
-
 from __future__ import annotations
 
 import math
@@ -42,7 +32,6 @@ class SnapshotBoard(Collector):
         failing = GaugeMetricFamily(
             "sql_metric_consecutive_failures", "一段 SQL 连着几次没跑成", labels=["name"]
         )
-        # 同名的列可能出现在几条配置里、维度还不一样：一个指标名只能有一组说明，按名字归拢
         families: dict[str, Metric] = {}
         for snap in self._snapshots:
             failing.add_metric([snap.name], snap.failures)

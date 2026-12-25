@@ -1,5 +1,3 @@
-"""共享内核兼容导出：实际定义已下沉至 shared.kernel，保留此模块供网关内部与测试按原路径导入。"""
-
 from ..shared.kernel import (
     AccountRef,
     Egress,

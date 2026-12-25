@@ -1,29 +1,3 @@
-"""Atlas 服务的入口与运维命令。
-
-  python -m atlas_agent serve                          起 HTTP 服务（默认 :8000）
-  python -m atlas_agent migrate                        升级 Atlas 的库：自己的表，和嵌在同一个库里的
-                                                       应用配置、运营接口的表（db/schema.py）
-  python -m atlas_agent params | config | openapi      见 atlas_servicekit/service.py
-  python -m atlas_agent reassign-threads map.json      TeamFlow 的存量会话改归真实的人（§14）
-  python -m atlas_agent backfill-agent-identity        存量 Agent 补数字员工、登记 AtlasAgent
-                                                       （数字员工设计 §12，迁移 0023 之后）
-  python -m atlas_agent register-agent-keys            存量智能体在模型管理平台上补建客户端 Key
-                                                       （「待分配」；已有的不动），
-                                                       每行打印 id 与状态
-  python -m atlas_agent service-model list             平台服务（会话标题、记忆补记）用哪个模型
-  python -m atlas_agent service-model set title --client-type Service --client-code session-title \
-                        --model deepseek-flash         配置（要先在模型管理平台建好 Key、分配模型）
-  python -m atlas_agent service-model clear title
-  python -m atlas_agent kms-migrate                    存量沙箱的令牌从旧列（明文）搬到 KMS 的新列；
-                                                       新租户初始化里明文存的上游密钥交 KMS 加密
-                                                       （只做还没做的，可以重复跑；
-                                                       c4-model/kms/design-kms.html 接入 3）
-  python -m atlas_agent purge-legacy-workspaces [--dry-run]
-                                                       删掉旧布局的会话文件 {user}/{会话}/…
-                                                       （迁移 0044 之后跑一次；files/、skills/、
-                                                       home/ 不动）
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -42,8 +16,6 @@ from .db.schema import SCHEMA, carry_over_params
 from .db.session import get_engine, get_sessionmaker
 from .settings import Settings, get_settings
 
-#: 停机时最多等手上的请求多久。会话 SSE 由交接逻辑主动关，这里兜的是别的长请求（大文件下载）：
-#: 不设的话 uvicorn 会无限等下去，拖到被 K8s 强杀
 DRAIN_S = 70
 
 
@@ -221,7 +193,6 @@ def service_model(args: argparse.Namespace) -> None:
                     state = "✓" if v.ready else f"✗ {v.problem}"
                     print(f"{v.name}（{v.purpose}）  {where}  {state}")
         finally:
-            # 停下来之前会等通知发完：在跑的副本靠它马上用上新配置
             await shared_notices().stop()
             await get_engine().dispose()
 

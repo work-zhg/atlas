@@ -27,7 +27,6 @@ export function Add({ children, onClick }: { children: ReactNode; onClick: () =>
   );
 }
 
-/** 第一块：查什么数。result：最近一次试运行，用它提示还有哪几列没说明 */
 export function MetricForm({
   draft: d,
   change,

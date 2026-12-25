@@ -1,8 +1,3 @@
-"""用一行数算条件成不成立：试运行时看现在会响几条，恢复时核对是不是真的回到了上限以下。
-
-和 PromQL 的算法一致：除数是 0、缺了某个值，这一个比较就不成立（`!=` 也一样）。
-"""
-
 from __future__ import annotations
 
 import math
@@ -33,7 +28,7 @@ def holds(node: Node, row: Mapping[str, float | None]) -> bool:
         case Compare(op, left, right):
             a, b = _value(left, row), _value(right, row)
             return a is not None and b is not None and bool(_COMPARE[op](a, b))
-    raise TypeError(f"不是条件：{node}")  # parse 保证最外层是条件
+    raise TypeError(f"不是条件：{node}")
 
 
 def _value(node: Node, row: Mapping[str, float | None]) -> float | None:

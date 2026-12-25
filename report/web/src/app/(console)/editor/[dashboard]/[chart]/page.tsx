@@ -1,16 +1,5 @@
 "use client";
 
-/**
- * 图表编辑器（概要设计 §6）：从左到右四栏，按「从哪取数 → 取什么 → 长什么样 → 怎么调」排。
- *
- *   ① 数据集、字段   选数据集；列出能用的维度和指标，能搜；字段可以拖到第二栏的位置里
- *   ② 维度与数值     这种图要放的位置，每个位置一个下拉框；下面是只作用于这张图的筛选、排序和条数
- *   ③ 预览           只有图，按看板当前的筛选取数，样子和放到看板上一样
- *   ④ 类型和属性     12 种形式；标题、卡片背景、图例、每个指标在这张图里的格式、显示选项
- *
- * ★ 存的是结构化定义，不是 SQL；只能用自己能看的数据集（服务端再核对一次）。
- * ★ 换形式时放不下的字段先收着，换回来时自动放回去。
- */
 import { usePathParams } from "@atlas/site";
 import { errorText, Icon, type IconName, useDebounced } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
@@ -53,7 +42,6 @@ interface Draft {
   filters: Condition[];
   sort: { by: string; dir: "asc" | "desc" } | null;
   limit: number;
-  /** 只看值最高的几条线、几个分类（指标库的数据集） */
   top: number | null;
   title: string;
   options: NonNullable<ChartViewSpec["options"]>;
@@ -78,7 +66,6 @@ const TYPE_ICON: Record<ChartType, IconName> = {
   Table: "cTable",
 };
 
-/** 选数据集的下拉框：只列能看数据的，一次 50 个，多了靠搜索 */
 const READABLE = { readable: "yes", size: 50 } as const;
 
 const GRAIN_TEXT: Record<Grain, string> = { day: "按日", week: "按周", month: "按月", quarter: "按季", year: "按年" };
@@ -135,7 +122,6 @@ function queryOf(d: Draft, ds: Dataset | undefined): StructuredQuery | null {
     dataset: d.dataset,
     dims: parts.dims.map((f) => ({
       field: f,
-      // 指标库的一格多宽按看多久自动定，没有粒度可选
       grain: timeFields.has(f) && ds?.source === "table" ? (d.grains[f] ?? (ds.time_grain === "day" ? "day" : "month")) : null,
     })),
     metrics: parts.metrics,
@@ -149,7 +135,6 @@ function queryOf(d: Draft, ds: Dataset | undefined): StructuredQuery | null {
 export default function ChartEditorPage() {
   const params = usePathParams("/editor/[dashboard]/[chart]");
   const isNew = params.chart === "new";
-  // 从数据集详情「用它出图」进来时带 ?dataset=，新图预先选好这个数据集
   const preset = useSearchParams().get("dataset");
   const router = useRouter();
   const qc = useQueryClient();
@@ -167,7 +152,6 @@ export default function ChartEditorPage() {
     const chart = board.charts.find((c) => c.chart_uuid === params.chart);
     if (!isNew && !chart) return;
     if (isNew && (!readable || presetLoading)) return;
-    // 带进来的那个看不了（没有权限、已删）就用第一个能看的；一个都没有也要能打开编辑器
     const first = presetDs?.readable ? presetDs.dataset_uuid : (readable?.items[0]?.dataset_uuid ?? null);
     setDraft(draftOf(chart, chart?.query.dataset ?? first));
   }, [board, draft, isNew, params.chart, presetDs, presetLoading, readable]);
@@ -340,8 +324,6 @@ export default function ChartEditorPage() {
   );
 }
 
-// ── ① 数据集、字段
-
 function FieldsColumn({
   draft,
   ds,
@@ -358,7 +340,6 @@ function FieldsColumn({
   const { data: found, isFetching } = useDatasets(dsQ ? { ...READABLE, q: dsQ } : READABLE);
   const candidates: Pick<Dataset, "dataset_uuid" | "name" | "conn_name">[] = found?.items ?? [];
   const groups = new Map<string, { value: string; label: string }[]>();
-  // 正在用的那个不在这一页候选里也要列出来，不然下拉框只显示编号
   const current = ds && !candidates.some((d) => d.dataset_uuid === ds.dataset_uuid) ? [ds] : [];
   for (const d of [...current, ...candidates]) {
     const g = d.conn_name ?? "分析库";
@@ -432,8 +413,6 @@ function FieldsColumn({
   );
 }
 
-// ── ② 维度与数值、筛选、排序
-
 function SlotsColumn({
   draft,
   ds,
@@ -490,7 +469,6 @@ function SlotsColumn({
                 const list = values.includes(item.value) ? values : [...values, item.value].slice(-s.max);
                 setSlots({ ...draft.slots, [s.key]: list });
               } catch {
-                /* 不是字段 */
               }
             }}
           >
@@ -570,7 +548,6 @@ function SlotsColumn({
           ]),
         ]}
       />
-      {/* 指标库按时间画的，有几行看范围多长，不由人定 */}
       {!(ds?.source === "promql" && parts.dims.some((c) => c === ds.time_field)) && (
         <div className="rp-row" style={{ marginTop: 8 }}>
           <span className="rp-sm">最多取</span>
@@ -632,8 +609,6 @@ function ChartFilter({
     </div>
   );
 }
-
-// ── ④ 类型和属性
 
 function PropsColumn({
   draft,
@@ -731,7 +706,6 @@ function PropsColumn({
   );
 }
 
-/** 存的是原始的数，填的时候按人习惯的单位：0.9 填 90 %，字节填 GB */
 const REF_UNIT: Record<DataType, [number, string]> = {
   integer: [1, ""],
   decimal: [1, ""],
@@ -739,7 +713,6 @@ const REF_UNIT: Record<DataType, [number, string]> = {
   bytes: [1024 ** 3, "GB"],
 };
 
-/** 参考线：折线图上一条横线；指标卡的数超过它就变红 */
 function RefLineProps({ type, value, onChange }: { type: DataType; value: RefLine[]; onChange: (v: RefLine[]) => void }) {
   const [scale, unit] = REF_UNIT[type];
   const put = (i: number, patch: Partial<RefLine>) => onChange(value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -753,7 +726,6 @@ function RefLineProps({ type, value, onChange }: { type: DataType; value: RefLin
             style={{ width: 96 }}
             aria-label="参考线的值"
             suffix={unit || undefined}
-            // 0.07 ÷ 0.01 这样的除法会多出一串小数
             value={Number((r.value / scale).toFixed(6))}
             onChange={(v) => v !== null && put(i, { value: Number((v * scale).toPrecision(12)) })}
           />

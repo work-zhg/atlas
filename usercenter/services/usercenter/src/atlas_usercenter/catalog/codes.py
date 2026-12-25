@@ -1,5 +1,3 @@
-"""应用目录里各种编码、地址的格式。编码一律不可改：都写在应用代码里。"""
-
 from __future__ import annotations
 
 import re
@@ -21,9 +19,7 @@ __all__ = [
 
 
 OP_CODE_RE = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
-#: 应用编码（内网请求头 X-Caller-App 的取值）
 APP_CODE_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
-#: 入口地址：同源绝对路径（不是 // 开头的协议相对地址）或 http(s) 完整地址 —— 挡住 javascript: 之类
 HOME_URL_RE = re.compile(r"^(/(?![/\\])\S*|https?://\S+)$")
 MENU_CODE_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 MENU_PATH_RE = re.compile(r"^/[\w\-/]*$")

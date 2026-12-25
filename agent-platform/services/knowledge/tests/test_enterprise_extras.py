@@ -1,6 +1,3 @@
-"""企业级设计的补充项：按规则选解析器、解析异常转待审核、向量化用量、自适应多查询、
-分段级元数据覆盖。"""
-
 from __future__ import annotations
 
 import json
@@ -45,16 +42,13 @@ async def _upload(
     return r.json()["documents"][0]
 
 
-# ───────────────────────────────────────────── 按处理规则选解析器
-
-
 def test_parser_option() -> None:
     _, rules = ip.Chunker.normalize_rule(
         "custom", {**CUSTOM["rules"], "parser": "text"}, doc_form="text_model", max_length=4000
     )
     assert rules["parser"] == "text"
     _, rules = ip.Chunker.normalize_rule("automatic", None, doc_form="text_model", max_length=4000)
-    assert "parser" not in rules  # 默认值不写进规则
+    assert "parser" not in rules
     with pytest.raises(Invalid):
         ip.Chunker.normalize_rule(
             "custom", {"parser": "docling"}, doc_form="text_model", max_length=4000
@@ -65,11 +59,7 @@ def test_parser_option() -> None:
     assert ParserRouter.parse("员工手册.pdf", employee_handbook()).meta["parser"] != "text"
 
 
-# ───────────────────────────────────────────── 解析异常：只警告，不卡检索
-
-
 async def test_parse_problems_are_warned_not_held(client: Any, rt: Any) -> None:
-    """解析质量有问题（扫描页、乱码）记进解析报告，控制台据此标出警告；文档照常参与检索。"""
     ds = await _dataset(client)
     doc = await _upload(client, rt, ds["id"], partly_scanned(), "报销.pdf")
     info = (
@@ -86,8 +76,6 @@ async def test_parse_problems_are_warned_not_held(client: Any, rt: Any) -> None:
 
 
 async def test_sync_doc_ok_rewrites_vector_store_from_db(client: Any, rt: Any) -> None:
-    """去掉审核后的修数据：向量库里 doc_ok 还是旧值（原来待审核的为 false），按库里的状态重写；
-    停用的文档仍然检索不到。"""
     from uuid import UUID
 
     from atlas_knowledge.db.models import Dataset
@@ -106,7 +94,6 @@ async def test_sync_doc_ok_rewrites_vector_store_from_db(client: Any, rt: Any) -
         headers=ALICE,
     )
     assert r.status_code == 200, r.text
-    # 回到去掉审核之前的样子：库里可用，向量库里 doc_ok 还是 false
     async with get_sessionmaker()() as s:
         row = await s.scalar(select(Dataset).where(Dataset.uuid == UUID(ds["id"])))
         assert row is not None
@@ -124,9 +111,6 @@ async def test_sync_doc_ok_rewrites_vector_store_from_db(client: Any, rt: Any) -
         assert await sync_doc_ok(rt, get_sessionmaker()) == 1
         assert await sync_doc_ok(rt, get_sessionmaker()) == 1, "能重做"
     assert await found() == {"报销.pdf"}, "停用的仍然检索不到"
-
-
-# ───────────────────────────────────────────── 向量化用量进追踪
 
 
 class UsageEmbedding(FakeEmbedding):
@@ -148,15 +132,13 @@ async def test_embedding_tokens_recorded_on_span(rt: Any) -> None:
     async with get_sessionmaker()() as s:
         with tracer.start_as_current_span("load") as span:
             await emb.embed_documents(s, ["一二三", "四五"], batch=1)
-            await emb.embed_documents(s, ["一二三"], batch=1)  # 命中缓存，不再计费
+            await emb.embed_documents(s, ["一二三"], batch=1)
         await s.rollback()
     assert span.attributes["knowledge.embedding.tokens"] == 5  # type: ignore[attr-defined]
     assert span.attributes["knowledge.embedding.cached"] == 1  # type: ignore[attr-defined]
 
 
 async def test_query_embedding_cache_hits_with_decoding_redis() -> None:
-    """服务里的 Redis 客户端按 UTF-8 解码回复（atlas_redis 默认）：查询向量缓存照样命中
-    （原先存二进制，读回来解码失败、每次重算；多人验证 2026-12-14 #13）。"""
     import redis.asyncio as aioredis
     from conftest import TEST_REDIS
 
@@ -176,9 +158,6 @@ async def test_query_embedding_cache_hits_with_decoding_redis() -> None:
         assert Counting.calls == 1
     finally:
         await redis.aclose()
-
-
-# ───────────────────────────────────────────── 自适应多查询
 
 
 class ScriptedChat:
@@ -209,10 +188,8 @@ async def test_adaptive_multi_query(client: Any, rt: Any) -> None:
         return r.json()
 
     first = (await hit(base))["records"][0]["score"]
-    # 首轮分数高于阈值：不触发
     res = await hit({**base, "adaptive_multi_query_threshold": first / 2})
     assert "query_plan" not in res and rt.llm.calls == 0
-    # 首轮分数低于阈值：生成多个表述再检索一次
     res = await hit({**base, "adaptive_multi_query_threshold": min(0.99, first + 0.05)})
     assert rt.llm.calls == 1
     assert res["query_plan"]["queries"] == ["出差住宿标准", "酒店报销上限"]
@@ -220,9 +197,6 @@ async def test_adaptive_multi_query(client: Any, rt: Any) -> None:
     funnel = (await client.get(f"/v1/retrievals/{res['retrieval_id']}", headers=ALICE)).json()
     names = [s["name"] for s in funnel["stages"]]
     assert names.count("final") == 1 and names.count("semantic") == 3
-
-
-# ───────────────────────────────────────────── 分段级元数据覆盖
 
 
 async def test_segment_metadata_override(client: Any, rt: Any) -> None:
@@ -262,12 +236,10 @@ async def test_segment_metadata_override(client: Any, rt: Any) -> None:
 
     assert await contents("华北") == ["北京报销标准。"]
     assert await contents("华东") == ["上海报销标准。"]
-    # 文档元数据再改：分段覆盖仍然保留
     await client.patch(
         f"{base}/documents/{doc['id']}", json={"metadata": {"region": "华东"}}, headers=ALICE
     )
     assert await contents("华北") == ["北京报销标准。"]
-    # 去掉覆盖：回到文档的元数据
     await client.patch(
         f"{base}/documents/{doc['id']}/segments/{bj['id']}", json={"metadata": None}, headers=ALICE
     )

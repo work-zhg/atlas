@@ -1,8 +1,3 @@
-"""智能体历史版本：列表分页、不带配置；配置按版本号单独取。
-
-不连数据库：仓储用假的，按真仓储的约定（新的在前、只给比 before 更早的、最多 limit 条）返回。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -25,8 +20,6 @@ _AGENT = uuid4()
 
 
 class _Repo:
-    """假仓储：一共 count 个发布版本。"""
-
     def __init__(self, count: int) -> None:
         self.rows = [
             SimpleNamespace(
@@ -68,7 +61,6 @@ async def test_every_version_is_reached_page_by_page() -> None:
 
 
 async def test_a_full_last_page_has_no_next() -> None:
-    """正好取完时不给游标：给了前端会多一个点了没反应的「加载更多」。"""
     assert (await _service(2).list_versions(_AGENT, limit=2)).next_cursor is None
     assert (await _service(3).list_versions(_AGENT, limit=2)).next_cursor == 2
     assert (await _service(0).list_versions(_AGENT, limit=2)).data == []

@@ -1,12 +1,3 @@
-"""供应商能写成数据的部分（c4-model/modelgateway/code-gateway-provider.html）。
-
-认证方式、各格式的默认地址、查余额和拉模型列表的接口、默认的参数写法都是数据；只有用量换算、
-报错归类这类逻辑才写方言（dialect.py）。Azure、Gemini 只靠数据就能接。
-
-★ 这里的地址是「添加账号时的默认值」，账号上登记的地址才是真正用的。
-★ 各家具体的写法以各家文档和实测为准；新接一家先只加一条数据，发现和标准不一样再加方言。
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -19,13 +10,9 @@ __all__ = ["PROVIDERS", "AuthStyle", "ProviderSpec"]
 
 
 class AuthStyle(StrEnum):
-    #: Authorization: Bearer <密钥>
     BEARER = "bearer"
-    #: x-api-key: <密钥>，再加 anthropic-version（Anthropic 官方）
     X_API_KEY = "x_api_key"
-    #: api-key: <密钥>（Azure）
     API_KEY_HEADER = "api_key_header"
-    #: x-goog-api-key: <密钥>（Gemini 原生接口）
     GOOG_API_KEY = "goog_api_key"
 
 
@@ -33,24 +20,15 @@ class AuthStyle(StrEnum):
 class ProviderSpec:
     name: str
     display_name: str
-    #: 提供哪些格式，第一个是推荐的（两种都有时推荐 Anthropic：网关原样转发，不丢思考和缓存标记）
     formats: tuple[Format, ...]
-    #: 各格式的默认地址；空串 = 必须手填。地址里可以带 {model}（Azure 的部署名就是它）
     endpoints: Mapping[Format, str] = field(default_factory=dict)
-    #: 各格式的认证方式；没写的格式按 Bearer
     auth: Mapping[Format, AuthStyle] = field(default_factory=dict)
-    #: 查余额的完整地址和余额在返回体里的位置（点分路径，数字是数组下标）；没有 = 不支持
     balance_url: str | None = None
     balance_path: str | None = None
-    #: 能不能拉模型列表（各格式的标准接口）
     list_models: bool = True
-    #: 上游模型名的填写提示
     model_hint: str = ""
-    #: 密钥可以不填（自部署）
     key_optional: bool = False
-    #: 海外供应商：默认经出网代理
     overseas: bool = False
-    #: 加线路时默认选的参数写法（gw_param_style 的编码）；线路上可以改
     param_style: str = "standard"
 
     def auth_style(self, fmt: Format) -> AuthStyle:

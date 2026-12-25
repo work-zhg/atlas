@@ -66,7 +66,6 @@ def upgrade() -> None:
         add_tenant(op, table, backfill=tenant)
     scope_unique(op, "gw_model", "uq_gw_model_name", ["name"], name="uq_gw_model_tenant_uuid_name")
 
-    # ── 模型：类型、启用、能力、价格；供应商挪到账号上 ─────────────────
     op.add_column(
         "gw_model", sa.Column("kind", sa.String(16), nullable=False, server_default="chat")
     )
@@ -83,7 +82,6 @@ def upgrade() -> None:
     for column in ("supports_vision", "litellm_model_id", "provider"):
         op.drop_column("gw_model", column)
 
-    # ── Key：摘要、末 4 位、用途名、限额 ────────────────────────────────
     op.add_column("gw_api_key", sa.Column("secret_digest", sa.String(64), nullable=True))
     op.add_column(
         "gw_api_key", sa.Column("secret_tail", sa.String(8), nullable=False, server_default="")
@@ -94,7 +92,6 @@ def upgrade() -> None:
     op.add_column("gw_api_key", sa.Column("monthly_budget", sa.Numeric(18, 4), nullable=True))
     op.add_column("gw_api_key", sa.Column("rpm", sa.Integer(), nullable=True))
     op.add_column("gw_api_key", sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True))
-    # 客户端 Key 重置后旧的再保留一会儿（正在跑的会话不断）
     op.add_column("gw_api_key", sa.Column("prev_digest", sa.String(64), nullable=True))
     op.add_column("gw_api_key", sa.Column("prev_until", sa.DateTime(timezone=True), nullable=True))
     op.create_index("ix_gw_api_key_prev_digest", "gw_api_key", ["prev_digest"])
@@ -103,7 +100,6 @@ def upgrade() -> None:
     op.add_column(
         "gw_api_key", sa.Column("block_reason", sa.String(200), nullable=False, server_default="")
     )
-    # 用户 Key 一人可以多把（用途名区分）
     op.drop_index("uq_gw_api_key_user", table_name="gw_api_key")
     op.create_index(
         "ix_gw_api_key_user",
@@ -133,7 +129,6 @@ def upgrade() -> None:
         postgresql_where=sa.text("key_type = 'client'"),
     )
 
-    # ── 账号 ────────────────────────────────────────────────────────────
     op.create_table(
         "gw_account",
         *_row_columns(),
@@ -159,7 +154,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_gw_account_tenant_uuid", "gw_account", ["tenant_uuid"])
 
-    # ── 线路 ────────────────────────────────────────────────────────────
     op.create_table(
         "gw_route",
         *_row_columns(),
@@ -178,7 +172,6 @@ def upgrade() -> None:
     op.create_index("ix_gw_route_model_uuid", "gw_route", ["model_uuid"])
     op.create_index("ix_gw_route_account_uuid", "gw_route", ["account_uuid"])
 
-    # ── 调用记录（按月分区） ────────────────────────────────────────────
     op.execute(
         """
         CREATE TABLE gw_model_call (

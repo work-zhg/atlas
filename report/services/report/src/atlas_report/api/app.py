@@ -1,12 +1,3 @@
-"""报表平台的 HTTP 应用。
-
-管理接口、取数接口（经 API 网关 /report/v1/…）+ 运营接口（/ops/v1，运营中心签名；登记平台提供的
-连接由提供方签名；网关不转发）。
-
-★ 无状态、可加副本：取数结果、合并锁、同时查询槽位都在 Redis；表结构核对是每个副本都跑的实例任务，
-  按行抢活、不选主。
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -42,10 +33,7 @@ def create_app(
     resolver: Resolver | None = None,
     params: Params | None = None,
 ) -> FastAPI:
-    """uc_transport、kms、redis、resolver、params 可注入（测试：假用户中心、LocalKms、测试用解析）
-    。"""
     settings = settings or get_settings()
-    # 就绪探针、停机摘流
     drain = Drain()
     rp = Report.build(
         settings, uc_transport=uc_transport, kms=kms, redis=redis, resolver=resolver, params=params
@@ -54,7 +42,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await rp.config.register()
-        # settings.py 的 param 字段：读库里的值，之后跟着运营中心的修改刷新
         live = ServiceParams(settings, rp.config)
         await live.start()
         if settings.schema_check_every_s > 0:
@@ -93,8 +80,6 @@ def create_app(
         config=rp.config,
         jobs=rp.jobs,
     )
-    # 请求号、访问日志、指标、错误翻译
     install(app, catalog=CATALOG)
-    # 每个请求从「没有企业」开始，由身份依赖进入
     app.add_middleware(TenantIsolation)
     return app

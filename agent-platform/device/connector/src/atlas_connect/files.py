@@ -1,18 +1,3 @@
-"""本机文件（c4-model/agent/connector/code-connector-files.html）。
-
-    FileDesk     设备网关开的文件流：按 op 分给列改动、列目录、列允许目录、取文件；全部只读
-    PathGuard    本机把关，只写这一处：不信任平台给的路径
-    GitChanges   还没提交的改动交给 git 算，结果缓存一两秒
-    DirLister    列一层目录
-    ChunkSender  按 Range 分块发文件
-    RootLister   选项目用：每个允许目录下一层的子目录名
-
-文件流的格式（与设备网关的 FileRelay 对应）：首条是 JSON 文本的响应头
-    {"status": 200, "body": {...}}                         列改动、列目录、列允许目录
-    {"status": 200 | 206 | 304, "headers": {...}}          取文件，之后是内容块（二进制，64 KB）
-    {"status": 403 | 404, "message": "..."}                把关不通过、文件不在
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -60,8 +45,6 @@ class Denied(Exception):
 
 
 class FileVersion:
-    """文件的版本：按大小和修改时间算摘要，不读内容，大文件也能便宜地回答「变了没有」。"""
-
     @staticmethod
     def of(st: os.stat_result) -> str:
         return '"' + hashlib.sha1(f"{st.st_size}:{st.st_mtime_ns}".encode()).hexdigest()[:16] + '"'
@@ -69,11 +52,7 @@ class FileVersion:
 
 @dataclass(frozen=True)
 class FileRequest:
-    """文件流的开流头。四种操作都是读：协议里没有写的操作，不是靠检查拦。"""
-
-    #: changes · list · fetch · roots
     op: str
-    #: 会话的项目目录（roots 不带），以及目录里的哪个文件
     project_dir: str = ""
     path: str = ""
     byte_range: str | None = None
@@ -92,10 +71,7 @@ class FileRequest:
 
 @dataclass(frozen=True)
 class ChangeEntry:
-    """一条改动。删除的只有路径，不能预览。"""
-
     path: str
-    #: A 新增 · M 改了 · D 删了 · R 改名
     status: str
     size: int | None = None
     modified_at: float | None = None
@@ -107,8 +83,6 @@ class ChangeEntry:
 
 @dataclass(frozen=True)
 class DirEntry:
-    """目录里的一项。目录没有大小和版本。"""
-
     name: str
     is_dir: bool
     modified_at: float
@@ -124,9 +98,6 @@ def _hidden(name: str) -> bool:
 
 
 class PathGuard:
-    """顺序固定：远程查看关着 → 整理路径 → 解析符号链接 → 必须仍在项目目录里
-    → 以点开头 → 本机拒绝规则。"""
-
     def __init__(self, policy: LocalPolicy) -> None:
         self._policy = policy
 
@@ -157,8 +128,6 @@ class PathGuard:
 
 
 class GitChanges:
-    """调用电脑上的 git 列还没提交的改动；不是 git 仓库返回 None。"""
-
     def __init__(self) -> None:
         self._cache: dict[Path, tuple[float, dict[str, Any] | None]] = {}
 
@@ -199,7 +168,7 @@ class GitChanges:
                 continue
             xy, path = item[:2], item[3:]
             if "R" in xy or "C" in xy:
-                i += 1  # 改名：下一项是原来的路径
+                i += 1
             if any(_hidden(p) for p in PurePosixPath(path).parts):
                 continue
             status = (
@@ -218,8 +187,6 @@ class GitChanges:
 
 
 class RootLister:
-    """每个允许目录下一层的子目录名，标出是不是 git 仓库；不往下展开、不读内容，以点开头的不列。"""
-
     def __init__(self, policy: LocalPolicy) -> None:
         self._policy = policy
 
@@ -250,14 +217,11 @@ class RootLister:
 
 
 class DirLister:
-    """列一层目录：以点开头的、本机规则拒绝的不列；超过上限只给前面一部分并标记截断。"""
-
     def __init__(self, policy: LocalPolicy, *, limit: int = LIST_LIMIT) -> None:
         self._policy = policy
         self._limit = limit
 
     def list(self, directory: Path) -> tuple[list[DirEntry], bool]:
-        """→ (这一层的内容, 截断了没有)。"""
         children = [
             p
             for p in directory.iterdir()
@@ -279,9 +243,6 @@ class DirLister:
 
 
 class ChunkSender:
-    """先发响应头（状态、版本、长度、范围），再按 Range 读文件、64 KB 一块写进文件流；对端窗口用完
-    就等（Channel.send 里等）。"""
-
     @staticmethod
     async def send(channel: Channel, path: Path, req: FileRequest) -> None:
         st = path.stat()
@@ -313,7 +274,6 @@ class ChunkSender:
 
 
 def _parse_range(raw: str | None, size: int) -> tuple[int, int] | None:
-    """单段 Range → [start, end]（含）。不合法或不满足返回 None（按整文件处理）。"""
     m = _RANGE.match((raw or "").strip())
     if not m or size == 0:
         return None
@@ -380,7 +340,7 @@ class FileDesk:
         target = self._guard.resolve(project, req.path)
         if not target.is_file():
             raise Denied(404, f"不是文件：{req.path}")
-        if req.if_none_match != FileVersion.of(target.stat()):  # 没变的只回 304，不算读了文件
+        if req.if_none_match != FileVersion.of(target.stat()):
             self._audit.record("读文件", f"{project}/{req.path}（网页）")
         await ChunkSender.send(channel, target, req)
 

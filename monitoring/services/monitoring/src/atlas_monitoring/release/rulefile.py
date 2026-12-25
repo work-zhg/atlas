@@ -1,11 +1,3 @@
-"""规则文件：全部启用着的告警配置 → Prometheus 认识的一份 YAML。
-
-★ 一条配置一组，组名不变：Prometheus 按组名接着用原来的状态，改了甲，乙正在数的「持续几分钟」
-  不会从头数。
-★ 版本号写成一条单独的记录规则（biz_rules_revision）：问 Prometheus「现在算的是哪一版」时看它，
-  一条告警配置都没有时也问得出来。
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +14,6 @@ from ..configs import Definition, alert_expression
 __all__ = ["ORIGIN", "REVISION_RULE", "RuleFile", "render"]
 
 REVISION_RULE = "biz_rules_revision"
-#: Alertmanager 按这个标签把业务告警转给本服务
 ORIGIN = "business"
 
 

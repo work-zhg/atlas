@@ -1,10 +1,3 @@
-/**
- * 输入框：首页与对话页共用（同网页 chat-ui 的 Composer）。
- *
- * ★ 回车换行、点按钮发送：手机键盘上回车发送容易误发。字号 16，iOS 聚焦时不会放大页面。
- * ★ 添加的文件只收集，不在这里上传：首页发第一句话时会话还没建。都交给 onSend；它失败时保留文字和文件，不用重打。
- * ★ Android 没有网页那种「拍照 / 照片 / 文件」统一选择器，「+」弹一个三项的面板（原型里网页版直接调系统的）。
- */
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useState, type ReactNode } from "react";
@@ -15,7 +8,6 @@ import { C, F } from "@/theme";
 
 export interface Attachment {
   name: string;
-  /** expo-file-system 的 File 就是 Blob，直接当上传的请求体 */
   body: Blob;
   isImage: boolean;
 }
@@ -31,17 +23,13 @@ export function Composer({
   disabled,
   fill,
 }: {
-  /** 从外面填进输入框（首页的快捷问题）；seq 变了才填 */
   fill?: { text: string; seq: number };
   placeholder: string;
   running: boolean;
   onSend: (text: string, files: Attachment[]) => Promise<void>;
   onCancel?: () => void;
-  /** 「+」之后的胶囊（执行前确认、模型） */
   toolbar?: ReactNode;
-  /** 输入框上方的标签（工作目录、电脑） */
   context?: ReactNode;
-  /** 输入框下方的一行小字 */
   note?: string;
   disabled?: boolean;
 }) {
@@ -63,7 +51,6 @@ export function Composer({
       setText("");
       setFiles([]);
     } catch {
-      // 调用方已经提示了原因；文字和文件留着
     } finally {
       setSending(false);
     }
@@ -123,7 +110,6 @@ export function Composer({
           <Pressable style={s.add} onPress={() => setPicking(true)} disabled={disabled} accessibilityLabel="添加文件">
             <Icon name="plus" size={18} />
           </Pressable>
-          {/* 胶囊占剩下的宽度、放不下就缩（文字省略），发送按钮始终在框内 */}
           <View style={s.tools}>{toolbar}</View>
           {running ? (
             <Pressable style={[s.send, { backgroundColor: C.ink }]} onPress={onCancel} accessibilityLabel="停止">
@@ -148,7 +134,6 @@ export function Composer({
   );
 }
 
-/** 输入框底栏里的胶囊（执行前确认、模型） */
 export function Pill({ icon, label, onPress, disabled }: { icon?: "shield" | "list" | "brain"; label: string; onPress?: () => void; disabled?: boolean }) {
   return (
     <Pressable style={[s.pill, disabled && { opacity: 0.5 }]} onPress={onPress} disabled={disabled || !onPress}>
@@ -161,7 +146,6 @@ export function Pill({ icon, label, onPress, disabled }: { icon?: "shield" | "li
   );
 }
 
-/** 输入框上方的标签（工作目录、电脑） */
 export function ContextChip({
   icon,
   label,

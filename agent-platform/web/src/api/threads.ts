@@ -14,11 +14,8 @@ import type {
   ThreadCreate,
 } from "./types";
 
-/** 会话列表 —— keyset 游标分页（文档 §11，不用 OFFSET）。 */
 export interface ThreadFilter {
-  /** 按标题、智能体名、对话内容找（后端查，不受已加载条数限制） */
   q?: string;
-  /** direct = 自己发起的；app = 业务应用（如 TeamFlow）建的；不传 = 全部 */
   origin?: "direct" | "app";
 }
 
@@ -30,7 +27,6 @@ export function useThreads(status?: string, filter: ThreadFilter = {}) {
     queryFn: ({ pageParam }) =>
       http.get("/v1/threads", { status, q: q || undefined, origin, cursor: pageParam, limit: 30 }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    // 列表上有「运行中 / 待审批」的会话时定时刷新徽标；全部安静时不轮询
     refetchInterval: (query) =>
       query.state.data?.pages.some((p) =>
         p.data.some((t) => t.last_run && UNFINISHED.has(t.last_run.status)),
@@ -42,7 +38,6 @@ export function useThreads(status?: string, filter: ThreadFilter = {}) {
 
 const UNFINISHED = new Set(["queued", "running", "suspended"]);
 
-// 对话用的会话读取 hooks 在共享包里（Atlas 与 AI TeamFlow 共用同一份）
 export { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/threads";
 
 export function useCreateThread() {
@@ -70,12 +65,6 @@ export function useDeleteThread() {
   });
 }
 
-/**
- * 会话工作区里的文件（右侧「文件」面板）—— 直接列对象存储。
- *
- * ★ 不靠 file.written 事件：acp 子智能体的 CLI 在 Pod 里直接写工作区，平台侧
- *   没有事件。运行中定时刷新，正是为了看见这类产物。
- */
 export function useThreadFiles(threadId: string | undefined, running: boolean) {
   return useQuery({
     queryKey: ["threads", "files", threadId ?? ""],
@@ -85,12 +74,6 @@ export function useThreadFiles(threadId: string | undefined, running: boolean) {
   });
 }
 
-/**
- * 文件预览站点的入口（doc/detail/file-preview.html §06）。
- *
- * ★ 令牌在 URL 路径里：iframe / img 带不了身份头。后端空闲 1 小时才失效、
- *   每次访问都续期，所以这里 50 分钟内复用同一个；失效（410）时调用方 refetch。
- */
 export function usePreviewSession(threadId: string | undefined) {
   return useQuery({
     queryKey: ["threads", "preview", threadId ?? ""],
@@ -101,7 +84,6 @@ export function usePreviewSession(threadId: string | undefined) {
   });
 }
 
-/** 站点里某个文件的地址。★ 逐段编码：中文、空格、#、? 都要转义，/ 不能转。 */
 export function previewFileUrl(baseUrl: string, path: string): string {
   return baseUrl + path.split("/").map(encodeURIComponent).join("/");
 }
@@ -113,21 +95,12 @@ export class PreviewFetchError extends Error {
 }
 
 export interface PreviewText {
-  /** 只按 UTF-8 解码；截断点落在多字节字符中间时末尾的替换符已去掉 */
   text: string;
-  /** 前 maxBytes 字节是否是全部内容 */
   truncated: boolean;
-  /** 文件总字节数 */
   total: number;
-  /** 前 8 KiB 里有 NUL —— 当作二进制，不显示 */
   binary: boolean;
 }
 
-/**
- * 读取文件开头的 maxBytes 字节（Range）。
- *
- * ★ 小文件 S3 返回 200 而不是 206，两种都接受。总大小从 Content-Range 取。
- */
 export async function fetchPreviewText(url: string, maxBytes: number): Promise<PreviewText> {
   const res = await fetch(url, { headers: { Range: `bytes=0-${maxBytes - 1}` } });
   if (!res.ok) throw new PreviewFetchError(res.status);
@@ -141,13 +114,11 @@ export async function fetchPreviewText(url: string, maxBytes: number): Promise<P
   return { text, truncated, total: Number.isFinite(total) ? total : bytes.length, binary };
 }
 
-/** 下载工作区文件。★ 不用 <a href>：令牌过期时要先刷新再取。 */
 export async function downloadThreadFile(threadId: string, path: string): Promise<void> {
   const { blob } = await http.file(`/v1/threads/${threadId}/files/download`, { query: { path } });
   saveFile(blob, path.split("/").pop() || "file");
 }
 
-/** 发消息前添加的文件：放进会话工作区的 uploads/ 下，返回在工作区里的路径（消息里附上它）。 */
 export async function uploadThreadFile(threadId: string, file: File): Promise<string> {
   try {
     const query = { path: `uploads/${file.name}` };
@@ -158,7 +129,6 @@ export async function uploadThreadFile(threadId: string, file: File): Promise<st
   }
 }
 
-/** 附件路径并进消息正文：智能体按路径去工作区里读（与对话页同一种写法） */
 export function withAttachments(text: string, paths: string[]): string {
   if (paths.length === 0) return text;
   return `${text}\n\n附件：\n${paths.map((p) => `- ${p}`).join("\n")}`;

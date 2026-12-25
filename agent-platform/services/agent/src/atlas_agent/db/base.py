@@ -6,7 +6,6 @@ from atlas_servicekit import UTCDateTime
 from sqlalchemy import MetaData, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# 显式命名约定：让 Alembic autogenerate 产出稳定的约束名，避免每次迁移都改名。
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
     "uq": "uq_%(table_name)s_%(column_0_N_name)s",

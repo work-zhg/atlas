@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * 订阅流程实时事件（GET /processes/{id}/stream，SSE）：有新事件就刷新流程、对应节点、流程空间。
- *
- * ★ 用 fetch 读流而不是 EventSource：后端按事件类型发 `event: node.started` 之类的命名事件，
- *   EventSource 要逐个类型注册；令牌过期的 401 也要先刷新登录态再连（EventSource 遇到非 200 直接关）。
- * ★ 从「已经拿到的最大序号」之后接着要：先读一次事件列表，连上以后只收新的。
- * ★ Agent 的逐段输出不走这里：节点页的对话组件直接订阅 Agent 平台的会话流。
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
@@ -20,7 +12,6 @@ const BACKOFF = [1000, 2000, 5000, 10000];
 
 export function useProcessStream(processId: string | undefined, after: number | undefined) {
   const qc = useQueryClient();
-  // 只用第一次拿到的游标：之后的新事件由这条连接自己推进，不因为列表变了重连
   const start = useRef<{ pid?: string; seq?: number }>({});
   if (start.current.pid !== processId) start.current = { pid: processId };
   if (after !== undefined && start.current.seq === undefined) start.current.seq = after;
@@ -38,7 +29,6 @@ export function useProcessStream(processId: string | undefined, after: number | 
         old && !old.some((e) => e.seq === ev.seq) ? [...old, ev] : old,
       );
       void qc.invalidateQueries({ queryKey: ["process", processId], exact: true });
-      // 表单的缺项、能不能清空跟着节点状态走，改表单也会推事件：都刷新
       void qc.invalidateQueries({ queryKey: ["process", processId, "form"] });
       if (ev.node_id) void qc.invalidateQueries({ queryKey: ["node", processId, ev.node_id] });
       if (ev.type.startsWith("submission") || ev.type === "space.uploaded")
@@ -76,7 +66,7 @@ export function useProcessStream(processId: string | undefined, after: number | 
           }
         } catch (e) {
           if (ctl.signal.aborted) return;
-          if (e instanceof ApiError && e.status < 500) return; // 看不到了 / 不存在：重试也没用
+          if (e instanceof ApiError && e.status < 500) return;
         }
         await new Promise((r) => setTimeout(r, BACKOFF[Math.min(tries++, BACKOFF.length - 1)]));
       }

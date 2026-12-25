@@ -1,5 +1,3 @@
-"""错误码的检查（scripts/check_errors.py）：抛的、登记的、前端判断的要一致。"""
-
 from __future__ import annotations
 
 import ast
@@ -66,7 +64,6 @@ def test_a_registered_code_nobody_returns() -> None:
 
 
 def test_reasons_of_failed_runs_count_as_codes() -> None:
-    """运行事件里小写的 kind，在请求里抛出来时换成大写。"""
     assert problems('class Taken(Exception):\n    kind = "name_taken"') == []
 
 

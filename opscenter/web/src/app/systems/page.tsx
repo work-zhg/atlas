@@ -1,10 +1,5 @@
 "use client";
 
-/**
- * 接入的系统：每个系统一个运营应用，从这里进去；代码和页面归这个系统的团队。
- * 有哪些系统、能力随版本定（atlas_opscenter/systems.py），后端地址在运营中心自己的「系统参数」里改。
- * 运营中心用各自的运营密钥签名调它们的运营接口。
- */
 import { CardGrid, ErrorBox, errorText, ItemCard, PageHead } from "@atlas/ui";
 import { App, Button, Tag, Tooltip } from "antd";
 import Link from "next/link";
@@ -12,7 +7,6 @@ import { useState } from "react";
 
 import { api, OPSCENTER, opsUrl, SystemIcon, TENANT_MODULE, useAccess, useSystems } from "@atlas/ops-ui";
 
-/** 能力 → 名称：这个系统的运营应用里能管什么 */
 const CAPS: Record<string, string> = {
   user_center: "租户与应用目录",
   lifecycle: "租户生命周期",
@@ -28,13 +22,11 @@ const CAPS: Record<string, string> = {
 
 export default function SystemsPage() {
   const q = useSystems();
-  // 给新登记的系统补建租户：租户模块读写
   const acc = useAccess();
   const admin = acc.write(TENANT_MODULE);
   const { message, modal } = App.useApp();
   const [busy, setBusy] = useState<string | null>(null);
 
-  /** 新登记的系统：给现有每个租户调一次它的「创建」（能重做，补多了也没事） */
   function backfill(code: string, name: string) {
     modal.confirm({
       title: `给现有的全部租户补建「${name}」？`,

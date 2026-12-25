@@ -1,5 +1,3 @@
-"""指标库（Prometheus）：连接、从 PromQL 建数据集、取数。指标库是替身（fake_prom.py）。"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -68,9 +66,6 @@ async def run(env: Env, ds: dict[str, Any], **query: Any) -> dict[str, Any]:
     return r.json()
 
 
-# ── 连接
-
-
 async def test_connect_without_login(env: Env, prom: FakePrometheus) -> None:
     conn = await add_conn(env)
     assert (conn["server_version"], conn["writable"], conn["account"]) == (
@@ -78,7 +73,6 @@ async def test_connect_without_login(env: Env, prom: FakePrometheus) -> None:
         None,
         "",
     )
-    # 直连检查过的 IP，Host 头还是填的那个
     assert set(prom.hosts) == {"prom.test:9090"}
 
 
@@ -89,13 +83,11 @@ async def test_connect_with_login(env: Env, prom: FakePrometheus) -> None:
     assert r.status_code == 422
     assert r.json()["details"]["report"]["failure"] == "auth_failed"
 
-    # 填了账号就要填密码
     r = await env.http.post("/v1/connections", json={**PROM, "account": "reader"}, headers=headers)
     assert r.json()["code"] == "PASSWORD_REQUIRED"
 
     conn = await add_conn(env, account="reader", password="demo_pass")
     url = f"/v1/connections/{conn['conn_uuid']}"
-    # 改名不用再填密码；去掉账号就按不登录连，这台不让
     edit = {**PROM, "account": "reader", "name": "改名", "version": conn["version"]}
     r = await env.http.put(url, json=edit, headers=headers)
     assert r.status_code == 200, r.text
@@ -130,9 +122,6 @@ async def test_metrics_store_has_no_tables(env: Env) -> None:
     assert r.json()["code"] == "CONNECTION_KIND_MISMATCH"
 
 
-# ── 数据集
-
-
 async def test_dataset_fields_are_labels(env: Env, prom: FakePrometheus) -> None:
     ds = await add_dataset(env, prom)
     assert (ds["source"], ds["table"], ds["time_grain"]) == ("promql", "", "minute")
@@ -151,13 +140,11 @@ async def test_new_labels_join_and_removed_ones_stay_out(env: Env, prom: FakePro
     url, headers = f"/v1/datasets/{ds['dataset_uuid']}", env.as_(env.lina)
     r = await env.http.delete(f"{url}/fields/pod?version={ds['version']}", headers=headers)
     ds = r.json()
-    # 删掉的标签不会因为加指标又回来；新指标带的新标签自动加上
     prom.lines = [({"service": "agent", "pod": "agent-1", "node": "n1"}, const(1))]
     body = {**MEMORY, "name": "CPU", "version": ds["version"]}
     ds = (await env.http.post(f"{url}/metrics", json=body, headers=headers)).json()
     assert [f["code"] for f in ds["fields"]] == ["__time__", "service", "node"]
     assert ds["schema"]["ignored"] == ["pod"]
-    # 想要时再加回来
     r = await env.http.post(
         f"{url}/columns/pod/accept", json={"version": ds["version"]}, headers=headers
     )
@@ -224,14 +211,10 @@ async def test_field_kind_and_time_are_fixed(env: Env, prom: FakePrometheus) -> 
 
 
 async def test_schema_check_skips_metrics_datasets(env: Env, prom: FakePrometheus) -> None:
-    """定时核对只看从表建的：指标库没有表结构，核对了会把字段全标成「已变」。"""
     ds = await add_dataset(env, prom)
     url = f"/v1/datasets/{ds['dataset_uuid']}"
     r = await env.http.post(f"{url}/check", headers=env.as_(env.lina))
     assert (r.json()["checked"], r.json()["drifted"]) == (False, False)
-
-
-# ── 取数
 
 
 async def test_line_over_the_last_hour(env: Env, prom: FakePrometheus) -> None:
@@ -244,7 +227,6 @@ async def test_line_over_the_last_hour(env: Env, prom: FakePrometheus) -> None:
     )
     assert (asked.end, asked.step) == (NOW.timestamp(), 30)
     rows = out["result"]["rows"]
-    # 120 格 × 2 条线；时间写的是一格的开始
     assert len(rows) == 240
     assert rows[:2] == [
         ["2026-12-09 09:00:00", "agent", 0.9],
@@ -254,7 +236,6 @@ async def test_line_over_the_last_hour(env: Env, prom: FakePrometheus) -> None:
 
 
 async def test_gap_stays_empty(env: Env, prom: FakePrometheus) -> None:
-    """停了十分钟的那一段是空的，线在那里断开。"""
     down, up = (NOW - timedelta(minutes=m) for m in (30, 20))
     prom.lines = [
         (
@@ -277,23 +258,19 @@ async def test_top_keeps_highest_lines(env: Env, prom: FakePrometheus) -> None:
     prom.lines = [({"service": f"s{i}"}, const(i / 10)) for i in range(9)]
     ds = await add_dataset(env, prom)
     out = await run(env, ds, dims=[{"field": "__time__"}, {"field": "service"}], top=3)
-    # 按名字排：刷新时顺序不变，颜色也就不变
     assert [r[1] for r in out["result"]["rows"][:3]] == ["s6", "s7", "s8"]
     assert out["result"]["truncated"] is False
 
 
 async def test_lines_are_not_cut_by_the_chart_limit(env: Env, prom: FakePrometheus) -> None:
-    """一格多宽按看多久自动定，做图的人算不出有几行：图上设的行数不管按时间画的，只有平台的上限管。"""
     prom.lines = [({"service": f"s{i:02}"}, const(i)) for i in range(50)]
     ds = await add_dataset(env, prom)
     by_time = [{"field": "__time__"}, {"field": "service"}]
     out = (await run(env, ds, dims=by_time, limit=300, top=5))["result"]
     assert (len(out["rows"]), out["truncated"]) == (5 * 120, False)
-    # 线太多：整条整条地截，不会剩半条，留下的是高的
     out = (await run(env, ds, dims=by_time))["result"]
     assert (len(out["rows"]), out["truncated"], out["limit"]) == (5000 // 120 * 120, True, 5000)
     assert out["rows"][0][1] == "s09"
-    # 不按时间画的照旧
     out = (await run(env, ds, dims=[{"field": "service"}], limit=10))["result"]
     assert (len(out["rows"]), out["truncated"]) == (10, True)
 
@@ -332,7 +309,6 @@ async def test_metrics_share_one_request(env: Env, prom: FakePrometheus) -> None
     out = await run(env, ds, dims=[{"field": "service"}])
     assert out["result"]["rows"] == [["a", 0.5, 2048], ["b", None, 1024]]
     (asked,) = prom.asked
-    # 注释后面换了行，不会把后面的括号也注释掉
     assert "sum by (service) ((\nused  # 注释\n))" in asked.promql
 
 
@@ -357,13 +333,11 @@ async def test_no_data(env: Env, prom: FakePrometheus) -> None:
     ds = await add_dataset(env, prom)
     prom.lines = []
     assert (await run(env, ds, dims=[{"field": "__time__"}]))["result"]["rows"] == []
-    # 一个数的图照样给一行，显示成「—」
     assert (await run(env, ds))["result"]["rows"] == [[None]]
 
 
 async def test_failures_say_why(env: Env, prom: FakePrometheus) -> None:
     ds = await add_dataset(env, prom)
-    # 逐个：四种失败
     for error, code in (
         ((422, "execution", "many-to-many matching not allowed"), "METRIC_BROKEN"),
         ((503, "timeout", "query timed out"), "TIMEOUT"),
@@ -384,7 +358,6 @@ async def test_query_rules(env: Env, prom: FakePrometheus) -> None:
     assert out["failure"]["code"] == "BAD_QUERY"
     out = await run(env, ds, dims=[{"field": "__time__"}], metrics=[])
     assert out["failure"]["code"] == "BAD_QUERY"
-    # 从表建的数据集不支持「只看最高的几条」
     sales = await env.add_dataset((await env.add_dw())["conn_uuid"], visibility="public")
     out = await run(env, sales, top=3)
     assert out["failure"]["code"] == "BAD_QUERY"
@@ -410,9 +383,6 @@ async def test_values_preview_and_trial(env: Env, prom: FakePrometheus) -> None:
     prom.error = (400, "bad_data", "1:1: parse error")
     r = await env.http.post("/v1/query/trial", json=trial, headers=headers)
     assert (r.json()["ok"], r.json()["error"]) == (False, "指标算不出来：1:1: parse error")
-
-
-# ── 看板上的时间筛选
 
 
 async def test_board_time_filter(env: Env, prom: FakePrometheus) -> None:
@@ -457,14 +427,11 @@ async def test_board_time_filter(env: Env, prom: FakePrometheus) -> None:
 
     await ask(line)
     assert (prom.asked[-1].step, prom.asked[-1].end) == (300, NOW.timestamp())
-    # 自己选的：到分钟，按平台时区，含「止」那一分钟
     out = await ask(line, {"from": "2026-12-09T08:00", "to": "2026-12-09T08:29"})
     rows = out["result"]["rows"]
     assert (rows[0][0], rows[-1][0]) == ("2026-12-09 08:00:00", "2026-12-09 08:29:30")
-    # 还没到的时间：说清楚，不去查
     out = await ask(line, {"from": "2026-12-10T08:00", "to": "2026-12-10T09:00"})
     assert out["failure"]["code"] == "BAD_QUERY"
-    # 和上一段比：同一个数，往前一天的那一刻
     prom.asked.clear()
     await ask(number)
     assert [a.start for a in prom.asked] == [
@@ -487,11 +454,9 @@ def test_grid_width(hours: int, step: int, count: int) -> None:
 
 
 def test_grid_aligns_to_local_time() -> None:
-    """一格一天从本地零点开始，不是从 UTC 零点。"""
     now = datetime(2026, 12, 9, 10, 7, 13, tzinfo=SH)
     texts = Grid.over(now - timedelta(days=200), now).texts(now)
     assert texts[0] == "2026-05-23 00:00"
     assert texts[-1] == "2026-12-09 00:00"
-    # 最后一格是还没走完的那一格
     texts = Grid.over(now - timedelta(days=1), now).texts(now)
     assert (texts[0], texts[-1]) == ("2026-12-08 10:05", "2026-12-09 10:05")
