@@ -449,7 +449,7 @@ function botPage(id) {
   return crumb('#/bots', '机器人', esc(x.name)) + `<div class="page-head">${face(x)}<div class="grow"><h1>${esc(x.name)}</h1><div class="sub">${healthTag(x)}</div></div>${x.off ? btn('启用', 'enable', 'primary', d) : btn(`${ic('send')}发送测试`, 'sendtest', '', d)}</div>
   <h2 style="margin:0 0 10px">基本信息</h2><div class="card pad"><dl class="kv"><dt>所属系统</dt><dd>${y}</dd><dt>渠道</dt><dd>${c}</dd><dt>类型</dt><dd>${kindOf(x)}（${g ? '仅支持向单个群发送' : '支持单聊收发'}）</dd>${!g && ch(x.ch).first ? '<dt>主动推送</dt><dd>员工需先向机器人发送过消息</dd>' : ''}<dt>创建方式</dt><dd>${x.how}</dd><dt>创建信息</dt><dd>${x.by}</dd></dl></div>
   <h2 style="margin:24px 0 10px">运行状态</h2><div class="card">${g ? ck(true, ch(x.ch).grp.join('与')) : ck(!bad, '凭据', bad ? `${c}返回：凭据无效` : '') + ck(!bad, '消息接收连接', bad ? '凭据更新后自动重连' : '') + ck(true, '消息发送权限')}</div>
-  <h2 style="margin:24px 0 10px">设置</h2><div class="card">${g ? set(ch(x.ch).grp.join('与'), '已加密存储', btn('更换', 'cred', '', d)) : set('凭据', `${ch(x.ch).fields.map((f) => f[0]).join('、')}，已加密存储`, btn('更换', 'cred', '', d)) + set('名称与头像', `在${ch(x.ch).admin}维护`, btn(`前往${c}`, 'toast', '', `data-m="（原型）打开${ch(x.ch).admin}"`))}
+  <h2 style="margin:24px 0 10px">设置</h2><div class="card">${g ? set(ch(x.ch).grp.join('与'), '已加密存储', btn('更换', 'cred', '', d)) + set('提醒人', '137****4408，由所属系统决定是否提醒') : set('凭据', `${ch(x.ch).fields.map((f) => f[0]).join('、')}，已加密存储`, btn('更换', 'cred', '', d)) + set('名称与头像', `在${ch(x.ch).admin}维护`, btn(`前往${c}`, 'toast', '', `data-m="（原型）打开${ch(x.ch).admin}"`))}
   ${x.off ? '' : set('停用', `停止收发消息，并通知 ${y}`, btn('停用', 'stop', '', d))}${set('删除', `请在 ${y} 中操作`)}</div>`;
 }
 
@@ -542,7 +542,8 @@ const API = {
   "title": "待批准：整理昨天的报错",
   "text": "申请发送一条消息到值班群",
   "link": { "text": "去批准", "url": "/chat/8812" },
-  "priority": "high"            // low：额度紧张时暂停发送
+  "priority": "high",           // low：额度紧张时暂停发送
+  "mention": false              // 仅群机器人：是否提醒已登记的提醒人
 }
 
 响应
