@@ -97,6 +97,8 @@ class FakeHelm:
         self.manifest = ""
         self.breaks = False
         self.calls: list[str] = []
+        #: 还带着 kubectl apply 记录的 Deployment
+        self.applied: list[str] = []
 
     def __call__(self, *args: Any, give_up: Any = None) -> str:
         if args[0] == "template":
@@ -121,12 +123,24 @@ class FakeHelm:
                     raise HelmError("新的副本反复起不来，不再等了")
         return ""
 
+    def kubectl(self, *args: str, text: str | None = None) -> str:
+        if args[0] == "get":
+            marked = {"annotations": {release.APPLIED: "{}"}}
+            return json.dumps(
+                {"items": [{"metadata": {"name": n, **marked}} for n in self.applied]}
+            )
+        self.calls.append(" ".join(["kubectl", *args[:2]]))
+        if args[0] == "apply":
+            self.given = list(yaml.safe_load_all(text or ""))
+        return ""
+
 
 @pytest.fixture
 def helm(monkeypatch: pytest.MonkeyPatch) -> FakeHelm:
     fake = FakeHelm(release.helm)
     monkeypatch.setattr(release, "helm", fake)
     monkeypatch.setattr(release, "_pods", lambda service: [])
+    monkeypatch.setattr(release, "kubectl", fake.kubectl)
     return fake
 
 
@@ -221,6 +235,37 @@ def test_an_update_that_was_cut_off_is_cleared_first(
     assert _cluster(deployment, monkeypatch).update(change) is None
     moves = [c for c in helm.calls if c.startswith(("rollback", "upgrade"))]
     assert [m.split()[0] for m in moves] == ["rollback", "upgrade"]
+
+
+@pytest.mark.parametrize(
+    ("status", "order"),
+    [
+        # 早就接管了：先清再更新，不然新副本照样引用已经删掉的 Secret
+        ("deployed", ["kubectl", "kubectl", "kubectl", "upgrade"]),
+        # 这次才接管：接过来了才有清单可对照
+        (None, ["upgrade", "kubectl", "kubectl", "kubectl"]),
+    ],
+)
+def test_fields_left_by_kubectl_apply_are_cleared(
+    helm: FakeHelm,
+    deployment: Deployment,
+    report: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str | None,
+    order: list[str],
+) -> None:
+    """以前是 kubectl apply 出来的，Helm 接管以后旧的环境变量还在：没有别的变化也要更新一次。"""
+    _install(helm, deployment, report)
+    helm.applied = ["atlas-report", "atlas-kms"]
+    assert _reasons(_cluster(deployment, monkeypatch)) == ["还带着以前 kubectl apply 的字段"]
+    change = Change(report, deployment.values(report), ["…"], status)
+    assert _cluster(deployment, monkeypatch).update(change) is None
+    moves = [c for c in helm.calls if c.startswith(("kubectl", "upgrade"))]
+    assert [m.split()[0] for m in moves] == order
+    # 只动这个服务的 Deployment，按 Helm 的清单来
+    assert [(o["kind"], o["metadata"]["name"]) for o in helm.given] == [
+        ("Deployment", "atlas-report")
+    ]
 
 
 def test_nothing_moves_when_an_image_is_missing(

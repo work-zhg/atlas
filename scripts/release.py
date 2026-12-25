@@ -261,6 +261,19 @@ class HelmError(RuntimeError):
 
 helm = Helm()
 
+#: kubectl apply 在对象上留的记录：上一次 apply 的整份清单
+APPLIED = "kubectl.kubernetes.io/last-applied-configuration"
+
+
+def kubectl(*args: str, text: str | None = None) -> str:
+    """text：从标准输入给它的。"""
+    done = subprocess.run(
+        ["kubectl", "--namespace", NAMESPACE, *args], input=text, capture_output=True, text=True
+    )
+    if done.returncode:
+        raise HelmError(done.stderr.strip() or f"kubectl {args[0]} 没成（{done.returncode}）")
+    return done.stdout
+
 
 def _objects(text: str) -> list[dict[str, Any]]:
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -294,6 +307,14 @@ class Cluster:
         found = json.loads(helm("list", "--all", "--max", "1000", "--output", "json"))
         return {r["name"]: r for r in found}
 
+    @cached_property
+    def leftovers(self) -> set[str]:
+        """哪些 Deployment 可能还带着以前 kubectl apply 的字段（见 _tidy）。"""
+        found = json.loads(kubectl("get", "deployments", "--output", "json"))["items"]
+        return {
+            d["metadata"]["name"] for d in found if APPLIED in d["metadata"].get("annotations", {})
+        }
+
     @property
     def releases(self) -> list[str]:
         return [s.release for s in self.deployment.services.values()]
@@ -301,7 +322,7 @@ class Cluster:
     def plan(self, names: list[str]) -> list[Change]:
         services = [self.deployment.services[n] for n in names]
         self.deployment.images.all  # noqa: B018  先算好标签：下面几个线程一起用
-        self.installed  # noqa: B018
+        self.installed, self.leftovers  # noqa: B018
         with ThreadPoolExecutor(8) as pool:
             return list(pool.map(self._compare, services))
 
@@ -329,6 +350,8 @@ class Cluster:
             reasons.append("系统参数的初始值变了")
         if installed["status"] != "deployed":
             reasons.append(f"上一次没做完（{installed['status']}）")
+        if self._untidy(service):
+            reasons.append("还带着以前 kubectl apply 的字段")
         if not reasons:
             now = helm("get", "manifest", service.release) + helm("get", "hooks", service.release)
             if _keyed(_objects(now)) != _keyed(self.deployment.render(service, values)):
@@ -385,6 +408,8 @@ class Cluster:
             json.dump(change.values, file, ensure_ascii=False)
             file.flush()
             try:
+                if change.status is not None:
+                    self._tidy(service)
                 helm(
                     "upgrade",
                     service.release,
@@ -400,6 +425,8 @@ class Cluster:
                     "5",
                     give_up=crashing,
                 )
+                if change.status is None:
+                    self._tidy(service)
                 return None
             except HelmError as exc:
                 why = [str(exc), *_not_ready(service)]
@@ -410,6 +437,31 @@ class Cluster:
             return "\n".join([*why, "第一次用模板装，没有上一版可退：旧的副本还在，看上面的原因"])
         helm("rollback", service.release, str(good), "--wait", "--timeout", service.wait)
         return "\n".join([*why, f"已经退回上一版（第 {good} 次）"])
+
+    def _untidy(self, service: Service) -> list[str]:
+        """这个服务里要清的 Deployment。"""
+        names = service.spec.get("workloads", {service.name: None})
+        return [name for n in names if (name := f"atlas-{n}") in self.leftovers]
+
+    def _tidy(self, service: Service) -> None:
+        """清掉接管以前留下的字段：线上只留 Helm 清单里写的。
+
+        ★ Helm 只比自己前后两版清单，接管以前就在的字段（多半是环境变量）它看不见，会一直留着。环境
+          变量比配置文件优先；引用的旧 Secret 一删，机器重启后 Pod 就再也起不来。
+          kubectl apply 会对照自己上次的记录，把清单里没有的删掉；清完去掉记录，以后只由 Helm 管。
+        """
+        names = self._untidy(service)
+        if not names:
+            return
+        wanted = [
+            o
+            for o in _objects(helm("get", "manifest", service.release))
+            if o["kind"] == "Deployment" and o["metadata"]["name"] in names
+        ]
+        kubectl("apply", "--filename", "-", text=yaml.safe_dump_all(wanted, allow_unicode=True))
+        for name in names:
+            kubectl("rollout", "status", f"deployment/{name}", "--timeout", service.wait)
+        kubectl("annotate", *(f"deployment/{n}" for n in names), f"{APPLIED}-")
 
     def retire_single_pages(self) -> None:
         """以前一个站点一个 release：合到一个 Pod 以后，新的起来了才删旧的。"""
