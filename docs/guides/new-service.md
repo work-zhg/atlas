@@ -51,7 +51,7 @@ demo/services/demo/
 # __main__.py
 SCHEMA = ServiceSchema(
     Path(__file__).resolve().parent / "migrations",
-    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),   # 公共库自带的表
+    embedded=(atlas_appconfig.SCHEMA, atlas_opsapi.SCHEMA),
 )
 service = Service(
     "demo", settings=get_settings, schema=SCHEMA,
@@ -60,7 +60,7 @@ service = Service(
 
 @service.server()
 def serve() -> Any:
-    from .api.app import create_app   # ★ 在函数里 import：跑迁移不用装载整个应用
+    from .api.app import create_app
     return create_app()
 
 if __name__ == "__main__":
@@ -70,11 +70,13 @@ if __name__ == "__main__":
 ```python
 # settings.py
 class DemoSettings(ServiceSettings):
-    config_name = "demo"                                   # 配置文件 demo.yaml
+    config_name = "demo"
     model_config = SettingsConfigDict(env_prefix="ATLAS_DEMO_")
     http_port: int = 8170
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_demo"
 ```
+
+`create_app` 在函数里 import，跑迁移就不用装载整个应用；`embedded` 是公共库自带的表；`config_name` 对应配置文件 `demo.yaml`。
 
 `create_app()` 里的顺序有讲究，照 [report 的 app.py](../../report/services/report/src/atlas_report/api/app.py)：
 

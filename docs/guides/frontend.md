@@ -33,7 +33,7 @@ const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
 
 - 表格只用 `DataTable`，不直接用 antd 的 `Table`；搜索只用 `SearchInput`；应用里不放自己的主题。〔查〕
 - 放在卡片、抽屉、弹窗里的表格加 `inset`。
-- 会增长的列表用服务端分页。`LOCAL_PAGING` 只给本来就要一次取全的，写明为什么。
+- 会增长的列表用服务端分页。`LOCAL_PAGING` 只给本来就要一次取全的。
 - 工具栏左边先搜索、再筛选，右边放按钮；按状态筛选用 `CountFilter`。
 - 操作列用 `RowActions`：最多两个文字按钮，其余收进「…」，危险操作只放在「…」里。
 - 列宽：没写 `width` 的列最窄约四个字，写了的不会被压窄，放不下时表格自己左右滚动。名字、说明不设成不折行，否则一个长名字就把后面的列挤出屏幕。
@@ -53,9 +53,10 @@ const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
 - 应用的 `src/lib/api.ts`（Agent 平台是 `src/lib/http.ts`）只说自己的接口在哪：`typedHttp<paths, "/v1">(webClient("/report/v1"))`。登录过期、续期重发、CSRF 头、错误格式都在 `@atlas/web-core`，不自己再写，也不在页面里直接 `fetch`。
 - **接口的形状不手写**：`paths` 和各种 `…Out` 从 `@atlas/api-types/<服务>` 来，后端改了跑 `make api-types`，对不上的地方编译时就报错。页面上想用别的名字，在 `src/lib/types.ts` 里 `export type { BoardOut as Board }`。
 - 请求的路径直接写在调用处（`api.get(`/boards/${id}`)`），不先拼进变量：编译器按路径认是哪个接口。
-- 接口里说不清的内容（后端原样存的 JSON）在 `types.ts` 收窄一次，写明是谁写进去的，页面里不到处断言。
+- 接口里说不清的内容（后端原样存的 JSON）在 `types.ts` 收窄一次，页面里不到处断言。
 - 上限、选项、状态名称由后端给，不在前端再写一份。
 - 不在循环里逐个请求；要一批数据就让后端给批量接口。
+- 不写注释，只留工具要读的，见 [backend.md](backend.md) 的「写法」。
 
 ## 页面是静态文件
 

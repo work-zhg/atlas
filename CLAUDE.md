@@ -56,6 +56,7 @@
 10. **langchain / langgraph 只在 `atlas_engine` 里用**，Agent 服务只认 engine 的 contracts 和 runtime。`make arch` 会查。
 11. **密钥、口令、服务器地址不进仓库**（仓库是公开的）。示例和原型里的假密钥用 `demo_`、`sec_` 开头，不用真实厂商的前缀，否则推送会被拦。
 12. **本机 K8s 里已经有 Agent 服务时，不要在宿主机上用同一个库再起一个**：它会接走在跑的任务、参与回收 Pod。只调接口就在 `config/agent.yaml` 里写 `server_role: api`。
+13. **代码里不写注释**，只留两种：工具要读的、接口函数的说明。哪些算见 [backend.md](docs/guides/backend.md) 的「写法」。
 
 ## 常用命令
 
