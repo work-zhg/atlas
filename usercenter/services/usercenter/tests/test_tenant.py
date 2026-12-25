@@ -157,6 +157,11 @@ async def test_open_api_is_scoped_to_the_header_tenant() -> None:
     assert r.status_code == 400 and r.json()["code"] == "MISSING_TENANT"
     tenants = (await dflt.http.get("/open/v1/tenants", headers=h)).json()
     assert {t["code"] for t in tenants} == {"acme"}
+    # 只有「开通了本应用的租户有哪些」不要租户：后台任务问的时候还不知道有谁
+    caller = {"X-Caller-App": "teamflow"}
+    assert (await dflt.http.get("/open/v1/tenants", headers=caller)).json() == tenants
+    r = await dflt.http.get("/open/v1/tenants", headers={"X-Caller-App": "nobody"})
+    assert r.status_code == 403 and r.json()["code"] == "APP_NOT_ALLOWED"
 
     # 数据权限：两个租户的同一个 data_id 互不相干
     await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": "Team", "name": "团队"})

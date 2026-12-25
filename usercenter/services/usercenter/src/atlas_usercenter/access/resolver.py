@@ -100,13 +100,8 @@ class CallerResolver:
           标上 blocked，结果是「无权限」。业务系统不知道租户状态、只认权限：它们问到的是「这个人
           没有权限」，和普通的无权限走同一条路，而不是「用户中心出错了」。
         """
-        code = (request.headers.get("x-caller-app") or "").strip()
-        if not code:
-            raise Unauthorized("MISSING_CALLER_APP", "缺少调用方应用（X-Caller-App）")
+        app = await self.calling_app(request)
         with platform_scope(self.session):
-            app = await self.session.scalar(select(App).where(App.code == code))
-            if app is None or app.status != Status.ACTIVE:
-                raise Forbidden("APP_NOT_ALLOWED", f"应用 {code} 不存在或已停用")
             tenant = await self._tenant_of(request)
             blocked = not tenant.usable()
             if blocked and not read_only:
@@ -114,6 +109,18 @@ class CallerResolver:
             await AppEnablement.on(self.session).require(app, tenant)
         set_tenant(self.session, tenant.uuid)
         return AppCaller(app, tenant, request.headers.get("x-uid") or None, blocked)
+
+    async def calling_app(self, request: Request) -> App:
+        """只认是哪个应用，不要租户：给「开通了本应用的租户有哪些」用，问的时候还不知道要服务哪个租户。
+        ★ 这里不建立租户上下文，用它的接口查不到任何租户内的数据。"""
+        code = (request.headers.get("x-caller-app") or "").strip()
+        if not code:
+            raise Unauthorized("MISSING_CALLER_APP", "缺少调用方应用（X-Caller-App）")
+        with platform_scope(self.session):
+            app = await self.session.scalar(select(App).where(App.code == code))
+        if app is None or app.status != Status.ACTIVE:
+            raise Forbidden("APP_NOT_ALLOWED", f"应用 {code} 不存在或已停用")
+        return app
 
     async def _tenant_of(self, request: Request) -> Tenant:
         """开放接口的租户：X-Tenant-Id → X-Uid 所属租户 → 唯一租户（单租户部署）。

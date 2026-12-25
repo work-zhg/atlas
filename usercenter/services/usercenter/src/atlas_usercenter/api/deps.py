@@ -10,12 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access.app_caller import AppCaller
 from ..access.principal import Principal
 from ..access.resolver import CallerResolver
+from ..db.models import App
 from ..db.session import get_session
 from ..kernel.audit import Actor
 from ..settings import UCSettings, get_settings
 
 __all__ = [
     "CallerDep",
+    "CallingAppDep",
     "OpsDep",
     "Principal",
     "PrincipalDep",
@@ -68,6 +70,14 @@ async def _app_reading(request: Request, resolver: ResolverDep) -> AppCaller:
 CallerDep = Annotated[AppCaller, Depends(_app)]
 #: 只读的权限查询用这个：企业停用、到期时照常回答，结果是「无权限」（caller.blocked）
 ReadCallerDep = Annotated[AppCaller, Depends(_app_reading)]
+
+
+async def _calling_app(request: Request, resolver: ResolverDep) -> App:
+    return await resolver.calling_app(request)
+
+
+#: 只认应用、不要租户：问「有哪些租户」时用
+CallingAppDep = Annotated[App, Depends(_calling_app)]
 
 
 async def _operator(request: Request, settings: SettingsDep, session: SessionDep) -> Actor:

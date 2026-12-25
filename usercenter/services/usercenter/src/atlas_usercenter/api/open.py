@@ -1,7 +1,7 @@
 """开放接口 /open/v1（应用接入设计 §14、权限设计 §16、内网身份传递 §11）。
 
 ★ 内网调用免令牌：调用方应用 = 请求头 X-Caller-App（应用编码），租户 = X-Tenant-Id
-  （缺省按 X-Uid 推，见 access/resolver.py）。网关不转发 /open/*。
+  （缺省按 X-Uid 推，见 access/resolver.py；只有 GET /tenants 不要租户）。网关不转发 /open/*。
 ★ 每个请求都限定在调用方应用：只能看到本应用的角色 / 菜单 / 数据编码、本应用可访问范围内的用户。
 ★ 也限定在租户（租户设计 §09）：别的租户的用户 / 部门 / 数据一律 404。
 ★ 租户停用、到期：只读的权限查询（授权快照、操作码判定、数据权限的 check / type / accessible）
@@ -52,7 +52,7 @@ from ..directory.people import People
 from ..errors import Invalid, NotFound
 from ..kernel.audit import Actor
 from ..states import ManagerSource, Status, TenantStatus, UserType
-from .deps import CallerDep, ReadCallerDep, SessionDep
+from .deps import CallerDep, CallingAppDep, ReadCallerDep, SessionDep
 
 router = APIRouter(prefix="/open/v1", tags=["open"])
 
@@ -260,10 +260,11 @@ class OpenTenantOut(TypedDict):
 
 
 @router.get("/tenants")
-async def tenants(caller: CallerDep, session: SessionDep) -> list[OpenTenantOut]:
+async def tenants(app: CallingAppDep, session: SessionDep) -> list[OpenTenantOut]:
     """开通了本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
     is_system 标出系统租户。
 
+    ★ 不用带租户：后台任务、部署命令就是来问有哪些租户的，手上还没有。
     ★ 只返回开通了**本应用**的；租户内的任何数据都不在这里。
     """
     return [
@@ -275,7 +276,7 @@ async def tenants(caller: CallerDep, session: SessionDep) -> list[OpenTenantOut]
             # 系统租户（运营团队所在的）：业务系统据此判「运营管理员」这类只在系统租户里成立的权限
             "is_system": t.is_system,
         }
-        for t in await AppEnablement.on(session).tenants_of(caller.app)
+        for t in await AppEnablement.on(session).tenants_of(app)
     ]
 
 
