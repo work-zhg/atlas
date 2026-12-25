@@ -88,13 +88,7 @@ class RuntimeRegistry:
 
 
 class SegmentLoader:
-    async def load(
-        self,
-        session: AsyncSession,
-        run: Run,
-        thread: Thread,
-        version: AgentVersion,
-    ) -> Segment:
+    async def spec(self, session: AsyncSession, thread: Thread, version: AgentVersion) -> AgentSpec:
         from ..repositories.agent import AgentRepository
 
         found = await AgentRepository(session).get(thread.agent_uuid)
@@ -103,10 +97,19 @@ class SegmentLoader:
         spec = _spec_from_version(version, slug=slug, name=name)
 
         if thread.subagent_name:
-            spec = spec_for_subagent(spec, thread.subagent_name)
-        elif thread.model and spec.kind == "native":
-            spec = replace(spec, model=replace(spec.model, model=thread.model))
+            return spec_for_subagent(spec, thread.subagent_name)
+        if thread.model and spec.kind == "native":
+            return replace(spec, model=replace(spec.model, model=thread.model))
+        return spec
 
+    async def load(
+        self,
+        session: AsyncSession,
+        run: Run,
+        thread: Thread,
+        version: AgentVersion,
+        spec: AgentSpec,
+    ) -> Segment:
         approval_mode = (
             spec.approval.resolve(run.approval_mode or thread.approval_mode)
             if spec.kind == "native"
@@ -354,13 +357,14 @@ class SegmentExecution:
                 stream_thread_id = thread.stream_thread_id
                 seq_floor = await EventArchive(session).thread_seq_floor(stream_thread_id)
 
+                spec = await self._loader.spec(session, thread, version)
                 recovery: Recovery | None = None
                 if takeover is not None:
                     recovery = await self._continuation.takeover.recover(
-                        session, run, thread, relay, takeover
+                        session, run, thread, relay, takeover, still_running=spec.kind == "cli"
                     )
                     await session.refresh(run)
-                segment = await self._loader.load(session, run, thread, version)
+                segment = await self._loader.load(session, run, thread, version, spec)
                 resumed = recovery.event if recovery is not None else None
                 if recovery is not None:
                     segment = replace(recovery.apply(segment), takeover=takeover)

@@ -2,7 +2,6 @@
 # 按 cli_session attach、从确认点之后补发；CLI 拿到真实输出
 category: eng
 tags: [cli, chaos, takeover, case-HND-01]
-known_defect: "CD3 接管后落库的回答缺接管前流出的段落；CD4 确认点之后已发布的消息接管后重发"
 instruction: |
   请先回复一句「开始了」，然后用 Bash 运行 `sh marks/mark.sh slow 90`（只运行一次，不要放到后台，不要设置 timeout，也不要重复运行）。
   结束后把输出的最后一行写入 done.txt。

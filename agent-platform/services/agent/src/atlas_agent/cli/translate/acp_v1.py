@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
 from atlas_base import utcnow
-from atlas_engine.contracts.events import Answer, EventType, Thinking
+from atlas_engine.contracts.events import Answer, EventType, Thinking, TraceEvent
 from atlas_engine.runtime.translator import preview_args
 
 from .platform_results import PlatformToolResults
@@ -239,7 +239,11 @@ class AnswerBuffer(Answer):
         self._spoke = spoke
         self.failed_tools: dict[str, str] = {}
 
-    def note_failed(self, data: dict[str, Any]) -> None:
+    def has_failed(self, data: Mapping[str, Any]) -> bool:
+        call_id = str(data.get("call_id") or "")
+        return bool(call_id) and call_id in self.failed_tools
+
+    def note_failed(self, data: Mapping[str, Any]) -> None:
         call_id = str(data.get("call_id") or "")
         name = str(data.get("name") or "")
         if name or call_id not in self.failed_tools:
@@ -271,6 +275,21 @@ class CliUpdateTranslator:
         self._tool_seen: dict[str, tuple[str, str]] = {}
         self._tool_args: dict[str, Any] = {}
 
+    def recall(self, events: Iterable[TraceEvent]) -> None:
+        for event in events:
+            match event.type:
+                case EventType.THINKING_DELTA | EventType.THINKING_COMPLETED:
+                    self.thinking.recall(event)
+                case EventType.MESSAGE_DELTA:
+                    self.answer.append(str(event.data.get("text", "")))
+                case EventType.TOOL_STARTED:
+                    self.answer.seal()
+                    self._note_call(event.data)
+                case EventType.TOOL_UPDATED:
+                    self._note_call(event.data)
+                case EventType.TOOL_FAILED:
+                    self.answer.note_failed(event.data)
+
     def update(self, params: Any) -> list[EventIntent]:
         if not isinstance(params, Mapping):
             return []
@@ -286,28 +305,19 @@ class CliUpdateTranslator:
                 data = {**data, "block": self.answer.index}
             elif kind is EventType.TOOL_STARTED:
                 self.answer.seal()
-                self._tool_seen[str(data.get("call_id"))] = (
-                    str(data.get("name") or ""),
-                    str(data.get("args_preview") or ""),
-                )
-                self._tool_args[str(data.get("call_id"))] = data.get("args")
+                self._note_call(data)
             elif kind in (EventType.TOOL_COMPLETED, EventType.TOOL_FAILED):
+                if self.answer.has_failed(data):
+                    continue
+                if kind is EventType.TOOL_FAILED:
+                    self.answer.note_failed(data)
                 if self._redact:
                     data = _redacted(data, self._redact)
                 if kind is EventType.TOOL_COMPLETED and self._platform is not None:
                     data = self._with_platform_artifact(data)
             elif kind is EventType.TOOL_UPDATED:
-                call_id = str(data.get("call_id"))
-                if "args" in data:
-                    self._tool_args[call_id] = data["args"]
-                before = self._tool_seen.get(call_id, ("", ""))
-                after = (
-                    str(data.get("name") or before[0]),
-                    str(data.get("args_preview") or before[1]),
-                )
-                if after == before:
+                if not self._note_call(data):
                     continue
-                self._tool_seen[call_id] = after
             out.append((kind, data))
         return out
 
@@ -334,6 +344,18 @@ class CliUpdateTranslator:
 
     def finish_thinking(self) -> list[EventIntent]:
         return self.thinking.seal(self._clock())
+
+    def _note_call(self, data: Mapping[str, Any]) -> bool:
+        call_id = str(data.get("call_id"))
+        if "args" in data:
+            self._tool_args[call_id] = data["args"]
+        before = self._tool_seen.get(call_id, ("", ""))
+        after = (
+            str(data.get("name") or before[0]),
+            str(data.get("args_preview") or before[1]),
+        )
+        self._tool_seen[call_id] = after
+        return after != before
 
     def _with_platform_artifact(self, data: dict[str, Any]) -> dict[str, Any]:
         assert self._platform is not None

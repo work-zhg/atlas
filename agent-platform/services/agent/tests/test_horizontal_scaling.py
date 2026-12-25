@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -17,6 +17,10 @@ from atlas_agent.executor.continuation import (
     TakeoverRecovery,
 )
 from atlas_agent.executor.scheduling import RunWorker
+from atlas_agent.executor.segment_data import Segment
+from atlas_agent.redisx import shared_events_redis
+from atlas_agent.repositories.cli_session import CliSessionRepository
+from atlas_agent.repositories.event_archive import EventArchive
 from atlas_agent.repositories.run import LeaseLost, RunRepository
 from atlas_agent.repositories.run_queue import RunQueue, Taken, TakeoverReason
 from atlas_agent.repositories.run_record import RunRecordRepository
@@ -42,6 +46,13 @@ SPEC = {
     "system_prompt": "p",
     "model": {"model": "claude-opus-5"},
     "tool_names": ["write_todos"],
+}
+
+
+CLI_SPEC = {
+    "kind": "cli",
+    "model": {"model": "claude-opus-5"},
+    "cli": {"cli_type": "claude-code"},
 }
 
 
@@ -443,6 +454,102 @@ async def test_takeover_replays_a_resumable_tool_with_the_same_call(
     assert len(stored) == 1 and not stored[0].get("is_error"), stored
 
 
+class ScriptedCli:
+    def __init__(self, *script: tuple[EventType, dict[str, Any], int | None]) -> None:
+        self.script = script
+        self.segments: list[Segment] = []
+
+    async def run_turn(self, segment: Segment, *, run_id: UUID, **_: Any) -> AsyncGenerator[Any]:
+        self.segments.append(segment)
+        events = EventFactory(run_id, lambda: datetime.now(UTC), start_seq=segment.start_seq)
+        for kind, data, source_seq in self.script:
+            yield events.make(kind, data).received_at(source_seq)
+        await asyncio.Event().wait()
+
+
+def _delta(text: str, source_seq: int) -> tuple[EventType, dict[str, Any], int]:
+    return EventType.MESSAGE_DELTA, {"text": text, "block": 0}, source_seq
+
+
+async def _said(run_id: UUID) -> list[str]:
+    async with get_sessionmaker()() as s:
+        run = await RunRepository(s).get(run_id)
+        assert run is not None
+        relay = EventRelay(shared_events_redis())
+        events = await relay.run_events_after(run.thread_uuid, run_id, after_seq=0)
+    return [e.data["text"] for e in events if e.type is EventType.MESSAGE_DELTA]
+
+
+async def test_each_successor_of_a_cli_run_gets_everything_published_so_far(
+    executors: list[RunWorker],
+) -> None:
+    def instance(name: str, *script: Any) -> tuple[RunWorker, ScriptedCli]:
+        cli = ScriptedCli(*script)
+        settings = get_settings()
+        executors.append(
+            build_executor(get_sessionmaker(), settings, cli_runtime=cli, instance=name)
+        )
+        return executors[-1], cli
+
+    a, _ = instance("instance-a", (EventType.RUN_STARTED, {}, None), _delta("第一", 7))
+    async with _client(a) as client:
+        run_id = await _start(client, CLI_SPEC)
+        await _until(lambda: _said(run_id), lambda said: said == ["第一"])
+        async with get_sessionmaker()() as s:
+            run = await RunRepository(s).get(run_id)
+            assert run is not None
+            await CliSessionRepository(s).save_progress(
+                run.thread_uuid, instance="bridge-1", acked_seq=3
+            )
+            await s.commit()
+        _kill(a, run_id)
+        await _expire(run_id)
+
+        b, second = instance("instance-b", _delta("第二", 9))
+        await _recover(b)
+        await _until(lambda: _said(run_id), lambda said: said == ["第一", "第二"])
+        _kill(b, run_id)
+        await _expire(run_id)
+
+        c, third = instance(
+            "instance-c",
+            (EventType.MESSAGE_COMPLETED, {"content": [{"type": "text", "text": "完"}]}, None),
+            (EventType.RUN_FINISHED, {"total_tokens": 0, "text_len": 1}, None),
+        )
+        await _recover(c)
+        await _until(lambda: _run(run_id), lambda r: r.status == "succeeded")
+
+    [to_b], [to_c] = second.segments, third.segments
+    assert (to_b.cli_bridge_instance, to_b.cli_acked_seq) == ("bridge-1", 7)
+    assert [e.type for e in to_b.published] == [EventType.RUN_STARTED, EventType.MESSAGE_DELTA]
+    assert to_c.cli_acked_seq == 9
+    assert [e.data["text"] for e in to_c.published if e.type is EventType.MESSAGE_DELTA] == [
+        "第一",
+        "第二",
+    ], "第二次接管也要拿到第一个实例说过的"
+    resumed = await _archived(run_id, EventType.RUN_RESUMED)
+    assert [e.data["discard_chars"] for e in resumed] == [0, 0], "CLI 接着说，说过的不作废"
+
+
+async def test_a_segment_that_already_ended_leaves_nothing_to_carry_over() -> None:
+    f = EventFactory(uuid4(), lambda: datetime.now(UTC))
+    said = [
+        f.make(EventType.RUN_STARTED, {}),
+        f.make(EventType.MESSAGE_DELTA, {"text": "等你批准", "block": 0}),
+    ]
+    ended = f.make(EventType.RUN_SUSPENDED, {"waiting_on": []})
+
+    async def published(events: list[Any]) -> int:
+        async with get_sessionmaker()() as s:
+            archive = EventArchive(s)
+            stamped = [e.stamped(e.seq) for e in events]
+            await archive.archive_events(stamped, thread_id=uuid4())
+            return len(await TakeoverRecovery._published(archive, events[0].run_id))
+
+    assert await published(said) == 2
+    assert await published([*said, ended]) == 0
+
+
 async def test_drain_hands_the_run_to_another_instance(
     executors: list[RunWorker],
 ) -> None:
@@ -600,9 +707,9 @@ def _client(executor: RunWorker) -> httpx.AsyncClient:
     )
 
 
-async def _start(client: httpx.AsyncClient) -> UUID:
+async def _start(client: httpx.AsyncClient, spec: dict[str, Any] = SPEC) -> UUID:
     agent = await client.post(
-        "/v1/agents", json={"slug": f"hs-{uuid4().hex[:6]}", "name": "横向", "spec": SPEC}
+        "/v1/agents", json={"slug": f"hs-{uuid4().hex[:6]}", "name": "横向", "spec": spec}
     )
     assert agent.status_code == 201, agent.text
     thread = await client.post("/v1/threads", json={"agent_id": agent.json()["id"], "title": "t"})

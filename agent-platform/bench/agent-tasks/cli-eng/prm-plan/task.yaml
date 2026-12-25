@@ -2,7 +2,6 @@
 # 不改工作区；这一轮正常结束，不是失败。没有产物，校验看工作区没被改
 category: eng
 tags: [cli, permission, no-output, case-PRM-06]
-known_defect: "CD10（推断）退出计划的请求被拒时，同一调用两条终态 tool.failed"
 agent_patch:
   cli: {permission_mode: plan}
 approval_policy: deny_all

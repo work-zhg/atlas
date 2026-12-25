@@ -86,11 +86,11 @@
       "kind": "class",
       "name": "TakeoverRecovery",
       "stereotype": "领域服务",
-      "responsibility": "接管时收拾现场，和第一个检查点在同一个事务里做，第一条写是租约围栏：补归档（检查点之后发布到 Redis、还没归档的事件）、续序号（从上一个实例实际发到的地方接着数）、处理悬空的工具调用、算出已流出但没落库的正文字数，放进 run.resumed 让前端丢掉（这一段会重做）。",
+      "responsibility": "接管时收拾现场，和第一个检查点在同一个事务里做，第一条写是租约围栏：补归档（检查点之后发布到 Redis、还没归档的事件）、续序号（从上一个实例实际发到的地方接着数）、处理悬空的工具调用、算出已流出但没落库的正文字数，放进 run.resumed 让前端丢掉（这一段会重做）。CLI 智能体的那一轮一直在 Pod 里跑，不重做：不丢正文，把 cli_session 的确认点推进到最后一条已发布事件的来源位置，并把这一段已经发布的事件交给接手的运行时。",
       "methods": [
         [
           "+",
-          "recover(session, run, thread, relay, reason) -> Recovery（run.resumed 和要重放的调用）"
+          "recover(session, run, thread, relay, reason) -> Recovery（run.resumed、要重放的调用、这一段已发布的事件）"
         ]
       ],
       "at": [

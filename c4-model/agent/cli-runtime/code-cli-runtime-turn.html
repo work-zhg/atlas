@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "CliRuntime",
       "stereotype": "应用服务",
-      "responsibility": "CLI 运行时的入口，实现 Run 执行器的 AgentRuntime：让 CLI 智能体跑一轮，不管它在会话 Pod 里还是用户电脑上。顺序固定：检查 CLI 配置 → 解析本轮能力（MCP、模型、凭据）→ 按 cli.placement 交给运行位置确保 bridge 在跑（CliHost.ensure）→ 用返回的地址和能力接上会话 → 开一轮（turnId = run id）→ 收通知：内容交给翻译、权限请求交给权限转发、平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器、render_chart → 图表），界面结果留给翻译补上、取消转成 turn.cancel → 按结果产出终止事件。等人满两分钟、CLI 没有别的动静，而且运行位置允许，就以 run.suspended 结束这一段；有结果后的下一段接回同一轮，不再发 turn.start。和原生运行时一样，不落库、不发布、不管锁。",
+      "responsibility": "CLI 运行时的入口，实现 Run 执行器的 AgentRuntime：让 CLI 智能体跑一轮，不管它在会话 Pod 里还是用户电脑上。顺序固定：检查 CLI 配置 → 解析本轮能力（MCP、模型、凭据）→ 按 cli.placement 交给运行位置确保 bridge 在跑（CliHost.ensure）→ 用返回的地址和能力接上会话 → 开一轮（turnId = run id）→ 收通知：内容交给翻译、权限请求交给权限转发、平台工具的调用（tool.call）按工具名交给提供它的组件（request_takeover → 浏览器、render_chart → 图表），界面结果留给翻译补上、取消转成 turn.cancel → 按结果产出终止事件。等人满两分钟、CLI 没有别的动静，而且运行位置允许，就以 run.suspended 结束这一段；有结果后的下一段接回同一轮，不再发 turn.start。接管时先用已发布的事件恢复翻译、审批提醒和技能记录，接着往下说，不再发一次 run.started。一条通知翻出的最后一个事件带上通知的序号，接手的实例凭它知道从哪一条接着收。和原生运行时一样，不落库、不发布、不管锁。",
       "methods": [
         [
           "+",

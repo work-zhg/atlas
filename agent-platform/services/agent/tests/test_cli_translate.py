@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from itertools import count
+from typing import Any
+from uuid import uuid4
+
+import pytest
 from atlas_agent.cli.outcome import TurnOutcome
 from atlas_agent.cli.translate.acp_v1 import (
     AnswerBuffer,
@@ -7,7 +13,7 @@ from atlas_agent.cli.translate.acp_v1 import (
     StopMapping,
     UpdateMapping,
 )
-from atlas_engine.contracts.events import EventType
+from atlas_engine.contracts.events import EventFactory, EventType, TraceEvent
 
 
 def _one(payload: dict) -> tuple[EventType, dict]:
@@ -334,8 +340,6 @@ def test_translator_accumulates_the_answer_in_blocks() -> None:
 
 
 def test_translator_blocks_and_times_the_thinking_like_native() -> None:
-    from datetime import UTC, datetime, timedelta
-
     ticks = iter(datetime(2026, 12, 14, tzinfo=UTC) + timedelta(seconds=n) for n in range(100))
     t = CliUpdateTranslator(clock=lambda: next(ticks))
 
@@ -360,6 +364,61 @@ def test_translator_blocks_and_times_the_thinking_like_native() -> None:
     assert ended[0] == (EventType.THINKING_COMPLETED, ended[0][1])
     assert ended[0][1]["block"] == 2
     assert t.answer.text == "结论"
+
+
+def _note(kind: str, **fields: Any) -> dict[str, Any]:
+    return {"update": {"sessionUpdate": kind, **fields}}
+
+
+def _said(kind: str, text: str) -> dict[str, Any]:
+    return _note(kind, content={"text": text})
+
+
+NOTES = [
+    _said("agent_thought_chunk", "先看"),
+    _said("agent_thought_chunk", "目录"),
+    _said("agent_message_chunk", "我去"),
+    _said("agent_message_chunk", "看看"),
+    _note("tool_call", toolCallId="t1", title="Read"),
+    _note("tool_call_update", toolCallId="t1", title="Read a.txt"),
+    _note("tool_call_update", toolCallId="t1", title="Read a.txt"),
+    _note("tool_call_update", toolCallId="t1", status="failed"),
+    _said("agent_thought_chunk", "读不了"),
+    _said("agent_message_chunk", "换个"),
+    _said("agent_message_chunk", "办法"),
+    _note("tool_call", toolCallId="t2", title="Bash"),
+    _note("tool_call_update", toolCallId="t2", status="completed"),
+    _said("agent_message_chunk", "好了"),
+]
+
+
+def _translate(
+    notes: list[dict[str, Any]], published: list[TraceEvent]
+) -> tuple[list[TraceEvent], CliUpdateTranslator]:
+    ticks = (datetime(2026, 12, 25, tzinfo=UTC) + timedelta(seconds=n) for n in count())
+    factory = EventFactory(uuid4(), lambda: next(ticks), start_seq=len(published))
+    translator = CliUpdateTranslator(clock=lambda: next(ticks))
+    translator.recall(published)
+    return [
+        factory.make(kind, data) for note in notes for kind, data in translator.update(note)
+    ], translator
+
+
+def _shown(events: list[TraceEvent]) -> list[tuple[EventType, dict[str, Any]]]:
+    return [
+        (e.type, {k: v for k, v in e.data.items() if k not in ("duration_ms", "redacted")})
+        for e in events
+    ]
+
+
+@pytest.mark.parametrize("cut", range(len(NOTES) + 1))
+def test_a_translator_that_takes_over_anywhere_goes_on_as_if_nothing_happened(cut: int) -> None:
+    whole, uninterrupted = _translate(NOTES, [])
+    before, _ = _translate(NOTES[:cut], [])
+    after, successor = _translate(NOTES[cut:], before)
+    assert _shown(before + after) == _shown(whole)
+    assert successor.answer.content() == uninterrupted.answer.content()
+    assert successor.answer.failed_tools == uninterrupted.answer.failed_tools
 
 
 def test_cancelled_turn_with_usage_does_not_crash_and_carries_the_model() -> None:

@@ -121,9 +121,9 @@
     {
       "id": "gov",
       "kind": "class",
-      "name": "RunBudgetMiddleware · ToolGovernorMiddleware",
+      "name": "RunBudgetMiddleware · ToolGovernorMiddleware · MalformedCallMiddleware",
       "stereotype": "策略",
-      "responsibility": "运行限制在图里拦。RunBudgetMiddleware：步数、token 上限（一次模型调用算一步，在模型调用前拦）；ToolGovernorMiddleware：工具并发上限、同一工具连续失败 3 次熔断、本轮下发的私钥在结果里打码（在工具调用时）。编辑器里能填的限制都必须真的生效，配了不生效比没有这个选项更糟。",
+      "responsibility": "运行限制在图里拦。RunBudgetMiddleware：步数、token 上限（一次模型调用算一步，在模型调用前拦）；ToolGovernorMiddleware：工具并发上限、同一工具连续失败 3 次熔断、本轮下发的私钥在结果里打码（在工具调用时）。编辑器里能填的限制都必须真的生效，配了不生效比没有这个选项更糟。MalformedCallMiddleware（槽位 ①，最外层）：模型写坏了工具参数（不是合法的 JSON）时，把它当成一次失败的工具调用还给模型：说清楚第几个字符错了，让它重写，这一轮不中断。这个调用和它的结果照常进消息、照常落库，两边总是成对。不用审批、不占并发、不计入熔断。整条回复是写到输出上限被截断的，不在这里处理，按「没写完」报给用户。",
       "attributes": [
         [
           "+",
@@ -146,6 +146,10 @@
         [
           "+",
           "awrap_tool_call(req, handler)（ToolGovernorMiddleware）"
+        ],
+        [
+          "+",
+          "awrap_model_call · awrap_tool_call（MalformedCall：坏调用不执行，回错误结果）"
         ]
       ],
       "at": [
@@ -377,7 +381,7 @@
       "from": "surface",
       "to": "gov",
       "type": "uses",
-      "description": "creates（槽位 ⑥）"
+      "description": "creates（槽位 ①、⑥）"
     },
     {
       "from": "surface",

@@ -2,7 +2,6 @@
 # 拒绝原因作为 tool.failed 回到事件流；CLI 换办法完成
 category: eng
 tags: [cli, permission, case-PRM-03]
-known_defect: "CD10 被拒的调用有两条终态 tool.failed（平台挡下时发一条，CLI 随后的终态又一条）"
 agent_patch:
   cli: {permission_mode: manual}
 approval_policy: deny_first

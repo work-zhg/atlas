@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 from uuid import UUID
@@ -18,6 +18,7 @@ from atlas_agent.executor.segment_data import Segment
 from ..approval import ApprovalService
 from ..db.models import Run, Thread
 from ..redisx import shared_events_redis
+from ..repositories.cli_session import CliSessionRepository
 from ..repositories.continuation import ContinuationQueries
 from ..repositories.event_archive import EventArchive
 from ..repositories.run import SUSPENDED_STATUSES, RunRepository
@@ -26,7 +27,7 @@ from ..repositories.run_record import RunRecordRepository
 from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..settings import Settings
-from ..stream.relay import EventRelay
+from ..stream.relay import EventRelay, event_from_row
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class DanglingCallPolicy:
 class Recovery:
     event: TraceEvent
     replays: tuple[str, ...] = ()
+    published: tuple[TraceEvent, ...] = ()
 
     def apply(self, segment: Segment) -> Segment:
         waits = dict(segment.waiting_on)
@@ -55,7 +57,13 @@ class Recovery:
             if call_id not in waits:
                 waits[call_id] = {"reason": "replay", "token": call_id}
                 decisions[call_id] = {"status": "replay"}
-        return replace(segment, start_seq=self.event.seq, waiting_on=waits, decisions=decisions)
+        return replace(
+            segment,
+            start_seq=self.event.seq,
+            waiting_on=waits,
+            decisions=decisions,
+            published=self.published,
+        )
 
 
 class WaitBarrier:
@@ -92,6 +100,8 @@ class TakeoverRecovery:
         thread: Thread,
         relay: EventRelay,
         takeover: str,
+        *,
+        still_running: bool = False,
     ) -> Recovery:
         archive = EventArchive(session)
         stream_thread_id = thread.stream_thread_id
@@ -104,6 +114,12 @@ class TakeoverRecovery:
         await archive.archive_events(
             [e for e in lost if e.thread_seq not in archived], thread_id=stream_thread_id
         )
+        published: tuple[TraceEvent, ...] = ()
+        if still_running:
+            published = await self._published(archive, run.run_uuid)
+            await CliSessionRepository(session).advance(
+                thread.thread_uuid, acked_seq=self.received_upto(lost)
+            )
         context = await ThreadContextRepository(session).get(thread.thread_uuid)
         rows = await RunRepository(session).history(
             thread.thread_uuid, after=context.summary_upto if context is not None else None
@@ -122,16 +138,37 @@ class TakeoverRecovery:
         if replays:
             logger.info("run %s 接管：%d 个工具调用用同一个调用重放", run.run_uuid, len(replays))
         base_depth = run.depth
+        redone = [] if still_running else lost
         event = EventFactory(run.run_uuid, utcnow, start_seq=top, base_depth=base_depth).make(
             EventType.RUN_RESUMED,
             {
                 "reason": takeover,
-                "discard_chars": self.discarded_chars(lost, base_depth),
-                "discard_thinking": self.discarded_thinking(lost, base_depth),
+                "discard_chars": self.discarded_chars(redone, base_depth),
+                "discard_thinking": self.discarded_thinking(redone, base_depth),
                 "takeovers": run.takeovers,
             },
         )
-        return Recovery(event=event, replays=tuple(replays))
+        return Recovery(event=event, replays=tuple(replays), published=published)
+
+    @staticmethod
+    async def _published(archive: EventArchive, run_id: UUID) -> tuple[TraceEvent, ...]:
+        events = tuple(
+            event_from_row(
+                run_id=row.run_uuid,
+                seq=row.seq,
+                thread_seq=row.thread_seq,
+                ts=row.ts,
+                type_=row.type,
+                depth=row.depth,
+                data=row.data,
+            )
+            for row in await archive.archived_since_start(run_id)
+        )
+        return () if any(e.ends_segment for e in events) else events
+
+    @staticmethod
+    def received_upto(events: Iterable[TraceEvent]) -> int:
+        return max((e.source_seq or 0 for e in events), default=0)
 
     @staticmethod
     def discarded_chars(events: list[TraceEvent], depth: int) -> int:

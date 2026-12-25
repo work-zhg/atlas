@@ -23,6 +23,11 @@ class CliSessionRepository:
         row = await self._row(thread_id)
         row.bridge_instance, row.acked_seq = instance[:64], acked_seq
 
+    async def advance(self, thread_id: UUID, *, acked_seq: int) -> None:
+        row = await self.get(thread_id)
+        if row is not None:
+            row.acked_seq = max(row.acked_seq, acked_seq)
+
     async def _row(self, thread_id: UUID) -> CliSession:
         row = await self.get(thread_id)
         if row is None:

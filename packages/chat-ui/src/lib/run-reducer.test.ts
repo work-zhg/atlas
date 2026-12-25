@@ -152,6 +152,36 @@ describe("思考（thinking.delta / thinking.completed）", () => {
     expect(s.timeline.some((t) => t.kind === "thinking" && t.block === 1)).toBe(false);
   });
 
+  it("CLI 智能体被接管：没有新的 run.started，说过的接着往下写，不重复", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "message.delta", { text: "我去看看", block: 0 }),
+      at(2, "tool.started", { call_id: "c1", name: "Bash", args: {} }),
+      at(3, "message.delta", { text: "结论", block: 1 }),
+      at(4, "run.resumed", { reason: "expired", discard_chars: 0, discard_thinking: 0, takeovers: 1 }),
+      at(5, "message.delta", { text: "是这样", block: 1 }),
+      at(6, "message.completed", {
+        content: [
+          { type: "text", text: "我去看看" },
+          { type: "text", text: "结论是这样" },
+        ],
+      }),
+      at(7, "run.finished", {}),
+    );
+    expect(s.blocks).toEqual(["我去看看", "结论是这样"]);
+    expect(s.text).toBe("我去看看结论是这样");
+    expect(s.status).toBe("succeeded");
+  });
+
+  it("工具失败的原因写在结果里时也留下来", () => {
+    const s = run(
+      at(0, "run.started"),
+      at(1, "tool.started", { call_id: "c1", name: "search", args: {} }),
+      at(2, "tool.failed", { call_id: "c1", name: "search", result_preview: "参数不是合法的 JSON" }),
+    );
+    expect(s.toolCalls[0]).toMatchObject({ status: "error", resultPreview: "参数不是合法的 JSON" });
+  });
+
   it("子智能体的思考进它自己的状态，不进主轮次", () => {
     const started = at(0, "run.started");
     const sub: AnyTraceEvent = { ...at(2, "thinking.delta", { text: "子的", block: 0 }, "sub1"), depth: 1 };

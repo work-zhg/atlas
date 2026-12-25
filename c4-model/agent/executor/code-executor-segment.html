@@ -61,7 +61,11 @@
       "methods": [
         [
           "+",
-          "load(run_uuid) -> Segment | None"
+          "load(session, run, thread, version, spec) -> Segment"
+        ],
+        [
+          "+",
+          "spec(session, thread, version) -> AgentSpec"
         ]
       ],
       "at": [
@@ -188,6 +192,10 @@
         [
           "+",
           "archived_events(run_id, *, after_seq) -> list[RunEvent]"
+        ],
+        [
+          "+",
+          "archived_since_start(run_id) -> list[RunEvent]（这一段从 run.started 起）"
         ],
         [
           "+",

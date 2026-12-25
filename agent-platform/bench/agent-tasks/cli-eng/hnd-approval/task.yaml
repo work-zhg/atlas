@@ -2,7 +2,6 @@
 # （审批 id 由 run 和调用派生），批准后继续，命令只执行一次
 category: eng
 tags: [cli, chaos, takeover, permission, case-HND-03]
-known_defect: "CD6 接管后 approval.required 再发一次（接手实例的权限转发不记得已经发过）"
 agent_patch:
   cli: {permission_mode: manual}
 approval_policy: delay:30

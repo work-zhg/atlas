@@ -26,6 +26,19 @@ class EventArchive:
         )
         return list((await self._session.execute(stmt)).scalars())
 
+    async def archived_since_start(self, run_id: UUID) -> list[RunEvent]:
+        started = (
+            select(func.max(RunEvent.seq))
+            .where(RunEvent.run_uuid == run_id, RunEvent.type == EventType.RUN_STARTED.value)
+            .scalar_subquery()
+        )
+        stmt = (
+            select(RunEvent)
+            .where(RunEvent.run_uuid == run_id, RunEvent.seq >= started)
+            .order_by(RunEvent.seq)
+        )
+        return list((await self._session.execute(stmt)).scalars())
+
     async def archived_run_trace(self, run_id: UUID, *, limit: int = 5_000) -> list[RunEvent]:
         children = select(Run.run_uuid).where(
             (Run.parent_run_uuid == run_id) | (Run.root_run_uuid == run_id)

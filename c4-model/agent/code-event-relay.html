@@ -130,11 +130,11 @@
       "kind": "class",
       "name": "StreamEntry",
       "stereotype": "值对象",
-      "responsibility": "流里的一条：run 内序号、会话序号、类型和整条事件。读取时按会话序号过滤，和归档段用同一个游标接上，不认 Redis 的条目 id。",
+      "responsibility": "流里的一条：run 内序号、会话序号、类型和整条事件。CLI 智能体的事件另记它来自 bridge 的第几条消息（source_seq），只给接管用，不在事件正文里，前端看不到。读取时按会话序号过滤，和归档段用同一个游标接上，不认 Redis 的条目 id。",
       "attributes": [
         [
           "+",
-          "seq · thread_seq · type · payload"
+          "seq · thread_seq · type · payload · source_seq"
         ]
       ],
       "at": [

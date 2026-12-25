@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol
 from uuid import UUID, uuid4
@@ -116,6 +116,7 @@ class DenialReporter:
                 "status": "error",
                 "result": reason,
                 "result_preview": reason,
+                "error": reason,
             },
         )
 
@@ -154,6 +155,7 @@ class PermissionDesk:
         *,
         run_id: UUID | None = None,
         awaiting: Callable[[], Awaitable[None]] | None = None,
+        announced: Iterable[str] = (),
     ) -> None:
         self._approvals = approvals
         self._waiter = DecisionWaiter(approvals)
@@ -162,6 +164,7 @@ class PermissionDesk:
         self._awaiting = awaiting
         self._pending: dict[Any, _Pending] = {}
         self._approval_ids: dict[Any, str] = {}
+        self._announced = set(announced)
         self._tasks: set[asyncio.Task[Any]] = set()
 
     def waits(self) -> list[dict[str, str]]:
@@ -178,7 +181,6 @@ class PermissionDesk:
         name, call_id, tool_call = ask.tool_name, ask.call_id, ask.tool_call
         if name in _READ_ONLY_PLATFORM_TOOLS and OptionPolicy.allow_once(ask):
             return OptionPolicy.pick("approved", ask)
-        resent = ask_id in self._approval_ids
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
         pending = _Pending(approval_id, call_id)
         self._pending[ask_id] = pending
@@ -187,17 +189,15 @@ class PermissionDesk:
                 approval_id=approval_id, tool_name=name, args=tool_call, tool_call_id=call_id
             )
             await self._sync_awaiting()
-            if state == "pending" and not resent:
-                self._emit(
-                    EventType.APPROVAL_REQUIRED,
+            if state == "pending":
+                self._announce(
                     {
                         "approval_id": approval_id,
                         "tool_name": name,
                         "args": tool_call,
                         "reason": "CLI 请求执行该工具的权限",
-                    },
+                    }
                 )
-            if state == "pending":
                 pending.waiting = True
                 state = await self._waiter.wait(approval_id, pending.withdrawn)
                 pending.waiting = False
@@ -227,7 +227,6 @@ class PermissionDesk:
             return {"content": f"参数不合法，请按说明修正后重新调用：{reason}", "isError": True}
         ask_id = current_request_id()
         call_id = str(params.get("callId") or "") or None
-        resent = ask_id in self._approval_ids
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
         pending = _Pending(approval_id, call_id)
         self._pending[ask_id] = pending
@@ -243,9 +242,8 @@ class PermissionDesk:
                 reason=ask.reason,
             )
             await self._sync_awaiting()
-            if state == "pending" and not resent:
-                self._emit(
-                    EventType.APPROVAL_REQUIRED,
+            if state == "pending":
+                self._announce(
                     {
                         "approval_id": approval_id,
                         "tool_name": REQUEST_TAKEOVER,
@@ -255,9 +253,8 @@ class PermissionDesk:
                         "approval_kind": "takeover",
                         "source": "browser",
                         "accepts_feedback": True,
-                    },
+                    }
                 )
-            if state == "pending":
                 pending.waiting = True
                 state = await self._waiter.wait(approval_id, pending.withdrawn)
                 pending.waiting = False
@@ -284,6 +281,12 @@ class PermissionDesk:
             settled["login"] = login
         self._emit(EventType.TAKEOVER_SETTLED, settled)
         return {"content": text, "isError": error}
+
+    def _announce(self, required: dict[str, Any]) -> None:
+        if required["approval_id"] in self._announced:
+            return
+        self._announced.add(required["approval_id"])
+        self._emit(EventType.APPROVAL_REQUIRED, required)
 
     def _approval_id(self, call_id: str | None) -> str:
         if self._run_id is not None and call_id:
