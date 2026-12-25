@@ -312,7 +312,8 @@ async def rt() -> AsyncIterator[Any]:
     # 和生产一样经公共库的客户端：它没有的命令，测试里也用不了
     redis_runtime = RedisRuntime(RedisConfig(url=TEST_REDIS, service="knowledge"))
     redis = redis_runtime.commands
-    async for key in redis.scan_iter("kb:*"):
+    # 清上一条测试留下的键：线上的账号没有 SCAN，只有这里用原生客户端
+    async for key in redis_runtime.commands.raw.scan_iter("kb:*"):
         await redis.delete(key)
 
     registry = ModelHub()
