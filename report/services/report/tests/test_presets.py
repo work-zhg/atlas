@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import yaml
 from atlas_report.connections import DbError
+from atlas_report.dashboards import MINUTE_PRESETS
 from atlas_report.presets import BOARDS, HOST_CONTAINER, PresetBoard
 from atlas_report.presets.host_container import DISK_LINE, MEMORY_LINE
 from atlas_tenancy import TenantScope
@@ -123,6 +124,22 @@ async def test_every_chart_gets_data(env: Env, prom: FakePrometheus) -> None:
         out = (await env.http.post("/v1/query", json=body, headers=env.as_(env.wang))).json()
         assert out["ok"], (c["title"], out)
         assert out["result"]["rows"], c["title"]
+
+
+@pytest.mark.parametrize("span", MINUTE_PRESETS)
+async def test_top_five_really_draws_five(env: Env, prom: FakePrometheus, span: str) -> None:
+    """标题写着「最高的 5 个」，看多久都得是 5 条：看得久格子多，曾经被默认的 1000 行截成 3 条。"""
+    prom.lines = [({"service": f"s{i}"}, lambda _, v=i: v / 10) for i in range(8)]
+    await install(env)
+    d = await board(env)
+    (when,) = [f["filter_uuid"] for f in d["filters"] if f["kind"] == "time"]
+    # 逐个：有「最高几个」的图各取一次数
+    for c in [c for c in d["charts"] if c["query"]["top"] and len(c["query"]["dims"]) == 2]:
+        body = {"dashboard": d["dashboard_uuid"], "chart": c["chart_uuid"], "filters": {when: span}}
+        out = (await env.http.post("/v1/query", json=body, headers=env.as_(env.wang))).json()
+        names = {r[1] for r in out["result"]["rows"]}
+        assert names == {"s3", "s4", "s5", "s6", "s7"}, (c["title"], names)
+        assert out["result"]["truncated"] is False
 
 
 def test_lines_match_base_alerts() -> None:

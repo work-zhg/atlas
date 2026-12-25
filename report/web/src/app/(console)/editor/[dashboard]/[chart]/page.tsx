@@ -570,11 +570,14 @@ function SlotsColumn({
           ]),
         ]}
       />
-      <div className="rp-row" style={{ marginTop: 8 }}>
-        <span className="rp-sm">最多取</span>
-        <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
-        <span className="rp-sm">行</span>
-      </div>
+      {/* 指标库按时间画的，有几行看范围多长，不由人定 */}
+      {!(ds?.source === "promql" && parts.dims.some((c) => c === ds.time_field)) && (
+        <div className="rp-row" style={{ marginTop: 8 }}>
+          <span className="rp-sm">最多取</span>
+          <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
+          <span className="rp-sm">行</span>
+        </div>
+      )}
       {ds?.source === "promql" && (
         <div className="rp-row" style={{ marginTop: 8 }}>
           <span className="rp-sm">只看最高的</span>
