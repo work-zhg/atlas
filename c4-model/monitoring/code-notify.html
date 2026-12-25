@@ -33,7 +33,7 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "通知",
   "package": "atlas_monitoring.notify",
-  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n只管业务告警。基础告警由 Alertmanager 直接发，不经过这里。",
+  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n只管业务告警。基础告警由 Alertmanager 直接发，不经过这里。\n\n收的人有三种：群机器人、邮箱、个人。群机器人和邮件直接发；个人交给消息服务，由它按手机号找到人、逐人给结果。",
   "elements": [
     {
       "id": "job",
@@ -70,6 +70,10 @@
         [
           "+",
           "渠道的增改、发送测试"
+        ],
+        [
+          "+",
+          "通知机器人、找员工"
         ]
       ]
     },
@@ -156,7 +160,7 @@
         ],
         [
           "+",
-          "status · attempts · next_try_at"
+          "status · attempts · round · next_try_at"
         ]
       ],
       "responsibility": "一条要发的消息，存着发完、没发成的都在。也是通知记录。"
@@ -208,9 +212,13 @@
         [
           "+",
           "addresses · fixed · failures"
+        ],
+        [
+          "+",
+          "platform · people"
         ]
       ],
-      "responsibility": "一个群机器人或几个邮箱。"
+      "responsibility": "一个群机器人、几个邮箱，或者几个人。"
     },
     {
       "id": "snd",
@@ -224,7 +232,7 @@
       "methods": [
         [
           "+",
-          "send(channel, message)"
+          "send(channel, message, key)"
         ]
       ],
       "responsibility": "把一条消息送到一个渠道。"
@@ -241,10 +249,10 @@
       "methods": [
         [
           "+",
-          "send(channel, message)"
+          "send(channel, message, key)"
         ]
       ],
-      "responsibility": "发到飞书、钉钉、企业微信的机器人，或者发邮件。只认这三家的 https 地址，防止拿它去访问内网。"
+      "responsibility": "发到飞书、钉钉、企业微信的机器人，或者发邮件。只认这三家的 https 地址，防止拿它去访问内网。发给个人的交给消息服务，再问它逐人的结果；key 不变就不会重发。"
     },
     {
       "id": "al",
@@ -298,6 +306,70 @@
         [
           "+",
           "加密、解密"
+        ]
+      ]
+    },
+    {
+      "id": "ms",
+      "kind": "class",
+      "name": "MessengerService",
+      "at": [
+        6.0,
+        1.2
+      ],
+      "stereotype": "防腐层",
+      "source": "notify/messenger.py",
+      "methods": [
+        [
+          "+",
+          "views() · put(channel, credential) · delete(channel)"
+        ],
+        [
+          "+",
+          "notify(channel, key, uids, message)"
+        ],
+        [
+          "+",
+          "results(key) -> 逐人结果"
+        ],
+        [
+          "+",
+          "search(q) · people(uids)"
+        ]
+      ],
+      "responsibility": "和消息服务、用户中心打交道：管通知机器人、按人发、找员工。都以平台自己的企业的身份调。"
+    },
+    {
+      "id": "msg",
+      "kind": "class",
+      "name": "消息服务",
+      "at": [
+        8.0,
+        0.4
+      ],
+      "source": "HTTP 接口",
+      "external": true,
+      "methods": [
+        [
+          "+",
+          "机器人、按人发通知、查结果"
+        ]
+      ]
+    },
+    {
+      "id": "uc",
+      "kind": "class",
+      "name": "UserCenterClient",
+      "at": [
+        8.0,
+        2.6
+      ],
+      "source": "atlas_ucclient",
+      "external": true,
+      "methods": [
+        [
+          "+",
+          "平台自己的企业、员工"
         ]
       ]
     }
@@ -365,6 +437,21 @@
       "from": "cs",
       "to": "kms",
       "description": "解密地址"
+    },
+    {
+      "from": "cs",
+      "to": "ms",
+      "description": "发给个人"
+    },
+    {
+      "from": "ms",
+      "to": "msg",
+      "description": "调用"
+    },
+    {
+      "from": "ms",
+      "to": "uc",
+      "description": "选人"
     }
   ],
   "capabilities": [
@@ -391,6 +478,12 @@
       "entry": "create / update / test",
       "callers": "管理接口（Owner）",
       "description": "被配置用着的删不掉"
+    },
+    {
+      "name": "管通知机器人",
+      "entry": "MessengerService.put / delete",
+      "callers": "管理接口（Owner）",
+      "description": "每个渠道一个；被通知渠道用着的删不掉"
     }
   ],
   "decisions": [
@@ -409,6 +502,14 @@
     {
       "decision": "通知自己去读告警，告警不来叫它",
       "reason": "「隔多久再提醒」本来就要定时看一遍；只留这一条路，不会有「叫了但没存下」。"
+    },
+    {
+      "decision": "个人通知经消息服务，群机器人和邮件仍直接发",
+      "reason": "按手机号找人、分批、重试消息服务都有；群和邮件不依赖它，它停了照样发得出去。"
+    },
+    {
+      "decision": "还在发的过半分钟再问，不算没发出去",
+      "reason": "消息服务自己会重试；编号不变，再交一次也不会发两遍。人点「重发」才换编号。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键，接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护。",
@@ -488,6 +589,11 @@
           "description": "试了几次"
         },
         {
+          "name": "round",
+          "type": "integer",
+          "description": "第几次重发：人点「重发」加一，交给消息服务的编号跟着换"
+        },
+        {
           "name": "next_try_at",
           "type": "timestamptz",
           "description": "下次什么时候发；在发的时候是租约到几点"
@@ -538,7 +644,7 @@
       "name": "mon_channel",
       "description": "一个通知渠道（聚合根 Channel）。",
       "at": [
-        1.4,
+        2.4,
         0
       ],
       "columns": [
@@ -564,7 +670,7 @@
         {
           "name": "kind",
           "type": "text",
-          "description": "bot / mail"
+          "description": "bot / mail / person"
         },
         {
           "name": "bot_format",
@@ -587,6 +693,17 @@
           "name": "addresses",
           "type": "jsonb",
           "description": "收件地址"
+        },
+        {
+          "name": "platform",
+          "type": "text",
+          "nullable": true,
+          "description": "个人：用哪个渠道，如 dingtalk"
+        },
+        {
+          "name": "people",
+          "type": "jsonb",
+          "description": "个人：员工编号和姓名"
         },
         {
           "name": "fixed",
@@ -626,8 +743,8 @@
       "name": "mon_delivery",
       "description": "一个告警对象通知过谁（实体 Delivery）。",
       "at": [
-        2.8,
-        0
+        1.2,
+        1.7
       ],
       "columns": [
         {
@@ -692,6 +809,45 @@
           ],
           "unique": true,
           "description": "同一次告警、同一个收的人只有一行"
+        }
+      ]
+    },
+    {
+      "name": "mon_messenger",
+      "description": "监控告警在一个渠道里的机器人（Messenger）。",
+      "at": [
+        2.4,
+        2.0
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "default": "自增",
+          "description": "库内主键"
+        },
+        {
+          "name": "bot_uuid",
+          "type": "uuid",
+          "key": "UK",
+          "description": "在消息服务里的编号"
+        },
+        {
+          "name": "channel",
+          "type": "text",
+          "key": "UK",
+          "description": "哪个渠道，如 dingtalk"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "description": "记下的时间"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "description": "每次保存时刷新"
         }
       ]
     }

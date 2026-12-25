@@ -14,6 +14,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from ..auth.uc import UCClient
+from ..bots.conversation import BotConversations
+from ..bots.jobs import BotConversationsJob, BotInboxCleanupJob
 from ..browser.component import BrowserComponent
 from ..capacity import CapacityService
 from ..cli.runtime import CliRuntime
@@ -84,6 +86,14 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     notices.start()
     jobs: JobScheduler = app.state.jobs
     register_jobs(jobs, executor, settings)
+    if executes and settings.message_url:
+        conversations = BotConversations(
+            get_sessionmaker(), settings, app.state.uc, executor, memory
+        )
+        jobs.register(
+            BotConversationsJob(get_sessionmaker(), conversations), scope="instance", every=1.0
+        )
+        jobs.register(BotInboxCleanupJob(get_sessionmaker()), scope="instance", every=3600.0)
     jobs.start()
     watch_jobs(jobs)
 

@@ -676,6 +676,32 @@ class Settings(ServiceSettings):
     coderepo_timeout_s: float = param(
         15.0, name="coderepo.timeout_s", description="调代码仓库的超时（秒）", gt=0
     )
+    message_url: str = param(
+        "",
+        name="message.url",
+        description="消息服务的集群内地址。空 = 没接入：智能体页面不显示「机器人」",
+        restart=True,
+    )
+    message_timeout_s: float = param(
+        20.0,
+        name="message.timeout_s",
+        gt=0,
+        description="调消息服务的超时（秒）：建机器人时它要去问渠道，会慢一点",
+    )
+    web_base_url: str = param(
+        "",
+        name="web.base_url",
+        description=(
+            "Atlas 页面的对外地址（如 https://atlas.example.com/atlas-ui）。机器人里遇到要批准的操作时，"
+            "用它拼出对话的链接；空 = 只说「去网页上处理」，不带链接"
+        ),
+    )
+    bot_idle_hours: int = param(
+        24,
+        name="bot.idle_hours",
+        ge=1,
+        description="在机器人里多久没说话（小时），再说话就开一段新对话",
+    )
     device_gateway_url: str = param(
         "",
         name="device.gateway_url",

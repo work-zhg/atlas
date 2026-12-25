@@ -1101,3 +1101,67 @@ class KeyRegistration(TenantOwned, Base, TimestampMixin):
 
     def delete_pending(self, reason: str) -> None:
         self.state, self.error = "delete_pending", reason[:256]
+
+
+class AgentBot(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "agent_bot"
+
+    id: Mapped[int] = _pk()
+    bot_uuid: Mapped[UUID] = _logical_key()
+    agent_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_by_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("bot_uuid", name="uk_agent_bot_uuid"),
+        UniqueConstraint("agent_uuid", "channel", name="uk_agent_bot_channel"),
+    )
+
+
+class BotConversation(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "bot_conversation"
+
+    id: Mapped[int] = _pk()
+    conversation_uuid: Mapped[UUID] = _logical_key()
+    chat_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    chat_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    uid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    thread_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    run_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    last_run_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    batch_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    asking: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
+    told: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
+    last_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+    __table_args__ = (
+        UniqueConstraint("conversation_uuid", name="uk_bot_conversation_uuid"),
+        UniqueConstraint("chat_uuid", name="uk_bot_conversation_chat"),
+        Index("ix_bot_conversation_next", "next_at"),
+        Index("ix_bot_conversation_lease", "lease_until"),
+    )
+
+
+class BotInbox(TenantOwned, Base):
+    __tablename__ = "bot_inbox"
+
+    id: Mapped[int] = _pk()
+    inbox_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    chat_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    uid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    sender_name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    skipped: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
+    batch_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    handled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("inbox_uuid", name="uk_bot_inbox_uuid"),
+        Index("ix_bot_inbox_chat", "chat_uuid", "handled_at"),
+        Index("ix_bot_inbox_handled", "handled_at"),
+    )

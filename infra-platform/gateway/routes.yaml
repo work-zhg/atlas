@@ -111,6 +111,7 @@ services:
   - {name: teamflow-ops-ui, kind: ui}
   - {name: coderepo-ops-ui, kind: ui}
   - {name: report-ops-ui, kind: ui}
+  - {name: message-ops-ui, kind: ui}
   - {name: dataplatform-ops-ui, kind: ui}
   - {name: devicegw-ops-ui, kind: ui}
   - {name: monitoring-ops-ui, kind: ui}
@@ -147,6 +148,13 @@ services:
     routes:
       - {subpath: /v1/}
   - {name: report-ui, kind: ui}
+
+  # ── 消息服务（c4-model/message/container.html）：页面用的只有 /v1/。接入系统在集群内直接调它，不走网关
+  - name: message
+    kind: api
+    routes:
+      - {subpath: /v1/}
+  - {name: message-ui, kind: ui}
 
   # ── 技能应用、知识库：上传大文件
   - {name: skill, kind: api, legacy_names: [skill-api], proxy: UPLOAD}

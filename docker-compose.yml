@@ -211,6 +211,21 @@ services:
         psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_dataplatform"
     restart: "no"
 
+  # 消息服务（atlas-message）的库：同一实例上的独立 database，同款幂等写法。
+  # 机器人的凭据是 KMS 密文；收发的正文只留几天（系统参数 retention.content_days）
+  message-init-db:
+    image: postgres:16-alpine
+    container_name: atlas-message-initdb
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        psql "postgresql://atlas:atlas@postgres:5432/atlas"
+        -tc "SELECT 1 FROM pg_database WHERE datname='atlas_message'" | grep -q 1 ||
+        psql "postgresql://atlas:atlas@postgres:5432/atlas" -c "CREATE DATABASE atlas_message"
+    restart: "no"
+
   # 监控告警平台（atlas-monitoring）的库：同一实例上的独立 database，同款幂等写法。
   monitoring-init-db:
     image: postgres:16-alpine

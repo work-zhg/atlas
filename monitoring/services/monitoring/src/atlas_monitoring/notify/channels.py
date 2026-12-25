@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from atlas_base import uuid7
 from atlas_kmsclient import KmsClient, KmsError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -12,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from ..configs import ConfigService, Message
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound, Unavailable
+from .messenger import MessengerService
 from .model import Channel, ChannelKind
 from .senders import Sender, SendFailed, bot_format_of
 
@@ -19,6 +21,7 @@ __all__ = ["OPS_CHANNEL", "ChannelIn", "ChannelService"]
 
 OPS_CHANNEL = "运维群"
 MAX_ADDRESSES = 20
+MAX_PEOPLE = 100
 _ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+\Z")
 
 
@@ -28,6 +31,8 @@ class ChannelIn:
     kind: ChannelKind
     url: str | None = None
     addresses: list[str] = field(default_factory=list)
+    platform: str | None = None
+    people: list[str] = field(default_factory=list)
 
 
 class ChannelService:
@@ -37,6 +42,7 @@ class ChannelService:
         kms: KmsClient,
         sender: Sender,
         configs: ConfigService,
+        messengers: MessengerService,
         *,
         kms_key: str,
     ) -> None:
@@ -44,6 +50,7 @@ class ChannelService:
         self._kms = kms
         self._sender = sender
         self._configs = configs
+        self._messengers = messengers
         self._kms_key = kms_key
 
     async def ensure_fixed(self) -> None:
@@ -87,7 +94,7 @@ class ChannelService:
         row = await self._get(channel_uuid)
         try:
             text = f"{who} 在监控告警平台上点了「发送测试」，收到就说明配好了。"
-            await self._sender.send(row, Message("【测试】通知渠道", text))
+            await self._sender.send(row, Message("【测试】通知渠道", text), f"test:{uuid7()}")
         except SendFailed as exc:
             return exc.reason
         return None
@@ -112,6 +119,8 @@ class ChannelService:
         row.name = name
         if data.kind is ChannelKind.MAIL:
             row.addresses = _addresses(data.addresses)
+        elif data.kind is ChannelKind.PERSON:
+            await self._fill_people(row, data)
         elif data.url:
             url = data.url.strip()
             found = bot_format_of(url)
@@ -124,6 +133,23 @@ class ChannelService:
             except KmsError as exc:
                 raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后再保存") from exc
             row.bot_format, row.url_hint = found.value, f"…{url[-4:]}"
+
+    async def _fill_people(self, row: Channel, data: ChannelIn) -> None:
+        platform = data.platform or row.platform or ""
+        if not platform:
+            raise Invalid("CHANNEL_INVALID", "请选择用哪个渠道通知")
+        uids = list(dict.fromkeys(data.people))
+        if not uids:
+            raise Invalid("CHANNEL_INVALID", "请选择要通知的人")
+        if len(uids) > MAX_PEOPLE:
+            raise Invalid("CHANNEL_INVALID", f"最多 {MAX_PEOPLE} 个人，再多请用群机器人")
+        await self._messengers.ready(platform)
+        found = await self._messengers.people(uids)
+        held = {p["uid"]: p["name"] for p in row.people or ()}
+        if gone := [held.get(u, u) for u in uids if u not in found]:
+            raise Invalid("CHANNEL_INVALID", f"不在用户中心里，或已停用：{'、'.join(gone[:3])}")
+        row.platform = platform
+        row.people = [{"uid": u, "name": found[u].name} for u in uids]
 
     async def _store(self, row: Channel) -> Channel:
         try:

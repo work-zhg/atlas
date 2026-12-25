@@ -22,7 +22,14 @@ from .metrics import (
     SnapshotBoard,
     StarRocksDb,
 )
-from .notify import ChannelSender, ChannelService, NotifyJob, NotifyService, Sender
+from .notify import (
+    ChannelSender,
+    ChannelService,
+    MessengerService,
+    NotifyJob,
+    NotifyService,
+    Sender,
+)
 from .ops import CleanupJob
 from .params import CONFIG_KEYS
 from .release import (
@@ -62,6 +69,7 @@ class Monitoring:
     releases: ReleaseService
     alerts: AlertService
     channels: ChannelService
+    messengers: MessengerService
     notify: NotifyService
     config: AppConfig
     jobs: JobScheduler
@@ -80,6 +88,7 @@ class Monitoring:
         checker: RuleChecker | None = None,
         store: RuleStore | None = None,
         sender: Sender | None = None,
+        messengers: MessengerService | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> Monitoring:
         sessions = sessions or get_sessionmaker()
@@ -92,7 +101,8 @@ class Monitoring:
         store = store or ConfigMapStore(
             settings.rules_namespace, settings.rules_configmap, settings.rules_file
         )
-        sender = sender or ChannelSender(settings, kms)
+        messengers = messengers or MessengerService(sessions, settings)
+        sender = sender or ChannelSender(settings, kms, messengers)
         metrics = MetricStore(sessions, clock)
         runner = QueryRunner(analytics, prometheus)
         configs = ConfigService(sessions, runner, metrics, settings)
@@ -126,7 +136,10 @@ class Monitoring:
                 alertmanager=alertmanager,
                 clock=clock,
             ),
-            channels=ChannelService(sessions, kms, sender, configs, kms_key=settings.kms_key),
+            channels=ChannelService(
+                sessions, kms, sender, configs, messengers, kms_key=settings.kms_key
+            ),
+            messengers=messengers,
             notify=NotifyService(
                 sessions, configs=configs, sender=sender, settings=settings, clock=clock
             ),
@@ -138,6 +151,7 @@ class Monitoring:
     async def aclose(self) -> None:
         await self.jobs.stop()
         await self.sender.aclose()
+        await self.messengers.aclose()
         await self.store.aclose()
         await self.alertmanager.aclose()
         await self.prometheus.aclose()

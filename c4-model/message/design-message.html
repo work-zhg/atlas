@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>消息服务设计</title>
+<style>
+  body { margin: 0; background: #fff; color: #333; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1280px; padding: 24px 32px 64px; }
+  h1 { margin: 8px 0 12px; font-size: 22px; font-weight: 600; color: #222; }
+  h2 { margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e3e3e3; font-size: 17px; font-weight: 600; color: #222; }
+  h3 { margin: 28px 0 8px; font-size: 15px; font-weight: 600; color: #333; }
+  p { max-width: 1100px; margin: 0 0 8px; font-size: 14px; line-height: 1.8; }
+  p.lead { padding: 10px 14px; border-left: 3px solid #1168bd; background: #f4f8fc; }
+  code { padding: 0 3px; background: #f6f8fa; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  a { color: #1168bd; }
+  table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+  th, td { padding: 6px 10px; border: 1px solid #e3e3e3; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  ol.steps { margin: 8px 0 0; padding: 0; list-style: none; }
+  ol.steps li { position: relative; margin: 0 0 6px; padding-left: 30px; font-size: 14px; line-height: 1.7; }
+  ol.steps li .n { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #d9480f; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+  svg { display: block; max-width: 100%; height: auto; margin: 8px 0 4px; }
+  svg text { font-size: 12px; fill: #444; } svg .s { font-size: 11px; fill: #666; } svg .b { font-weight: 700; fill: #222; } svg .h { font-weight: 700; fill: #d9480f; }
+  svg .k { fill: #fff; stroke: #1168bd; stroke-width: 1.5; } svg .g { fill: #f6f6f6; stroke: #bbb; stroke-width: 1.2; } svg .o { fill: #fff6f0; stroke: #d9480f; stroke-width: 1.5; }
+  svg .y { fill: #eef7ee; stroke: #2f9e44; stroke-width: 1.5; } svg .f { fill: none; stroke: #1168bd; stroke-width: 1.3; stroke-dasharray: 6 4; }
+  svg .ln { fill: none; stroke: #555; stroke-width: 1.5; } svg .ld { fill: none; stroke: #999; stroke-width: 1.4; stroke-dasharray: 5 4; } svg .lr { fill: none; stroke: #d9480f; stroke-width: 1.8; }
+  p.cap { color: #888; font-size: 13px; } .fig { max-width: 1180px; } tr.hl td { background: #fff6f0; }
+</style>
+</head>
+<body>
+<main>
+<svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
+<h1>消息服务设计：上层只管说什么，渠道的事都在这里</h1>
+<p class="lead">一句话：<b>各系统用同一套接口创建机器人、发消息、收消息；渠道怎么连、怎么发、限多少，只有消息服务知道。它像公司的收发室：登记、寄出、送达，不拆信，也不替人回信。</b></p>
+<p>这一页是 C4 图的总入口。规矩、分期、验收见 <a href="../../agent-platform/doc/design/message-channel-design.html" target="_blank" rel="noopener">消息渠道方案设计</a>，页面见 <a href="../../agent-platform/doc/prototype/message.html" target="_blank" rel="noopener">消息服务原型</a>。<b>已经实现的是钉钉：智能体在里面对话，监控告警按人发通知</b>；还没做的列在下面，图上标「还没有实现」。图和代码由 <code>make c4</code> 核对。</p>
+
+<h2>原理 1　一份代码，两种进程</h2>
+<p>和渠道之间的连接一直开着，断一下就可能丢消息；网页接口却经常改、经常重启。所以拆成两种进程：接口进程只把事情存下来，连接进程守着连接，做收、投递、发这些慢活。</p>
+<div class="fig">
+<svg viewBox="0 0 1180 250" width="100%" role="img" aria-label="一条消息经过两种进程">
+<rect x="20" y="30" width="190" height="60" rx="8" class="g"/><text x="115.0" y="56" text-anchor="middle" class="b">接入系统</text><text x="115.0" y="75" text-anchor="middle" class="s">Agent 平台等</text>
+<rect x="330" y="30" width="210" height="60" rx="8" class="k"/><text x="435.0" y="56" text-anchor="middle" class="b">接口进程</text><text x="435.0" y="75" text-anchor="middle" class="s">存下就答</text>
+<rect x="330" y="165" width="210" height="60" rx="8" class="k"/><text x="435.0" y="191" text-anchor="middle" class="b">连接进程</text><text x="435.0" y="210" text-anchor="middle" class="s">守连接、收、投递、发</text>
+<rect x="660" y="95" width="190" height="60" rx="8" class="k"/><text x="755.0" y="121" text-anchor="middle" class="b">消息库</text><text x="755.0" y="140" text-anchor="middle" class="s">每一步都先存</text>
+<rect x="965" y="165" width="195" height="60" rx="8" class="y"/><text x="1062.5" y="191" text-anchor="middle" class="b">钉钉</text><text x="1062.5" y="210" text-anchor="middle" class="s"></text>
+<path class="ln" d="M210 60H324" marker-end="url(#ar)"/><text x="267" y="50" text-anchor="middle" class="s">① 发消息</text>
+<path class="ln" d="M540 60H755V89" marker-end="url(#ar)"/><text x="650" y="50" text-anchor="middle" class="s">② 存</text>
+<path class="ln" d="M755 155V180H546" marker-end="url(#ar)"/><text x="650" y="172" text-anchor="middle" class="s">③ 领走</text>
+<path class="ln" d="M540 212H959" marker-end="url(#ar)"/><text x="750" y="204" text-anchor="middle" class="s">④ 发；收到的也从这里进来</text>
+<path class="ln" d="M330 195H115V96" marker-end="url(#ar)"/><text x="210" y="187" text-anchor="middle" class="s">⑤ 投递收到的</text>
+</svg>
+</div>
+<p class="cap">图 1　两种进程不直接说话，中间只有库。哪一边重启，另一边都不受影响</p>
+
+<h2>原理 2　先存，再做下一步</h2>
+<p>收到的先存原文再回执，要投递的、要发的都先存再送。进程随时会停，存着的由别的副本接着做。代价是偶尔送两遍，所以每条都带一个不变的编号，收的一方按编号去重。</p>
+
+<h2>原理 3　渠道的差别收在适配里</h2>
+<p>每个渠道交一份说明（名称、要填的凭据、添加步骤、一条多长）和一个适配（怎么验、怎么连、怎么收、怎么发）。页面和收发的代码只看说明，不问「是不是钉钉」。加一个渠道，多一个适配，别处不改。</p>
+
+<h2>智能体这一侧</h2>
+<p>哪个智能体用哪个机器人、几句话合成一轮、换新对话、提问和审批怎么回，都是 Agent 平台的事，见 <a href="../agent/bots/code-bots.html" target="_blank" rel="noopener">Agent 平台 · 机器人</a>。</p>
+
+<h2>几条容易违反的规矩</h2>
+<table>
+  <tr><th>规矩</th><th>这里怎么做</th><th>图</th></tr>
+  <tr><td>循环里不逐个查库、调接口</td><td>发消息、查结果、查机器人都给批量接口。投递、发送只能一条一条来的，每批有上限，代码里写明理由</td><td><a href="code-outbound.html" target="_blank" rel="noopener">发送</a></td></tr>
+  <tr><td>每张业务表继承 TenantOwned</td><td>9 张表都带企业。后台任务先进入那个企业再处理</td><td><a href="code-bots.html" target="_blank" rel="noopener">机器人</a></td></tr>
+  <tr><td>接口按功能分，不按调用方分</td><td>系统和页面调同一套，能看到哪些由身份决定</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+  <tr><td>内网不用服务令牌</td><td>认 X-Caller-App；API 网关会改写它，外面冒充不了</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+  <tr><td>企业状态只归用户中心</td><td>不存、不判断企业停没停用</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
+  <tr><td>不设到点结束的超时</td><td>投递 5 秒是等「收下了」，不是等处理完；智能体跑多久都行</td><td><a href="dynamic/dynamic-receive.html" target="_blank" rel="noopener">说一句话，得到回答</a></td></tr>
+  <tr><td>口令只存密文</td><td>凭据经 KMS；日志不记凭据，也不记谁说了什么</td><td><a href="code-bots.html" target="_blank" rel="noopener">机器人</a></td></tr>
+</table>
+
+<h2>全部的图</h2>
+<h3>结构</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="system-context.html" target="_blank" rel="noopener">系统上下文</a></td><td>谁用它，它靠谁</td></tr>
+  <tr><td><a href="container.html" target="_blank" rel="noopener">容器</a></td><td>两种进程、一个前端、两种存储，各用什么协议</td></tr>
+  <tr><td><a href="component-server.html" target="_blank" rel="noopener">组件：接口进程</a></td><td>收下请求以后交给谁</td></tr>
+  <tr><td><a href="component-connector.html" target="_blank" rel="noopener">组件：连接进程</a></td><td>收、投递、发各经过哪几步</td></tr>
+</table>
+<h3>代码，一个领域一张</h3>
+<table>
+  <tr><th>图</th><th>看什么</th><th>表</th></tr>
+  <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>七个领域谁依赖谁</td><td>—</td></tr>
+  <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>系统和人怎么分开认</td><td>—</td></tr>
+  <tr><td><a href="code-channels.html" target="_blank" rel="noopener">渠道</a></td><td>渠道的说明、钉钉的适配</td><td>—</td></tr>
+  <tr><td><a href="code-bots.html" target="_blank" rel="noopener">机器人</a></td><td>创建、换凭据、停用</td><td>msg_bot</td></tr>
+  <tr><td><a href="code-accounts.html" target="_blank" rel="noopener">渠道账号</a></td><td>这个编号是哪个员工</td><td>msg_account</td></tr>
+  <tr><td><a href="code-inbound.html" target="_blank" rel="noopener">接收</a></td><td>守连接，收到怎么处理</td><td>msg_chat、msg_inbound</td></tr>
+  <tr><td><a href="code-delivery.html" target="_blank" rel="noopener">投递</a></td><td>送到所属系统，重试</td><td>msg_delivery</td></tr>
+  <tr><td><a href="code-outbound.html" target="_blank" rel="noopener">发送</a></td><td>拆分、发送、按人发通知、查结果</td><td>msg_outbound、msg_send、msg_recipient、msg_match</td></tr>
+</table>
+<h3>时序</h3>
+<table>
+  <tr><th>图</th><th>看什么</th></tr>
+  <tr><td><a href="dynamic/dynamic-create-bot.html" target="_blank" rel="noopener">给智能体添加一个机器人</a></td><td>权限在接入系统判，凭据只在消息服务存密文</td></tr>
+  <tr><td><a href="dynamic/dynamic-receive.html" target="_blank" rel="noopener">说一句话，得到回答</a></td><td>收和答是两件事，中间不等</td></tr>
+  <tr><td><a href="dynamic/dynamic-notify.html" target="_blank" rel="noopener">一条告警通知到两个人</a></td><td>按手机号找到人，逐人给结果</td></tr>
+  <tr><td><a href="dynamic/dynamic-verify.html" target="_blank" rel="noopener">验证自己的渠道账号</a></td><td>先说的那句话不用再说一遍</td></tr>
+  <tr><td><a href="dynamic/dynamic-base-alert.html" target="_blank" rel="noopener">数据库坏了，基础告警照样发到群</a></td><td>应急的路，和报平安。还没有实现</td></tr>
+</table>
+
+<h2>还没做的</h2>
+<table>
+  <tr><th>方案里有</th><th>现在</th></tr>
+  <tr><td>企业微信</td><td>没有适配。它一个机器人只认一条连接，要先做「连接归哪个副本」</td></tr>
+  <tr><td>扫码创建</td><td>只能填凭据</td></tr>
+  <tr><td>群机器人、基础告警直发</td><td>没有。监控告警的群通知仍由它直接发；AI TeamFlow 还没接</td></tr>
+  <tr><td>选渠道、发送额度</td><td>通知由调用方指定用哪个机器人；没有额度，不限次数</td></tr>
+  <tr><td>图片、文件</td><td>收到时说明暂时只能看文字；语音用钉钉转好的文字</td></tr>
+  <tr><td>用真实的钉钉企业验证</td><td>没做过，测试用的是替身</td></tr>
+</table>
+</main>
+</body>
+</html>

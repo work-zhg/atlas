@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlas_tenancy import TenantScope, parse_tenant
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from ..bots import BotEvent, receive
 from ..deps import RedisDep, SessionDep, SettingsDep
 from ..device.registry import DeviceService
-from ..errors import InvalidPairingCode, Unauthorized
+from ..errors import Forbidden, InvalidPairingCode, Unauthorized
 
 router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
 
@@ -48,3 +50,15 @@ async def authenticate_device(
     if identity is None:
         raise Unauthorized("设备令牌无效或设备已吊销")
     return JSONResponse(identity.to_json())
+
+
+@router.post("/bots/events", status_code=204)
+async def bot_event(body: BotEvent, session: SessionDep, request: Request) -> None:
+    """存下就答：消息服务只等 5 秒，没答就会再送。处理在定时任务里（bots/jobs.py）。"""
+    if request.headers.get("x-caller-app") != "message":
+        raise Forbidden("只有消息服务能调这个接口")
+    tenant = parse_tenant(request.headers.get("x-tenant-id"))
+    if tenant is None:
+        raise Unauthorized("请求头里要写 X-Tenant-Id")
+    TenantScope.bind(tenant)
+    await receive(session, body)

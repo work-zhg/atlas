@@ -1,4 +1,4 @@
-from atlas_engine.kernel.middleware.ask_user import resolve_answers
+from atlas_engine.kernel.middleware.ask_user import OTHER_MAX_CHARS, resolve_answers
 from atlas_engine.kernel.middleware.auto_judge import Instruction, JudgeSetup
 from atlas_engine.kernel.middleware.takeover import (
     TAKEOVER_DESCRIPTION,
@@ -12,6 +12,7 @@ from atlas_engine.runtime.models import Completion, build_chat_model, complete
 from atlas_engine.runtime.summarize import Summarizer
 
 __all__ = [
+    "OTHER_MAX_CHARS",
     "TAKEOVER_DESCRIPTION",
     "Capabilities",
     "Completion",

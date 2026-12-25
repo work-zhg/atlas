@@ -154,6 +154,20 @@ async def test_ids_that_are_not_uuids_do_not_spoil_the_batch() -> None:
     assert asked == [[a, gone]]
 
 
+async def test_phones_leave_out_whoever_the_user_center_does() -> None:
+    a, b, gone = (str(uuid4()) for _ in range(3))
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.url.path == "/open/v1/users/phones"
+        assert json.loads(req.content)["ids"] == [a, b, gone]
+        return httpx.Response(
+            200, json=[{"id": a, "phone": "13800000001"}, {"id": b, "phone": None}]
+        )
+
+    found = await client(handler).phones([a, b, gone, "system"])
+    assert found == {a: "13800000001", b: None}
+
+
 async def test_grants_are_written_in_one_transaction() -> None:
     bodies: list[dict[str, Any]] = []
 

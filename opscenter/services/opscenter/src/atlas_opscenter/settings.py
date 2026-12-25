@@ -46,6 +46,7 @@ class OpsSettings(ServiceSettings):
     teamflow_url: str = _address("teamflow", "AI TeamFlow", 8040)
     coderepo_url: str = _address("coderepo", "代码仓库", 8120)
     report_url: str = _address("report", "报表平台", 8130)
+    message_url: str = _address("message", "消息服务", 8170)
     dataplatform_url: str = _address("dataplatform", "数据平台", None)
     devicegw_url: str = _address("devicegw", "设备网关", 8095)
     monitoring_url: str = _address("monitoring", "监控告警", None)

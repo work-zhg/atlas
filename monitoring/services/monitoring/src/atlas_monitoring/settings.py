@@ -166,6 +166,22 @@ class MonitoringSettings(ServiceSettings):
         name="notify.page_url",
         description="页面的完整地址，如 https://example.com/monitoring-ops-ui；写进消息里，留空不写",
     )
+    message_url: str = param(
+        "",
+        name="message.base_url",
+        description="消息服务的地址（只在集群内）：发给个人时经它发。留空 = 只能发群机器人和邮件",
+    )
+    uc_base_url: str = param(
+        "http://127.0.0.1:8030",
+        name="uc.base_url",
+        description="用户中心的地址（只在集群内）：选要通知的人",
+    )
+    uc_app_code: str = param(
+        "monitoring",
+        name="uc.app_code",
+        restart=True,
+        description="本应用在用户中心的编码：调用户中心、消息服务时 X-Caller-App 写它",
+    )
     history_keep_days: int = param(
         180, name="history.keep_days", ge=30, description="告警历史、通知记录留多少天"
     )

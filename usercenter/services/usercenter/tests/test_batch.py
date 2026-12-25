@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from atlas_usercenter.db.models import DataAcl, DataObject, DataType, Dept, User
 from atlas_usercenter.db.session import get_engine, get_sessionmaker
-from atlas_usercenter.kernel.tenancy import set_tenant
+from atlas_usercenter.kernel.tenancy import platform_scope, set_tenant
 from sqlalchemy import event, select
 from uc_testkit import Client, OpsClient, admin_client, make_app, make_dept, make_user, root_id
 
@@ -229,8 +229,6 @@ async def test_batch_writes_all_or_nothing() -> None:
 
 async def _seed(owner: str, n: int, code: str, *, start: int = 0) -> None:
     async with get_sessionmaker()() as s:
-        from atlas_usercenter.kernel.tenancy import platform_scope
-
         with platform_scope(s):
             user = (await s.scalars(select(User).where(User.uuid == UUID(owner)))).one()
         set_tenant(s, user.tenant_uuid)
@@ -341,3 +339,25 @@ async def test_query_count_does_not_grow_with_rows() -> None:
 
 def _fixed(app_id: str, admin: str) -> set[str]:
     return {"/api/v1/data-type-acl", "/api/v1/apps", f"/api/v1/users/{admin}/apps"}
+
+
+async def test_phones_only_for_listed_apps() -> None:
+    c = await admin_client()
+    root = await root_id(c)
+    chen, _ = await make_user(c, "chen.yun", root)
+    zhao, _ = await make_user(c, "zhao", root)
+    gone, _ = await make_user(c, "gone", root)
+    async with get_sessionmaker()() as s, s.begin():
+        with platform_scope(s):
+            people = {str(u.uuid): u for u in await s.scalars(select(User))}
+        set_tenant(s, people[chen].tenant_uuid)
+        people[chen].phone = "13800000001"
+        people[gone].phone, people[gone].status = "13800000002", "disabled"
+    await make_app("Atlas", "atlas")
+    await make_app("消息服务", "message")
+    body = {"ids": [chen, zhao, gone, str(uuid4())]}
+    r = await c.http.post("/open/v1/users/phones", json=body, headers=H)
+    assert (r.status_code, r.json()["code"]) == (403, "PHONE_NOT_ALLOWED")
+    r = await c.http.post("/open/v1/users/phones", json=body, headers={"X-Caller-App": "message"})
+    assert {p["id"]: p["phone"] for p in r.json()} == {chen: "13800000001", zhao: None}
+    await c.close()

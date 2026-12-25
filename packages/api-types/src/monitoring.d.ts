@@ -1074,6 +1074,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ops/v1/monitoring/messengers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 各个渠道里用来给个人发通知的机器人；open=false 是没有接入消息服务。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MessengersOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/monitoring/messengers/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 添加这个渠道的机器人，已经有的更换凭据。凭据只交给消息服务，本服务不存。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    channel: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MessengerBody"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    channel: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/monitoring/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按姓名、账号找平台自己企业里的员工，最多 20 个。 */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PeopleOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/alerts": {
         parameters: {
             query?: never;
@@ -1183,9 +1316,11 @@ export interface components {
             kind: components["schemas"]["ChannelKind"];
             url?: string | null;
             addresses?: string[];
+            platform?: string | null;
+            people?: string[];
         };
         /** @enum {string} */
-        ChannelKind: "bot" | "mail";
+        ChannelKind: "bot" | "mail" | "person";
         ChannelOut: {
             /** Format: uuid */
             channel_uuid: string;
@@ -1194,6 +1329,8 @@ export interface components {
             bot_format: components["schemas"]["BotFormat"] | null;
             url_hint: string;
             addresses: string[];
+            platform: string | null;
+            people: components["schemas"]["PersonOut"][];
             fixed: boolean;
             last_sent_at: string | null;
             failures: number;
@@ -1311,6 +1448,11 @@ export interface components {
             column: string;
             name?: string;
         };
+        FoundPersonOut: {
+            uid: string;
+            name: string;
+            account: string;
+        };
         HookAlertIn: {
             /** @enum {string} */
             status: "firing" | "resolved";
@@ -1392,6 +1534,29 @@ export interface components {
             data: components["schemas"]["MessageOut"][];
             total: number;
         };
+        MessengerBody: {
+            credential: {
+                [key: string]: string;
+            };
+        };
+        MessengerField: {
+            code: string;
+            label: string;
+            secret: boolean;
+        };
+        MessengerOut: {
+            channel: string;
+            channel_name: string;
+            fields: components["schemas"]["MessengerField"][];
+            steps: string[];
+            added: boolean;
+            status: string | null;
+            reason: string | null;
+        };
+        MessengersOut: {
+            open: boolean;
+            data: components["schemas"]["MessengerOut"][];
+        };
         PastAlert: {
             /** Format: uuid */
             alert_uuid: string;
@@ -1409,6 +1574,13 @@ export interface components {
         PastAlertsOut: {
             data: components["schemas"]["PastAlert"][];
             total: number;
+        };
+        PeopleOut: {
+            data: components["schemas"]["FoundPersonOut"][];
+        };
+        PersonOut: {
+            uid: string;
+            name: string;
         };
         PreviewColumn: {
             name: string;
@@ -1585,6 +1757,7 @@ export type Definition = components['schemas']['Definition'];
 export type DefinitionInput = components['schemas']['DefinitionInput'];
 export type Dimension = components['schemas']['Dimension'];
 export type DimensionInput = components['schemas']['DimensionInput'];
+export type FoundPersonOut = components['schemas']['FoundPersonOut'];
 export type HookAlertIn = components['schemas']['HookAlertIn'];
 export type HookIn = components['schemas']['HookIn'];
 export type Hours = components['schemas']['Hours'];
@@ -1595,8 +1768,14 @@ export type Level = components['schemas']['Level'];
 export type MessageOut = components['schemas']['MessageOut'];
 export type MessageStatus = components['schemas']['MessageStatus'];
 export type MessagesOut = components['schemas']['MessagesOut'];
+export type MessengerBody = components['schemas']['MessengerBody'];
+export type MessengerField = components['schemas']['MessengerField'];
+export type MessengerOut = components['schemas']['MessengerOut'];
+export type MessengersOut = components['schemas']['MessengersOut'];
 export type PastAlert = components['schemas']['PastAlert'];
 export type PastAlertsOut = components['schemas']['PastAlertsOut'];
+export type PeopleOut = components['schemas']['PeopleOut'];
+export type PersonOut = components['schemas']['PersonOut'];
 export type PreviewColumn = components['schemas']['PreviewColumn'];
 export type PreviewIn = components['schemas']['PreviewIn'];
 export type PreviewOut = components['schemas']['PreviewOut'];

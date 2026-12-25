@@ -18,7 +18,7 @@ from atlas_monitoring.db.session import Sessions
 from atlas_monitoring.errors import Invalid, Unavailable
 from atlas_monitoring.metrics import CollectJob, PrometheusClient, QueryResult
 from atlas_monitoring.metrics.analytics import check_sql, to_result
-from atlas_monitoring.notify import Channel, NotifyJob, SendFailed
+from atlas_monitoring.notify import Channel, MessengerService, NotifyJob, SendFailed
 from atlas_monitoring.settings import MonitoringSettings
 from atlas_monitoring.wiring import Monitoring
 
@@ -166,13 +166,96 @@ class FakeSender:
     def __init__(self) -> None:
         self.sent: list[tuple[str, Message]] = []
         self.fail: SendFailed | None = None
+        self.keys: list[str] = []
 
-    async def send(self, channel: Channel, message: Message) -> None:
+    async def send(self, channel: Channel, message: Message, key: str) -> None:
+        self.keys.append(key)
         if self.fail:
             raise self.fail
         self.sent.append((channel.name, message))
 
     async def aclose(self) -> None: ...
+
+
+COMPANY = "00000000-0000-0000-0000-0000000c0001"
+LI, WANG, GONE = (f"00000000-0000-0000-0000-0000000d000{n}" for n in (1, 2, 3))
+
+
+class FakeMessage:
+    def __init__(self) -> None:
+        self.bots: dict[str, dict[str, Any]] = {}
+        self.credentials: list[dict[str, str]] = []
+        self.notices: dict[str, dict[str, Any]] = {}
+        self.outcomes: dict[str, tuple[str, str | None]] = {}
+        self.unfinished = 0
+        self.refuse: tuple[int, str] | None = None
+        self.down = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("refused")
+        assert request.headers["x-caller-app"] == "monitoring"
+        assert request.headers["x-tenant-id"] == COMPANY
+        body = json.loads(request.content) if request.content else {}
+        path = request.url.path.removeprefix("/v1")
+        if self.refuse and path != "/channels":
+            status, message = self.refuse
+            return httpx.Response(status, json={"code": "X", "message": message})
+        match request.method, path:
+            case "GET", "/channels":
+                fields = [{"code": "client_secret", "label": "Client Secret", "secret": True}]
+                ding = {"code": "dingtalk", "name": "钉钉", "fields": fields, "steps": ["建应用"]}
+                return httpx.Response(200, json=[ding])
+            case "POST", "/bots":
+                bot = {"id": body["id"], "status": "ready", "reason": None}
+                self.bots[body["id"]] = bot
+                self.credentials.append(body["credential"])
+                return httpx.Response(201, json=bot)
+            case "POST", "/bots/batch":
+                found = [self.bots[i] for i in body["ids"] if i in self.bots]
+                return httpx.Response(200, json=found)
+            case "PUT", _:
+                self.credentials.append(body["credential"])
+                return httpx.Response(200, json=self.bots[path.split("/")[2]])
+            case "DELETE", _:
+                gone = self.bots.pop(path.split("/")[2], None)
+                return httpx.Response(204 if gone else 404, json=None if gone else {"code": "X"})
+            case "POST", "/notices":
+                for n in body["notices"]:
+                    self.notices.setdefault(n["id"], n)
+                return httpx.Response(202, json={"accepted": 1})
+            case "POST", "/notices/batch":
+                self.unfinished -= 1
+                wait = self.unfinished >= 0
+                out = [
+                    {"id": i, "people": [self._person(u, wait) for u in self.notices[i]["to"]]}
+                    for i in body["ids"]
+                ]
+                return httpx.Response(200, json=out)
+        raise AssertionError(f"没想到会调 {request.method} {path}")
+
+    def _person(self, uid: str, wait: bool) -> dict[str, Any]:
+        status, reason = ("queued", None) if wait else self.outcomes.get(uid, ("sent", None))
+        return {"uid": uid, "status": status, "reason": reason}
+
+
+def usercenter(request: httpx.Request) -> httpx.Response:
+    assert request.headers["x-caller-app"] == "monitoring"
+    path = request.url.path.removeprefix("/open/v1")
+    if path == "/tenants":
+        other = {"id": LI, "is_system": False}
+        return httpx.Response(200, json=[other, {"id": COMPANY, "is_system": True}])
+    assert request.headers["x-tenant-id"] == COMPANY
+    people = [
+        {"id": LI, "name": "小李", "account": "li", "status": "active"},
+        {"id": WANG, "name": "小王", "account": "wang", "status": "active"},
+        {"id": GONE, "name": "小赵", "account": "zhao", "status": "disabled"},
+    ]
+    if path == "/users/batch":
+        ids = json.loads(request.content)["ids"]
+        return httpx.Response(200, json=[p for p in people if p["id"] in ids])
+    q = request.url.params["q"]
+    return httpx.Response(200, json={"items": [p for p in people if q in p["name"]], "total": 1})
 
 
 @dataclass
@@ -184,6 +267,7 @@ class World:
     prometheus: FakePrometheus
     alertmanager: FakeAlertmanager
     sender: FakeSender
+    message: FakeMessage
 
     @classmethod
     async def build(cls, sessions: Sessions) -> World:
@@ -191,6 +275,8 @@ class World:
         prometheus, alertmanager = FakePrometheus(files), FakeAlertmanager(clock)
         settings = MonitoringSettings()
         settings.analytics_host = "analytics.invalid"
+        settings.message_url = "http://message.invalid"
+        message = FakeMessage()
         m = Monitoring.build(
             settings,
             sessions=sessions,
@@ -205,10 +291,16 @@ class World:
             checker=files,
             store=files,
             sender=sender,
+            messengers=MessengerService(
+                sessions,
+                settings,
+                message_transport=httpx.MockTransport(message),
+                uc_transport=httpx.MockTransport(usercenter),
+            ),
             clock=clock,
         )
         await m.channels.ensure_fixed()
-        return cls(m, clock, analytics, files, prometheus, alertmanager, sender)
+        return cls(m, clock, analytics, files, prometheus, alertmanager, sender, message)
 
     async def channel(self, name: str = "财务群") -> UUID:
         from atlas_monitoring.notify import ChannelIn, ChannelKind

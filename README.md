@@ -62,6 +62,7 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | 密钥管理 | `kms/` · `atlas_kms` | 8110，前端 3400 | 替各应用加密、解密要取回原文的机密（模型供应商的 Key、智能体的凭据） |
 | 代码仓库 | `coderepo/` · `atlas_coderepo` | 8120，前端 3500 | 统一管理各代码托管实例上的账号、SSH 公钥和项目角色 |
 | 报表平台 | `report/` · `atlas_report` | 8130，前端 3600 | 接企业的分析库，做数据集、图表和看板 |
+| 消息服务 | `message/` · `atlas_message` | 8170，前端 3700 | 别的系统经它建机器人、收发消息，不用各自接钉钉；员工在它的页面上验证自己的渠道账号 |
 | 数据平台 | `dataplatform/` · `atlas_dataplatform` | 8140 | 每天把业务数据搬进分析库、加工成主题表，按企业分开后登记到报表平台；页面是 `dataplatform/ops-web/`，端口 3320 |
 | 监控告警 | `monitoring/` · `atlas_monitoring` | 8150 | 配「查什么数、多少算超、通知谁」，规则下发给 Prometheus，按路由发通知；页面是 `monitoring/ops-web/`，端口 3322 |
 | 日志查询 | `logquery/` · `atlas_logquery` | 8160 | 贴一个编号就搜出这次请求在各服务里的日志；页面是 `logquery/ops-web/`，端口 3323 |
@@ -184,7 +185,7 @@ agent-platform/            Agent 平台（Atlas）
 ├── bench/                 评测（atlas_bench）
 ├── doc/                   设计文档与原型（design/、prototype/、principles/）
 └── tests/                 Agent 服务、engine、bridge 的测试
-usercenter/  teamflow/  opscenter/  kms/  coderepo/  report/  dataplatform/  monitoring/  logquery/
+usercenter/  teamflow/  opscenter/  kms/  coderepo/  report/  message/  dataplatform/  monitoring/  logquery/
                            其他产品：services/<名>（后端）、web/（前端；数据平台、监控告警、日志查询没有）、ops-web/（给平台运营人员的页面）
 infra-platform/
 ├── gateway/               API 网关：路由表、Lua、配置生成器

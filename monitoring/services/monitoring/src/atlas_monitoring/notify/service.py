@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 _AGAIN = {Repeat.HOURLY: timedelta(hours=1), Repeat.DAILY: timedelta(days=1)}
 BACKOFF = [timedelta(minutes=m) for m in (0.5, 1, 2, 5, 10, 15, 30, 60, 60, 60, 60, 60, 60, 60, 60)]
 LEASE = timedelta(minutes=5)
+ASK_AGAIN = timedelta(seconds=30)
 BATCH = 20
 RECOVERED_BATCH = 500
 WAIT_NUMBERS = timedelta(seconds=60)
@@ -264,14 +265,18 @@ class NotifyService:
         await self._report()
 
     async def _send(self, row: Outgoing, channel: Channel | None) -> None:
-        error, partial = None, False
+        error, partial, final = None, False, False
         if channel is None:
             error = "通知渠道已经删除"
         else:
             try:
-                await self._sender.send(channel, Message(row.title, row.body))
+                key = f"{row.message_uuid}:{row.round}"
+                await self._sender.send(channel, Message(row.title, row.body), key)
             except SendFailed as exc:
-                error, partial = exc.reason, exc.partial
+                if exc.pending:
+                    await self._ask_later(row, exc.reason)
+                    return
+                error, partial, final = exc.reason, exc.partial, exc.final
             except Exception:
                 logger.exception("通知「%s」没发出去", row.title)
                 error = "平台内部出错，请看日志"
@@ -281,7 +286,7 @@ class NotifyService:
         if partial:
             status = MessageStatus.PARTIAL
         elif error is not None:
-            left = channel is not None and attempts <= len(BACKOFF)
+            left = channel is not None and not final and attempts <= len(BACKOFF)
             status = MessageStatus.WAITING if left else MessageStatus.FAILED
             again = now + BACKOFF[attempts - 1] if left else now
         out = status in (MessageStatus.SENT, MessageStatus.PARTIAL)
@@ -308,6 +313,15 @@ class NotifyService:
                 )
         if error is not None:
             logger.warning("通知「%s」发给 %s：%s", row.title, row.channel_name, error)
+
+    async def _ask_later(self, row: Outgoing, reason: str) -> None:
+        now = self._clock()
+        async with self._sessions() as s, s.begin():
+            await s.execute(
+                update(Outgoing)
+                .where(Outgoing.message_uuid == row.message_uuid)
+                .values(next_try_at=now + ASK_AGAIN, error=reason, updated_at=now)
+            )
 
     async def _report(self) -> None:
         async with self._sessions() as s:
@@ -340,6 +354,7 @@ class NotifyService:
             if row is None:
                 return False
             row.status, row.attempts = MessageStatus.WAITING.value, 0
+            row.round += 1
             row.next_try_at = self._clock()
             return True
 

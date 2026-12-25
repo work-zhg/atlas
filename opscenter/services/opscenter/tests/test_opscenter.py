@@ -662,6 +662,7 @@ def test_monitoring_is_optional_and_only_owners_change_what_it_queries() -> None
         ("PUT", "/monitoring/configs/x"),
         ("POST", "/monitoring/configs/x/publish"),
         ("DELETE", "/monitoring/channels/x"),
+        ("PUT", "/monitoring/messengers/dingtalk"),
         ("POST", "/monitoring/preview"),
         ("POST", "/monitoring/check"),
     ]

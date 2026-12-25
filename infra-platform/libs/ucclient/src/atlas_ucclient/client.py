@@ -142,6 +142,14 @@ class UserCenterClient:
             out |= {str(u["id"]): u for u in rows or ()}
         return out
 
+    async def phones(self, uids: Collection[str]) -> dict[str, str | None]:
+        wanted = [u for u in dict.fromkeys(uids) if _is_uuid(u)]
+        out: dict[str, str | None] = {}
+        for ids in _batches(wanted):
+            rows = await self._call("POST", "/users/phones", json={"ids": ids})
+            out |= {str(u["id"]): u["phone"] for u in rows or ()}
+        return out
+
     async def search_users(
         self, q: str | None, *, size: int = 20, types: str = "human"
     ) -> list[UserInfo]:

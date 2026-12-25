@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from uuid import UUID
+
+from atlas_base import uuid7
+from atlas_servicekit import UTCDateTime, UUIDType
+from atlas_tenancy import TenantOwned
+from sqlalchemy import CheckConstraint, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..db.base import Base, Timestamps, pk
+from ..db.queue import Queued
+
+__all__ = ["Match", "Outbound", "Recipient", "Send", "SendStatus"]
+
+
+class SendStatus(StrEnum):
+    QUEUED = "queued"
+    SENDING = "sending"
+    SENT = "sent"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+
+
+class Outbound(TenantOwned, Timestamps, Base):
+    __tablename__ = "msg_outbound"
+    __table_args__ = (
+        Index("uk_msg_outbound_client", "tenant_uuid", "system", "client_id", unique=True),
+    )
+
+    id: Mapped[int] = pk()
+    message_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
+    system: Mapped[str] = mapped_column(String(64), nullable=False)
+    client_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    chat_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class Send(Queued, TenantOwned, Timestamps, Base):
+    __tablename__ = "msg_send"
+    __table_args__ = (
+        Index("ix_msg_send_due", "status", "next_try_at"),
+        Index("ix_msg_send_order", "order_key", "id"),
+        Index("ix_msg_send_message", "message_uuid"),
+        CheckConstraint(
+            "status IN ('queued','sending','sent','failed','unknown')", name="status_enum"
+        ),
+    )
+
+    id: Mapped[int] = pk()
+    send_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
+    message_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    chat_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
+    batch: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    part: Mapped[int] = mapped_column(Integer, nullable=False)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Recipient(TenantOwned, Timestamps, Base):
+    __tablename__ = "msg_recipient"
+    __table_args__ = (Index("uk_msg_recipient", "message_uuid", "uid", unique=True),)
+
+    id: Mapped[int] = pk()
+    recipient_uuid: Mapped[UUID] = mapped_column(
+        UUIDType, unique=True, default=uuid7, nullable=False
+    )
+    message_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    uid: Mapped[str] = mapped_column(String(64), nullable=False)
+    batch: Mapped[int] = mapped_column(Integer, nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class Match(TenantOwned, Timestamps, Base):
+    __tablename__ = "msg_match"
+    __table_args__ = (Index("uk_msg_match", "bot_uuid", "uid", unique=True),)
+
+    id: Mapped[int] = pk()
+    match_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
+    bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    uid: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(200), nullable=False)

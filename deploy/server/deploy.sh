@@ -223,6 +223,7 @@ echo "TeamFlow  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/teamflow-ui/"
 echo "运营中心  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/opscenter-ui/（系统租户的人登录）"
 echo "代码仓库  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/coderepo-ui/（接入实例要「代码仓库实例」全部读写；应用目录见 coderepo README）"
 echo "报表平台  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/report-ui/（添加分析库、建数据集要「报表管理员」角色；应用目录见 report README）"
+echo "消息服务  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/message-ui/（员工验证自己的渠道账号；应用目录见 message README）"
 echo "密钥管理  → ${PUBLIC_SCHEME}://${PUBLIC_HOST}/kms-ui/（系统租户里有「密钥」权限的人；根密钥 Secret atlas-kms-root 要离线备份）"
 if [ "$OBSERVABILITY" = full ]; then
   echo "Langfuse  → ${PUBLIC_SCHEME}://${LANGFUSE_HOST}（admin@atlas.local / Secret atlas-infra/langfuse 的 admin_password）"

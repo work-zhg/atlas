@@ -1158,6 +1158,146 @@ export interface paths {
         };
         trace?: never;
     };
+    "/v1/agents/{agent_id}/bots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentBotsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AgentBotIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentBotsOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{agent_id}/bots/{channel}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                    channel: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BotCredentialIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentBotsOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{agent_id}/bots/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                    channel: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/threads": {
         parameters: {
             query?: never;
@@ -6168,6 +6308,24 @@ export interface components {
         AgentBatchOut: {
             data: components["schemas"]["AgentBriefOut"][];
         };
+        AgentBotIn: {
+            credential: {
+                [key: string]: string;
+            };
+            channel: string;
+        };
+        AgentBotOut: {
+            status: string;
+            reason: string | null;
+            connected: boolean;
+            last_in_at: string | null;
+            created_at: string;
+        };
+        AgentBotsOut: {
+            enabled: boolean;
+            can_manage: boolean;
+            channels: components["schemas"]["AgentChannelOut"][];
+        };
         /** @description 按 id 批量取：列表上的摘要，再带上技能名（业务系统的卡片上显示）。 */
         AgentBriefOut: {
             /** Format: uuid */
@@ -6203,6 +6361,13 @@ export interface components {
             has_draft: boolean;
             uses_workspace: boolean;
             skills: string[];
+        };
+        AgentChannelOut: {
+            code: string;
+            name: string;
+            fields: components["schemas"]["BotFieldOut"][];
+            steps: string[];
+            bot: components["schemas"]["AgentBotOut"] | null;
         };
         AgentCreate: {
             slug: string;
@@ -6563,6 +6728,16 @@ export interface components {
             content: string;
             removed: number[];
             revision: string | null;
+        };
+        BotCredentialIn: {
+            credential: {
+                [key: string]: string;
+            };
+        };
+        BotFieldOut: {
+            code: string;
+            label: string;
+            secret: boolean;
         };
         /** @description 浏览器所在虚拟屏幕的剪贴板：人在画面里粘贴（写）、复制（读）。 */
         BrowserClipboard: {
@@ -8371,7 +8546,11 @@ export interface components {
 export type AgentArchivedOut = components['schemas']['AgentArchivedOut'];
 export type AgentBatchIn = components['schemas']['AgentBatchIn'];
 export type AgentBatchOut = components['schemas']['AgentBatchOut'];
+export type AgentBotIn = components['schemas']['AgentBotIn'];
+export type AgentBotOut = components['schemas']['AgentBotOut'];
+export type AgentBotsOut = components['schemas']['AgentBotsOut'];
 export type AgentBriefOut = components['schemas']['AgentBriefOut'];
+export type AgentChannelOut = components['schemas']['AgentChannelOut'];
 export type AgentCreate = components['schemas']['AgentCreate'];
 export type AgentDetailOut = components['schemas']['AgentDetailOut'];
 export type AgentDraftIn = components['schemas']['AgentDraftIn'];
@@ -8413,6 +8592,8 @@ export type BackfillSeenIn = components['schemas']['BackfillSeenIn'];
 export type BackfillSeenOut = components['schemas']['BackfillSeenOut'];
 export type BackfillSplit = components['schemas']['BackfillSplit'];
 export type BackfillWritten = components['schemas']['BackfillWritten'];
+export type BotCredentialIn = components['schemas']['BotCredentialIn'];
+export type BotFieldOut = components['schemas']['BotFieldOut'];
 export type BrowserClipboard = components['schemas']['BrowserClipboard'];
 export type BrowserLoginList = components['schemas']['BrowserLoginList'];
 export type BrowserLoginOut = components['schemas']['BrowserLoginOut'];

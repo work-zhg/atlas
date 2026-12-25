@@ -29,6 +29,8 @@ dependencies = [
   "atlas-appconfig",
   "atlas-jobs",
   "atlas-kmsclient",
+  # 选要通知的人
+  "atlas-ucclient",
   # 写规则文件（ConfigMap）
   "atlas-kube",
 ]

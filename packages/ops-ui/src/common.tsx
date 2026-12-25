@@ -35,6 +35,7 @@ const SYSTEM_LOOK: Record<string, { icon: IconName; color: string }> = {
   mcpgateway: { icon: "plug", color: "#10b981" },
   modelgateway: { icon: "layers", color: "#8b5cf6" },
   memory: { icon: "brain", color: "#ec4899" },
+  message: { icon: "chat", color: "#0284c7" },
   dataplatform: { icon: "database", color: "#0f766e" },
   monitoring: { icon: "alert", color: "#dc2626" },
   logquery: { icon: "search", color: "#475569" },

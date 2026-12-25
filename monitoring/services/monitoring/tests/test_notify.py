@@ -188,7 +188,7 @@ async def test_bot_address_is_kept_encrypted(world: World) -> None:
     row = await world.m.channels.create(ChannelIn("群", ChannelKind.BOT, url))
     assert "demo_secret" not in str(mock_pg.rows("mon_channel"))
     assert row.url_hint == "…cret"
-    sender = ChannelSender(world.m.settings, world.m.kms)
+    sender = ChannelSender(world.m.settings, world.m.kms, world.m.messengers)
     assert await sender._url(row) == url
     await sender.aclose()
     renamed = await world.m.channels.update(row.channel_uuid, ChannelIn("改名", ChannelKind.BOT))

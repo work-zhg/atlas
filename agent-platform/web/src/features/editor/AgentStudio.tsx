@@ -36,6 +36,7 @@ import {
   useSetDefaultAgent,
   useUpdateAgent,
 } from "@/api/agents";
+import { useAgentBots } from "@/api/bots";
 import { useMcpServers, useSkillCatalog } from "@/api/catalog";
 import { qk } from "@/api/keys";
 import { useModels, useSpecLimits, useTools } from "@/api/meta";
@@ -55,6 +56,7 @@ import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 import { ApiError } from "@atlas/web-core";
 
 import { SharingPanel } from "./AccessSections";
+import { BotsSection } from "./BotsSection";
 import { McpToolsSection, SkillsSection } from "./CatalogSections";
 import { KnowledgeSection, knowledgeSummary } from "./KnowledgeSection";
 import { ModelParamsForm } from "./ModelParamsForm";
@@ -482,6 +484,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const mcpServersQ = useMcpServers();
   const candidatesQ = useAgents({ status: "enabled" });
   const defaultQ = useDefaultAgent();
+  const botsQ = useAgentBots(agentId);
   const setDefault = useSetDefaultAgent();
   const setStatus = useSetAgentStatus(agentId);
   const setSubject = useSetAuthSubject(agentId);
@@ -508,6 +511,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     tools: false,
     collab: false,
     questions: false,
+    bots: false,
     advanced: false,
   });
   const [showParams, setShowParams] = useState(false);
@@ -1176,6 +1180,17 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                 onChange={(suggested_questions) => patch({ suggested_questions })}
               />
             </Group>
+
+            {botsQ.data?.enabled && (
+              <Group
+                title="机器人"
+                summary={`已添加 ${botsQ.data.channels.filter((c) => c.bot).length} 个`}
+                open={open.bots!}
+                onToggle={() => toggle("bots")}
+              >
+                <BotsSection agentId={agentId} />
+              </Group>
+            )}
 
             <Group title="高级设置" open={open.advanced!} onToggle={() => toggle("advanced")}>
               {!cli && (

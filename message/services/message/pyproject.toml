@@ -1,0 +1,39 @@
+[project]
+name = "atlas-message"
+version = "0.1.0"
+description = "消息服务 —— 各系统经它建机器人、收消息、发消息；钉钉这些渠道的做法都收在这里。"
+requires-python = ">=3.13"
+
+# ★ 底层服务（c4-model/message/design-message.html）：不认识任何上层系统，和 atlas 其它服务包互不 import
+#   （根 pyproject 的 import-linter 守着）。
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  # 渠道的长连接（钉钉 Stream）
+  "websockets>=13",
+  "atlas-base",
+  "atlas-servicekit",
+  "atlas-lifecycle",
+  "atlas-tenancy",
+  "atlas-opsapi",
+  "atlas-appconfig",
+  "atlas-jobs",
+  # 机器人的凭据只以 KMS 密文存库
+  "atlas-kmsclient",
+  # 验证码、连接在线；「有新活了」的唤醒
+  "atlas-redis",
+  "atlas-notices",
+  "atlas-ucclient",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_message"]

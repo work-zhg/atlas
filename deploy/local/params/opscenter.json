@@ -8,6 +8,7 @@
   "systems.memory.base_url": "http://atlas-memory.atlas-system.svc.cluster.local:8060",
   "systems.teamflow.base_url": "http://atlas-teamflow.atlas-system.svc.cluster.local:8040",
   "systems.coderepo.base_url": "http://atlas-coderepo.atlas-system.svc.cluster.local:8120",
+  "systems.message.base_url": "http://atlas-message.atlas-system.svc.cluster.local:8170",
   "systems.report.base_url": "http://atlas-report.atlas-system.svc.cluster.local:8130",
   "systems.dataplatform.base_url": "http://atlas-dataplatform.atlas-system.svc.cluster.local:8140",
   "systems.devicegw.base_url": "http://atlas-devicegw.atlas-system.svc.cluster.local:8095",

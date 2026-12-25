@@ -16,6 +16,7 @@ from atlas_engine.kernel.middleware.suspension import SuspensionState, release_w
 
 __all__ = [
     "ASK_USER_QUESTION",
+    "OTHER_MAX_CHARS",
     "AskUserMiddleware",
     "AskUserQuestionInput",
     "answers_text",

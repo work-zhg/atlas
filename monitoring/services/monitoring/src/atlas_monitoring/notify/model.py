@@ -11,12 +11,21 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 
-__all__ = ["BotFormat", "Channel", "ChannelKind", "Delivery", "MessageStatus", "Outgoing"]
+__all__ = [
+    "BotFormat",
+    "Channel",
+    "ChannelKind",
+    "Delivery",
+    "MessageStatus",
+    "Messenger",
+    "Outgoing",
+]
 
 
 class ChannelKind(StrEnum):
     BOT = "bot"
     MAIL = "mail"
+    PERSON = "person"
 
 
 class BotFormat(StrEnum):
@@ -45,6 +54,8 @@ class Channel(Timestamps, Base):
     url_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     url_hint: Mapped[str] = mapped_column(Text, default="", nullable=False)
     addresses: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
+    platform: Mapped[str | None] = mapped_column(Text, nullable=True)
+    people: Mapped[list[dict[str, str]]] = mapped_column(JSONType, default=list, nullable=False)
     fixed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -67,9 +78,18 @@ class Outgoing(Timestamps, Base):
     objects: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, default=MessageStatus.WAITING.value, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    round: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_try_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class Messenger(Timestamps, Base):
+    __tablename__ = "mon_messenger"
+
+    id: Mapped[int] = pk()
+    bot_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, nullable=False)
+    channel: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
 
 
 class Delivery(Timestamps, Base):

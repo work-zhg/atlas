@@ -34,6 +34,7 @@
 | 密钥管理 KMS | [kms/](kms/services/kms/README.md) | [c4-model/kms/](c4-model/kms/) |
 | 代码仓库 | [coderepo/](coderepo/services/coderepo/README.md) | [c4-model/coderepo/](c4-model/coderepo/) |
 | 报表平台 | [report/](report/services/report/README.md) | [c4-model/report/](c4-model/report/) |
+| 消息服务：各系统经它建机器人、收发消息 | [message/](message/services/message/README.md) | [c4-model/message/](c4-model/message/) |
 | 数据平台 | [dataplatform/](dataplatform/services/dataplatform/README.md) | [c4-model/dataplatform/](c4-model/dataplatform/) |
 | 监控告警 | [monitoring/](monitoring/services/monitoring/README.md) | [c4-model/monitoring/](c4-model/monitoring/) |
 | 日志查询 | [logquery/](logquery/services/logquery/README.md) | [c4-model/logquery/](c4-model/logquery/) |

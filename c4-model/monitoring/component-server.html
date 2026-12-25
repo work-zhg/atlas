@@ -180,6 +180,26 @@
         5.1
       ],
       "description": "加密、解密要取回原文的机密。这里保管群机器人的地址：谁拿到都能冒充平台发消息。"
+    },
+    {
+      "kind": "system",
+      "id": "msg",
+      "name": "消息服务",
+      "at": [
+        4.8,
+        6.4
+      ],
+      "description": "按人发通知：按手机号找到员工在钉钉里的账号，逐人给结果。通知机器人的凭据也由它保管。"
+    },
+    {
+      "kind": "system",
+      "id": "uc",
+      "name": "用户中心",
+      "at": [
+        4.8,
+        7.7
+      ],
+      "description": "平台自己的企业和里面的员工：选要通知的人。"
     }
   ],
   "relationships": [
@@ -301,6 +321,18 @@
       "to": "kms",
       "description": "解密群机器人的地址",
       "technology": "JSON/HTTP"
+    },
+    {
+      "from": "notify",
+      "to": "msg",
+      "description": "发给个人，查结果",
+      "technology": "JSON/HTTP（集群内）"
+    },
+    {
+      "from": "notify",
+      "to": "uc",
+      "description": "选要通知的人",
+      "technology": "JSON/HTTP（集群内）"
     }
   ]
 }

@@ -2769,6 +2769,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/open/v1/users/phones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 按 id 取一批人的手机号：只给系统参数 open.phone_apps 里的应用。
+         *
+         *     只返回在用的员工，没填手机号的是 null；停用的、数字员工、查不到的不在结果里。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UsersBatch"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OpenPhoneOut"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/open/v1/users/{user_id}": {
         parameters: {
             query?: never;
@@ -6231,6 +6275,10 @@ export interface components {
             name: string;
             leader_id: string | null;
         };
+        OpenPhoneOut: {
+            id: string;
+            phone: string | null;
+        };
         OpenTenantOut: {
             id: string;
             code: string;
@@ -6891,6 +6939,7 @@ export type OpenAclPatch = components['schemas']['OpenAclPatch'];
 export type OpenAuthzOut = components['schemas']['OpenAuthzOut'];
 export type OpenAuthzUser = components['schemas']['OpenAuthzUser'];
 export type OpenDeptOut = components['schemas']['OpenDeptOut'];
+export type OpenPhoneOut = components['schemas']['OpenPhoneOut'];
 export type OpenTenantOut = components['schemas']['OpenTenantOut'];
 export type OpenUserDept = components['schemas']['OpenUserDept'];
 export type OpenUserInfoOut = components['schemas']['OpenUserInfoOut'];

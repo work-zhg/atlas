@@ -314,7 +314,7 @@ _OWNER_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
     Capability.ALERTING: [
         (
             frozenset({"POST", "PUT", "DELETE"}),
-            re.compile(r"^/monitoring/(configs|channels|preview|check)(/.*)?$"),
+            re.compile(r"^/monitoring/(configs|channels|messengers|preview|check)(/.*)?$"),
         )
     ],
 }

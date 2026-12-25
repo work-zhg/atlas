@@ -317,7 +317,8 @@
         3.4,
         -0.85
       ]
-    }
+    },
+    {"id": "message", "kind": "system", "name": "消息服务", "at": [-1.8, -0.9], "color": "#0284c7", "description": "替智能体守着钉钉机器人的连接，认出说话的员工，收发消息。"}
   ],
   "relationships": [
     {
@@ -564,7 +565,9 @@
       "description": "查代码仓库账号、为数字员工建账号、登记和删除 SSH 公钥",
       "technology": "JSON/HTTP（集群内）",
       "labelAt": 0.5
-    }
+    },
+    {"from": "server", "to": "message", "description": "创建机器人，发回答", "technology": "JSON/HTTP（集群内）", "labelAt": 0.65},
+    {"from": "message", "to": "server", "description": "投递员工说的话", "technology": "JSON/HTTP（/internal/bots/events）", "labelAt": 0.25}
   ]
 }
 </script>

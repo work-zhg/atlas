@@ -110,6 +110,26 @@
         2.95
       ],
       "description": "通知渠道，例如运维群、财务组邮箱。收的人不用登录任何系统。"
+    },
+    {
+      "kind": "system",
+      "id": "msg",
+      "name": "消息服务",
+      "at": [
+        -1.0,
+        2.95
+      ],
+      "description": "按人发通知：按手机号找到员工在钉钉里的账号，逐人给结果。通知机器人的凭据也由它保管。"
+    },
+    {
+      "kind": "system",
+      "id": "uc",
+      "name": "用户中心",
+      "at": [
+        -2.0,
+        2.95
+      ],
+      "description": "平台自己的企业和里面的员工：选要通知的人。"
     }
   ],
   "relationships": [
@@ -154,6 +174,16 @@
       "from": "mon",
       "to": "chan",
       "description": "发通知"
+    },
+    {
+      "from": "mon",
+      "to": "msg",
+      "description": "发给个人，查结果"
+    },
+    {
+      "from": "mon",
+      "to": "uc",
+      "description": "选要通知的人"
     }
   ]
 }

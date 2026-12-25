@@ -77,6 +77,14 @@ class UCSettings(ServiceSettings):
     )
     lock_minutes: int = param(15, name="login.lock_minutes", ge=1, description="锁定多少分钟")
 
+    phone_apps: list[str] = param(
+        ["message"],
+        name="open.phone_apps",
+        description=(
+            "能经开放接口取员工手机号的应用（X-Caller-App）：消息服务按手机号找到员工在钉钉里的账号"
+        ),
+    )
+
     access_minutes: int = param(
         15,
         name="token.access_minutes",

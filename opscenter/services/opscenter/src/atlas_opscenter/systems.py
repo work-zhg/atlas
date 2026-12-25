@@ -44,6 +44,7 @@ SYSTEMS: tuple[SystemSpec, ...] = (
     SystemSpec("teamflow", "AI TeamFlow", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsTeamFlow"),
     SystemSpec("coderepo", "代码仓库", (C.LIFECYCLE, C.SETTINGS), "OpsCodeRepo"),
     SystemSpec("report", "报表平台", (C.LIFECYCLE, C.SETTINGS, C.JOBS), "OpsReport"),
+    SystemSpec("message", "消息服务", (C.LIFECYCLE, C.SETTINGS), "OpsMessage"),
     SystemSpec(
         "dataplatform",
         "数据平台",

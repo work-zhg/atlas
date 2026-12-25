@@ -137,6 +137,13 @@ CATALOG = ErrorCatalog(
         "INVALID_SITE": (400, "网站填得不对"),
         "INVALID_SPEC": (400, "智能体的配置不对，见 message"),
         "INVALID_TEMPLATE": (422, "沙箱模板不对"),
+        "BOT_EXISTS": (409, "这个智能体在这个渠道里已经有机器人了"),
+        "MESSAGE_NOT_CONNECTED": (409, "没有接入消息服务"),
+        "MESSAGE_REJECTED": (
+            (400, 401, 403, 404, 409),
+            "消息服务拒绝了，它的错误码在 details.code",
+        ),
+        "MESSAGE_UNAVAILABLE": (503, "消息服务暂时连不上"),
         "MEMORY_NOT_ENABLED": (503, "这个部署没有开记忆"),
         "NO_DEVICE_DIR": (404, "会话还没开始跑，电脑上还没有项目目录"),
         "PRIVATE_KEY_PASSPHRASE_REQUIRED": (400, "SSH 私钥有口令，要一起填"),

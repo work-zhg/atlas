@@ -29,10 +29,10 @@ from ..db.models import App, User
 from ..directory.digital import DigitalEmployeeOut, digital_view
 from ..directory.lookup import get_person
 from ..directory.people import People
-from ..errors import Invalid, NotFound
+from ..errors import Forbidden, Invalid, NotFound
 from ..kernel.audit import Actor
 from ..states import ManagerSource, Status, TenantStatus, UserType
-from .deps import CallerDep, CallingAppDep, ReadCallerDep, SessionDep
+from .deps import CallerDep, CallingAppDep, ReadCallerDep, SessionDep, SettingsDep
 
 router = APIRouter(prefix="/open/v1", tags=["open"])
 
@@ -270,6 +270,28 @@ async def users_batch(
     只有基本资料；要部门路径、直属上级的用 GET /users/{id}。
     """
     return [_user_brief(u) for u in await People(session).by_ids(body.ids)]
+
+
+class OpenPhoneOut(TypedDict):
+    id: str
+    phone: str | None
+
+
+@router.post("/users/phones")
+async def users_phones(
+    body: UsersBatch, caller: CallerDep, session: SessionDep, settings: SettingsDep
+) -> list[OpenPhoneOut]:
+    """按 id 取一批人的手机号：只给系统参数 open.phone_apps 里的应用。
+
+    只返回在用的员工，没填手机号的是 null；停用的、数字员工、查不到的不在结果里。
+    """
+    if caller.app.code not in settings.phone_apps:
+        raise Forbidden("PHONE_NOT_ALLOWED", f"应用 {caller.app.code} 不能取员工的手机号")
+    return [
+        {"id": str(u.uuid), "phone": u.phone or None}
+        for u in await People(session).by_ids(body.ids)
+        if u.status == Status.ACTIVE and u.user_type == UserType.HUMAN
+    ]
 
 
 @router.get("/users/{user_id}")

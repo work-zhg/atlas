@@ -18,5 +18,7 @@
   "memory.base_url": "http://atlas-memory.atlas-system.svc.cluster.local:8060",
   "mcp.gateway_url": "http://atlas-mcpgateway.atlas-system.svc.cluster.local:8070",
   "coderepo.url": "http://atlas-coderepo.atlas-system.svc.cluster.local:8120",
+  "message.url": "http://atlas-message.atlas-system.svc.cluster.local:8170",
+  "web.base_url": "__PUBLIC_ORIGIN__/atlas-ui",
   "device.gateway_url": "http://atlas-devicegw.atlas-system.svc.cluster.local:8095"
 }

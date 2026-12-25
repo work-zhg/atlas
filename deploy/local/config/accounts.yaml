@@ -70,6 +70,10 @@ services:
   dataplatform: {database: atlas_dataplatform, connections: 60}
   monitoring: {database: atlas_monitoring, connections: 40}
   logquery: {database: atlas_logquery, connections: 20}
+  message:
+    database: atlas_message
+    connections: 60
+    redis: {keys: ["atlas:message:*"], channels: ["atlas:message:*"]}
 
 # 不是我们的服务、但也要碰对象存储的。只在启动或挂载时读一次口令，不跟着每季度换
 storage_clients:

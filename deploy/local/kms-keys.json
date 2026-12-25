@@ -63,5 +63,10 @@
     "code": "monitoring.bot-url",
     "purpose": "监控告警：通知渠道里群机器人的地址（谁拿到都能冒充平台发消息）",
     "callers": {"monitoring": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
+    "code": "message.bot-credential",
+    "purpose": "消息服务：各渠道机器人的凭据（钉钉应用的 Client Secret）",
+    "callers": {"message": ["encrypt", "decrypt", "rewrap"]}
   }
 ]

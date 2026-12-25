@@ -103,6 +103,7 @@ CATALOG = ErrorCatalog(
         "PASSWORD_CHANGE_REQUIRED": (403, "请先修改密码"),
         "PASSWORD_POLICY": (422, "新密码不符合要求"),
         "PERMISSION_DENIED": (403, "缺少操作权限，或没有这条数据的权限"),
+        "PHONE_NOT_ALLOWED": (403, "这个应用不能取员工的手机号（系统参数 open.phone_apps）"),
         "POSITION_CODE_EXISTS": (409, "岗位编码已存在"),
         "POSITION_IN_USE": (409, "岗位还有授权，要先撤销"),
         "POSITION_NAME_EXISTS": (409, "岗位名称已存在"),

@@ -31,6 +31,7 @@ services:
   monitoring:
     needs: promtool   # 发布前检查规则文件；版本要和 Prometheus 的一致
   logquery: {}
+  message: {}
   accounts: {}   # 账号任务，不是常驻服务
 
 # 前端：每个站点 docker/site/Dockerfile，合起来 docker/pages/Dockerfile。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
@@ -68,6 +69,9 @@ sites:
   report-web:
     path: report/web
     env: {NEXT_PUBLIC_BASE_PATH: /report-ui, NEXT_PUBLIC_API_BASE: /report}
+  message-web:
+    path: message/web
+    env: {NEXT_PUBLIC_BASE_PATH: /message-ui, NEXT_PUBLIC_API_BASE: /message}
   # 各系统的运营应用：代码归各产品，接口都经运营服务（/opscenter）。名字固定是 <系统编码>-ops-web、
   # 页面 /<系统编码>-ops-ui，运营中心按这个规则跳过去（packages/ops-ui/src/links.ts）
   usercenter-ops-web:
@@ -106,6 +110,9 @@ sites:
   devicegw-ops-web:
     path: agent-platform/ops-web/devicegw
     env: {NEXT_PUBLIC_BASE_PATH: /devicegw-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  message-ops-web:
+    path: message/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /message-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
   monitoring-ops-web:
     path: monitoring/ops-web
     env: {NEXT_PUBLIC_BASE_PATH: /monitoring-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}

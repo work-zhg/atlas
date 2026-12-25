@@ -16,6 +16,7 @@ export type {
   Definition,
   Level,
   MessageOut as Message,
+  MessengerOut as Messenger,
   MessageStatus,
   PastAlert,
   PreviewOut as Preview,
@@ -68,6 +69,8 @@ export const useVersions = (id: string, page: number) =>
   useMonitoringQuery(["versions", id, page], (api) => api.get(`/monitoring/configs/${id}/versions`, at(page)));
 export const useBaseRules = () => useMonitoringQuery(["base-rules"], (api) => api.get("/monitoring/base-rules"));
 export const useChannels = () => useMonitoringQuery(["channels"], (api) => api.get("/monitoring/channels"));
+export const useMessengers = () => useMonitoringQuery(["messengers"], (api) => api.get("/monitoring/messengers"));
+export const usePeople = (q: string) => useMonitoringQuery(["people", q], (api) => api.get("/monitoring/people", { q }));
 
 export function useAct() {
   const { api } = useMonitoring();

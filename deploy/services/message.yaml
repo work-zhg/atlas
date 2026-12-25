@@ -1,0 +1,24 @@
+# 消息服务（c4-model/message/design-message.html）：别的系统经它建机器人、收发消息，不用各自接钉钉。
+#
+# ★ 接口和长连接分成两个进程：改接口、重启接口，不断开和渠道的连接。
+# ★ 出站：要连钉钉（api.dingtalk.com 和它给的 WebSocket 地址）；投递只连配置里登记的集群内地址。
+service: message
+redis: true
+workloads:
+  message:
+    replicas: 2
+    port: 8170
+    ingress: {host: message, paths: [/v1]}   # 运营接口经网关进不来
+    memory: {request: 160Mi, limit: 384Mi}
+  # 守长连接、处理收到的、投递、发送。每个副本都连全部机器人：一条消息渠道只送给其中一条连接，挂一个不影响收
+  message-connector:
+    container: connector
+    args: [connector]
+    replicas: 2
+    port: 8170
+    listed: false   # 没人来连它，端口只给探针用
+    memory: {request: 160Mi, limit: 384Mi}
+    grace: 60
+    secrets: []
+secrets:
+  ops_api_key: {secret: atlas-ops-keys, key: message}

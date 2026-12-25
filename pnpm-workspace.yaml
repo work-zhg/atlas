@@ -9,12 +9,14 @@ packages:
   - kms/web
   - coderepo/web
   - report/web
+  - message/web
   # 各系统的运营应用，归各产品
   - agent-platform/ops-web/*
   - usercenter/ops-web
   - teamflow/ops-web
   - coderepo/ops-web
   - report/ops-web
+  - message/ops-web
   - dataplatform/ops-web
   - monitoring/ops-web
   - logquery/ops-web

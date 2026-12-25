@@ -72,6 +72,7 @@ SERVICES = {
     "dataplatform": "atlas_dataplatform.settings",
     "monitoring": "atlas_monitoring.settings",
     "logquery": "atlas_logquery.settings",
+    "message": "atlas_message.settings",
     "accounts": "atlas_accounts.settings",
 }
 

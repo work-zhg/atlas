@@ -61,7 +61,7 @@ ConfigMap，本机一般没有，看测试就行。
 | 2. 取数、按规则算、数「持续几分钟」 | Prometheus |
 | 3. 转给本服务 `/internal/alerts`；本服务每半分钟再主动问一遍，漏了的补上 | Alertmanager → `alerts/` |
 | 4. 按路由决定发给谁、隔多久再提醒，先存下来 | `notify/` |
-| 5. 发群机器人、邮件；没成的过一会儿再试 | `notify/` |
+| 5. 发群机器人、邮件；发给个人的交给消息服务；没成的过一会儿再试 | `notify/` |
 
 平台自己坏没坏的基础告警不走 4、5：由 Alertmanager 直接发，本服务停了也照样发得出去。
 
@@ -86,6 +86,8 @@ ConfigMap，本机一般没有，看测试就行。
 | `/ops/v1/monitoring/alerts…` | 正在触发的、历史、静默 |
 | `/ops/v1/monitoring/messages…` | 通知记录、重发 |
 | `/ops/v1/monitoring/channels…` | 通知渠道、发送测试 |
+| `/ops/v1/monitoring/messengers…` | 给个人发通知的机器人 |
+| `/ops/v1/monitoring/people` | 选要通知的人 |
 | `/ops/v1/monitoring/base-rules` | 基础告警，只读 |
 | `/ops/v1/configs`、`/jobs` | 系统参数、系统任务 |
 | `/internal/alerts` | Alertmanager 转告警，带令牌；只在集群内 |
@@ -93,7 +95,22 @@ ConfigMap，本机一般没有，看测试就行。
 `/ops/v1` 都要运营中心签名。权限在运营中心按模块定：只读能看；读写能静默、重发通知；负责人能改配置、试运行、改渠道
 （一段 SQL 查得到所有企业的数）。
 
+## 发给个人
+
+通知渠道有三种：群机器人、邮件、个人。个人的经消息服务，用钉钉的应用机器人一对一发。要先做这几件事：
+
+1. 系统参数 `message.base_url` 填消息服务的地址；消息服务的 `systems` 里有 `monitoring`（`deploy/local/config/message.yaml` 已写）。
+2. 用户中心运营「应用目录」里录入应用 `monitoring`，并开给平台自己的企业（系统租户）：选人、发通知都以它的身份。
+   应用 `message` 也要开给它。
+3. 在钉钉开放平台建一个企业内部应用，除了发消息的权限，再开通「根据手机号姓名获取成员信息的接口访问权限」。
+4. 「通知渠道」页下面的「通知机器人」里填它的凭据，再新建「个人」渠道，选人，点「发送测试」。
+
+收件人用用户中心里的手机号去钉钉里找，两边要一致。没发到的人和原因在通知记录里；发到一部分的不再重发。
+消息服务停着时，只影响发给个人的，过一会儿再试；群机器人和邮件照发。**基础告警仍只发到群**，不发给个人。
+
 ## 登记
+
+- 用户中心：应用 `monitoring`，只在要发给个人时用到，见上一节。
 
 - 运营中心：系统 `monitoring`，能力 `settings`、`jobs`、`alerting`，模块数据编码 `OpsMonitoring`。**可选**系统：地址
   （系统参数 `systems.monitoring.base_url`）留空就当没部署。没有 `lifecycle`：这里没有一张表按企业分。
