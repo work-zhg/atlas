@@ -12,10 +12,11 @@
 | 部署 | `deploy/services/monitoring.yaml`，页面在 `deploy/images.yaml` 的 `sites`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
 | Prometheus、Alertmanager、日志库、采集器 | `deploy/local/70-observability.yaml`，由 `deploy/local/observability.sh` 部署（`apply.sh` 会调） |
 | 基础告警、消息模板 | `deploy/local/observability/`：`base-rules.yaml`、`message.tmpl`、`alertmanager.yaml`。改了跑 `make alerts-check` |
+| 曲线 | 报表平台的「主机与容器」看板：平台企业的人登录后在报表平台里看（[怎么装](../../../report/services/report/README.md)） |
 | 业务告警的规则文件 | 命名空间 `atlas-observability` 的 ConfigMap `atlas-business-rules`，本服务写 |
 
 **现在还没有的**：数据平台的实时同步，没有它就只能写 PromQL；基础告警里的六条（平台从外面打不开、监控没声音了、证书快过期、
-智能体任务失败多、模型供应商用不了、文档入库堵住），要的数还取不到；数据库、Redis、对象存储、API 网关自己的指标。
+智能体任务失败多、模型供应商用不了、文档入库堵住），要的数还取不到；「服务」「智能体与模型」两张看板；数据库、Redis、对象存储、API 网关自己的指标。
 
 ## 在本机跑
 
