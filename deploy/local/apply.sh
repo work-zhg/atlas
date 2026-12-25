@@ -110,7 +110,19 @@ if [ -n "${TENANT_BACKFILL_UUID:-}" ]; then
     --from-literal=backfill_uuid="${TENANT_BACKFILL_UUID}" \
     --dry-run=client -o yaml | kubectl apply -f -
 fi
-if [ $# -gt 0 ]; then release apply "$@"; exit; fi
+# 报表平台的系统预置看板（主机与容器）：登记指标库、装进平台企业，内容没变就不动。平台企业还没开通报表平台时
+# 自己跳过，开通以后再跑一次本脚本就有了。★ 装不上只提醒：看板没装好不该让整次部署算失败
+report_presets() {
+  [ "$ALERTING" = on ] || return 0
+  kubectl -n atlas-system exec deploy/atlas-report -c report -- \
+    python -m atlas_report presets --prometheus http://atlas-prometheus.atlas-observability:9090 \
+    || echo "★ 报表平台的预置看板没装上，原因在上面；修好以后再跑 deploy/local/apply.sh report" >&2
+}
+if [ $# -gt 0 ]; then
+  release apply "$@"
+  case " $* " in *" report "*) report_presets ;; esac
+  exit
+fi
 # 分析库要起一两分钟：先放下去，最后再初始化（warehouse.sh init）
 if [ "$DATAPLATFORM" = on ]; then
   sed "s#__HOST_IP__#${HOST_IP}#" deploy/local/09-sync-network.yaml | kubectl apply -f -
@@ -145,6 +157,7 @@ kubectl -n atlas-system exec deploy/atlas-modelgateway -c modelgateway -- \
 kubectl -n atlas-system exec deploy/atlas-mcpgateway -c mcpgateway -- \
   python -m atlas_mcpgateway kms-migrate
 kubectl -n atlas-system exec deploy/atlas-server -c server -- python -m atlas_agent kms-migrate
+report_presets
 # 全部服务都换成自己的账号了：收回公用账号。★ 之后退回用公用账号的旧版本，要先跑 accounts.sh seal --undo
 [ "$SEAL" = off ] || deploy/local/accounts.sh seal
 echo "后端和页面只经 API 网关对外（infra-platform/gateway，宿主机上的 OpenResty）；"
