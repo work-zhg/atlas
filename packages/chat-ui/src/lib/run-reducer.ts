@@ -585,6 +585,7 @@ function applyRunEvent(base: RunState, event: AnyTraceEvent): RunState {
             status: "error",
             durationMs: t.duration_ms,
             error: t.error,
+            resultPreview: t.result_preview,
             errorKind: t.error_kind,
             deniedReason: t.denied_reason,
             fallbackApplied: t.fallback_applied,

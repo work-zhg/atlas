@@ -11,6 +11,7 @@ from atlas_engine.kernel.middleware.ask_user import AskUserMiddleware
 from atlas_engine.kernel.middleware.auto_judge import AutoJudge, JudgeSetup
 from atlas_engine.kernel.middleware.filesystem import FilesystemMiddleware
 from atlas_engine.kernel.middleware.limits import RunBudgetMiddleware, ToolGovernorMiddleware
+from atlas_engine.kernel.middleware.malformed import MalformedCallMiddleware
 from atlas_engine.kernel.middleware.permission import PermissionMiddleware
 from atlas_engine.kernel.middleware.screen import ScreenMiddleware
 from atlas_engine.kernel.middleware.skills import SkillsMiddleware
@@ -117,6 +118,7 @@ class GraphBuilder:
     ) -> MiddlewareStack:
         stack = MiddlewareStack()
         stack.add(Slot.SUSPEND, SuspensionMiddleware())
+        stack.add(Slot.SUSPEND, MalformedCallMiddleware())
         if ASK_USER_TOOL in spec.tool_names:
             stack.add(Slot.ASK, AskUserMiddleware(gate=caps.approvals))
         if spec.browser and caps.sandbox is not None:
