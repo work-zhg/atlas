@@ -238,11 +238,15 @@
       ],
       "stereotype": "领域服务",
       "source": "authz/super_admin.py",
-      "responsibility": "串行化可能减少超级管理员的改动；做完检查还有没有在职的，没有就报错回滚。",
+      "responsibility": "串行化可能增减超级管理员的改动；做完检查：还有没有在职的，操作人自己是不是超级管理员，不满足就报错回滚。",
       "methods": [
         [
           "+",
           "protect() -> context"
+        ],
+        [
+          "+",
+          "check_account(user)"
         ]
       ]
     },
@@ -260,6 +264,10 @@
         [
           "+",
           "protect() -> context"
+        ],
+        [
+          "+",
+          "check_account(user)"
         ]
       ],
       "external": true
@@ -453,16 +461,20 @@
     },
     {
       "name": "守住超级管理员",
-      "entry": "SuperAdminGuard.protect",
+      "entry": "SuperAdminGuard.protect、check_account",
       "callers": "本领域、人员与组织",
-      "description": "停用人、调部门、移动部门、撤授权、改岗位都包在里面",
-      "source": "SuperAdminGuard.protect"
+      "description": "授权、停用人、调部门、移动部门、撤授权、改岗位都包在里面；建人、重置密码前查他能不能动这个人",
+      "source": "SuperAdminGuard.protect、check_account"
     }
   ],
   "decisions": [
     {
       "decision": "超级管理员的检查在改完之后做",
-      "reason": "能减少超级管理员的路径很多（停用、调部门、移动部门、撤岗位……），逐条预判容易漏；改完直接数一遍，不满足就回滚。先串行，防两个管理员同时撤掉对方。"
+      "reason": "能增减超级管理员的路径很多（停用、调部门、移动部门、撤岗位……），逐条预判容易漏；改完直接数一遍，不满足就回滚。先串行，防两个管理员同时撤掉对方。"
+    },
+    {
+      "decision": "动超级管理员的，自己也得是超级管理员",
+      "reason": "用户管理员能授权、能重置密码。不挡的话，他把超级管理员授给自己，或者重置超级管理员的密码再登录，就拿到了全部权限；在系统租户里还能再给自己授运营模块。"
     },
     {
       "decision": "有效权限只在一个地方算",

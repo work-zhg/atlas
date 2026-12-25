@@ -46,7 +46,7 @@ class PositionService:
     def __init__(self, session: AsyncSession, actor: Actor) -> None:
         self.session = session
         self.actor = actor
-        self.guard = SuperAdminGuard(session)
+        self.guard = SuperAdminGuard(session, actor)
         self.subjects = SubjectResolver(session)
 
     async def get(self, uuid: UUID) -> Position:

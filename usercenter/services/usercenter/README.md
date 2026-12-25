@@ -80,6 +80,7 @@ api → access、provisioning → assembly → auth、authz、dataperm → catal
 | `python -m atlas_usercenter migrate` | 升级用户中心库，同步内置应用（用户中心自己的操作、菜单、内置角色） |
 | `python -m atlas_usercenter bootstrap --company 星海科技 --account admin --name 管理员 --email …` | 第一次部署：建根部门和首个超级管理员，临时密码只输出这一次 |
 | `python -m atlas_usercenter bootstrap-system --code platform --company 平台运营 --account admin --name … --email …` | 建系统租户（平台方自己的企业，只能有一个；运营中心只开给它） |
+| `python -m atlas_usercenter move-system --to default` | 把系统租户换成已有的企业：标记、「仅系统租户」的应用一起搬，原来的变成普通企业。人和授权不搬，换完由新企业的管理员在用户中心里重新授；可以重跑 |
 | `python -m atlas_usercenter jwt-keygen` | 生成一把访问令牌的签名私钥，放进部署 Secret |
 | `python -m atlas_usercenter params \| config \| openapi` | 应用参数、启动配置、接口说明，见 `atlas_servicekit` |
 

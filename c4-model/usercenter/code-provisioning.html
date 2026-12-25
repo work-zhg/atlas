@@ -70,7 +70,7 @@
         ],
         [
           "+",
-          "open_first(spec) · open_system(spec)"
+          "open_first(spec) · open_system(spec) · move_system(code)"
         ],
         [
           "+",
@@ -304,6 +304,13 @@
       "callers": "运维命令行",
       "description": "库里一个人都没有时才能建第一个企业；系统租户只能有一个",
       "source": "TenantProvisioning.open_first、open_system"
+    },
+    {
+      "name": "换系统租户",
+      "entry": "move_system(code)",
+      "callers": "运维命令行",
+      "description": "标记和「仅系统租户」的应用从原来的企业搬到一个已有的企业；人和授权不搬。停用了、设了到期时间的企业不行；已经是它就什么都不做",
+      "source": "TenantProvisioning.move_system"
     },
     {
       "name": "开通、关闭应用",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from atlas_usercenter.db.models import TenantApp
 from atlas_usercenter.db.session import get_sessionmaker
-from atlas_usercenter.errors import Conflict
+from atlas_usercenter.errors import AppError, Conflict
 from atlas_usercenter.kernel.audit import Actor
 from atlas_usercenter.kernel.tenancy import tenant_scope
 from atlas_usercenter.provisioning.service import TenantProvisioning
@@ -123,5 +123,67 @@ async def test_system_only_app_only_for_system_tenant() -> None:
             await s.commit()
     snap = await snapshot(acme_boss)
     assert snap["status"] == 403 or snap.get("can_access") is False, snap
+    for x in (ops, sys_boss, acme_boss):
+        await x.close()
+
+
+async def _move_system(code: str) -> tuple[str, str | None, list[str]]:
+    """→ (现在的, 原来的, 跟着搬的应用)。"""
+    async with get_sessionmaker()() as s:
+        moved = await TenantProvisioning(s, Actor.system(), get_settings()).move_system(code)
+        got = (
+            moved.tenant.code,
+            moved.previous.code if moved.previous else None,
+            [a.code for a in moved.apps],
+        )
+        await s.commit()
+    return got
+
+
+async def _opened_apps(ops: OpsClient, tenant_id: str) -> set[str]:
+    rows = (await ops.get(f"/ops/v1/tenants/{tenant_id}/apps")).json()
+    return {a["app"]["code"] for a in rows if a["enabled"]}
+
+
+async def test_move_system_tenant_to_existing_company() -> None:
+    """换成已有的企业：标记和「仅系统租户」的应用一起搬，原来的变成普通企业、可以删掉。"""
+    _, sys_boss = await _system_tenant()
+    ops = OpsClient()
+    app = (await ops.put("/ops/v1/catalog/apps/opscenter", OPSCENTER)).json()
+    old_id = await ops.tenant_id("platform")
+    r = await ops.put(f"/ops/v1/tenants/{old_id}/apps/{app['id']}", {"enabled": True})
+    assert r.status_code == 200, r.text
+    acme_id, acme_boss = await make_tenant(ops, "acme")
+
+    assert await _move_system("acme") == ("acme", "platform", ["opscenter"])
+    rows = {t["code"]: t["is_system"] for t in (await ops.get("/ops/v1/tenants")).json()}
+    assert (rows["acme"], rows["platform"]) == (True, False)
+    assert "opscenter" in await _opened_apps(ops, acme_id)
+    assert "opscenter" not in await _opened_apps(ops, old_id)
+    # 新的受保护，原来的不再受保护
+    r = await ops.post(f"/ops/v1/tenants/{acme_id}/block")
+    assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_TENANT")
+    assert (await ops.post(f"/ops/v1/tenants/{old_id}/block")).status_code == 200
+    assert (await ops.delete(f"/ops/v1/tenants/{old_id}")).status_code == 200
+    # 再跑一遍什么都不做
+    assert await _move_system("acme") == ("acme", None, [])
+    for x in (ops, sys_boss, acme_boss):
+        await x.close()
+
+
+async def test_move_system_tenant_refuses_unusable_company() -> None:
+    _, sys_boss = await _system_tenant()
+    ops = OpsClient()
+    acme_id, acme_boss = await make_tenant(ops, "acme")
+    r = await ops.patch(f"/ops/v1/tenants/{acme_id}", {"expires_at": "2099-01-01T00:00:00Z"})
+    assert r.status_code == 200, r.text
+    for code, want in (("acme", "SYSTEM_TENANT_UNUSABLE"), ("nobody", "TENANT_NOT_FOUND")):
+        try:
+            await _move_system(code)
+            raise AssertionError("应该拒绝")
+        except AppError as exc:
+            assert exc.code == want
+    rows = {t["code"]: t["is_system"] for t in (await ops.get("/ops/v1/tenants")).json()}
+    assert (rows["acme"], rows["platform"]) == (False, True)
     for x in (ops, sys_boss, acme_boss):
         await x.close()

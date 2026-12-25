@@ -91,7 +91,7 @@
         ],
         [
           "+",
-          "disable(user, reason) · enable(user)"
+          "disable(user, reason) · enable(user) · reset_password(user)"
         ],
         [
           "+",
@@ -347,11 +347,15 @@
       ],
       "stereotype": "扩展点",
       "source": "directory/ports.py",
-      "responsibility": "要求角色授权做的：包住可能减少超级管理员的改动，做完检查还有没有，没有就回滚。",
+      "responsibility": "要求角色授权做的：包住可能增减超级管理员的改动，做完检查还有没有、操作人有没有资格改，不行就回滚；动一个人的账号前，他是超级管理员的话操作人也得是。",
       "methods": [
         [
           "+",
           "protect() -> context"
+        ],
+        [
+          "+",
+          "check_account(user)"
         ]
       ]
     },

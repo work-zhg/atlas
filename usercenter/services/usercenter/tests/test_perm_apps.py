@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import httpx
 from uc_testkit import (
     Client,
     OpsClient,
@@ -213,6 +214,56 @@ async def test_positions_default_roles_and_super_guard() -> None:
     # 现在李工是唯一超级管理员：停用他被拒
     assert (await u.post(f"/api/v1/users/{li}/disable", {})).json()["code"] == "CANNOT_DISABLE_SELF"
     await c.close()
+    await u.close()
+
+
+async def test_user_admin_cannot_become_or_take_over_super_admin() -> None:
+    """用户管理员能授权、能重置密码，但不能借此变成超级管理员：直接授、经岗位、经部门、
+    重置超级管理员的密码、停用他，都不行；超级管理员自己照常。"""
+    boss = await admin_client()
+    root = await root_id(boss)
+    li, temp = await make_user(boss, "li.gong", root)
+    admin_role, super_role = await role_id(boss, "UC_USER_ADMIN"), await role_id(boss, "UC_SUPER")
+    auditor = await role_id(boss, "UC_AUDITOR")
+
+    def to(kind: str, target: str, subject: str, sid: str) -> dict:
+        return {"kind": kind, "target_ids": [target], "subjects": [{"type": subject, "id": sid}]}
+
+    await boss.post("/api/v1/grants", to("role", admin_role, "user", li))
+    u = Client()
+    await u.login_and_activate("li.gong", temp)
+    admin = (await boss.get("/api/v1/auth/me")).json()["user"]["id"]
+
+    async def refused(r: httpx.Response) -> None:
+        assert (r.status_code, r.json()["code"]) == (403, "SUPER_ADMIN_ONLY"), r.text
+
+    await refused(await u.post("/api/v1/grants", to("role", super_role, "user", li)))
+    await refused(await u.post("/api/v1/grants", to("role", super_role, "dept", root)))
+    # 经岗位：先授一个普通岗位，再把超级管理员加进岗位
+    body = {"code": "OPS_LEAD", "name": "运维负责人", "role_ids": [auditor]}
+    pos = (await u.post("/api/v1/positions", body)).json()["id"]
+    assert (await u.post("/api/v1/grants", to("position", pos, "user", li))).status_code == 201
+    await refused(await u.patch(f"/api/v1/positions/{pos}", {"role_ids": [super_role]}))
+    # 动超级管理员的账号
+    await refused(await u.post(f"/api/v1/users/{admin}/reset-password"))
+    await refused(await u.post(f"/api/v1/users/{admin}/disable", {}))
+    # 部门带着超级管理员：不能往里建人、调人
+    vip = await make_dept(boss, root, "平台组")
+    r = await boss.post("/api/v1/grants", to("role", super_role, "dept", vip))
+    assert r.status_code == 201, r.text
+    new = {"name": "新人", "account": "new.one", "email": "new@x.com", "dept_id": vip}
+    await refused(await u.post("/api/v1/users", new))
+    await refused(await u.patch(f"/api/v1/users/{li}", {"dept_id": vip}))
+    # 一样都没成
+    # （数据编码级授权只有超级管理员有）
+    assert "data:type_grant" not in (await u.get("/api/v1/auth/me")).json()["permissions"]
+    # 普通人照常管；超级管理员自己不受影响
+    wang, _ = await make_user(boss, "wang", root)
+    assert (await u.post(f"/api/v1/users/{wang}/reset-password")).status_code == 200
+    r = await boss.post("/api/v1/grants", to("role", super_role, "user", wang))
+    assert r.status_code == 201, r.text
+    assert (await boss.post(f"/api/v1/users/{wang}/reset-password")).status_code == 200
+    await boss.close()
     await u.close()
 
 

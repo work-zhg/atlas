@@ -16,24 +16,24 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..catalog.enablement import AppEnablement
 from ..catalog.sync import sync_builtin
 from ..common import require_text
 from ..db.models import App, Tenant, User
-from ..errors import Conflict
+from ..errors import Conflict, NotFound
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope
 from ..settings import UCSettings
-from ..states import TenantStatus
+from ..states import Status, TenantStatus
 from ..tenants.directory import TenantDirectory, check_code, check_quota, find_by_code
 from .first_admin import FirstAdmin
 from .purge import PURGES
 from .spec import AdminSpec, TenantSpec
 
-__all__ = ["Opened", "TenantProvisioning"]
+__all__ = ["Opened", "SystemMoved", "TenantProvisioning"]
 
 #: 第一个租户的企业代码（u0004 迁移给存量数据建的也是它）
 FIRST_TENANT_CODE = "default"
@@ -47,6 +47,15 @@ class Opened:
     temp_password: str | None
     #: 按 uuid 重做时为假
     created: bool
+
+
+@dataclass(frozen=True)
+class SystemMoved:
+    tenant: Tenant
+    #: 原来的系统租户；本来就是它（什么都没做）、或以前没有系统租户时为空
+    previous: Tenant | None
+    #: 跟着搬过来的「仅系统租户」的应用
+    apps: list[App]
 
 
 class TenantProvisioning:
@@ -122,8 +131,8 @@ class TenantProvisioning:
         """系统租户（运营团队所在的租户，c4-model/opscenter/design-opscenter.html）。首个超级管理员
         在用户中心里给运营人员开账号、授运营模块。
 
-        ★ 只能有一个系统租户、只能用部署命令建：运营接口改不了 is_system（否则运营中心能给任何
-          租户开运营权限）。不要拿原来的平台租户改：它有业务数据，而系统租户永远删不掉。
+        ★ 只能有一个系统租户、只能用部署命令定：运营接口改不了 is_system（否则运营中心能给任何
+          租户开运营权限）。要换成已有的企业，用 move_system。
         """
         with platform_scope(self.session):
             await sync_builtin(self.session)
@@ -135,6 +144,66 @@ class TenantProvisioning:
             t = await self._add(Tenant(code=code, name=company, is_system=True))
         user, temp = await self.first_admin.create(t, admin, root_name=company, bootstrap=True)
         return Opened(t, user, temp, True)
+
+    async def move_system(self, code: str) -> SystemMoved:
+        """把系统租户换成一个已有的企业：平台方自己就在用这个企业，不想再单独留一个运营企业。
+
+        「仅系统租户」的应用（运营中心、KMS）跟着搬：原来那个开了哪些，新的就开哪些，原来的关掉。
+        ★ 不搬人和授权：两个企业的人不是同一批，谁能进哪个运营模块由新企业的管理员重新授。
+        ★ 换完以后新企业就不能停用、删除、设到期了；原来的变成普通企业，可以停用、删除。
+        ★ 可以重跑：已经是系统租户就什么都不做。
+        """
+        code = code.strip().lower()
+        with platform_scope(self.session):
+            # 两行一起锁：同时跑两次也不会出现两个系统租户
+            rows = list(
+                await self.session.scalars(
+                    select(Tenant)
+                    .where(or_(Tenant.is_system.is_(True), Tenant.code == code))
+                    .order_by(Tenant.id)
+                    .with_for_update()
+                )
+            )
+        target = next((t for t in rows if t.code == code), None)
+        if target is None:
+            raise NotFound("TENANT_NOT_FOUND", f"没有企业代码是 {code} 的企业")
+        if target.is_system:
+            return SystemMoved(target, None, [])
+        if not target.usable() or target.expires_at is not None:
+            raise Conflict(
+                "SYSTEM_TENANT_UNUSABLE",
+                f"「{target.name}」已停用或设了到期时间，不能当系统租户：先启用、去掉到期时间",
+            )
+        previous = next((t for t in rows if t.is_system), None)
+        apps = [] if previous is None else await self._system_only_apps(previous)
+        target.is_system = True
+        if previous is not None:
+            previous.is_system = False
+        await self.session.flush()
+        await self._enable(target, apps)
+        if previous is not None:
+            await self.apps.disable(previous, apps)
+        record(
+            self.session,
+            self.actor,
+            "tenant.system_move",
+            "tenant",
+            target.uuid,
+            target.name,
+            code=target.code,
+            previous=None if previous is None else previous.code,
+            apps=[a.code for a in apps],
+        )
+        await self.session.flush()
+        return SystemMoved(target, previous, apps)
+
+    async def _system_only_apps(self, t: Tenant) -> list[App]:
+        """这个企业开着的「仅系统租户」的应用。"""
+        return [
+            app
+            for app, opened in await self.apps.of_tenant(t.uuid)
+            if app.system_only and opened is not None and opened.status == Status.ACTIVE
+        ]
 
     async def _add(self, t: Tenant) -> Tenant:
         t.status = TenantStatus.ACTIVE

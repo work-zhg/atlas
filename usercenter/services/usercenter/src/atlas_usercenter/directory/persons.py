@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import builtins
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -237,6 +238,8 @@ class PersonService:
         )
         self.session.add(user)
         await self.session.flush()
+        # ★ 建在「超级管理员」授给了的部门里，他一建好就是超级管理员，临时密码又在建人的人手里
+        await self.guard.check_account(user.uuid)
         record(
             self.session,
             self.actor,
@@ -338,6 +341,14 @@ class PersonService:
         )
         await self.session.flush()
         return user
+
+    async def reset_password(self, uuid: UUID) -> tuple[User, str, datetime]:
+        """→ (他, 临时密码, 几时过期)。
+
+        ★ 拿到临时密码就能以他的身份登录，所以超级管理员的密码只有超级管理员能重置。
+        """
+        await self.guard.check_account(uuid)
+        return await self.credentials.reset(uuid)
 
     # ───────────────────────────── 个人中心
 

@@ -260,8 +260,8 @@
       "reason": "停用只改这一处，业务系统下次问权限就是无权限；不会出现有的系统通知到了、有的没有。"
     },
     {
-      "decision": "系统租户只能用部署命令建",
-      "reason": "运营接口如果能改 is_system，运营中心就能给任何企业开运营权限。"
+      "decision": "系统租户只能用部署命令定",
+      "reason": "运营接口如果能改 is_system，运营中心就能给任何企业开运营权限。新建一个、换成已有的企业，都是部署命令。"
     }
   ],
   "schemaNote": "按现有的库（db/models.py）写，目标模型不改这些表。主键约定：id 自增主键只在库内用；uuid（UUIDv7）是逻辑主键，外键和接口都用它，列名 xxx_uuid。租户表都有 tenant_uuid，表间外键带着它一起（tenant_uuid, xxx_uuid），跨企业的引用在库里就写不进去；这一列和审计列（created_at、created_by、updated_at、updated_by、乐观锁 version）不重复列出，只列唯一索引。ER 图只画本领域内的外键。",

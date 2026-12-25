@@ -255,7 +255,7 @@ async def reset_password(
     settings: SettingsDep,
     p: Principal = require("user:reset_pwd"),
 ) -> PasswordResetOut:
-    user, temp, expires = await assembly.credentials(session, p.actor, settings).reset(user_id)
+    user, temp, expires = await assembly.persons(session, p.actor, settings).reset_password(user_id)
     return {"user_id": str(user.uuid), "temp_password": temp, "temp_expires_at": iso(expires)}
 
 

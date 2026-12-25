@@ -26,7 +26,11 @@ class AccessGuard(Protocol):
     """角色授权实现（authz/super_admin.py）。"""
 
     def protect(self) -> AbstractAsyncContextManager[None]:
-        """包住可能减少超级管理员的改动：先串行化，做完检查还有没有，没有就抛错回滚。"""
+        """包住可能增减超级管理员的改动：先串行化，做完检查还有没有、操作人有没有资格改，
+        不行就抛错回滚。"""
+
+    async def check_account(self, user_uuid: UUID) -> None:
+        """动这个人的账号之前（之后也行，会回滚）：他是超级管理员的话，操作人也得是，否则抛错。"""
 
 
 class AppAccess(Protocol):

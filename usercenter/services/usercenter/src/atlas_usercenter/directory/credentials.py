@@ -192,6 +192,10 @@ class CredentialService:
         return user
 
     async def reset(self, uuid: UUID) -> tuple[User, str, datetime]:
+        """换成一个新的临时密码。
+
+        ★ 管理员在页面上重置走 PersonService.reset_password：那里先查有没有资格动这个人。
+        """
         # ★ 数字员工没有凭据就不能登录 —— 重置密码会给它建一份，必须挡住
         user = human(await get_person(self.session, uuid), "数字员工不能登录，没有密码")
         if user.status == Status.DISABLED:

@@ -22,7 +22,7 @@ __all__ = ["credentials", "digital_employees", "org", "persons"]
 
 
 def org(session: AsyncSession, actor: Actor) -> OrgService:
-    return OrgService(session, actor, SuperAdminGuard(session))
+    return OrgService(session, actor, SuperAdminGuard(session, actor))
 
 
 def credentials(session: AsyncSession, actor: Actor, settings: UCSettings) -> CredentialService:
@@ -35,7 +35,7 @@ def persons(session: AsyncSession, actor: Actor, settings: UCSettings) -> Person
         actor,
         credentials(session, actor, settings),
         SessionStore(session),
-        SuperAdminGuard(session),
+        SuperAdminGuard(session, actor),
     )
 
 

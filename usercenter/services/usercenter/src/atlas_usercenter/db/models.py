@@ -85,7 +85,8 @@ class Tenant(Keys, Audited, Base):
 
     ★ 系统租户（c4-model/opscenter/design-opscenter.html）：运营团队所在的租户。在业务系统里它和
       别的租户完全一样；只有两处认它 —— 「仅系统租户」的应用（运营中心）只能开给它；它不能停用、
-      删除、设到期（运营人员都靠它登录运营中心）。只能用部署命令建（bootstrap-system）。
+      删除、设到期（运营人员都靠它登录运营中心）。只能用部署命令定：bootstrap-system 新建一个，
+      move-system 换成已有的企业。
     """
 
     __tablename__ = "uc_tenant"

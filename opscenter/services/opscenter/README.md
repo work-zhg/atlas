@@ -24,7 +24,7 @@ make ops-web-dev             # 运营中心的页面
 make ops-ui-dev SYS=report   # 某个系统的运营应用，SYS 是系统编码
 ```
 
-登录要用户中心，而且人要在系统租户里。系统租户只建一次：用户中心的 `bootstrap-system`，见 [用户中心](../../../usercenter/services/usercenter/README.md)。
+登录要用户中心，而且人要在系统租户里。系统租户只有一个：用户中心的 `bootstrap-system` 新建，`move-system` 换成已有的企业，见 [用户中心](../../../usercenter/services/usercenter/README.md)。
 要操作哪个系统，那个系统也要在跑，两边的运营密钥一致。
 
 ## 配置在哪
