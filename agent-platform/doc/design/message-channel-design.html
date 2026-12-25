@@ -28,6 +28,7 @@
   h1 { font-size: 26px; margin: 0 0 4px; }
   h2 { font-size: 19px; margin: 44px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
   h3 { font-size: 15.5px; margin: 24px 0 8px; }
+  h4 { font-size: 14px; margin: 18px 0 6px; }
   a { color: var(--accent); }
   .sub { color: var(--muted); margin: 0 0 14px; }
   code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
@@ -942,6 +943,222 @@
 </div>
 <p class="cap">图 14　上半部分到人，下半部分到群。消息服务停了，告警照发；监控告警平台也停了，基础告警照发</p>
 
+<h3>三个系统的链路，从头走到尾</h3>
+<p>实线是请求，虚线是对方的答复或抄送。蓝色是消息服务，黄色是钉钉。</p>
+<h4>智能体</h4>
+<div class="fig">
+<svg viewBox="0 0 1080 536" width="100%" role="img" aria-label="智能体通知的链路">
+  <line x1="100" y1="60" x2="100" y2="528" class="life"/>
+  <rect x="10" y="12" width="180" height="48" rx="7" class="c3"/>
+  <text x="100" y="33" text-anchor="middle" class="b">Agent 平台</text>
+  <text x="100" y="50" text-anchor="middle" class="s">智能体在这里跑</text>
+  <line x1="393" y1="60" x2="393" y2="528" class="life"/>
+  <rect x="303" y="12" width="180" height="48" rx="7" class="c1"/>
+  <text x="393" y="33" text-anchor="middle" class="b">消息服务</text>
+  <text x="393" y="50" text-anchor="middle" class="s">找人、限速、重试、留记录</text>
+  <line x1="687" y1="60" x2="687" y2="528" class="life"/>
+  <rect x="597" y="12" width="180" height="48" rx="7" class="c4"/>
+  <text x="687" y="33" text-anchor="middle" class="b">钉钉</text>
+  <text x="687" y="50" text-anchor="middle" class="s">企业自己的应用机器人</text>
+  <line x1="980" y1="60" x2="980" y2="528" class="life"/>
+  <rect x="890" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="980" y="33" text-anchor="middle" class="b">张三</text>
+  <text x="980" y="50" text-anchor="middle" class="s">钉钉、手机浏览器</text>
+  <rect x="8" y="88" width="230" height="44" rx="7" class="c3"/>
+  <text x="123" y="106" text-anchor="middle" class="b">智能体停下来：等张三批准</text>
+  <text x="123" y="123" text-anchor="middle" class="s">或者跑了 3 分钟以上，刚结束</text>
+  <rect x="8" y="146" width="230" height="44" rx="7" class="inner"/>
+  <text x="123" y="164" text-anchor="middle" class="b">过 1 分钟再看：处理了吗？</text>
+  <text x="123" y="181" text-anchor="middle" class="s">处理了、正在看，就到此为止</text>
+  <line x1="100" y1="222" x2="391" y2="222" class="ln" marker-end="url(#ar)"/>
+  <text x="247" y="215" text-anchor="middle" class="s halo">① 通知张三：标题、链接、编号（这一处等待）</text>
+  <line x1="393" y1="254" x2="102" y2="254" class="ln dash" marker-end="url(#ar)"/>
+  <text x="247" y="247" text-anchor="middle" class="s halo">存下了。同一个编号再来，不会再发</text>
+  <rect x="248" y="268" width="290" height="44" rx="7" class="inner"/>
+  <text x="393" y="286" text-anchor="middle" class="b">找到张三的钉钉，看能不能发</text>
+  <text x="393" y="303" text-anchor="middle" class="s">这一类他关了吗？本月额度、每秒速度够吗？</text>
+  <line x1="393" y1="344" x2="685" y2="344" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="337" text-anchor="middle" class="s halo">② 用企业的应用凭据，单聊发给张三</text>
+  <line x1="687" y1="376" x2="395" y2="376" class="ln dash" marker-end="url(#ar)"/>
+  <text x="540" y="369" text-anchor="middle" class="s halo">收下了（给一个发送编号）</text>
+  <line x1="687" y1="408" x2="978" y2="408" class="ln" marker-end="url(#ar)"/>
+  <text x="833" y="401" text-anchor="middle" class="s halo">③ 「等你批准：整理昨天的报错」</text>
+  <line x1="980" y1="440" x2="102" y2="440" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="433" text-anchor="middle" class="s halo">④ 点「去批准」：经 API 网关打开那段对话，没登录先登录</text>
+  <line x1="980" y1="472" x2="102" y2="472" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="465" text-anchor="middle" class="s halo">⑤ 看清楚，点批准</text>
+  <rect x="8" y="486" width="230" height="28" rx="7" class="c3"/>
+  <text x="123" y="504" text-anchor="middle" class="b">智能体接着跑</text>
+</svg>
+</div>
+<p class="cap">图 15　智能体：批准是直接回到 Agent 平台的，不从钉钉绕回来</p>
+<h4>AI TeamFlow</h4>
+<div class="fig">
+<svg viewBox="0 0 1080 600" width="100%" role="img" aria-label="TeamFlow 通知的链路">
+  <line x1="100" y1="60" x2="100" y2="592" class="life"/>
+  <rect x="10" y="12" width="180" height="48" rx="7" class="c3"/>
+  <text x="100" y="33" text-anchor="middle" class="b">Agent 平台</text>
+  <text x="100" y="50" text-anchor="middle" class="s">节点里的数字员工</text>
+  <line x1="320" y1="60" x2="320" y2="592" class="life"/>
+  <rect x="230" y="12" width="180" height="48" rx="7" class="c5"/>
+  <text x="320" y="33" text-anchor="middle" class="b">TeamFlow</text>
+  <text x="320" y="50" text-anchor="middle" class="s">流程、评审</text>
+  <line x1="540" y1="60" x2="540" y2="592" class="life"/>
+  <rect x="450" y="12" width="180" height="48" rx="7" class="c1"/>
+  <text x="540" y="33" text-anchor="middle" class="b">消息服务</text>
+  <text x="540" y="50" text-anchor="middle" class="s">找人、限速、重试、留记录</text>
+  <line x1="760" y1="60" x2="760" y2="592" class="life"/>
+  <rect x="670" y="12" width="180" height="48" rx="7" class="c4"/>
+  <text x="760" y="33" text-anchor="middle" class="b">钉钉</text>
+  <text x="760" y="50" text-anchor="middle" class="s">企业自己的应用机器人</text>
+  <line x1="980" y1="60" x2="980" y2="592" class="life"/>
+  <rect x="890" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="980" y="33" text-anchor="middle" class="b">评审人、执行人</text>
+  <text x="980" y="50" text-anchor="middle" class="s">张三、王五、赵六</text>
+  <line x1="8" y1="108" x2="1072" y2="108" class="life"/>
+  <text x="8" y="125" class="b halo">路一 · 等人评审</text>
+  <rect x="185" y="138" width="270" height="44" rx="7" class="c5"/>
+  <text x="320" y="156" text-anchor="middle" class="b">李四交稿，要三个人评审</text>
+  <text x="320" y="173" text-anchor="middle" class="s">同一次提交里存：站内通知 + 待发的通知</text>
+  <line x1="320" y1="214" x2="538" y2="214" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="207" text-anchor="middle" class="s halo">① 通知三个人，编号 = 事件 + 人</text>
+  <line x1="540" y1="246" x2="322" y2="246" class="ln dash" marker-end="url(#ar)"/>
+  <text x="430" y="239" text-anchor="middle" class="s halo">存下了；待发的划掉</text>
+  <line x1="540" y1="278" x2="758" y2="278" class="ln" marker-end="url(#ar)"/>
+  <text x="650" y="271" text-anchor="middle" class="s halo">② 内容一样，合成一次调用</text>
+  <line x1="760" y1="310" x2="978" y2="310" class="ln" marker-end="url(#ar)"/>
+  <text x="870" y="303" text-anchor="middle" class="s halo">③ 三个人各收到一条</text>
+  <line x1="980" y1="342" x2="322" y2="342" class="ln" marker-end="url(#ar)"/>
+  <text x="650" y="335" text-anchor="middle" class="s halo">④ 王五点「去评审」，看完点通过，流程往下走</text>
+  <line x1="980" y1="374" x2="322" y2="374" class="ln" marker-end="url(#ar)"/>
+  <text x="650" y="367" text-anchor="middle" class="s halo">⑤ 张三后来才点开：看到「已由王五通过」</text>
+  <line x1="8" y1="408" x2="1072" y2="408" class="life"/>
+  <text x="8" y="425" class="b halo">路二 · 数字员工停下来等人</text>
+  <line x1="100" y1="456" x2="318" y2="456" class="ln" marker-end="url(#ar)"/>
+  <text x="210" y="449" text-anchor="middle" class="s halo">⑥ 这一轮有结果了：在等人</text>
+  <rect x="185" y="470" width="270" height="44" rx="7" class="c5"/>
+  <text x="320" y="488" text-anchor="middle" class="b">过 1 分钟还没处理，找到这一步的执行人</text>
+  <text x="320" y="505" text-anchor="middle" class="s">Agent 平台不另外通知</text>
+  <line x1="320" y1="546" x2="538" y2="546" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="539" text-anchor="middle" class="s halo">⑦ 通知执行人</text>
+  <line x1="540" y1="578" x2="978" y2="578" class="ln" marker-end="url(#ar)"/>
+  <text x="760" y="571" text-anchor="middle" class="s halo">⑧ 和 ②③ 一样，经钉钉单聊送到；点开是那一步的对话</text>
+</svg>
+</div>
+<p class="cap">图 16　TeamFlow：两种来源，后半段走同一条路。Agent 平台只告诉建对话的 TeamFlow，由它决定提醒谁</p>
+<h4>监控告警</h4>
+<div class="fig">
+<svg viewBox="0 0 1080 684" width="100%" role="img" aria-label="监控告警的链路">
+  <line x1="100" y1="60" x2="100" y2="676" class="life"/>
+  <rect x="10" y="12" width="180" height="48" rx="7" class="c2"/>
+  <text x="100" y="33" text-anchor="middle" class="b">监控告警平台</text>
+  <text x="100" y="50" text-anchor="middle" class="s">查 SQL、选群、发</text>
+  <line x1="393" y1="60" x2="393" y2="676" class="life"/>
+  <rect x="303" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="393" y="33" text-anchor="middle" class="b">Prometheus</text>
+  <text x="393" y="50" text-anchor="middle" class="s">取数，算超没超</text>
+  <line x1="687" y1="60" x2="687" y2="676" class="life"/>
+  <rect x="597" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="687" y="33" text-anchor="middle" class="b">Alertmanager</text>
+  <text x="687" y="50" text-anchor="middle" class="s">合并、压住</text>
+  <line x1="980" y1="60" x2="980" y2="676" class="life"/>
+  <rect x="890" y="12" width="180" height="48" rx="7" class="c4"/>
+  <text x="980" y="33" text-anchor="middle" class="b">钉钉群</text>
+  <text x="980" y="50" text-anchor="middle" class="s">群机器人 A、B</text>
+  <line x1="8" y1="108" x2="1072" y2="108" class="life"/>
+  <text x="8" y="125" class="b halo">路一 · 基础告警：不经过任何自己写的服务</text>
+  <rect x="268" y="138" width="250" height="44" rx="7" class="inner"/>
+  <text x="393" y="156" text-anchor="middle" class="b">每 30 秒向各服务取一次数</text>
+  <text x="393" y="173" text-anchor="middle" class="s">「服务不可用」持续够久，算触发</text>
+  <line x1="393" y1="214" x2="685" y2="214" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="207" text-anchor="middle" class="s halo">① 触发了</text>
+  <rect x="562" y="228" width="250" height="44" rx="7" class="inner"/>
+  <text x="687" y="246" text-anchor="middle" class="b">同一条规则的合成一条</text>
+  <text x="687" y="263" text-anchor="middle" class="s">开头带「严重」，对得上关键词</text>
+  <line x1="687" y1="304" x2="978" y2="304" class="ln" marker-end="url(#ar)"/>
+  <text x="833" y="297" text-anchor="middle" class="s halo">② 直接发给机器人 A</text>
+  <line x1="687" y1="336" x2="102" y2="336" class="ln dash" marker-end="url(#ar)"/>
+  <text x="393" y="329" text-anchor="middle" class="s halo">抄一份给平台，只为了以后能翻，平台不再发</text>
+  <line x1="8" y1="370" x2="1072" y2="370" class="life"/>
+  <text x="8" y="387" class="b halo">路二 · 业务告警</text>
+  <rect x="8" y="400" width="230" height="44" rx="7" class="c2"/>
+  <text x="123" y="418" text-anchor="middle" class="b">每 5 分钟去分析库查一次 SQL</text>
+  <text x="123" y="435" text-anchor="middle" class="s">8,030 元，放在自己的指标口上</text>
+  <line x1="393" y1="476" x2="102" y2="476" class="ln" marker-end="url(#ar)"/>
+  <text x="247" y="469" text-anchor="middle" class="s halo">③ 来取这个数</text>
+  <line x1="393" y1="508" x2="685" y2="508" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="501" text-anchor="middle" class="s halo">④ 8,030 &gt; 8,000，触发</text>
+  <line x1="687" y1="540" x2="102" y2="540" class="ln" marker-end="url(#ar)"/>
+  <text x="393" y="533" text-anchor="middle" class="s halo">⑤ 交给平台</text>
+  <rect x="8" y="554" width="250" height="44" rx="7" class="c2"/>
+  <text x="133" y="572" text-anchor="middle" class="b">按路由选群，先存下再发</text>
+  <text x="133" y="589" text-anchor="middle" class="s">这个群这一分钟满 15 条了？合成摘要</text>
+  <line x1="100" y1="630" x2="978" y2="630" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="623" text-anchor="middle" class="s halo">⑥ 按当时的时间算签名，发给这个群的机器人，「严重」时带上要 @ 的手机号</text>
+  <line x1="980" y1="662" x2="102" y2="662" class="ln dash" marker-end="url(#ar)"/>
+  <text x="540" y="655" text-anchor="middle" class="s halo">收下了，或说明为什么不收：签名不对、太快。没收就隔一会儿再试</text>
+</svg>
+</div>
+<p class="cap">图 17　监控告警：基础告警只靠两个开源组件，自己写的服务全停了也发得出去</p>
+<h4>在钉钉里跟智能体对话（第二步）</h4>
+<div class="fig">
+<svg viewBox="0 0 1080 526" width="100%" role="img" aria-label="在钉钉里和智能体对话的链路">
+  <line x1="100" y1="60" x2="100" y2="518" class="life"/>
+  <rect x="10" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="100" y="33" text-anchor="middle" class="b">张三</text>
+  <text x="100" y="50" text-anchor="middle" class="s">在钉钉里</text>
+  <line x1="393" y1="60" x2="393" y2="518" class="life"/>
+  <rect x="303" y="12" width="180" height="48" rx="7" class="c4"/>
+  <text x="393" y="33" text-anchor="middle" class="b">钉钉</text>
+  <text x="393" y="50" text-anchor="middle" class="s">企业自己的应用机器人</text>
+  <line x1="687" y1="60" x2="687" y2="518" class="life"/>
+  <rect x="597" y="12" width="180" height="48" rx="7" class="c1"/>
+  <text x="687" y="33" text-anchor="middle" class="b">消息服务</text>
+  <text x="687" y="50" text-anchor="middle" class="s">找人、限速、重试、留记录</text>
+  <line x1="980" y1="60" x2="980" y2="518" class="life"/>
+  <rect x="890" y="12" width="180" height="48" rx="7" class="c3"/>
+  <text x="980" y="33" text-anchor="middle" class="b">Agent 平台</text>
+  <text x="980" y="50" text-anchor="middle" class="s">智能体在这里跑</text>
+  <line x1="100" y1="106" x2="391" y2="106" class="ln" marker-end="url(#ar)"/>
+  <text x="247" y="99" text-anchor="middle" class="s halo">① 「帮我查一下昨天的报错」</text>
+  <line x1="393" y1="138" x2="685" y2="138" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="131" text-anchor="middle" class="s halo">② 从长连接里推过来</text>
+  <rect x="562" y="152" width="250" height="44" rx="7" class="c1"/>
+  <text x="687" y="170" text-anchor="middle" class="b">先存下原文，按消息编号去重</text>
+  <text x="687" y="187" text-anchor="middle" class="s">没存好，不做别的</text>
+  <line x1="687" y1="228" x2="395" y2="228" class="ln dash" marker-end="url(#ar)"/>
+  <text x="540" y="221" text-anchor="middle" class="s halo">收到</text>
+  <rect x="562" y="242" width="250" height="44" rx="7" class="inner"/>
+  <text x="687" y="260" text-anchor="middle" class="b">认人：这个钉钉账号绑的是张三</text>
+  <text x="687" y="277" text-anchor="middle" class="s">静 2 秒没有下一句，合成一轮</text>
+  <line x1="687" y1="318" x2="978" y2="318" class="ln" marker-end="url(#ar)"/>
+  <text x="833" y="311" text-anchor="middle" class="s halo">③ 用张三的身份开一轮，带这一轮的编号</text>
+  <rect x="862" y="332" width="210" height="44" rx="7" class="c3"/>
+  <text x="967" y="350" text-anchor="middle" class="b">智能体在跑</text>
+  <text x="967" y="367" text-anchor="middle" class="s">只看得到张三能看的数据</text>
+  <line x1="980" y1="408" x2="689" y2="408" class="ln" marker-end="url(#ar)"/>
+  <text x="833" y="401" text-anchor="middle" class="s halo">④ 有结果了</text>
+  <line x1="687" y1="440" x2="978" y2="440" class="ln" marker-end="url(#ar)"/>
+  <text x="833" y="433" text-anchor="middle" class="s halo">⑤ 取最后的回答</text>
+  <line x1="687" y1="472" x2="395" y2="472" class="ln" marker-end="url(#ar)"/>
+  <text x="540" y="465" text-anchor="middle" class="s halo">⑥ 单聊发给张三；太长就按段落拆</text>
+  <line x1="393" y1="504" x2="102" y2="504" class="ln" marker-end="url(#ar)"/>
+  <text x="247" y="497" text-anchor="middle" class="s halo">⑦ 回答；要批准时给的是网页链接</text>
+</svg>
+</div>
+<p class="cap">图 18　对话（第二步才做）：来回都经消息服务，发出去那一段和通知共用</p>
+<h4>没收到，断在哪一环</h4>
+<p>从收的人往回查，每一环都留了记录：</p>
+<table>
+  <tr><th>看哪里</th><th>看到什么</th><th>说明</th></tr>
+  <tr><td>业务系统的站内通知（智能体看对话的状态）</td><td>没有这件事</td><td>根本没到该提醒的时候，例如人已经处理了</td></tr>
+  <tr><td>消息服务「发送记录」</td><td>没有这一条</td><td>业务系统还没交过来，会自己重交</td></tr>
+  <tr><td>同上</td><td>没有可用的渠道</td><td>手机号没对上，或者他关了这一类</td></tr>
+  <tr><td>同上</td><td>没发出去，写着原因</td><td>钉钉不收：凭据过期、不在应用的可见范围、额度用完、太快</td></tr>
+  <tr><td>同上</td><td>已发出</td><td>钉钉收下了。去钉钉里找，多半是关了提醒</td></tr>
+  <tr><td>监控告警「告警」「通知渠道」</td><td>在响，但渠道标红</td><td>群机器人不收：签名不对、被移出群、太快</td></tr>
+</table>
+
 <h3>什么时候通知、通知谁</h3>
 <p>只通知要人处理的，和人在等的结果。动态类的（某一步开始了、又调了一个工具）不发，发多了真正要处理的会被淹没。</p>
 <table>
@@ -952,7 +1169,7 @@
   <tr><td rowspan="3">TeamFlow</td><td>等你评审（准入、准出）</td><td>评审人</td><td>那一步的评审页</td></tr>
   <tr><td>被退回；评审没通过，开始新一轮</td><td>这一步的执行人</td><td>那一步</td></tr>
   <tr><td>数字员工在这一步停下来等批准、等回答，1 分钟还没处理</td><td>这一步的执行人</td><td>那一步的对话</td></tr>
-  <tr><td rowspan="2">监控告警</td><td>触发、隔一段时间还没恢复、恢复了</td><td>路由里选的群</td><td>告警页的那一条</td></tr>
+  <tr><td rowspan="2">监控告警</td><td>触发、隔一段时间还没恢复；恢复了（业务告警只告诉收过「严重」的群）</td><td>路由里选的群</td><td>告警页的那一条</td></tr>
   <tr><td>「严重」的</td><td>同一个群，并 @ 值班人</td><td>同上</td></tr>
 </table>
 <p>1 分钟、3 分钟都是系统参数。每个人可以在「我的通知」里按类关掉，例如只留「等你处理」，不收「做完了」。</p>
@@ -998,7 +1215,7 @@
   <text x="769.0" y="255.0" text-anchor="middle" class="s halo">否</text>
 </svg>
 </div>
-<p class="cap">图 15　正坐在页面前的人不会收到钉钉；别的应用建的对话由那个应用提醒，一件事不会来两条</p>
+<p class="cap">图 19　正坐在页面前的人不会收到钉钉；别的应用建的对话由那个应用提醒，一件事不会来两条</p>
 <ul>
   <li><b>谁建的对话谁负责通知</b>。TeamFlow 节点里的对话只由 TeamFlow 提醒；在钉钉里聊的，回答本身就是通知。</li>
   <li><b>子智能体不单独通知</b>。它要批准时，提醒的是最外层那段对话的发起人；它做完了，不发。</li>
@@ -1057,7 +1274,7 @@
   <text x="900" y="211" text-anchor="middle" class="b">查看</text>
 </svg>
 </div>
-<p class="cap">图 16　第一行说清是什么事、要不要动手；一条消息只有一个按钮。内容是示例</p>
+<p class="cap">图 20　第一行说清是什么事、要不要动手；一条消息只有一个按钮。内容是示例</p>
 <p>按钮只是一个链接，<b>不能在钉钉里直接点批准、点通过</b>，理由同第 7 节：要看清楚再决定。第一次点开要登录一次，之后在登录有效期内直接到那一页。所以这两页要能在手机上用：<b>批准页、评审页</b>单独做窄屏的样子；智能体的批准也可以在手机 App 里做。</p>
 
 <h3>每月的调用次数要省着用</h3>
