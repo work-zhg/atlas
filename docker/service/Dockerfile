@@ -46,10 +46,22 @@ RUN --mount=type=bind,from=build,source=/deps,target=/deps \
 
 # 监控告警平台发布规则之前用 promtool 检查。
 # ★ 版本要和部署的 Prometheus 一致：新版本才有的函数，旧的 Prometheus 不认识，那样检查过了也加载不了
-FROM prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 AS prometheus
+# ★ 自己编译，不拿官方镜像里的：3.13.7 是用旧的 Go 编的，带着已经修好的高危漏洞（CVE-2026-85280、97044、97048、
+#   97049、97053），发布会被扫描拦下。官方出了用新版 Go 编的，就换回 COPY --from=prom/prometheus
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS promtool
+ARG PROMETHEUS=3.13.7
+ARG TARGETARCH
+WORKDIR /src
+# 作为 Go 模块时 3.13.7 的版本号是 v0.313.7。后面两个是修好漏洞的版本；下载的内容由 Go 自己按公开的校验库核对
+RUN go mod init atlas/promtool \
+    && go get "github.com/prometheus/prometheus/cmd/promtool@v0.3${PROMETHEUS#3.}" \
+        golang.org/x/net@v0.64.0 github.com/go-openapi/swag/yamlutils@v0.27.1 \
+    && CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath \
+        -ldflags "-s -w -X github.com/prometheus/common/version.Version=${PROMETHEUS}" \
+        -o /promtool github.com/prometheus/prometheus/cmd/promtool
 
 FROM ${BASE} AS with-promtool
-COPY --from=prometheus /bin/promtool /usr/local/bin/promtool
+COPY --from=promtool /promtool /usr/local/bin/promtool
 
 FROM with-${NEEDS}
 USER root
