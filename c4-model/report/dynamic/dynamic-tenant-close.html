@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：报表平台 - 关闭一个企业",
-  "description": "运营中心关闭企业「北辰制造」：先逐个调各系统的「删除」，报表平台清掉本企业的缓存、按顺序分批删本企业的行；全部系统删完后，运营中心再在用户中心删企业（私有数据集的数据对象和授权随之删掉）。数据平台排在报表平台前面，这时已经撤销了平台提供的连接。企业自己的分析库一行都不动。参与者见 component-server.html、code-ops.html；整体设计见 design-report.html，方案见 report-design.html",
+  "description": "运营中心关闭企业「北辰制造」：先逐个调各系统的「删除」，报表平台按顺序分批删本企业的行；全部系统删完后，运营中心再在用户中心删企业（私有数据集的数据对象和授权随之删掉）。数据平台排在报表平台前面，这时已经撤销了平台提供的连接。企业自己的分析库一行都不动。参与者见 component-server.html、code-ops.html；整体设计见 design-report.html，方案见 report-design.html",
   "boundaries": [
     {
       "id": "rp",
@@ -63,14 +63,6 @@
       "name": "运营接口",
       "technology": "atlas_opsapi",
       "in": "srv"
-    },
-    {
-      "id": "cache",
-      "kind": "container",
-      "name": "报表缓存",
-      "technology": "Redis",
-      "shape": "database",
-      "in": "rp"
     },
     {
       "id": "db",
@@ -118,15 +110,6 @@
       "from": "opsapi",
       "to": "opsapi",
       "description": "进入系统作用域（OPS），只对北辰制造这一个企业操作"
-    },
-    {
-      "from": "opsapi",
-      "to": "cache",
-      "description": "SCAN rp:<北辰制造>:* 分批 DEL",
-      "technology": "Redis",
-      "details": {
-        "note": "取数结果、合并锁、同时查询槽位的键都带企业（atlas:report:t:{企业}:），一个前缀清干净。先删数据库以外的东西：行删完以后就不知道还要清什么了。"
-      }
     },
     {
       "from": "opsapi",

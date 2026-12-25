@@ -84,6 +84,8 @@ async def test_ops_delete_purges_only_this_tenant(env: Env) -> None:
     raw = env.rp.redis.raw
     mine = [k async for k in raw.scan_iter(match=f"atlas:{REDIS_SERVICE}:t:{TENANT}:*")]
     assert mine, "取过数，缓存里应该有本企业的键"
+    # ★ 删企业不清 Redis：账号没有 SCAN，靠每个键自己过期
+    assert [k for k in mine if await raw.pttl(k) <= 0] == []
 
     path = f"/ops/v1/tenants/{TENANT}"
     while True:
@@ -91,7 +93,6 @@ async def test_ops_delete_purges_only_this_tenant(env: Env) -> None:
         assert r.status_code == 200, r.text
         if not r.json().get("remaining"):
             break
-    assert [k async for k in raw.scan_iter(match=f"atlas:{REDIS_SERVICE}:t:{TENANT}:*")] == []
     assert [r["tenant_uuid"] for r in mock_pg.rows("rp_connection")] == [OTHER_TENANT]
     assert mock_pg.rows("rp_dataset") == []
     # 创建：什么都不用准备

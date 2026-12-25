@@ -90,7 +90,7 @@
         -1.4,
         5.1
       ],
-      "description": "/ops/v1：企业创建（什么都不准备）、删除（清 atlas:report:t:{企业}: 下的缓存，按顺序分批删本企业的行）；平台提供的连接：登记、撤销，验另一把密钥；系统参数（atlas_appconfig）、系统任务（atlas_jobs）。"
+      "description": "/ops/v1：企业创建（什么都不准备）、删除（按顺序分批删本企业的行）；平台提供的连接：登记、撤销，验另一把密钥；系统参数（atlas_appconfig）、系统任务（atlas_jobs）。"
     },
     {
       "id": "dashboards",
@@ -271,13 +271,6 @@
       "to": "conns",
       "description": "添加、测试、看表",
       "labelAt": 0.82
-    },
-    {
-      "from": "opsapi",
-      "to": "cache",
-      "description": "删企业：清本企业的缓存",
-      "technology": "Redis",
-      "labelAt": 0.6
     },
     {
       "from": "dashboards",

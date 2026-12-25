@@ -142,7 +142,7 @@
 
   <h2>原理 2　按企业分开：每一层都只看得到本企业</h2>
   <p>报表平台的企业归用户中心管：浏览器带来的 X-Tenant-Id 只是声明，身份与权限拿它和授权快照里这个人所属的企业核对，一致才进入企业作用域。之后不靠每个查询自己记得加条件：八张表的模型都继承租户隔离库 atlas_tenancy 的 TenantOwned，查询自动加上企业条件、写入自动填企业，漏写也查不到别的企业，没进入企业就什么都查不到。</p>
-  <p>分析库这一层最要紧：每个连接都属于一个企业，平台登记的也一样；建数据集、取数时读连接都在本企业的作用域里，企业 A 的请求里根本查不到 B 的连接，也就读不到 B 的库。缓存、私有数据集的授权、后台任务、关闭企业，也都按企业分开（图 2）。报表平台不知道企业的状态：停用、到期后用户中心对这个企业的人返回无权限，这里照常拒绝；运营中心开通企业时报表平台什么都不用准备，关闭时清本企业的缓存、分批删本企业的行。</p>
+  <p>分析库这一层最要紧：每个连接都属于一个企业，平台登记的也一样；建数据集、取数时读连接都在本企业的作用域里，企业 A 的请求里根本查不到 B 的连接，也就读不到 B 的库。缓存、私有数据集的授权、后台任务、关闭企业，也都按企业分开（图 2）。报表平台不知道企业的状态：停用、到期后用户中心对这个企业的人返回无权限，这里照常拒绝；运营中心开通企业时报表平台什么都不用准备，关闭时分批删本企业的行，缓存到点自己过期。</p>
   <svg viewBox="0 0 1100 480" width="1100">
 <rect class="node" x="20" y="40" width="170" height="60" rx="8"/><text class="t-name" x="105" y="66">企业 A 的人</text><text class="t-sub" x="105" y="86">X-Tenant-Id = A</text>
 <rect class="node" x="20" y="130" width="170" height="60" rx="8"/><text class="t-name" x="105" y="156">企业 B 的人</text><text class="t-sub" x="105" y="176">X-Tenant-Id = B</text>
@@ -153,7 +153,7 @@
 <rect class="cell" x="240" y="216" width="560" height="52" rx="6"/><text class="t-head" x="256" y="238">④ 缓存</text><text class="t-lab" x="256" y="258">Redis 键带企业（atlas:report:t:{企业}:）；授权快照按企业 + 人缓存</text>
 <rect class="cell" x="240" y="278" width="560" height="52" rx="6"/><text class="t-head" x="256" y="300">⑤ 数据权限</text><text class="t-lab" x="256" y="320">私有数据集是用户中心里本企业的数据对象，只能授给本企业的人、部门、角色</text>
 <rect class="cell" x="240" y="340" width="560" height="52" rx="6"/><text class="t-head" x="256" y="362">⑥ 后台任务</text><text class="t-lab" x="256" y="382">表结构核对跨企业抢活，再逐个进入数据集所属的企业去核对</text>
-<rect class="cell" x="240" y="402" width="560" height="52" rx="6"/><text class="t-head" x="256" y="424">⑦ 关闭企业</text><text class="t-lab" x="256" y="444">运营接口清本企业的缓存、分批删本企业的行；企业自己的分析库不动</text>
+<rect class="cell" x="240" y="402" width="560" height="52" rx="6"/><text class="t-head" x="256" y="424">⑦ 关闭企业</text><text class="t-lab" x="256" y="444">运营接口分批删本企业的行，缓存自己过期；企业自己的分析库不动</text>
 <rect class="node" x="860" y="130" width="220" height="56" rx="8"/><text class="t-name" x="970" y="154">A 的分析库</text><text class="t-sub" x="970" y="174">连接属于企业 A</text>
 <rect class="node" x="860" y="240" width="220" height="56" rx="8"/><text class="t-name" x="970" y="264">B 的分析库</text><text class="t-sub" x="970" y="284">连接属于企业 B</text>
 <path class="e-hot" d="M800 176 L858 160" marker-end="url(#h)"/>
@@ -340,8 +340,8 @@
       <tr><td>删分析库和建数据集用连接行的锁互斥</td><td>先查「没人用」再删，中间有人建了数据集就会留下孤儿。</td><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td></tr>
       <tr><td>只有私有数据集登记到用户中心；改成公开时注销，授权随之删掉</td><td>公开的本企业人人能看，本地判就够；用户中心里只留真正要授权的对象。代价：公开改回私有要重新授权，界面先提示。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="code-datasets.html" target="_blank" rel="noopener">数据集</a></td></tr>
       <tr><td>企业以用户中心为准：请求头的企业和授权快照核对后才进入作用域</td><td>请求头只是声明；进入作用域后由 atlas_tenancy 自动加企业条件，漏写也查不到别的企业。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="dynamic/dynamic-query.html" target="_blank" rel="noopener">取一张图的数</a></td></tr>
-      <tr><td>Redis 键都带企业（atlas:report:t:{企业}:）</td><td>删企业按一个前缀清干净；两个领域各自起名容易漏删。</td><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td></tr>
-      <tr><td>企业创建什么都不准备；删除先清缓存、再分批删行，返回剩余数</td><td>平台的数据由数据平台登记，企业自己的库由企业添加，这一步没有可准备的；一个企业可能有上千张图，一次删完是长事务。</td><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a>、<a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭企业</a></td></tr>
+      <tr><td>Redis 键都带企业（atlas:report:t:{企业}:）</td><td>不同企业的缓存不会串，排查时一眼看出是谁的。都带过期时间，删企业不用清：清要用 SCAN，Redis 账号不给（会列出别的服务的键名）。</td><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td></tr>
+      <tr><td>企业创建什么都不准备；删除分批删行，返回剩余数</td><td>平台的数据由数据平台登记，企业自己的库由企业添加，这一步没有可准备的；一个企业可能有上千张图，一次删完是长事务。</td><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a>、<a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭企业</a></td></tr>
       <tr><td>用户中心连不上时，私有数据集判不过</td><td>宁可显示「暂时判断不了权限」，也不把私有的数放出去。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
       <tr><td>命名：应用 report、操作码 report:manage、数据类型 ReportDataset、表前缀 rp_、库 atlas_report</td><td>照其他系统的命名习惯起的；应用目录由运营人员在运营中心录入用户中心，代码里只留检查用的编码。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
       <tr><td>「改任何看板」用操作码，不用数据权限</td><td>看板不单独授权，不是用户中心的数据对象，没有可授的东西。这和「管理全部 xx 用数据编码级授权」的惯例不同，只限于没有数据对象的东西。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td></tr>
@@ -370,7 +370,7 @@
       <tr><td><a href="dynamic/dynamic-add-connection.html" target="_blank" rel="noopener">企业添加一个分析库</a></td><td>原理 7：地址检查、版本、表、账号能不能写；保存时再测一次；密码交 KMS。</td></tr>
       <tr><td><a href="dynamic/dynamic-dataset-metric.html" target="_blank" rel="noopener">建数据集并定一个指标</a></td><td>原理 3、5：按注释预填、默认私有所以登记用户中心；表达式解析成语法树、试算、推荐数据类型、版本 + 1。</td></tr>
       <tr><td><a href="dynamic/dynamic-schema-drift.html" target="_blank" rel="noopener">分析库的表结构变了</a></td><td>原理 8：定时核对标出缺的字段；图显示「字段已变」不碰库；看影响面后删字段。</td></tr>
-      <tr><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭一个企业</a></td><td>原理 2：运营接口清 atlas:report:t:{企业}: 的缓存、按顺序分批删行；最后用户中心删企业，私有数据集的授权随之删掉。</td></tr>
+      <tr><td><a href="dynamic/dynamic-tenant-close.html" target="_blank" rel="noopener">关闭一个企业</a></td><td>原理 2：运营接口按顺序分批删行；最后用户中心删企业，私有数据集的授权随之删掉。</td></tr>
     </tbody>
   </table>
   <h3>类图</h3>
@@ -382,7 +382,7 @@
       <tr><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td><td>原理 2、7：Connection、ConnectionTester、AddressGuard、QueryRunner、QuerySlots、Driver 与 Dialect、四种库的实现；两种连接；表 rp_connection。</td></tr>
       <tr><td><a href="code-datasets.html" target="_blank" rel="noopener">数据集</a></td><td>原理 3、5、8、9：Dataset、DatasetField、Metric、MetricExpr、PromExpr、ExprRules、SchemaSnapshot、定时核对；表 rp_dataset、rp_dataset_field、rp_dataset_metric。</td></tr>
       <tr><td><a href="code-dashboards.html" target="_blank" rel="noopener">看板</a></td><td>原理 6：Dashboard、Chart、ChartView、BoardFilter、FilterBinding、DataExport；表 rp_dashboard、rp_chart、rp_filter、rp_dashboard_star。</td></tr>
-      <tr><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td><td>原理 2：ReportTenantLifecycle（创建、删除）、PurgeOrder、RedisKeys、ReportSettings（系统参数）；atlas_opsapi、atlas_tenancy、atlas_appconfig、atlas_jobs 怎么接。原理 9：PresetInstaller 装预置看板。</td></tr>
+      <tr><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td><td>原理 2：ReportTenantLifecycle（创建、删除）、PurgeOrder、ReportSettings（系统参数）；atlas_opsapi、atlas_tenancy、atlas_appconfig、atlas_jobs 怎么接。原理 9：PresetInstaller 装预置看板。</td></tr>
       <tr><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td><td>原理 4、9：QueryService 五步、StructuredQuery、Condition、SqlCompiler、PromCompiler、ResultCache、ComparePeriod；不建表。</td></tr>
     </tbody>
   </table>

@@ -89,7 +89,7 @@ def create_app(
     OpsRoutes.mount(
         app,
         OpsGuard(key),
-        ReportTenantLifecycle(rp.sessions, redis=rp.redis, service=settings.redis_service),
+        ReportTenantLifecycle(rp.sessions),
         config=rp.config,
         jobs=rp.jobs,
     )

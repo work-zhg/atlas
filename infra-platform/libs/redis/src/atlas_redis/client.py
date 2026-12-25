@@ -534,10 +534,6 @@ class RedisClient:
             _invoker=lambda: self._raw.smembers(key),
         )
 
-    def scan_iter(self, match: str | None = None, count: int | None = None) -> Any:
-        """流式 SCAN 迭代（替代危险的 KEYS 命令）。"""
-        return self._raw.scan_iter(match=match, count=count)
-
     async def xread(
         self,
         streams: Mapping[str, str],
