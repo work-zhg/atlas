@@ -11,7 +11,10 @@ from uuid import UUID
 
 from ..agentplatform import AgentPlatform
 
-__all__ = ["AtlasSessions"]
+__all__ = ["MCP_SERVICE", "AtlasSessions"]
+
+#: TeamFlow 在 MCP 网关登记的平台服务（deploy/server/mcp-teamflow.yaml）：读表单、改表单两个工具
+MCP_SERVICE = "teamflow"
 
 
 class AtlasSessions:
@@ -19,8 +22,17 @@ class AtlasSessions:
         self._atlas = atlas
 
     async def create_thread(self, agent_id: str, *, app_workspace: UUID, title: str) -> str:
-        """工作目录 = 流程空间的应用工作空间。→ 会话编号。"""
-        return await self._atlas.create_thread(agent_id, title=title, app_workspace=app_workspace)
+        """工作目录 = 流程空间的应用工作空间。→ 会话编号。
+
+        ★ 表单工具随会话带上，不要求在每个数字员工上配：配漏了它就填不了流程信息，而那个人往往
+          不是发起流程的人。
+        """
+        return await self._atlas.create_thread(
+            agent_id,
+            title=title,
+            app_workspace=app_workspace,
+            platform_services=[MCP_SERVICE],
+        )
 
     async def send(self, thread_id: str, content: list[dict[str, Any]], *, idem: str) -> str:
         """开一次 run → run 编号。上一次还没结束抛 RunBusy；同一个幂等键重发拿到同一个 run。"""

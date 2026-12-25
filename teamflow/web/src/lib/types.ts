@@ -5,6 +5,7 @@ export type { Level } from "@atlas/web-core";
 export type {
   AgentCandidateOut as AgentCandidate,
   AgentCardOut as AgentCard,
+  AgentOut as TeamAgent,
   BindingOut as Binding,
   Category as MarketCategory,
   EventOut as ProcessEvent,
@@ -42,7 +43,6 @@ export type {
   Step,
   StructureOut as Structure,
   SubmissionOut as Submission,
-  TeamAgentOut as TeamAgent,
   TeamChannelsOut as TeamChannels,
   TeamMemberOut as TeamMember,
   TeamMembersOut as TeamMembers,

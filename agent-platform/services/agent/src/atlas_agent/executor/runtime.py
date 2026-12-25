@@ -121,6 +121,9 @@ class NativeRuntime:
             try:
                 # 模型先于一切：Key 待分配、停用，或模型没分配就本轮不开始（模型管理方案设计 7.3）
                 segment = await self._assembly.with_models(segment)
+                segment = await self._assembly.with_platform_services(
+                    segment, redis=redis, notices=notices
+                )
                 segment = await self._assembly.with_knowledge(
                     segment, run_id=run_id, notices=notices
                 )

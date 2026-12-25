@@ -1,6 +1,8 @@
 """给应用（Atlas）的内部接口。网关（nginx）一律 404，内网免令牌。
 
-    GET    /internal/metadata                    服务、工具定义（Atlas 缓存，装配时不连网）
+    GET    /internal/metadata?names              服务、工具定义（Atlas 缓存，装配时不连网）。
+                          不给 names = 本租户的全部（智能体配置里能选的）；给了 names = 这几个，
+                          平台服务也算（业务应用建会话时附带的）
     POST   /internal/client-keys                 申请智能体 Key（按类型 + 编码幂等）
     GET    /internal/client-keys?client_type&client_code
                           状态、Key 原文（正常时）、这把 Key 此刻能用的服务和工具
@@ -50,10 +52,15 @@ CallerApp = Annotated[str, Header(alias="X-Caller-App")]
 @router.get("/metadata", response_model=MetadataOut)
 async def metadata(
     catalog: CatalogDep,
-    names: str | None = Query(default=None, description="逗号分隔；缺省 = 全部"),
+    names: str | None = Query(
+        default=None, description="逗号分隔，平台服务也查；缺省 = 本租户的全部服务"
+    ),
 ) -> MetadataOut:
-    wanted = {n.strip() for n in names.split(",") if n.strip()} if names else None
-    services = [s for s in await catalog.list() if wanted is None or s.name in wanted]
+    if names is None:
+        services = await catalog.list()
+    else:
+        wanted = sorted({n.strip() for n in names.split(",") if n.strip()})
+        services = list((await catalog.named(wanted)).values())
     tools = await catalog.tools_of(services, include_removed=True)
     return MetadataOut(services=[metadata_out(s, tools[s.uuid]) for s in services])
 

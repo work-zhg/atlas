@@ -215,6 +215,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Callable[..., Awaitable[Env]]]:
         agent_uuid=uuid4(),
         created_by_uuid=uuid4(),
         source_app=None,
+        platform_services=None,
     )
 
     async def start(script: Script | None = None, **cfg: Any) -> Env:

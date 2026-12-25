@@ -99,23 +99,6 @@ class ProjectRepository:
                 got[tid].append(role)
         return {tid: RoleAssignment.by_role(rs) for tid, rs in got.items()}
 
-    async def agents_by_template(self, team_uuid: UUID) -> dict[UUID, set[UUID]]:
-        """{模板: 在本团队没归档的项目里担任它某个角色的数字员工}（tf_team_agent.uuid）。"""
-        rows = await self._session.execute(
-            select(TemplateBinding.template_uuid, ProjectRole.assignee_uuid)
-            .join(ProjectRole, ProjectRole.binding_uuid == TemplateBinding.uuid)
-            .join(Project, Project.uuid == TemplateBinding.project_uuid)
-            .where(
-                Project.team_uuid == team_uuid,
-                Project.status == "active",
-                ProjectRole.assignee_type == "agent",
-            )
-        )
-        out: dict[UUID, set[UUID]] = {}
-        for tid, agent in rows:
-            out.setdefault(tid, set()).add(agent)
-        return out
-
     async def clear_role(self, binding_uuid: UUID, role_key: str) -> None:
         await self._session.execute(
             delete(ProjectRole).where(

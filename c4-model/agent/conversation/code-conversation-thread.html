@@ -621,6 +621,12 @@
           "description": "用的应用工作空间（工作区 · 应用工作空间的 app_workspace.space_uuid）；和 workspace_dir 二选一"
         },
         {
+          "name": "platform_services",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "附带的平台服务：MCP 网关上平台登记的服务名，建会话的业务应用指定，它们的工具每轮自动装上；子会话不照搬。为空 = 没有"
+        },
+        {
           "name": "latest_state",
           "type": "jsonb",
           "description": "给页面看的快照，可以从事件流重建"

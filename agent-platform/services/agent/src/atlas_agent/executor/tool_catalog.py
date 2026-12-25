@@ -54,7 +54,10 @@ class ToolCatalog:
             grant=identity_grant(self._settings, thread=segment.thread_id),
         )
         tools, notices, closer = await McpToolset(self._settings, redis).tools(
-            segment.spec, ctx, agent_id=segment.thread.agent_uuid
+            segment.spec,
+            ctx,
+            agent_id=segment.thread.agent_uuid,
+            attached=segment.thread.platform_services or (),
         )
         out = SegmentTools(tools, notices=notices, closers=[closer] if closer else [])
         # 知识集（doc/design/knowledge-set-design.html §3.2 第二层）：knowledge_list /

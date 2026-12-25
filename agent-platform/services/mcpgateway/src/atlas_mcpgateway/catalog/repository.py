@@ -67,8 +67,8 @@ class ServiceRepository:
     async def get(self, name: str) -> AnyService:
         return (await self.get_many([name]))[name]
 
-    async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
-        """{服务名: 服务}：先在本租户找，剩下的找平台服务；有一个不存在就 NotFound。"""
+    async def named(self, names: Collection[str]) -> dict[str, AnyService]:
+        """{服务名: 服务}：先在本租户找，剩下的找平台服务；不存在的不在里面。"""
         out: dict[str, AnyService] = {
             r.name: r
             for r in await self.session.scalars(
@@ -81,6 +81,11 @@ class ServiceRepository:
                 select(McpPlatformService).where(McpPlatformService.name.in_(rest))
             )
             out |= {r.name: r for r in found}
+        return out
+
+    async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
+        """同 named，有一个不存在就 NotFound。"""
+        out = await self.named(names)
         for name in names:
             if name not in out:
                 raise NotFound(f"MCP 服务 {name} 不存在", service=name)

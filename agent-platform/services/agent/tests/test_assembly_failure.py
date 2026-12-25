@@ -38,6 +38,9 @@ class _FailingAssembly:
     async def with_models(self, prepared: Any, **_kw: Any) -> Any:
         return prepared  # 本文件测的是装配失败；模型检查不参与
 
+    async def with_platform_services(self, prepared: Any, **_kw: Any) -> Any:
+        return prepared  # 本文件测的是装配失败；会话附带的服务不参与
+
     async def with_knowledge(self, prepared: Any, **_kw: Any) -> Any:
         return prepared  # 本文件测的是装配失败；知识库注入不参与
 

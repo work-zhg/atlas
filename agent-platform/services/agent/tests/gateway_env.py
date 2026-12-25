@@ -68,6 +68,7 @@ __all__ = [
     "gateway_environment",
     "grant",
     "register",
+    "register_platform",
     "text_of",
     "upstream",
 ]
@@ -184,6 +185,51 @@ async def register(
     if upstream is not None:
         # 登记时网关自己拉过一次工具定义：之后只看调用
         upstream.services[name].seen.clear()
+
+
+async def register_platform(name: str) -> None:
+    """运维命令行登记一个平台服务（全平台一份）：一个只读、一个会改东西的 REST 工具。"""
+    from atlas_kmsclient import KmsClient
+    from atlas_mcpgateway import wiring
+    from atlas_mcpgateway.__main__ import add_service
+    from atlas_mcpgateway.db.session import get_sessionmaker
+    from atlas_mcpgateway.settings import get_settings
+    from atlas_mcpgateway.upstream.gateway import UpstreamGateway
+    from fake_upstreams import REST_KEY
+
+    from tests.conftest import LOCAL_KMS
+
+    def tool(tool_name: str, method: str, effect: str) -> dict[str, Any]:
+        return {
+            "name": tool_name,
+            "description": tool_name,
+            "effect": effect,
+            "mapping": {
+                "method": method,
+                "path": "/customers/{id}" if method == "GET" else "/tickets",
+                "params": [{"name": "id", "in": "path", "type": "string", "required": True}]
+                if method == "GET"
+                else [{"name": "title", "in": "body", "type": "string", "required": True}],
+            },
+        }
+
+    spec = {
+        "kind": "rest",
+        "name": name,
+        "display_name": name,
+        "description": "平台登记的",
+        "connection": {"base_url": f"{_BASE['url']}/rest/api", "spec_url": ""},
+        "credential": {"type": "apikey", "where": "header", "key": "X-Api-Key", "secret": REST_KEY},
+        "tools": [tool("get_form", "GET", "read"), tool("update_form", "POST", "write")],
+    }
+    upstream = UpstreamGateway(get_settings(), KmsClient(LOCAL_KMS))
+    try:
+        async with get_sessionmaker()() as s:
+            catalog = wiring.catalog(s, get_settings(), FakePermissions(), upstream, platform=True)
+            await add_service(catalog, spec, owner="ops-cli")
+            await s.commit()
+    finally:
+        await upstream.aclose()
 
 
 async def agent_key(c: httpx.AsyncClient, agent: UUID = AGENT) -> dict[str, Any]:

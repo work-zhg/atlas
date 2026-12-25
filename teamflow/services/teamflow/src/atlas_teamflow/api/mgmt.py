@@ -200,28 +200,20 @@ async def remove_member(
     return {"ok": True}
 
 
-class TeamAgentOut(AgentOut):
-    on_form_templates: bool
-
-
 @router.get("/teams/{team_id}/agents")
 async def team_agents(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
-) -> list[TeamAgentOut]:
+) -> list[AgentOut]:
     await access.require(p, Action.PROCESS_VIEW, team_id)
     stats = await svc.process.agent_stats(team_id)
-    on_form = await svc.projects.agents_on_form_templates(team_id)
-    return [
-        {**agent_out(a, stats.get(a.atlas_agent_id)), "on_form_templates": a.uuid in on_form}
-        for a in await svc.teams.agents(team_id)
-    ]
+    return [agent_out(a, stats.get(a.atlas_agent_id)) for a in await svc.teams.agents(team_id)]
 
 
 @router.get("/teams/{team_id}/agents/cards")
 async def agent_cards(
     team_id: UUID, p: PrincipalDep, access: AccessDep, svc: ServicesDep
 ) -> dict[str, AgentCardOut]:
-    """团队的数字员工在 Agent 平台里现在的样子（技能、能不能读写表单）：{数字员工 id: 卡片}。
+    """团队的数字员工在 Agent 平台里现在的样子（技能、模型）：{数字员工 id: 卡片}。
 
     我在 Agent 平台里看不到的、已经删了的不在里面。单独一个接口：要问 Agent 平台，不拖慢列表。
     """

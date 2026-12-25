@@ -317,6 +317,9 @@ class ThreadService:
         memory = payload.memory or ("off" if principal.app else "on")
         # 文件主体：以人为权限是创建人，以数字员工为权限是数字员工（建时定、不改）
         owner = AuthSubjectPolicy.workspace_owner(agent, user_id)
+        # 附带的平台服务：业务应用给自己的会话带上自己的工具。人直接建的会话要用什么在智能体上配
+        if payload.platform_services and principal.app is None:
+            raise BadRequest("platform_services 只有业务应用建会话时能给")
         # 应用工作空间：只有登记它的应用能指定、只给以数字员工为权限的智能体
         app_workspace = None
         if payload.app_workspace is not None:
@@ -344,6 +347,7 @@ class ThreadService:
             workspace_dir=workspace_dir,
             owner=owner,
             app_workspace=app_workspace,
+            platform_services=list(dict.fromkeys(payload.platform_services)),
         )
         on_device = await self._place_on_device(
             thread, self._spec_of(agent, version, preview=preview), payload, preview=preview

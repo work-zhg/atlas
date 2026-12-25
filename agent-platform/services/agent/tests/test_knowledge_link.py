@@ -455,7 +455,7 @@ async def test_cli_reaches_knowledge_through_the_gateway_with_an_identity_grant(
     thread, owner, uid, auth_uid = uuid4(), uuid4(), uuid4(), uuid4()
     segment = SimpleNamespace(
         spec=SimpleNamespace(tool_names=(), knowledge=KnowledgeSpec(), name="助手"),
-        thread=SimpleNamespace(agent_uuid=uuid4(), created_by_uuid=owner),
+        thread=SimpleNamespace(agent_uuid=uuid4(), created_by_uuid=owner, platform_services=None),
         thread_id=thread,
     )
     use_identity(CallIdentity(uid=uid, auth_uid=auth_uid))

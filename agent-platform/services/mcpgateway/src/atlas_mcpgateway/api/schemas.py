@@ -384,6 +384,8 @@ class MetadataServiceOut(BaseModel):
     kind: ServiceKind
     visibility: Visibility
     enabled: bool
+    #: 平台登记的（全平台一份，任何有效的 Key 都能用），不是这个租户的
+    platform: bool
     #: ★ 没有复核了，恒为 False（Atlas 据此不再按复核结论判断）
     review_required: bool = False
     #: ★ 超时属于流量治理（通用组件，单独设计），这里恒为 None

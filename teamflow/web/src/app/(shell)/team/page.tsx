@@ -28,7 +28,7 @@ import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
 import { useAgentCandidates, useAgentCards, useTeamAgents, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { AgentCard, Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
+import type { Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
 
 export default function TeamPage() {
   const { team, loading, error, retry } = useCurrentTeam();
@@ -66,7 +66,6 @@ export default function TeamPage() {
         }
       />
       <h2 style={{ marginBottom: 10 }}>数字员工</h2>
-      {adm && agents.data && <FormToolsHint agents={agents.data} cards={cards} />}
       {agents.error ? (
         <LoadError error={agents.error} onRetry={() => void agents.refetch()} />
       ) : agents.data && !agents.data.length ? (
@@ -95,24 +94,6 @@ export default function TeamPage() {
       {adding === "member" && <AddMembers team={team} onClose={() => setAdding(null)} />}
       {adding === "agent" && <AddAgent team={team} onClose={() => setAdding(null)} />}
     </Page>
-  );
-}
-
-/**
- * 还不能填流程信息的数字员工：只给团队管理员看，汇总成一条，说清怎么配
- * （每张卡片上挂橙字像出了故障，而且只和带表单的流程模板有关 —— TeamFlow 走查 2026-12-16 #8）。
- * 只看项目里给带表单的模板担任了角色的（on_form_templates），别的用不到流程信息，不提示。
- */
-function FormToolsHint({ agents, cards }: { agents: TeamAgent[]; cards: Record<string, AgentCard> }) {
-  const missing = agents.filter((a) => a.on_form_templates && cards[a.id]?.has_form_tools === false).map((a) => a.name);
-  if (!missing.length) return null;
-  return (
-    <div className="banner warn" style={{ marginBottom: 14 }}>
-      <Icon name="alert" size={15} />
-      <div>
-        {missing.join("、")} 在带表单的流程模板里担任角色，但还不能读、改流程信息：在 Atlas 里给它挂上 MCP 服务 teamflow
-      </div>
-    </div>
   );
 }
 
@@ -364,7 +345,6 @@ function AddAgent({ team, onClose }: { team: Team; onClose: () => void }) {
               <AgentChip name={c.name} size={22} />
               <span className="xs faint grow ellipsis">
                 {c.description}
-                {c.has_form_tools === false && <span className="warn-text" title="在 Atlas 里给它挂上 MCP 服务 teamflow，它才能读、改流程信息">　不能填流程信息</span>}
               </span>
               {c.added ? (
                 <Tag>已接入</Tag>

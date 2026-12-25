@@ -30,7 +30,7 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 |---|---|
 | 节点在「进行中」，数字员工却一直没动静 | 投递器 `teamflow.dispatch_sweep`：指令发给 Agent 平台没有、对方回了什么（表 `tf_node_instruction`） |
 | `ATLAS_ERROR`、`ATLAS_UNAVAILABLE` | Agent 平台的问题：用同一个编号查 `server` 的日志 |
-| 数字员工说不能改表单 | 它的智能体有没有挂 MCP 服务 `teamflow`；节点是不是在评审中、被接管了；报 `NOT_NODE_AGENT` 时看 Agent 服务和 MCP 网关有没有配同一个身份凭据密钥（没配的话网关只认得 Key 的主体，认不出数字员工） |
+| 数字员工说不能改表单 | 节点的对话里有没有「没有登记 MCP 服务 teamflow」的提示（有就登记 `deploy/server/mcp-teamflow.yaml`）；会话是不是在自动带上表单工具之前开的（退回重做沿用原来的会话，这样的会话没有）；节点是不是在评审中、被接管了；报 `NOT_NODE_AGENT` 时看 Agent 服务和 MCP 网关有没有配同一个身份凭据密钥（没配的话网关只认得 Key 的主体，认不出数字员工） |
 | 通知没收到 | 定时任务 `teamflow.notify` 上次有没有报错；团队有没有配通知渠道 |
 | 页面不自动更新，刷新才变 | Redis：几个实例靠它互相通知 |
 
@@ -80,7 +80,7 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 |---|---|
 | 数字员工 | `GET /v1/agents`、`GET /v1/agents/{id}`、`GET/POST /v1/agents/{id}/grants`（以接入人的身份授「使用」） |
 | 流程空间 | `POST /v1/app-workspaces`（按编号幂等）、`POST /v1/app-workspaces/release`（一次释放几个）、`…/files`（列、下载、上传、查） |
-| 节点会话 | `POST /v1/threads`（`app_workspace` = 流程空间）、`POST /v1/threads/{id}/runs`（幂等键 = 指令号）、`POST /v1/runs/{id}/cancel` |
+| 节点会话 | `POST /v1/threads`（`app_workspace` = 流程空间，`platform_services` = 表单工具）、`POST /v1/threads/{id}/runs`（幂等键 = 指令号）、`POST /v1/runs/{id}/cancel` |
 
 ## 流程表单与数字员工的表单工具
 
@@ -92,7 +92,7 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 | `teamflow_update_form` | `PATCH /api/v1/processes/{id}/form` | 按字段名称传；执行人在节点对话里确认后才调到这里 |
 
 - 登记：`deploy/server/mcp-teamflow.yaml`（平台服务，REST 转换；`deploy/server/mcp-cutover.sh` 里一起登记）。
-- 数字员工的智能体要在 Agent 平台里挂上 MCP 服务 `teamflow`；团队页对没挂的数字员工会提示。
+- 不用在数字员工上配：TeamFlow 建节点会话时带上 `platform_services: ["teamflow"]`，Agent 平台给这个会话的每一轮自动装上这两个工具。
 - 网关转来的请求 `X-Auth-Uid` 是数字员工、`X-Uid` 是使用者、带 `X-Thread-Id`：TeamFlow 按会话号找节点，核对是这个节点锁定的数字员工，再按这个阶段的表单规则查。数字员工的用户 id 取自 `GET /v1/agents/{id}` 的 `digital_employee_uid`（接入、同步数字员工时记下）。
 
 节点页的对话组件直连 Agent 平台（看对话、回答、浏览器接管、停止），不经 TeamFlow；只有开新 run 经 TeamFlow（`POST /api/v1/processes/{流程}/nodes/{节点}/messages`）。

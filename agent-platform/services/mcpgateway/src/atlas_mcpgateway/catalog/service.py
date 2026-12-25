@@ -163,6 +163,10 @@ class ServiceCatalog:
     async def get(self, name: str) -> AnyService:
         return await self.repo.get(name)
 
+    async def named(self, names: Collection[str]) -> dict[str, AnyService]:
+        """按名字取（本租户的和平台服务），不存在的不在里面。"""
+        return await self.repo.named(names)
+
     async def get_many(self, names: Collection[str]) -> dict[str, AnyService]:
         return await self.repo.get_many(names)
 

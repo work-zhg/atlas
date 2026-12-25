@@ -94,7 +94,7 @@ class AgentPlatform:
         return list((await self._call("GET", "/v1/agents", params=params))["data"])
 
     async def agents_by_id(self, agent_ids: Sequence[str]) -> list[dict[str, Any]]:
-        """按 id 批量取（当前出站身份看得到的）：[{…, my_level, skills: [名字], mcp_servers}]。"""
+        """按 id 批量取（当前出站身份看得到的）：[{…, my_level, skills: [名字]}]。"""
         out: list[dict[str, Any]] = []
         for part in _batches(agent_ids, AGENT_BATCH_MAX):
             out.extend((await self._call("POST", "/v1/agents/batch", json={"ids": part}))["data"])
@@ -174,11 +174,20 @@ class AgentPlatform:
 
     # ───────────────────────────── 会话
 
-    async def create_thread(self, agent_id: str, *, title: str, app_workspace: UUID) -> str:
+    async def create_thread(
+        self, agent_id: str, *, title: str, app_workspace: UUID, platform_services: Sequence[str]
+    ) -> str:
+        """platform_services：这个会话附带的平台服务（MCP 网关上平台登记的服务名），它们的工具每轮
+        自动装上，不用在智能体上配。"""
         r = await self._call(
             "POST",
             "/v1/threads",
-            json={"agent_id": agent_id, "title": title[:256], "app_workspace": str(app_workspace)},
+            json={
+                "agent_id": agent_id,
+                "title": title[:256],
+                "app_workspace": str(app_workspace),
+                "platform_services": list(platform_services),
+            },
         )
         return str(r["id"])
 

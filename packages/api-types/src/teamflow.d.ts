@@ -324,7 +324,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["TeamAgentOut"][];
+                        "application/json": components["schemas"]["AgentOut"][];
                     };
                 };
             };
@@ -370,7 +370,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description 团队的数字员工在 Agent 平台里现在的样子（技能、能不能读写表单）：{数字员工 id: 卡片}。
+         * @description 团队的数字员工在 Agent 平台里现在的样子（技能、模型）：{数字员工 id: 卡片}。
          *
          *     我在 Agent 平台里看不到的、已经删了的不在里面。单独一个接口：要问 Agent 平台，不拖慢列表。
          */
@@ -2751,7 +2751,6 @@ export interface components {
             description: string | null;
             skills: string[];
             available: boolean;
-            has_form_tools: boolean;
             added: boolean;
         };
         AgentCardOut: {
@@ -2762,7 +2761,6 @@ export interface components {
             description: string | null;
             skills: string[];
             available: boolean;
-            has_form_tools: boolean;
         };
         AgentIn: {
             atlas_agent_id: string;
@@ -3480,19 +3478,6 @@ export interface components {
         SubmitIn: {
             paths: string[];
         };
-        TeamAgentOut: {
-            id: string;
-            atlas_agent_id: string;
-            name: string;
-            kind: string | null;
-            model: string | null;
-            description: string | null;
-            available: boolean;
-            added_by: string;
-            synced_at: string | null;
-            stats: components["schemas"]["AgentStats"];
-            on_form_templates: boolean;
-        };
         /** @description 团队的通知往哪些渠道发。 */
         TeamChannelsOut: {
             wecom: boolean;
@@ -3771,7 +3756,6 @@ export type Subject = components['schemas']['Subject'];
 export type SubjectType = components['schemas']['SubjectType'];
 export type SubmissionOut = components['schemas']['SubmissionOut'];
 export type SubmitIn = components['schemas']['SubmitIn'];
-export type TeamAgentOut = components['schemas']['TeamAgentOut'];
 export type TeamChannelsOut = components['schemas']['TeamChannelsOut'];
 export type TeamIn = components['schemas']['TeamIn'];
 export type TeamMemberOut = components['schemas']['TeamMemberOut'];

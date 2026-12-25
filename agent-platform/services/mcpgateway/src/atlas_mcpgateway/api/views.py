@@ -252,6 +252,7 @@ def metadata_out(svc: AnyService, tools: list[AnyTool]) -> MetadataServiceOut:
         kind=ServiceKind(svc.kind),
         visibility=svc.visibility,
         enabled=svc.status == "enabled",
+        platform=svc.platform,
         fetched_at=svc.fetched_at,
         fetch_error=svc.fetch_error,
         changed_at=svc.changed_at,

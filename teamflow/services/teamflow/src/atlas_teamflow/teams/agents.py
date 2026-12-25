@@ -17,10 +17,7 @@ from uuid import UUID
 from ..agentplatform import AgentPlatform
 from ..outbound import acting_as
 
-__all__ = ["MCP_SERVICE", "AgentCard", "AgentDirectory"]
-
-#: TeamFlow 在 MCP 网关登记的服务名（deploy/server/mcp-teamflow.yaml）：读表单、改表单两个工具
-MCP_SERVICE = "teamflow"
+__all__ = ["AgentCard", "AgentDirectory"]
 
 
 @dataclass(frozen=True)
@@ -35,8 +32,6 @@ class AgentCard:
     skills: list[str] = field(default_factory=list)
     #: 数字员工在用户中心的用户 id（以人为权限的智能体没有）
     uid: UUID | None = None
-    #: 挂了哪些 MCP 服务：有 TeamFlow 的（MCP_SERVICE）才能自己读、改流程表单
-    mcp_servers: list[str] = field(default_factory=list)
     #: 当前用户对它的级别（NONE / READ / WRITE / OWNER）
     my_level: str = "NONE"
 
@@ -47,10 +42,6 @@ class AgentCard:
     @property
     def available(self) -> bool:
         return self.status == "enabled" and self.is_digital_employee
-
-    @property
-    def has_form_tools(self) -> bool:
-        return MCP_SERVICE in self.mcp_servers
 
 
 def _card(a: dict[str, Any]) -> AgentCard:
@@ -64,7 +55,6 @@ def _card(a: dict[str, Any]) -> AgentCard:
         status=str(a.get("status") or ""),
         skills=[str(x) for x in a.get("skills") or []],
         uid=_uuid(a.get("digital_employee_uid")),
-        mcp_servers=[str(x) for x in a.get("mcp_servers") or []],
         my_level=str(a.get("my_level") or "NONE"),
     )
 
