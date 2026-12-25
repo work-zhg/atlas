@@ -523,6 +523,31 @@ async def test_a_tenant_without_the_mcp_app_skips_mcp_and_still_gets_the_general
     )
 
 
+async def test_a_tenant_without_the_model_platform_app_can_still_be_opened(
+    client: httpx.AsyncClient, tenant: UUID, admin: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """企业没开通模型平台：平台回 403 → 要模型的两项跳过，开通照常做完；连不上（5xx）才是失败、
+    等运营中心重试。"""
+    from atlas_agent.providers.llm.model_platform import ModelPlatformClient
+
+    said = "这个企业没有开通「模型平台」"
+    answers = [(503, "数据库连不上"), (403, said), (403, said)]
+
+    def platform(request: httpx.Request) -> httpx.Response:
+        status, message = answers.pop(0)
+        return httpx.Response(status, json={"code": "X", "message": message})
+
+    monkeypatch.setattr(ModelPlatformClient, "transport", httpx.MockTransport(platform))
+    path, opening = f"/ops/v1/tenants/{tenant}", _open(admin, _NO_SKILLS_MCP)
+    assert (await ops_call(client, "PUT", path, opening)).status_code == 503
+    r = await ops_call(client, "PUT", path, opening)
+    assert r.status_code == 200, r.text
+    got = _by_item(r.json())
+    for item in ("general_agent", "service_models"):
+        assert (got[item]["status"], got[item]["note"]) == ("SKIPPED", said)
+    assert answers == [] and await _general(tenant) is None
+
+
 @pytest.mark.usefixtures("models")
 async def test_general_agent_waits_until_the_admin_can_use_atlas(
     client: httpx.AsyncClient, fake_user_center: FakeUC, tenant: UUID

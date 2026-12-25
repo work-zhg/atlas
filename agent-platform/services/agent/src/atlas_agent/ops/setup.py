@@ -22,7 +22,9 @@
 ★ 通用助手配置里的技能、MCP 工具、浏览器是「想要的」：建的时候只带上这个企业用得上的（技能装了、
   MCP 工具公开、部署开了浏览器），带不上的写进结果，不卡住开通。
 ★ 一个技能装不上、一个服务登记不上（市场里没有、内容不对）不影响别的，写进结果；连不上技能应用、
-  MCP 网关是暂时性的问题，整个创建失败，运营中心重试。
+  MCP 网关、模型平台是暂时性的问题，整个创建失败，运营中心重试。
+★ 企业没开通 MCP 网关、模型平台：是明确的回答，那一项跳过。当成暂时性的问题会一直重试，开通做不完，
+  企业连停用、关闭都不行。
 """
 
 from __future__ import annotations
@@ -50,7 +52,7 @@ from ..browser.plan import check_browser
 from ..db.models import Agent, ServiceModel
 from ..db.session import get_sessionmaker
 from ..outbound import CallIdentity, current_identity, use_identity
-from ..providers.llm.model_platform import ModelPlatformClient
+from ..providers.llm.model_platform import ModelPlatformClient, ModelPlatformRejected
 from ..providers.mcp import GatewayRejected, make_mcp_catalog, provision_service
 from ..redisx import shared_notices, shared_redis
 from ..repositories.agent import AgentRepository
@@ -462,7 +464,7 @@ SETUP_SECRET = atlas_kms.SETUP_SECRET_KEY
 class ModelChooser:
     """按偏好取本企业模型目录里第一个可用的公有对话模型；偏好的都没有，取任意一个；都没有为 None。
 
-    模型平台连不上照常抛错（暂时性的问题：开通重试）。
+    模型平台连不上照常抛错（暂时性的问题：开通重试）；企业没开通模型平台抛 ModelPlatformRejected。
     """
 
     def __init__(self, settings: Settings) -> None:
@@ -688,7 +690,10 @@ class GeneralAgentItem(SetupItem):
                 return SetupOutcome.skipped(
                     self.code, "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）"
                 )
-            model = await self._chooser.pick(template.model_preference)
+            try:
+                model = await self._chooser.pick(template.model_preference)
+            except ModelPlatformRejected as exc:  # 企业没开通模型平台：没有模型可用
+                return SetupOutcome.skipped(self.code, str(exc))
             if model is None:
                 return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")
             result = await self._seeder.seed(ctx.admin_uuid, model, template=template)
@@ -715,7 +720,10 @@ class ServiceModelItem(SetupItem):
         if not missing:
             return SetupOutcome.skipped(self.code, "三种用途都已配好")
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
-            model = await self._chooser.pick((await self._store.get()).model_preference)
+            try:
+                model = await self._chooser.pick((await self._store.get()).model_preference)
+            except ModelPlatformRejected as exc:
+                return SetupOutcome.skipped(self.code, str(exc))
             if model is None:
                 return SetupOutcome.skipped(self.code, "没有可用的公有对话模型")
             key = await ModelPlatformClient(self._settings).current_key(
