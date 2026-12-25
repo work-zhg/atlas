@@ -5,10 +5,10 @@
  * 系统内部的步骤不显示，系统跟着推进的结果接在人的操作后面；对话原文点步骤名到步骤里看。
  * 导出的是全部原始事件。
  */
+import { usePathParams } from "@atlas/site";
 import { Button, Checkbox, Select } from "antd";
 import { saveFile } from "@atlas/web-core";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { FlowHeader } from "@/components/FlowHeader";
@@ -19,7 +19,7 @@ import { useFlow } from "@/lib/flow";
 import { nodeIds, stepNos } from "@/lib/structure";
 
 export default function RecordsPage() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/flows/[id]/trace");
   const { proc, events, nameOf, nodeName, version } = useFlow(id);
   const [node, setNode] = useState("all");
   const [reviewOnly, setReviewOnly] = useState(false);

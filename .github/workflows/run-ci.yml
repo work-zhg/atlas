@@ -1,0 +1,27 @@
+# 不打开网页也能跑 CI：推一个 run-ci/ 开头的标签，就在 main 上跑一次（和在 Actions 页面点 Run workflow 一样）。
+#
+#     git push origin origin/main:refs/tags/run-ci/20261225      启动
+#     git push origin --delete refs/tags/run-ci/20261225         跑起来以后就可以删掉
+#
+# ★ 平常的提交、推送、提 PR 仍然什么都不跑。
+# ★ CI 不直接在标签上跑：部署命令只认在 main 上签过名的镜像（scripts/release.py 的 SIGNER），
+#   所以这里只负责启动，跑的总是 main 上最新的代码，和标签打在哪个提交上无关。
+name: Run CI
+
+on:
+  push:
+    tags: ["run-ci/*"]
+
+permissions: {}
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {actions: write}
+    steps:
+      - name: Start CI on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh workflow run ci.yml --repo "$REPOSITORY" --ref main

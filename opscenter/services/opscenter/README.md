@@ -10,7 +10,7 @@
 | 页面 opscenter-ui | `opscenter/web/` |
 | 各系统的运营应用 | `<产品>/ops-web/`，共用的底子是 `packages/ops-ui/` |
 | 有哪些系统、各有什么能力 | `src/atlas_opscenter/systems.py` |
-| 部署 | `deploy/services/opscenter.yaml`；全部页面在 `pages.yaml` |
+| 部署 | `deploy/services/opscenter.yaml`；全部页面在 `deploy/images.yaml` 的 `sites` |
 
 ★ 它不连别的系统的库：每件事都经那个系统的运营接口 `/ops/v1`，请求带签名。
 

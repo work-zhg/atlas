@@ -36,12 +36,8 @@ def test_it_is_built_deployed_and_routed(system: SystemSpec) -> None:
     site, page = f"{system.code}-ops-web", f"{system.code}-ops-ui"
     env = _yaml("deploy/images.yaml")["sites"][site]["env"]
     assert env == {"NEXT_PUBLIC_BASE_PATH": f"/{page}", "NEXT_PUBLIC_API_BASE": "/opscenter"}
-    deployed = _yaml("deploy/services/pages.yaml")["sites"][site]
-    assert deployed["path"] == f"/{page}"
     routes = {s["name"]: s for s in _yaml("infra-platform/gateway/routes.yaml")["services"]}
     assert routes[page]["kind"] == "ui"
-    scripts = json.loads((_folder(system) / "package.json").read_text("utf-8"))["scripts"]
-    assert scripts["dev"].endswith(f" {deployed['port']}")
 
 
 @pytest.mark.parametrize("system", OTHERS, ids=lambda s: s.code)
@@ -59,10 +55,12 @@ def test_its_menu_matches_what_the_system_can_do(system: SystemSpec) -> None:
         assert (href in nav) == (capability in system.capabilities), href
 
 
-def test_ports_do_not_clash() -> None:
-    """全部站点在一个 Pod 里：端口重了，后起的那个容器起不来。"""
-    ports = [s["port"] for s in _yaml("deploy/services/pages.yaml")["sites"].values()]
-    assert len(ports) == len(set(ports))
+def test_dev_ports_do_not_clash() -> None:
+    """本地开发常常几个站点一起开。"""
+    sites = _yaml("deploy/images.yaml")["sites"].values()
+    manifests = [json.loads((ROOT / s["path"] / "package.json").read_text("utf-8")) for s in sites]
+    ports = [re.search(r"-p (\d+)$", m["scripts"]["dev"]) for m in manifests]
+    assert all(ports) and len({p[1] for p in ports if p}) == len(manifests)
 
 
 def test_links_between_apps_lead_to_a_page() -> None:

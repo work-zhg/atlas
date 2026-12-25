@@ -1,4 +1,5 @@
-# 构建、扫描、签名、发布镜像：每个服务、每个站点一个（清单在 deploy/images.yaml）。
+# 构建、扫描、签名、发布镜像：每个服务一个，每个站点一个（只有文件），站点再合成一个 pages
+# （清单在 deploy/images.yaml）。
 #
 # 检查都过了以后由 ci.yml 调用，只在 main 上。标签是内容的指纹，镜像仓库里已经有的就不再构建；
 # 一个镜像的标签最后才打上：有这个标签，就说明它扫过、签过了（步骤见 scripts/images.py 的 publish）。
@@ -28,8 +29,10 @@ jobs:
     timeout-minutes: 10
     permissions: {contents: read, packages: read}
     outputs:
-      base: ${{ steps.missing.outputs.base }}
-      rest: ${{ steps.missing.outputs.rest }}
+      python: ${{ steps.missing.outputs.python }}
+      service: ${{ steps.missing.outputs.service }}
+      site: ${{ steps.missing.outputs.site }}
+      pages: ${{ steps.missing.outputs.pages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -41,13 +44,15 @@ jobs:
         run: |
           uv run --script scripts/images.py missing > missing.json
           jq -r '.[] | "\(.repository):\(.tag)"' missing.json | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "base=$(jq -c 'any(.name == "python")' missing.json)" >> "$GITHUB_OUTPUT"
-          echo "rest=$(jq -c '[.[].name] - ["python"]' missing.json)" >> "$GITHUB_OUTPUT"
+          # 每一类要构建的名字，JSON 数组；没有就是 []
+          for kind in python service site pages; do
+            echo "$kind=$(jq -c --arg kind "$kind" 'map(select(.kind == $kind).name)' missing.json)" >> "$GITHUB_OUTPUT"
+          done
 
   # 后端共用的基础层，别的都建在它上面，先发布
   base:
     needs: plan
-    if: needs.plan.outputs.base == 'true'
+    if: needs.plan.outputs.python != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: &publish {contents: read, packages: write, id-token: write}
@@ -65,17 +70,41 @@ jobs:
       - name: Build, scan, sign, publish
         run: uv run --script scripts/images.py publish "$IMAGE"
 
-  rest:
+  services:
     needs: [plan, base]
     # 基础层没变时 base 是跳过的，这里照样要跑
-    if: ${{ !failure() && !cancelled() && needs.plan.outputs.rest != '[]' }}
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.service != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions: *publish
     strategy:
       fail-fast: false # 一个没过不耽误别的
       matrix:
-        image: ${{ fromJSON(needs.plan.outputs.rest) }}
+        image: ${{ fromJSON(needs.plan.outputs.service) }}
     name: ${{ matrix.image }}
     env: {IMAGE: "${{ matrix.image }}"}
+    steps: *steps
+
+  sites:
+    needs: plan
+    if: needs.plan.outputs.site != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: *publish
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.site) }}
+    name: ${{ matrix.image }}
+    env: {IMAGE: "${{ matrix.image }}"}
+    steps: *steps
+
+  # 全部页面的 Web 服务器：把每个站点的文件收进来，所以等它们都发布了再做
+  pages:
+    needs: [plan, sites]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.pages != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: *publish
+    env: {IMAGE: pages}
     steps: *steps

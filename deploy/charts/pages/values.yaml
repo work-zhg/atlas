@@ -1,12 +1,9 @@
-# 页面的部署模板能填什么。清单在 deploy/services/pages.yaml；每个站点的 image 由 scripts/release.py 填。
+# 页面的部署模板能填什么。清单在 deploy/services/pages.yaml；image、hosts 由 scripts/release.py 填。
 service: ""        # 名字：pages → Deployment atlas-pages
-# 每个站点一个容器：
-#   report-web:
-#     port: 3600             Pod 里不能重复
-#     path: /report-ui       页面的前缀：探针看它，内部域名的第一段也是它
-#     image: {repository: "", tag: "", digest: ""}
-sites: {}
+image: {repository: "", tag: "", digest: ""}
+# 每个站点的内部域名的第一段，也是它的地址前缀：report-ui
+hosts: []
 replicas: 1
-# 下面是每个站点（容器）的，不是整个 Pod 的。跑起来实测 70–100 MB，没人访问的更少
+# 21 个站点一起，跑起来实测不到 10 MB
 cpu: 10m
-memory: {request: 64Mi, limit: 384Mi}
+memory: {request: 16Mi, limit: 128Mi}

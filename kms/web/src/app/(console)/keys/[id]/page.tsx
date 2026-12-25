@@ -5,11 +5,12 @@
  * 改动都走弹窗：不可恢复的（停用整把密钥、计划销毁）要输入编码确认，并写清后果。
  * 级别不够的按钮照样显示但置灰（悬停写要什么级别）；接口会再判一次。
  */
+import { usePathParams } from "@atlas/site";
 import { ErrorBox, Icon, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Input, Modal, Segmented, Tabs, Tag } from "antd";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { AuditLocked, AuditTable } from "@/components/AuditTable";
@@ -41,7 +42,7 @@ export default function KeyDetailPage() {
 }
 
 function KeyDetailView() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/keys/[id]");
   const search = useSearchParams();
   const qc = useQueryClient();
   const { message } = App.useApp();

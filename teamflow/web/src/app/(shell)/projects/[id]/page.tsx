@@ -4,9 +4,10 @@
  * 项目 · 流程：本项目的流程列表。等我处理的排最前、整行标出来；每行说清到哪一步了、谁在负责、多久没动。
  * 读写成员能发起（选模板、写标题）。
  */
+import { usePathParams } from "@atlas/site";
 import { CountFilter, DataTable, ListToolbar, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { Button, Checkbox, Select } from "antd";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { StartFlowModal } from "@/components/StartFlowModal";
@@ -31,7 +32,7 @@ import type { ProcessRow } from "@/lib/types";
 const DONE = new Set(["pending", "passed"]);
 
 export default function ProjectFlows() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/projects/[id]");
   const router = useRouter();
   const project = useProject(id);
   useFollowTeam(project.data?.team_id);

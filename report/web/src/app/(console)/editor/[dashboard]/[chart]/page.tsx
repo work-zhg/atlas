@@ -11,12 +11,13 @@
  * ★ 存的是结构化定义，不是 SQL；只能用自己能看的数据集（服务端再核对一次）。
  * ★ 换形式时放不下的字段先收着，换回来时自动放回去。
  */
+import { usePathParams } from "@atlas/site";
 import { errorText, Icon, type IconName, useDebounced } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, InputNumber, Result, Select, Spin, Switch, Tooltip } from "antd";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
@@ -138,7 +139,7 @@ function queryOf(d: Draft, ds: Dataset | undefined): StructuredQuery | null {
 }
 
 export default function ChartEditorPage() {
-  const params = useParams<{ dashboard: string; chart: string }>();
+  const params = usePathParams("/editor/[dashboard]/[chart]");
   const isNew = params.chart === "new";
   // 从数据集详情「用它出图」进来时带 ?dataset=，新图预先选好这个数据集
   const preset = useSearchParams().get("dataset");

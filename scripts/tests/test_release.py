@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import release  # noqa: E402
-from images import Images  # noqa: E402
 from release import Change, Cluster, Deployment, HelmError, Service  # noqa: E402
 
 SAMPLES = {
@@ -59,19 +58,19 @@ def test_only_the_management_paths_of_kms_are_let_in(
 
 
 def test_one_version_is_put_everywhere(objects: dict[str, list[dict[str, Any]]]) -> None:
-    """一个服务的迁移、初始值、主进程用的是同一个镜像。页面是一个站点一个。"""
-    sites = Images(ROOT).spec["sites"]
+    """一个服务的迁移、初始值、主进程用的是同一个镜像。"""
     for name, made in objects.items():
         text = json.dumps(made)
         images = {part.split('"')[0] for part in text.split('"image": "')[1:]}
-        assert len(images) == (len(sites) if name == "pages" else 1), name
+        assert len(images) == 1, name
 
 
 def test_a_service_that_is_not_installed_is_left_out_everywhere() -> None:
     small = Deployment(SAMPLES, without=frozenset({"dataplatform"}))
     assert "dataplatform" not in small.services
-    assert "dataplatform-ops-web" not in small.services["pages"].spec["sites"]
     everything = Deployment(SAMPLES)
+    hosts = {d: set(d.values(d.services["pages"])["hosts"]) for d in (small, everything)}
+    assert hosts[everything] - hosts[small] == {"dataplatform-ops-ui"}
     params = {
         d: json.loads(d.values(d.services["opscenter"])["params"]) for d in (small, everything)
     }
@@ -278,27 +277,37 @@ def test_nothing_moves_when_an_image_is_missing(
     assert not any(c.startswith("upgrade") for c in helm.calls)
 
 
-def test_all_pages_share_one_pod(objects: dict[str, list[dict[str, Any]]]) -> None:
+def test_all_pages_come_from_one_container(objects: dict[str, list[dict[str, Any]]]) -> None:
     made = {o["kind"]: o for o in objects["pages"]}
     assert sorted(made) == ["Deployment", "Ingress", "Service"] and len(objects["pages"]) == 3
-    containers = made["Deployment"]["spec"]["template"]["spec"]["containers"]
-    listening = {c["ports"][0]["containerPort"]: c["startupProbe"] for c in containers}
-    assert {c["name"] for c in containers} == set(Images(ROOT).spec["sites"])
-    assert {p["port"] for p in made["Service"]["spec"]["ports"]} == set(listening)
-    # 每个内部域名都到自己那个容器：探针看的页面前缀和域名是同一个
-    for rule in made["Ingress"]["spec"]["rules"]:
-        port = rule["http"]["paths"][0]["backend"]["service"]["port"]["number"]
-        assert rule["host"] == listening[port]["httpGet"]["path"][1:] + ".internal.techstz.com"
+    [container] = made["Deployment"]["spec"]["template"]["spec"]["containers"]
+    [port] = container["ports"]
+    # 服务器听的端口写在 nginx.conf 里，三处要对得上
+    assert f"listen {port['containerPort']};" in (ROOT / "docker/pages/nginx.conf").read_text()
+    [service_port] = made["Service"]["spec"]["ports"]
+    assert service_port["targetPort"] == port["name"]
+    # 网关按 <名>-ui 找过来，每个站点的域名都要有
+    routes = yaml.safe_load((ROOT / "infra-platform/gateway/routes.yaml").read_text("utf-8"))
+    wanted = {f"{s['name']}.internal.techstz.com" for s in routes["services"] if s["kind"] == "ui"}
+    rules = made["Ingress"]["spec"]["rules"]
+    assert {r["host"] for r in rules} == wanted
+    to = [r["http"]["paths"][0]["backend"]["service"]["port"]["number"] for r in rules]
+    assert set(to) == {service_port["port"]}
 
 
-def test_only_the_changed_page_is_named(
+def test_the_images_of_an_old_version_are_kept_too(
     helm: FakeHelm, deployment: Deployment, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """页面以前一个站点一个镜像：清旧镜像时要认得，否则退不回那一版。"""
     pages = deployment.services["pages"]
     _install(helm, deployment, pages)
-    helm.installed[pages.release]["sites"]["report-web"]["image"]["tag"] = "0" * 16
-    [change] = _cluster(deployment, monkeypatch).plan(["pages"])
-    assert [r.split(" 镜像")[0] for r in change.reasons] == ["report-web"]
+    images = [{"repository": f"x/atlas-{n}", "tag": n, "digest": ""} for n in ("web", "kms-web")]
+    old = {"service": "pages", "sites": {i["tag"]: {"port": 1, "image": i} for i in images}}
+    helm.installed[pages.release] = old
+    cluster = _cluster(deployment, monkeypatch)
+    assert release.in_use(cluster) == ["x/atlas-kms-web:kms-web", "x/atlas-web:web"]
+    [change] = cluster.plan(["pages"])
+    assert change.reasons[0].startswith("镜像 ？ → ")
 
 
 @pytest.mark.parametrize("breaks", [False, True])

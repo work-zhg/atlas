@@ -7,11 +7,11 @@
  * ★ 解除关联只删本系统的对应，账号照常能用；停用写到实例上，不能再登录、拉代码。两个按钮分开。
  * ★ 他在哪些项目上有权限是跨项目的汇总，这一期不做。
  */
+import { usePathParams } from "@atlas/site";
 import { DataTable, ErrorBox, errorText, Icon, LoadMore, PageHead, PersonAvatar, RowActions, useDebounced } from "@atlas/ui";
 import { atLeast } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { Tip } from "@/components/common";
@@ -24,7 +24,7 @@ import { useUnmatched } from "@/lib/unmatched";
 type Dialog = "create" | "link" | "invite" | "key" | null;
 
 export default function MemberDetailView() {
-  const { uid } = useParams<{ uid: string }>();
+  const { uid } = usePathParams("/i/[instance]/members/[uid]");
   const { instance } = useCurrentInstance();
   const iid = instance?.instance_uuid;
   const base = `/instances/${iid}/members/${uid}` as const;

@@ -9,7 +9,7 @@
 |---|---|
 | 服务 `atlas_monitoring` | `monitoring/services/monitoring/` |
 | 页面 | 监控告警 `/monitoring-ops-ui`：`monitoring/ops-web/` |
-| 部署 | `deploy/services/monitoring.yaml`，页面在 `pages.yaml`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
+| 部署 | `deploy/services/monitoring.yaml`，页面在 `deploy/images.yaml` 的 `sites`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
 | Prometheus、Alertmanager、日志库、采集器 | `deploy/local/70-observability.yaml`，由 `deploy/local/observability.sh` 部署（`apply.sh` 会调） |
 | 基础告警、消息模板 | `deploy/local/observability/`：`base-rules.yaml`、`message.tmpl`、`alertmanager.yaml`。改了跑 `make alerts-check` |
 | 业务告警的规则文件 | 命名空间 `atlas-observability` 的 ConfigMap `atlas-business-rules`，本服务写 |

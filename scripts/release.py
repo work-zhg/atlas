@@ -12,7 +12,7 @@
 平时不直接跑它：地址从 deploy/local/apply.sh、deploy/server/deploy.sh 传进来。
 
 ★ 一个服务一个 Helm release：模板是 deploy/charts/，每个服务不同的几行在 deploy/services/。
-  页面例外：全部站点是一个 release（pages），在一个 Pod 里，一个站点一个容器。
+  页面例外：全部站点是一个 release（pages），由一个 Nginx 发。
 ★ 该用哪个镜像由 scripts/images.py 算，和构建流水线是同一份算法：不用记标签，main 是什么就部署什么。
 ★ --images registry（服务器）：镜像要在仓库里、签名要是我们的流水线签的，按摘要部署。
   --images docker（本机）：用本机构建好的（scripts/images.py build）。
@@ -38,7 +38,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from images import Image, Images, Registry, tool  # noqa: E402
+from images import PAGES, Image, Images, Registry, tool  # noqa: E402
 
 NAMESPACE = "atlas-system"
 #: 谁在流水线上签的名：仓库里的这个流程、在 main 上跑
@@ -94,8 +94,7 @@ class Service:
 
     @property
     def is_pages(self) -> bool:
-        """全部页面那一个：一个 Pod，每个站点一个容器、一个镜像。"""
-        return "sites" in self.spec
+        return self.name == PAGES
 
     @property
     def chart(self) -> str:
@@ -142,8 +141,6 @@ class Deployment:
             spec = yaml.safe_load(path.read_text(encoding="utf-8"))
             if path.stem != spec["service"]:
                 raise SystemExit(f"{path.name}：service 要和文件名一样")
-            if "sites" in spec:
-                spec["sites"] = {n: s for n, s in spec["sites"].items() if n not in self.without}
             if path.stem not in self.without:
                 found[path.stem] = Service(path.stem, spec)
         return found
@@ -158,30 +155,31 @@ class Deployment:
         )
         return [*FIRST, *later]
 
-    def wanted(self, service: Service) -> list[Image]:
-        """它要用的镜像：一般一个，页面是每个站点一个。"""
-        names = service.spec["sites"] if service.is_pages else [service.name]
-        return [self.images.all[n] for n in names]
+    def wanted(self, service: Service) -> Image:
+        return self.images.all[service.name]
 
-    def values(self, service: Service, digests: dict[str, str] | None = None) -> dict[str, Any]:
-        """digests：镜像的名字 → 摘要；没给的留空（本机构建的没有摘要）。"""
-        images = {
-            i.name: {
-                "repository": f"{self.images.registry}/{i.repository}",
-                "tag": i.tag,
-                "digest": (digests or {}).get(i.name, ""),
-            }
-            for i in self.wanted(service)
+    def values(self, service: Service, digest: str = "") -> dict[str, Any]:
+        """digest：镜像的摘要；本机构建的没有。"""
+        wanted = self.wanted(service)
+        image = {
+            "repository": f"{self.images.registry}/{wanted.repository}",
+            "tag": wanted.tag,
+            "digest": digest,
         }
         if service.is_pages:
-            sites = {n: {**s, "image": images[n]} for n, s in service.spec["sites"].items()}
-            return {**service.spec, "sites": sites}
+            return {**service.spec, "image": image, "hosts": self._hosts()}
         return {
             **service.spec,
-            "image": images[service.name],
+            "image": image,
             "config": self._config(service),
             "params": self._params(service),
         }
+
+    def _hosts(self) -> list[str]:
+        """每个站点的内部域名的第一段。没装的服务，它的运营页面也不放出去。"""
+        sites = self.images.spec["sites"].items()
+        prefixes = [s["env"]["NEXT_PUBLIC_BASE_PATH"] for n, s in sites if n not in self.without]
+        return [p.removeprefix("/") for p in prefixes]
 
     def _config(self, service: Service) -> dict[str, str]:
         wanted = [f"{service.name}.yaml"]
@@ -217,11 +215,11 @@ class Deployment:
             )
 
 
-def _images(values: dict[str, Any], name: str) -> dict[str, dict[str, str]]:
-    """一个 release 的 values 里写了哪些镜像：名字 → {repository, tag, digest}。"""
-    if "sites" in values:
-        return {n: s["image"] for n, s in values["sites"].items()}
-    return {name: values["image"]} if "image" in values else {}
+def _images(values: dict[str, Any]) -> list[dict[str, str]]:
+    """一个 release 的 values 里写了哪些镜像：{repository, tag, digest}。"""
+    if "sites" in values:  # 页面以前是一个站点一个镜像：退回那一版时还要用
+        return [s["image"] for s in values["sites"].values()]
+    return [values["image"]] if "image" in values else []
 
 
 # ── Helm ──
@@ -330,20 +328,14 @@ class Cluster:
         installed = self.installed.get(service.release)
         wanted = self.deployment.wanted(service)
         if installed is None:
-            values = self.deployment.values(service, {i.name: self._digest(i) for i in wanted})
+            values = self.deployment.values(service, self._digest(wanted))
             return Change(service, values, ["还没装过"], None)
         old = json.loads(helm("get", "values", service.release, "--output", "json")) or {}
-        had = _images(old, service.name)
-        digests, reasons = {}, []
-        for image in wanted:
-            before = had.get(image.name, {})
-            if before.get("tag") == image.tag:
-                digests[image.name] = before.get("digest", "")
-                continue
-            digests[image.name] = self._digest(image)
-            which = f"{image.name} " if service.is_pages else ""
-            reasons.append(f"{which}镜像 {before.get('tag', '？')} → {image.tag}")
-        values = self.deployment.values(service, digests)
+        before = old.get("image", {})
+        same = before.get("tag") == wanted.tag
+        digest = before.get("digest", "") if same else self._digest(wanted)
+        reasons = [] if same else [f"镜像 {before.get('tag', '？')} → {wanted.tag}"]
+        values = self.deployment.values(service, digest)
         if old.get("config") != values.get("config"):
             reasons.append("配置变了")
         if old.get("params") != values.get("params"):
@@ -368,7 +360,7 @@ class Cluster:
 
     def verify(self, changes: list[Change]) -> None:
         """要用的镜像都在、签名都对。有一个不对就全停下，什么都还没动。"""
-        images = [i for c in changes for i in _images(c.values, c.service.name).values()]
+        images = [c.values["image"] for c in changes]
         missing = [f"{i['repository']}:{i['tag']}" for i in images if i["digest"] == "missing"]
         if missing:
             where = "镜像仓库" if self.source == "registry" else "本机"
@@ -465,11 +457,10 @@ class Cluster:
 
     def retire_single_pages(self) -> None:
         """以前一个站点一个 release：合到一个 Pod 以后，新的起来了才删旧的。"""
-        for service in self.deployment.services.values():
-            for site in service.spec.get("sites", {}):
-                if f"atlas-{site}" in self.installed:
-                    helm("uninstall", f"atlas-{site}", "--wait")
-                    print(f"✓ {site} 单独的那个 Pod 已删，页面在 {service.release} 里", flush=True)
+        for site in self.deployment.images.spec["sites"]:
+            if f"atlas-{site}" in self.installed:
+                helm("uninstall", f"atlas-{site}", "--wait")
+                print(f"✓ {site} 单独的那个 Pod 已删，页面在 atlas-{PAGES} 里", flush=True)
 
     def _unstick(self, service: Service) -> None:
         """上一次做到一半被打断（按了 Ctrl-C、断网）：Helm 会一直认为还有人在更新，不让动。"""
@@ -568,9 +559,8 @@ def apply(cluster: Cluster, names: list[str]) -> int:
         failed = False
         for change, problem in zip(moving, results, strict=True):
             if problem is None:
-                tags = {i["tag"] for i in _images(change.values, change.service.name).values()}
-                now = tags.pop() if len(tags) == 1 else f"{len(tags)} 个镜像"
-                print(f"✓ {change.service.name} 已更新到 {now}", flush=True)
+                tag = change.values["image"]["tag"]
+                print(f"✓ {change.service.name} 已更新到 {tag}", flush=True)
                 done.append(change.service.name)
             else:
                 failed = True
@@ -595,7 +585,7 @@ def in_use(cluster: Cluster) -> list[str]:
         for revision in json.loads(helm("history", release, "--output", "json"))[-2:]:
             number = str(revision["revision"])
             values = json.loads(helm("get", "values", release, "--revision", number, "-o", "json"))
-            for image in _images(values, release).values():
+            for image in _images(values):
                 # 按摘要部署的，节点上存的名字也是按摘要的
                 at = f"@{image['digest']}" if image.get("digest") else f":{image['tag']}"
                 found.add(f"{image['repository']}{at}")

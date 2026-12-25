@@ -9,6 +9,7 @@
 | 包 | 有什么 |
 |---|---|
 | [@atlas/ui](../../packages/ui/) | 主题、页头、工具栏、表格、卡片网格、分页、报错文字。**所有页面都用** |
+| [@atlas/site](../../packages/site/README.md) | 站点的 Next 配置、地址里的编号。**所有站点都用** |
 | [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件。**所有请求都经它** |
 | [@atlas/api-types](../../packages/api-types/README.md) | 各服务接口的类型，由后端生成，不手改 |
 | [@atlas/shell-ui](../../packages/shell-ui/README.md) | 顶栏：切换应用、头像、个人中心地址 |
@@ -17,7 +18,7 @@
 | [@atlas/appconfig-ui](../../packages/appconfig-ui/README.md)、[@atlas/jobs-ui](../../packages/jobs-ui/README.md) | 系统参数面板、定时任务面板 |
 | [@atlas/model-params-ui](../../packages/model-params-ui/README.md)、[@atlas/mcp-forms-ui](../../packages/mcp-forms-ui/README.md) | 模型参数、MCP 服务的表单 |
 
-共享组件从参数接收数据，不写死某个应用的接口。共享包以源码形式被引用，用到哪个就写进 `next.config.ts` 的 `transpilePackages`。
+共享组件从参数接收数据，不写死某个应用的接口。共享包以源码形式被引用，用到哪个就写进 `next.config.mjs` 的 `packages`。
 
 ## 列表页
 
@@ -56,6 +57,30 @@ const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
 - 上限、选项、状态名称由后端给，不在前端再写一份。
 - 不在循环里逐个请求；要一批数据就让后端给批量接口。
 
+## 页面是静态文件
+
+线上没有 Node：每个站点构建成一批文件，全部站点由同一个 Nginx 发出去（[docker/pages/](../../docker/pages/)）。所以：
+
+- **页面里不写服务端的东西**：接口（`route.ts`）、中间件、`cookies()`、服务端取数。写了构建就不过。
+- **地址里的编号用 `usePathParams`，不用 Next 的 `useParams`**：页面是构建时生成的，那时没有真的编号，`useParams` 拿到的是占位的「_」。〔查〕
+- **每个 `[编号]` 目录放一个 `layout.tsx`**，漏了构建不过：
+
+```tsx
+import { dynamicSegment } from "@atlas/site";
+
+const segment = dynamicSegment("/dashboards/[id]");
+export const generateStaticParams = segment.params;
+export default segment.Layout;
+```
+
+```tsx
+const { id } = usePathParams("/dashboards/[id]"); // page.tsx、共享组件里都可以用
+```
+
+- 用了 `useSearchParams` 的页面，外面包一层 `<Suspense>`，否则构建不过。
+- Nginx 的路由从构建结果里推出来，加页面不用改它的配置。
+- 本机 `next dev` 走的是真的动态路由，看不出上面这些问题。改了路由，按线上的样子看一遍：`uv run --script scripts/images.py build pages`，再 `docker run --rm -p 8080:8080 <打印出来的镜像>`。
+
 ## 地址
 
 线上页面在子路径下（如 `/report-ui`），本机开发默认没有，所以下面几种写法本机正常、线上会丢前缀：原生 `<a href>`、`window.open`、`window.history.replaceState`。能用 Next 的 `Link`、`router` 就用；改了这类代码，带上前缀验一次：
@@ -79,9 +104,8 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 | 文件 | 写什么 |
 |---|---|
 | [pnpm-workspace.yaml](../../pnpm-workspace.yaml) | `packages` 加 `<产品>/web` |
-| `<产品>/web/` | 照[报表平台的页面](../../report/web/)：`next.config.ts`（`basePath`、`output: "standalone"`）、`src/lib/api.ts`、`src/lib/providers.tsx`；`layout.tsx` 里引入 `@atlas/ui/src/theme/tokens.css` |
-| [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径和构建时的地址 |
-| [deploy/services/pages.yaml](../../deploy/services/pages.yaml) | `sites` 加 `<产品>-web`：端口和页面前缀。全部页面在一个 Pod 里，端口不能重复 |
+| `<产品>/web/` | 照[报表平台的页面](../../report/web/)：`next.config.mjs`（`siteConfig`）、`src/lib/api.ts`、`src/lib/providers.tsx`；`layout.tsx` 里引入 `@atlas/ui/src/theme/tokens.css` |
+| [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径、页面前缀和接口地址。构建和部署都看这一处 |
 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
 
 ## 运营应用
@@ -95,7 +119,7 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 - 接口都经运营服务：应用的 `src/lib/api.ts` 里用 `opsOf<接口说明>("<编码>")` 起个名字（照[技能的](../../agent-platform/ops-web/skill/src/lib/api.ts)），路径和返回类型来自 `@atlas/api-types`。权限、签名、审计在那里做，页面不直连自己的后端；要新接口，先在运营服务的 `proxy_rule` 白名单里放行。
 - 跳到别的运营应用用原生 `<a href={opsUrl("<编码>", "/路径")}>`：它们是不同的站点，Next 的 `Link` 会加上自己的前缀。
 
-新建一个：照[知识库的](../../agent-platform/ops-web/knowledge/)抄一份，改 `src/ops.ts`（编码、名称、菜单）和端口，再按上表登记 workspace、镜像、部署、网关。漏了哪处，`scripts/tests/test_ops_ui.py` 会指出来。
+新建一个：照[知识库的](../../agent-platform/ops-web/knowledge/)抄一份，改 `src/ops.ts`（编码、名称、菜单）和 `package.json` 里的开发端口，再按上表登记 workspace、镜像、网关。漏了哪处，`scripts/tests/test_ops_ui.py` 会指出来。
 
 ## 提交前
 

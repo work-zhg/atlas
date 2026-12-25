@@ -95,7 +95,7 @@ def test_images_are_pinned_by_digest() -> None:
 def test_same_prometheus_checks_and_runs_the_rules() -> None:
     """★ 发布前用镜像里的 promtool 检查规则；两边版本不同，会有检查通过、Prometheus 却不认的。"""
     dockerfile = (ROOT / "docker/service/Dockerfile").read_text()
-    used = set(re.findall(r"prom/prometheus:(v[\d.]+)", dockerfile + MANIFEST))
-    assert "prom/prometheus:" in dockerfile
-    assert "prom/prometheus:" in MANIFEST
-    assert len(used) == 1
+    checks = re.findall(r"^ARG PROMETHEUS=([\d.]+)$", dockerfile, re.MULTILINE)
+    runs = re.findall(r"prom/prometheus:v([\d.]+)@", MANIFEST)
+    assert len(checks) == len(runs) == 1
+    assert checks == runs

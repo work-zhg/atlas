@@ -11,11 +11,11 @@
  * ★ 只有负责人、步骤在进行中才能下指令；其余时候对话只读（卡片也只读）。
  * ★ 页面上不再有「暂停数字员工」（后端叫接管）的入口；已经被接管的步骤仍显示谁暂停了，负责人可以让它继续。
  */
+import { usePathParams } from "@atlas/site";
 import { errorText } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Drawer, Input } from "antd";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AtlasChatTheme, ThreadConversation, type ConversationStreamState, type Message, type SubmitRun } from "@atlas/chat-ui";
@@ -34,7 +34,7 @@ type DrawerKey = "submit" | "out" | "space" | "history";
 const DRAWER: Record<DrawerKey, string> = { submit: "提交评审", out: "交付", space: "工作空间", history: "评审记录" };
 
 export default function StepPage() {
-  const { id, node: nid } = useParams<{ id: string; node: string }>();
+  const { id, node: nid } = usePathParams("/flows/[id]/n/[node]");
   const { proc, events, nameOf, agentOf } = useFlow(id);
   const detail = useNode(id, nid);
   const qc = useQueryClient();

@@ -127,10 +127,13 @@ def test_unregistered_is_404(gw: Gateway, path: str) -> None:
 def test_root_redirect_and_bare_ui_root(gw: Gateway) -> None:
     r = gw.get("/")
     assert (r.status, r.header("location")) == (302, "/atlas-ui")
-    # 不带斜杠的前端根原样转给前端（Next.js 把 /atlas-ui/ 308 到这里；网关再 301 回去就成了死循环）
+    # 不带斜杠的前端根原样转给前端（它把 /atlas-ui/ 跳到这里；网关再 301 回去就成了死循环）
     r = gw.get("/atlas-ui?x=1")
     assert r.status == 200 and r.json()["uri"] == "/atlas-ui?x=1"
     assert r.json()["host"] == "atlas-ui.internal.techstz.com"
+    # 首页的数据：站内点回首页时取它
+    r = gw.get("/atlas-ui.txt?_rsc=1")
+    assert r.status == 200 and r.json()["uri"] == "/atlas-ui.txt?_rsc=1"
 
 
 @pytest.mark.parametrize(

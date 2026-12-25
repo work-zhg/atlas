@@ -77,6 +77,7 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | `atlas_appconfig`、`atlas_jobs` | `…/appconfig`、`…/jobs` | 嵌进服务里的应用配置和定时任务，都带管理接口 |
 | `atlas_redis`、`atlas_redislock`、`atlas_notices` | `…/redis`、`…/redislock`、`…/notices` | Redis 客户端、分布式锁、跨副本通知 |
 | `atlas_objectstore`、`atlas_kube`、`atlas_netguard`、`atlas_lifecycle`、`atlas_dataexport` | `…/` | 对象存储、K8s 接口、出站地址守卫、服务起停、给数据平台的导出视图 |
+| `@atlas/site` | `packages/` | 每个站点的 Next 配置、地址里的编号；线上是静态文件，由一个 Nginx 发 |
 | `@atlas/web-core`、`@atlas/ui` | `packages/` | 前端请求和登录（所有前端和手机 App 共用）；页面骨架、表格、报错、图标 |
 | `@atlas/ops-ui` | `packages/` | 各运营应用共用的外壳、登录和模块权限、系统参数 / 任务 / 份额页 |
 | `@atlas/chat-ui`、`@atlas/shell-ui` | `packages/` | 对话组件；顶栏的应用切换 |
@@ -235,7 +236,7 @@ OTEL_COLLECTOR_CONFIG=collector-langfuse.yaml docker compose --profile langfuse 
 所有服务都跑在 Pod 里，依赖服务用宿主上 `make up` 起的那些；登录和身份请求头只有经过 API 网关才有（宿主机上的 OpenResty，`infra-platform/gateway`）。
 
 ```bash
-# 镜像：每个服务、每个站点一个（deploy/images.yaml）；没变的不重新构建
+# 镜像：每个服务一个，全部页面合成一个（deploy/images.yaml）；没变的不重新构建
 uv run --script scripts/images.py build
 docker build -f docker/bridge/Dockerfile -t atlas-cli-bridge:0.4.0 .
 

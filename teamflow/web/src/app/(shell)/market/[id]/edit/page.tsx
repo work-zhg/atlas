@@ -1,11 +1,11 @@
 "use client";
 
 /** 流程市场模板的编排（运营管理员）：草稿存在模板行上，发布出新版本（第一次发布即上架） */
+import { usePathParams } from "@atlas/site";
 import { errorText } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select, Tag } from "antd";
-import { useParams } from "next/navigation";
 import { useState } from "react";
 
 import { MARKET_CATEGORIES } from "@/components/shell/AppShell";
@@ -22,7 +22,7 @@ const BLANK: Structure = {
 };
 
 export default function MarketEditor() {
-  const { id } = useParams<{ id: string }>();
+  const { id } = usePathParams("/market/[id]/edit");
   const qc = useQueryClient();
   const m = useMarketTemplate(id);
   const [meta, setMeta] = useState(false);

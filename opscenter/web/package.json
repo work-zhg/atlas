@@ -5,12 +5,12 @@
   "scripts": {
     "dev": "next dev -p 3300",
     "build": "next build",
-    "start": "next start -p 3300",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@atlas/api-types": "workspace:*",
     "@atlas/ops-ui": "workspace:*",
+    "@atlas/site": "workspace:*",
     "@atlas/ui": "workspace:*",
     "@atlas/web-core": "workspace:*",
     "@tanstack/react-query": "^5.62.0",

@@ -19,13 +19,13 @@
 ## 从合并到上线
 
 1. **合并到 `main`** 并推送。部署只认 `main`，不在特性分支上部署。
-2. **手动跑一次 CI**：GitHub 的 Actions 页面选 CI → Run workflow，分支选 `main`。检查都过了才构建镜像：只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（清单 [deploy/images.yaml](../../deploy/images.yaml)）。
+2. **手动跑一次 CI**：GitHub 的 Actions 页面选 CI → Run workflow，分支选 `main`；或者推一个标签 `git push origin origin/main:refs/tags/run-ci/<日期>`（[run-ci.yml](../../.github/workflows/run-ci.yml)），跑起来以后删掉标签。检查都过了才构建镜像：只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（清单 [deploy/images.yaml](../../deploy/images.yaml)）。
 3. **看要更新什么**：`deploy/server/deploy.sh plan`。
 4. **部署**：`deploy/server/deploy.sh app`。只更新变了的，迁移也在里面；没起来的自动退回上一版。
 5. **验证**：`make smoke`（会真实调用模型），再把这次改的功能实际走一遍。
 6. 部署中发现问题，修好先进 `main`，再部署一次。
 
-全部页面在一个 Pod 里（`pages`，一个站点一个容器）：改了哪个页面都是 `deploy.sh app pages`，整个 Pod 换一遍，退回也是一起退。
+全部页面由一个 Nginx 发（`pages`，一个 Pod、一个容器）：改了哪个页面都是 `deploy.sh app pages`，退回也是一起退。站点仍然各自构建，没变的不重新构建；服务器只下载变了的那几份文件。
 
 依赖服务（Redis、向量库等）的写法变了，先跑 `deploy/server/deploy.sh infra`，再跑 `app`。
 

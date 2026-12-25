@@ -17,6 +17,7 @@
     "@atlas/api-types": "workspace:*",
     "@atlas/appconfig-ui": "workspace:*",
     "@atlas/jobs-ui": "workspace:*",
+    "@atlas/site": "workspace:*",
     "@atlas/ui": "workspace:*",
     "@atlas/web-core": "workspace:*"
   },

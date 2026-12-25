@@ -116,6 +116,26 @@ def test_other_messages_are_fine(line: str) -> None:
     assert conventions.check(TSX, line) == []
 
 
+@pytest.mark.parametrize(
+    ("file", "source", "clean"),
+    [
+        ("(console)/keys/[id]/page.tsx", 'usePathParams("/keys/[id]")', True),
+        # 两处共用的页面：前一段是什么都行
+        ("(console)/users/[id]/page.tsx", 'usePathParams("/[list]/[id]")', True),
+        # 外层的布局看里面的编号
+        ("boards/layout.tsx", 'usePathParams("/boards/[id]")', True),
+        ("flows/[id]/n/[node]/layout.tsx", 'dynamicSegment("/flows/[id]/n/[node]")', True),
+        ("(console)/keys/[id]/page.tsx", 'usePathParams("/key/[id]")', False),
+        ("(console)/keys/page.tsx", 'usePathParams("/keys/[id]")', False),
+        ("flows/[id]/n/[node]/layout.tsx", 'dynamicSegment("/flows/[id]")', False),
+        ("a/[id]/page.tsx", 'import { useParams, useRouter } from "next/navigation";', False),
+        ("a/page.tsx", 'import { useRouter } from "next/navigation";', True),
+    ],
+)
+def test_ids_come_from_the_real_address(file: str, source: str, clean: bool) -> None:
+    assert (conventions.check(f"kms/web/src/app/{file}", source) == []) == clean
+
+
 def test_the_repository_is_clean() -> None:
     done = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout

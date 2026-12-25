@@ -1,6 +1,6 @@
+import { usePathParams } from "@atlas/site";
 import { atLeast, type Level } from "@atlas/web-core";
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "next/navigation";
 
 import { api } from "./api";
 import type { CapabilityKey, Instance } from "./types";
@@ -17,8 +17,7 @@ export function useInstances() {
 
 /** 路由里的当前实例：/i/{实例}/… */
 export function useCurrentInstance() {
-  const params = useParams<{ instance?: string }>();
-  const id = params?.instance;
+  const { instance: id } = usePathParams("/i/[instance]");
   const { data, isLoading, isLoadingError, error, refetch } = useInstances();
   const instance: Instance | undefined = data?.find((i) => i.instance_uuid === id);
   // error：实例列表没取到，不能当成「没有这个实例」
