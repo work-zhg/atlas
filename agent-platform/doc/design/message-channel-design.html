@@ -168,7 +168,7 @@
   <tr><td>有的渠道过了时间就不让发，还限条数</td><td>发之前先看窗口和额度；不能发就换模板或先存着</td><td>8</td></tr>
   <tr><td>每个业务系统都想接一遍钉钉</td><td>只说「通知张三」，走哪个渠道由张三自己定</td><td>9</td></tr>
   <tr><td>智能体答不了</td><td>转给人，同一时刻只有一方在接待</td><td>10</td></tr>
-  <tr class="hl"><td>先做哪一块</td><td>第一期只接钉钉：智能体、TeamFlow 经消息服务通知到人，监控告警自己发到群</td><td>15</td></tr>
+  <tr class="hl"><td>先做哪一块</td><td>第一期只接钉钉：智能体、TeamFlow 通知到人，监控告警发到群，都经消息服务；机器人按需要建，一个系统可以有很多个</td><td>15</td></tr>
 </table>
 
 <h2 id="s1">1. 背景与目标</h2>
@@ -185,12 +185,11 @@
 <h3>不做</h3><ul>
   <li><b>个人微信号</b>：企业接待客户用微信客服。拿个人号挂机靠的是非官方协议，会被封号。</li>
   <li><b>群发营销</b>：各家渠道都严管，一次违规会连累整个账号。只发对方在等的消息：回复、提醒、办事进度。</li>
-  <li><b>替监控告警发消息</b>：告警也用钉钉机器人，但它要在别的服务都坏了的时候还发得出去，所以由它自己直接发到群，不经过消息服务（第 15 节）。</li>
   <li><b>逐字显示</b>：各渠道支持得不一样，还占发送额度。一轮回答整条发出。</li>
 </ul>
 <h3>分期</h3><table>
   <tr><th>期</th><th>内容</th><th>做完以后</th></tr>
-  <tr class="hl"><td>第一期：钉钉</td><td>先做通知：按手机号匹配、单聊通知，智能体和 TeamFlow 接过来，监控告警发到钉钉群。再做对话：自己绑定，单聊和群里 @ 机器人。细节在第 15 节</td><td>要人处理的事、超了的数，直接到钉钉；员工在钉钉里能用自己的智能体</td></tr>
+  <tr class="hl"><td>第一期：钉钉</td><td>先做通知：按手机号匹配、单聊通知，智能体、TeamFlow、监控告警都接过来；机器人在消息服务里建和管。再做对话：自己绑定，单聊和群里 @ 机器人。细节在第 15 节</td><td>要人处理的事、超了的数，直接到钉钉；员工在钉钉里能用自己的智能体</td></tr>
   <tr><td>第二期：客户</td><td>微信客服、WhatsApp；窗口和模板；接待账号、防滥用；转人工</td><td>客户在微信和 WhatsApp 上有智能体接待，答不了有人接</td></tr>
   <tr><td>第三期：更多</td><td>企业微信、飞书、微信服务号、邮件；定时任务的结果通知；智能体自己发通知</td><td>渠道补齐，后台跑的智能体也能找到人</td></tr>
 </table>
@@ -847,7 +846,9 @@
 <p>操作码管能不能做这类事，数据权限管对哪些渠道账号，两样分开：</p>
 <table>
   <tr><th>能做</th><th>要有</th></tr>
-  <tr><td>新建渠道账号</td><td>操作码「渠道管理」</td></tr>
+  <tr><td>新建渠道账号、机器人</td><td>操作码「新建渠道」。要让智能体的负责人自己建，就把它给到他们的角色</td></tr>
+  <tr><td>指定某个智能体、项目由哪个机器人发</td><td>对机器人和对那个智能体（项目）都是「所有者」</td></tr>
+  <tr><td>换默认机器人、改额度</td><td>操作码「渠道管理」：影响的是全企业</td></tr>
   <tr><td>看某个渠道账号的会话和发送记录</td><td>对它的「可查看」</td></tr>
   <tr><td>接待客户、替企业回复</td><td>对它的「可处理」</td></tr>
   <tr><td>改凭据、换智能体、停用、授权给别人</td><td>对它的「所有者」</td></tr>
@@ -859,9 +860,12 @@
 <table>
   <tr><th>页面</th><th>谁来用</th><th>来做什么</th></tr>
   <tr><td>会话</td><td>客服、接待人员</td><td>看正在进行的会话，接手、回复、交还。等人接的排在最前</td></tr>
-  <tr><td>渠道账号</td><td>管理员</td><td>接入一个渠道：照步骤填凭据，点「发送测试」；选由哪个智能体接待；看连着没有、断开过多久；WhatsApp 的模板也在账号里看</td></tr>
+  <tr><td>机器人</td><td>管理员、智能体的负责人</td><td>第一期的「渠道账号」就是钉钉的机器人：创建、指定用在哪、检查、换凭据、停用、删除，看本月额度。应用机器人发给人，群机器人发到群</td></tr>
+  <tr><td>员工匹配</td><td>管理员</td><td>按手机号找到每个员工的钉钉账号，没对上的写明原因。和用哪个机器人无关，换机器人不用重做</td></tr>
+  <tr><td>渠道账号（第二期起）</td><td>管理员</td><td>接入其他渠道：照步骤填凭据，点「发送测试」；选由哪个智能体接待；看连着没有、断开过多久；WhatsApp 的模板也在账号里看</td></tr>
   <tr><td>发送记录</td><td>管理员</td><td>查某一条送到没有、为什么没送到；「结果未知」的在这里决定要不要重发</td></tr>
   <tr><td>我的通知</td><td>每个员工</td><td>绑定自己的渠道，选收哪些、先发到哪个。放在顶栏头像的菜单里，各个产品都进得来</td></tr>
+  <tr><td>别的系统里的入口</td><td>智能体、项目的负责人</td><td>智能体编辑页、TeamFlow 项目设置里有一项「钉钉机器人」：选一个已有的，或者「给它建一个」。点了到消息服务的创建流程，建好自动选上并回来</td></tr>
 </table>
 
 <p>接入时填错最多，所以每个渠道一份图文步骤，写明在对方后台的哪一页、复制哪一项；填完当场验证，错了说清是哪一项，不等第一个客户来了才发现。</p>
@@ -870,78 +874,116 @@
 <table>
   <tr><th>系统</th><th>要加什么</th></tr>
   <tr><td>消息服务（新）</td><td>本方案的全部内容：接口进程、连接进程、管理页面</td></tr>
-  <tr><td>Agent 平台</td><td>自己页面上的对话要通知人时，交给消息服务；智能体编辑页可以选一个群。一轮有结果时通知建对话的应用；一次查多个轮次的状态和回答。都不提渠道，任何应用都能用</td></tr>
+  <tr><td>Agent 平台</td><td>自己页面上的对话要通知人时，交给消息服务；智能体编辑页加「钉钉机器人」一项，第二步起可以选一个群。一轮有结果时通知建对话的应用；一次查多个轮次的状态和回答。都不提渠道，任何应用都能用</td></tr>
   <tr><td>用户中心</td><td>登记消息服务这个应用、它的操作码和「渠道账号」这种数据。接待账号用现成的数字员工</td></tr>
   <tr><td>MCP 网关</td><td>登记「转人工」「发文件给对方」两个工具，消息服务建对话时附带，不用在每个智能体上配。第三期加「通知某人」</td></tr>
   <tr><td>API 网关</td><td>放行回调地址：不验登录，限大小、限频率</td></tr>
   <tr><td>KMS</td><td>登记一把给渠道凭据用的密钥</td></tr>
-  <tr><td>TeamFlow</td><td>提醒改为交给消息服务；数字员工在节点里等人时也提醒；拿掉自己的渠道开关和员工渠道账号</td></tr>
+  <tr><td>TeamFlow</td><td>提醒改为交给消息服务；项目设置加「钉钉机器人」一项；数字员工在节点里等人时也提醒；拿掉自己的渠道开关和员工渠道账号</td></tr>
   <tr><td>运营中心</td><td>开通和关闭企业时带上消息服务；它的系统参数在这里改</td></tr>
-  <tr><td>监控告警</td><td>自己发到钉钉群，不经过消息服务；渠道加签名密钥和要 @ 的人，按每分钟的上限合并</td></tr>
+  <tr><td>监控告警</td><td>业务告警改为交给消息服务，群机器人搬过去登记，自己只留邮件；Alertmanager 的基础告警改为发给消息服务；「报平安」改为从消息服务过</td></tr>
 </table>
 
 <h2 id="s15">15. 第一期：先接钉钉</h2>
-<p>一句话：<b>要某个人处理的事，经消息服务一对一发给他；平台出了事，监控告警自己直接发到群。</b>三个系统都用钉钉机器人，但走两条互不依赖的路。</p>
+<p>一句话：<b>三个系统都只跟消息服务打交道：要某个人处理的事，一对一发给他；告警发到群。用哪个机器人，在消息服务里指定。</b></p>
 <h3>钉钉有两种机器人，各用在合适的地方</h3>
 <table>
   <tr><th></th><th>应用机器人</th><th>群机器人</th></tr>
   <tr><td>是什么</td><td>企业在钉钉开发者后台建的一个应用，像一个能聊天的同事</td><td>在某个群的设置里加的，只有一个地址，往里发就出现在群里</td></tr>
   <tr><td>能做什么</td><td>一对一发给指定的人，也能进群；能收消息</td><td>只能往这一个群发，收不到回话</td></tr>
   <tr><td>要准备什么</td><td>应用的凭据、发消息的权限、知道对方的钉钉账号</td><td>复制一个地址，两分钟</td></tr>
-  <tr><td>限制</td><td>一次最多发 20 个人；按月算调用次数，钉钉标准版每月 10,000 次</td><td>每分钟最多 20 条，超了停 10 分钟</td></tr>
-  <tr class="hl"><td>给谁用</td><td>智能体、TeamFlow：事情是某一个人的</td><td>监控告警：谁在值班谁处理；依赖越少越好</td></tr>
+  <tr><td>限制</td><td>一次最多发 20 个人；按月算调用次数，钉钉标准版每月 10,000 次</td><td>每分钟最多 20 条，超了停 10 分钟；每月的次数和应用机器人分开算</td></tr>
+  <tr><td>怎么建</td><td>在消息服务里扫码，钉钉代建</td><td>只能在钉钉那个群里加，再把地址和签名密钥登记到消息服务</td></tr>
+  <tr class="hl"><td>给谁用</td><td>智能体、TeamFlow：事情是某一个人的</td><td>监控告警：谁在值班谁处理</td></tr>
 </table>
 <div class="fig">
-<svg viewBox="0 0 1080 385" width="100%" role="img" aria-label="三个系统怎么用钉钉通知">
-  <rect x="20" y="30" width="210" height="64" rx="7" class="c3"/>
-  <text x="125.0" y="58.0" text-anchor="middle" class="b">智能体</text>
-  <text x="125.0" y="75.0" text-anchor="middle" class="s">等你批准、等你回答、做完了</text>
-  <rect x="20" y="112" width="210" height="64" rx="7" class="c5"/>
-  <text x="125.0" y="140.0" text-anchor="middle" class="b">TeamFlow</text>
-  <text x="125.0" y="157.0" text-anchor="middle" class="s">等你评审、被退回</text>
-  <rect x="400" y="48" width="240" height="110" rx="7" class="c1"/>
-  <text x="520.0" y="90.5" text-anchor="middle" class="b">消息服务</text>
-  <text x="520.0" y="107.5" text-anchor="middle" class="s">找到这个人的钉钉</text>
-  <text x="520.0" y="124.5" text-anchor="middle" class="s">合并、限速、重试、留记录</text>
-  <rect x="810" y="48" width="250" height="110" rx="7" class="c4"/>
-  <text x="935.0" y="90.5" text-anchor="middle" class="b">企业自己的应用机器人</text>
-  <text x="935.0" y="107.5" text-anchor="middle" class="s">一对一发给张三</text>
-  <text x="935.0" y="124.5" text-anchor="middle" class="s">张三也能跟它对话</text>
-  <line x1="230" y1="62" x2="398" y2="85" class="ln" marker-end="url(#ar)"/>
-  <text x="314.0" y="66.5" text-anchor="middle" class="s halo">通知张三</text>
-  <line x1="230" y1="144" x2="398" y2="121" class="ln" marker-end="url(#ar)"/>
-  <text x="314.0" y="125.5" text-anchor="middle" class="s halo">通知李四</text>
-  <line x1="640" y1="103" x2="808" y2="103" class="ln" marker-end="url(#ar)"/>
-  <text x="724.0" y="96.0" text-anchor="middle" class="s halo">单聊</text>
-  <line x1="20" y1="200" x2="1060" y2="200" class="life"/>
-  <text x="1060" y="218" text-anchor="end" class="s">下面这一半不依赖上面任何一个服务</text>
-  <rect x="20" y="232" width="210" height="56" rx="7" class="c2"/>
-  <text x="125.0" y="256.0" text-anchor="middle" class="b">基础告警</text>
-  <text x="125.0" y="273.0" text-anchor="middle" class="s">服务不见了、磁盘快满</text>
-  <rect x="20" y="312" width="210" height="56" rx="7" class="c2"/>
-  <text x="125.0" y="336.0" text-anchor="middle" class="b">业务告警</text>
-  <text x="125.0" y="353.0" text-anchor="middle" class="s">模型费用超了</text>
-  <rect x="400" y="232" width="240" height="56" rx="7" class="inner"/>
-  <text x="520.0" y="256.0" text-anchor="middle" class="b">Alertmanager</text>
-  <text x="520.0" y="273.0" text-anchor="middle" class="s">合并、压住</text>
-  <rect x="400" y="312" width="240" height="56" rx="7" class="inner"/>
-  <text x="520.0" y="336.0" text-anchor="middle" class="b">监控告警平台</text>
-  <text x="520.0" y="353.0" text-anchor="middle" class="s">按路由选群</text>
-  <rect x="810" y="232" width="250" height="56" rx="7" class="c4"/>
-  <text x="935.0" y="256.0" text-anchor="middle" class="b">运维群的机器人 A</text>
-  <text x="935.0" y="273.0" text-anchor="middle" class="s">只给基础告警用</text>
-  <rect x="810" y="312" width="250" height="56" rx="7" class="c4"/>
-  <text x="935.0" y="336.0" text-anchor="middle" class="b">各个群的机器人</text>
-  <text x="935.0" y="353.0" text-anchor="middle" class="s">运维群里另建一个 B</text>
-  <line x1="230" y1="260" x2="398" y2="260" class="ln" marker-end="url(#ar)"/>
-  <line x1="230" y1="340" x2="398" y2="340" class="ln" marker-end="url(#ar)"/>
-  <line x1="640" y1="260" x2="808" y2="260" class="ln" marker-end="url(#ar)"/>
-  <text x="724.0" y="253.0" text-anchor="middle" class="s halo">直接发到群</text>
-  <line x1="640" y1="340" x2="808" y2="340" class="ln" marker-end="url(#ar)"/>
-  <text x="724.0" y="333.0" text-anchor="middle" class="s halo">直接发到群</text>
+<svg viewBox="0 0 1080 386" width="100%" role="img" aria-label="各系统经消息服务用不同的机器人发钉钉">
+  <rect x="20" y="20" width="220" height="58" rx="7" class="c3"/>
+  <text x="130.0" y="45.5" text-anchor="middle" class="b">智能体「日志助手」</text>
+  <text x="130.0" y="62.5" text-anchor="middle" class="s">有自己的机器人</text>
+  <rect x="20" y="92" width="220" height="58" rx="7" class="c3"/>
+  <text x="130.0" y="117.5" text-anchor="middle" class="b">智能体「市场助手」</text>
+  <text x="130.0" y="134.5" text-anchor="middle" class="s">没单独指定</text>
+  <rect x="20" y="164" width="220" height="58" rx="7" class="c5"/>
+  <text x="130.0" y="189.5" text-anchor="middle" class="b">TeamFlow 项目「登录改版」</text>
+  <text x="130.0" y="206.5" text-anchor="middle" class="s">指定了一个</text>
+  <rect x="20" y="236" width="220" height="58" rx="7" class="c2"/>
+  <text x="130.0" y="261.5" text-anchor="middle" class="b">监控告警平台</text>
+  <text x="130.0" y="278.5" text-anchor="middle" class="s">业务告警</text>
+  <rect x="20" y="308" width="220" height="58" rx="7" class="inner"/>
+  <text x="130.0" y="333.5" text-anchor="middle" class="b">Alertmanager</text>
+  <text x="130.0" y="350.5" text-anchor="middle" class="s">基础告警</text>
+  <rect x="410" y="20" width="240" height="346" rx="7" class="c1"/>
+  <text x="530.0" y="147.0" text-anchor="middle" class="b">消息服务</text>
+  <text x="530.0" y="164.0" text-anchor="middle" class="s">查「用在哪」，定下机器人</text>
+  <text x="530.0" y="181.0" text-anchor="middle" class="s">没指定的用默认的</text>
+  <text x="530.0" y="198.0" text-anchor="middle" class="s"></text>
+  <text x="530.0" y="215.0" text-anchor="middle" class="s">找到人的钉钉账号</text>
+  <text x="530.0" y="232.0" text-anchor="middle" class="s">合并、限速、签名、重试</text>
+  <text x="530.0" y="249.0" text-anchor="middle" class="s">留发送记录</text>
+  <rect x="820" y="20" width="240" height="58" rx="7" class="c4"/>
+  <text x="940.0" y="45.5" text-anchor="middle" class="b">应用机器人「日志助手」</text>
+  <text x="940.0" y="62.5" text-anchor="middle" class="s">单聊</text>
+  <rect x="820" y="92" width="240" height="58" rx="7" class="c4"/>
+  <text x="940.0" y="117.5" text-anchor="middle" class="b">应用机器人「星海助手」</text>
+  <text x="940.0" y="134.5" text-anchor="middle" class="s">默认，单聊</text>
+  <rect x="820" y="164" width="240" height="58" rx="7" class="c4"/>
+  <text x="940.0" y="189.5" text-anchor="middle" class="b">应用机器人「研发流程」</text>
+  <text x="940.0" y="206.5" text-anchor="middle" class="s">单聊</text>
+  <rect x="820" y="236" width="240" height="58" rx="7" class="c4"/>
+  <text x="940.0" y="261.5" text-anchor="middle" class="b">群机器人「运维群 · 业务」</text>
+  <text x="940.0" y="278.5" text-anchor="middle" class="s">发到群</text>
+  <rect x="820" y="308" width="240" height="58" rx="7" class="c4"/>
+  <text x="940.0" y="333.5" text-anchor="middle" class="b">群机器人「运维群 · 基础」</text>
+  <text x="940.0" y="350.5" text-anchor="middle" class="s">发到群</text>
+  <line x1="240" y1="49" x2="408" y2="49" class="ln" marker-end="url(#ar)"/>
+  <text x="324.0" y="42.0" text-anchor="middle" class="s halo">通知张三</text>
+  <line x1="650" y1="49" x2="818" y2="49" class="ln" marker-end="url(#ar)"/>
+  <line x1="240" y1="121" x2="408" y2="121" class="ln" marker-end="url(#ar)"/>
+  <text x="324.0" y="114.0" text-anchor="middle" class="s halo">通知李四</text>
+  <line x1="650" y1="121" x2="818" y2="121" class="ln" marker-end="url(#ar)"/>
+  <line x1="240" y1="193" x2="408" y2="193" class="ln" marker-end="url(#ar)"/>
+  <text x="324.0" y="186.0" text-anchor="middle" class="s halo">通知评审人</text>
+  <line x1="650" y1="193" x2="818" y2="193" class="ln" marker-end="url(#ar)"/>
+  <line x1="240" y1="265" x2="408" y2="265" class="ln" marker-end="url(#ar)"/>
+  <text x="324.0" y="258.0" text-anchor="middle" class="s halo">发到这个群</text>
+  <line x1="650" y1="265" x2="818" y2="265" class="ln" marker-end="url(#ar)"/>
+  <line x1="240" y1="337" x2="408" y2="337" class="ln" marker-end="url(#ar)"/>
+  <text x="324.0" y="330.0" text-anchor="middle" class="s halo">发到运维群</text>
+  <line x1="650" y1="337" x2="818" y2="337" class="ln" marker-end="url(#ar)"/>
 </svg>
 </div>
-<p class="cap">图 14　上半部分到人，下半部分到群。消息服务停了，告警照发；监控告警平台也停了，基础告警照发</p>
+<p class="cap">图 14　系统和机器人不是一对一：按需要建，没单独指定的都由默认的那个发。名字是示例</p>
+
+<h3>机器人按需要建，不按系统建</h3>
+<ul>
+  <li><b>一个系统可以有很多个</b>：例如每个智能体一个，员工在钉钉里看到的就是「日志助手」「财务小助理」。几个智能体也能共用一个。</li>
+  <li><b>必有一个默认的</b>：没单独指定的都由它发，所以不必给每个智能体都建。一个智能体、一个项目同时只对应一个机器人，提醒不会来两条。</li>
+  <li><b>「用在哪」只记在消息服务</b>：别的系统交消息时说「这是哪个智能体的事」，不说用哪个机器人。换机器人、停用机器人，那边都不用改。</li>
+  <li><b>员工匹配只做一次</b>：员工的钉钉账号在一个企业里是同一个，默认机器人按手机号找到以后，别的机器人直接用。只有它要开「按手机号查人」的权限。</li>
+  <li><b>停用或删掉一个</b>：用它的智能体和项目自动改由默认的发；默认的要先换人才建议停。群机器人还被告警用着时，页面写明是哪几处。</li>
+  <li><b>以后的对话也靠它</b>：第二步起，一个机器人只用在一个智能体上时，跟它说话就是跟这个智能体说话；用在几处的，要指定由哪个接待。每个机器人各有一条长连接，由连接进程分摊。</li>
+</ul>
+
+<h3>各系统怎么和消息服务交互</h3>
+<table>
+  <tr><th>系统</th><th>什么时候</th><th>交什么</th><th>等不等结果</th></tr>
+  <tr><td>Agent 平台</td><td>等批准、等回答 1 分钟没处理；跑久了的做完或没做成</td><td>发给谁、来自哪个智能体、哪一类、标题、链接</td><td>不等，存下就走</td></tr>
+  <tr><td>TeamFlow</td><td>等评审、被退回、数字员工在等人</td><td>发给哪几个人、来自哪个项目，其余同上</td><td>不等；没交成的留着重交</td></tr>
+  <tr><td>监控告警平台</td><td>业务告警触发、再次提醒、恢复</td><td>发到哪个群机器人、级别、标题、正文、链接</td><td>不等；要在「通知记录」里显示结果，每 30 秒按编号成批问一次</td></tr>
+  <tr><td>Alertmanager</td><td>基础告警触发、再次提醒、恢复</td><td>它自己的固定格式，消息服务来认</td><td>等到回「收到」；没回就由它重试</td></tr>
+</table>
+<p>前三个用同一个接口，一次可以交一批：</p>
+<table>
+  <tr><th>字段</th><th>说明</th></tr>
+  <tr><td>编号</td><td>交的人自己定，同一个编号只发一次。如「哪一处等待」「事件 + 人」「哪次告警 + 哪个群」</td></tr>
+  <tr><td>发给谁</td><td>用户中心里的一个或几个人；或者一个群机器人</td></tr>
+  <tr><td>来自哪里</td><td>哪个智能体、哪个项目。系统是谁由登录凭据认出，不用填，也冒充不了</td></tr>
+  <tr><td>哪一类</td><td>等你处理、做完了、告警。员工按类关；告警不能关</td></tr>
+  <tr><td>标题、正文、链接</td><td>纯文字；链接只收自己平台的地址</td></tr>
+  <tr><td>级别</td><td>只有告警填。「严重」时 @ 群机器人上登记的值班人</td></tr>
+</table>
+<p>另外三个小接口：按编号成批问结果；列出我能选的机器人（各系统的下拉框用）；把某个智能体、项目指定给某个机器人。<b>建机器人没有接口</b>，一律跳到消息服务的页面：带上「给谁建」和「建好回哪」，回去的地址只收自己平台的。</p>
 
 <h3>三个系统的链路，从头走到尾</h3>
 <p>实线是请求，虚线是对方的答复或抄送。蓝色是消息服务，黄色是钉钉。</p>
@@ -971,14 +1013,14 @@
   <text x="123" y="164" text-anchor="middle" class="b">过 1 分钟再看：处理了吗？</text>
   <text x="123" y="181" text-anchor="middle" class="s">处理了、正在看，就到此为止</text>
   <line x1="100" y1="222" x2="391" y2="222" class="ln" marker-end="url(#ar)"/>
-  <text x="247" y="215" text-anchor="middle" class="s halo">① 通知张三：标题、链接、编号（这一处等待）</text>
+  <text x="247" y="215" text-anchor="middle" class="s halo">① 通知张三：哪个智能体、标题、链接、编号</text>
   <line x1="393" y1="254" x2="102" y2="254" class="ln dash" marker-end="url(#ar)"/>
   <text x="247" y="247" text-anchor="middle" class="s halo">存下了。同一个编号再来，不会再发</text>
   <rect x="248" y="268" width="290" height="44" rx="7" class="inner"/>
-  <text x="393" y="286" text-anchor="middle" class="b">找到张三的钉钉，看能不能发</text>
-  <text x="393" y="303" text-anchor="middle" class="s">这一类他关了吗？本月额度、每秒速度够吗？</text>
+  <text x="393" y="286" text-anchor="middle" class="b">定下用哪个机器人，再看能不能发</text>
+  <text x="393" y="303" text-anchor="middle" class="s">这个智能体有自己的就用它，没有就用默认的</text>
   <line x1="393" y1="344" x2="685" y2="344" class="ln" marker-end="url(#ar)"/>
-  <text x="540" y="337" text-anchor="middle" class="s halo">② 用企业的应用凭据，单聊发给张三</text>
+  <text x="540" y="337" text-anchor="middle" class="s halo">② 用这个机器人的凭据，单聊发给张三</text>
   <line x1="687" y1="376" x2="395" y2="376" class="ln dash" marker-end="url(#ar)"/>
   <text x="540" y="369" text-anchor="middle" class="s halo">收下了（给一个发送编号）</text>
   <line x1="687" y1="408" x2="978" y2="408" class="ln" marker-end="url(#ar)"/>
@@ -1021,11 +1063,11 @@
   <text x="320" y="156" text-anchor="middle" class="b">李四交稿，要三个人评审</text>
   <text x="320" y="173" text-anchor="middle" class="s">同一次提交里存：站内通知 + 待发的通知</text>
   <line x1="320" y1="214" x2="538" y2="214" class="ln" marker-end="url(#ar)"/>
-  <text x="430" y="207" text-anchor="middle" class="s halo">① 通知三个人，编号 = 事件 + 人</text>
+  <text x="430" y="207" text-anchor="middle" class="s halo">① 通知三个人：哪个项目、编号</text>
   <line x1="540" y1="246" x2="322" y2="246" class="ln dash" marker-end="url(#ar)"/>
   <text x="430" y="239" text-anchor="middle" class="s halo">存下了；待发的划掉</text>
   <line x1="540" y1="278" x2="758" y2="278" class="ln" marker-end="url(#ar)"/>
-  <text x="650" y="271" text-anchor="middle" class="s halo">② 内容一样，合成一次调用</text>
+  <text x="650" y="271" text-anchor="middle" class="s halo">② 由项目的机器人发，合成一次</text>
   <line x1="760" y1="310" x2="978" y2="310" class="ln" marker-end="url(#ar)"/>
   <text x="870" y="303" text-anchor="middle" class="s halo">③ 三个人各收到一条</text>
   <line x1="980" y1="342" x2="322" y2="342" class="ln" marker-end="url(#ar)"/>
@@ -1048,58 +1090,74 @@
 <p class="cap">图 16　TeamFlow：两种来源，后半段走同一条路。Agent 平台只告诉建对话的 TeamFlow，由它决定提醒谁</p>
 <h4>监控告警</h4>
 <div class="fig">
-<svg viewBox="0 0 1080 684" width="100%" role="img" aria-label="监控告警的链路">
-  <line x1="100" y1="60" x2="100" y2="676" class="life"/>
+<svg viewBox="0 0 1080 896" width="100%" role="img" aria-label="监控告警的链路">
+  <line x1="100" y1="60" x2="100" y2="888" class="life"/>
   <rect x="10" y="12" width="180" height="48" rx="7" class="c2"/>
   <text x="100" y="33" text-anchor="middle" class="b">监控告警平台</text>
-  <text x="100" y="50" text-anchor="middle" class="s">查 SQL、选群、发</text>
-  <line x1="393" y1="60" x2="393" y2="676" class="life"/>
-  <rect x="303" y="12" width="180" height="48" rx="7" class="inner"/>
-  <text x="393" y="33" text-anchor="middle" class="b">Prometheus</text>
-  <text x="393" y="50" text-anchor="middle" class="s">取数，算超没超</text>
-  <line x1="687" y1="60" x2="687" y2="676" class="life"/>
-  <rect x="597" y="12" width="180" height="48" rx="7" class="inner"/>
-  <text x="687" y="33" text-anchor="middle" class="b">Alertmanager</text>
-  <text x="687" y="50" text-anchor="middle" class="s">合并、压住</text>
-  <line x1="980" y1="60" x2="980" y2="676" class="life"/>
+  <text x="100" y="50" text-anchor="middle" class="s">查 SQL、选群</text>
+  <line x1="320" y1="60" x2="320" y2="888" class="life"/>
+  <rect x="230" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="320" y="33" text-anchor="middle" class="b">Prometheus</text>
+  <text x="320" y="50" text-anchor="middle" class="s">取数，算超没超</text>
+  <line x1="540" y1="60" x2="540" y2="888" class="life"/>
+  <rect x="450" y="12" width="180" height="48" rx="7" class="inner"/>
+  <text x="540" y="33" text-anchor="middle" class="b">Alertmanager</text>
+  <text x="540" y="50" text-anchor="middle" class="s">合并、压住</text>
+  <line x1="760" y1="60" x2="760" y2="888" class="life"/>
+  <rect x="670" y="12" width="180" height="48" rx="7" class="c1"/>
+  <text x="760" y="33" text-anchor="middle" class="b">消息服务</text>
+  <text x="760" y="50" text-anchor="middle" class="s">签名、限速、重试、留记录</text>
+  <line x1="980" y1="60" x2="980" y2="888" class="life"/>
   <rect x="890" y="12" width="180" height="48" rx="7" class="c4"/>
   <text x="980" y="33" text-anchor="middle" class="b">钉钉群</text>
-  <text x="980" y="50" text-anchor="middle" class="s">群机器人 A、B</text>
+  <text x="980" y="50" text-anchor="middle" class="s">群机器人</text>
   <line x1="8" y1="108" x2="1072" y2="108" class="life"/>
-  <text x="8" y="125" class="b halo">路一 · 基础告警：不经过任何自己写的服务</text>
-  <rect x="268" y="138" width="250" height="44" rx="7" class="inner"/>
-  <text x="393" y="156" text-anchor="middle" class="b">每 30 秒向各服务取一次数</text>
-  <text x="393" y="173" text-anchor="middle" class="s">「服务不可用」持续够久，算触发</text>
-  <line x1="393" y1="214" x2="685" y2="214" class="ln" marker-end="url(#ar)"/>
-  <text x="540" y="207" text-anchor="middle" class="s halo">① 触发了</text>
-  <rect x="562" y="228" width="250" height="44" rx="7" class="inner"/>
-  <text x="687" y="246" text-anchor="middle" class="b">同一条规则的合成一条</text>
-  <text x="687" y="263" text-anchor="middle" class="s">开头带「严重」，对得上关键词</text>
-  <line x1="687" y1="304" x2="978" y2="304" class="ln" marker-end="url(#ar)"/>
-  <text x="833" y="297" text-anchor="middle" class="s halo">② 直接发给机器人 A</text>
-  <line x1="687" y1="336" x2="102" y2="336" class="ln dash" marker-end="url(#ar)"/>
-  <text x="393" y="329" text-anchor="middle" class="s halo">抄一份给平台，只为了以后能翻，平台不再发</text>
-  <line x1="8" y1="370" x2="1072" y2="370" class="life"/>
-  <text x="8" y="387" class="b halo">路二 · 业务告警</text>
-  <rect x="8" y="400" width="230" height="44" rx="7" class="c2"/>
-  <text x="123" y="418" text-anchor="middle" class="b">每 5 分钟去分析库查一次 SQL</text>
-  <text x="123" y="435" text-anchor="middle" class="s">8,030 元，放在自己的指标口上</text>
-  <line x1="393" y1="476" x2="102" y2="476" class="ln" marker-end="url(#ar)"/>
-  <text x="247" y="469" text-anchor="middle" class="s halo">③ 来取这个数</text>
-  <line x1="393" y1="508" x2="685" y2="508" class="ln" marker-end="url(#ar)"/>
-  <text x="540" y="501" text-anchor="middle" class="s halo">④ 8,030 &gt; 8,000，触发</text>
-  <line x1="687" y1="540" x2="102" y2="540" class="ln" marker-end="url(#ar)"/>
-  <text x="393" y="533" text-anchor="middle" class="s halo">⑤ 交给平台</text>
-  <rect x="8" y="554" width="250" height="44" rx="7" class="c2"/>
-  <text x="133" y="572" text-anchor="middle" class="b">按路由选群，先存下再发</text>
-  <text x="133" y="589" text-anchor="middle" class="s">这个群这一分钟满 15 条了？合成摘要</text>
-  <line x1="100" y1="630" x2="978" y2="630" class="ln" marker-end="url(#ar)"/>
-  <text x="540" y="623" text-anchor="middle" class="s halo">⑥ 按当时的时间算签名，发给这个群的机器人，「严重」时带上要 @ 的手机号</text>
-  <line x1="980" y1="662" x2="102" y2="662" class="ln dash" marker-end="url(#ar)"/>
-  <text x="540" y="655" text-anchor="middle" class="s halo">收下了，或说明为什么不收：签名不对、太快。没收就隔一会儿再试</text>
+  <text x="8" y="125" class="b halo">路一 · 基础告警：不经过监控告警平台</text>
+  <rect x="210" y="138" width="220" height="44" rx="7" class="inner"/>
+  <text x="320" y="156" text-anchor="middle" class="b">每 30 秒向各服务取一次数</text>
+  <text x="320" y="173" text-anchor="middle" class="s">「服务不可用」持续够久，算触发</text>
+  <line x1="320" y1="214" x2="538" y2="214" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="207" text-anchor="middle" class="s halo">① 触发了</text>
+  <rect x="430" y="228" width="220" height="44" rx="7" class="inner"/>
+  <text x="540" y="246" text-anchor="middle" class="b">同一条规则的合成一条</text>
+  <text x="540" y="263" text-anchor="middle" class="s">14 个服务不见，是一条里 14 行</text>
+  <line x1="540" y1="304" x2="758" y2="304" class="ln" marker-end="url(#ar)"/>
+  <text x="650" y="297" text-anchor="middle" class="s halo">② 交给消息服务</text>
+  <rect x="650" y="318" width="220" height="44" rx="7" class="c1"/>
+  <text x="760" y="336" text-anchor="middle" class="b">地址平时就放在内存里</text>
+  <text x="760" y="353" text-anchor="middle" class="s">数据库坏了，这一条照发，记录后补</text>
+  <line x1="760" y1="394" x2="978" y2="394" class="ln" marker-end="url(#ar)"/>
+  <text x="870" y="387" text-anchor="middle" class="s halo">③ 发到运维群</text>
+  <line x1="760" y1="426" x2="542" y2="426" class="ln dash" marker-end="url(#ar)"/>
+  <text x="650" y="419" text-anchor="middle" class="s halo">收到；没回就再交</text>
+  <line x1="540" y1="458" x2="102" y2="458" class="ln dash" marker-end="url(#ar)"/>
+  <text x="320" y="451" text-anchor="middle" class="s halo">抄一份给平台，只为了以后能翻</text>
+  <line x1="8" y1="492" x2="1072" y2="492" class="life"/>
+  <text x="8" y="509" class="b halo">路二 · 业务告警</text>
+  <rect x="8" y="522" width="220" height="44" rx="7" class="c2"/>
+  <text x="118" y="540" text-anchor="middle" class="b">每 5 分钟去分析库查一次 SQL</text>
+  <text x="118" y="557" text-anchor="middle" class="s">8,030 元，放在自己的指标口上</text>
+  <line x1="320" y1="598" x2="102" y2="598" class="ln" marker-end="url(#ar)"/>
+  <text x="210" y="591" text-anchor="middle" class="s halo">④ 来取这个数</text>
+  <line x1="320" y1="630" x2="538" y2="630" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="623" text-anchor="middle" class="s halo">⑤ 8,030 &gt; 8,000，触发</text>
+  <line x1="540" y1="662" x2="102" y2="662" class="ln" marker-end="url(#ar)"/>
+  <text x="320" y="655" text-anchor="middle" class="s halo">⑥ 交给平台</text>
+  <rect x="8" y="676" width="220" height="44" rx="7" class="c2"/>
+  <text x="118" y="694" text-anchor="middle" class="b">按路由选群，先存下再交</text>
+  <text x="118" y="711" text-anchor="middle" class="s">路由里选的是消息服务的群机器人</text>
+  <line x1="100" y1="752" x2="758" y2="752" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="745" text-anchor="middle" class="s halo">⑦ 发到哪个群机器人、级别、标题、正文、编号</text>
+  <rect x="650" y="766" width="220" height="44" rx="7" class="c1"/>
+  <text x="760" y="784" text-anchor="middle" class="b">这一分钟满 15 条了？合成摘要</text>
+  <text x="760" y="801" text-anchor="middle" class="s">按当时的时间算签名</text>
+  <line x1="760" y1="842" x2="978" y2="842" class="ln" marker-end="url(#ar)"/>
+  <text x="870" y="835" text-anchor="middle" class="s halo">⑧ 发到群，「严重」时 @ 人</text>
+  <line x1="100" y1="874" x2="758" y2="874" class="ln" marker-end="url(#ar)"/>
+  <text x="430" y="867" text-anchor="middle" class="s halo">⑨ 每 30 秒成批问一次：发出去没有</text>
 </svg>
 </div>
-<p class="cap">图 17　监控告警：基础告警只靠两个开源组件，自己写的服务全停了也发得出去</p>
+<p class="cap">图 17　监控告警：两种告警都由消息服务发到群，基础告警不经过监控告警平台</p>
 <h4>在钉钉里跟智能体对话（第二步）</h4>
 <div class="fig">
 <svg viewBox="0 0 1080 526" width="100%" role="img" aria-label="在钉钉里和智能体对话的链路">
@@ -1156,7 +1214,7 @@
   <tr><td>同上</td><td>没有可用的渠道</td><td>手机号没对上，或者他关了这一类</td></tr>
   <tr><td>同上</td><td>没发出去，写着原因</td><td>钉钉不收：凭据过期、不在应用的可见范围、额度用完、太快</td></tr>
   <tr><td>同上</td><td>已发出</td><td>钉钉收下了。去钉钉里找，多半是关了提醒</td></tr>
-  <tr><td>监控告警「告警」「通知渠道」</td><td>在响，但渠道标红</td><td>群机器人不收：签名不对、被移出群、太快</td></tr>
+  <tr><td>监控告警「告警」</td><td>在响，但群里没有</td><td>到消息服务「发送记录」看这一条：签名不对、被移出群、太快、额度用完。这一条也没有，就是没交过来</td></tr>
 </table>
 
 <h3>什么时候通知、通知谁</h3>
@@ -1232,20 +1290,25 @@
   <li><b>消息服务停了</b>：站内通知照常，存下的在恢复以后补发；超过 1 天的不补，早就过时了。</li>
 </ul>
 
-<h3>监控告警：直接发到群</h3>
+<h3>监控告警：也经消息服务发到群</h3>
 <ul>
-  <li><b>为什么不经过消息服务</b>：消息服务自己、数据库、用户中心，都是它要盯的对象。它们坏了，告警正是最该发出去的时候。</li>
-  <li><b>运维群里放两个机器人</b>：A 只给基础告警，B 给业务告警。每分钟 20 条是按机器人算的，合用一个，业务告警一多，「服务不见了」就跟着停 10 分钟。</li>
-  <li><b>怎么防冒充</b>：钉钉要求每个群机器人至少选一种安全设置。
-    <table>
-      <tr><th>机器人</th><th>用哪种</th><th>为什么</th></tr>
-      <tr><td>A（Alertmanager 发）</td><td>关键词：严重、警告、已恢复</td><td>签名每次都要按当时的时间算，Alertmanager 算不了；这三个词本来就在每条告警的开头</td></tr>
-      <tr><td>其余（监控告警平台发）</td><td>签名（加签）</td><td>只拿到地址也发不了。登记渠道时一起填签名密钥，和地址一样加密存，填完看不到原文</td></tr>
-    </table></li>
-  <li><b>不超过每分钟 20 条</b>：平台给每个机器人留余量，一分钟最多发 15 条；再多，就把这个群等着发的合成一条摘要：「另有 23 个对象超了，点开看」。基础告警按规则合并：14 个服务同时不见，是一条里列 14 行，不是 14 条。</li>
-  <li><b>@ 谁</b>：登记渠道时填值班人的手机号，只在「严重」时 @；警告和恢复不 @。基础告警的「严重」@ 所有人，因为它不查任何名单。</li>
-  <li><b>钉钉发不出去</b>：按间隔重试，渠道页标红、写明钉钉说了什么。路由里可以再加一条邮件，两条路不会一起断。</li>
+  <li><b>群机器人只在消息服务登记</b>：监控告警的路由里直接选。原来登记在监控告警「通知渠道」里的搬过来，飞书、企业微信的群机器人一起搬；那边只留邮件，到第三期消息服务接了邮件再搬。</li>
+  <li><b>运维群里放两个机器人</b>：一个给基础告警，一个给业务告警。每分钟 20 条是按机器人算的，合用一个，业务告警一多，「服务不见了」就跟着停 10 分钟。</li>
+  <li><b>怎么防冒充</b>：全部用加签。签名由消息服务按当时的时间算，只拿到地址也发不了。</li>
+  <li><b>不超过每分钟 20 条</b>：消息服务给每个群机器人留余量，一分钟最多发 15 条；再多就合成一条摘要：「另有 23 个对象超了，点开看」。</li>
+  <li><b>@ 谁</b>：登记群机器人时填值班人的手机号，只在「严重」时 @；警告和恢复不 @。</li>
+  <li><b>钉钉发不出去</b>：按间隔重试，机器人标红、写明钉钉说了什么。</li>
 </ul>
+<h4>★ 代价：消息服务坏了，群里收不到告警</h4>
+<p>告警要在别的服务坏了的时候发出去，现在却多依赖了一个服务。靠下面几条补，补不上的写明：</p>
+<table>
+  <tr><th>坏了什么</th><th>会怎样</th></tr>
+  <tr><td>数据库、KMS、用户中心</td><td>基础告警照发：运维群的地址和签名密钥启动时就解密好放在内存里，收到先发，记录等数据库恢复再补。业务告警先停着，恢复后补发</td></tr>
+  <tr><td>消息服务的一个副本</td><td>没影响，至少放两个副本</td></tr>
+  <tr><td>消息服务全停了</td><td>群里收不到，Alertmanager 一直重试，恢复后还在响的会补上。<b>停着的这段时间靠外部探测</b>：「报平安」改为从消息服务过，5 分钟没报，机器外面的探测就发邮件到手机（<a href="observability-design.html">监控方案</a>第 7 节，本来就不走群）</td></tr>
+  <tr><td>数据库坏着的时候消息服务又重启</td><td>内存里没有地址，发不出去，同上一行，靠外部探测的邮件</td></tr>
+  <tr><td>监控告警平台</td><td>基础告警不经过它，照发；业务告警攒在 Alertmanager 里，恢复后补发</td></tr>
+</table>
 
 <h3>收到的长什么样</h3>
 <div class="fig">
@@ -1288,27 +1351,39 @@
 <ul>
   <li><b>同一件事发给几个人，合成一次调用</b>：一步有 3 个评审人，内容和链接都一样，一次就发完。</li>
   <li><b>状态停在「已发出」</b>：通知不查已读，页面照实写，不写成「已送达」。</li>
-  <li><b>渠道账号页显示这个月用了多少</b>。到 80% 时通知管理员，并停发「做完了」一类，只留「等你处理」；全用完了，消息记为没发出去，原因写「本月额度用完」。</li>
+  <li><b>「机器人」页显示这个月用了多少</b>：建再多应用机器人，也是合用企业的这一份。到 80% 时通知管理员，并停发「做完了」一类，只留「等你处理」；全用完了，消息记为没发出去，原因写「本月额度用完」。</li>
 </ul>
-<p class="sub">数字来自钉钉开放平台（2026-12-25 查）：<a href="https://open.dingtalk.com/document/app/custom-robot-access" target="_blank">群机器人的频率</a>、<a href="https://help.dingtalk.io/zh/open/dingstart/customize-robot-security-settings.md" target="_blank">安全设置</a>、<a href="https://help.dingtalk.io/zh/open/development/chatbots-send-one-on-one-chat-messages-in-batches" target="_blank">单聊一次最多 20 人</a>、<a href="https://open.dingtalk.com/document/orgapp/dingtalk-application-development-platform-billing-model" target="_blank">每月额度</a>、<a href="https://open.dingtalk.com/document/development/notice-optimization--payment-metering" target="_blank">缓冲期</a>。额度会调整，各企业以自己开发者后台显示的为准；上限在系统里是参数，不写死。</p>
+<p><b>群机器人另有一份每月的次数</b>，和第二步收消息的长连接合用。钉钉社区的答复多数说标准版每月 5,000 次，也有说 10,000 次的，<b>没查到官方文档，上线前到企业的开发者后台核对</b>。告警按合并后的条数算，平时用不完；到 80% 同样通知管理员，之后只发「严重」和它的恢复。</p>
+<p class="sub">依据：<a href="https://developer.aliyun.com/ask/601047" target="_blank">每月限制</a>、<a href="https://developer.aliyun.com/ask/603628" target="_blank">超限的提示</a>。</p>
+<p class="sub">其余数字来自钉钉开放平台（2026-12-25 查）：<a href="https://open.dingtalk.com/document/app/custom-robot-access" target="_blank">群机器人的频率</a>、<a href="https://help.dingtalk.io/zh/open/dingstart/customize-robot-security-settings.md" target="_blank">安全设置</a>、<a href="https://help.dingtalk.io/zh/open/development/chatbots-send-one-on-one-chat-messages-in-batches" target="_blank">单聊一次最多 20 人</a>、<a href="https://open.dingtalk.com/document/orgapp/dingtalk-application-development-platform-billing-model" target="_blank">每月额度</a>、<a href="https://open.dingtalk.com/document/development/notice-optimization--payment-metering" target="_blank">缓冲期</a>。额度会调整，各企业以自己开发者后台显示的为准；上限在系统里是参数，不写死。</p>
 
 <h3>接一次钉钉要做什么</h3>
 <table>
   <tr><th>谁</th><th>做什么</th><th>多久一次</th></tr>
-  <tr><td>企业管理员</td><td>在钉钉开发者后台建一个企业内部应用，加上机器人，消息接收选「Stream 模式」（就是长连接），申请「机器人发消息」「按手机号查人」两个权限，发布给全员</td><td>一次</td></tr>
-  <tr><td>企业管理员</td><td>在「渠道账号」里填应用的凭据，点「发送测试」，自己的钉钉收到就算通了</td><td>一次</td></tr>
+  <tr><td>企业管理员</td><td>在消息服务的「机器人」里点「创建机器人」，用钉钉扫码，在手机上确认。钉钉建好应用，凭据直接加密存下，不用复制。第一个就是默认的</td><td>一次；以后谁要自己的再建</td></tr>
+  <tr><td>企业管理员</td><td>看检查结果，缺「按手机号查人」的权限就点过去开通；点「发送测试」，自己的钉钉收到就算通了</td><td>一次</td></tr>
   <tr><td>企业管理员</td><td>点「按手机号匹配」。对上的人马上能收通知；没填手机号、对不上的列出来，在用户中心补上手机号再匹配</td><td>一次，之后新员工自动匹配</td></tr>
   <tr><td>员工</td><td>第一步不用做什么。第二步起，想在钉钉里跟智能体对话的，发一次 6 位码绑定；手机号对不上的也可以这样绑</td><td>一次</td></tr>
-  <tr><td>平台运维</td><td>在要收告警的群里加群机器人，把地址和签名密钥登记到「通知渠道」；机器人 A 的地址按机密放在部署里</td><td>每个群一次</td></tr>
+  <tr><td>平台运维</td><td>在要收告警的群里加群机器人，安全设置选「加签」，把地址和签名密钥登记到消息服务；标明哪一个收基础告警</td><td>每个群一次</td></tr>
 </table>
+
+<h3>在消息服务里创建机器人</h3>
+<ol>
+  <li>页面点「创建机器人」，消息服务向钉钉要一个二维码和一个取结果用的编号。编号只留在后端，不给浏览器。</li>
+  <li>管理员扫码确认，钉钉在他的企业里建好应用。扫码的人要有钉钉的开发者权限。</li>
+  <li>消息服务按钉钉给的间隔去问结果，拿到凭据就交给 KMS 加密。页面只知道「建好了」，看不到凭据。</li>
+  <li>逐项检查：凭据可用、能发消息、能按手机号查人。钉钉文档写明一键创建只默认开通发消息和卡片的权限，没有「按手机号查人」，所以要带管理员去补。</li>
+</ol>
+<p>★ <b>扫码这组接口（<code>oapi.dingtalk.com/app/registration</code> 的 init、begin、poll）没有公开文档</b>，只看到别的开源项目在用，我们还没有实测。钉钉可能改掉或收紧它，所以必须留第二条路：在钉钉后台手动建应用，再把凭据填进来，后面的检查一样。动手前先用测试企业试清楚：能不能用我们自己的来源名、建出来的应用是不是全员可见、是不是 Stream 模式、权限要不要重新发布才生效。试不通，第一期就只做手动填凭据。</p>
+<p class="sub">依据（2026-12-25 查）：<a href="https://open.dingtalk.com/document/development/build-dingtalk-ai-employees" target="_blank">钉钉文档：一键创建和默认权限</a>、<a href="https://github.com/xiaoliu10/pi-desktop/pull/49" target="_blank">开源项目里的扫码创建</a>。</p>
 
 <h3>分两步交付</h3>
 <table>
   <tr><th>步</th><th>做什么</th><th>怎么算做完</th></tr>
-  <tr><td>第一步：通知</td><td>消息服务的发送、按手机号匹配、额度；智能体、TeamFlow 接过来；监控告警的签名、@、合并；批准页和评审页的窄屏样子</td><td>下面的验收全过</td></tr>
+  <tr><td>第一步：通知</td><td>消息服务的机器人管理、发送、按手机号匹配、额度，群机器人的签名、@、合并；智能体、TeamFlow、监控告警接过来；批准页和评审页的窄屏样子</td><td>下面的验收全过</td></tr>
   <tr><td>第二步：对话</td><td>长连接收消息、6 位码绑定、群的绑定码、合并成一轮、提问和批准、群里 @（第 5～7 节）；智能体「做完后发到群」</td><td>在钉钉里连着问三句，回答连得上；重启服务，不丢不重</td></tr>
 </table>
-<p>先做通知，是因为三个系统马上都用得上，而且只发不收，不必等长连接那一套。6 位码要机器人能收消息才行，所以第一步只靠手机号匹配：它本来就只用来发通知，不能拿来跟智能体对话，不会认错身份。监控告警那部分不依赖消息服务，可以最先上线。</p>
+<p>先做通知，是因为三个系统马上都用得上，而且只发不收，不必等长连接那一套。6 位码要机器人能收消息才行，所以第一步只靠手机号匹配：它本来就只用来发通知，不能拿来跟智能体对话，不会认错身份。监控告警最后切：先让消息服务稳定发一段时间的通知，再把告警换过来；切之前现在的直接发一直留着。</p>
 <p>第一步的验收，逐条在真的钉钉上试：</p>
 <table>
   <tr><th>做什么</th><th>应该看到</th></tr>
@@ -1317,7 +1392,9 @@
   <tr><td>让智能体跑一件 5 分钟的活，关掉页面</td><td>结束后收到一条「做完了」；子智能体做完不另发</td></tr>
   <tr><td>TeamFlow 提交评审，评审人有 3 个</td><td>3 个人各收到一条，只用了 1 次调用；其中一人通过后，另外两人点开能看到已处理</td></tr>
   <tr><td>TeamFlow 的节点里，数字员工停下来提问</td><td>执行人只收到一条，不会智能体、TeamFlow 各来一条</td></tr>
-  <tr><td>停掉消息服务，触发一次评审和一条业务告警</td><td>告警照样到群；评审的站内通知在，消息服务恢复后钉钉补上</td></tr>
+  <tr><td>给「日志助手」单独建一个机器人，再触发它和「市场助手」各一次等批准</td><td>一条来自「日志助手」，一条来自默认机器人；停用「日志助手」的机器人后，都来自默认的</td></tr>
+  <tr><td>停掉数据库，再停一个服务</td><td>基础告警照样到运维群；数据库恢复后，发送记录里补上这一条</td></tr>
+  <tr><td>停掉全部消息服务，触发一次评审和一条业务告警</td><td>约 5 分钟后收到外部探测的邮件；评审的站内通知在；消息服务恢复后，钉钉和群里都补上</td></tr>
   <tr><td>停掉监控告警平台，再停一个服务</td><td>基础告警照样到运维群</td></tr>
   <tr><td>一分钟内让 40 个对象同时超标</td><td>群里不超过 15 条，其余在摘要里；机器人没有被停</td></tr>
   <tr><td>签名密钥故意填错一位</td><td>「发送测试」当场失败，说明是签名不对</td></tr>

@@ -715,7 +715,7 @@ const BASE_TO = [
 /* ---------- 通知 ---------- */
 const CHANNELS = [
   { id: 'c1', name: '运维群', type: 'bot', fixed: true, last: '03:16 发送成功', ok: true },
-  { id: 'c2', name: '数据组群', type: 'bot', url: 'https://bot.example.com/hook/demo_9f2c…', last: '12-20 09:00 发送成功', ok: true },
+  { id: 'c2', name: '数据组群', type: 'bot', last: '12-20 09:00 发送成功', ok: true },
   { id: 'c3', name: '财务组邮箱', type: 'mail', url: 'finance@example.com', last: '12-23 15:10 发送成功', ok: true },
 ];
 const WHEN = { any: '全天', day: '9:00 – 21:00' };
@@ -1103,7 +1103,7 @@ const toOnce = (c) => [...new Set(c.routes.map((t) => toName(t.who)))];
 const seriesOf = (c) => rowsOf(c).length * c.vals.length;
 function configPage() {
   const T = S.cfgTab; const q = S.ruleQ.trim();
-  const right = { biz: `<button class="btn primary" data-go="#/config/new" ${guard()}>${ic('plus')}新建告警配置</button>`, base: '', chan: `<button class="btn primary" data-act="modal" data-id="channel" data-c="" ${guard()}>${ic('plus')}新建渠道</button>` }[T];
+  const right = { biz: `<button class="btn primary" data-go="#/config/new" ${guard()}>${ic('plus')}新建告警配置</button>`, base: '', chan: `<button class="btn primary" data-act="modal" data-id="channel" data-c="" ${guard()}>${ic('plus')}添加邮箱</button>` }[T];
   const tab = (k, t, n) => [k, t, n, `data-act="setS" data-k="cfgTab" data-v="${k}"`];
   const top = head('告警配置', right) + tabs(T, [tab('biz', '业务告警', CFGS.length), tab('base', '基础告警', BASE.length), tab('chan', '通知渠道', CHANNELS.length)]);
   if (T === 'chan') return `<div class="page">${top}${chanTab()}</div>`;
@@ -1378,8 +1378,8 @@ function chanTab() {
   const used = (id) => CFGS.filter((c) => c.routes.some((t) => t.who === id)).length;
   return `<table class="table"><thead><tr><th>渠道名称</th><th>地址</th><th>使用情况</th><th>最近发送</th><th></th></tr></thead><tbody>${CHANNELS.map((c) => `<tr>
     <td><div class="row">${sq(c.type === 'mail' ? 'mail' : 'bot', c.type === 'mail' ? '#0ea5e9' : '#6366f1', 30)}<div><b>${esc(c.name)}</b><div class="xs muted">${c.type === 'mail' ? '邮件' : '群机器人'}</div></div></div></td>
-    <td>${c.fixed ? '<span class="muted">部署时配置，不可修改</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id) ? `${used(c.id)} 条告警配置` : '<span class="muted">未使用</span>'}${c.fixed ? '、全部基础告警' : ''}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
-    <td class="acts"><button class="btn sm" data-act="testSend" data-name="${esc(c.name)}" ${guard()}>${ic('send')}发送测试</button>${c.fixed ? '' : `<button class="ibtn sm" data-act="modal" data-id="channel" data-c="${c.id}" title="编辑" ${guard()}>${ic('pencil')}</button>`}</td></tr>`).join('')}</tbody></table>`;
+    <td>${c.type === 'bot' ? '<span class="muted">在消息服务里管</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id) ? `${used(c.id)} 条告警配置` : '<span class="muted">未使用</span>'}${c.fixed ? '、全部基础告警' : ''}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
+    <td class="acts"><button class="btn sm" data-act="testSend" data-name="${esc(c.name)}" ${guard()}>${ic('send')}发送测试</button>${c.type === 'bot' ? '<a class="btn sm" href="message.html#/bots" target="_blank">去消息服务</a>' : `<button class="ibtn sm" data-act="modal" data-id="channel" data-c="${c.id}" title="编辑" ${guard()}>${ic('pencil')}</button>`}</td></tr>`).join('')}</tbody></table>`;
 }
 const stTag = (m) => `<span class="tag ${ST[m.st][1]}">${ic(ST[m.st][2])}${ST[m.st][0]}</span>`;
 function sendsPage() {
@@ -1493,8 +1493,8 @@ function modal() {
     case 'revert': { const r = cfgOf(m.r); const v = r.versions.find((x) => String(x.v) === m.v); return wrap(`回滚到 v${v.v}`, `<p>将以 v${v.v} 的内容发布新版本 <b>v${r.ver + 1}</b>，历史版本均保留。</p><p class="sm muted" style="margin-top:8px">v${v.v}：${v.what}（${v.by}，${v.at}）</p>`, `${cancel}<button class="btn primary" data-act="doRevert" data-r="${r.id}" data-v="${v.v}">回滚</button>`); }
     case 'offRule': { const r = cfgOf(m.r); return wrap(`停用「${esc(r.name)}」`, `<p>停用后不再执行查询，也不再发送通知。${isFiring(r) ? '当前触发中的告警会同时关闭。' : ''}可随时重新启用。</p>`, `${cancel}<button class="btn primary" data-act="ruleOff" data-id="${r.id}">停用</button>`); }
     case 'delRule': { const r = cfgOf(m.r); return wrap(`删除「${esc(r.name)}」`, `<p>将删除该配置及其 ${r.versions.length} 个历史版本，且无法恢复。历史告警记录会保留。</p>${r.state === 'on' ? '<p class="sm muted" style="margin-top:8px">如只需暂停通知，请使用「停用」。</p>' : ''}`, `${cancel}<button class="btn danger solid" data-act="doDelRule" data-id="${r.id}">删除</button>`); }
-    case 'channel': { const c = CHANNELS.find((x) => x.id === m.c); return wrap(c ? `编辑渠道：${c.name}` : '新建渠道', `<div class="form"><div><label class="label">渠道名称</label><input class="input" value="${esc(c?.name || '')}" placeholder="例如：数据组群"></div>
-        ${c?.type === 'mail' ? `<div><label class="label">收件地址</label><input class="input mono" value="${esc(c.url)}"><div class="help">多个地址用逗号分隔</div></div>` : `<div><label class="label">Webhook 地址</label><input class="input mono" value="" placeholder="${c ? '已设置，留空则不修改' : 'https://bot.example.com/hook/…'}"><div class="help">加密存储，保存后不再明文显示</div></div>`}</div>`,
+    case 'channel': { const c = CHANNELS.find((x) => x.id === m.c); return wrap(c ? `编辑邮箱：${c.name}` : '添加邮箱', `<div class="form"><div><label class="label">渠道名称</label><input class="input" value="${esc(c?.name || '')}" placeholder="例如：财务组邮箱"></div>
+        <div><label class="label">收件地址</label><input class="input mono" value="${esc(c?.url || '')}"><div class="help">多个地址用逗号分隔</div></div><div class="help">要发到群，到消息服务里登记群机器人，这里会自动出现</div></div>`,
         `<button class="btn" data-act="testSend" data-name="${esc(c?.name || '该渠道')}">${ic('send')}发送测试</button><span class="sp"></span>${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">保存</button>`); }
   }
   return '';
@@ -1538,14 +1538,14 @@ function notesFor(r) {
   const N = (title, items, be = [], ph = '') => ({ title, items, be, ph });
   if (r.p === 'alerts') {
     if (!r.a) return N('当前告警', ['值班首页：仅列出待处理告警，按触发时间倒序', '告警本身不分级别；「通知」一行写明通知了谁、对方收到的级别', '同一根因只通知一次，其余显示为「已抑制 N 条关联告警」', '不在通知时段内的，注明发送时间', '静默仅针对单条告警，可只选其中几个对象：选择时长并填写原因，恢复或到期后自动结束。按服务、按规则批量静默暂不提供', '服务状态和资源指标在报表平台查看，本页不展示'], ['告警数据来自 Alertmanager；静默按该告警的完整标签（规则、各维度）匹配', '静默期间 Alertmanager 不向平台发送告警，平台需定时读取当前告警，用于补齐历史记录、判断是否恢复', 'Prometheus 连接失败时明确提示无法获取，不显示为「暂无告警」'], '第二期');
-    if (r.a === 'history') return N('历史告警', ['按时间：用于事后复盘', '按触发次数：识别频繁触发的告警，跳转后调整条件'], ['基础告警由 Alertmanager 直接通知，并同步一份到平台用于历史查询；平台停机期间的记录由 Prometheus 补齐'], '第二期');
+    if (r.a === 'history') return N('历史告警', ['按时间：用于事后复盘', '按触发次数：识别频繁触发的告警，跳转后调整条件'], ['基础告警由 Alertmanager 交给消息服务通知，并同步一份到平台用于历史查询；平台停机期间的记录由 Prometheus 补齐'], '第二期');
     if (r.a === 'sends') return N('通知记录', ['用于排查「未收到通知」：发送状态、接收人、重试次数', '仅包含业务告警；基础告警由 Alertmanager 直接发送'], ['先持久化再发送，失败自动重试'], '第二期');
     return N('告警详情', ['通知内容中的「详情」链接到本页，地址固定，可直接转发', '可跳转到报表平台的图表，以及独立的日志查询系统', '「通知」列出每个接收人收到的级别和发送情况', '图表仅展示该规则的指标，用于定位开始时间；其他图表在报表平台查看'], [], '第二期');
   }
   if (r.p === 'config') {
     if (r.a === 'new' || r.b === 'edit') return N(r.a === 'new' ? '新建告警配置' : '编辑告警配置', ['一条配置在一页内完成：指标配置 → 告警规则 → 通知路由，三块一起发布、一起回滚', '每块左侧填写，右侧立即显示效果：查询结果、会触发哪些对象、收到的通知', '试运行后自动识别返回的列，由用户设为维度或值；未指定用途的列会提示，不能发布', '维度可添加多个，每种组合单独告警；只需设置列和名称，对企业、模型、副本等一视同仁', '值可添加多个，各自设置名称和单位；规则用列名引用，也可点击插入', '条件支持 > >= < <= == !=、四则运算、and、or 和括号，下方实时显示中文含义，写错时说明原因', '可添加多条规则，例如不同阈值对应不同级别', '持续时间直接填写分钟数，0 为立即触发；短于执行周期时提示', '路由按规则和维度取值匹配，可添加多条，命中多条时分别发送；未命中任何路由的由运维群接收'], ['SQL 仅查询 StarRocks 分析库，不访问业务数据库，不影响业务性能', '分析库目前每天凌晨同步一次，5 分钟级告警依赖实时同步（读取数据库日志），需提前到本期；企业维度表 dw.dim_tenant 需新增', '数据延迟超过 5 分钟时按执行失败处理，不用旧数据判断', '使用独立的只读账号和资源组，单次限制 10 秒、1,000 行，避免影响报表查询', '每个值存为一个 Prometheus 指标，维度存为标签；序列数 = 行数 × 值的个数', '条件转换为 PromQL 时按全部维度对齐；除数为 0 时不触发；通知中列出全部值，而不只是条件左侧的值', '发布流程：语法校验 → 下发配置 → 等待 Prometheus 加载 → 生效；3 分钟未加载则自动回滚', '维度取值按查询结果原样显示，需要名称时在 SQL 中关联维度表'], '第二期');
     if (r.a) return N('配置详情', ['顶部按指标、规则、路由三块汇总', '执行结果：展示每个对象的全部值，以及触发了哪条规则', '版本记录：回滚会生成新版本，历史版本均保留'], [], '第二期');
-    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 直接通知运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['在此统一维护，通知路由中直接选用', '运维群在部署时配置，页面不可修改', '每个渠道支持「发送测试」', 'Webhook 地址和密码加密存储，保存后不再明文显示'], [], '第二期') }[S.cfgTab];
+    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 交给消息服务发到运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['群机器人在消息服务里登记，这里只列出来，通知路由中直接选用', '邮箱在这里维护，等消息服务接了邮件再搬过去', '每个渠道支持「发送测试」', '签名、限速、重试由消息服务处理，结果回到通知记录'], [], '第二期') }[S.cfgTab];
   }
   if (r.p === 'board') return N('报表平台 · 主机与容器', ['本页属于报表平台，第一期上线，替代 Grafana', '右上：当前内存使用率排行；左上：变化趋势；下方：容器重启记录', '点击排行中的容器，左侧切换为该容器的内存使用量与内存限制', '系统预置看板不可修改，可复制后编辑', '时间范围越大采样间隔越大，内存取区间最大值而非平均值', '图表可切换为表格，并可查看数据来源'], ['报表平台新增 Prometheus 数据源，支持分钟、小时粒度和自动刷新'], '第一期');
   return N('', []);
