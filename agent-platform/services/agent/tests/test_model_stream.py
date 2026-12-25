@@ -20,7 +20,10 @@ from atlas_agent.providers.filesystem.base import MemoryFilesystem
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, LimitSpec, ModelSpec
 from atlas_engine.runtime.models import build_chat_model
+from atlas_engine.runtime.summarize import Summarizer
+from langchain_core.messages import AIMessage, HumanMessage
 
+from tests.graphs import context_pipeline
 from tests.graphs import run_agent as run
 
 RUN_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -30,6 +33,10 @@ type Block = dict[str, Any]
 
 def _say(text: str) -> Block:
     return {"type": "text", "text": text}
+
+
+def _think(text: str) -> Block:
+    return {"type": "thinking", "thinking": text, "signature": "sig-1"}
 
 
 def _use(name: str, **args: Any) -> Block:
@@ -52,13 +59,20 @@ def _sse(blocks: list[Block]) -> Iterator[bytes]:
     for i, block in enumerate(blocks):
         if block["type"] == "text":
             start = {"type": "text", "text": ""}
-            delta = {"type": "text_delta", "text": block["text"]}
+            deltas = [{"type": "text_delta", "text": block["text"]}]
+        elif block["type"] == "thinking":
+            start = {"type": "thinking", "thinking": "", "signature": ""}
+            deltas = [
+                {"type": "thinking_delta", "thinking": block["thinking"]},
+                {"type": "signature_delta", "signature": block["signature"]},
+            ]
         else:
             start = block | {"input": {}}
             args = json.dumps(block["input"], ensure_ascii=False)
-            delta = {"type": "input_json_delta", "partial_json": args}
+            deltas = [{"type": "input_json_delta", "partial_json": args}]
         yield event("content_block_start", index=i, content_block=start)
-        yield event("content_block_delta", index=i, delta=delta)
+        for delta in deltas:
+            yield event("content_block_delta", index=i, delta=delta)
         yield event("content_block_stop", index=i)
     reason = "tool_use" if blocks[-1]["type"] == "tool_use" else "end_turn"
     yield event(
@@ -174,3 +188,37 @@ async def test_tools_produce_inspector_data(gateway: FakeGateway) -> None:
     # 工具的结果带回给了模型
     assert len(gateway.requests) == 3
     assert "tool_result" in json.dumps(gateway.requests[1][1]["messages"])
+
+
+async def test_thinking_model_summary_is_kept_when_compacting_mid_run(
+    gateway: FakeGateway,
+) -> None:
+    """★ 不带工具的调用里，客户端把正文增量给成裸字符串、思考给成块，合起来是 [思考块, "正文"]。
+    摘要就是这样一次调用：正文取不出来的话压缩会降级成直接丢掉早期对话。"""
+    summary = "<analysis>草稿</analysis><summary>暗号是青山</summary>"
+    gateway.answers = [[_think("先梳理一遍"), _say(summary)], [_say("好的")]]
+    spec = AgentSpec(
+        slug="long",
+        name="长会话",
+        system_prompt="p",
+        model=ModelSpec(model="m-main", max_output_tokens=256),
+        limits=LimitSpec(timeout_s=20),
+    )
+    summarizer = Summarizer(
+        lambda s: build_chat_model(s, base_url=gateway.url, api_key="sk-1", request_timeout_s=10),
+        model="m-summary",
+    )
+    history = [
+        message
+        for i in range(30)
+        for message in (HumanMessage(content=f"第 {i} 问" + "数据" * 200), AIMessage(content="好"))
+    ]
+    context = context_pipeline(
+        context_window=8_000, trigger_ratio=0.75, keep_recent_turns=3, summarizer=summarizer
+    )
+    events = await _run(gateway, spec, "继续", history=history, context=context)
+
+    compacted = next(e.data for e in events if e.type is EventType.CONTEXT_COMPACTED)
+    assert (compacted["degraded"], compacted["summary"]) == (False, "暗号是青山")
+    assert [body["model"] for _, body in gateway.requests] == ["m-summary", "m-main"]
+    assert "暗号是青山" in json.dumps(gateway.requests[1][1]["messages"], ensure_ascii=False)

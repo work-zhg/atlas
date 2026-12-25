@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from atlas_engine.contracts.messages import KIND_CHAT, KIND_TOOL_RESULT, StoredMessage
+from atlas_engine.kernel.context.compactor import facts_from
 from atlas_engine.runtime.messages import from_storage, to_storage
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -314,3 +315,18 @@ def test_row_identity_goes_to_the_first_message_of_the_row_only() -> None:
         ]
     )
     assert [m.id for m in restored] == ["row-q", "row-results", None, None]
+
+
+def test_bare_strings_in_content_are_text() -> None:
+    """正文列表里允许夹裸字符串（LangChain 合并流式增量时就会这样）：它就是文本，空的不留。"""
+    thinking = {"type": "thinking", "thinking": "想", "signature": "s"}
+    content: list[str | dict[str, str]] = ["", thinking, "答案"]
+    (stored,) = to_storage([AIMessage(content=content)])  # type: ignore[arg-type]
+    assert stored.content == [thinking, {"type": "text", "text": "答案"}]
+
+
+def test_message_with_thinking_and_bare_text_is_not_thinking_only() -> None:
+    """压缩时只有思考的消息不送去摘要；思考后面跟着正文的要送。"""
+    thinking = {"type": "thinking", "thinking": "想", "signature": "s"}
+    facts = facts_from([AIMessage(content=[thinking]), AIMessage(content=[thinking, "答案"])])
+    assert [f.is_thinking_only for f in facts] == [True, False]
