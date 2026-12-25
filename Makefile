@@ -30,7 +30,7 @@ errors:  ; uv run python scripts/check_errors.py
 c4: ; uv run python scripts/check_c4.py
 # 每个服务从空库迁移到最新，建出来的表和模型比（要先 make up；建临时库，跑完删掉）
 migrations-check: ; ADMIN_DATABASE_URL=postgresql+asyncpg://atlas:atlas@localhost:5433/postgres uv run python scripts/check_migrations.py
-# 基础告警该响的响、消息模板渲染得出来（要 Docker）
+# 基础告警该响的响、监控看板的 PromQL 算得对、消息模板渲染得出来（要 Docker）
 alerts-check: ; scripts/check_alerts.sh
 # 配置文件：config 按代码重新生成模板；config-check 查模板有没有过期、部署用的配置写对没有
 config:      ; uv run python scripts/config_files.py write

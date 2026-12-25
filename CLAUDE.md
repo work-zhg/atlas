@@ -70,7 +70,7 @@ make config                    # 改了 Settings 以后重新生成 config/*.exa
 make check                     # 上面这些检查加测试，合并前跑一遍
 make c4                        # 改了表、类、文件名：C4 图要和代码一致
 make migrations-check          # 改了表：从空库迁移一遍，和模型比（要先 make up）
-make alerts-check              # 改了基础告警、消息模板：用假数据算一遍（要 Docker）
+make alerts-check              # 改了基础告警、监控看板、消息模板：用假数据算一遍（要 Docker）
 ```
 
 ## 文档放哪

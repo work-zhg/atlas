@@ -98,7 +98,7 @@ jobs:
           ADMIN_DATABASE_URL: postgresql+asyncpg://atlas:atlas@localhost:5433/postgres
         run: uv run python scripts/check_migrations.py
 
-      # 基础告警该响的响、不该响的不响；消息模板渲染得出来：写错了要到真发告警那一刻才报错
+      # 基础告警该响的响、不该响的不响；监控看板的 PromQL 算得对；消息模板渲染得出来：写错了要到真发告警那一刻才报错
       - name: Alerts
         run: scripts/check_alerts.sh
 
