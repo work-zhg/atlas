@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas 官网</title>
+<meta name="claude:search" content="Atlas 企业智能体平台的推广官网。首屏是傍晚一栋亮着灯的办公楼，六个房间里各有一个机器人数字员工在干活；往下每个功能一整块颜色，配可以点的演示：手机审批、知识库问答、写代码、接管浏览器、推进团队流程。也叫产品落地页、landing page。">
+<meta name="description" content="给团队添一批数字员工：查资料、写代码、上网办事、推进流程。你下班了它们接着干，要紧的事等你点头。">
+<style>
+:root{color-scheme:light;--ink:#17143f;--indigo:#4338ca;--night:#1b1760;--amber:#ffc247;--peach:#ffd9c2;--sky:#a9dcf8;--lilac:#cdc7ff;--coral:#ff9a8a}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.7 "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}svg{display:block}
+h1{font-size:clamp(38px,5vw,68px);line-height:1.14;font-weight:800;letter-spacing:-.02em}
+h2{font-size:clamp(32px,4.2vw,56px);line-height:1.18;font-weight:800;letter-spacing:-.015em}
+h1 span,h2 span{display:inline-block}
+.band{padding:clamp(64px,8vw,120px) max(5vw,16px);overflow:clip}
+.in{max-width:1240px;margin:auto}
+.lead{font-size:clamp(17px,1.5vw,20px);max-width:30em;margin-top:20px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 0 6px var(--ink)}
+.btn{display:inline-flex;align-items:center;min-height:54px;padding:0 28px;border-radius:27px;font-weight:700;text-decoration:none;border:2px solid transparent;transition:transform .15s}
+.btn:hover{transform:translateY(-2px)}.btn.a{background:var(--amber);color:var(--ink)}.btn.b{border-color:#fff;color:#fff}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+
+header{position:sticky;top:0;z-index:9;background:var(--night);color:#fff;padding:0 max(5vw,16px)}
+header .in{display:flex;align-items:center;gap:26px;height:64px}
+header a{color:#fff;text-decoration:none;font-size:16px;padding:10px 0}header a:hover{text-decoration:underline;text-underline-offset:6px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:21px!important;margin-right:auto;color:#fff;text-decoration:none}
+.logo i{font-style:normal;width:34px;height:34px;border-radius:10px;background:#fff;color:var(--indigo);display:grid;place-items:center;font-size:19px}
+header a.reg{background:var(--amber);color:var(--ink);font-weight:700;padding:8px 18px;border-radius:22px}
+@media(max-width:860px){header .m{display:none}}
+
+/* 首屏：傍晚的办公楼 */
+.hero{position:relative;color:#fff;background:linear-gradient(#1b1760,#4a3fd0 58%,#ff9f87);padding:clamp(32px,4vw,60px) max(5vw,16px) 0;overflow:clip}
+.city{position:absolute;inset:auto 0 0;width:100%;height:clamp(120px,24vh,210px)}
+.moon{position:absolute;left:39%;top:44px;width:60px}@media(max-width:940px){.moon{left:auto;right:5vw;top:26px;width:50px}}
+.stars{position:absolute;inset:0;width:100%;height:60%}
+.hero .in{position:relative;display:grid;grid-template-columns:minmax(0,9fr) minmax(0,11fr);gap:clamp(28px,4vw,64px);align-items:end;min-height:min(calc(100vh - 124px),640px)}
+.hero .say{align-self:center;padding-bottom:clamp(40px,8vw,130px)}
+.house{position:relative}
+.roof{position:relative;margin:0 5%;height:64px}
+.sign{position:absolute;left:50%;bottom:0;transform:translateX(-50%);font-weight:800;font-size:34px;line-height:1;letter-spacing:.06em;color:#fff;padding:0 6px 10px;border-bottom:6px solid #0e0b3a;white-space:nowrap}
+.mast{position:absolute;right:6%;bottom:0;width:6px;height:60px;background:#0e0b3a}.mast::before{content:"";position:absolute;top:-8px;left:-4px;width:14px;height:14px;border-radius:50%;background:var(--coral);animation:lamp 2s infinite}
+.tank{position:absolute;left:5%;bottom:0;width:64px;height:38px;border-radius:8px 8px 0 0;background:#0e0b3a}
+.rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;background:#0e0b3a;padding:12px 12px 0;border-radius:14px 14px 0 0}
+.rooms a{position:relative;display:block;border-radius:6px;overflow:hidden;color:var(--ink);text-decoration:none}
+.rooms svg{width:100%;height:auto;transition:transform .3s}.rooms a:hover svg{transform:scale(1.06)}
+.rooms b{position:absolute;left:8px;bottom:8px;background:#fff;border-radius:8px;padding:2px 10px;font-size:14px;line-height:1.6}
+.door{grid-column:1/-1;height:26px;display:flex;justify-content:center}.door i{width:72px;background:var(--amber);border-radius:6px 6px 0 0}
+@media(max-width:940px){.hero .in{grid-template-columns:minmax(0,1fr);min-height:0}.hero .say{padding-bottom:0}}
+@media(max-width:560px){.rooms{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px 8px 0}.rooms b{font-size:13px;padding:1px 8px}}
+
+.blink{animation:blink 4.6s infinite;transform-box:fill-box;transform-origin:center}
+.bob{animation:bob 2.6s ease-in-out infinite}.wave{animation:wave 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes bob{50%{transform:translateY(-3px)}}
+@keyframes wave{50%{transform:rotate(9deg)}}
+@keyframes lamp{50%{opacity:.35}}
+
+/* 每个功能一块颜色 */
+.f .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(36px,6vw,96px);align-items:center}
+.f.r .in>:first-child{order:2}
+@media(max-width:860px){.f .in{grid-template-columns:minmax(0,1fr)}.f.r .in>:first-child{order:0}}
+.tick{margin-top:24px;display:grid;gap:8px;font-weight:600}.tick li{padding-left:30px;position:relative}
+.tick li::before{content:"";position:absolute;left:3px;top:.5em;width:14px;height:7px;border:solid;border-width:0 0 3px 3px;transform:rotate(-45deg)}
+.fake{font-size:13px;opacity:.75;margin-top:14px;text-align:center}
+.ui{background:#fff;color:var(--ink);border-radius:20px;box-shadow:0 14px 0 #17143f26;font-size:16px;line-height:1.6;overflow:hidden}
+.ui button{min-height:46px;border-radius:12px;border:2px solid #d9d6f5;background:#fff;font-weight:700;padding:0 18px}
+.ui button.go,.ui button[aria-pressed=true]{background:#4f46e5;border-color:#4f46e5;color:#fff}
+
+.phone{width:min(340px,100%);margin:auto;border-radius:44px;background:var(--ink);padding:12px;box-shadow:18px 20px 0 #d9950f}
+.phone .ui{border-radius:33px;box-shadow:none;min-height:480px;display:flex;flex-direction:column;background:#f4f3ff}
+.top{background:#fff;padding:18px 20px 12px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.top small{font-weight:600;font-size:14px;color:#5b5880}
+.chat{padding:16px;display:grid;gap:12px;align-content:start}
+.me{justify-self:end;background:#4f46e5;color:#fff;border-radius:16px 16px 4px 16px;padding:10px 14px;max-width:88%}
+.it{background:#fff;border-radius:16px 16px 16px 4px;padding:10px 14px;max-width:92%;justify-self:start}
+.ask{background:#fff1cc;border:2px solid var(--amber);border-radius:16px;padding:14px}
+.ask p{margin:4px 0 12px}.ask div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+.qa{padding:clamp(18px,2.4vw,28px)}.pick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
+.ans{background:#fff3ea;border-radius:16px;padding:20px;min-height:216px}
+.ans strong{display:block;font-size:clamp(34px,4vw,50px);line-height:1.2;font-weight:800;color:#b83a1b}
+.src{display:block;margin-top:14px;padding-top:12px;border-top:1px solid #edc4ab;font-size:15px}
+
+.term{background:#0e0b3a;color:#fff;border-radius:20px;box-shadow:0 14px 0 #0000003b;overflow:hidden}
+.term header,.web .url{display:flex}
+.tbar{display:flex;gap:8px;align-items:center;padding:14px 18px;background:#2a2580;font-size:15px}.tbar i{width:11px;height:11px;border-radius:50%;background:var(--coral)}.tbar i+i{background:var(--amber)}.tbar i+i+i{background:var(--sky);margin-right:8px}
+.term ol{padding:20px;font:15px/1.75 ui-monospace,"SF Mono",Menlo,Consolas,"PingFang SC",monospace;min-height:300px}
+.term li{padding:3px 0;overflow-wrap:anywhere}.term .c{color:var(--amber)}.term .d{color:#b9b4f0}.term .g{color:#8ff0c0}
+.term button{margin-left:auto;background:none;border:0;min-height:32px;font-weight:700;color:#fff;text-decoration:underline;text-underline-offset:4px}
+
+.url{gap:10px;align-items:center;padding:12px 16px;background:#e8e6fb}.url span{flex:1;background:#fff;border-radius:20px;padding:4px 16px;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.page{padding:28px clamp(18px,4vw,40px);min-height:270px;display:grid;align-content:center;gap:12px}
+.box{border:2px solid #d9d6f5;border-radius:12px;padding:9px 14px;color:#5b5880}
+.who{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 18px;background:#fff1cc;font-weight:600}
+.who.you{background:#dff2fd}
+.page table{border-collapse:collapse;width:100%}.page td,.page th{text-align:left;padding:8px 0;border-bottom:1px solid #d9d6f5}
+
+.line{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:48px}
+.st{position:relative;border-radius:18px;background:#ffc4b9;padding:18px 16px;min-height:190px;display:flex;flex-direction:column;transition:transform .3s,background .3s}
+.st b{font-size:20px;line-height:1.3}.st span{font-size:15px}.st svg{width:74px;height:auto;margin:auto auto 0;opacity:0;transition:opacity .3s}
+.st.ok{background:#fff}.st.now{background:var(--amber);transform:translateY(-10px);box-shadow:0 14px 0 #17143f26}.st.now svg{opacity:1}
+.flowhead{display:flex;flex-wrap:wrap;gap:24px;align-items:end;justify-content:space-between}
+.btn.k{background:var(--ink);color:#fff}
+@media(max-width:860px){.line{grid-template-columns:minmax(0,1fr);gap:10px}.st{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 56px;padding:14px 18px}.st b,.st span{grid-column:1}.st svg{grid-area:1/2/3/3;width:52px}.st.now{transform:none}}
+
+.safe{background:var(--night);color:#fff}
+.safe ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin-top:52px}
+.safe svg{width:84px;margin-bottom:18px}.safe h3{font-size:21px;line-height:1.4}.safe li p{color:#cfccf5;font-size:16px;margin-top:6px}
+@media(max-width:960px){.safe ul{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.safe ul{grid-template-columns:minmax(0,1fr)}.safe li{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:18px}.safe svg{width:64px;grid-row:1/3}}
+
+.prod ul{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin-top:44px}
+.prod li{border-radius:20px;padding:24px;grid-column:span 2;background:#f0eeff}.prod h3{font-size:22px}.prod li p{font-size:16px;margin-top:4px}
+.prod li:nth-child(-n+2){grid-column:span 3;padding:30px}.prod li:nth-child(-n+2) h3{font-size:30px}
+.prod li:nth-child(1){background:var(--indigo);color:#fff}.prod li:nth-child(2){background:var(--coral)}
+.prod li:nth-child(n+6){grid-column:span 3}
+@media(max-width:760px){.prod li,.prod li:nth-child(n){grid-column:1/-1;padding:20px 22px}}
+
+.end{position:relative;background:linear-gradient(#4338ca,#6a5ae6 60%,#ff9f87);color:#fff;text-align:center;padding-bottom:0}
+.end .lead{margin-inline:auto}.end .acts{justify-content:center}
+.crew{display:flex;justify-content:center;gap:clamp(4px,2vw,28px);margin-top:56px}.crew svg{width:min(15%,130px);height:auto}
+footer{background:#0e0b3a;color:#fff;padding:28px max(5vw,16px)}footer .in{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center}
+footer a{color:#fff;text-decoration:none;padding:10px 0;font-size:16px}footer a:hover{text-decoration:underline}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<clipPath id="hc"><rect x="14" y="22" width="72" height="54" rx="23"/></clipPath>
+<clipPath id="bc"><path d="M28 80h44a14 14 0 0 1 14 14v40H14V94a14 14 0 0 1 14-14z"/></clipPath>
+<symbol id="bot" viewBox="0 0 100 134">
+<path d="M50 12v14" stroke="#17143f" stroke-width="5"/><circle cx="50" cy="9" r="7" fill="#ffc247"/>
+<rect x="6" y="40" width="88" height="19" rx="8" fill="#8a82e8"/>
+<g clip-path="url(#hc)"><path fill="#fff" d="M0 0h100v90H0z"/><path fill="#d5d1f7" d="M72 0h40v90H60c14-20 18-50 12-90z"/></g>
+<rect x="23" y="35" width="54" height="29" rx="14" fill="#17143f"/>
+<g class="blink" fill="#9be4ff"><rect x="35" y="41" width="8" height="12" rx="4"/><rect x="57" y="41" width="8" height="12" rx="4"/></g>
+<path d="M45 57q5 4 10 0" stroke="#9be4ff" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<g clip-path="url(#bc)"><path fill="currentColor" d="M0 76h100v60H0z"/><path fill="#17143f" opacity=".2" d="M70 76h40v60H60c10-18 13-38 10-60z"/></g>
+<circle cx="43" cy="104" r="11" fill="#fff"/><path d="M38 109l5-12 5 12M40 105h6" stroke="#4338ca" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</symbol></defs></svg>
+
+<header><div class="in"><a class="logo" href="#top"><i>A</i>Atlas</a>
+<a class="m" href="#approve">能做什么</a><a class="m" href="#flow">团队流程</a><a class="m" href="#safe">安全</a><a class="m" href="https://github.com/work-zhg/atlas">GitHub</a>
+<a href="https://atlas.techstz.com/atlas-ui">登录</a><a class="reg" href="https://atlas.techstz.com/uc-ui/signup">注册</a></div></header>
+
+<main id="top">
+<section class="hero">
+  <svg class="stars" viewBox="0 0 1200 400" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><g fill="#fff"><circle cx="90" cy="60" r="2"/><circle cx="240" cy="28" r="1.5"/><circle cx="470" cy="190" r="2"/><circle cx="560" cy="34" r="1.5"/><circle cx="700" cy="110" r="2"/><circle cx="830" cy="24" r="1.5"/><circle cx="1140" cy="150" r="2"/></g></svg>
+  <svg class="moon" viewBox="0 0 60 60" aria-hidden="true"><path d="M34 3a28 28 0 1 0 23 36A24 24 0 0 1 34 3z" fill="#ffe7b0"/></svg>
+  <svg class="city" viewBox="0 140 1400 320" preserveAspectRatio="none" aria-hidden="true">
+    <path fill="#d98aa8" d="M0 460V250h90v-60h80v90h70V150h100v120h80v-60h110v90h90V180h120v110h90v-80h100v70h80V170h110v110h80v-60h100v90h100v150z"/>
+    <path fill="#7d56b8" d="M0 460V330h120v-70h110v110h100v-60h130v80h110V280h100v110h150v-70h110v60h120V300h120v80h110v-50h120v130z"/>
+    <g fill="#ffc247"><path d="M140 282h12v16h-12zM172 282h12v16h-12zM172 312h12v16h-12zM360 336h12v16h-12zM592 304h12v16h-12zM624 334h12v16h-12zM1060 324h12v16h-12zM1092 354h12v16h-12z"/></g>
+    <path fill="#0e0b3a" d="M0 446h1400v14H0z"/></svg>
+  <div class="in">
+    <div class="say">
+      <h1><span>给团队添一批</span><span>数字员工</span></h1>
+      <p class="lead">查资料、写代码、上网办事、推进流程。你下班了，它们接着干；要紧的事，等你点头。</p>
+      <div class="acts"><a class="btn a" href="https://atlas.techstz.com/uc-ui/signup">注册企业，马上试</a><a class="btn b" href="#approve">看它们干活</a></div>
+    </div>
+    <div class="house"><div class="roof"><i class="tank"></i><span class="sign">ATLAS</span><i class="mast"></i></div>
+      <div class="rooms" id="rooms"></div></div>
+  </div>
+</section>
+
+<section class="band f" id="approve" style="background:var(--amber)"><div class="in">
+  <div><h2><span>要紧的事，</span><span>先问过你</span></h2><p class="lead">发消息、改文件、动系统之前，它会停下来等你确认。在外面也不耽误，掏出手机点一下就行。</p>
+  <ul class="tick"><li>问得勤一点还是松一点，可以自己选</li><li>你隔天再批也行，它一直等着</li><li>拒绝以后，它会换个办法接着做</li></ul></div>
+  <div><div class="phone"><div class="ui"><div class="top">小报 <small id="pst"></small></div><div class="chat" id="talk" aria-live="polite"></div></div></div><p class="fake">示例对话，可以点</p></div>
+</div></section>
+
+<section class="band f r" id="kb" style="background:var(--peach)"><div class="in">
+  <div><h2><span>公司资料它都翻过，</span><span>答案带出处</span></h2><p class="lead">制度、手册、合同扔进知识库，新人不用再到处问人。结论标着来自哪份文件，方便核对。</p>
+  <ul class="tick"><li>只在提问的人有权看的资料里找</li><li>说过一次的偏好，下次还记得</li></ul></div>
+  <div class="ui qa"><b>试用期最长能约定多久？合同签：</b><div class="pick" id="pick"></div><div class="ans" id="ans" aria-live="polite"></div></div>
+</div></section>
+
+<section class="band f" id="code" style="background:var(--indigo);color:#fff"><div class="in">
+  <div><h2><span>写代码的活，</span><span>交给 Claude Code</span></h2><p class="lead">你只跟一个智能体说需求，它把编码任务整个交出去。写完、跑完测试，再把结论带回来给你。</p>
+  <ul class="tick"><li>每个会话一个独立环境，互不影响</li><li>改了什么、跑了什么，全程看得见</li></ul></div>
+  <div><div class="term"><div class="tbar"><i></i><i></i><i></i>claude-code<button type="button" id="replay">再跑一遍</button></div><ol id="term"></ol></div><p class="fake">示例过程</p></div>
+</div></section>
+
+<section class="band f r" id="web" style="background:var(--sky)"><div class="in">
+  <div><h2><span>它自己上网办事，</span><span>要登录就喊你</span></h2><p class="lead">打开网页、填表、查数据，它用真的浏览器来做。碰到登录和验证码，你接过来点两下，再还给它。</p>
+  <ul class="tick"><li>浏览器画面实时可见</li><li>随时可以接管，随时可以交还</li></ul></div>
+  <div class="ui web" id="web-ui"></div>
+</div></section>
+
+<section class="band f" id="mine" style="background:var(--lilac)"><div class="in">
+  <div><h2><span>也能坐到</span><span>你的电脑前</span></h2><p class="lead">装上连接器，它就能在你电脑的项目目录里读写文件、跑命令，用你配好的环境，不用先把代码搬上云。</p>
+  <ul class="tick"><li>由你的电脑主动连出，不开端口</li><li>网页上照样看过程、批操作</li></ul></div>
+  <svg viewBox="0 0 560 400" role="img" aria-label="数字员工坐在你的笔记本电脑后面干活"><ellipse cx="280" cy="366" rx="260" ry="20" fill="#a59cf0"/><use href="#bot" x="176" y="10" width="208" height="279" style="color:#4f46e5"/><path d="M96 356V196a16 16 0 0 1 16-16h336a16 16 0 0 1 16 16v160z" fill="#17143f"/><path d="M464 356V196a16 16 0 0 0-16-16h-40l-30 176z" fill="#2a2580"/><circle cx="280" cy="266" r="26" fill="#fff"/><path d="M268 278l12-28 12 28M273 268h14" stroke="#4338ca" stroke-width="5.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M56 354h448l-18 20H74z" fill="#8a82e8"/><path d="M56 354h448l-4 5H60z" fill="#fff"/><g><path d="M480 354v-50h46v50a8 8 0 0 1-8 8h-30a8 8 0 0 1-8-8z" fill="#ff9a8a"/><path d="M526 314h8a12 12 0 0 1 0 26h-8" fill="none" stroke="#ff9a8a" stroke-width="7"/><path d="M494 292q-6-10 0-18M511 292q-6-10 0-18" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></g><path d="M24 354l8-52h36l8 52z" fill="#ffc247"/><path d="M50 302c-4-40-30-46-34-44 0 24 14 40 34 44zM50 302c0-44 22-60 30-60 2 28-8 52-30 60z" fill="#3f9e6a"/></svg>
+</div></section>
+
+<section class="band" id="flow" style="background:var(--coral)"><div class="in">
+  <div class="flowhead"><div><h2><span>一个需求进来，</span><span>整条流程自己往前走</span></h2><p class="lead">AI TeamFlow 把团队的做事顺序变成模板。每一步都有数字员工交稿，有人把关，通过了才轮到下一步。</p></div><button type="button" class="btn k" id="next"></button></div>
+  <ol class="line" id="line" aria-live="polite"></ol>
+</div></section>
+
+<section class="band safe" id="safe"><div class="in">
+  <h2><span>放手让它干，</span><span>钥匙还在你手里</span></h2>
+  <ul>
+    <li><svg viewBox="0 0 84 84" aria-hidden="true"><path d="M22 40V28a20 20 0 0 1 40 0v12" fill="none" stroke="#cdc7ff" stroke-width="8"/><rect x="12" y="38" width="60" height="42" rx="10" fill="#ffc247"/><path d="M58 38h4a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H50c8-12 10-28 8-42z" fill="#dd9612"/><circle cx="42" cy="56" r="6" fill="#17143f"/><path d="M42 58v10" stroke="#17143f" stroke-width="5" stroke-linecap="round"/></svg><h3>看不到你的密码</h3><p>账号和令牌在请求发出时才加上，它干活的环境里没有。</p></li>
+    <li><svg viewBox="0 0 84 84" aria-hidden="true"><rect x="8" y="16" width="68" height="54" rx="10" fill="#fff"/><path d="M58 16h8a10 10 0 0 1 10 10v34a10 10 0 0 1-10 10H50c9-16 11-36 8-54z" fill="#cdc7ff"/><circle cx="30" cy="38" r="9" fill="#4f46e5"/><path d="M15 61a15 12 0 0 1 30 0z" fill="#4f46e5"/><path d="M53 36h14M53 48h10" stroke="#17143f" stroke-width="5" stroke-linecap="round"/></svg><h3>有自己的工牌</h3><p>和员工一样按角色授权：能做哪类事、能看哪些数据，分开管。</p></li>
+    <li><svg viewBox="0 0 84 84" aria-hidden="true"><path d="M12 80V36a30 30 0 0 1 60 0v44z" fill="#ff9a8a"/><path d="M24 80V38a18 18 0 0 1 36 0v42z" fill="#17143f"/><path d="M42 80V20a18 18 0 0 1 18 18v42z" fill="#ffc247"/><circle cx="48" cy="54" r="3" fill="#17143f"/><path d="M4 80h76" stroke="#cdc7ff" stroke-width="6" stroke-linecap="round"/></svg><h3>进出只走一道门</h3><p>调内部系统都经过统一网关，上游的密钥只留在网关里。</p></li>
+    <li><svg viewBox="0 0 84 84" aria-hidden="true"><path d="M6 80V34l20-12v58z" fill="#a9dcf8"/><path d="M26 80V22l14 10v48z" fill="#5fa9d2"/><path d="M48 80V18l18-12v74z" fill="#cdc7ff"/><path d="M66 80V6l14 10v64z" fill="#8a82e8"/><path d="M44 8v72" stroke="#ffc247" stroke-width="5" stroke-dasharray="7 6"/></svg><h3>企业之间互不相见</h3><p>每条业务数据都带企业编号，查询时自动过滤。</p></li>
+  </ul>
+</div></section>
+
+<section class="band prod" id="products"><div class="in">
+  <h2><span>一个账号，</span><span>一整套产品</span></h2>
+  <ul id="prod"></ul>
+</div></section>
+
+<section class="band end"><div class="in">
+  <h2><span>它们随时可以</span><span>来上班</span></h2>
+  <p class="lead">在线注册就能开始。想装在自己的机器上也行：代码全部公开，MIT 许可。</p>
+  <div class="acts"><a class="btn a" href="https://atlas.techstz.com/uc-ui/signup">注册企业</a><a class="btn b" href="https://github.com/work-zhg/atlas#readme">自己部署</a></div>
+  <div class="crew" id="crew" aria-hidden="true"></div>
+</div></section>
+</main>
+<footer><div class="in"><a class="logo" href="#top"><i>A</i>Atlas</a><a href="https://atlas.techstz.com/atlas-ui">登录</a><a href="https://github.com/work-zhg/atlas">GitHub</a><a href="https://github.com/work-zhg/atlas/blob/main/LICENSE">MIT 许可</a></div></footer>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const bot=(x,y,w,c)=>`<g class="bob"><use href="#bot" x="${x}" y="${y}" width="${w}" height="${w*1.34}" style="color:${c}"/></g>`;
+const room=(wall,floor,art)=>`<svg viewBox="0 0 240 180" aria-hidden="true"><path fill="${wall}" d="M0 0h240v180H0z"/><path fill="${floor}" d="M0 142h240v38H0z"/><path fill="#fff" opacity=".22" d="M100 0h40l56 142H44z"/><path d="M120 0v8" stroke="#17143f" stroke-width="3"/><path d="M104 18a16 11 0 0 1 32 0z" fill="#17143f"/>${art}</svg>`;
+const desk='<path d="M112 122h112v9H112z" fill="#17143f"/><path d="M122 131h7v32h-7zM208 131h7v32h-7z" fill="#17143f"/>';
+$('rooms').innerHTML=[
+['kb','查资料',room('#ffb98f','#d97f52','<path d="M118 34h106v116H118z" fill="#8a3d1f"/><path d="M124 40h94v28h-94zM124 76h94v28h-94zM124 112h94v32h-94z" fill="#5c2310"/><g><path d="M128 46h9v22h-9zM156 44h10v24h-10zM182 82h9v22h-9zM128 118h12v26h-12z" fill="#ffc247"/><path d="M139 42h8v26h-8zM170 48h12v20h-12zM128 80h10v24h-10zM196 120h9v24h-9z" fill="#fff"/><path d="M148 46h7v22h-7zM186 42h9v26h-9zM140 84h12v20h-12zM144 116h9v28h-9z" fill="#4f46e5"/><path d="M200 46h12v22h-12zM156 80h9v24h-9zM168 118h14v26h-14z" fill="#a9dcf8"/></g>'+bot(24,46,82,'#4f46e5')+'<path d="M62 132l24-8 24 8v20l-24-7-24 7z" fill="#fff"/><path d="M86 124v21" stroke="#b9b4f0" stroke-width="2"/>')],
+['code','写代码',room('#7f77f0','#3a31ad','<path d="M12 24h46v30H12z" fill="#fff"/><path d="M20 34h24M20 44h30" stroke="#7f77f0" stroke-width="4"/>'+bot(38,46,82,'#ffc247')+desk+'<g transform="translate(34 0)"><path d="M94 60h84a6 6 0 0 1 6 6v46H88V66a6 6 0 0 1 6-6z" fill="#17143f"/><path d="M126 112h20v11h-20z" fill="#0e0b3a"/><g stroke-width="5" stroke-linecap="round"><path d="M100 72h24" stroke="#ffc247"/><path d="M100 83h46" stroke="#a9dcf8"/><path d="M110 94h30" stroke="#ff9a8a"/><path d="M100 104h18" stroke="#fff"/></g></g><path d="M98 128q14 2 26-10" stroke="#d5d1f7" stroke-width="10" fill="none" stroke-linecap="round"/>')],
+['web','上网办事',room('#6cc3ee','#2f86b5','<rect x="98" y="30" width="126" height="92" rx="8" fill="#fff"/><path d="M98 48V38a8 8 0 0 1 8-8h110a8 8 0 0 1 8 8v10z" fill="#17143f"/><circle cx="108" cy="39" r="3" fill="#ff9a8a"/><circle cx="118" cy="39" r="3" fill="#ffc247"/><path d="M110 58h54v38h-54z" fill="#a9dcf8"/><path d="M110 96l18-22 14 14 8-8 14 16z" fill="#2f86b5"/><path d="M174 62h38M174 74h28M110 108h60" stroke="#cdc7ff" stroke-width="6" stroke-linecap="round"/><rect x="178" y="88" width="34" height="16" rx="8" fill="#4f46e5"/><path class="wave" d="M196 98l0 26 7-6 6 12 6-3-6-11 9-1z" fill="#ffc247" stroke="#17143f" stroke-width="2.5" stroke-linejoin="round"/>'+bot(16,46,80,'#ff9a8a'))],
+['approve','等你点头',room('#ffd471','#dc9a1c','<rect x="22" y="38" width="50" height="60" rx="4" fill="#a9dcf8"/><path d="M47 38v60M22 68h50" stroke="#fff" stroke-width="5"/>'+bot(82,46,82,'#4f46e5')+'<path d="M154 128q22-6 24-30" stroke="#d5d1f7" stroke-width="10" fill="none" stroke-linecap="round"/><g class="wave"><rect x="150" y="32" width="68" height="56" rx="12" fill="#fff"/><path d="M174 86h14l-4 14z" fill="#fff"/><circle cx="184" cy="58" r="17" fill="#4f46e5"/><path d="M176 59l6 6 11-12" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>')],
+['mine','用你的电脑',room('#d6d1ff','#8a82e8',bot(100,34,80,'#ff9a8a')+'<path d="M56 124h168v9H56z" fill="#17143f"/><path d="M68 133h7v32h-7zM206 133h7v32h-7z" fill="#17143f"/><path d="M94 124l6-46h84l6 46z" fill="#4f46e5"/><circle cx="142" cy="101" r="8" fill="#fff"/><path d="M196 124v-16h18v16z" fill="#ffc247"/><path d="M26 162l4-34h26l4 34z" fill="#ff9a8a"/><path d="M43 128c-3-34-22-38-25-37 0 20 10 34 25 37zM43 128c0-36 16-48 24-48 0 22-6 42-24 48z" fill="#3f9e6a"/>')],
+['flow','推进流程',room('#ff9a8a','#cf5a4c','<rect x="100" y="28" width="124" height="96" rx="6" fill="#fff"/><path d="M141 28v96M182 28v96" stroke="#e5e2fb" stroke-width="3"/><g><path d="M107 40h27v20h-27zM107 66h27v20h-27z" fill="#a9dcf8"/><path d="M148 40h27v20h-27z" fill="#cdc7ff"/><path d="M189 40h27v20h-27z" fill="#ffc247"/></g><g class="wave"><path d="M148 76h27v20h-27z" fill="#ffc247"/></g>'+bot(18,46,82,'#ffc247')+'<path d="M88 132q30-4 62-40" stroke="#d5d1f7" stroke-width="10" fill="none" stroke-linecap="round"/>')]
+].map(([h,t,s])=>`<a href="#${h}">${s}<b>${t}</b></a>`).join('')+'<div class="door"><i></i></div>';
+
+const talk=s=>{$('pst').textContent=s=='wait'?'等你确认':'做完了';
+$('talk').innerHTML='<div class="me">把昨天的报错整理一下，发到值班群</div><div class="it">整理好了。3 个服务有报错，订单服务最多。</div>'+{
+wait:'<div class="ask"><b>可以发出去吗？</b><p>发到「值班群」，带上附件「昨日报错」。</p><div><button type="button" data-s="no">拒绝</button><button type="button" class="go" data-s="yes">批准</button></div></div>',
+yes:'<div class="it">已经发到值班群了。订单服务的报错最多，建议先看它。</div><button type="button" data-s="wait">再来一次</button>',
+no:'<div class="it">好，不发群。文件放在你的工作空间里，你看过再决定发给谁。</div><button type="button" data-s="wait">再来一次</button>'}[s]};
+$('talk').addEventListener('click',e=>{const s=e.target.dataset.s;if(s){talk(s);$('talk').querySelector('button').focus({preventScroll:true})}});talk('wait');
+
+const law=[['半年','1 个月','合同三个月以上、不满一年'],['两年','2 个月','合同一年以上、不满三年'],['三年','6 个月','合同三年以上'],['无固定期限','6 个月','无固定期限合同']];
+const ask=i=>{$('pick').innerHTML=law.map((r,k)=>`<button type="button" data-k="${k}" aria-pressed="${k==i}">${r[0]}</button>`).join('');
+$('ans').innerHTML=`最长<strong>${law[i][1]}</strong>${law[i][2]}，试用期不得超过 ${law[i][1]}。同一家公司和同一个人只能约定一次。<span class="src">出处：《劳动合同法》第十九条</span>`};
+$('pick').addEventListener('click',e=>{const k=e.target.dataset.k;if(k){ask(+k);$('pick').children[k].focus()}});ask(2);
+
+const lines=[['c','任务：导出订单时，金额少了两位小数'],['d','读 export.py、test_export.py'],['','找到了：金额被转成了整数'],['d','改 export.py　+4 −1'],['d','补一个测试：金额 19.90 导出后不变'],['','$ pytest tests/test_export.py'],['g','12 passed'],['c','完成。改动和测试结果已交回给主智能体']];
+$('term').innerHTML=lines.map(([c,t])=>`<li class="${c}">${t}</li>`).join('');
+let tm=[];$('replay').addEventListener('click',()=>{tm.forEach(clearTimeout);const li=[...$('term').children];li.forEach(l=>l.style.visibility='hidden');tm=li.map((l,i)=>setTimeout(()=>l.style.visibility='',i*550))});
+
+const web=s=>{$('web-ui').innerHTML=`<div class="url"><span>供应商门户 / ${s==2?'本月账单':'登录'}</span></div>`+(s==2?'<div class="page"><b style="font-size:21px">本月账单</b><table><tr><th>项目</th><th>金额</th></tr><tr><td>云服务器</td><td>3,200 元</td></tr><tr><td>短信</td><td>480 元</td></tr><tr><td>合计</td><td><b>3,680 元</b></td></tr></table></div>':`<div class="page"><b style="font-size:21px">登录</b><div class="box">账号${s?'　finance':''}</div><div class="box">${s?'••••••••':'密码'}</div></div>`)+
+`<div class="who ${s==1?'you':''}"><span>${['这里要登录，请你来一下','现在由你操作','谢谢，账单已经抄进表格'][s]}</span><button type="button" class="go">${['我来接管','登好了，还给它','再来一次'][s]}</button></div>`;
+$('web-ui').querySelector('button').onclick=()=>{web((s+1)%3);$('web-ui').querySelector('button').focus({preventScroll:true})}};web(0);
+
+const st=['需求澄清','写 PRD','技术方案','编码和测试用例','测试执行'];let at=2;
+const flow=()=>{$('line').innerHTML=st.map((t,i)=>`<li class="st ${i<at?'ok':i==at?'now':''}"><b>${t}</b><span>${i<at?'已通过':i==at?'交稿了，等你评审':'还没轮到'}</span><svg viewBox="0 0 100 134" aria-hidden="true"><use href="#bot" style="color:#4f46e5"/></svg></li>`).join('');
+$('next').textContent=at<5?`通过「${st[at]}」`:'全部完成，再来一遍'};
+$('next').addEventListener('click',()=>{at=at<5?at+1:0;flow()});flow();
+
+$('prod').innerHTML=[['智能体平台','配置智能体，和它对话。技能、知识库、记忆、工具、模型都在这里。网页和 Android 都能用。'],['AI TeamFlow','数字员工和人一起，按步骤把项目往前推。'],['用户中心','一个账号登录所有产品，组织和权限统一管。'],['报表平台','接上分析库，做数据集、图表和看板。'],['数据平台','每天把业务数据加工好，供报表使用。'],['代码仓库','各处代码托管的账号、公钥和权限，一处管。'],['密钥管理','替所有产品加密保管密钥和凭据。']].map(([a,b])=>`<li><h3>${a}</h3><p>${b}</p></li>`).join('');
+$('crew').innerHTML=['#ffc247','#ff9a8a','#17143f','#a9dcf8','#ffc247','#8a82e8'].map((c,i)=>`<svg viewBox="0 0 100 ${134-(i%3)*0}"><g class="bob" style="animation-delay:${i*-.45}s"><use href="#bot" y="8" width="100" height="134" style="color:${c}"/></g></svg>`).join('');
+}
+</script>
+</body>
+</html>
