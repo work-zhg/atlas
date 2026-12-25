@@ -144,7 +144,7 @@
       "kind": "class",
       "name": "CliSessionRepository",
       "stereotype": "仓储",
-      "responsibility": "CLI 会话的接续信息存在 cli_session 表里，一个会话一行；每次确认时保存，接管的实例从这里读。",
+      "responsibility": "CLI 会话的接续信息存在 cli_session 表里，一个会话一行；每次确认时保存。确认最多每秒一次，会落后于已经发布的事件：接管时先推进到最后一条已发布事件的来源位置，接手的实例再从这里读，已经发布过的不会再收到一遍。",
       "methods": [
         [
           "+",
@@ -153,6 +153,10 @@
         [
           "+",
           "save_progress(thread_id, *, instance, acked_seq)"
+        ],
+        [
+          "+",
+          "advance(thread_id, *, acked_seq)（只往前，不后退）"
         ]
       ],
       "at": [

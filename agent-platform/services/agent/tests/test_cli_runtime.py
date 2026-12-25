@@ -12,7 +12,9 @@ import pytest
 from atlas_agent.cli import runtime as cli_runtime_mod
 from atlas_agent.cli.host import HostAccess
 from atlas_agent.cli.runtime import CliRuntime
+from atlas_agent.errors import InvalidApprovalMode
 from atlas_agent.sandbox.session_pod import PodEndpoint
+from atlas_agent.services.run import ApprovalModePolicy
 from atlas_bridge.app import BridgeApp
 from atlas_bridge.config import BridgeConfig
 from atlas_bridge.testing.fake_agent import Script
@@ -103,6 +105,7 @@ def prepared(
     cli_bridge_instance: str | None = None,
     cli_acked_seq: int = 0,
     waiting_on: dict[str, Any] | None = None,
+    published: tuple[TraceEvent, ...] = (),
 ) -> Any:
     cli = CliSpec(
         cli_type="claude-code",
@@ -130,6 +133,7 @@ def prepared(
         base_depth=0,
         takeover=None,
         waiting_on=waiting_on or {},
+        published=published,
         resume=bool(waiting_on),
         cli_session_id=cli_session_id,
         cli_bridge_instance=cli_bridge_instance,
@@ -183,8 +187,8 @@ class Env:
         return out
 
 
-@pytest.fixture
-async def env(tmp_path: Path) -> AsyncIterator[Callable[..., Awaitable[Env]]]:
+@pytest.fixture(name="env")
+async def cli_env(tmp_path: Path) -> AsyncIterator[Callable[..., Awaitable[Env]]]:
     apps: list[tuple[BridgeApp, asyncio.Task[int]]] = []
     thread = SimpleNamespace(
         thread_uuid=uuid4(),
@@ -287,13 +291,14 @@ async def test_permission_approved(env: Any) -> None:
     assert last(events).type is EventType.RUN_FINISHED
 
 
-async def test_permission_rejected_says_why(env: Any) -> None:
+async def test_a_rejected_call_has_exactly_one_terminal_event(env: Any) -> None:
     e = await env(Script(ask_permission=True))
     e.approvals.decision = "rejected"
     events = await e.run()
-    failed = [x for x in events if x.type is EventType.TOOL_FAILED]
-    assert failed and failed[0].data["result"] == "用户拒绝了这次调用。"
-    assert last(events).type is EventType.RUN_FINISHED
+    assert events[-1].type is EventType.RUN_FINISHED
+    [terminal] = [x for x in events if x.type in (EventType.TOOL_FAILED, EventType.TOOL_COMPLETED)]
+    assert terminal.type is EventType.TOOL_FAILED
+    assert terminal.data["result"] == terminal.data["error"] == "用户拒绝了这次调用。"
 
 
 async def test_an_ask_waits_for_the_human_without_expiry(env: Any) -> None:
@@ -647,3 +652,17 @@ def test_cli_approval_ids_are_derived_from_the_run_and_the_call() -> None:
     assert first._approval_id("call-1") == after_takeover._approval_id("call-1")
     assert first._approval_id("call-1") == approval_id_for(str(run_id), "call-1")
     assert first._approval_id("call-1") != first._approval_id("call-2")
+
+
+def test_a_cli_agent_takes_no_approval_mode() -> None:
+    spec = {
+        "kind": "cli",
+        "system_prompt": "x",
+        "model": {"model": "m", "provider": "anthropic"},
+        "cli": {"cli_type": "claude-code", "adapter": "a", "image": "i"},
+    }
+    assert ApprovalModePolicy.resolve(spec, None, None) is None
+    assert ApprovalModePolicy.resolve(spec, "manual", None) is None
+    with pytest.raises(InvalidApprovalMode) as raised:
+        ApprovalModePolicy.resolve(spec, None, "manual")
+    assert raised.value.status_code == 400

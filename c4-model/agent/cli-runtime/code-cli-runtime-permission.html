@@ -40,7 +40,7 @@
       "kind": "class",
       "name": "PermissionDesk",
       "stereotype": "应用服务",
-      "responsibility": "CLI 要执行有副作用的动作时，bridge 发来权限请求；这里把它变成平台审批：登记事项 → 发 approval.required → 等用户决定 → 选一个选项答复。不属于本轮的请求（上一轮遗留的）直接拒绝，没人会看到它。bridge 撤回请求（到期按拒绝、或这一轮已结束）时作废审批，前端的弹窗随之消失。等得久了由一轮的编排来问 waits()，把这一轮挂起；没有工具调用 id 的询问不能挂起，换一段接回来对不上。",
+      "responsibility": "CLI 要执行有副作用的动作时，bridge 发来权限请求；这里把它变成平台审批：登记事项 → 发 approval.required → 等用户决定 → 选一个选项答复。不属于本轮的请求（上一轮遗留的）直接拒绝，没人会看到它。每条审批只提醒一次：按审批 id 记住提醒过哪些，接管时从已发布的 approval.required 恢复。bridge 撤回请求（到期按拒绝、或这一轮已结束）时作废审批，前端的弹窗随之消失。等得久了由一轮的编排来问 waits()，把这一轮挂起；没有工具调用 id 的询问不能挂起，换一段接回来对不上。",
       "methods": [
         [
           "+",
@@ -122,7 +122,7 @@
       "kind": "class",
       "name": "DenialReporter",
       "stereotype": "策略",
-      "responsibility": "被拒时，把原因（用户写的拒绝理由、CLI 自动模式拦截的类别）作为 tool.failed 送进事件流。CLI 只知道被拒，不知道为什么；不送的话用户在界面上也看不出来。",
+      "responsibility": "被拒时，把原因（用户写的拒绝理由、CLI 自动模式拦截的类别）作为 tool.failed 送进事件流。CLI 只知道被拒，不知道为什么；不送的话用户在界面上也看不出来。这就是这次调用唯一的终态：CLI 随后自己报的失败不再发。",
       "methods": [
         [
           "+",

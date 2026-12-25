@@ -103,22 +103,24 @@ class CliRuntime:
         )
         spec = segment.spec
         cli = spec.cli
-        yield events.make(
-            EventType.RUN_STARTED,
-            {
-                "agent_slug": spec.slug,
-                "agent_name": spec.name,
-                "model": cli.cli_type if cli else "",
-                "effort": None,
-                "thinking": "none",
-                "tools": sorted(spec.tool_names),
-                **(
-                    {"permission_mode": ModeMapping.platform_mode(cli, segment.approval_mode)}
-                    if cli
-                    else {}
-                ),
-            },
-        )
+        published = segment.published
+        if not published:
+            yield events.make(
+                EventType.RUN_STARTED,
+                {
+                    "agent_slug": spec.slug,
+                    "agent_name": spec.name,
+                    "model": cli.cli_type if cli else "",
+                    "effort": None,
+                    "thinking": "none",
+                    "tools": sorted(spec.tool_names),
+                    **(
+                        {"permission_mode": ModeMapping.platform_mode(cli, segment.approval_mode)}
+                        if cli
+                        else {}
+                    ),
+                },
+            )
         if cli is None:
             yield events.make(*failed("invalid_spec", "acp agent 缺少 cli 配置"))
             return
@@ -128,8 +130,10 @@ class CliRuntime:
             logger.warning("run %s 的 CLI 能力装不上：%s", run_id, exc)
             yield events.make(*failed(CapabilityUnavailable.kind, exc.user_message))
             return
+        said = [(e.type, e.data) for e in published]
         for kind, data in caps.notices:
-            yield events.make(kind, data)
+            if (kind, data) not in said:
+                yield events.make(kind, data)
         caps.permission_mode = ModeMapping.platform_mode(cli, segment.approval_mode)
         try:
             access = await self._hosts.ensure(segment.thread, cli, caps)
@@ -152,6 +156,11 @@ class CliRuntime:
                 _awaiting_sync(self._sessionmaker, run_id)
                 if self._sessionmaker is not None
                 else None
+            ),
+            announced=(
+                str(e.data.get("approval_id"))
+                for e in published
+                if e.type is EventType.APPROVAL_REQUIRED
             ),
         )
 
@@ -257,6 +266,9 @@ class CliRuntime:
             spoke=segment.resume,
         )
         skills = SkillLoadTracker(segment.spec.skills)
+        translator.recall(segment.published)
+        for past in segment.published:
+            skills.observe(past.type, past.data)
         cancel_sent = False
 
         async def reach() -> HostAccess:
@@ -275,23 +287,26 @@ class CliRuntime:
                 item = None
 
             if item is not None and item[0] == "event":
-                event = events.make(item[1], item[2])
-                if event.type is EventType.TOOL_FAILED:
-                    translator.answer.note_failed(event.data)
-                yield event
+                _, kind, data = item
+                if kind is EventType.TOOL_FAILED:
+                    if translator.answer.has_failed(data):
+                        continue
+                    translator.answer.note_failed(data)
+                yield events.make(kind, data)
                 continue
             if item is not None:
                 _, method, params = item
                 if not link.inbox.accept(params):
                     continue
                 intents, outcome = await self._on_note(method, params, link, turn_id, translator)
+                made: list[TraceEvent] = []
                 for kind, data in intents:
-                    event = events.make(kind, data)
-                    if event.type is EventType.TOOL_FAILED:
-                        translator.answer.note_failed(event.data)
+                    made.append(events.make(kind, data))
+                    made.extend(events.make(*extra) for extra in skills.observe(kind, data))
+                for event in made[:-1]:
                     yield event
-                    for extra_kind, extra in skills.observe(event.type, event.data):
-                        yield events.make(extra_kind, extra)
+                if made:
+                    yield made[-1].received_at(params.get("seq"))
                 if outcome is not None:
                     for kind, data in outcome.terminal_events(translator, timeout):
                         yield events.make(kind, data)

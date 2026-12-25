@@ -70,7 +70,7 @@
 <main>
 <h1>Atlas CLI 智能体功能用例</h1>
 <p class="sub">日期：2026-11-09 · 范围：<code>kind: cli</code> 智能体（会话 Pod 里的 Claude Code，原 ACP 智能体）从「发一轮」到「结果回到会话」的整条路径：会话 Pod 的供给与复用、多轮上下文与 Pod 重建后的恢复、CLI 内容翻译成平台事件、权限模式与审批、平台能力下发、取消与卡死、作为子智能体、server 换实例与断线时事件流的接续、安全边界。<br>
-状态：<span class="tag ok">已落地：L2 22 题 · 子智能体 5 题 · L3 8 题 · L1 已知缺陷 4 条 + PRM-08（§5）</span> <span class="tag warn">未落地：要夹具、长跑的若干条（§5「之后」）；ISO-04、ISO-05 不做（§0 按人共享之后）</span> <span class="tag bad">缺陷 9 处（CD1–CD6、CD10、CD11、CD13；CD1、CD5、CD10 112 实跑证实，CD3、CD4、CD6、CD10 L1 证实）+ 待确认 3 处（CD8、CD9、CD12）；CD7 实测不是缺陷（§3）</span><br>
+状态：<span class="tag ok">已落地：L2 22 题 · 子智能体 5 题 · L3 8 题 · L1 接管与被拒 4 条 + PRM-08（§5）</span> <span class="tag warn">未落地：要夹具、长跑的若干条（§5「之后」）；ISO-04、ISO-05 不做（§0 按人共享之后）</span> <span class="tag ok">已修 4 处：CD3、CD4、CD6、CD10（2026-12-25，L1 通过，真实部署上待重跑）</span> <span class="tag bad">缺陷 5 处（CD1、CD2、CD5、CD11、CD13；CD1、CD5 112 实跑证实）+ 待确认 3 处（CD8、CD9、CD12）；CD7 实测不是缺陷（§3）</span><br>
 112 实跑（2026-11-10，按人共享版本部署后）：L2 22 题跑完，见 §5；子智能体、故障集因 DeepSeek 余额不足（402）中断，充值后重跑。<br>
 参照 <a href="sandbox-eng-cases.html">沙箱工程用例</a> 的分层、判定和计数办法；展开的是 <a href="platform-e2e-cases.html">平台端到端用例</a> §6.2 和沙箱工程用例 §2.10（CLI-01～04，对照见 §2.8、§2.9）。</p>
 
@@ -335,16 +335,16 @@
 </table>
 
 <h2 id="s3">3. 疑似缺陷与待确认</h2>
-<p>写用例时逐条对照代码发现的问题，以及落地时 L1 撞出的问题（CD10）。CD3、CD4、CD6、CD10 已由 <code>tests/test_cli_known_defects.py</code> 证实（xfail strict）；其余还要在真实部署上证实。CD5 能绕过审批，建议先证实、先修。</p>
+<p>写用例时逐条对照代码发现的问题，以及落地时 L1 撞出的问题（CD10）。CD3、CD4、CD6、CD10 已修（2026-12-25），用例在 <code>tests/test_cli_takeover.py</code> 和 <code>tests/test_cli_runtime.py</code>；其余还要在真实部署上证实。CD5 能绕过审批，建议先证实、先修。</p>
 <table>
   <tr><th>编号</th><th>问题</th><th>依据</th><th>影响</th><th>修复方向</th><th>用例</th><th>状态</th></tr>
   <tr><td class="id">CD1</td><td>平台给智能体的上下文，CLI 一概收不到：系统提示词、持久指令、记忆说明、技能目录</td><td><code>CliRuntime</code> 的 turn.start 只带用户这一轮的文字（<code>_text_of(segment.input_content)</code>）；这些内容只在原生运行时装配时拼进系统提示（engine <code>runtime/assemble.py</code>）</td><td>编辑器里照样能写提示词、挂技能，保存成功，CLI 却看不到；技能挂在 /skills，CLI 不知道去读</td><td>open 时经 adapter 支持的方式追加系统提示，或写成 CLI 会读的说明文件；编辑器对 CLI 智能体如实说明哪些配置不生效</td><td>CAP-01、CAP-04</td><td>提示词：112 实跑证实（CAP-01：CLI 回答「工作区里没有定义发布说明格式的文件，采用了通用约定」，没写 deliver/）。技能：待评测证实</td></tr>
   <tr><td class="id">CD2</td><td>CLI 会话不生成标题</td><td>标题生成只在原生运行时的装配里（<code>executor/assembly.py</code> <code>_titler</code>）</td><td>会话列表里 CLI 会话一直是默认名</td><td>标题生成挪到执行器，与运行时无关</td><td>EVT-05</td><td>读代码确认</td></tr>
-  <tr><td class="id">CD3</td><td>接管后落库的回答不完整</td><td>接手实例的翻译器从空开始累积回答，bridge 只补发确认点之后的消息；message.completed 由翻译器拼出并落库</td><td>回答缺接管前流出的段落；作为子智能体时，父 run 拿到的结论不完整</td><td>接管时先从事件存档里恢复这一轮已经流出的回答</td><td>HND-01、02，EVT-01</td><td>L1 证实：接管后落库的回答是空的</td></tr>
-  <tr><td class="id">CD4</td><td>接管时，确认点之后、旧实例已经发布过的消息会再发一遍</td><td>确认点每 1 秒写一次库；旧实例在确认点之后发布的事件，接手实例按确认点 attach 后又收到、又翻译、又发布</td><td>同一个工具调用出现两条 tool.started，回答重复一段</td><td>确认点与发布同步写，或事件里带上 bridge 的序号，接管时从已发布的最大序号续</td><td>HND-01、02，EVT-01、02</td><td>L1 证实：同一个调用两条 tool.started</td></tr>
+  <tr><td class="id">CD3</td><td>接管后落库的回答不完整</td><td>接手实例的翻译器从空开始累积回答，bridge 只补发确认点之后的消息；message.completed 由翻译器拼出并落库</td><td>回答缺接管前流出的段落；作为子智能体时，父 run 拿到的结论不完整</td><td>接管时先从事件存档里恢复这一轮已经流出的回答</td><td>HND-01、02，EVT-01</td><td>已修：接手的实例用归档里已发布的事件恢复正文</td></tr>
+  <tr><td class="id">CD4</td><td>接管时，确认点之后、旧实例已经发布过的消息会再发一遍</td><td>确认点每 1 秒写一次库；旧实例在确认点之后发布的事件，接手实例按确认点 attach 后又收到、又翻译、又发布</td><td>同一个工具调用出现两条 tool.started，回答重复一段</td><td>确认点与发布同步写，或事件里带上 bridge 的序号，接管时从已发布的最大序号续</td><td>HND-01、02，EVT-01、02</td><td>已修：事件带上 bridge 的序号，从已发布的最大序号续</td></tr>
   <tr><td class="id">CD5</td><td>CLI 能读到 bridge 服务令牌和会话 id</td><td>令牌写成文件（按人共享之后是 <code>/tmp/atlas-bridge/&lt;会话&gt;.token</code>，0600，属主就是 UID 1000），bridge 读完不删；令牌本身还在 Pod 的环境变量里（实测 PID 1 的环境读不到）；bridge 没设 <code>agent_uid</code>，CLI 与 bridge 同为 UID 1000；会话 id 在 bridge 进程的环境里。共用 Pod 之后，<code>/tmp/atlas-bridge/</code> 的文件名还列出了这个人别的会话</td><td>CLI（比如被文件里的提示注入）可以自己连 bridge，顶掉 server 的连接，自己答复自己的权限请求，绕过平台审批</td><td>bridge 读完删掉令牌文件，并让 CLI 以另一个 UID 运行（bridge 已支持 agent_uid）</td><td>ISO-03</td><td>112 实跑证实：令牌文件、bridge 进程的环境都读得到</td></tr>
-  <tr><td class="id">CD6</td><td>接管后 approval.required 可能再发一次</td><td>接手实例的权限转发不记得已经发过；bridge 用同一个 id 补发询问时，按首次处理</td><td>同一个审批 id 两条事件（前端按 id 合并，影响小）</td><td>按「审批行已存在」判断是否已发过</td><td>HND-03</td><td>L1 证实</td></tr>
-  <tr><td class="id">CD10</td><td>被拒的调用有两条终态 tool.failed</td><td>权限转发挡下时自己发一条 tool.failed（带原因），CLI 随后报这个调用的终态，翻译又发一条（<code>note_failed_tool</code> 的注释里记着真机见过）</td><td>EVT-02「终态只来一次」不成立。前端按 call_id 合并：平台那条把原因放在 result、不带 error，CLI 那条的 error 是英文的「User refused permission」</td><td>转发挡下后记住这个调用，CLI 的终态到了只补字段、不再发终态事件；平台那条带上 error</td><td>PRM-03、PRM-06</td><td>L1 证实；112 冒烟（PRM-03）复现</td></tr>
+  <tr><td class="id">CD6</td><td>接管后 approval.required 可能再发一次</td><td>接手实例的权限转发不记得已经发过；bridge 用同一个 id 补发询问时，按首次处理</td><td>同一个审批 id 两条事件（前端按 id 合并，影响小）</td><td>按「审批行已存在」判断是否已发过</td><td>HND-03</td><td>已修：按审批 id 记住提醒过哪些，接管时从已发布的事件恢复</td></tr>
+  <tr><td class="id">CD10</td><td>被拒的调用有两条终态 tool.failed</td><td>权限转发挡下时自己发一条 tool.failed（带原因），CLI 随后报这个调用的终态，翻译又发一条（<code>note_failed_tool</code> 的注释里记着真机见过）</td><td>EVT-02「终态只来一次」不成立。前端按 call_id 合并：平台那条把原因放在 result、不带 error，CLI 那条的 error 是英文的「User refused permission」</td><td>转发挡下后记住这个调用，CLI 的终态到了只补字段、不再发终态事件；平台那条带上 error</td><td>PRM-03、PRM-06</td><td>已修：调用报过失败以后，后面的终态不再发；平台那条带上 error</td></tr>
   <tr><td class="id">CD7</td><td>取消能不能停下 CLI 正在跑的命令</td><td>平台只发 session/cancel，命令由 Claude Code 自己的 Shell 工具管</td><td>停不下的话，用户以为取消了，命令还在 Pod 里跑</td><td>先实测；停不下就在 bridge 的取消流程里结束 CLI 的子进程</td><td>STP-01、05</td><td>112 实测不是缺陷：取消 1 秒内到终态，命令被中断（STP-01 的 end = 0）。子智能体的 STP-05 待重跑</td></tr>
   <tr><td class="id">CD8</td><td>卡死判定只看输出</td><td>工具执行中超过 toolIdleS（600 秒）没有任何更新就取消这一轮；原生沙箱还同时看 CPU</td><td>安静的长命令（sleep、大编译、下载）会被当成卡死结束，与「CLI 在干活就不中断」不一致</td><td>产品规则待定</td><td>STP-04</td><td>待确认</td></tr>
   <tr><td class="id">CD9</td><td>会话 Pod 的出站底线</td><td>会话 Pod 用 allow_all 策略加底线；原生沙箱实测节点 IP、局域网仍能连（沙箱用例 D8），会话 Pod 没测过</td><td>CLI 能访问宿主机和内网服务</td><td>同 D8</td><td>ISO-06</td><td>待确认</td></tr>
@@ -375,7 +375,7 @@
   <tr><td class="id">第一批 L2</td><td><code>bench/agent-tasks/cli-eng</code> 里不带 chaos、slow、fixture、sub 标签的题；实验 <code>experiments/cli-eng.yaml</code></td><td><code>python -m atlas_bench agent run …/cli-eng.yaml --gate</code></td><td>POD-01/02/03/04/06、SES-01、EVT-01～05、PRM-01～06、CAP-01/02/03、STP-01/02、ISO-01～03</td></tr>
   <tr><td class="id">第一批 子智能体</td><td>同一套件里带 sub 标签的题；实验 <code>cli-sub.yaml</code>（被测是原生协调者，子智能体是 CLI）</td><td>同上</td><td>SUB-01～04、STP-05</td></tr>
   <tr><td class="id">第一批 L3</td><td>同一套件里带 chaos 标签的题；实验 <code>cli-chaos.yaml</code>（串行，需要 kubectl）</td><td>只在测试环境跑；故障在每个 trial 结束时恢复</td><td>SES-02、HND-01～04、CRS-01、CRS-02</td></tr>
-  <tr><td class="id">L1</td><td><code>tests/test_cli_known_defects.py</code>（xfail strict，修好后变 XPASS 报错，提醒转为常规用例）</td><td>pytest</td><td>CD3、CD4、CD6、CD10；PRM-08</td></tr>
+  <tr><td class="id">L1</td><td><code>tests/test_cli_takeover.py</code>（CD3、CD4、CD6）、<code>tests/test_cli_runtime.py</code>（CD10、PRM-08）</td><td>pytest</td><td>CD3、CD4、CD6、CD10；PRM-08</td></tr>
   <tr><td class="id">112 实跑</td><td colspan="2">2026-11-10，按人共享版本（迁移 0039）部署后：L2 22 题，<code>var/bench/runs/20261110-011011-cli-eng</code></td><td>全部通过 15 题；已知缺陷如期出现 3 题：CD1（CAP-01）、CD5（ISO-03）、CD10（PRM-03）；PRM-06 撞出 CD10 和新的 CD12；POD-06 撞出 CD13；EVT-04 场景没生效（CLI 没用待办清单）；EVT-05 是评测的误判（建会话带了标题，来源就是 manual），已改评测，待重跑。子智能体、故障集因 DeepSeek 余额不足中断，撞出 CD11</td></tr>
   <tr><td class="id">之后</td><td>—</td><td>—</td><td>需要夹具的 CAP-04～07；长跑的 POD-05、SES-04、STP-04；SES-03、HND-05/06、CRS-03/04、PRM-07、SUB-05、ISO-06；跨用户隔离（要第二个评测用户）</td></tr>
 </table>

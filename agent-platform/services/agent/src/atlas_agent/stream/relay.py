@@ -91,18 +91,28 @@ class StreamEntry:
     thread_seq: int
     type: str
     payload: str
+    source_seq: int | None = None
 
     @classmethod
     def of(cls, event: TraceEvent) -> StreamEntry:
-        return cls(event.seq, event.thread_seq, event.type.value, event.model_dump_json())
+        return cls(
+            event.seq,
+            event.thread_seq,
+            event.type.value,
+            event.model_dump_json(),
+            event.source_seq,
+        )
 
     def fields(self) -> dict[str, str]:
-        return {
+        fields = {
             "seq": str(self.seq),
             "thread_seq": str(self.thread_seq),
             "type": self.type,
             "payload": self.payload,
         }
+        if self.source_seq is not None:
+            fields["source_seq"] = str(self.source_seq)
+        return fields
 
     @staticmethod
     def position(fields: Mapping[str, str]) -> int:
@@ -111,7 +121,9 @@ class StreamEntry:
     @staticmethod
     def parse(fields: Mapping[str, str], thread_id: UUID, entry_id: str) -> TraceEvent | None:
         try:
-            return TraceEvent.model_validate_json(fields["payload"])
+            event = TraceEvent.model_validate_json(fields["payload"])
+            source_seq = fields.get("source_seq")
+            return event.received_at(int(source_seq)) if source_seq else event
         except Exception:
             logger.warning(
                 "会话流跳过损坏事件：thread=%s entry=%s", thread_id, entry_id, exc_info=True

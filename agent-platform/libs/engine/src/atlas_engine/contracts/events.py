@@ -114,6 +114,7 @@ class TraceEvent(BaseModel):
     type: EventType
     depth: int = Field(default=0, ge=0, description="0=主 agent，1=子 agent，前端缩进用")
     data: dict[str, Any] = Field(default_factory=dict)
+    source_seq: int | None = Field(default=None, exclude=True)
 
     @property
     def is_terminal(self) -> bool:
@@ -125,6 +126,9 @@ class TraceEvent(BaseModel):
 
     def stamped(self, thread_seq: int) -> TraceEvent:
         return self.model_copy(update={"thread_seq": thread_seq})
+
+    def received_at(self, source_seq: int | None) -> TraceEvent:
+        return self.model_copy(update={"source_seq": source_seq})
 
     def to_sse(self, *, thread_cursor: bool = False) -> str:
         payload = self.model_dump_json()
@@ -206,6 +210,14 @@ class Thinking:
         self._had_text = False
         self._flushed_at = None
         return out
+
+    def recall(self, event: TraceEvent) -> None:
+        block = int(event.data.get("block") or 0)
+        if event.type is EventType.THINKING_COMPLETED:
+            self._block, self._started, self._had_text = block + 1, None, False
+        elif event.type is EventType.THINKING_DELTA:
+            self._block, self._had_text = block, True
+            self._started = self._started or event.ts
 
     def _flush(self, now: datetime) -> list[tuple[EventType, dict[str, Any]]]:
         if not self._pending:

@@ -9,6 +9,8 @@ from atlas_engine.contracts.messages import StoredMessage
 from atlas_engine.contracts.spec import AgentSpec
 
 if TYPE_CHECKING:
+    from atlas_engine.contracts.events import TraceEvent
+
     from ..db.models import Thread
     from ..providers.knowledge import TurnKnowledge
     from .run_models import RunModels
@@ -28,6 +30,7 @@ class Segment:
     prior_tokens: int = 0
     base_depth: int = 0
     takeover: str | None = None
+    published: tuple[TraceEvent, ...] = ()
     cli_session_id: str | None = None
     cli_bridge_instance: str | None = None
     cli_acked_seq: int = 0

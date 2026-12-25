@@ -132,6 +132,7 @@ class Env:
             start_seq=0,
             base_depth=0,
             takeover=None,
+            published=(),
             cli_session_id=None,
             cli_bridge_instance=None,
             cli_acked_seq=0,
