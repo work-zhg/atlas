@@ -280,9 +280,22 @@ async def test_top_keeps_highest_lines(env: Env, prom: FakePrometheus) -> None:
     # 按名字排：刷新时顺序不变，颜色也就不变
     assert [r[1] for r in out["result"]["rows"][:3]] == ["s6", "s7", "s8"]
     assert out["result"]["truncated"] is False
-    # 线太多：整条整条地截，不会剩半条
-    out = await run(env, ds, dims=[{"field": "__time__"}, {"field": "service"}], limit=300)
-    assert (len(out["result"]["rows"]), out["result"]["truncated"]) == (240, True)
+
+
+async def test_lines_are_not_cut_by_the_chart_limit(env: Env, prom: FakePrometheus) -> None:
+    """一格多宽按看多久自动定，做图的人算不出有几行：图上设的行数不管按时间画的，只有平台的上限管。"""
+    prom.lines = [({"service": f"s{i:02}"}, const(i)) for i in range(50)]
+    ds = await add_dataset(env, prom)
+    by_time = [{"field": "__time__"}, {"field": "service"}]
+    out = (await run(env, ds, dims=by_time, limit=300, top=5))["result"]
+    assert (len(out["rows"]), out["truncated"]) == (5 * 120, False)
+    # 线太多：整条整条地截，不会剩半条，留下的是高的
+    out = (await run(env, ds, dims=by_time))["result"]
+    assert (len(out["rows"]), out["truncated"], out["limit"]) == (5000 // 120 * 120, True, 5000)
+    assert out["rows"][0][1] == "s09"
+    # 不按时间画的照旧
+    out = (await run(env, ds, dims=[{"field": "service"}], limit=10))["result"]
+    assert (len(out["rows"]), out["truncated"]) == (10, True)
 
 
 async def test_current_values_sorted(env: Env, prom: FakePrometheus) -> None:

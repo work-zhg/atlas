@@ -147,6 +147,10 @@ class QueryService:
         system = await self._params()
         defn = await self._readable(caller, q.dataset)
         QueryValidator.check(q, conditions, defn, row_limit=system.row_limit)
+        if defn.source is DatasetSource.PROMQL and any(d.field == defn.time_field for d in q.dims):
+            # ★ 一格多宽按看多久自动定，做图的人算不出有几行：按图上设的行数截，要 5 条线会只剩
+            #   3 条。这里只管平台的上限，想少画几条用 top
+            q = q.model_copy(update={"limit": system.row_limit})
         main = await self._fetch(caller, defn, q, conditions, system, refresh=refresh)
         if compare is not None:
             prev_conds, note = ComparePeriod(compare).shifted(conditions, defn)

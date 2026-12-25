@@ -213,7 +213,8 @@ fi
 
 # ── 3. 服务和页面 ───────────────────────────────────────────────────
 apply_app "$@"
-# 清掉更早的镜像：每个服务留最近两版（退回上一版不用重新下载）
+# 清掉更早的镜像：每个服务留最近两版（退回上一版不用重新下载）。
+# ★ 一次要删几十个时 crictl 默认的 2 秒不够；没清完只提醒，不能让后面的步骤（网关、首次初始化）跟着不做
 keep="$("$(command -v uv || scripts/tool.sh uv)" run --quiet --script scripts/release.py in-use)"
 on_server "crictl images -o json" | KEEP="$keep" python3 -c 'import json, os, sys
 keep = set(os.environ["KEEP"].split())
@@ -221,7 +222,8 @@ for image in json.load(sys.stdin)["images"]:
     names = (image.get("repoTags") or []) + (image.get("repoDigests") or [])
     ours = [n for n in names if n.startswith("ghcr.io/work-zhg/atlas-")]
     if ours and not keep & set(ours):
-        print(image["id"])' | on_server "xargs -r crictl rmi >/dev/null"
+        print(image["id"])' | on_server "xargs -r crictl --timeout 120s rmi >/dev/null" \
+  || echo "★ 旧镜像没清完，下次部署会接着清；磁盘紧的话看 crictl images" >&2
 [ $# -eq 0 ] || exit 0
 # 第一次部署完，Langfuse 要换两样再重启：收回公用账号以后，数据库管理员（它用这个连自己的库）的口令变了；
 # 账号任务给它建了自己的对象存储账号

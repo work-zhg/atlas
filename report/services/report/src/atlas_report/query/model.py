@@ -65,6 +65,7 @@ class StructuredQuery(BaseModel):
     metrics: list[UUID] = Field(default_factory=list)
     filters: list[Condition] = Field(default_factory=list)
     sort: Sort | None = None
+    #: 最多几行；指标库按时间画的不看它，几条线由 top 说
     limit: int = Field(default=1000, ge=1)
     #: 只留第一个指标最高的几条线；只有指标库的数据集支持
     top: int | None = Field(default=None, ge=1, le=50)
