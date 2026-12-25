@@ -11,6 +11,8 @@ import type { DataType, MetricProps, NumberFormat } from "@/lib/types";
 
 import { Seg } from "./StyleControls";
 
+const SAMPLE: Record<DataType, number> = { integer: 35788316, decimal: 35788316.1, percent: 0.2923, bytes: 201326592 };
+
 export function MetricFormats({
   metrics,
   props,
@@ -44,7 +46,7 @@ export function MetricFormats({
               <b>{p.label || m.name}</b>
               <span className="rp-xs rp-muted">{TYPE_TEXT[m.data_type]}</span>
               <span className="rp-xs rp-muted" style={{ marginLeft: "auto" }}>
-                {p.fmt || p.label ? "已改" : "默认"} · 例：{formatValue(m.data_type === "percent" ? 0.2923 : 35788316.1, fmt)}
+                {p.fmt || p.label ? "已改" : "默认"} · 例：{formatValue(SAMPLE[m.data_type], fmt)}
               </span>
             </span>
           ),
@@ -55,8 +57,8 @@ export function MetricFormats({
               <span className="k">类型</span>
               <Seg
                 value={fmt.type}
-                options={[["number", "数字"], ["percent", "百分比"]]}
-                onChange={(v) => setFmt(v === "percent" ? { type: v, dec: 1 } : { type: v, unit: "auto", dec: 2, sep: true })}
+                options={[["number", "数字"], ["percent", "百分比"], ["bytes", "容量"]]}
+                onChange={(v) => setFmt(v === "number" ? { type: v, unit: "auto", dec: 2, sep: true } : { type: v, dec: 1 })}
               />
               {fmt.type === "number" && (
                 <>

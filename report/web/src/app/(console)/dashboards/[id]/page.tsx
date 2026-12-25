@@ -4,6 +4,7 @@
  * 看一个看板（概要设计 §7）：最上面一排筛选器对所有图生效；每张图各取一次数，取不到的说一句原因。
  *
  * ★ 没有编辑权的人「编辑」换成「复制一份」：连同图表拷到自己名下（草稿），之后和原看板没关系。
+ * ★ 系统预置的看板（主机与容器）页面上不能改，想改的复制一份。数从指标库来的图每 30 秒自动刷新。
  * ★ 导出：数据（每张图一个工作表）在服务端按你的筛选和权限出；PDF 用浏览器打印（数已经按你的权限画好）。
  */
 import { usePathParams } from "@atlas/site";
@@ -16,7 +17,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { ChartBody, preloadCharts } from "@/components/ChartBody";
-import { ChartCard, useChartData } from "@/components/ChartCard";
+import { ChartCard, isLive, useChartData } from "@/components/ChartCard";
 import { FailureView } from "@/components/common";
 import { FilterBar, defaultValues, type FilterValues } from "@/components/FilterBar";
 import { api } from "@/lib/api";
@@ -67,6 +68,7 @@ export default function DashboardPage() {
                 board={board.style}
                 filters={values}
                 nonce={nonce}
+                live={isLive(board, c)}
                 style={{ gridColumn: `span ${c.width}` }}
                 actions={
                   <Tooltip title="放大">
@@ -93,7 +95,7 @@ export default function DashboardPage() {
 }
 
 function BigChart({ board, chart, values }: { board: Dashboard; chart: Chart; values: FilterValues }) {
-  const { main, spark } = useChartData(board.dashboard_uuid, chart, values, 0);
+  const { main, spark } = useChartData(board.dashboard_uuid, chart, values, 0, isLive(board, chart));
   const out = main.data;
   if (!out) return <Spin />;
   if (!out.ok) return <FailureView failure={out.failure} />;
@@ -107,6 +109,7 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
+  const live = board.charts.some((c) => isLive(board, c));
   const reload = async () => {
     await qc.invalidateQueries({ queryKey: ["dashboard", board.dashboard_uuid] });
     await qc.invalidateQueries({ queryKey: ["dashboards"] });
@@ -188,14 +191,21 @@ function Head({ board, values, onRefresh }: { board: Dashboard; values: FilterVa
               </button>
             </Tooltip>
             {board.status === "draft" && <span className="rp-pill" data-tone="warn">草稿</span>}
+            {board.preset && <span className="rp-pill">系统预置</span>}
           </>
         }
         sub={
           <span className="rp-row" style={{ gap: 6 }}>
-            <PersonAvatar name={board.owner_name} size={18} />
-            {board.owner_name}
-            <span>·</span>
-            <span title={board.updated_at}>更新于 {relTime(board.updated_at)}</span>
+            {!board.preset && (
+              <>
+                <PersonAvatar name={board.owner_name} size={18} />
+                {board.owner_name}
+                <span>·</span>
+                <span title={board.updated_at}>更新于 {relTime(board.updated_at)}</span>
+              </>
+            )}
+            {live && !board.preset && <span>·</span>}
+            {live && <span>每 30 秒自动刷新</span>}
           </span>
         }
         extra={

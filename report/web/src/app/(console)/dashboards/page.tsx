@@ -118,6 +118,7 @@ export default function DashboardsList() {
                     <span className="rp-row" style={{ gap: 8 }}>
                       <b style={{ fontWeight: 600 }}>{d.name}</b>
                       {d.status === "draft" && <span className="rp-pill" data-tone="warn">草稿</span>}
+                      {d.preset && <span className="rp-pill">系统预置</span>}
                     </span>
                     {d.description && <div className="rp-xs rp-muted rp-ellipsis">{d.description}</div>}
                   </div>
@@ -128,12 +129,15 @@ export default function DashboardsList() {
               {
                 title: "负责人",
                 width: 160,
-                render: (_, d) => (
-                  <span className="rp-row" style={{ gap: 6 }}>
-                    <PersonAvatar name={d.owner_name} size={20} />
-                    {d.owner_name}
-                  </span>
-                ),
+                render: (_, d) =>
+                  d.preset ? (
+                    <span className="rp-muted">—</span>
+                  ) : (
+                    <span className="rp-row" style={{ gap: 6 }}>
+                      <PersonAvatar name={d.owner_name} size={20} />
+                      {d.owner_name}
+                    </span>
+                  ),
               },
               {
                 title: "更新时间",

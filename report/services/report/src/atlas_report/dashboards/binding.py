@@ -1,6 +1,7 @@
 """FilterBinding：把看板当前的筛选值变成一张图的条件（c4-model/report/code-dashboards.html）。
 
-    时间   作用在这张图数据集的时间字段上；按月更新的数据集只认按月的筛选、按日的只认按日的，
+    时间   作用在这张图数据集的时间字段上；按月更新的数据集只认按月的筛选、按日的只认按日的、
+           指标库的只认选到分钟的，
            粒度对不上的图不受影响
     维度   默认按字段编码自动关联：数据集有这个字段就加条件，没有的不受影响（标题旁提示）；
            筛选器属性里可以逐张改成别的字段（links[图] = 字段编码），或者不关联（links[图] = null）
@@ -11,16 +12,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, TypedDict
 
-from ..datasets import DatasetDef, FieldKind
+from ..datasets import DatasetDef, FieldKind, TimeGrain
 from ..query import Condition
 from .model import BoardFilter, FilterKind
 
 __all__ = ["Binding", "FilterBinding", "SkippedFilter", "time_range"]
 
-#: 时间筛选的常用范围（按月 / 按日）
+#: 时间筛选的常用范围（按月 / 按日 / 选到分钟）
 MONTH_PRESETS = {
     "ytd": "今年",
     "l12": "近 12 个月",
@@ -38,6 +39,19 @@ DAY_PRESETS = {
     "td": "今天",
     "all": "全部",
 }
+MINUTE_PRESETS = {
+    "1h": "最近 1 小时",
+    "24h": "最近 24 小时",
+    "7d": "最近 7 天",
+    "15d": "最近 15 天",
+}
+_SPANS = {
+    "1h": timedelta(hours=1),
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+    "15d": timedelta(days=15),
+}
+_GRAIN_TEXT = {TimeGrain.MINUTE: "分钟", TimeGrain.DAY: "日", TimeGrain.MONTH: "月"}
 
 
 def _month_start(d: date, add: int = 0) -> date:
@@ -57,10 +71,27 @@ def _parse_point(text: str, *, end: bool, grain: str) -> date:
     return _month_start(d) if grain == "month" else d
 
 
-def time_range(grain: str, value: Any, today: date) -> tuple[date, date] | None:
-    """→ [起, 止)；None = 不限（全部）。value 是常用范围的 id，或 {from, to}（含两端）。"""
+def _span(value: Any, now: datetime) -> tuple[datetime, datetime] | None:
+    """选到分钟的：最近多久，或 {from, to}（2026-12-25T10:30，平台时区；含「止」那一分钟）。"""
+    if isinstance(value, dict):
+        if not value.get("from"):
+            return None
+        start = datetime.fromisoformat(str(value["from"])[:16])
+        stop = datetime.fromisoformat(str(value["to"])[:16]) if value.get("to") else None
+        end = stop.replace(tzinfo=now.tzinfo) + timedelta(minutes=1) if stop else now
+        return start.replace(tzinfo=now.tzinfo), end
+    span = _SPANS.get(str(value))
+    return (now - span, now) if span else None
+
+
+def time_range(grain: str, value: Any, now: datetime) -> tuple[date, date] | None:
+    """→ [起, 止)；None = 不限（全部）。value 是常用范围的 id，或 {from, to}（含两端）。
+    now：平台时区的现在；「今年」「近 7 天」按它的日期算。"""
+    if grain == TimeGrain.MINUTE:
+        return _span(value, now)
     if value is None or value == "all":
         return None
+    today = now.date()
     if isinstance(value, dict):
         start = value.get("from")
         stop = value.get("to")
@@ -124,7 +155,7 @@ class FilterBinding:
         values: dict[str, Any],
         chart_key: str | None,
         defn: DatasetDef,
-        today: date,
+        now: datetime,
     ) -> Binding:
         """chart_key：已保存的图的 chart_uuid（逐张改的关联按它查）；编辑器里没保存的新图为空，
         按自动关联。"""
@@ -148,7 +179,7 @@ class FilterBinding:
                     )
                     continue
                 if target is None and defn.time_grain and defn.time_grain != grain:
-                    text = "日" if defn.time_grain == "day" else "月"
+                    text = _GRAIN_TEXT[defn.time_grain]
                     out.skipped.append(
                         {
                             "filter": fid,
@@ -157,7 +188,7 @@ class FilterBinding:
                         }
                     )
                     continue
-                rng = time_range(grain, value, today)
+                rng = time_range(grain, value, now)
                 if rng is not None:
                     out.conditions.append(
                         Condition(

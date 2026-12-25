@@ -1,6 +1,6 @@
 """ConnectionTester：测试连接（c4-model/report/code-connections.html）。
 
-    地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写
+    地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写（指标库没有后两样）
 
 前三步不过就失败；账号能写只在报告里提醒（企业可能只有这一个账号），不拦。平台登记的连接也走这一遍，
 只是不查地址（trusted）。
@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TypedDict
+from typing import Any, TypedDict
 
-from .dialects import DbError, DbErrorKind, Dialect
+from .dialects import DbError, DbErrorKind, Driver
 from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
 from .model import ConnectionSpec
 
@@ -74,7 +74,7 @@ class ConnectionTester:
 
     async def test(
         self,
-        dialect: Dialect,
+        driver: Driver[Any],
         spec: ConnectionSpec,
         password: str,
         *,
@@ -93,16 +93,20 @@ class ConnectionTester:
         except UnresolvableAddress as exc:
             return TestReport(False, failure=TestFailure.UNREACHABLE, message=str(exc))
         try:
-            async with await dialect.connect(ip, spec, password, timeout=TEST_TIMEOUT_S) as s:
-                version = await dialect.version(s)
-                tables = await dialect.tables(s, spec)
-                writable = await dialect.can_write(s, spec)
+            async with await driver.connect(ip, spec, password, timeout=TEST_TIMEOUT_S) as s:
+                seen = await driver.probe(s, spec)
         except DbError as exc:
             failure = _KIND_TO_FAILURE.get(exc.kind, TestFailure.FAILED)
             return TestReport(False, failure=failure, message=exc.message)
-        message = f"连接正常 · {version} · {len(tables)} 张表"
-        if writable:
+        message = f"连接正常 · {seen.version}"
+        if seen.tables is not None:
+            message += f" · {seen.tables} 张表"
+        if seen.writable:
             message += "。这个账号能写数据，建议换只读账号"
         return TestReport(
-            True, version=version, tables=len(tables), writable=writable, message=message
+            True,
+            version=seen.version,
+            tables=seen.tables,
+            writable=seen.writable,
+            message=message,
         )

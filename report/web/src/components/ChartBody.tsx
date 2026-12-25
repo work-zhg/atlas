@@ -6,8 +6,7 @@
  *
  * ★ 图表库体积大：第一次需要时才 import()，之后复用。
  */
-import { DataTable, LOCAL_PAGING } from "@atlas/ui";
-import {  } from "antd";
+import { DataTable, Icon, LOCAL_PAGING } from "@atlas/ui";
 import { Component, memo, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 
 import { EMPTY_TEXT, plotConfig } from "@/lib/charts";
@@ -110,7 +109,7 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-/** 指标卡：一个关键数字；可以和去年同期或上一段时间比，带迷你趋势 */
+/** 指标卡：一个关键数字；可以和去年同期或上一段时间比，带迷你趋势。过了参考线数字变红，并写明过了哪条 */
 function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryResult; spark: QueryResult | null }) {
   const col = result.columns.find((c) => c.kind === "metric");
   const idx = col ? result.columns.indexOf(col) : -1;
@@ -142,36 +141,56 @@ function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryRe
       </>
     );
   }
+  const refs = [...(view.options?.refs ?? [])].sort((a, b) => a.value - b.value);
+  const over = typeof value === "number" ? refs.filter((r) => value > r.value).at(-1) : undefined;
   return (
     <div className="rp-kpi">
-      <span className="v">{formatValue(value, look.fmt)}</span>
+      {/* 参考线的说明和数字同一行：不然这张卡片比旁边的高一截 */}
+      <div className="rp-row rp-wrap" style={{ alignItems: "baseline", columnGap: 8, rowGap: 0 }}>
+        <span className="v" style={over ? { color: "var(--danger)" } : undefined}>
+          {formatValue(value, look.fmt)}
+        </span>
+        {over ? (
+          <span className="d" style={{ color: "var(--danger)" }}>
+            <Icon name="warn" size={13} /> 超过{over.label}
+          </span>
+        ) : (
+          refs[0] && <span className="d rp-muted">{refs[0].label}</span>
+        )}
+      </div>
       {delta && <span className="d">{delta}</span>}
       {view.options?.spark && spark && spark.rows.length > 1 && <Spark result={spark} />}
     </div>
   );
 }
 
+/** 没有数的地方断开，不当成 0 */
 function Spark({ result }: { result: QueryResult }) {
-  const values = result.rows.map((r) => (typeof r[1] === "number" ? (r[1] as number) : 0));
+  const values = result.rows.map((r) => (typeof r[1] === "number" ? r[1] : null));
+  const known = values.filter((v) => v !== null);
+  if (known.length < 2) return null;
   const w = 180;
   const h = 30;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pts = values.map((v, i) => [
-    (i / (values.length - 1)) * (w - 6) + 3,
-    h - 3 - ((v - min) / span) * (h - 6),
-  ]);
-  const last = pts[pts.length - 1]!;
+  const min = Math.min(...known);
+  const span = Math.max(...known) - min || 1;
+  const lines: [number, number][][] = [[]];
+  values.forEach((v, i) => {
+    if (v === null) lines.push([]);
+    else lines[lines.length - 1]!.push([(i / (values.length - 1)) * (w - 6) + 3, h - 3 - ((v - min) / span) * (h - 6)]);
+  });
+  const last = lines.filter((l) => l.length > 0).at(-1)!.at(-1)!;
   return (
     <svg className="rp-spark" width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" height={h} aria-hidden>
-      <polyline
-        points={pts.map((p) => p.join(",")).join(" ")}
-        fill="none"
-        stroke="#94a3b8"
-        strokeWidth={1.5}
-        vectorEffect="non-scaling-stroke"
-      />
+      {lines.map((l, i) => (
+        <polyline
+          key={i}
+          points={l.map((p) => p.join(",")).join(" ")}
+          fill="none"
+          stroke="#94a3b8"
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
       <circle cx={last[0]} cy={last[1]} r={3} fill="var(--primary)" />
     </svg>
   );

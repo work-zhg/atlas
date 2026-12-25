@@ -31,12 +31,23 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 
 import { preloadCharts } from "@/components/ChartBody";
-import { ChartCard } from "@/components/ChartCard";
+import { ChartCard, isLive } from "@/components/ChartCard";
 import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/components/FilterBar";
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
 import { api } from "@/lib/api";
 import { useDashboard, useDashboardSummary, useTimePresets } from "@/lib/hooks";
-import { asDashboard, type BoardFilter, type BoardStyle, type CardStyle, type Chart, type Dashboard } from "@/lib/types";
+import {
+  asDashboard,
+  type BoardFilter,
+  type BoardStyle,
+  type CardStyle,
+  type Chart,
+  type Dashboard,
+  type TimeGrain,
+} from "@/lib/types";
+
+/** 时间筛选刚加上时选哪个范围 */
+const DEFAULT_RANGE: Record<TimeGrain, string> = { month: "ytd", day: "l14", minute: "1h" };
 
 interface Draft {
   name: string;
@@ -215,13 +226,14 @@ export default function EditDashboardPage() {
     const field = allFields.find((f) => f.code === arg);
     const f: BoardFilter =
       kind === "time"
-        ? { filter_uuid: fid, kind, title: arg === "day" ? "日期" : "时间", field_code: null, props: { grain: arg as "day" | "month", default: arg === "day" ? "l14" : "ytd" }, links: {} }
+        ? { filter_uuid: fid, kind, title: arg === "day" ? "日期" : "时间", field_code: null, props: { grain: arg as TimeGrain, default: DEFAULT_RANGE[arg as TimeGrain] }, links: {} }
         : { filter_uuid: fid, kind, title: field?.label ?? arg, field_code: arg, props: { mode: "multi", allow_all: true, default: [] }, links: {} };
     edit((d) => ({ ...d, filters: [...d.filters, { ...f, unsaved: true }] }));
     setSel({ kind: "filter", id: fid });
   };
 
   const gap = draft.style.gap ?? 14;
+  const hasLive = draft.charts.some((c) => isLive(board, c));
   return (
     <div style={{ display: "flex", height: "100%" }}>
       <div style={{ flex: 1, minWidth: 0, overflow: "auto", background: draft.style.bg ?? "var(--bg)" }} onClick={() => setSel({ kind: "board" })}>
@@ -284,6 +296,7 @@ export default function EditDashboardPage() {
                     items: [
                       { key: "time:month", label: "时间（按月的数据）" },
                       { key: "time:day", label: "时间（按日的数据）" },
+                      ...(hasLive ? [{ key: "time:minute", label: "时间（到分钟，指标库的数据）" }] : []),
                       ...(allFields.length ? [{ type: "divider" as const }] : []),
                       ...allFields.map((f) => ({ key: `dimension:${f.code}`, label: `${f.label}（${f.code}）` })),
                     ],
@@ -310,6 +323,7 @@ export default function EditDashboardPage() {
                   board={draft.style}
                   filters={defaults}
                   nonce={0}
+                  live={isLive(board, c)}
                   style={{ gridColumn: `span ${c.width}`, cursor: "default" }}
                   data-editing="1"
                   data-sel={sel.kind === "card" && sel.id === c.chart_uuid ? "1" : undefined}
@@ -569,7 +583,11 @@ function FilterProps({
         {filter.kind === "time" ? (
           <>
             <span className="k">粒度</span>
-            <Seg value={grain} options={[["month", "按月"], ["day", "按日"]]} onChange={(v) => setProps({ grain: v, default: v === "day" ? "l14" : "ytd", presets: undefined })} />
+            <Seg
+              value={grain}
+              options={[["month", "按月"], ["day", "按日"], ["minute", "到分钟"]]}
+              onChange={(v) => setProps({ grain: v, default: DEFAULT_RANGE[v], presets: undefined })}
+            />
             <span className="k">常用范围</span>
             <Checkbox.Group
               value={p.presets?.length ? p.presets : list.map((x) => x.id)}

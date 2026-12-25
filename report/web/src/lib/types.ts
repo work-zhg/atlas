@@ -2,7 +2,15 @@
  * 接口的返回形状：由后端生成（@atlas/api-types），这里只起页面上用的名字。
  * 只有「怎么画」归前端定（图的画法、看板样式、筛选器的显示方式）：后端原样存取，形状写在这里。
  */
-import type { BoardFilterOut, ChartDataOut, ChartFailedOut, ChartOut, DashboardOut, DimRef } from "@atlas/api-types/report";
+import type {
+  BoardFilterOut,
+  ChartDataOut,
+  ChartFailedOut,
+  ChartOut,
+  DashboardOut,
+  DimRef,
+  TimeGrain,
+} from "@atlas/api-types/report";
 
 export type {
   ConnectionOut as Connection,
@@ -25,8 +33,10 @@ export type {
   UsageRow as Usage,
   Condition,
   QueryFailureOut as Failure,
+  PromqlOut,
   QueryResult,
   ResultColumn,
+  Rollup,
   SkippedFilter as Skipped,
   StructuredQuery,
   DashboardBriefOut as DashboardBrief,
@@ -56,7 +66,7 @@ export type ChartType =
 
 /** 一个指标在这张图里的显示名和格式（不设就按数据类型的默认格式） */
 export type NumberFormat = {
-  type: "number" | "percent";
+  type: "number" | "percent" | "bytes";
   unit?: "none" | "auto" | "k" | "w" | "yi";
   dec?: number;
   sep?: boolean;
@@ -77,6 +87,9 @@ export type TitleStyle = {
   weight?: number;
 };
 
+/** 参考线：折线图上画一条横线，指标卡上是超过就变红的那个数 */
+export type RefLine = { value: number; label: string };
+
 export type ChartViewSpec = {
   type: ChartType;
   options?: {
@@ -85,6 +98,7 @@ export type ChartViewSpec = {
     spark?: boolean;
     upBad?: boolean;
     legend?: "top" | "bottom" | "none";
+    refs?: RefLine[];
   };
   metric_props?: Record<string, MetricProps>;
 };
@@ -92,7 +106,7 @@ export type ChartViewSpec = {
 export type CardStyle = TitleStyle & { bg?: string };
 
 export type FilterProps = {
-  grain?: "month" | "day";
+  grain?: TimeGrain;
   default?: unknown;
   mode?: "single" | "multi";
   allow_all?: boolean;

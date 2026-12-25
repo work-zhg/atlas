@@ -36,9 +36,11 @@ import type {
   ChartType,
   ChartViewSpec,
   Condition,
+  DataType,
   Dataset,
   Grain,
   MetricProps,
+  RefLine,
   StructuredQuery,
 } from "@/lib/types";
 
@@ -51,6 +53,8 @@ interface Draft {
   filters: Condition[];
   sort: { by: string; dir: "asc" | "desc" } | null;
   limit: number;
+  /** 只看值最高的几条线、几个分类（指标库的数据集） */
+  top: number | null;
   title: string;
   options: NonNullable<ChartViewSpec["options"]>;
   metricProps: Record<string, MetricProps>;
@@ -90,6 +94,7 @@ function draftOf(chart: Chart | undefined, dataset: string | null): Draft {
       filters: [],
       sort: null,
       limit: 1000,
+      top: null,
       title: "",
       options: {},
       metricProps: {},
@@ -108,6 +113,7 @@ function draftOf(chart: Chart | undefined, dataset: string | null): Draft {
     filters: q.filters ?? [],
     sort: q.sort,
     limit: q.limit,
+    top: q.top,
     title: chart.title,
     options: chart.view.options ?? {},
     metricProps: chart.view.metric_props ?? {},
@@ -129,12 +135,14 @@ function queryOf(d: Draft, ds: Dataset | undefined): StructuredQuery | null {
     dataset: d.dataset,
     dims: parts.dims.map((f) => ({
       field: f,
-      grain: timeFields.has(f) ? (d.grains[f] ?? (ds?.time_grain === "day" ? "day" : "month")) : null,
+      // 指标库的一格多宽按看多久自动定，没有粒度可选
+      grain: timeFields.has(f) && ds?.source === "table" ? (d.grains[f] ?? (ds.time_grain === "day" ? "day" : "month")) : null,
     })),
     metrics: parts.metrics,
     filters: d.filters.filter((c) => c.values.length),
     sort: sortOk ? d.sort : null,
     limit: d.limit,
+    top: ds?.source === "promql" ? d.top : null,
   };
 }
 
@@ -257,7 +265,7 @@ export default function ChartEditorPage() {
   const fakeChart: Chart = {
     chart_uuid: params.chart,
     title: draft.title || autoTitle,
-    query: query ?? { dataset: "", dims: [], metrics: [], filters: [], sort: null, limit: 1000 },
+    query: query ?? { dataset: "", dims: [], metrics: [], filters: [], sort: null, limit: 1000, top: null },
     view: viewSpec!,
     width: draft.width,
     height: draft.height,
@@ -285,7 +293,7 @@ export default function ChartEditorPage() {
           draft={draft}
           ds={ds}
           onDataset={(id) =>
-            set({ dataset: id, slots: {}, pool: { dims: [], metrics: [] }, filters: [], sort: null, metricProps: {}, grains: {} })
+            set({ dataset: id, slots: {}, pool: { dims: [], metrics: [] }, filters: [], sort: null, top: null, metricProps: {}, grains: {} })
           }
         />
         <SlotsColumn draft={draft} ds={ds} setSlots={setSlots} removeFrom={removeFrom} set={set} />
@@ -382,7 +390,7 @@ function FieldsColumn({
       {ds && (
         <div className="rp-xs rp-muted" style={{ margin: "6px 0 10px" }}>
           <span className="rp-pill">{ds.visibility === "public" ? "公开" : "私有"}</span> {ds.conn_name} ·{" "}
-          <span className="rp-mono">{ds.table}</span>
+          <span className="rp-mono">{ds.source === "promql" ? "PromQL" : ds.table}</span>
         </div>
       )}
       <Input size="small" allowClear placeholder="搜字段、指标" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -398,7 +406,7 @@ function FieldsColumn({
         >
           <FieldType kind={f.kind} />
           {f.label}
-          {f.kind === "time" && <span className="t">{ds?.time_grain === "day" ? "按日" : "按月"}</span>}
+          {f.kind === "time" && ds?.source === "table" && <span className="t">{ds.time_grain === "day" ? "按日" : "按月"}</span>}
           {f.missing && <span className="t rp-bad">字段已变</span>}
         </div>
       ))}
@@ -491,7 +499,7 @@ function SlotsColumn({
               {s.min > 0 && <span style={{ color: "var(--danger)" }}>*</span>}
             </div>
             {rows.map((v, i) => {
-              const isTime = !!v && ds?.fields.find((f) => f.code === v)?.kind === "time";
+              const isTime = !!v && ds?.source === "table" && ds.fields.find((f) => f.code === v)?.kind === "time";
               const grains: Grain[] = ds?.time_grain === "month" && v === ds?.time_field ? ["month", "quarter", "year"] : ["day", "week", "month", "quarter", "year"];
               return (
                 <div key={`${v}-${i}`} className="rp-row" style={{ marginTop: i ? 6 : 0 }}>
@@ -567,6 +575,13 @@ function SlotsColumn({
         <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
         <span className="rp-sm">行</span>
       </div>
+      {ds?.source === "promql" && (
+        <div className="rp-row" style={{ marginTop: 8 }}>
+          <span className="rp-sm">只看最高的</span>
+          <InputNumber size="small" min={1} max={50} value={draft.top} placeholder="全部" onChange={(v) => set({ top: v })} />
+          <span className="rp-sm">个</span>
+        </div>
+      )}
     </section>
   );
 }
@@ -628,7 +643,7 @@ function PropsColumn({
   ds: Dataset | undefined;
   set: (p: Partial<Draft>) => void;
   changeType: (t: ChartType) => void;
-  metrics: { metric_uuid: string; name: string; data_type: "integer" | "decimal" | "percent" }[];
+  metrics: { metric_uuid: string; name: string; data_type: DataType }[];
 }) {
   const cs = draft.cardStyle;
   const setCs = (patch: Partial<CardStyle>) => {
@@ -700,6 +715,9 @@ function PropsColumn({
           </div>
         </>
       )}
+      {(draft.type === "Line" || draft.type === "Kpi") && metrics[0] && (
+        <RefLineProps type={metrics[0].data_type} value={opt.refs ?? []} onChange={(refs) => setOpt({ refs: refs.length ? refs : undefined })} />
+      )}
       {metrics.length > 0 && (
         <>
           <div className="rp-sec-title" style={{ marginTop: 18 }}>数值格式</div>
@@ -707,5 +725,44 @@ function PropsColumn({
         </>
       )}
     </section>
+  );
+}
+
+/** 存的是原始的数，填的时候按人习惯的单位：0.9 填 90 %，字节填 GB */
+const REF_UNIT: Record<DataType, [number, string]> = {
+  integer: [1, ""],
+  decimal: [1, ""],
+  percent: [0.01, "%"],
+  bytes: [1024 ** 3, "GB"],
+};
+
+/** 参考线：折线图上一条横线；指标卡的数超过它就变红 */
+function RefLineProps({ type, value, onChange }: { type: DataType; value: RefLine[]; onChange: (v: RefLine[]) => void }) {
+  const [scale, unit] = REF_UNIT[type];
+  const put = (i: number, patch: Partial<RefLine>) => onChange(value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <>
+      <div className="rp-sec-title" style={{ marginTop: 18 }}>参考线</div>
+      {value.map((r, i) => (
+        <div key={i} className="rp-row" style={{ marginBottom: 6 }}>
+          <InputNumber
+            size="small"
+            style={{ width: 96 }}
+            aria-label="参考线的值"
+            suffix={unit || undefined}
+            // 0.07 ÷ 0.01 这样的除法会多出一串小数
+            value={Number((r.value / scale).toFixed(6))}
+            onChange={(v) => v !== null && put(i, { value: Number((v * scale).toPrecision(12)) })}
+          />
+          <Input size="small" maxLength={30} aria-label="参考线的名称" value={r.label} onChange={(e) => put(i, { label: e.target.value })} />
+          <Button size="small" type="text" icon={<Icon name="x" size={13} />} aria-label="移除" onClick={() => onChange(value.filter((_, j) => j !== i))} />
+        </div>
+      ))}
+      {value.length < 3 && (
+        <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onChange([...value, { value: type === "percent" ? 0.8 : scale, label: "参考线" }])}>
+          ＋ 添加参考线
+        </Button>
+      )}
+    </>
   );
 }

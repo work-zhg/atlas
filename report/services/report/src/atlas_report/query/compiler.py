@@ -127,7 +127,7 @@ class SqlCompiler:
         metric_exprs: list[tuple[str, UUID | None, DataType, MetricExpr]] = []
         for m in q.metrics:
             md = defn.metrics[m]
-            assert md.expr is not None
+            assert isinstance(md.expr, MetricExpr)
             metric_exprs.append((md.name, m, md.data_type, md.expr))
         for name, expr in extra_metrics:
             metric_exprs.append((name, None, DataType.DECIMAL, expr))

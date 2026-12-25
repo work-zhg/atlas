@@ -63,14 +63,16 @@
 
   
   <h1>报表平台设计：只读地从分析库取数，口径和权限只放在数据集上</h1>
-  <p class="lead">一句话：<b>报表平台是一个只读的展示系统。平台自己的数据由平台登记好连接，企业直接用；企业自己的库按类型添加（PostgreSQL、Doris、StarRocks）。报表平台只登记连接、只读取数，不知道库里的数据是谁写的；管理员把一张表定义成数据集（字段含义、指标表达式、公开或私有），业务人员在数据集上选维度和指标拼图表、排看板。看板和图表不单独授权，每张图出不出数只看数据集：公开的本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，每个企业的分析库、数据集、看板完全隔开。</b></p>
-  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办。业务上的规则（五个对象、12 种图、权限表、分期）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>。图上的都已经实现，类名、表名和代码里的一样。</p>
+  <p class="lead">一句话：<b>报表平台是一个只读的展示系统。平台自己的数据由平台登记好连接，企业直接用；企业自己的库按类型添加（PostgreSQL、Doris、StarRocks、Prometheus）。报表平台只登记连接、只读取数，不知道库里的数据是谁写的；管理员把一张表定义成数据集（字段含义、指标表达式、公开或私有），业务人员在数据集上选维度和指标拼图表、排看板。看板和图表不单独授权，每张图出不出数只看数据集：公开的本企业人人能看，私有的接用户中心的数据权限。报表平台按企业分开，每个企业的分析库、数据集、看板完全隔开。</b></p>
+  <p>这一页是 C4 图的总入口，讲各部分怎么配合：报表服务分成哪几块、怎么按企业分开、公开和私有怎么判、一次取数怎么走、指标表达式怎么变成 SQL、看板筛选怎么落到每张图、怎样不把企业的库压垮、表结构变了怎么办、指标库的曲线怎么来。业务上的规则（五个对象、12 种图、权限表、分期）见 <a href="../../agent-platform/doc/design/report-design.html" target="_blank" rel="noopener">概要设计 report-design.html</a>，界面见 <a href="../../agent-platform/doc/prototype/report.html" target="_blank" rel="noopener">原型 report.html</a>。图上的都已经实现，类名、表名和代码里的一样。</p>
 
   <h2>先认识几个词</h2>
   <table>
     <thead><tr><th style="width: 14%">词</th><th style="width: 52%">意思</th><th>例子</th></tr></thead>
     <tbody>
       <tr><td>分析库</td><td>一个数据库连接：类型、地址、库、只读账号、取数限制。报表平台只读它，不知道里面的数据是谁写的。</td><td>平台数据（StarRocks）、经营分析库（PostgreSQL）、生产数仓（Doris）。</td></tr>
+      <tr><td>指标库（Prometheus）</td><td>一种分析库，但没有表：每 30 秒记一次「某个东西现在是多少」，用 PromQL 查，不是 SQL。</td><td>平台监控：每个容器用了多少内存，保留 15 天。</td></tr>
+      <tr><td>汇总方式</td><td>指标库的指标除了一句 PromQL，还要说几个数合成一个时取哪个：最大、平均还是求和。</td><td>内存使用率取最大：3 个副本 50%、60%、92%，显示 92%。</td></tr>
       <tr><td>平台提供的连接</td><td>数据平台在开通企业时登记的分析库。企业能用它建数据集，看不到地址、账号和密码，改不了、删不掉。</td><td>「平台数据」：里面有模型用量日汇总。</td></tr>
       <tr><td>企业作用域</td><td>请求头里的企业和用户中心核对过以后进入的上下文；之后所有表的查询自动带上企业条件，写入自动填企业。</td><td>李娜的请求进入「北辰制造」，查不到别的企业的看板和分析库。</td></tr>
       <tr><td>数据对象</td><td>用户中心里一条可以授权的数据。私有数据集在用户中心登记成「报表数据集」这一类的一个数据对象，谁能看就授在它上面。</td><td>报表数据集 · 人力成本：授给角色「管理层」。</td></tr>
@@ -86,7 +88,7 @@
 
   <h2>原理 1　报表服务分成五块，依赖只往下走</h2>
   <p>报表服务前面是三个按功能分的接口：管理接口（分析库、数据集、看板的增删改）、取数接口（每张图取一次数）、运营接口（企业开通和关闭、平台提供的连接、系统参数）。后面按领域分成五块：<b>看板</b>管排版和筛选，<b>取数</b>把结构化查询变成 SQL 去取数，<b>数据集</b>管口径和谁能看，<b>分析库</b>管连接和在库上只读执行，<b>身份与权限</b>回答「是谁、能做什么、能看哪些数」。</p>
-  <p>依赖只往一个方向：看板 → 取数 → 数据集 → 分析库。每一层只认下一层给的东西：看板存结构化查询，不碰 SQL；取数只认数据集的定义，不认识看板；数据集只认分析库给的表结构。所以改口径只动数据集，加一种库只在分析库里加一个方言。反过来要问的两件事——「哪些图用到了这个字段」「这个库还有没有数据集在用」——一个由入口分别问数据集和看板再合起来，一个用扩展点让数据集实现，都不引入反向依赖。</p>
+  <p>依赖只往一个方向：看板 → 取数 → 数据集 → 分析库。每一层只认下一层给的东西：看板存结构化查询，不碰 SQL；取数只认数据集的定义，不认识看板；数据集只认分析库给的表结构。所以改口径只动数据集，加一种库只在分析库里加一个实现。反过来要问的两件事——「哪些图用到了这个字段」「这个库还有没有数据集在用」——一个由入口分别问数据集和看板再合起来，一个用扩展点让数据集实现，都不引入反向依赖。</p>
   <svg viewBox="0 0 1100 470" width="1100">
 <rect class="node" x="20" y="50" width="190" height="64" rx="8"/>
 <text class="t-name" x="115" y="76">浏览器（report-ui）</text>
@@ -309,6 +311,20 @@
 </svg>
   <p class="muted" style="color:#888;font-size:13px">图 8　从库里改表到图表主人改图。宁可空着，也不画一张少了一部分数的图。</p>
 
+  <h2>原理 9　指标库的曲线：同一套图，换一种查法</h2>
+  <p>指标库 Prometheus 每 30 秒记一次数，要看的是「内存这一小时怎么变」。看板、图表编辑器、权限、缓存、排队都和关系库共用，只有两处不同：数据集里的指标是一句 PromQL 加汇总方式；取数第 ③ 步生成的是 PromQL，不是 SQL。</p>
+  <p>15 天有 43,200 个采样，屏幕画不下，所以把看的时间切成最多 300 个格子，看得越久一格越宽：1 小时一格 30 秒，24 小时一格 5 分钟，15 天一格 2 小时。一格里取哪个数，按指标的汇总方式：</p>
+  <svg viewBox="0 0 1100 214" width="1100">
+<rect class="node" x="20" y="24" width="300" height="150" rx="8"/><text class="t-head" x="36" y="50">一格 5 分钟里的 10 个采样</text><text class="t-lab" x="36" y="80">60% 60% 61% 60% 62%</text><text class="t-hot b" x="36" y="104">95%</text><text class="t-lab" x="74" y="104">61% 60% 60% 61%</text><text class="t-key" x="36" y="138">第 6 个采样冲到 95%，</text><text class="t-key" x="36" y="158">30 秒后又落下来</text>
+<path class="e" d="M320 62 L418 62" marker-end="url(#a)"/><path class="e" d="M320 136 L418 136" marker-end="url(#a)"/>
+<rect class="node-hot" x="420" y="24" width="300" height="66" rx="8"/><text class="t-head" x="436" y="50" style="fill:#d9480f">汇总方式 = 最大</text><text class="t-lab" x="436" y="74">这一格画 95%：看得出差点撑满</text>
+<rect class="node" x="420" y="108" width="300" height="66" rx="8"/><text class="t-head" x="436" y="134">汇总方式 = 平均</text><text class="t-lab" x="436" y="158">这一格画 64%：尖峰不见了</text>
+<rect class="band-g" x="760" y="24" width="320" height="150" rx="8"/><text class="t-head" x="776" y="50">所以汇总方式和指标一起定</text><text class="t-lab" x="776" y="78">它是口径，和「毛利率怎么算」一样</text><text class="t-lab" x="776" y="98">只定一次，做图的人不选。</text><text class="t-lab" x="776" y="130">没有数的格子空着，线断开，</text><text class="t-lab" x="776" y="150">不连成一条好像一直有数的线。</text>
+</svg>
+  <p class="muted" style="color:#888;font-size:13px">图 9　同样 10 个采样（加起来 640%，平均 64%），取最大和取平均画出来的不是一回事。</p>
+  <p>指标库的结果只缓存 15 秒，看板开着时浏览器每 30 秒重新取一次，关掉页面就不取了。十个人同时看，指标库每 15 秒最多收到一轮查询。</p>
+  <p>平台自己的指标库是全平台的，不分企业，所以只登记给平台企业，别的企业看不到有它。「主机与容器」看板写在代码里，部署时由一条命令装进平台企业，页面上不能改，要改就复制一份；告警线和基础告警用同一个数，看板上过了线，告警就会响。</p>
+
   <h2>设计决策（概要设计里没写、画图时补的）</h2>
   <p>下面这些是画 C4 时补上或细化的，概要设计里没有写到这一层；都还没和你确认。</p>
   <table>
@@ -363,11 +379,11 @@
     <tbody>
       <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>原理 1、2：五个领域的对外入口和依赖方向；两个跨领域的值对象、两个扩展点；按企业分开。</td></tr>
       <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>原理 2、3：核对企业后进入作用域；Caller、GrantSnapshot、DatasetRef、UserCenterGateway；公开本地判、私有看数据权限；不建表。</td></tr>
-      <tr><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td><td>原理 2、7：Connection、ConnectionTester、AddressGuard、QueryRunner、QuerySlots、Dialect 与三个实现；两种连接；表 rp_connection。</td></tr>
-      <tr><td><a href="code-datasets.html" target="_blank" rel="noopener">数据集</a></td><td>原理 3、5、8：Dataset、DatasetField、Metric、MetricExpr、ExprRules、SchemaSnapshot、定时核对；表 rp_dataset、rp_dataset_field、rp_dataset_metric。</td></tr>
+      <tr><td><a href="code-connections.html" target="_blank" rel="noopener">分析库</a></td><td>原理 2、7：Connection、ConnectionTester、AddressGuard、QueryRunner、QuerySlots、Driver 与 Dialect、四种库的实现；两种连接；表 rp_connection。</td></tr>
+      <tr><td><a href="code-datasets.html" target="_blank" rel="noopener">数据集</a></td><td>原理 3、5、8、9：Dataset、DatasetField、Metric、MetricExpr、PromExpr、ExprRules、SchemaSnapshot、定时核对；表 rp_dataset、rp_dataset_field、rp_dataset_metric。</td></tr>
       <tr><td><a href="code-dashboards.html" target="_blank" rel="noopener">看板</a></td><td>原理 6：Dashboard、Chart、ChartView、BoardFilter、FilterBinding、DataExport；表 rp_dashboard、rp_chart、rp_filter、rp_dashboard_star。</td></tr>
-      <tr><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td><td>原理 2：ReportTenantLifecycle（创建、删除）、PurgeOrder、RedisKeys、ReportSettings（系统参数）；atlas_opsapi、atlas_tenancy、atlas_appconfig、atlas_jobs 怎么接。</td></tr>
-      <tr><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td><td>原理 4：QueryService 五步、StructuredQuery、Condition、SqlCompiler、ResultCache、ComparePeriod；不建表。</td></tr>
+      <tr><td><a href="code-ops.html" target="_blank" rel="noopener">运营接口</a></td><td>原理 2：ReportTenantLifecycle（创建、删除）、PurgeOrder、RedisKeys、ReportSettings（系统参数）；atlas_opsapi、atlas_tenancy、atlas_appconfig、atlas_jobs 怎么接。原理 9：PresetInstaller 装预置看板。</td></tr>
+      <tr><td><a href="code-query.html" target="_blank" rel="noopener">取数</a></td><td>原理 4、9：QueryService 五步、StructuredQuery、Condition、SqlCompiler、PromCompiler、ResultCache、ComparePeriod；不建表。</td></tr>
     </tbody>
   </table>
   <h3>方案与原型</h3>

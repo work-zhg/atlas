@@ -3,7 +3,9 @@
 /**
  * 看板上的一张卡片：自己取数（每张图一个请求，浏览器并行），取不到就在图上说一句原因，看板其他部分照常。
  *
- * ★ 看的人改了筛选只随请求带来，不存；同一条查询报表服务里所有人共用 5 分钟。
+ * ★ 看的人改了筛选只随请求带来，不存；同一条查询报表服务里所有人共用 5 分钟（指标库的 15 秒）。
+ * ★ 指标库的图（live）看板开着就每 30 秒自己再取一次；页面切到后台时停。刷新失败时图上还是上一次的数，
+ *   标题旁边要说清楚是什么时候的，不能让人以为是现在的。
  * ★ 指标卡要迷你趋势时再发一个 spark 请求（第一个指标按时间）。
  */
 import { errorText, Icon } from "@atlas/ui";
@@ -13,7 +15,8 @@ import { Tooltip } from "antd";
 import type { CSSProperties, ReactNode } from "react";
 
 import { api } from "@/lib/api";
-import type { BoardStyle, Chart, QueryOut, QueryResult } from "@/lib/types";
+import { clock } from "@/lib/format";
+import type { BoardStyle, Chart, Dashboard, QueryOut, QueryResult } from "@/lib/types";
 
 import { ChartBody } from "./ChartBody";
 import { FailureView } from "./common";
@@ -38,12 +41,22 @@ export function titleStyle(board: BoardStyle, chart: Chart): CSSProperties {
   };
 }
 
+/** 指标库多久采集一次，看板就多久刷新一次 */
+const LIVE_MS = 30_000;
+
+/** 这张图的数从指标库来 */
+export function isLive(board: Pick<Dashboard, "datasets">, chart: Chart): boolean {
+  return board.datasets[chart.query.dataset]?.source === "promql";
+}
+
 export function useChartData(
   dashboard: string,
   chart: Chart,
   filters: Record<string, unknown>,
   nonce: number,
+  live: boolean,
 ) {
+  const staleTime = live ? LIVE_MS / 2 : 60_000;
   const main = useQuery({
     queryKey: ["chart", dashboard, chart.chart_uuid, JSON.stringify(chart.query), JSON.stringify(chart.view.options ?? {}), filters, nonce],
     queryFn: () =>
@@ -51,11 +64,12 @@ export function useChartData(
         dashboard,
         chart: chart.chart_uuid,
         filters,
-        refresh: nonce > 0,
+        refresh: nonce > 0 && !live,
       }),
-    staleTime: 60_000,
+    staleTime,
     // 排队中：稍后重发同一个请求（前面的人多半已经把结果放进缓存）
-    refetchInterval: (q) => (q.state.data && !q.state.data.ok && q.state.data.failure.code === "BUSY" ? 2000 : false),
+    refetchInterval: (q) =>
+      q.state.data && !q.state.data.ok && q.state.data.failure.code === "BUSY" ? 2000 : live && LIVE_MS,
   });
   const wantSpark = chart.view.type === "Kpi" && !!chart.view.options?.spark;
   const spark = useQuery({
@@ -63,7 +77,8 @@ export function useChartData(
     queryFn: () =>
       api.post("/query", { dashboard, chart: chart.chart_uuid, filters, variant: "spark" }),
     enabled: wantSpark,
-    staleTime: 60_000,
+    staleTime,
+    refetchInterval: live && LIVE_MS,
   });
   return { main, spark: wantSpark && spark.data?.ok ? spark.data.result : null };
 }
@@ -74,6 +89,7 @@ export function ChartCard({
   board,
   filters,
   nonce,
+  live,
   actions,
   head,
   children,
@@ -85,12 +101,13 @@ export function ChartCard({
   board: BoardStyle;
   filters: Record<string, unknown>;
   nonce: number;
+  live: boolean;
   actions?: ReactNode;
   head?: ReactNode;
   children?: ReactNode;
   style?: CSSProperties;
 } & Record<`data-${string}`, string | undefined>) {
-  const { main, spark } = useChartData(dashboard, chart, filters, nonce);
+  const { main, spark } = useChartData(dashboard, chart, filters, nonce, live);
   const out = main.data;
   const showTitle = chart.card_style?.show !== false;
   return (
@@ -119,6 +136,13 @@ export function ChartCard({
             >
               <span className="rp-skip" aria-label="有筛选不影响这张图">
                 <Icon name="filter" size={13} />
+              </span>
+            </Tooltip>
+          )}
+          {main.isRefetchError && (
+            <Tooltip title={`刷新失败，这是 ${clock(new Date(main.dataUpdatedAt).toISOString())} 的数据`}>
+              <span className="rp-skip rp-bad" aria-label="刷新失败">
+                <Icon name="warn" size={13} />
               </span>
             </Tooltip>
           )}

@@ -17,13 +17,13 @@ import { App, Button, Input, Modal, Select, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { api } from "@/lib/api";
-import { EMPTY_TEXT } from "@/lib/charts";
 import { AGG_FNS, check, insideAgg, segments, suggest, type ExprField } from "@/lib/expr";
 import { TYPE_TEXT, formatValue, typeFormat } from "@/lib/format";
 import type { DataType, Dataset, DatasetMetric } from "@/lib/types";
 
 import { FieldType } from "./common";
 import { Seg } from "./StyleControls";
+import { TrialGroups } from "./TrialGroups";
 
 const FN_HELP: { fn: string; text: string; sample: (n: string, d: string) => string }[] = [
   { fn: "SUM", text: "把这一组里所有行的值加起来", sample: (n) => `SUM([${n}])` },
@@ -186,7 +186,6 @@ export function MetricEditor({
   const sampleDim = fields.find((f) => f.kind === "dimension")?.label ?? "省份";
   const shown = fields.filter((f) => !q || f.label.includes(q) || f.code.toLowerCase().includes(q.toLowerCase()));
   const groups = live?.ok ? live.groups : [];
-  const maxAbs = Math.max(0, ...groups.map((g) => Math.abs(Number(g[1]) || 0)));
   const warnings = live?.ok ? live.warnings : parsed.warnings;
 
   return (
@@ -364,19 +363,7 @@ export function MetricEditor({
                 />
                 试算
               </div>
-              <div style={{ maxHeight: 220, overflow: "auto" }}>
-                {groups.map((g, i) => (
-                  <div key={i} className="rp-row rp-sm" style={{ padding: "3px 0" }}>
-                    <span style={{ width: 120 }} className="rp-nw">
-                      {g[0] == null ? EMPTY_TEXT : String(g[0])}
-                    </span>
-                    <span className="rp-bar">
-                      <i style={{ width: `${maxAbs ? (Math.abs(Number(g[1]) || 0) / maxAbs) * 100 : 0}%` }} />
-                    </span>
-                    <b style={{ width: 110, textAlign: "right" }}>{formatValue(g[1], fmt)}</b>
-                  </div>
-                ))}
-              </div>
+              <TrialGroups groups={groups} fmt={fmt} />
             </>
           )}
         </div>

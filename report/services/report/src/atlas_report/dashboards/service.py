@@ -2,6 +2,7 @@
 
     建、改、删    任何成员都能建（草稿）；主人、报表管理员能改删
     存图          编辑器保存一张图；只能用自己能看的数据集；存结构化定义，不存 SQL
+    系统预置      部署装进来的看板谁都不能改、不能删；要改就复制一份
     发布、复制    发布后企业里人人能打开；没编辑权的人「复制一份」到自己名下（草稿），
     之后和原看板无关
     绑定筛选      给取数接口：看板上的图（或编辑器里没保存的图）+ 筛选值 → 结构化查询 + 条件
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -210,6 +211,7 @@ class DashboardService:
 
     async def delete(self, caller: Caller, dashboard_uuid: UUID) -> None:
         d = await self.get(caller, dashboard_uuid)
+        _own(d)
         if not d.editable_by(caller):
             raise Forbidden("DASHBOARD_FORBIDDEN", "只有看板的主人和报表管理员能删")
         await self.repo.delete(d)
@@ -290,26 +292,24 @@ class DashboardService:
         dashboard_uuid: UUID,
         chart_uuid: UUID,
         values: dict[str, Any],
-        today: date,
+        now: datetime,
     ) -> tuple[Bound, DatasetDef | None]:
         d = await self.get(caller, dashboard_uuid)
         chart = d.chart(chart_uuid)
         if chart is None:
             raise NotFound("CHART_NOT_FOUND", "这张图已被删除")
         q = StructuredQuery.model_validate(chart.query)
-        return await self._bind(
-            d.filters, q, str(chart_uuid), values, today, chart.view, chart.title
-        )
+        return await self._bind(d.filters, q, str(chart_uuid), values, now, chart.view, chart.title)
 
     async def bind_board(
-        self, d: Dashboard, values: dict[str, Any], today: date
+        self, d: Dashboard, values: dict[str, Any], now: datetime
     ) -> list[tuple[Bound, DatasetDef | None]]:
         """整个看板的图一起绑，和 d.charts 的顺序一致；用到的数据集一次取齐。"""
         queries = [StructuredQuery.model_validate(c.query) for c in d.charts]
         defs = await self.datasets.definitions(list({q.dataset for q in queries}))
         return [
             self._bound(
-                d.filters, q, str(c.chart_uuid), values, today, c.view, c.title, defs.get(q.dataset)
+                d.filters, q, str(c.chart_uuid), values, now, c.view, c.title, defs.get(q.dataset)
             )
             for c, q in zip(d.charts, queries, strict=True)
         ]
@@ -320,14 +320,14 @@ class DashboardService:
         dashboard_uuid: UUID | None,
         q: StructuredQuery,
         values: dict[str, Any],
-        today: date,
+        now: datetime,
         *,
         chart_uuid: UUID | None = None,
     ) -> tuple[Bound, DatasetDef | None]:
         """编辑器里还没保存的图：按看板当前的筛选（没看板就没有条件）。"""
         filters = (await self.get(caller, dashboard_uuid)).filters if dashboard_uuid else []
         key = str(chart_uuid) if chart_uuid else None
-        return await self._bind(filters, q, key, values, today, {}, "")
+        return await self._bind(filters, q, key, values, now, {}, "")
 
     async def _bind(
         self,
@@ -335,12 +335,12 @@ class DashboardService:
         q: StructuredQuery,
         key: str | None,
         values: dict[str, Any],
-        today: date,
+        now: datetime,
         view: dict[str, Any],
         title: str,
     ) -> tuple[Bound, DatasetDef | None]:
         defn = await self.datasets.definition(q.dataset)
-        return self._bound(filters, q, key, values, today, view, title, defn)
+        return self._bound(filters, q, key, values, now, view, title, defn)
 
     @staticmethod
     def _bound(
@@ -348,14 +348,14 @@ class DashboardService:
         q: StructuredQuery,
         key: str | None,
         values: dict[str, Any],
-        today: date,
+        now: datetime,
         view: dict[str, Any],
         title: str,
         defn: DatasetDef | None,
     ) -> tuple[Bound, DatasetDef | None]:
         if defn is None:
             return Bound(q, [], [], view, title), None
-        b: Binding = FilterBinding.bind(filters, values, key, defn, today)
+        b: Binding = FilterBinding.bind(filters, values, key, defn, now)
         return Bound(q, b.conditions, b.skipped, view, title), defn
 
     # ── 影响面
@@ -398,6 +398,7 @@ class DashboardService:
         self, caller: Caller, dashboard_uuid: UUID, expected_version: int
     ) -> Dashboard:
         d = await self.get(caller, dashboard_uuid)
+        _own(d)
         if not d.editable_by(caller):
             raise Forbidden(
                 "DASHBOARD_FORBIDDEN", "只有看板的主人和报表管理员能改；可以复制一份再改"
@@ -448,6 +449,11 @@ class DashboardService:
         f.links = {k: v for k, v in doc.links.items() if k in charts}
         f.position = position
         return f
+
+
+def _own(d: Dashboard) -> None:
+    if d.preset is not None:
+        raise Forbidden("PRESET_READONLY", f"「{d.name}」是系统预置的，不能改；可以复制一份再改")
 
 
 def _usage(row: ChartOn) -> ChartUsage:

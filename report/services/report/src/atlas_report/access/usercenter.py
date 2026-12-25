@@ -4,6 +4,7 @@
     数据权限     「报表数据集」编码级、逐个授的
     数据对象     私有数据集登记（所有者 OWNER）、改名、注销；找谁申请（所有者）
     显示名       一页的人一次取
+    平台企业     开通了报表平台的企业里，标着系统租户的那个（预置看板装给它）
 
 ★ 以本应用的身份调（X-Caller-App: report），带上企业和操作人（X-Tenant-Id、X-Uid）。内网免令牌。
 ★ 错误口径：不在这个企业 / 不存在 → 401；企业没开通 → 403；不可达、5xx → 503，一律不放行。
@@ -63,6 +64,11 @@ class UserCenterGateway:
 
     def _as(self, tenant: UUID, uid: str | None = None) -> UserCenterClient:
         return self._client.acting(identity_headers(self.app_code, tenant, uid))
+
+    async def system_tenant(self) -> UUID | None:
+        """平台自己的企业；还没给它开通报表平台就是 None。"""
+        tenants = await self._client.acting({"X-Caller-App": self.app_code}).tenants()
+        return next((UUID(t["id"]) for t in tenants if t["is_system"]), None)
 
     # ── 授权快照
 

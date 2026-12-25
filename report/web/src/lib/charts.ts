@@ -6,7 +6,7 @@
 import { palette } from "@atlas/ui";
 
 import { formatValue, metricLook } from "./format";
-import type { ChartType, ChartViewSpec, QueryResult } from "./types";
+import type { ChartType, ChartViewSpec, QueryResult, RefLine } from "./types";
 
 /**
  * 图表配色：主色打头，相邻两色色相拉开。和 Atlas 对话里的图表卡片同一组颜色，只是把绿色挪到第 6 位
@@ -24,6 +24,17 @@ const CATEGORY = [
   "#F97316",
   "#64748B",
 ];
+
+/** 色觉正常也容易看混的几对（OKLab 色差不到 15）：同一张图里尽量不一起用。写的是上面的下标 */
+const NEAR: [number, number][] = [
+  [5, 7], // 绿、青绿
+  [2, 8], // 琥珀、橙
+  [6, 8], // 红、橙
+  [0, 4], // 靛、紫
+  [3, 6], // 粉、红
+  [1, 7], // 天蓝、青绿
+];
+const near = (a: number, b: number) => NEAR.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
 export interface Slot {
   key: string;
@@ -155,20 +166,56 @@ function hashOf(s: string): number {
 }
 
 /**
- * 颜色跟着取值走：同样这几个取值，在哪张图里、排第几都是同样的颜色。两个取值算到同一个颜色时，
- * 后一个（按名字排）往后挪到没人用的，10 个以内不重复。
+ * 颜色跟着取值走：同样这几个取值，在哪张图里、排第几都是同样的颜色。两个取值算到同一个颜色、或者
+ * 容易看混的颜色时，后一个（按名字排）往后挪；挪不开就只求不重复，10 个以内不会一样。
  */
 export function colorScale(values: unknown[]): { domain: string[]; range: string[] } {
   const domain = [...new Set(values.map((v) => String(v)))];
   const used = new Set<number>();
   const color = new Map<string, string>([[OTHER_TEXT, OTHER_COLOR]]);
   for (const v of domain.filter((d) => d !== OTHER_TEXT).sort()) {
-    let i = hashOf(v) % CATEGORY.length;
-    if (used.size < CATEGORY.length) while (used.has(i)) i = (i + 1) % CATEGORY.length;
+    const first = hashOf(v) % CATEGORY.length;
+    const order = CATEGORY.map((_, k) => (first + k) % CATEGORY.length);
+    const free = order.filter((k) => !used.has(k));
+    const i = free.find((k) => ![...used].some((u) => near(k, u))) ?? free[0] ?? first;
     used.add(i);
     color.set(v, CATEGORY[i]!);
   }
   return { domain, range: domain.map((v) => color.get(v)!) };
+}
+
+const DAY_S = 86400;
+/** 时间轴上隔多久写一个字（秒） */
+const TICK_STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, DAY_S, 2 * DAY_S, 3 * DAY_S, 5 * DAY_S, 7 * DAY_S];
+/** 时间轴上最多写几个 */
+const MAX_TICKS = 8;
+/** 横轴上多于这么多个点就不画圆点了：连成一片，反而看不清线 */
+const MAX_DOTS = 40;
+
+/** 2026-12-25 09:30(:30) → 秒（只用来算间隔，不管时区）；不是带钟点的时间 → null */
+function secondsOf(v: unknown): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(v));
+  return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +(m[6] ?? 0)) / 1000 : null;
+}
+
+/**
+ * 带钟点的时间轴写哪几个：落在整点、整天上的，最多 8 个。同一天里写钟点，跨天的那一格写日期。
+ * 不是带钟点的（按日、按月的）→ null，照原样写。
+ */
+export function timeTicks(values: unknown[]): { shown: Set<unknown>; text: (v: unknown) => string } | null {
+  const at = values.map(secondsOf);
+  if (at.length < 2 || at.some((s) => s === null)) return null;
+  const sec = at as number[];
+  const cell = sec[1]! - sec[0]!;
+  const span = sec[sec.length - 1]! - sec[0]!;
+  const step = TICK_STEPS.find((s) => s % cell === 0 && span / s <= MAX_TICKS) ?? TICK_STEPS[TICK_STEPS.length - 1]!;
+  return {
+    shown: new Set(values.filter((_, i) => sec[i]! % step === 0)),
+    text: (v) => {
+      const s = String(v);
+      return step >= DAY_S || s.slice(11, 16) === "00:00" ? s.slice(5, 10) : s.slice(11, 16);
+    },
+  };
 }
 
 type Row = Record<string, QueryResult["rows"][number][number]>;
@@ -180,6 +227,46 @@ function rowsOf(result: QueryResult): Row[] {
   return result.rows.map((r) =>
     Object.fromEntries(result.columns.map((c, i) => [c.key, r[i] ?? (c.kind === "metric" ? null : EMPTY_TEXT)])),
   );
+}
+
+/** 容量的刻度按 1024 进位取整：0、5 GB、10 GB，或者 0、512 MB、1 GB；不是 4.7 GB、9.3 GB */
+export function byteTicks(min: number, max: number, count: number): number[] {
+  const rough = (max - min) / Math.max(1, count);
+  if (!(rough > 0)) return [min];
+  const unit = 1024 ** Math.max(0, Math.floor(Math.log2(max) / 10));
+  const step = unit * ([1 / 8, 1 / 4, 1 / 2, 1, 2, 5, 10, 20, 50, 100, 200, 500].find((n) => n * unit >= rough) ?? 1024);
+  const out: number[] = [];
+  for (let v = Math.ceil(min / step) * step; v <= max; v += step) out.push(v);
+  return out;
+}
+
+/** 参考线用文字的颜色画虚线：它不是哪一组数据，不占分类颜色 */
+function refLine(r: RefLine) {
+  return {
+    type: "lineY",
+    data: [r.value],
+    style: { stroke: palette.textSecondary, lineWidth: 1.5, lineDash: [6, 4] },
+    labels: [
+      // 写在左下、垫上底色：右边是最新的数；数过了线就在线的上面，那时最要看清
+      {
+        text: r.label,
+        position: "left",
+        style: {
+          textAlign: "start",
+          textBaseline: "top",
+          dx: 4,
+          dy: 3,
+          fill: palette.textSecondary,
+          fillOpacity: 1,
+          fontSize: 11,
+          background: true,
+          backgroundFill: palette.bgBase,
+          backgroundOpacity: 0.85,
+          backgroundPadding: [0, 2, 0, 2],
+        },
+      },
+    ],
+  };
 }
 
 /**
@@ -224,22 +311,38 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         tip = { items: [{ channel: "y", valueFormatter: fmt(m0!) }] };
         axisFmt = fmt(m0!, true);
       }
+      const xs = [...new Set(data.map((r) => r[d0!]))];
+      const clock = timeTicks(xs);
+      const refs = type === "Line" ? (view.options?.refs ?? []) : [];
       return {
         data,
         xField: d0,
         yField,
-        ...(colorField
-          ? { colorField, scale: { color: colorScale(data.map((r) => r[colorField!])) } }
-          : { style: { fill: CATEGORY[0], stroke: CATEGORY[0] } }),
+        ...(colorField ? { colorField } : { style: { fill: CATEGORY[0], stroke: CATEGORY[0] } }),
+        scale: {
+          ...(colorField ? { color: colorScale(data.map((r) => r[colorField!])) } : {}),
+          // 监控的线从 0 起画：看的是高不高、离上限多远，不把一点点波动放大
+          ...(clock ? { y: { zero: true, ...(looks[m0!]!.fmt.type === "bytes" ? { tickMethod: byteTicks } : {}) } } : {}),
+        },
         ...(type !== "Line" && view.options?.stack && colorField ? { stack: true } : {}),
         ...(type === "Column" && !view.options?.stack && colorField ? { group: true } : {}),
         // 横轴标签不竖起来：放不下就隔几个隐藏
-        axis: { y: { labelFormatter: axisFmt, title: false }, x: { title: false, labelAutoRotate: false, labelAutoHide: true } },
+        axis: {
+          y: { labelFormatter: axisFmt, title: false },
+          x: {
+            title: false,
+            labelAutoRotate: false,
+            labelAutoHide: true,
+            ...(clock ? { tickFilter: (v: unknown) => clock.shown.has(v), labelFormatter: clock.text } : {}),
+          },
+        },
         tooltip: tip,
-        legend: colorField ? legend : false,
+        // 图例的标记写明是横线：有参考线时图表库会拿参考线的样子当标记
+        legend: colorField ? (legend && type === "Line" ? { color: { ...legend.color, itemMarker: "hyphen" } } : legend) : false,
         // 折线、面积的最后一个点贴着右边，日期要多留半个标签的位置
         marginRight: type === "Column" ? 16 : 36,
-        ...(type === "Line" ? { point: { sizeField: 2 } } : {}),
+        ...(type === "Line" && xs.length <= MAX_DOTS ? { point: { sizeField: 2 } } : {}),
+        ...(refs.length ? { annotations: refs.map(refLine) } : {}),
       };
     }
     case "Bar":
@@ -247,7 +350,8 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         data,
         xField: d0,
         yField: m0,
-        style: { fill: CATEGORY[0] },
+        // 只剩一两个分类时也不画成一大块
+        style: { fill: CATEGORY[0], maxWidth: 28 },
         axis: {
           y: { labelFormatter: fmt(m0!, true), title: false, labelAutoRotate: false, labelAutoHide: true },
           x: { title: false },

@@ -6,6 +6,7 @@
     GET    /v1/datasets                                   数据集列表，分页（标出我能不能看数据）
     GET    /v1/datasets/summary                           各分析库上有几个数据集，给列表的筛选用
     POST   /v1/datasets                                   从表建（默认私有，登记到用户中心）（201）
+    POST   /v1/datasets/promql                            从指标库的一句 PromQL 建（201）
     GET    /v1/datasets/{ds}                              详情：字段、指标、谁能看、表结构核对结果
     PUT    /v1/datasets/{ds}                              改名称说明、时间字段和粒度、字段设置；
     带 version
@@ -43,6 +44,8 @@ from ..datasets import (
     FieldKind,
     FieldPatch,
     MetricDraft,
+    PromqlCreate,
+    Rollup,
     TimeGrain,
 )
 from ..errors import Conflict
@@ -86,12 +89,32 @@ class VisibilityIn(BaseModel):
     version: int
 
 
-class MetricIn(BaseModel):
+class MetricDef(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     data_type: DataType
-    expr: str = Field(min_length=1, max_length=2000)
+    #: 指标库的数据集：一句 PromQL
+    expr: str = Field(min_length=1, max_length=4000)
+    #: 只有 PromQL 的要填：几条线放到一起时取哪个
+    rollup: Rollup | None = None
     description: str | None = Field(default=None, max_length=500)
+
+    def draft(self, metric_uuid: UUID | None = None) -> MetricDraft:
+        return MetricDraft(
+            self.name, self.data_type, self.expr, self.description, metric_uuid, self.rollup
+        )
+
+
+class MetricIn(MetricDef):
     version: int
+
+
+class PromqlDatasetIn(BaseModel):
+    conn_uuid: UUID
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=1000)
+    visibility: Visibility = Visibility.PRIVATE
+    #: 第一个指标；其余的建好以后再加
+    metric: MetricDef
 
 
 class VersionIn(BaseModel):
@@ -187,6 +210,27 @@ async def create(
             metric_columns=body.metric_columns,
         ),
     )
+    return await _created(rp, session, request, ds)
+
+
+@router.post("/datasets/promql", status_code=201)
+async def create_from_promql(
+    body: PromqlDatasetIn, c: ManagerDep, rp: ReportDep, session: SessionDep, request: Request
+) -> DatasetOut:
+    ds = await rp.datasets(session).create_from_promql(
+        c,
+        PromqlCreate(
+            conn_uuid=body.conn_uuid,
+            name=body.name,
+            metric=body.metric.draft(),
+            description=body.description,
+            visibility=body.visibility,
+        ),
+    )
+    return await _created(rp, session, request, ds)
+
+
+async def _created(rp: Report, session: AsyncSession, request: Request, ds: Dataset) -> DatasetOut:
     # 建成私有后建的人是所有者：重新取一次授权快照，返回的「能不能看」才对
     c = await rp.access.caller(request.headers)
     conns, owners = await _names(rp, c, session, [ds])
@@ -250,11 +294,7 @@ async def set_visibility(
 async def add_metric(
     dataset_uuid: UUID, body: MetricIn, c: ManagerDep, rp: ReportDep, session: SessionDep
 ) -> DatasetOut:
-    await rp.datasets(session).put_metric(
-        dataset_uuid,
-        MetricDraft(body.name, body.data_type, body.expr, body.description),
-        expected_version=body.version,
-    )
+    await rp.datasets(session).put_metric(dataset_uuid, body.draft(), expected_version=body.version)
     return await _detail(rp, c, session, dataset_uuid)
 
 
@@ -268,9 +308,7 @@ async def update_metric(
     session: SessionDep,
 ) -> DatasetOut:
     await rp.datasets(session).put_metric(
-        dataset_uuid,
-        MetricDraft(body.name, body.data_type, body.expr, body.description, metric_uuid),
-        expected_version=body.version,
+        dataset_uuid, body.draft(metric_uuid), expected_version=body.version
     )
     return await _detail(rp, c, session, dataset_uuid)
 

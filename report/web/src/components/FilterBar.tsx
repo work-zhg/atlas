@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * 看板最上面一排筛选器（概要设计 §7.2）：对下面所有图同时生效。时间给几个常用范围，也能自己选起止；
+ * 看板最上面一排筛选器（概要设计 §7.2）：对下面所有图同时生效。时间给几个常用范围，也能自己选起止
+ * （按月、按日，指标库的到分钟）；
  * 维度可以多选或单选，可选项是字段的全部取值（或筛选器属性里限定的几个）。
  *
  * ★ 看的人改了只在这次浏览里生效；编辑看板时设的是默认值。
@@ -14,8 +15,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { api } from "@/lib/api";
 import { useTimePresets } from "@/lib/hooks";
-import type { BoardFilter, Dashboard } from "@/lib/types";
-
+import type { BoardFilter, Dashboard, TimeGrain } from "@/lib/types";
 
 export type FilterValues = Record<string, unknown>;
 
@@ -51,7 +51,8 @@ export function useFieldValues(dataset: string | null, field: string | null) {
 export function timeText(value: unknown, presets: { id: string; label: string }[]): string {
   if (value && typeof value === "object") {
     const v = value as { from?: string; to?: string };
-    return `${v.from ?? "…"} ~ ${v.to ?? "…"}`;
+    // 到分钟的存成 2026-12-25T10:30
+    return `${v.from ?? "…"} ~ ${v.to ?? "…"}`.replaceAll("T", " ");
   }
   return presets.find((p) => p.id === value)?.label ?? "全部";
 }
@@ -152,15 +153,16 @@ function TimePanel({
   value,
   onPick,
 }: {
-  grain: "month" | "day";
+  grain: TimeGrain;
   presets: { id: string; label: string }[];
   value: unknown;
   onPick: (v: unknown) => void;
 }) {
   const [range, setRange] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null);
-  const fmt = grain === "month" ? "YYYY-MM" : "YYYY-MM-DD";
+  const minute = grain === "minute";
+  const fmt = minute ? "YYYY-MM-DDTHH:mm" : grain === "month" ? "YYYY-MM" : "YYYY-MM-DD";
   return (
-    <div style={{ width: 280 }}>
+    <div style={{ width: minute ? 330 : 280 }}>
       <div className="rp-row rp-wrap" style={{ gap: 6 }}>
         {presets.map((p) => (
           <Button key={p.id} size="small" type={value === p.id ? "primary" : "default"} onClick={() => onPick(p.id)}>
@@ -173,6 +175,9 @@ function TimePanel({
       </div>
       <DatePicker.RangePicker
         picker={grain === "month" ? "month" : "date"}
+        showTime={minute ? { format: "HH:mm" } : false}
+        format={minute ? "YYYY-MM-DD HH:mm" : undefined}
+        disabledDate={minute ? (d) => d.isAfter(dayjs(), "day") : undefined}
         size="small"
         value={range ?? undefined}
         onChange={(v) => setRange(v as [dayjs.Dayjs | null, dayjs.Dayjs | null] | null)}

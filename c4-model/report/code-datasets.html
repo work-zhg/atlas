@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 数据集",
-  "description": "一张表 + 字段含义 + 指标表达式 + 谁能看，以及表结构变了怎么办；报表平台里唯一管口径的地方。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
+  "description": "一张表（或指标库的几句 PromQL）+ 字段含义 + 指标表达式 + 谁能看，以及表结构变了怎么办；报表平台里唯一管口径的地方。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
   "component": "数据集",
   "package": "atlas_report.datasets",
-  "overview": "数据集是本企业添加的分析库里的一张表，加上每个字段是什么意思、指标怎么算、谁能看。它是报表平台里唯一管口径、管权限的地方：图表只能从数据集取数，用的指标都在这里定一次。一个数据集只对应一张表，需要几张表关联的，先在库里做成宽表。读表结构时已经在本企业的作用域里，别的企业的连接找不到，所以数据集只能建在本企业的分析库上。\n\n谁能看分公开和私有，记在数据集上：公开的本企业里人人能看，不进用户中心；私有的在用户中心登记成「报表数据集」的一个数据对象，谁能看由用户中心的数据权限决定。新建默认私有，口径确认没问题再公开；改成私有时登记，改成公开时注销。\n\n字段分三类：时间（按日、周、月、季、年分组，看板的时间筛选作用在它上面）、维度（分组、筛选、分颜色）、数值（不能直接出图，只能经指标聚合）。建数据集时按库里的类型和注释预填：日期类是时间、数字类是数值、其余是维度，注释去掉括号里的单位当显示名。\n\n指标只有三样：名称、数据类型（整数、小数、百分比，只决定图表里的默认格式）、表达式。表达式是「函数 + 字段」，函数之间可以加减乘除，比如 SUM([毛利]) / SUM([销售额])。库里存的是文本，字段写编码；每次用时解析成语法树（MetricExpr），取数领域从语法树生成 SQL，管理员写的文字不会原样进查询。\n\n表不归报表平台管，可能被删字段、改名、加字段。数据集记着建的时候的表结构（SchemaSnapshot），在三个时候和库核对：定时任务、管理员打开数据集、取数时库里报「字段不存在」。少了的字段标「字段已变」，用到它的图不出图；多了的字段提示管理员加入或忽略；库里改回来，下次核对自动恢复。每次改口径，数据集的版本号加一，取数的缓存跟着换。",
+  "overview": "数据集是本企业添加的分析库里的一张表，加上每个字段是什么意思、指标怎么算、谁能看。它是报表平台里唯一管口径、管权限的地方：图表只能从数据集取数，用的指标都在这里定一次。一个数据集只对应一张表，需要几张表关联的，先在库里做成宽表。读表结构时已经在本企业的作用域里，别的企业的连接找不到，所以数据集只能建在本企业的分析库上。\n\n谁能看分公开和私有，记在数据集上：公开的本企业里人人能看，不进用户中心；私有的在用户中心登记成「报表数据集」的一个数据对象，谁能看由用户中心的数据权限决定。新建默认私有，口径确认没问题再公开；改成私有时登记，改成公开时注销。\n\n字段分三类：时间（按日、周、月、季、年分组，看板的时间筛选作用在它上面）、维度（分组、筛选、分颜色）、数值（不能直接出图，只能经指标聚合）。建数据集时按库里的类型和注释预填：日期类是时间、数字类是数值、其余是维度，注释去掉括号里的单位当显示名。\n\n指标只有三样：名称、数据类型（整数、小数、百分比，只决定图表里的默认格式）、表达式。表达式是「函数 + 字段」，函数之间可以加减乘除，比如 SUM([毛利]) / SUM([销售额])。库里存的是文本，字段写编码；每次用时解析成语法树（MetricExpr），取数领域从语法树生成 SQL，管理员写的文字不会原样进查询。\n\n表不归报表平台管，可能被删字段、改名、加字段。数据集记着建的时候的表结构（SchemaSnapshot），在三个时候和库核对：定时任务、管理员打开数据集、取数时库里报「字段不存在」。少了的字段标「字段已变」，用到它的图不出图；多了的字段提示管理员加入或忽略；库里改回来，下次核对自动恢复。每次改口径，数据集的版本号加一，取数的缓存跟着换。\n\n指标库（Prometheus）没有表，数据集是几句 PromQL：每个指标一句，再选「汇总方式」（最大、平均、求和）——按服务看时几个副本合成一个数，一格时间里几十个采样合成一个数，都按它来。字段不用管理员定，就是查询结果带的标签，加上采样时间；保存指标前到指标库里真的查一次，写错了当场说出是哪里。这种数据集没有表结构可核对。\n\n系统预置的数据集（preset 有值）由部署命令装进平台企业，页面上不能改、不能删，见 code-ops.html。",
   "elements": [
     {
       "id": "entry",
@@ -96,6 +96,10 @@
         [
           "+",
           "describe(conn_uuid, table)"
+        ],
+        [
+          "+",
+          "sample(conn, promql)"
         ]
       ],
       "at": [
@@ -112,11 +116,15 @@
         0.8,
         0.35
       ],
-      "responsibility": "数据集的唯一入口：从表建（预填、默认私有、登记用户中心）、改字段、定指标、设公开私有（私有登记、公开注销）、删字段（连同指标）、核对表结构、给取数一份带版本的定义。",
+      "responsibility": "数据集的唯一入口：从表建（预填、默认私有、登记用户中心）、从 PromQL 建（先真的查一次）、改字段、定指标、设公开私有（私有登记、公开注销）、删字段（连同指标）、核对表结构、给取数一份带版本的定义。系统预置的不许改。",
       "methods": [
         [
           "+",
           "create(conn_uuid, table, actor) -> Dataset"
+        ],
+        [
+          "+",
+          "create_from_promql(caller, req) -> Dataset"
         ],
         [
           "+",
@@ -165,7 +173,7 @@
         -1.75,
         0.35
       ],
-      "responsibility": "定时核对：atlas_jobs 实例任务，每个副本每 10 分钟一轮。先用一条 UPDATE … SKIP LOCKED 把一小时没核对过的数据集（每批 50 个）的核对时间推后、提交，再逐个进入所属企业 check_schema，不在事务里等分析库。抢活跨企业，用 atlas_tenancy 的系统作用域（TenantSweep）。",
+      "responsibility": "定时核对：atlas_jobs 实例任务，每个副本每 10 分钟一轮。先用一条 UPDATE … SKIP LOCKED 把一小时没核对过的数据集（每批 50 个）的核对时间推后、提交，再逐个进入所属企业 check_schema，不在事务里等分析库。只核对从表建的。抢活跨企业，用 atlas_tenancy 的系统作用域（TenantSweep）。",
       "methods": [
         [
           "+",
@@ -182,11 +190,19 @@
         0.8,
         2.75
       ],
-      "responsibility": "一张表的口径和权限：字段、指标、公开 / 私有、时间字段和粒度、表结构快照和失效字段。改口径（字段、指标、时间字段）时版本号 + 1。有时间字段就必须选粒度，平台不替人猜。",
+      "responsibility": "一张表（或几句 PromQL）的口径和权限：字段、指标、公开 / 私有、时间字段和粒度、表结构快照和失效字段。改口径（字段、指标、时间字段）时版本号 + 1。有时间字段就必须选粒度，平台不替人猜。",
       "attributes": [
         [
           "+",
-          "dataset_uuid · conn_uuid · table_name"
+          "dataset_uuid · conn_uuid"
+        ],
+        [
+          "+",
+          "source: TABLE（table_name）· PROMQL"
+        ],
+        [
+          "+",
+          "preset?  # 系统预置的编码"
         ],
         [
           "+",
@@ -198,7 +214,7 @@
         ],
         [
           "+",
-          "time_field · time_grain: DAY · MONTH"
+          "time_field · time_grain: MINUTE · DAY · MONTH"
         ],
         [
           "+",
@@ -263,7 +279,7 @@
         -0.75,
         5.0
       ],
-      "responsibility": "一个字段：编码就是库里的列名；显示名默认取注释；类型决定能放在哪；隐藏的不能直接出图，但能在指标里用。",
+      "responsibility": "一个字段：编码就是库里的列名，指标库的是标签名；显示名默认取注释；类型决定能放在哪；隐藏的不能直接出图，但能在指标里用。",
       "attributes": [
         [
           "+",
@@ -300,11 +316,15 @@
         ],
         [
           "+",
-          "data_type: INTEGER · DECIMAL · PERCENT"
+          "data_type: INTEGER · DECIMAL · PERCENT · BYTES"
         ],
         [
           "+",
           "expr_text  # SUM(gross_profit) / SUM(amount)"
+        ],
+        [
+          "+",
+          "rollup?: MAX · AVG · SUM  # 指标库的才有"
         ],
         [
           "+",
@@ -314,7 +334,7 @@
       "methods": [
         [
           "+",
-          "expr(fields) -> MetricExpr"
+          "expr(fields) -> MetricExpr | PromExpr"
         ]
       ]
     },
@@ -402,6 +422,37 @@
           "check(函数, 参数) -> [提醒] | ExprError"
         ]
       ]
+    },
+    {
+      "id": "prom",
+      "kind": "class",
+      "name": "PromExpr",
+      "stereotype": "值对象",
+      "at": [
+        2.7,
+        7.0
+      ],
+      "responsibility": "指标库的一个指标：一句 PromQL 加汇总方式。这里只管写没写，写得对不对由 Prometheus 说（保存前真的查一次）。内存这类要用「最大」：取平均会把冲到上限的那一下抹平。",
+      "attributes": [
+        [
+          "+",
+          "promql · rollup: MAX · AVG · SUM"
+        ],
+        [
+          "+",
+          "TIME_FIELD = __time__  # 采样时间"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "parse(text, rollup) -> PromExpr"
+        ],
+        [
+          "+",
+          "labels_of(结果) -> 标签名"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -424,7 +475,7 @@
     {
       "from": "svc",
       "to": "cs",
-      "description": "读表结构",
+      "description": "读表结构；试一句 PromQL",
       "labelAt": 0.7
     },
     {
@@ -489,6 +540,11 @@
       "from": "expr",
       "to": "rules",
       "description": "按规矩校验"
+    },
+    {
+      "from": "metric",
+      "to": "prom",
+      "description": "指标库的"
     }
   ],
   "capabilities": [
@@ -497,6 +553,12 @@
       "entry": "DatasetService.create",
       "callers": "管理接口（报表管理员）",
       "description": "按库里的类型和注释预填字段；默认私有；登记到用户中心"
+    },
+    {
+      "name": "从指标库建数据集",
+      "entry": "DatasetService.create_from_promql",
+      "callers": "管理接口（报表管理员）",
+      "description": "一句 PromQL 加汇总方式；先查一次，结果带的标签就是字段；默认私有"
     },
     {
       "name": "改字段",
@@ -581,6 +643,14 @@
     {
       "decision": "受影响的图表由看板领域回答",
       "reason": "数据集只知道哪些指标用到了某个字段；哪些图用到这些指标，问看板。数据集因此不依赖看板。"
+    },
+    {
+      "decision": "指标库的数据集也是「字段 + 指标 + 谁能看」，不另设一种对象",
+      "reason": "看板、图表编辑器、权限、导出都只认数据集，多一种对象每处都要写两遍。不一样的只有指标怎么写、怎么查，分别在 PromExpr 和取数的 PromCompiler 里。"
+    },
+    {
+      "decision": "汇总方式和指标一起定，做图的人不选",
+      "reason": "内存取平均，冲到上限又落下来的那一分钟就看不出来；这是口径，和「毛利率怎么算」一样只该定一次。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；xxx_uuid 是逻辑主键（Python 侧生成 uuid7），接口和表间引用都用它。表间不建外键约束，连线是逻辑引用，由代码维护；引用别的领域的表时只写列说明，不画连线。整个聚合在一个事务里存，版本号只在 rp_dataset 上。",
@@ -617,9 +687,15 @@
           "description": "所属分析库（分析库领域 rp_connection.conn_uuid）"
         },
         {
+          "name": "source",
+          "type": "varchar(16)",
+          "default": "'table'",
+          "description": "table：从一张表建 / promql：从指标库建"
+        },
+        {
           "name": "table_name",
           "type": "text",
-          "description": "库里的表名"
+          "description": "库里的表名；指标库没有表，存空串"
         },
         {
           "name": "name",
@@ -639,16 +715,22 @@
           "description": "public / private；新建默认私有；private 的才在用户中心有数据对象（id = dataset_uuid）"
         },
         {
+          "name": "preset",
+          "type": "varchar(64)",
+          "nullable": true,
+          "description": "系统预置的编码，如 host-container/containers；自己建的为空"
+        },
+        {
           "name": "time_field",
           "type": "text",
           "nullable": true,
-          "description": "时间字段的编码"
+          "description": "时间字段的编码；指标库的固定是 __time__"
         },
         {
           "name": "time_grain",
           "type": "text",
           "nullable": true,
-          "description": "day / month：数据按什么粒度更新"
+          "description": "minute / day / month：数据按什么粒度更新"
         },
         {
           "name": "schema_snapshot",
@@ -718,6 +800,15 @@
             "schema_checked_at"
           ],
           "description": "定时核对抢活"
+        },
+        {
+          "name": "uk_rp_dataset_preset",
+          "columns": [
+            "tenant_uuid",
+            "preset"
+          ],
+          "unique": true,
+          "description": "一个预置在一家企业里只装一份"
         }
       ]
     },
@@ -750,7 +841,7 @@
         {
           "name": "code",
           "type": "text",
-          "description": "库里的列名"
+          "description": "库里的列名；指标库的是标签名"
         },
         {
           "name": "label",
@@ -848,12 +939,18 @@
         {
           "name": "data_type",
           "type": "text",
-          "description": "integer / decimal / percent"
+          "description": "integer / decimal / percent / bytes"
         },
         {
           "name": "expr",
           "type": "text",
-          "description": "表达式，字段写编码"
+          "description": "表达式，字段写编码；指标库的是一句 PromQL"
+        },
+        {
+          "name": "rollup",
+          "type": "varchar(8)",
+          "nullable": true,
+          "description": "max / avg / sum：几条线、几个采样怎么合成一个数；只有指标库的有"
         },
         {
           "name": "description",

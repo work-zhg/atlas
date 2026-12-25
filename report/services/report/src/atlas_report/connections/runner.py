@@ -1,5 +1,8 @@
 """QueryRunner：在一个分析库上只读执行一条查询（c4-model/report/code-connections.html）。
 
+    run      关系库：一条生成好的 SQL
+    query    任何库：排队、连接、超时都一样，怎么查由调用方给（指标库用它发 PromQL）
+
     占槽位 → 从连接池取连接（池子没有就查 IP、解密密码、新建）→ 只读 → 超时 → 取回结果
     错误分成排队（Busy）、超时、连不上、字段不存在几种（DbError.kind），交给取数领域翻译
 
@@ -21,7 +24,7 @@ from uuid import UUID
 from atlas_kmsclient import KmsClient, KmsError
 
 from ..params import Params
-from .dialects import DbError, DbErrorKind, DbSession, Dialect, Pool, Rows
+from .dialects import DbError, DbErrorKind, DbSession, Dialect, Driver, Pool, Rows
 from .guard import AddressGuard, UnresolvableAddress, UnsafeAddress
 from .model import Connection, DbKind
 from .slots import QuerySlots
@@ -60,23 +63,30 @@ def hide_address(conn: Connection, exc: DbError) -> DbError:
 class QueryRunner:
     def __init__(
         self,
-        dialects: dict[DbKind, Dialect],
+        drivers: dict[DbKind, Driver[Any]],
         guard: AddressGuard,
         kms: KmsClient,
         slots: QuerySlots,
     ) -> None:
-        self._dialects = dialects
+        self._drivers = drivers
         self._guard = guard
         self._kms = kms
         self._slots = slots
-        self._pools: dict[tuple[UUID, int], Pool] = {}
+        self._pools: dict[tuple[UUID, int], Pool[Any]] = {}
         self._locks: dict[UUID, asyncio.Lock] = {}
         self._schema: dict[tuple[UUID, int, str], tuple[float, Any]] = {}
         #: 正在关的旧池子（留着引用，免得任务被回收）
         self._closing: set[asyncio.Future[None]] = set()
 
+    def driver(self, kind: DbKind | str) -> Driver[Any]:
+        return self._drivers[DbKind(kind)]
+
     def dialect(self, kind: DbKind | str) -> Dialect:
-        return self._dialects[DbKind(kind)]
+        """关系库的 SQL 写法。指标库没有：入口按 Connection.sql 先判过，走到这里是代码写错了。"""
+        driver = self.driver(kind)
+        if not isinstance(driver, Dialect):
+            raise TypeError(f"{kind} 不是用 SQL 查的")
+        return driver
 
     async def run(
         self,
@@ -86,19 +96,29 @@ class QueryRunner:
         *,
         system: Params,
     ) -> Rows:
-        """只读执行一条生成好的查询。超时按这个库的设置（不超过系统参数）。"""
+        """只读执行一条生成好的 SQL。"""
+        dialect = self.dialect(conn.kind)
+
+        async def fetch(session: DbSession, timeout_s: int) -> Rows:
+            return await dialect.run(session, sql, params, timeout_s=timeout_s)
+
+        return await self.query(conn, fetch, system=system)
+
+    async def query(
+        self, conn: Connection, fn: Callable[[Any, int], Awaitable[T]], *, system: Params
+    ) -> T:
+        """占一个槽位、取一个连接来查；fn 收到连接和超时（秒）。超时按这个库的设置
+        （不超过系统参数）。"""
         limits = conn.limits().clamp(system)
         slot = await self._slots.acquire(
             conn.tenant_uuid, conn.conn_uuid, limits.max_concurrent, wait_s=system.slot_wait_s
         )
         try:
             async with slot:
-                dialect = self.dialect(conn.kind)
                 pool = await self._pool(conn, system)
                 async with pool.acquire() as session:
                     return await asyncio.wait_for(
-                        dialect.run(session, sql, params, timeout_s=limits.timeout_s),
-                        timeout=limits.timeout_s + 5,
+                        fn(session, limits.timeout_s), timeout=limits.timeout_s + 5
                     )
         except TimeoutError as exc:
             raise DbError(DbErrorKind.TIMEOUT, "查询超时") from exc
@@ -140,8 +160,8 @@ class QueryRunner:
         for key in [k for k in self._schema if k[0] == conn_uuid]:
             self._schema.pop(key, None)
 
-    async def _pool(self, conn: Connection, system: Params) -> Pool:
-        if conn.password_kms is None:
+    async def _pool(self, conn: Connection, system: Params) -> Pool[Any]:
+        if conn.revoked:
             # 撤销过了：别的副本上一次开的池子也在这里关掉
             await self.drop(conn.conn_uuid)
             raise DbError(DbErrorKind.REVOKED, "已被平台停用")
@@ -161,8 +181,9 @@ class QueryRunner:
                 self._closing.add(task)
                 task.add_done_callback(self._closing.discard)
             ip = await self.pinned(conn, system)
-            password = await self._password(conn.password_kms)
-            pool = await self.dialect(conn.kind).open_pool(
+            # 不用登录的指标库没有密码
+            password = await self._password(conn.password_kms) if conn.password_kms else ""
+            pool = await self.driver(conn.kind).open_pool(
                 ip,
                 conn.spec(),
                 password,

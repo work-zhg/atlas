@@ -10,17 +10,18 @@ PUT    /v1/connections/{conn}                    改：地址、库、账号、�
 POST   /v1/connections/{conn}/test               测试已保存的连接（可带改过的地址，
 密码不填用原来的）
 DELETE /v1/connections/{conn}                    删：还有数据集在用就 409
-GET    /v1/connections/{conn}/tables             库里的表（带注释）
+GET    /v1/connections/{conn}/tables             库里的表（带注释）；指标库没有表
 GET    /v1/connections/{conn}/tables/{table}     表的字段（带注释），以及已经用它建的数据集
+POST   /v1/connections/{conn}/promql             试一句 PromQL：现在有几条序列、带哪些标签
 """
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import Self, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,12 +29,15 @@ from ..connections import (
     DEFAULT_PORT,
     KIND_TEXT,
     ConnectionDraft,
+    DbError,
+    DbErrorKind,
     DbKind,
     SslMode,
     label_from_comment,
 )
 from ..connections.tester import TestReportOut
-from ..datasets import Dataset, FieldKind, kind_of
+from ..datasets import Dataset, FieldKind, kind_of, labels_of
+from ..errors import Invalid, SourceUnreachable
 from .deps import ManagerDep, ReportDep, SessionDep
 from .views import ConnectionOut, connection_view
 
@@ -73,6 +77,13 @@ _KINDS: list[KindOut] = [
         "enabled": True,
         "note": "用 MySQL 协议连 FE 的查询端口",
     },
+    {
+        "kind": DbKind.PROMETHEUS.value,
+        "name": KIND_TEXT[DbKind.PROMETHEUS],
+        "port": 9090,
+        "enabled": True,
+        "note": "指标库，用 PromQL 查；不用登录的话账号留空",
+    },
     {"kind": "mysql", "name": "MySQL", "port": 3306, "enabled": False, "note": "以后加"},
     {"kind": "clickhouse", "name": "ClickHouse", "port": 8123, "enabled": False, "note": "以后加"},
 ]
@@ -83,10 +94,11 @@ class ConnectionIn(BaseModel):
     kind: DbKind
     host: str = Field(min_length=1, max_length=255)
     port: int | None = Field(default=None, ge=1, le=65535)
-    database: str = Field(min_length=1, max_length=128)
+    #: 指标库没有库，可以不登录：这两样留空
+    database: str = Field(default="", max_length=128)
     schema_: str | None = Field(default=None, alias="schema", max_length=128)
     ssl_mode: SslMode = SslMode.DISABLE
-    account: str = Field(min_length=1, max_length=128)
+    account: str = Field(default="", max_length=128)
     #: 改的时候不填 = 不改密码
     password: SecretStr | None = None
     description: str | None = Field(default=None, max_length=500)
@@ -96,6 +108,12 @@ class ConnectionIn(BaseModel):
     version: int | None = None
 
     model_config = {"populate_by_name": True}
+
+    @model_validator(mode="after")
+    def _filled(self) -> Self:
+        if self.kind.sql and not (self.database.strip() and self.account.strip()):
+            raise ValueError("要填数据库和账号")
+        return self
 
     def draft(self) -> ConnectionDraft:
         return ConnectionDraft(
@@ -255,5 +273,43 @@ async def columns(
                 "kind": kind_of(c.db_type),
             }
             for c in cols
+        ],
+    }
+
+
+class PromqlIn(BaseModel):
+    expr: str = Field(min_length=1, max_length=4000)
+
+
+class PromqlLabel(TypedDict):
+    name: str
+    #: 出现过的值，最多 5 个
+    examples: list[str]
+
+
+class PromqlOut(TypedDict):
+    #: 现在有几条序列
+    series: int
+    labels: list[PromqlLabel]
+
+
+@router.post("/connections/{conn_uuid}/promql")
+async def try_promql(
+    conn_uuid: UUID, body: PromqlIn, _: ManagerDep, rp: ReportDep, session: SessionDep
+) -> PromqlOut:
+    """建数据集、写指标时先看一眼：写得对不对、结果带哪些标签（它们会成为字段）。"""
+    connections = rp.connections(session)
+    conn = await connections.get(conn_uuid)
+    try:
+        found = await connections.sample(conn, body.expr)
+    except DbError as exc:
+        if exc.kind is DbErrorKind.BAD_QUERY:
+            raise Invalid("EXPR_INVALID", f"PromQL 不对：{exc.message}", pos=0) from exc
+        raise SourceUnreachable(conn.name, exc.message) from exc
+    return {
+        "series": len(found),
+        "labels": [
+            {"name": n, "examples": sorted({s.labels[n] for s in found if n in s.labels})[:5]}
+            for n in labels_of(found)
         ],
     }

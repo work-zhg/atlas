@@ -2,7 +2,7 @@
 
 /**
  * 分析库（报表管理员）：左边是连接，右边是选中的那个：连接信息、操作、库里的表；
- * 表能展开看字段，「新建数据集」直接进向导的第二步。
+ * 表能展开看字段，「新建数据集」直接进向导的第二步。指标库（Prometheus）没有表，数据集从 PromQL 建。
  * 平台提供的连接只能看表、建数据集：没有编辑和删除，也不显示地址和账号。
  */
 import { DataTable, EmptyState, ErrorBox, errorText, Icon, ListToolbar, LOCAL_PAGING, PageHead, RowActions, SearchInput } from "@atlas/ui";
@@ -75,14 +75,15 @@ function ConnectionsPage() {
   const [sel, setSel] = useState<string | null>(params.get("conn"));
   const [editing, setEditing] = useState<Connection | "new" | null>(null);
   const [q, setQ] = useState("");
-  const [newDs, setNewDs] = useState<string | null>(null);
+  // 新建数据集：从哪张表；指标库没有表
+  const [newDs, setNewDs] = useState<{ table?: string } | null>(null);
   const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     if (conns.length && !conns.some((c) => c.conn_uuid === sel)) setSel(conns[0]!.conn_uuid);
   }, [conns, sel]);
   const cur = conns.find((c) => c.conn_uuid === sel);
-  const { data: tables, isLoading: loadingTables, error: tablesError, refetch: reloadTables } = useTables(cur?.status === "revoked" ? undefined : cur?.conn_uuid);
+  const { data: tables, isLoading: loadingTables, error: tablesError, refetch: reloadTables } = useTables(cur && cur.kind !== "prometheus" && cur.status !== "revoked" ? cur.conn_uuid : undefined);
   const needle = q.trim().toLowerCase();
 
   if (meLoading) return <Spin style={{ margin: 40 }} />;
@@ -124,7 +125,7 @@ function ConnectionsPage() {
     <div className="rp-page">
       <PageHead
         title="分析库"
-        sub="数据集从这里的表来。只读取数，不往库里写"
+        sub="数据集从这里取数。只读，不往库里写"
         extra={
           <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setEditing("new")}>
             添加分析库
@@ -198,11 +199,13 @@ function ConnectionsPage() {
                   {cur.source === "own" && (
                     <>
                       <div><dt>地址</dt><dd className="rp-mono">{cur.host}:{cur.port}</dd></div>
-                      <div><dt>数据库</dt><dd className="rp-mono">{cur.database}{cur.schema && ` / ${cur.schema}`}</dd></div>
+                      {cur.database && (
+                        <div><dt>数据库</dt><dd className="rp-mono">{cur.database}{cur.schema && ` / ${cur.schema}`}</dd></div>
+                      )}
                       <div>
                         <dt>账号</dt>
                         <dd>
-                          <span className="rp-mono">{cur.account}</span>
+                          <span className="rp-mono">{cur.account || "—"}</span>
                           {cur.writable && (
                             <Tooltip title="该账号有写权限，建议使用只读账号">
                               <span className="rp-pill" data-tone="warn" style={{ marginLeft: 6 }}>可写</span>
@@ -216,6 +219,22 @@ function ConnectionsPage() {
                   <div><dt>并发上限</dt><dd>{cur.max_concurrent}</dd></div>
                 </dl>
               </div>
+              {cur.kind === "prometheus" ? (
+                <div className="rp-panel">
+                  <EmptyState
+                    action={
+                      cur.status !== "revoked" && (
+                        <Button icon={<Icon name="plus" size={14} />} onClick={() => setNewDs({})}>
+                          新建数据集
+                        </Button>
+                      )
+                    }
+                  >
+                    指标库没有表，数据集用 PromQL 建
+                  </EmptyState>
+                </div>
+              ) : (
+              <>
               <ListToolbar extra={<SearchInput value={q} onChange={setQ} placeholder="搜索表名、注释" />}>
                 <b>表</b>
                 <span className="rp-xs rp-muted">{tables?.length}</span>
@@ -249,11 +268,13 @@ function ConnectionsPage() {
                   {
                     width: 120,
                     render: (_, t) => (
-                      <RowActions items={[{ key: "new", label: "新建数据集", primary: true, onClick: () => setNewDs(t.name) }]} />
+                      <RowActions items={[{ key: "new", label: "新建数据集", primary: true, onClick: () => setNewDs({ table: t.name }) }]} />
                     ),
                   },
                 ]}
               />
+              </>
+              )}
             </section>
           )}
         </div>
@@ -267,7 +288,7 @@ function ConnectionsPage() {
           router.replace(`/connections?conn=${c.conn_uuid}`);
         }}
       />
-      <NewDatasetWizard open={newDs !== null} conn={cur?.conn_uuid} table={newDs ?? undefined} onClose={() => setNewDs(null)} />
+      <NewDatasetWizard open={newDs !== null} conn={cur?.conn_uuid} table={newDs?.table} onClose={() => setNewDs(null)} />
     </div>
   );
 }

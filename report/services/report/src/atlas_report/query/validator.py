@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from ..datasets import DatasetDef, FieldKind, TimeGrain
+from ..datasets import DatasetDef, DatasetSource, FieldKind, TimeGrain
 from .model import Condition, FailureCode, QueryFailure, StructuredQuery
 
 __all__ = ["QueryValidator"]
@@ -21,7 +21,9 @@ class QueryValidator:
 
     @staticmethod
     def allowed_grains(defn: DatasetDef, code: str) -> tuple[str, ...]:
-        """按月更新的数据集不能按日、周分组。"""
+        """按月更新的数据集不能按日、周分组；指标库的不能选，一格多宽按时间范围自动定。"""
+        if defn.source is DatasetSource.PROMQL:
+            return ()
         if code == defn.time_field and defn.time_grain == TimeGrain.MONTH.value:
             return ("month", "quarter", "year")
         return ("day", "week", "month", "quarter", "year")
@@ -38,6 +40,12 @@ class QueryValidator:
             )
         if q.limit > row_limit:
             raise QueryFailure(FailureCode.BAD_QUERY, f"一张图最多取 {row_limit} 行")
+        if defn.source is DatasetSource.PROMQL:
+            times = sum(d.field == defn.time_field for d in q.dims)
+            if times > 1 or (times and not q.metrics):
+                raise QueryFailure(FailureCode.BAD_QUERY, "时间要和指标一起用，只能用一次")
+        elif q.top is not None:
+            raise QueryFailure(FailureCode.BAD_QUERY, "只有指标库的数据集能只看最高的几条")
         used: list[str] = []
         for d in q.dims:
             f = defn.fields.get(d.field)
@@ -60,7 +68,9 @@ class QueryValidator:
             ):
                 raise QueryFailure(
                     FailureCode.BAD_QUERY,
-                    f"[{f.label}] 是按月更新的，不能按{_GRAIN_TEXT[d.grain]}分组",
+                    f"[{f.label}] 不能选粒度：一格多宽按时间范围自动定"
+                    if defn.source is DatasetSource.PROMQL
+                    else f"[{f.label}] 是按月更新的，不能按{_GRAIN_TEXT[d.grain]}分组",
                 )
             used.append(f.code)
             if f.order_by:

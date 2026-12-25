@@ -13,8 +13,10 @@ from ..datasets import (
     ColumnSnapshot,
     Dataset,
     DatasetDef,
+    DatasetSource,
     DataType,
     FieldKind,
+    Rollup,
     TimeGrain,
 )
 from ..datasets.expr import ExprError
@@ -95,7 +97,11 @@ class DatasetHead(TypedDict):
     description: str | None
     conn_uuid: str
     conn_name: str | None
+    source: DatasetSource
+    #: 指标库的没有表：空串
     table: str
+    #: 系统预置的：不能改、不能删
+    preset: bool
     visibility: Visibility
     readable: bool
     drifted: bool
@@ -120,7 +126,9 @@ def _dataset_head(
         "description": d.description,
         "conn_uuid": str(d.conn_uuid),
         "conn_name": conn_name,
+        "source": DatasetSource(d.source),
         "table": d.table_name,
+        "preset": d.preset is not None,
         "visibility": Visibility(d.visibility),
         "readable": caller.readable(d.ref()),
         "drifted": bool(d.schema_missing),
@@ -148,6 +156,8 @@ class DatasetMetric(TypedDict):
     #: 用字段编码写的表达式，和给人看的（字段换成显示名）
     expr: str
     display: str
+    #: 只有 PromQL 的有
+    rollup: Rollup | None
     description: str | None
     cols: list[str]
     error: str | None
@@ -203,6 +213,7 @@ def dataset_view(
                 "data_type": DataType(m.data_type),
                 "expr": m.expr_text,
                 "display": display,
+                "rollup": Rollup(m.rollup) if m.rollup else None,
                 "description": m.description,
                 "cols": cols,
                 "error": error,
@@ -256,6 +267,7 @@ class DefinitionMetric(TypedDict):
 class DefinitionOut(TypedDict):
     dataset_uuid: str
     name: str
+    source: DatasetSource
     visibility: Visibility
     readable: bool
     time_field: str | None
@@ -270,6 +282,7 @@ def definition_view(defn: DatasetDef, readable: bool) -> DefinitionOut:
     return {
         "dataset_uuid": str(defn.dataset_uuid),
         "name": defn.name,
+        "source": defn.source,
         "visibility": defn.visibility,
         "readable": readable,
         "time_field": defn.time_field,
@@ -331,6 +344,8 @@ class DashboardBriefOut(TypedDict):
     owner_name: str
     mine: bool
     editable: bool
+    #: 系统预置的：谁都不能改，可以复制
+    preset: bool
     starred: bool
     charts_count: int
     updated_at: str
@@ -357,6 +372,7 @@ def dashboard_view(
         "owner_name": owner_name or d.owner_uid,
         "mine": d.owner_uid == caller.operator_uid,
         "editable": d.editable_by(caller),
+        "preset": d.preset is not None,
         "starred": starred,
         "charts_count": len(d.charts) if charts is None else charts,
         "updated_at": iso(d.updated_at),

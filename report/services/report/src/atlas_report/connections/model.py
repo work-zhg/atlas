@@ -44,14 +44,27 @@ class DbKind(StrEnum):
     POSTGRESQL = "postgresql"
     DORIS = "doris"
     STARROCKS = "starrocks"
+    #: 指标库：没有库和表，用 PromQL 查；能不带账号
+    PROMETHEUS = "prometheus"
+
+    @property
+    def sql(self) -> bool:
+        """有库、有表、用 SQL 查的。"""
+        return self is not DbKind.PROMETHEUS
 
 
 KIND_TEXT = {
     DbKind.POSTGRESQL: "PostgreSQL",
     DbKind.DORIS: "Apache Doris",
     DbKind.STARROCKS: "StarRocks",
+    DbKind.PROMETHEUS: "Prometheus",
 }
-DEFAULT_PORT = {DbKind.POSTGRESQL: 5432, DbKind.DORIS: 9030, DbKind.STARROCKS: 9030}
+DEFAULT_PORT = {
+    DbKind.POSTGRESQL: 5432,
+    DbKind.DORIS: 9030,
+    DbKind.STARROCKS: 9030,
+    DbKind.PROMETHEUS: 9090,
+}
 
 
 class ConnSource(StrEnum):
@@ -109,7 +122,9 @@ class Connection(TenantOwned, Timestamps, Base):
         Index("uk_rp_connection_name", "tenant_uuid", "source", "name", unique=True),
         # 一个企业、一个提供方只有一条，重复登记是覆盖；企业自己的 provider 为空，不受限
         Index("uk_rp_connection_provider", "tenant_uuid", "provider", unique=True),
-        CheckConstraint("kind IN ('postgresql','doris','starrocks')", name="kind_enum"),
+        CheckConstraint(
+            "kind IN ('postgresql','doris','starrocks','prometheus')", name="kind_enum"
+        ),
         CheckConstraint(
             "status IN ('ok','unreachable','auth_failed','revoked')", name="status_enum"
         ),
@@ -118,7 +133,10 @@ class Connection(TenantOwned, Timestamps, Base):
             " OR (source = 'provided' AND provider IS NOT NULL)",
             name="source_enum",
         ),
-        CheckConstraint("password_kms IS NOT NULL OR status = 'revoked'", name="password"),
+        CheckConstraint(
+            "password_kms IS NOT NULL OR status = 'revoked' OR kind = 'prometheus'",
+            name="password",
+        ),
     )
 
     id: Mapped[int] = pk()
@@ -133,12 +151,13 @@ class Connection(TenantOwned, Timestamps, Base):
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     host: Mapped[str] = mapped_column(Text, nullable=False)
     port: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 指标库没有库、可以没有账号：存空串
     database_name: Mapped[str] = mapped_column(Text, nullable=False)
     #: PostgreSQL：只列这个 Schema 的表；Doris、StarRocks 没有
     schema_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     ssl_mode: Mapped[str] = mapped_column(Text, nullable=False, default=SslMode.DISABLE.value)
     account: Mapped[str] = mapped_column(Text, nullable=False)
-    #: KMS 密文；不回显。撤销后清空
+    #: KMS 密文；不回显。撤销后清空；不用登录的指标库也是空的
     password_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     timeout_s: Mapped[int] = mapped_column(Integer, nullable=False)
     max_concurrent: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -162,6 +181,10 @@ class Connection(TenantOwned, Timestamps, Base):
     @property
     def revoked(self) -> bool:
         return self.status == ConnStatus.REVOKED
+
+    @property
+    def sql(self) -> bool:
+        return DbKind(self.kind).sql
 
     def spec(self) -> ConnectionSpec:
         return ConnectionSpec(

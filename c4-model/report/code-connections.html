@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：报表平台 - 报表服务 - 分析库",
-  "description": "两种数据库连接：平台登记的和企业添加的；测试、读表结构、按库类型的写法，以及在库上只读执行一条查询；Dialect 是加库类型的唯一扩展点。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
+  "description": "两种数据库连接：平台登记的和企业添加的；测试、读表结构、按库类型的写法，以及在库上只读执行一条查询；加一种库只加一个 Driver。领域总览见 code-domains.html，整体设计见 design-report.html，方案见 report-design.html",
   "component": "分析库",
   "package": "atlas_report.connections",
-  "overview": "分析库是一个数据库连接：类型、地址、库、只读账号、密码和取数限制。它有两种来历。平台提供的：数据平台在开通企业时经运营接口登记，企业能用它看表、建数据集，看不到地址、账号和密码，也改不了、删不掉。企业自己的：报表管理员按类型添加。两种连接都属于一个企业，按企业自动过滤；企业 A 看不到、也用不了 B 的连接。报表平台对它只有两个动作：读表结构（建数据集、核对字段）和发一条只读查询（取数）。库里的数据是谁写的、怎么更新，这个领域不知道。\n\n地址规矩只有一条：企业填的地址不许落在平台自己的网络里，不开例外；平台登记的地址不是企业填的，不查这一条。\n\n企业添加时必须测试通过才能保存：先看地址是不是平台自己的网络，是就拒绝；再连上去看版本、能读几张表、账号能不能写——能写只提醒换只读账号，不拦。密码交密钥管理服务加密后只存密文，界面、接口、日志都不回显；改了地址、库、账号、密码要重新测试。有数据集在用的分析库不能删，这一点由数据集领域经扩展点 ConnectionUsage 回答。\n\n执行一条查询由 QueryRunner 负责，它保护企业的库：每个分析库同时在查的数量有上限，槽位放在 Redis 里全集群共用；企业填的地址，新建连接前先解析成 IP、检查后用这个 IP 去连；PostgreSQL 放在只读事务里，Doris、StarRocks 没有只读事务就靠只读账号和只发平台生成的 SELECT；每个库自己的超时，到点就停；取数领域要多少行就多取一行，好判断有没有超上限。\n\n不同类型的库连接方式和 SQL 写法不同（时间怎么分组、参数怎么写、有没有只读事务、表结构从哪读），这些都收在 Dialect 里：PostgreSQL、Doris、StarRocks 各一个实现，以后加 MySQL、ClickHouse 也只加一个实现。",
+  "overview": "分析库是一个数据库连接：类型、地址、库、只读账号、密码和取数限制。它有两种来历。平台提供的：数据平台在开通企业时经运营接口登记，平台自己的指标库由部署命令登记给平台企业；企业能用它看表、建数据集，看不到地址、账号和密码，也改不了、删不掉。企业自己的：报表管理员按类型添加。两种连接都属于一个企业，按企业自动过滤；企业 A 看不到、也用不了 B 的连接。报表平台对它只有两个动作：读表结构（建数据集、核对字段）和发一条只读查询（取数）。库里的数据是谁写的、怎么更新，这个领域不知道。\n\n地址规矩只有一条：企业填的地址不许落在平台自己的网络里，不开例外；平台登记的地址不是企业填的，不查这一条。\n\n企业添加时必须测试通过才能保存：先看地址是不是平台自己的网络，是就拒绝；再连上去看版本、能读几张表、账号能不能写——能写只提醒换只读账号，不拦。密码交密钥管理服务加密后只存密文，界面、接口、日志都不回显；改了地址、库、账号、密码要重新测试。有数据集在用的分析库不能删，这一点由数据集领域经扩展点 ConnectionUsage 回答。\n\n执行一条查询由 QueryRunner 负责，它保护企业的库：每个分析库同时在查的数量有上限，槽位放在 Redis 里全集群共用；企业填的地址，新建连接前先解析成 IP、检查后用这个 IP 去连；PostgreSQL 放在只读事务里，Doris、StarRocks 没有只读事务就靠只读账号和只发平台生成的 SELECT；每个库自己的超时，到点就停；取数领域要多少行就多取一行，好判断有没有超上限。\n\n不同类型的库连接方式和 SQL 写法不同（时间怎么分组、参数怎么写、有没有只读事务、表结构从哪读），这些都收在 Dialect 里：PostgreSQL、Doris、StarRocks 各一个实现，以后加 MySQL、ClickHouse 也只加一个实现。\n\n指标库 Prometheus 也是一种分析库，但它没有库和表，不用 SQL，可以不登录。所以每一类库都有的（怎么连、怎么测）单独放在 Driver，关系库在它上面再加 SQL 写法，成为 Dialect；Prometheus 只实现 Driver。排队、超时、查地址这些不分种类，两边走同一段。",
   "elements": [
     {
       "id": "entry",
@@ -120,7 +120,7 @@
         0,
         0.3
       ],
-      "responsibility": "管理连接的唯一入口。企业的：添加和改之前先测试（服务端自己测，不信界面上的结果）、密码交 KMS 加密；删除前问在不在用。平台提供的：只能经登记、撤销改，企业来改、来删一律拒绝，返回给界面时去掉地址和账号；列表和字段带库里的注释，表结构在 Redis 里缓存 10 分钟。",
+      "responsibility": "管理连接的唯一入口。企业的：添加和改之前先测试（服务端自己测，不信界面上的结果）、密码交 KMS 加密；删除前问在不在用。平台提供的：只能经登记、撤销改，企业来改、来删一律拒绝，返回给界面时去掉地址和账号；列表和字段带库里的注释，表结构在进程里缓存 1 分钟。指标库没有表，换成试一句 PromQL。",
       "methods": [
         [
           "+",
@@ -149,6 +149,10 @@
         [
           "+",
           "tables(conn_uuid) · describe(conn_uuid, table)"
+        ],
+        [
+          "+",
+          "sample(conn, promql) -> [Series]  # 指标库"
         ]
       ]
     },
@@ -178,7 +182,7 @@
         3.5,
         0.3
       ],
-      "responsibility": "在一个分析库上只读执行一条查询：占槽位 → 从连接池取连接（没有就解密密码、新建；企业填的地址先查 IP）→ 只读 → 超时 → 取 max_rows 行。错误分成排队、超时、连不上、字段不存在四种，交给取数领域翻译。",
+      "responsibility": "在一个分析库上只读执行一条查询：占槽位 → 从连接池取连接（没有就解密密码、新建；企业填的地址先查 IP）→ 只读 → 超时 → 取 max_rows 行。SQL 走 run；指标库走 query，怎么查由调用方给，前面几步一样。错误分成排队、超时、连不上、字段不存在、写得不对、太多，交给取数领域翻译。",
       "attributes": [
         [
           "-",
@@ -196,7 +200,11 @@
         ],
         [
           "+",
-          "raises Busy · Timeout · Unreachable · MissingColumn"
+          "query(conn, 怎么查) -> T"
+        ],
+        [
+          "+",
+          "raises Busy · Timeout · Unreachable · MissingColumn · BadQuery · TooLarge"
         ]
       ]
     },
@@ -209,7 +217,7 @@
         -1.75,
         2.45
       ],
-      "responsibility": "一个分析库连接：来历、类型、地址、库、账号、密码密文、取数限制和最近一次测试的结果。企业自己的，地址、库、账号、密码任何一项变了，都要重新测试才能保存；平台提供的，企业不能改。",
+      "responsibility": "一个分析库连接：来历、类型、地址、库、账号、密码密文、取数限制和最近一次测试的结果。企业自己的，地址、库、账号、密码任何一项变了，都要重新测试才能保存；平台提供的，企业不能改。指标库没有库名，可以不登录。",
       "attributes": [
         [
           "+",
@@ -221,7 +229,7 @@
         ],
         [
           "+",
-          "kind: POSTGRESQL · DORIS · STARROCKS"
+          "kind: POSTGRESQL · DORIS · STARROCKS · PROMETHEUS"
         ],
         [
           "+",
@@ -233,7 +241,7 @@
         ],
         [
           "-",
-          "password: KMS 密文"
+          "password?: KMS 密文"
         ],
         [
           "+",
@@ -281,7 +289,7 @@
         1.75,
         2.45
       ],
-      "responsibility": "测试连接：地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写。前三步不过就失败；能写只在报告里提醒。平台登记时也走一遍，只是不查地址。",
+      "responsibility": "测试连接：地址检查 → 连上 → 版本 → 能读几张表 → 账号能不能写。指标库只看到版本为止。前三步不过就失败；能写只在报告里提醒。平台登记时也走一遍，只是不查地址。",
       "methods": [
         [
           "+",
@@ -361,42 +369,42 @@
     {
       "id": "dialect",
       "kind": "interface",
-      "name": "Dialect",
+      "name": "Driver · Dialect",
       "stereotype": "扩展点",
       "at": [
         5.3,
         4.1
       ],
-      "responsibility": "一类数据库怎么连、怎么写：连接与超时、有没有只读事务、读表结构和注释、查账号能不能写、时间分组函数、参数占位符、标识符引号。",
+      "responsibility": "Driver：一类库怎么连、怎么测，每一类都有。Dialect：关系库在它上面再加 SQL 写法——有没有只读事务、读表结构和注释、查账号能不能写、时间分组函数、参数占位符、标识符引号。失败一律翻译成 DbError，上层不认识驱动的异常。",
       "methods": [
         [
           "+",
-          "connect(ip, spec, password, timeout)"
+          "Driver：connect · open_pool"
         ],
         [
           "+",
-          "read_only_txn: bool"
+          "Driver：probe -> 版本、几张表、能不能写"
         ],
         [
           "+",
-          "tables · columns · can_write"
+          "Dialect：read_only_txn · run"
         ],
         [
           "+",
-          "writer() -> SqlWriter"
+          "Dialect：tables · columns · writer() -> SqlWriter"
         ]
       ]
     },
     {
       "id": "ad",
       "kind": "class",
-      "name": "PostgresDialect · DorisDialect · StarRocksDialect",
+      "name": "PostgresDialect · DorisDialect · StarRocksDialect · PrometheusDriver",
       "stereotype": "适配器",
       "at": [
         5.3,
-        5.6
+        5.9
       ],
-      "responsibility": "PostgreSQL：asyncpg，BEGIN READ ONLY + statement_timeout，$1 参数，to_char / date_trunc，pg_catalog 读注释，has_*_privilege 查能不能写。Doris：aiomysql 走 MySQL 协议连 FE，没有只读事务、SET query_timeout，%s 参数，DATE_FORMAT，information_schema 读注释，SHOW GRANTS 查能不能写。 StarRocks：和 Doris 一样走 MySQL 协议连 FE（9030）、没有只读事务、SET query_timeout；时间分组用 date_trunc / DATE_FORMAT，权限和版本的写法与 Doris 不同，单独一个实现。",
+      "responsibility": "PostgreSQL：asyncpg，BEGIN READ ONLY + statement_timeout，$1 参数，to_char / date_trunc，pg_catalog 读注释，has_*_privilege 查能不能写。Doris：aiomysql 走 MySQL 协议连 FE，没有只读事务、SET query_timeout，%s 参数，DATE_FORMAT，information_schema 读注释，SHOW GRANTS 查能不能写。 StarRocks：和 Doris 一样走 MySQL 协议连 FE（9030）、没有只读事务、SET query_timeout；时间分组用 date_trunc / DATE_FORMAT，权限和版本的写法与 Doris 不同，单独一个实现。 Prometheus：只实现 Driver，httpx 发到查过的那个 IP，只用查询接口（query、query_range、buildinfo），写不进去东西；账号可以不填；结果超过 16 MB 就停。",
       "attributes": [
         [
           "",
@@ -409,6 +417,10 @@
         [
           "",
           "STARROCKS：aiomysql（MySQL 协议）"
+        ],
+        [
+          "",
+          "PROMETHEUS：httpx（HTTP 接口）"
         ]
       ]
     }
@@ -481,7 +493,7 @@
     {
       "from": "tester",
       "to": "dialect",
-      "description": "连、版本、能不能写",
+      "description": "连上、测一遍",
       "labelAt": 0.55
     },
     {
@@ -534,7 +546,7 @@
     {
       "name": "登记平台提供的连接",
       "entry": "register_provided",
-      "callers": "运营接口（数据平台）",
+      "callers": "运营接口（数据平台）、部署命令（平台的指标库）",
       "description": "同一个企业、同一个提供方只有一条，重复登记就是覆盖（换密码也走这里）；连得上才存，密码交 KMS 加密"
     },
     {
@@ -569,9 +581,9 @@
     },
     {
       "name": "只读执行",
-      "entry": "QueryRunner.run",
+      "entry": "QueryRunner.run · query",
       "callers": "取数",
-      "description": "槽位 → 查 IP（企业填的）→ 只读 → 超时 → 取 max_rows 行；错误分四种"
+      "description": "槽位 → 查 IP（企业填的）→ 只读 → 超时 → 取 max_rows 行；指标库用 query 发 PromQL，步骤一样"
     }
   ],
   "decisions": [
@@ -604,8 +616,12 @@
       "reason": "请求挂着会占住网关和服务的连接；浏览器显示「排队中」后稍后重发，前面的人多半已经把结果放进缓存，重发直接命中。"
     },
     {
-      "decision": "Dialect 是唯一扩展点",
-      "reason": "数据集、图表存的都是结构化定义，和库类型无关；加一种库只多一套连接方式和一套写法，别的领域一行不改。"
+      "decision": "扩展点分两层：Driver 管连和测，Dialect 再加 SQL 写法",
+      "reason": "数据集、图表存的都是结构化定义，和库类型无关；加一种库只多一套连接方式和一套写法，别的领域一行不改。指标库不用 SQL，让它假装有表、有只读事务只会到处写「如果是指标库」，所以它只实现 Driver。"
+    },
+    {
+      "decision": "平台的指标库只登记给平台企业",
+      "reason": "指标是全平台的，不分企业：登记给谁，谁就能查到所有服务的内存、请求量。部署命令只认用户中心里的系统企业，别的企业的分析库列表里没有它。"
     },
     {
       "decision": "PostgreSQL 用只读事务；Doris、StarRocks 靠只读账号 + 只发生成的 SELECT",
@@ -674,7 +690,7 @@
         {
           "name": "kind",
           "type": "text",
-          "description": "postgresql / doris / starrocks"
+          "description": "postgresql / doris / starrocks / prometheus"
         },
         {
           "name": "host",
@@ -684,12 +700,12 @@
         {
           "name": "port",
           "type": "integer",
-          "description": "PostgreSQL 默认 5432，Doris、StarRocks 查询端口默认 9030"
+          "description": "PostgreSQL 默认 5432，Doris、StarRocks 查询端口默认 9030，Prometheus 默认 9090"
         },
         {
           "name": "database_name",
           "type": "text",
-          "description": "库名"
+          "description": "库名；指标库没有库，存空串"
         },
         {
           "name": "schema_name",
@@ -701,18 +717,18 @@
           "name": "ssl_mode",
           "type": "text",
           "default": "'disable'",
-          "description": "disable / require（PostgreSQL；Doris、StarRocks 不加密）"
+          "description": "disable / require（PostgreSQL、Prometheus；Doris、StarRocks 不加密）"
         },
         {
           "name": "account",
           "type": "text",
-          "description": "只读账号；平台提供的不返回给界面"
+          "description": "只读账号，指标库不用登录时是空串；平台提供的不返回给界面"
         },
         {
           "name": "password_kms",
           "type": "text",
           "nullable": true,
-          "description": "KMS 密文；不回显。撤销后清空"
+          "description": "KMS 密文；不回显。撤销后清空，指标库不用登录时也是空的"
         },
         {
           "name": "timeout_s",

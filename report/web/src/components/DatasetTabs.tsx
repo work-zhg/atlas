@@ -3,20 +3,22 @@
 /**
  * 数据集详情的五个页签：字段、指标、数据预览、谁能看、使用情况。
  * 改动都带 version（乐观锁），接口返回改完的数据集，交给 onChange 放回缓存。
+ * 指标库的数据集（source = promql）：字段是 PromQL 结果的标签，类型固定，只能改显示名和隐藏。
  */
 import { DataTable, errorText, Icon, ListToolbar, RowActions, usePaging } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip } from "antd";
+import { App, Alert, Button, Input, Modal, Radio, Select, Spin, Switch, Tooltip, type TableColumnsType } from "antd";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
 import { TYPE_TEXT } from "@/lib/format";
 import { useUsage } from "@/lib/hooks";
-import type { Dataset, DatasetField, DatasetMetric, FieldKind } from "@/lib/types";
+import type { Dataset, DatasetField, DatasetMetric, FieldKind, TimeGrain } from "@/lib/types";
 
 import { FailureView, FieldType } from "./common";
 import { MetricEditor } from "./MetricEditor";
+import { PromqlMetricEditor } from "./PromqlMetricEditor";
 
 type OnChange = (d: Dataset) => void;
 
@@ -36,7 +38,7 @@ function shortType(t: string): string {
 interface FieldDraft {
   fields: DatasetField[];
   time_field: string | null;
-  time_grain: "day" | "month" | null;
+  time_grain: TimeGrain | null;
 }
 
 const draftOf = (ds: Dataset): FieldDraft => ({ fields: ds.fields, time_field: ds.time_field, time_grain: ds.time_grain });
@@ -50,6 +52,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(ds));
   const comments = useMemo(() => Object.fromEntries(ds.schema.snapshot.map((c) => [c.name, c.comment])), [ds.schema.snapshot]);
   const editable = manager;
+  const promql = ds.source === "promql";
 
   const setField = (code: string, patch: Partial<DatasetField>) =>
     setDraft((d) => {
@@ -92,6 +95,39 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
 
   const others = (code: string) => draft.fields.filter((f) => f.code !== code && !f.missing).map((f) => ({ value: f.code, label: f.label }));
 
+  /** 从表建的才有：库里的类型和注释、按另一个字段排序 */
+  const tableOnly: TableColumnsType<DatasetField> = [
+    {
+      title: "库中类型",
+      width: 130,
+      render: (_, f) => <span className="rp-mono rp-xs rp-nw">{f.missing ? "—" : shortType(f.db_type)}</span>,
+    },
+    {
+      title: "注释",
+      render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "已不存在" : comments[f.code] || ""}</span>,
+    },
+    {
+      title: "排序依据",
+      width: 140,
+      render: (_, f) =>
+        f.kind === "dimension" && !f.missing ? (
+          editable ? (
+            <Select
+              size="small"
+              allowClear
+              placeholder="按值"
+              style={{ width: 120 }}
+              value={f.order_by ?? undefined}
+              onChange={(v) => setField(f.code, { order_by: v ?? null })}
+              options={others(f.code)}
+            />
+          ) : (
+            <span className="rp-xs">{f.order_by ? draft.fields.find((x) => x.code === f.order_by)?.label : ""}</span>
+          )
+        ) : null,
+    },
+  ];
+
   return (
     <>
       <DataTable<DatasetField>
@@ -116,7 +152,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
             render: (_, f) =>
               f.missing ? (
                 <span className="rp-pill" data-tone="bad">找不到了</span>
-              ) : editable ? (
+              ) : editable && !promql ? (
                 <Select
                   size="small"
                   style={{ width: 100 }}
@@ -130,35 +166,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                 </span>
               ),
           },
-          {
-            title: "库中类型",
-            width: 130,
-            render: (_, f) => <span className="rp-mono rp-xs rp-nw">{f.missing ? "—" : shortType(f.db_type)}</span>,
-          },
-          {
-            title: "注释",
-            render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "已不存在" : comments[f.code] || ""}</span>,
-          },
-          {
-            title: "排序依据",
-            width: 140,
-            render: (_, f) =>
-              f.kind === "dimension" && !f.missing ? (
-                editable ? (
-                  <Select
-                    size="small"
-                    allowClear
-                    placeholder="按值"
-                    style={{ width: 120 }}
-                    value={f.order_by ?? undefined}
-                    onChange={(v) => setField(f.code, { order_by: v ?? null })}
-                    options={others(f.code)}
-                  />
-                ) : (
-                  <span className="rp-xs">{f.order_by ? draft.fields.find((x) => x.code === f.order_by)?.label : ""}</span>
-                )
-              ) : null,
-          },
+          ...(promql ? [] : tableOnly),
           {
             title: "设置",
             width: 230,
@@ -169,6 +177,8 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                     删除字段
                   </Button>
                 ) : null;
+              // 指标库的时间就是采样时间，不用选
+              if (f.kind === "time" && promql) return null;
               if (f.kind === "time")
                 return (
                   <span className="rp-row" style={{ gap: 6 }}>
@@ -184,7 +194,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                         size="small"
                         disabled={!editable}
                         value={draft.time_grain ?? "month"}
-                        onChange={(g) => setDraft((d) => ({ ...d, time_grain: g }))}
+                        onChange={(g: TimeGrain) => setDraft((d) => ({ ...d, time_grain: g }))}
                         options={[
                           { value: "month", label: "按月" },
                           { value: "day", label: "按日" },
@@ -344,7 +354,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
       )}
       <DataTable<DatasetMetric>
         rowKey="metric_uuid"
-        empty="还没有指标。指标是写好口径的计算，比如销售额 = SUM(金额)"
+        empty={ds.source === "promql" ? "还没有指标" : "还没有指标。指标是写好口径的计算，比如销售额 = SUM(金额)"}
         dataSource={ds.metrics}
         columns={[
           {
@@ -359,10 +369,10 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
           },
           { title: "数据类型", width: 90, render: (_, m) => <span className="rp-sm">{TYPE_TEXT[m.data_type]}</span> },
           {
-            title: "表达式",
+            title: ds.source === "promql" ? "PromQL" : "表达式",
             render: (_, m) => (
               <>
-                <span className="rp-mono rp-sm">{m.display}</span>
+                <span className="rp-mono rp-sm" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.display}</span>
                 {m.error && (
                   <div className="rp-xs rp-warn-text">
                     <Icon name="warn" size={12} /> 算不出来：{m.error}
@@ -395,7 +405,10 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
           },
         ]}
       />
-      {manager && editing !== null && (
+      {manager && editing !== null && ds.source === "promql" && (
+        <PromqlMetricEditor ds={ds} metric={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={onChange} />
+      )}
+      {manager && editing !== null && ds.source === "table" && (
         <MetricEditor
           open
           ds={ds}
@@ -455,7 +468,8 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
           title: (
             <span>
               {c.label}
-              <div className="rp-xs rp-muted rp-mono" style={{ fontWeight: 400 }}>{c.key}</div>
+              {/* 指标库的指标没有编码，名字已经写在上面了 */}
+              {c.key !== c.label && <div className="rp-xs rp-muted rp-mono" style={{ fontWeight: 400 }}>{c.key}</div>}
             </span>
           ),
           dataIndex: c.key,

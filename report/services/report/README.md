@@ -1,12 +1,12 @@
 # 报表平台（report）
 
-企业添加自己的分析库（PostgreSQL、Doris、StarRocks），或者用平台登记好的「平台数据」，把一张表建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
+企业添加自己的分析库（PostgreSQL、Doris、StarRocks、Prometheus），或者用平台登记好的「平台数据」，把一张表（指标库是几句 PromQL）建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
 分析库里的业务数据不复制进来，每次取数现查；报表平台只读：只发查询，不建表、不改数据。
 设计、原理、C4 图见 `c4-model/report/design-report.html`；界面原型 `agent-platform/doc/prototype/report.html`。
 
 | 部分 | 位置 |
 |---|---|
-| 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / ops，入口 api/） | `report/services/report/` |
+| 服务 `atlas_report`（领域：access / connections / datasets / query / dashboards / ops，系统预置的看板 presets/，入口 api/） | `report/services/report/` |
 | 界面 report-ui（Next.js，basePath `/report-ui`） | `report/web/` |
 | 部署 | `deploy/services/report.yaml`、页面在 `deploy/images.yaml` 的 `sites`；网关 `infra-platform/gateway/routes.yaml` |
 
@@ -39,6 +39,9 @@ uv run python -m atlas_report serve      # http://localhost:8130
 | `BUSY`（排队中） | 这个分析库同时查询的数满了：`query.default_concurrency`，或分析库自己单独设的 |
 | `CONNECTION_UNREACHABLE` | 从 Pod 里能不能连上分析库；地址是不是落在不许连的网段 |
 | 数不对 | 先看是不是缓存（`query.cache_ttl_s`），再看指标的口径；平台数据去看数据平台那天的批次 |
+| 指标算不出来（`METRIC_BROKEN`） | PromQL 执行不了，图上带着 Prometheus 的原话；到数据集里改这个指标 |
+| 没有「主机与容器」看板 | 它只装在平台企业。先看平台企业有没有开通报表平台（运营中心 → 企业 → 应用），再跑下面的 `presets`，输出写着装了没有、为什么 |
+| 「主机与容器」有几张图是空的 | 指标库里有没有数：`kubectl -n atlas-observability port-forward svc/atlas-prometheus 9090`，打开 `/targets` 看采集目标 |
 | 提示字段变了 | 分析库的表结构改了，由 `report.schema_check` 发现：到数据集里处理 |
 
 ## 接口
@@ -47,8 +50,8 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 | 文件 | 内容 |
 |---|---|
-| `api/connections.py` | 分析库：类型、添加（先测试，通过才保存）、修改、测试、删除、表和字段（只有报表管理员） |
-| `api/datasets.py` | 数据集：从表建、字段设置、指标、公开 / 私有、表结构核对、删字段前看影响面、使用情况 |
+| `api/connections.py` | 分析库：类型、添加（先测试，通过才保存）、修改、测试、删除、表和字段；指标库试一句 PromQL（只有报表管理员） |
+| `api/datasets.py` | 数据集：从表建、从 PromQL 建、字段设置、指标、公开 / 私有、表结构核对、删字段前看影响面、使用情况 |
 | `api/query.py` | 取数：`POST /v1/query`（每张图一次，取不到数回 200 和原因）、指标试算、维度取值、数据集预览 |
 | `api/dashboards.py` | 看板：草稿、排版整份保存、图表、发布、复制、收藏、导出 xlsx |
 | `api/me.py` | 当前的人、是不是报表管理员 |
@@ -63,6 +66,21 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 **运营接口**（`/ops/v1`，运营中心签名，网关不登记）：租户创建（什么都不用准备）、删除（按表删本租户的数据，
 再清 `atlas:report:t:{租户}:*` 的 Redis 键；分析库本身一样不动）、系统参数、系统任务。
+
+## 指标库（Prometheus）
+
+| | 从表建的 | 从 PromQL 建的 |
+|---|---|---|
+| 一个指标 | 函数 + 字段的表达式 | 一句 PromQL + 汇总方式（最大、平均、求和）。汇总方式管两件事：几个副本合成一个数，一格时间里的几十个采样合成一个数 |
+| 字段 | 库里的列 | 结果带的标签，加上采样时间；保存指标时真的查一次，新标签自动加进来 |
+| 时间 | 按日、按月 | 选到分钟；一格多宽按范围自动定，一条线最多 300 个点 |
+| 多新 | 结果留 5 分钟 | 留 15 秒；看板开着每 30 秒自己刷新 |
+
+**系统预置的看板**写在 `presets/`，由 `presets` 命令装进平台企业，页面上不能改，要改就复制一份；改预置本身就改代码、重新部署。
+现在有一张「主机与容器」（`presets/host_container.py`）：告警线和基础告警用同一个数。改了它跑 `make alerts-check`，
+会用假数据把每张图的 PromQL 真的算一遍。
+
+★ 编码（`code`）定下来就不要改：看板、图、数据集的编号由它算出来，改了就是另一张，收藏和链接都会断。
 
 ## 用户中心登记
 
@@ -122,10 +140,12 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 ```bash
 python -m atlas_report migrate   # Pod 的 initContainer 也会跑
+# 把系统预置的看板装进平台企业；可以重复跑。ATLAS_ALERTING=on 时 apply.sh 会跑它
+python -m atlas_report presets --prometheus http://atlas-prometheus.atlas-observability:9090
 ```
 
 ## 测试
 
 ```bash
-uv run pytest -q report/services/report/tests   # 分析库是 tests/fake_dw.py
+uv run pytest -q report/services/report/tests   # 分析库是 tests/fake_dw.py，指标库是 tests/fake_prom.py
 ```

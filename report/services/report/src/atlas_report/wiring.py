@@ -9,7 +9,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -27,13 +28,14 @@ from .connections import (
     ConnectionTester,
     QueryRunner,
     QuerySlots,
-    default_dialects,
+    default_drivers,
 )
 from .connections.guard import Resolver
 from .dashboards import DashboardService
 from .datasets import DatasetService, DatasetUsage, SchemaCheckJob
 from .db.session import get_sessionmaker
 from .params import CONFIG_KEYS, Params, ParamSource
+from .presets import PresetInstaller
 from .query import QueryService, ResultCache
 from .settings import ReportSettings
 
@@ -108,7 +110,7 @@ class Report:
             redis_rt=redis_rt,
             redis=redis,
             runner=QueryRunner(
-                default_dialects(),
+                default_drivers(),
                 guard,
                 kms,
                 QuerySlots(redis, service=settings.redis_service),
@@ -128,9 +130,9 @@ class Report:
         if self.redis_rt is not None:
             await self.redis_rt.aclose()
 
-    def today(self) -> date:
-        """看板时间筛选按哪天算「今年」「近 7 天」。"""
-        return datetime.now(ZoneInfo(self.settings.timezone)).date()
+    def now(self) -> datetime:
+        """平台时区的现在：看板时间筛选按它算「今年」「近 7 天」「最近 1 小时」。"""
+        return datetime.now(ZoneInfo(self.settings.timezone))
 
     def schema_job(self) -> SchemaCheckJob:
         return SchemaCheckJob(self.sessions, self.datasets, self.params.load)
@@ -154,8 +156,16 @@ class Report:
     def dashboards(self, session: AsyncSession) -> DashboardService:
         return DashboardService(session, self.datasets(session), self.access)
 
+    def presets(self, session: AsyncSession, tenant: UUID) -> PresetInstaller:
+        return PresetInstaller(session, self.connections(session), tenant)
+
     def query(self, session: AsyncSession) -> QueryService:
         datasets = self.datasets(session)
         return QueryService(
-            self.access, datasets, datasets.connections, self.cache, self.params.load
+            self.access,
+            datasets,
+            datasets.connections,
+            self.cache,
+            self.params.load,
+            self.now,
         )

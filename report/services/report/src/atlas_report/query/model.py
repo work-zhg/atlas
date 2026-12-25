@@ -36,7 +36,7 @@ Scalar = str | int | float | bool | None
 
 class DimRef(BaseModel):
     field: str
-    #: 时间字段按什么粒度分组（不给按数据集的粒度）
+    #: 时间字段按什么粒度分组（不给按数据集的粒度）。指标库的不能给：一格多宽按时间范围自动定
     grain: Grain | None = None
 
 
@@ -44,7 +44,7 @@ class Condition(BaseModel):
     """一个筛选条件。值永远作为参数传给库。
 
     in / not_in   字段属于 / 不属于这些值
-    range         时间在 [values[0], values[1]) 里（ISO 日期，空 = 不限）
+    range         时间在 [values[0], values[1]) 里（ISO 日期；指标库的到秒，带时区。空 = 不限）
     """
 
     field: str
@@ -66,6 +66,8 @@ class StructuredQuery(BaseModel):
     filters: list[Condition] = Field(default_factory=list)
     sort: Sort | None = None
     limit: int = Field(default=1000, ge=1)
+    #: 只留第一个指标最高的几条线；只有指标库的数据集支持
+    top: int | None = Field(default=None, ge=1, le=50)
 
 
 class Compare(StrEnum):

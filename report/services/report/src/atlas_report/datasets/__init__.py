@@ -11,6 +11,7 @@ from .model import (
     Dataset,
     DatasetDef,
     DatasetField,
+    DatasetSource,
     DataType,
     FieldDef,
     FieldKind,
@@ -19,12 +20,21 @@ from .model import (
     TimeGrain,
     kind_of,
 )
+from .promql import TIME_FIELD, PromExpr, Rollup, labels_of
 from .repository import DatasetFilter, DatasetRepository, DatasetUsage
 from .schema import SchemaDiff
-from .service import DatasetCreate, DatasetPatch, DatasetService, FieldPatch, MetricDraft
+from .service import (
+    DatasetCreate,
+    DatasetPatch,
+    DatasetService,
+    FieldPatch,
+    MetricDraft,
+    PromqlCreate,
+)
 
 __all__ = [
     "AGG_FNS",
+    "TIME_FIELD",
     "Agg",
     "Bin",
     "Col",
@@ -38,6 +48,7 @@ __all__ = [
     "DatasetPatch",
     "DatasetRepository",
     "DatasetService",
+    "DatasetSource",
     "DatasetUsage",
     "ExprError",
     "FieldDef",
@@ -50,9 +61,13 @@ __all__ = [
     "Neg",
     "Node",
     "Num",
+    "PromExpr",
+    "PromqlCreate",
+    "Rollup",
     "SchemaCheckJob",
     "SchemaDiff",
     "TimeGrain",
     "kind_of",
+    "labels_of",
     "suggest_type",
 ]

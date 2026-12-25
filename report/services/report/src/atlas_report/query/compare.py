@@ -1,6 +1,7 @@
 """ComparePeriod：指标卡和去年同期或上一段时间比（c4-model/report/code-query.html）。
 
 把时间条件往前挪 12 个月（去年同期），或挪一个同样长的区间（上一段时间），再取一次。
+指标库的数据只比上一段时间，它一般只留十几天。
 没有时间范围就没法比，直接说明，不给一个误导的数。金额、数量显示百分比，比率显示百分点——
 怎么显示在前端，这里只给对比期的数。
 """
@@ -8,10 +9,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from ..datasets import DatasetDef, TimeGrain
-from .model import Compare, Condition
+from .model import Compare, Condition, Scalar
 
 __all__ = ["ComparePeriod"]
 
@@ -46,6 +47,14 @@ class ComparePeriod:
         raw_end = cond.values[1] if len(cond.values) > 1 else None
         if not raw_start or not raw_end:
             return None, "时间范围不完整，不能比"
+        out = list(conditions)
+        if defn.time_grain is TimeGrain.MINUTE:
+            if self.mode is Compare.YOY:
+                return None, "指标库没有去年的数据，不能和去年同期比"
+            lo, hi = datetime.fromisoformat(str(raw_start)), datetime.fromisoformat(str(raw_end))
+            shifted: list[Scalar] = [(lo - (hi - lo)).isoformat(), lo.isoformat()]
+            out[idx] = cond.model_copy(update={"values": shifted})
+            return out, None
         start, end = date.fromisoformat(str(raw_start)[:10]), date.fromisoformat(str(raw_end)[:10])
         if self.mode is Compare.YOY:
             new_start, new_end = _add_months(start, -12), _add_months(end, -12)
@@ -55,6 +64,5 @@ class ComparePeriod:
         else:
             days = (end - start).days
             new_start, new_end = start - timedelta(days=days), start
-        out = list(conditions)
         out[idx] = cond.model_copy(update={"values": [new_start.isoformat(), new_end.isoformat()]})
         return out, None

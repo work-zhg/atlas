@@ -2,7 +2,8 @@
 
 /**
  * 数据集详情：头部（名称、谁能看、字段已变、来源）、表结构变了的提示，下面五个页签。
- * 报表管理员打开时和分析库核对一次表结构（第二个核对时机；连不上时结果不变）。
+ * 报表管理员打开时和分析库核对一次表结构（第二个核对时机；连不上时结果不变）。指标库的没有表，不核对。
+ * ★ 系统预置的（部署时装的）页面上不能改：管理员看到的和别人一样。
  */
 import { usePathParams } from "@atlas/site";
 import { ErrorBox, errorText, Icon, PageHead, RowActions, useDebounced } from "@atlas/ui";
@@ -31,7 +32,7 @@ export default function DatasetPage() {
   const [using, setUsing] = useState(false);
   const [editing, setEditing] = useState(false);
   const checked = useRef<string | null>(null);
-  const manager = !!me?.manager;
+  const manager = !!me?.manager && !ds?.preset;
 
   const apply = (d: Dataset) => {
     qc.setQueryData(["dataset", id], d);
@@ -39,7 +40,7 @@ export default function DatasetPage() {
   };
 
   useEffect(() => {
-    if (!manager || !ds || checked.current === id) return;
+    if (!manager || ds?.source !== "table" || checked.current === id) return;
     checked.current = id;
     api
       .post(`/datasets/${id}/check`)
@@ -90,6 +91,7 @@ export default function DatasetPage() {
             <span className="rp-pill" data-tone={ds.visibility === "public" ? "ok" : undefined}>
               {ds.visibility === "public" ? "公开" : "私有"}
             </span>
+            {ds.preset && <span className="rp-pill">系统预置</span>}
             {ds.drifted && (
               <span className="rp-pill" data-tone="warn">
                 <Icon name="warn" size={11} />
@@ -109,10 +111,10 @@ export default function DatasetPage() {
             {ds.description && <div>{ds.description}</div>}
             <div className="rp-xs rp-row" style={{ gap: 6 }}>
               <Icon name="db" size={12} />
-              {manager ? <Link href={`/connections?conn=${ds.conn_uuid}`}>{ds.conn_name}</Link> : ds.conn_name}
+              {me?.manager ? <Link href={`/connections?conn=${ds.conn_uuid}`}>{ds.conn_name}</Link> : ds.conn_name}
               <span>/</span>
-              <span className="rp-mono">{ds.table}</span>
-              {ds.owner_name && <>· {ds.owner_name}</>}
+              <span className="rp-mono">{ds.source === "promql" ? "PromQL" : ds.table}</span>
+              {ds.owner_name && !ds.preset && <>· {ds.owner_name}</>}
               <span>· 更新于 {relTime(ds.updated_at)}</span>
             </div>
           </>

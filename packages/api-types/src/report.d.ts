@@ -366,6 +366,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{conn_uuid}/promql": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 建数据集、写指标时先看一眼：写得对不对、结果带哪些标签（它们会成为字段）。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    conn_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PromqlIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PromqlOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/datasets": {
         parameters: {
             query?: never;
@@ -461,6 +503,45 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/datasets/promql": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PromqlDatasetIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DatasetOut"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1594,7 +1675,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 数据集预览：前 50 行（不聚合），隐藏的字段也列出来（预览本来就要能看数据）。 */
         post: {
             parameters: {
                 query?: never;
@@ -2079,7 +2159,7 @@ export interface components {
          * @description 一个筛选条件。值永远作为参数传给库。
          *
          *     in / not_in   字段属于 / 不属于这些值
-         *     range         时间在 [values[0], values[1]) 里（ISO 日期，空 = 不限）
+         *     range         时间在 [values[0], values[1]) 里（ISO 日期；指标库的到秒，带时区。空 = 不限）
          */
         Condition: {
             field: string;
@@ -2093,7 +2173,7 @@ export interface components {
          * @description 一个筛选条件。值永远作为参数传给库。
          *
          *     in / not_in   字段属于 / 不属于这些值
-         *     range         时间在 [values[0], values[1]) 里（ISO 日期，空 = 不限）
+         *     range         时间在 [values[0], values[1]) 里（ISO 日期；指标库的到秒，带时区。空 = 不限）
          */
         ConditionInput: {
             field: string;
@@ -2144,10 +2224,10 @@ export interface components {
             kind: components["schemas"]["DbKind"];
             host: string;
             port?: number | null;
-            database: string;
+            database?: string;
             schema?: string | null;
             ssl_mode?: components["schemas"]["SslMode"];
-            account: string;
+            account?: string;
             password?: string | null;
             description?: string | null;
             timeout_s?: number | null;
@@ -2205,6 +2285,7 @@ export interface components {
             owner_name: string;
             mine: boolean;
             editable: boolean;
+            preset: boolean;
             starred: boolean;
             charts_count: number;
             updated_at: string;
@@ -2241,6 +2322,7 @@ export interface components {
             owner_name: string;
             mine: boolean;
             editable: boolean;
+            preset: boolean;
             starred: boolean;
             charts_count: number;
             updated_at: string;
@@ -2272,14 +2354,16 @@ export interface components {
          * @description 指标是什么数，只决定图表里的默认格式（显示格式在图表里配）。
          * @enum {string}
          */
-        DataType: "integer" | "decimal" | "percent";
+        DataType: "integer" | "decimal" | "percent" | "bytes";
         DatasetBriefOut: {
             dataset_uuid: string;
             name: string;
             description: string | null;
             conn_uuid: string;
             conn_name: string | null;
+            source: components["schemas"]["DatasetSource"];
             table: string;
+            preset: boolean;
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
             drifted: boolean;
@@ -2296,7 +2380,9 @@ export interface components {
             description: string | null;
             conn_uuid: string;
             conn_name: string | null;
+            source: components["schemas"]["DatasetSource"];
             table: string;
+            preset: boolean;
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
             drifted: boolean;
@@ -2337,6 +2423,7 @@ export interface components {
             data_type: components["schemas"]["DataType"];
             expr: string;
             display: string;
+            rollup: components["schemas"]["Rollup"] | null;
             description: string | null;
             cols: string[];
             error: string | null;
@@ -2348,7 +2435,9 @@ export interface components {
             description: string | null;
             conn_uuid: string;
             conn_name: string | null;
+            source: components["schemas"]["DatasetSource"];
             table: string;
+            preset: boolean;
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
             drifted: boolean;
@@ -2370,6 +2459,11 @@ export interface components {
             fields?: components["schemas"]["FieldIn"][] | null;
             version: number;
         };
+        /**
+         * @description 数从哪来，决定指标怎么写、怎么查。
+         * @enum {string}
+         */
+        DatasetSource: "table" | "promql";
         DatasetSummaryOut: {
             total: number;
             connections: components["schemas"]["ConnectionDatasets"][];
@@ -2383,7 +2477,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        DbKind: "postgresql" | "doris" | "starrocks";
+        DbKind: "postgresql" | "doris" | "starrocks" | "prometheus";
         DefinitionField: {
             code: string;
             label: string;
@@ -2402,6 +2496,7 @@ export interface components {
         DefinitionOut: {
             dataset_uuid: string;
             name: string;
+            source: components["schemas"]["DatasetSource"];
             visibility: components["schemas"]["Visibility"];
             readable: boolean;
             time_field: string | null;
@@ -2527,10 +2622,18 @@ export interface components {
             tenant_uuid: string;
             manager: boolean;
         };
+        MetricDef: {
+            name: string;
+            data_type: components["schemas"]["DataType"];
+            expr: string;
+            rollup?: components["schemas"]["Rollup"] | null;
+            description?: string | null;
+        };
         MetricIn: {
             name: string;
             data_type: components["schemas"]["DataType"];
             expr: string;
+            rollup?: components["schemas"]["Rollup"] | null;
             description?: string | null;
             version: number;
         };
@@ -2547,6 +2650,25 @@ export interface components {
             ok: true;
             columns: components["schemas"]["PreviewColumn"][];
             rows: (string | number | boolean | null)[][];
+        };
+        PromqlDatasetIn: {
+            /** Format: uuid */
+            conn_uuid: string;
+            name: string;
+            description?: string | null;
+            visibility?: components["schemas"]["Visibility"];
+            metric: components["schemas"]["MetricDef"];
+        };
+        PromqlIn: {
+            expr: string;
+        };
+        PromqlLabel: {
+            name: string;
+            examples: string[];
+        };
+        PromqlOut: {
+            series: number;
+            labels: components["schemas"]["PromqlLabel"][];
         };
         ProvidedConnectionIn: {
             name: string;
@@ -2611,6 +2733,11 @@ export interface components {
             to_version: number;
             expected_version: number;
         };
+        /**
+         * @description 几条线、几个采样怎么合成一个数。
+         * @enum {string}
+         */
+        Rollup: "max" | "avg" | "sum";
         SetIn: {
             value?: unknown | null;
             expected_version: number;
@@ -2660,6 +2787,7 @@ export interface components {
             filters: components["schemas"]["Condition"][];
             sort: components["schemas"]["Sort"] | null;
             limit: number;
+            top: number | null;
         };
         StructuredQueryInput: {
             /** Format: uuid */
@@ -2669,6 +2797,7 @@ export interface components {
             filters?: components["schemas"]["ConditionInput"][];
             sort?: components["schemas"]["SortInput"] | null;
             limit?: number;
+            top?: number | null;
         };
         TableColumn: {
             name: string;
@@ -2715,10 +2844,10 @@ export interface components {
             message: string;
         };
         /**
-         * @description 数据按什么粒度更新：决定看板的时间筛选给按日还是按月的范围。
+         * @description 数据按什么粒度更新：决定看板的时间筛选给按日、按月，还是到分钟的范围。
          * @enum {string}
          */
-        TimeGrain: "day" | "month";
+        TimeGrain: "minute" | "day" | "month";
         TimePreset: {
             id: string;
             label: string;
@@ -2726,6 +2855,7 @@ export interface components {
         TimePresetsOut: {
             month: components["schemas"]["TimePreset"][];
             day: components["schemas"]["TimePreset"][];
+            minute: components["schemas"]["TimePreset"][];
         };
         /** @description 算不了：为什么、错在表达式的第几个字符。 */
         TrialError: {
@@ -2739,6 +2869,7 @@ export interface components {
             dataset: string;
             expr: string;
             by?: string | null;
+            rollup?: components["schemas"]["Rollup"] | null;
         };
         /** @description 试算结果：整体的值、按一个维度的值、推荐的数据类型、提醒。 */
         TrialValue: {
@@ -2833,6 +2964,7 @@ export type DatasetIn = components['schemas']['DatasetIn'];
 export type DatasetMetric = components['schemas']['DatasetMetric'];
 export type DatasetOut = components['schemas']['DatasetOut'];
 export type DatasetPatchIn = components['schemas']['DatasetPatchIn'];
+export type DatasetSource = components['schemas']['DatasetSource'];
 export type DatasetSummaryOut = components['schemas']['DatasetSummaryOut'];
 export type DatasetUsageOut = components['schemas']['DatasetUsageOut'];
 export type DatasetsOut = components['schemas']['DatasetsOut'];
@@ -2857,10 +2989,15 @@ export type InstanceOut = components['schemas']['InstanceOut'];
 export type JobsOut = components['schemas']['JobsOut'];
 export type KindOut = components['schemas']['KindOut'];
 export type MeOut = components['schemas']['MeOut'];
+export type MetricDef = components['schemas']['MetricDef'];
 export type MetricIn = components['schemas']['MetricIn'];
 export type PreviewColumn = components['schemas']['PreviewColumn'];
 export type PreviewIn = components['schemas']['PreviewIn'];
 export type PreviewOut = components['schemas']['PreviewOut'];
+export type PromqlDatasetIn = components['schemas']['PromqlDatasetIn'];
+export type PromqlIn = components['schemas']['PromqlIn'];
+export type PromqlLabel = components['schemas']['PromqlLabel'];
+export type PromqlOut = components['schemas']['PromqlOut'];
 export type ProvidedConnectionIn = components['schemas']['ProvidedConnectionIn'];
 export type PublishIn = components['schemas']['PublishIn'];
 export type QueryFailureOut = components['schemas']['QueryFailureOut'];
@@ -2869,6 +3006,7 @@ export type QueryResult = components['schemas']['QueryResult'];
 export type RegisteredOut = components['schemas']['RegisteredOut'];
 export type ResultColumn = components['schemas']['ResultColumn'];
 export type RollbackIn = components['schemas']['RollbackIn'];
+export type Rollup = components['schemas']['Rollup'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];

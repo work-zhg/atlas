@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from atlas_report.access import Visibility
@@ -20,6 +21,7 @@ from atlas_report.connections import (
 from atlas_report.dashboards import BoardFilter, FilterBinding, time_range
 from atlas_report.datasets import (
     DatasetDef,
+    DatasetSource,
     ExprError,
     FieldDef,
     MetricDef,
@@ -134,6 +136,7 @@ def _defn() -> DatasetDef:
     return DatasetDef(
         dataset_uuid=uuid4(),
         conn_uuid=uuid4(),
+        source=DatasetSource.TABLE,
         table="dws_sales_m",
         name="销售月汇总",
         visibility=Visibility.PUBLIC,
@@ -241,8 +244,11 @@ def _filters() -> list[BoardFilter]:
     ]
 
 
+NOW = datetime(2026, 12, 9, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+
 def test_time_presets() -> None:
-    today = date(2026, 12, 9)
+    today = NOW
     assert time_range("month", "ytd", today) == (date(2026, 1, 1), date(2027, 1, 1))
     assert time_range("month", "l12", today) == (date(2026, 1, 1), date(2027, 1, 1))
     assert time_range("month", "ly", today) == (date(2025, 1, 1), date(2026, 1, 1))
@@ -262,7 +268,7 @@ def test_bind_auto_and_skips() -> None:
         {str(t.filter_uuid): "ytd", str(reg.filter_uuid): ["华东"], str(ch.filter_uuid): ["电商"]},
         None,
         defn,
-        date(2026, 12, 9),
+        NOW,
     )
     assert [c.field for c in b.conditions] == ["stat_month", "region"]
     # 数据集没有渠道：不受影响
@@ -280,7 +286,7 @@ def test_bind_grain_mismatch_and_links() -> None:
         {str(t.filter_uuid): "l7", str(reg.filter_uuid): ["华东"]},
         chart,
         defn,
-        date(2026, 12, 9),
+        NOW,
     )
     assert b.conditions == []
     assert {s["title"] for s in b.skipped} == {"时间", "大区"}

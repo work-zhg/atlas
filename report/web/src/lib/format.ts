@@ -4,9 +4,10 @@
  *   整数     60,340
  *   小数     过万用万、过亿用亿：3.58 亿、7,037 万、5,931
  *   百分比   存的是 0.29 这样的小数 → 29.2%
+ *   容量     存的是字节数，按 1024 进位：201326592 → 192 MB
  *
  * short = 坐标轴刻度、图上的数字：小数最多 1 位，大数自动换成万 / 亿（整数换了单位也留 1 位：1.2 亿、
- * 1 亿，都取整的话相邻刻度会变成同一个数）。
+ * 1 亿，都取整的话相邻刻度会变成同一个数）。不到 1 的按大小多留几位（0.02、0.04），也是同一个道理。
  */
 import type { DataType, MetricProps, NumberFormat } from "./types";
 
@@ -19,11 +20,14 @@ export const UNIT_TEXT: [NonNullable<NumberFormat["unit"]>, string][] = [
 ];
 const UNIT_DIV: Record<string, [number, string]> = { k: [1e3, "千"], w: [1e4, "万"], yi: [1e8, "亿"] };
 
-export const TYPE_TEXT: Record<DataType, string> = { integer: "整数", decimal: "小数", percent: "百分比" };
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+export const TYPE_TEXT: Record<DataType, string> = { integer: "整数", decimal: "小数", percent: "百分比", bytes: "容量" };
 
 export function typeFormat(t: DataType | null | undefined): NumberFormat {
   if (t === "integer") return { type: "number", unit: "none", dec: 0, sep: true };
   if (t === "percent") return { type: "percent", dec: 1 };
+  if (t === "bytes") return { type: "bytes", dec: 1 };
   return { type: "number", unit: "auto", dec: 2, sep: true };
 }
 
@@ -43,13 +47,28 @@ export function formatValue(v: unknown, f: NumberFormat, short = false): string 
   let dec = Math.max(0, Math.min(4, f.dec ?? 2));
   if (f.type === "percent") return `${pre}${numStr(n * 100, short ? Math.min(dec, 1) : dec, false, short)}%${suf}`;
   const a = Math.abs(n);
+  if (f.type === "bytes") {
+    let i = a < 1 ? 0 : Math.min(BYTE_UNITS.length - 1, Math.floor(Math.log2(a) / 10));
+    // 差一点到 1 GB 的，四舍五入后是 1024 MB：写成 1 GB
+    if (i < BYTE_UNITS.length - 1 && Number((a / 1024 ** i).toFixed(i ? dec : 0)) >= 1024) i += 1;
+    const x = n / 1024 ** i;
+    // 刻度隔 256 MB 时会有 1.25 GB，只留 1 位就不准了
+    if (short) dec = Math.abs(x) < 10 ? 2 : Math.min(dec, 1);
+    return `${pre}${numStr(x, i ? dec : 0, false, true)} ${BYTE_UNITS[i]}${suf}`;
+  }
   let u = f.unit ?? "none";
   if (u === "auto" || (short && u === "none" && a >= 1e4)) u = a >= 1e8 ? "yi" : a >= 1e4 ? "w" : "none";
   const ud = UNIT_DIV[u];
   const x = ud ? n / ud[0] : n;
   // 自动单位：大数少留小数（7,037 万、5,931、3.58 亿）
-  if (f.unit === "auto") dec = Math.min(dec, Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? 1 : dec);
-  if (short) dec = ud && Math.abs(x) < 1000 ? 1 : Math.min(dec, 1);
+  if (f.unit === "auto") {
+    // 很小的多留一位：0.004 不写成 0.00
+    dec = Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 100 ? Math.min(dec, 1) : a > 0 && a < 0.1 ? Math.max(dec, 3) : dec;
+  }
+  if (short) {
+    if (a > 0 && a < 1 && dec > 0) dec = Math.min(4, Math.ceil(-Math.log10(a)) + 1);
+    else dec = ud && Math.abs(x) < 1000 ? 1 : Math.min(dec, 1);
+  }
   return `${pre}${numStr(x, dec, f.sep !== false, short)}${ud ? ` ${ud[1]}` : ""}${suf}`;
 }
 
@@ -66,7 +85,8 @@ export function metricLook(
 
 export function describeFormat(f: NumberFormat): string {
   const ps = f.prefix || f.suffix ? `前后缀「${f.prefix ?? ""}…${f.suffix ?? ""}」` : "";
-  if (f.type === "percent") return ["百分比", `${f.dec ?? 1} 位小数`, ps].filter(Boolean).join(" · ");
+  if (f.type !== "number")
+    return [f.type === "percent" ? "百分比" : "容量", `${f.dec ?? 1} 位小数`, ps].filter(Boolean).join(" · ");
   const unit = f.unit && f.unit !== "none" ? `单位：${UNIT_TEXT.find((u) => u[0] === f.unit)?.[1]}` : "";
   return ["数字", unit, `${f.dec ?? 2} 位小数`, f.sep !== false ? "千分位" : "", ps].filter(Boolean).join(" · ");
 }

@@ -36,7 +36,7 @@ export default function DatasetsPage() {
     <div className="rp-page">
       <PageHead
         title="数据集"
-        sub="一张表加上字段含义和指标口径，图表都从数据集取数。每个人都能看到有哪些数据集，能不能看到数据看权限"
+        sub="一张表（或指标库的几句 PromQL）加上字段含义和指标口径，图表都从数据集取数。每个人都能看到有哪些数据集，能不能看到数据看权限"
         extra={
           me?.manager && (
             <Button type="primary" icon={<Icon name="plus" size={14} />} onClick={() => setCreating(true)}>
@@ -77,7 +77,7 @@ export default function DatasetsPage() {
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items}
         pagination={paging.pagination(list.data?.total)}
-        empty={summary.data?.total ? "没有匹配的数据集" : "还没有数据集。由报表管理员从分析库的表新建"}
+        empty={summary.data?.total ? "没有匹配的数据集" : "还没有数据集。由报表管理员从分析库新建"}
         onOpen={(d) => router.push(`/datasets/${d.dataset_uuid}`)}
         columns={[
           {
@@ -86,6 +86,7 @@ export default function DatasetsPage() {
               <div>
                 <span className="rp-row" style={{ gap: 8 }}>
                   <b style={{ fontWeight: 600 }}>{d.name}</b>
+                  {d.preset && <span className="rp-pill">系统预置</span>}
                   {d.drifted && (
                     <Tooltip title="表结构有变化">
                       <span className="rp-pill" data-tone="warn">
@@ -104,7 +105,7 @@ export default function DatasetsPage() {
             width: 260,
             render: (_, d) => (
               <span className="rp-sm">
-                {d.conn_name} <span className="rp-muted">/</span> <span className="rp-mono rp-xs">{d.table}</span>
+                {d.conn_name} <span className="rp-muted">/</span> <span className="rp-mono rp-xs">{d.source === "promql" ? "PromQL" : d.table}</span>
               </span>
             ),
           },

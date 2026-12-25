@@ -3,6 +3,7 @@
 /**
  * 新建数据集（报表管理员）：① 选分析库和表 ② 按库里的类型和注释预填的字段，勾上的数值字段建成 SUM 指标
  * ③ 名称、说明、谁能看（默认私有：口径确认没问题再公开；私有的在用户中心登记，授权在用户中心做）。
+ * 选的是指标库（Prometheus）时没有表，只有一步：写 PromQL。
  */
 import { DataTable, ErrorBox, errorText, SearchInput } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +16,8 @@ import { useConnections, useTables } from "@/lib/hooks";
 import type { ColumnInfo, Visibility } from "@/lib/types";
 
 import { FieldType } from "./common";
+import { NEW_PROMQL_DATASET, PromqlDatasetForm, promqlDatasetReady } from "./PromqlDatasetForm";
+import { VisibilityChoice } from "./VisibilityChoice";
 
 type Grain = "month" | "day";
 
@@ -48,10 +51,12 @@ export function NewDatasetWizard({
   const [vis, setVis] = useState<Visibility>("private");
   const [grain, setGrain] = useState<Grain>();
   const [saving, setSaving] = useState(false);
+  const [promql, setPromql] = useState(NEW_PROMQL_DATASET);
   const { message } = App.useApp();
   const qc = useQueryClient();
   const router = useRouter();
-  const { data: tables, isLoading: loadingTables, error: tablesError } = useTables(conn);
+  const prom = conns.find((c) => c.conn_uuid === conn)?.kind === "prometheus";
+  const { data: tables, isLoading: loadingTables, error: tablesError } = useTables(prom ? undefined : conn);
   const { data: cols } = useQuery({
     queryKey: ["columns", conn, table],
     queryFn: () => api.get(`/connections/${conn}/tables/${table}`),
@@ -67,6 +72,7 @@ export function NewDatasetWizard({
       setName("");
       setDesc("");
       setVis("private");
+      setPromql(NEW_PROMQL_DATASET);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -87,19 +93,22 @@ export function NewDatasetWizard({
   const hasTime = (cols?.columns ?? []).some((c) => c.kind === "time");
   const needGrain = hasTime && !grain;
 
+  const post = () =>
+    prom
+      ? api.post("/datasets/promql", { ...promql, conn_uuid: conn!, description: promql.description.trim() || null })
+      : api.post("/datasets", {
+          conn_uuid: conn!,
+          table: table!,
+          name: name.trim() || undefined,
+          description: desc.trim() || undefined,
+          visibility: vis,
+          time_grain: hasTime ? grain : undefined,
+          metric_columns: chosen,
+        });
   const create = async () => {
-    if (!conn || !table) return;
     setSaving(true);
     try {
-      const ds = await api.post("/datasets", {
-        conn_uuid: conn,
-        table,
-        name: name.trim() || undefined,
-        description: desc.trim() || undefined,
-        visibility: vis,
-        time_grain: hasTime ? grain : undefined,
-        metric_columns: chosen,
-      });
+      const ds = await post();
       await qc.invalidateQueries({ queryKey: ["datasets"] });
       message.success("已创建");
       onClose();
@@ -112,7 +121,14 @@ export function NewDatasetWizard({
   };
 
   const foot =
-    step === 0 ? (
+    prom ? (
+      <>
+        <Button onClick={onClose}>取消</Button>
+        <Button type="primary" loading={saving} disabled={!promqlDatasetReady(promql)} onClick={create}>
+          创建
+        </Button>
+      </>
+    ) : step === 0 ? (
       <>
         <Button onClick={onClose}>取消</Button>
         <Button type="primary" disabled={!table} onClick={() => setStep(1)}>
@@ -137,7 +153,9 @@ export function NewDatasetWizard({
 
   return (
     <Modal title="新建数据集" open={open} onCancel={onClose} width={760} footer={foot} destroyOnHidden>
-      <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "名称和权限" }]} style={{ marginBottom: 16 }} />
+      {!prom && (
+        <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "名称和权限" }]} style={{ marginBottom: 16 }} />
+      )}
       {step === 0 &&
         (isLoadingError ? (
           <ErrorBox error={connsError} onRetry={() => void refetchConns()} />
@@ -145,9 +163,10 @@ export function NewDatasetWizard({
           <Empty description="还没有分析库" />
         ) : (
           <>
-            <div className="rp-row" style={{ marginBottom: 10 }}>
+            <div className="rp-row" style={{ marginBottom: prom ? 16 : 10 }}>
               <Select
                 style={{ width: 260 }}
+                aria-label="分析库"
                 value={conn}
                 onChange={(v) => {
                   setConn(v);
@@ -155,10 +174,11 @@ export function NewDatasetWizard({
                 }}
                 options={conns.map((c) => ({ value: c.conn_uuid, label: `${c.name}（${c.kind_text}）` }))}
               />
-              <SearchInput value={q} onChange={setQ} placeholder="搜索表名、注释" />
+              {!prom && <SearchInput value={q} onChange={setQ} placeholder="搜索表名、注释" />}
             </div>
+            {prom && <PromqlDatasetForm conn={conn!} value={promql} onChange={setPromql} />}
             {tablesError && <Alert type="error" showIcon message={errorText(tablesError)} />}
-            {loadingTables ? (
+            {prom ? null : loadingTables ? (
               <Spin />
             ) : (
               <div style={{ maxHeight: 360, overflow: "auto" }} className="rp-panel">
@@ -250,16 +270,7 @@ export function NewDatasetWizard({
           <span className="rp-sm" style={{ paddingTop: 5 }}>描述</span>
           <Input.TextArea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="可选" maxLength={1000} />
           <span className="rp-sm" style={{ paddingTop: 5 }}>权限</span>
-          <Radio.Group value={vis} onChange={(e) => setVis(e.target.value)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <Radio value="private">
-              <b>私有</b>
-              <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>仅被授权的人可查看数据</span>
-            </Radio>
-            <Radio value="public">
-              <b>公开</b>
-              <span className="rp-xs rp-muted" style={{ marginLeft: 8 }}>所有人可查看数据</span>
-            </Radio>
-          </Radio.Group>
+          <VisibilityChoice value={vis} onChange={setVis} />
         </div>
       )}
     </Modal>

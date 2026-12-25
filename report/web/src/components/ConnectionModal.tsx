@@ -2,6 +2,7 @@
 
 /**
  * 添加 / 修改分析库（报表管理员）：先选类型，再填地址、库、账号；测试连接通过才能保存（服务端再测一次）。
+ * Prometheus 不是数据库：没有库名，账号、密码也不一定要。
  * 密码交给 KMS 加密保存，不回显；改的时候不填 = 不改。账号能写数据时提醒换只读账号，不拦。
  */
 import { errorText, Icon } from "@atlas/ui";
@@ -51,6 +52,7 @@ export const KIND_BADGE: Record<string, [string, string]> = {
   starrocks: ["SR", "#0f766e"],
   mysql: ["MySQL", "#94a3b8"],
   clickhouse: ["CH", "#94a3b8"],
+  prometheus: ["Prom", "#c2410c"],
 };
 
 export function KindBadge({ kind, size = 34 }: { kind: string; size?: number }) {
@@ -68,7 +70,8 @@ function ReportBox({ report, account }: { report: TestReport; account: string })
   if (!report.ok) return <Alert type="error" showIcon message="连接失败" description={report.message} />;
   const head = (
     <>
-      <b>连接成功</b> · {report.version} · {report.tables ?? 0} 张表
+      <b>连接成功</b> · {report.version}
+      {report.tables != null && <> · {report.tables} 张表</>}
     </>
   );
   return report.writable ? (
@@ -114,6 +117,10 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
   }, [open, conn]);
 
   const kind = kinds.find((k) => k.kind === f.kind);
+  const prom = f.kind === "prometheus";
+  // StarRocks、Doris：连的是前端节点
+  const fe = f.kind === "starrocks" || f.kind === "doris";
+  const ssl = prom || f.kind === "postgresql";
   const set = (patch: Partial<Form>) => {
     setF((x) => ({ ...x, ...patch }));
     if (!("name" in patch || "description" in patch || "timeout_s" in patch || "max_concurrent" in patch)) setReport(null);
@@ -123,9 +130,9 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
     kind: f.kind,
     host: f.host.trim(),
     port: f.port ?? undefined,
-    database: f.database.trim(),
+    database: prom ? undefined : f.database.trim(),
     schema: f.kind === "postgresql" ? f.schema.trim() || null : null,
-    ssl_mode: f.kind === "postgresql" ? f.ssl_mode : "disable",
+    ssl_mode: ssl ? f.ssl_mode : "disable",
     account: f.account.trim(),
     password: f.password || undefined,
     description: f.description.trim() || null,
@@ -133,7 +140,9 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
     max_concurrent: f.max_concurrent ?? undefined,
     version: conn?.version,
   });
-  const ready = f.name.trim() && f.host.trim() && f.database.trim() && f.account.trim() && (conn || f.password);
+  // Prometheus 填了用户名才要密码
+  const login = f.account.trim() ? !!(conn?.account || f.password) : prom;
+  const ready = f.name.trim() && f.host.trim() && (prom || f.database.trim()) && login;
 
   const test = async () => {
     setTesting(true);
@@ -176,7 +185,7 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
 
   return (
     <Modal
-      title={picking ? "选择数据库类型" : `${conn ? "编辑" : "添加"}分析库 · ${kind?.name ?? f.kind}`}
+      title={picking ? "选择类型" : `${conn ? "编辑" : "添加"}分析库 · ${kind?.name ?? f.kind}`}
       open={open}
       onCancel={onClose}
       width={720}
@@ -228,17 +237,17 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
           <div style={{ display: "grid", gridTemplateColumns: "100px 1fr", gap: 12, alignItems: "start" }}>
             {row("名称", <Input value={f.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} placeholder="如 经营分析库" />)}
             {row(
-              f.kind !== "postgresql" ? "FE 地址" : "地址",
+              fe ? "FE 地址" : "地址",
               <Input value={f.host} onChange={(e) => set({ host: e.target.value })} placeholder="域名或 IP" />,
             )}
             {row(
-              f.kind !== "postgresql" ? "查询端口" : "端口",
+              fe ? "查询端口" : "端口",
               <InputNumber min={1} max={65535} value={f.port} onChange={(v) => set({ port: v })} placeholder={String(kind?.port ?? "")} style={{ width: 140 }} />,
             )}
-            {row("数据库", <Input value={f.database} onChange={(e) => set({ database: e.target.value })} />)}
+            {!prom && row("数据库", <Input value={f.database} onChange={(e) => set({ database: e.target.value })} />)}
             {f.kind === "postgresql" &&
               row("Schema", <Input value={f.schema} onChange={(e) => set({ schema: e.target.value })} placeholder="public" />)}
-            {f.kind === "postgresql" &&
+            {ssl &&
               row(
                 "加密传输",
                 <Select
@@ -247,11 +256,11 @@ export function ConnectionModal({ open, conn, onClose, onSaved }: { open: boolea
                   style={{ width: 200 }}
                   options={[
                     { value: "disable", label: "不加密" },
-                    { value: "require", label: "要求加密（SSL）" },
+                    { value: "require", label: prom ? "HTTPS" : "要求加密（SSL）" },
                   ]}
                 />,
               )}
-            {row("用户名", <Input value={f.account} onChange={(e) => set({ account: e.target.value })} autoComplete="off" />)}
+            {row("用户名", <Input value={f.account} onChange={(e) => set({ account: e.target.value })} autoComplete="off" placeholder={prom ? "没有登录就不填" : ""} />)}
             {row(
               "密码",
               <Input.Password

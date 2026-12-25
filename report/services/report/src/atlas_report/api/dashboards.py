@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access import Caller
 from ..dashboards import (
     DAY_PRESETS,
+    MINUTE_PRESETS,
     MONTH_PRESETS,
     ChartDoc,
     DashboardDoc,
@@ -100,6 +101,8 @@ class TimePreset(TypedDict):
 class TimePresetsOut(TypedDict):
     month: list[TimePreset]
     day: list[TimePreset]
+    #: 指标库的：选到分钟
+    minute: list[TimePreset]
 
 
 @router.get("/time-presets")
@@ -107,6 +110,7 @@ async def time_presets(_: CallerDep) -> TimePresetsOut:
     return {
         "month": [{"id": k, "label": v} for k, v in MONTH_PRESETS.items()],
         "day": [{"id": k, "label": v} for k, v in DAY_PRESETS.items()],
+        "minute": [{"id": k, "label": v} for k, v in MINUTE_PRESETS.items()],
     }
 
 
@@ -334,7 +338,7 @@ async def export(
     dashboard_uuid: UUID, body: ExportIn, c: CallerDep, rp: ReportDep, session: SessionDep
 ) -> Response:
     name, data = await DataExport(rp.dashboards(session), rp.query(session)).workbook(
-        c, dashboard_uuid, body.filters, rp.today()
+        c, dashboard_uuid, body.filters, rp.now()
     )
     return Response(
         content=data,

@@ -2,6 +2,7 @@
 
 ★ 不连任何外部服务：元数据库在内存里（mock_pg），Redis 是进程内的（unit_env），分析库是替身
   （fake_dw.py：publish 这个 Schema 里放几张汇总表，只读账号 report_ro），每个用例都是新的。
+★ 指标库也是替身（fake_prom.py）：记下发来的 PromQL，按用例给的序列回答。
 ★ 用户中心是进程内的替身（fakes.py）；KMS 是客户端库的 LocalKms；地址解析是测试表：
   dw.test → 127.0.0.1（系统参数里放行本机），svc.test → 10.43.0.5（平台网段，拒绝）。
 """
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import mock_pg
@@ -22,6 +24,7 @@ import pytest
 from atlas_kmsclient import KmsClient, LocalKms
 from atlas_redis import RedisConfig, RedisRuntime
 from fake_dw import FakeWarehouse, Table
+from fake_prom import FakePrometheus
 from fakes import TENANT, FakeUserCenter, Person
 from fastapi import FastAPI
 
@@ -36,11 +39,11 @@ OPS_KEY = "ops-test-key"
 PROVIDER_KEY = "provider-test-key"
 RO_PASSWORD = "ro-pass-1"
 #: 演示数据的「今天」：今年 = 2026-01 ~ 2026-11
-TODAY = date(2026, 12, 9)
+NOW = datetime(2026, 12, 9, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
 
 LOCAL_KMS = LocalKms()
 
-HOSTS = {"dw.test": ["127.0.0.1"], "svc.test": ["10.43.0.5"]}
+HOSTS = {"dw.test": ["127.0.0.1"], "prom.test": ["127.0.0.1"], "svc.test": ["10.43.0.5"]}
 
 
 async def resolver(host: str) -> list[str]:
@@ -149,6 +152,15 @@ def dw(monkeypatch: pytest.MonkeyPatch) -> FakeWarehouse:
     return fake
 
 
+@pytest.fixture(autouse=True)
+def prom(monkeypatch: pytest.MonkeyPatch) -> FakePrometheus:
+    from atlas_report.connections.dialects import prometheus
+
+    fake = FakePrometheus()
+    monkeypatch.setattr(prometheus, "pinned_transport", fake.transport)
+    return fake
+
+
 def _claim_due(params: dict[str, Any]) -> tuple[list[str], list[Any]]:
     """定时核对抢活的那条 UPDATE（datasets/job.py 的 _CLAIM）：到期的、没核对过的先来，打上时间。"""
     now = datetime.now(UTC)
@@ -156,7 +168,8 @@ def _claim_due(params: dict[str, Any]) -> tuple[list[str], list[Any]]:
     rows = [
         r
         for r in mock_pg.table("rp_dataset", TEST_DB)
-        if r["schema_checked_at"] is None or r["schema_checked_at"] < due
+        if r["source"] == "table"
+        and (r["schema_checked_at"] is None or r["schema_checked_at"] < due)
     ]
     rows.sort(key=lambda r: (r["schema_checked_at"] is not None, r["schema_checked_at"] or now))
     for r in rows[: params["batch"]]:
@@ -287,7 +300,7 @@ def make_app(uc: FakeUserCenter) -> FastAPI:
         params=_params(),
     )
     app.state.report.redis_rt = rt
-    app.state.report.today = lambda: TODAY
+    app.state.report.now = lambda: NOW
     return app
 
 

@@ -3,7 +3,7 @@
     添加    测试通过才保存（服务端自己测，不信界面上的结果）；密码交 KMS 加密，只存密文
     改      地址、库、账号、密码任何一项变了要重新测试；版本号 + 1，旧连接池作废
     删      还有数据集建在上面就拒绝（扩展点 ConnectionUsage 由数据集领域实现）
-    看表    列表和字段带库里的注释；进程里缓存 1 分钟
+    看表    列表和字段带库里的注释；进程里缓存 1 分钟。指标库没有表，能试一句 PromQL（sample）
     登记    平台提供的连接（register_provided）：同一个提供方只有一条，再登记一次就是覆盖
     撤销    清掉密码、标成已撤销（revoke_provided），行留着
 
@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Conflict, Forbidden, Invalid, NotFound, SourceUnreachable, Unavailable
 from ..params import Params
-from .dialects import ColumnInfo, DbError, TableInfo
+from .dialects import ColumnInfo, DbError, PromSession, Series, TableInfo
 from .model import (
     DEFAULT_PORT,
     Connection,
@@ -59,8 +59,9 @@ class ConnectionDraft:
     name: str
     kind: DbKind
     host: str
-    database: str
-    account: str
+    #: 指标库没有库，可以不登录：这两样留空
+    database: str = ""
+    account: str = ""
     port: int | None = None
     schema: str | None = None
     ssl_mode: SslMode = SslMode.DISABLE
@@ -70,12 +71,24 @@ class ConnectionDraft:
     max_concurrent: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def needs_password(self) -> bool:
+        return self.kind.sql or bool(self.account.strip())
+
+    def secret(self) -> SecretStr | None:
+        """要存的密码；不用登录的是 None。该填没填抛 Invalid。"""
+        if not self.needs_password:
+            return None
+        if self.password is None:
+            raise Invalid("PASSWORD_REQUIRED", "要填密码")
+        return self.password
+
     def spec(self) -> ConnectionSpec:
         return ConnectionSpec(
             kind=self.kind,
             host=self.host.strip(),
             port=self.port or DEFAULT_PORT[self.kind],
-            database=self.database.strip(),
+            database=self.database.strip() if self.kind.sql else "",
             schema=(self.schema or "").strip() or None if self.kind is DbKind.POSTGRESQL else None,
             ssl_mode=self.ssl_mode,
             account=self.account.strip(),
@@ -126,6 +139,7 @@ class ConnectionService:
 
     async def tables(self, conn_uuid: UUID) -> builtins.list[TableInfo]:
         conn = await self.get(conn_uuid)
+        self._require_sql(conn)
         system = await self._params()
         try:
             return await self.runner.metadata(
@@ -145,6 +159,7 @@ class ConnectionService:
         self, conn: Connection, table: str, *, fresh: bool = False
     ) -> builtins.list[ColumnInfo]:
         """抛 DbError：调用方决定连不上时怎么办（核对表结构时连不上不改状态）。"""
+        self._require_sql(conn)
         system = await self._params()
         if fresh:
             self.runner.forget_schema(conn.conn_uuid)
@@ -155,26 +170,44 @@ class ConnectionService:
             cache_key=f"cols:{table}",
         )
 
+    @staticmethod
+    def _require_sql(conn: Connection) -> None:
+        if not conn.sql:
+            raise Invalid(
+                "CONNECTION_KIND_MISMATCH", f"「{conn.name}」是指标库，没有表；数据集从 PromQL 建"
+            )
+
+    async def sample(self, conn: Connection, promql: str) -> builtins.list[Series]:
+        """一句 PromQL 现在的结果。抛 DbError：写得不对是 BAD_QUERY，带着 Prometheus 的原话。"""
+        if conn.sql:
+            raise Invalid(
+                "CONNECTION_KIND_MISMATCH", f"「{conn.name}」不是指标库，数据集从它的表建"
+            )
+
+        async def fetch(session: PromSession, timeout_s: int) -> builtins.list[Series]:
+            return await session.instant(promql, at=utcnow().timestamp(), timeout_s=timeout_s)
+
+        return await self.runner.query(conn, fetch, system=await self._params())
+
     # ── 测试
 
     async def test_draft(self, draft: ConnectionDraft) -> TestReport:
-        if draft.password is None:
-            raise Invalid("PASSWORD_REQUIRED", "测试连接要填密码")
-        return await self._test(draft.spec(), draft.password.get_secret_value())
+        return await self._test(draft.spec(), _plain(draft.secret()))
 
     async def test_saved(self, conn_uuid: UUID, draft: ConnectionDraft | None = None) -> TestReport:
         """测试已保存的连接；draft 给了就按改过的地址测（密码没填用原来的）。"""
         conn = await self.get(conn_uuid)
         if draft is not None:
             self._editable(conn)
-        if conn.password_kms is None:
+        if conn.revoked:
             raise Conflict("CONNECTION_REVOKED", f"平台停用了「{conn.name}」，不能测试")
         spec = draft.spec() if draft else conn.spec()
-        password = (
-            draft.password.get_secret_value()
-            if draft and draft.password is not None
-            else await self._decrypt(conn.password_kms)
-        )
+        if conn.password_kms is None or (
+            draft is not None and (draft.password is not None or not draft.needs_password)
+        ):
+            password = _plain(draft.secret()) if draft else ""
+        else:
+            password = await self._decrypt(conn.password_kms)
         report = await self._test(spec, password, trusted=conn.provided)
         if conn.provided and not report.ok:
             report = replace(report, message="暂时连不上，平台恢复后会自动好")
@@ -186,9 +219,8 @@ class ConnectionService:
         self, spec: ConnectionSpec, password: str, *, trusted: bool = False
     ) -> TestReport:
         system = await self._params()
-        dialect = self.runner.dialect(spec.kind)
         return await self._tester.test(
-            dialect,
+            self.runner.driver(spec.kind),
             spec,
             password,
             denied=system.denied_networks,
@@ -199,8 +231,7 @@ class ConnectionService:
     # ── 改
 
     async def add(self, draft: ConnectionDraft, operator: str) -> tuple[Connection, TestReport]:
-        if draft.password is None:
-            raise Invalid("PASSWORD_REQUIRED", "要填密码")
+        password = draft.secret()
         await self._unique_name(draft.name)
         report = await self.test_draft(draft)
         if not report.ok:
@@ -218,7 +249,7 @@ class ConnectionService:
             schema_name=spec.schema,
             ssl_mode=spec.ssl_mode.value,
             account=spec.account,
-            password_kms=await self._encrypt(draft.password),
+            password_kms=await self._encrypt(password),
             timeout_s=limits.timeout_s,
             max_concurrent=limits.max_concurrent,
             created_by=operator,
@@ -247,8 +278,8 @@ class ConnectionService:
         limits = draft.limits(system)
         conn.revise(name=draft.name, description=draft.description, spec=spec)
         conn.timeout_s, conn.max_concurrent = limits.timeout_s, limits.max_concurrent
-        if draft.password is not None:
-            conn.password_kms = await self._encrypt(draft.password)
+        if draft.password is not None or not draft.needs_password:
+            conn.password_kms = await self._encrypt(draft.secret())
         if report is not None:
             self._mark(conn, report)
         await self.repo.save()
@@ -273,10 +304,9 @@ class ConnectionService:
     async def register_provided(self, provider: str, draft: ConnectionDraft) -> Connection:
         """平台给当前企业登记一个连接。连得上才存；再登记一次就是覆盖（换密码、换地址、撤销之后
         重新开通都走这里），连接编号不变，建在上面的数据集接着用。"""
-        if draft.password is None:
-            raise Invalid("PASSWORD_REQUIRED", "要带上密码")
+        password = draft.secret()
         spec = draft.spec()
-        report = await self._test(spec, draft.password.get_secret_value(), trusted=True)
+        report = await self._test(spec, _plain(password), trusted=True)
         if not report.ok:
             raise Invalid("CONNECTION_TEST_FAILED", report.message, report=report.view())
         limits = draft.limits(await self._params())
@@ -287,7 +317,7 @@ class ConnectionService:
             )
             self.repo.add(conn)
         conn.revise(name=draft.name, description=draft.description, spec=spec)
-        conn.password_kms = await self._encrypt(draft.password)
+        conn.password_kms = await self._encrypt(password)
         conn.timeout_s, conn.max_concurrent = limits.timeout_s, limits.max_concurrent
         self._mark(conn, report)
         try:
@@ -371,7 +401,9 @@ class ConnectionService:
             conn.status_reason = report.message[:500]
         conn.checked_at = utcnow()
 
-    async def _encrypt(self, password: SecretStr) -> str:
+    async def _encrypt(self, password: SecretStr | None) -> str | None:
+        if password is None:
+            return None
         try:
             return await self._kms.encrypt(self._kms_key, password)
         except KmsError as exc:
@@ -382,3 +414,7 @@ class ConnectionService:
             return (await self._kms.decrypt(ciphertext)).get_secret_value()
         except KmsError as exc:
             raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后再试") from exc
+
+
+def _plain(password: SecretStr | None) -> str:
+    return password.get_secret_value() if password is not None else ""

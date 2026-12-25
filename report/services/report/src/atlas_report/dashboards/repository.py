@@ -122,9 +122,12 @@ class DashboardRepository:
                     Dashboard.description.icontains(needle, autoescape=True),
                 )
             )
-        # 和 Dashboard.editable_by 同一条规则：能看到的里面，管理员都能改，其他人只能改自己的
-        if flt.editable and not caller.manager:
-            where.append(Dashboard.owner_uid == caller.operator_uid)
+        # 和 Dashboard.editable_by 同一条规则：能看到的里面，管理员都能改，其他人只能改自己的；
+        # 系统预置的谁都不能改
+        if flt.editable:
+            where.append(Dashboard.preset.is_(None))
+            if not caller.manager:
+                where.append(Dashboard.owner_uid == caller.operator_uid)
         order = (
             (Dashboard.updated_at.desc(), Dashboard.id.desc())
             if newest
