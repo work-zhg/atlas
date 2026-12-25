@@ -3095,7 +3095,6 @@ export interface components {
             name: string;
             tenant_id: string;
             operations: string[];
-            system_tenant: boolean;
             all_teams_level: components["schemas"]["LevelName"];
             market: components["schemas"]["MarketLevel"];
         };

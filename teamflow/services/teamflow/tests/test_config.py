@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from atlas_tenancy import TenantScope
-from kit import World, ok, setup_project, structure
+from fakes import TEAM_ADMIN_OPS
+from kit import Client, World, ok, setup_project, structure
 
 
 async def test_team_create_needs_team_create_operation() -> None:
@@ -90,6 +91,22 @@ async def test_market_maintained_by_system_tenant_and_copied_by_teams() -> None:
     assert r.status_code == 409
     detail = ok(await lin.get(f"/api/v1/market/{m['id']}"))
     assert (detail["copies"], detail["tenants"]) == (1, 1)
+
+
+async def test_platform_company_is_not_all_operators() -> None:
+    """平台方自己的企业里不都是运营人员：没有「流程市场」读写的人和别的企业的人一样，
+    照常用团队，但不能维护市场、看不到定时任务。"""
+    w = World()
+    w.ids["sun"] = w.uc.add_user("sun", "孙工", w.system, TEAM_ADMIN_OPS)
+    sun, lin = Client(w.app, w.ids["sun"], w.system), w.as_("lin")
+    assert ok(await sun.get("/api/v1/me"))["market"] == "view"
+    ok(await sun.post("/api/v1/teams", {"name": "平台研发"}), 201)
+    r = await sun.post("/api/v1/market", {"name": "软件研发", "category": "rd"})
+    assert (r.status_code, r.json()["code"]) == (403, "MARKET_MAINTAIN_REQUIRED")
+    r = await sun.get("/api/v1/jobs")
+    assert (r.status_code, r.json()["code"]) == (403, "PERMISSION_DENIED")
+    assert ok(await lin.get("/api/v1/me"))["market"] == "maintain"
+    ok(await lin.get("/api/v1/jobs"))
 
 
 async def test_template_draft_conflict_and_publish() -> None:

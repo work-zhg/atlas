@@ -64,6 +64,21 @@ export default function MarketDetail() {
     }
   };
 
+  // 运营管理员自己也可能有团队：上架了的照样能拷过去
+  const canCopy = !maintainer || (can.configFlow && t.status === "listed");
+  const copyButton = canCopy && (
+    <Button
+      type={maintainer ? "default" : "primary"}
+      icon={<Icon name="copy" size={14} />}
+      disabled={!can.configFlow || !team}
+      loading={busy}
+      onClick={() => void copy()}
+      title={can.configFlow ? undefined : "只有团队管理员能拷贝"}
+    >
+      拷贝到{team?.name ?? "本团队"}
+    </Button>
+  );
+
   return (
     <Page>
       <PageHead
@@ -87,7 +102,7 @@ export default function MarketDetail() {
                 {t.copies} 次拷贝（{t.tenants} 个租户）
               </>
             )}
-            {!maintainer && copies.length > 0 && (
+            {copies.length > 0 && (
               <>
                 <span>·</span>
                 <span>
@@ -106,6 +121,7 @@ export default function MarketDetail() {
         extra={
           maintainer ? (
             <>
+              {copyButton}
               <Button disabled={t.status === "draft"} title={t.status === "draft" ? "先发布第一个版本" : undefined} onClick={() => void toggle()}>
                 {t.status === "listed" ? "下架" : "上架"}
               </Button>
@@ -114,9 +130,7 @@ export default function MarketDetail() {
               </Button>
             </>
           ) : (
-            <Button type="primary" icon={<Icon name="copy" size={14} />} disabled={!can.configFlow || !team} loading={busy} onClick={() => void copy()} title={can.configFlow ? undefined : "只有团队管理员能拷贝"}>
-              拷贝到{team?.name ?? "本团队"}
-            </Button>
+            copyButton
           )
         }
       />

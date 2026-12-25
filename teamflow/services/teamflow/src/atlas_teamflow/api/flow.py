@@ -79,7 +79,6 @@ class MeOut(TypedDict):
     name: str
     tenant_id: str
     operations: list[str]
-    system_tenant: bool
     all_teams_level: LevelName
     market: MarketLevel
 
@@ -91,7 +90,6 @@ async def me(p: PrincipalDep, access: AccessDep) -> MeOut:
         "name": p.snapshot.name,
         "tenant_id": str(p.tenant),
         "operations": sorted(p.snapshot.operations),
-        "system_tenant": p.snapshot.system_tenant,
         "all_teams_level": p.snapshot.team_all.code,
         "market": access.market_level(p),
     }

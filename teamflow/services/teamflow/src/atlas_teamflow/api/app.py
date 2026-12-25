@@ -23,7 +23,7 @@ from atlas_tenancy import TenantIsolation, TenantScope
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from ..access import AccessControl, PeopleDirectory, Principal
+from ..access import AccessControl, MarketLevel, PeopleDirectory, Principal
 from ..agentplatform import AgentPlatform
 from ..collab.atlas import AtlasSessions
 from ..collab.dispatcher import InstructionDispatcher
@@ -37,7 +37,7 @@ from ..params import teamflow_config
 from ..settings import TFSettings, get_settings
 from ..usercenter import UserCenter
 from . import flow, mgmt, node_chat
-from .deps import build_services, current_principal
+from .deps import AccessDep, build_services, current_principal
 from .ops import mount_ops
 
 __all__ = ["create_app"]
@@ -147,15 +147,18 @@ def create_app(
 
 
 class _OpsStaff:
-    """定时任务的只读管理接口：系统租户的人（运营人员）才能看。鉴权在路由依赖里做完。"""
+    """定时任务的只读管理接口：能维护流程市场的人（运营管理员）才能看。鉴权在路由依赖里做完。"""
 
     async def view(self, request: Request) -> str:
         return str(request.state.job_viewer)
 
 
-async def _job_viewer(request: Request, p: Principal = Depends(current_principal)) -> None:
-    if not p.snapshot.system_tenant:
-        raise Forbidden("PERMISSION_DENIED", "只有运营人员能看定时任务")
+async def _job_viewer(
+    request: Request, access: AccessDep, p: Principal = Depends(current_principal)
+) -> None:
+    # ★ 不能只看「在不在系统租户里」：系统租户可以是平台方日常办公用的企业，里面多数人不是运营人员
+    if access.market_level(p) is not MarketLevel.MAINTAIN:
+        raise Forbidden("PERMISSION_DENIED", "只有运营管理员能看定时任务")
     request.state.job_viewer = p.uid
 
 

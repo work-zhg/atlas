@@ -85,7 +85,7 @@ export default function MarketPage() {
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              actions={!maintainer && copied(m.id).length > 0 && <Tag color="success">{team?.name}已拷贝</Tag>}
+              actions={copied(m.id).length > 0 && <Tag color="success">{team?.name}已拷贝</Tag>}
             >
               {m.structure && <div className="mini">{summary(m.structure)}</div>}
             </ItemCard>

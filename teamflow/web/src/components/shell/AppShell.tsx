@@ -4,7 +4,7 @@
  * 骨架（和 Atlas 一样）：顶栏一级菜单（项目 / 团队 / 流程市场）+ 左侧二级菜单（可收起）+ 内容区。
  *
  * ★ 项目的二级菜单下面列当前团队的项目（像 Atlas 的最近对话），点一下切换。
- * ★ 系统租户的人只用流程市场（运营管理员维护市场模板）。
+ * ★ 菜单不看在哪个企业：平台方自己的企业也有团队和项目，运营管理员只是多了流程市场的维护和定时任务。
  * ★ 顶栏右侧：团队切换、通知、我的账号。
  */
 import { useQueryClient } from "@tanstack/react-query";
@@ -62,18 +62,11 @@ interface Item {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { data: me, error } = useMe();
+  const { error } = useMe();
 
   useEffect(() => {
     if (error instanceof ApiError && error.status === 401) window.location.assign(loginUrl());
   }, [error]);
-  // 系统租户的人只用流程市场（个人设置、定时任务除外）
-  const opsOnly = !!me?.system_tenant;
-  const outOfOps = opsOnly && !/^\/(market|me|jobs)/.test(pathname);
-  useEffect(() => {
-    if (outOfOps) router.replace("/market");
-  }, [outOfOps, router]);
 
   const [collapsed, setCollapsed] = useState(false);
   const [wideOpen, setWideOpen] = useState(false);
@@ -90,17 +83,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   const current = platformOf(pathname);
-  const platforms = PLATFORMS.filter((p) => !opsOnly || p.id === "market");
 
   return (
     <div className={styles.app}>
       <header className={styles.top}>
-        <Link href={opsOnly ? "/market" : "/projects"} className={styles.brand}>
+        <Link href="/projects" className={styles.brand}>
           <span className={styles.logo}>T</span>AI TeamFlow
         </Link>
-        {!opsOnly && <TeamSwitch />}
+        <TeamSwitch />
         <nav className={styles.platforms} aria-label="平台">
-          {platforms.map((p) => (
+          {PLATFORMS.map((p) => (
             <Link key={p.id} href={p.href} className={styles.platform} aria-current={p.id === current ? "page" : undefined}>
               <Icon name={p.icon} size={16} />
               {p.label}
@@ -109,8 +101,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className={styles.topRight}>
           <AppSwitcher current="teamflow" className={styles.iconBtn} />
-          {!opsOnly && <Bell />}
-          <MeMenu systemTenant={opsOnly} />
+          <Bell />
+          <MeMenu />
         </div>
       </header>
       <div className={styles.body}>
@@ -385,8 +377,10 @@ function Bell() {
   );
 }
 
-function MeMenu({ systemTenant }: { systemTenant: boolean }) {
+function MeMenu() {
   const { data: me } = useMe();
+  // 运营管理员：能维护流程市场的人，接口按同一条判（api/app.py）
+  const operator = me?.market === "maintain";
   const qc = useQueryClient();
   const router = useRouter();
   return (
@@ -401,13 +395,13 @@ function MeMenu({ systemTenant }: { systemTenant: boolean }) {
             label: (
               <div style={{ color: "var(--fg)", minWidth: 180 }}>
                 <div style={{ fontWeight: 600 }}>{me?.name ?? "—"}</div>
-                {systemTenant && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>系统租户 · {me?.market === "maintain" ? "运营管理员" : "只读"}</div>}
+                {operator && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>运营管理员</div>}
               </div>
             ),
           },
           { type: "divider" },
           { key: "me", icon: <Icon name="user" size={14} />, label: "个人中心" },
-          ...(systemTenant ? [{ key: "jobs", icon: <Icon name="clock" size={14} />, label: "定时任务" }] : []),
+          ...(operator ? [{ key: "jobs", icon: <Icon name="clock" size={14} />, label: "定时任务" }] : []),
           { key: "logout", icon: <Icon name="logout" size={14} />, label: "退出登录" },
         ],
         onClick: ({ key }) => {
