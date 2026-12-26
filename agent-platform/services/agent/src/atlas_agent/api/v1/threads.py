@@ -32,6 +32,7 @@ from ...device.files import ChangeList, DeviceFiles, DirPage
 from ...device.gateway import DeviceGateway
 from ...errors import NotFound
 from ...redisx import shared_events_redis
+from ...reminders import Viewing
 from ...repositories.feedback import FeedbackRepository
 from ...repositories.thread import ThreadRepository
 from ...schemas.run import RunAccepted, RunCreate
@@ -435,6 +436,18 @@ async def stream_thread_events(
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )
+
+
+@router.put("/{thread_id}/viewed", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_viewed(
+    thread_id: UUID, session: SessionDep, redis: RedisDep, principal: PrincipalDep
+) -> None:
+    """页面正显示着这段对话，正在看的人不发「做完了」的提醒。
+
+    打开时、一轮结束时各报一次，进行中每 30 秒报一次；页面切到后台就不报。
+    """
+    await ensure_thread_owner(session, thread_id, principal)
+    await Viewing(redis).mark(thread_id, principal.uid)
 
 
 @router.get("/{thread_id}/messages", response_model=MessageListOut)

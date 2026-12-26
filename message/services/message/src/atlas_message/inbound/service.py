@@ -84,7 +84,7 @@ class InboundService:
             return
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == m.bot_uuid))
         if bot is None:
-            m.status = InboundStatus.IGNORED.value
+            _ignore(m, "机器人已经删除")
             return
         bot.last_in_at = m.sent_at
         content = self._content(bot, m)
@@ -92,7 +92,7 @@ class InboundService:
         m.chat_uuid = chat.chat_uuid
         self._notices.after_commit(self._session, WORK_READY)
         if content.sender is None:
-            m.status = InboundStatus.IGNORED.value
+            _ignore(m, "发送人不是企业内部的员工")
             if chat.kind == "group":
                 await self._replier.notice(chat.chat_uuid, EXTERNAL_PERSON)
             return
@@ -104,7 +104,7 @@ class InboundService:
         if contact.uid is None and coded:
             await self._verify(bot, m, chat, contact, content.text)
         elif not self._systems.receives(bot.owner_system):
-            m.status = InboundStatus.IGNORED.value
+            _ignore(m, "所属系统只发通知，不接收消息")
             await self._replier.notice(chat.chat_uuid, NOTIFY_ONLY)
         elif contact.uid is not None:
             self._hand(bot, m, chat, content, contact.uid)
@@ -145,7 +145,7 @@ class InboundService:
         )
 
     async def _verify(self, bot: Bot, m: Inbound, chat: Chat, contact: Contact, code: str) -> None:
-        m.status = InboundStatus.IGNORED.value
+        _ignore(m, "用于身份验证，不投递")
         m.raw = None
         result = await self._accounts.verify(contact, code)
         words = {
@@ -184,6 +184,7 @@ class InboundService:
                 "skipped": list(content.skipped),
                 "sent_at": iso(m.sent_at),
             },
+            inbound_uuid=m.inbound_uuid,
             chat_uuid=chat.chat_uuid,
             uid=uid,
         )
@@ -205,3 +206,7 @@ class InboundService:
         chat.last_in_at = m.sent_at
         await self._session.flush()
         return chat
+
+
+def _ignore(m: Inbound, reason: str) -> None:
+    m.status, m.error = InboundStatus.IGNORED.value, reason

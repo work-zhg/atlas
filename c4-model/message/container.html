@@ -32,7 +32,7 @@
         0,
         -1.35
       ],
-      "description": "有操作码 message:manage 的人：看本企业全部机器人，停用、启用。",
+      "description": "有操作码 message:manage 的人：看本企业的机器人、消息记录、账号匹配，处理没送到的消息。",
       "color": "#297e06"
     },
     {
@@ -54,7 +54,7 @@
         0.65,
         0
       ],
-      "description": "员工：我的渠道账号。管理员：机器人列表，停用、启用。添加机器人不在这里，在各接入系统自己的页面里。",
+      "description": "员工：我的渠道账号。管理员：机器人、消息记录、账号匹配。添加机器人不在这里，在各接入系统自己的页面里。",
       "shape": "browser",
       "technology": "Next.js / React（antd），basePath /message-ui"
     },
@@ -66,7 +66,7 @@
         0,
         1.2
       ],
-      "description": "机器人、消息、账号接口，运营接口。发送只做「存下就答」。",
+      "description": "机器人、消息、账号接口，管理员页面的查询，运营接口。发送只做「存下就答」。",
       "shape": "server",
       "technology": "Python / FastAPI（python -m atlas_message serve）"
     },
@@ -166,7 +166,7 @@
     {
       "from": "admin",
       "to": "web",
-      "description": "停用、启用机器人",
+      "description": "管理机器人，查消息记录",
       "technology": "HTTPS（经 API 网关）"
     },
     {

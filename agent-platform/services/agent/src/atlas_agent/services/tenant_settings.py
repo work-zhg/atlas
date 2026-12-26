@@ -33,10 +33,7 @@ class TenantSettings:
         )
 
     async def default_agent(self) -> UUID | None:
-        try:
-            return UUID(await self._config.default_agent())
-        except ValueError:
-            return None
+        return await self._config.default_agent_id()
 
     async def set_default_agent(
         self, agents: AgentService, agent_id: UUID | None, *, by: str

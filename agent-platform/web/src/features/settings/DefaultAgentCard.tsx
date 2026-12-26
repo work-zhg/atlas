@@ -74,7 +74,7 @@ export function DefaultAgentCard({ canManage }: { canManage: boolean }) {
       <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600 }}>默认智能体</div>
-          <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>首页输入框默认使用它；用户可以在输入框里换成别的</div>
+          <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>首页输入框默认使用它；用户可以在输入框里换成别的。没有机器人的智能体，通知由它的机器人发送</div>
         </div>
         <Space>
           <Select

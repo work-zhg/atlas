@@ -100,6 +100,16 @@ class MessageClient:
         message = {"id": message_id, "chat_id": str(chat), "title": title, "text": text}
         await self._call("POST", "/messages", {"messages": [message]})
 
+    async def notify(self, notice: UUID, bot: UUID, uid: UUID, *, title: str, text: str) -> None:
+        body = {
+            "id": str(notice),
+            "bot_id": str(bot),
+            "to": [str(uid)],
+            "title": title,
+            "text": text,
+        }
+        await self._call("POST", "/notices", {"notices": [body]})
+
 
 def message_client(settings: Settings) -> MessageClient:
     if not settings.message_url:

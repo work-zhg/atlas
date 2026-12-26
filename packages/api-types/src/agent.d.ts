@@ -1298,6 +1298,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reminders/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 我收哪几类提醒：waiting = 等我处理的，ended = 做完了或没做成。enabled = 接入了消息服务。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReminderSettingsOut"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReminderSettingsOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/threads": {
         parameters: {
             query?: never;
@@ -1946,6 +2005,46 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/viewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description 页面正显示着这段对话，正在看的人不发「做完了」的提醒。
+         *
+         *     打开时、一轮结束时各报一次，进行中每 30 秒报一次；页面切到后台就不报。
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    thread_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -7797,6 +7896,15 @@ export interface components {
         };
         /** @enum {string} */
         RegistrationState: "registered" | "failed" | "delete_pending";
+        ReminderSettingsIn: {
+            waiting: boolean;
+            ended: boolean;
+        };
+        ReminderSettingsOut: {
+            waiting: boolean;
+            ended: boolean;
+            enabled: boolean;
+        };
         RepoAccountOut: {
             instance_id: string;
             instance_name: string;
@@ -8725,6 +8833,8 @@ export type QuotaOut = components['schemas']['QuotaOut'];
 export type QuotasOut = components['schemas']['QuotasOut'];
 export type RegisterIn = components['schemas']['RegisterIn'];
 export type RegistrationState = components['schemas']['RegistrationState'];
+export type ReminderSettingsIn = components['schemas']['ReminderSettingsIn'];
+export type ReminderSettingsOut = components['schemas']['ReminderSettingsOut'];
 export type RepoAccountOut = components['schemas']['RepoAccountOut'];
 export type RepoAccountState = components['schemas']['RepoAccountState'];
 export type RepoInstanceOut = components['schemas']['RepoInstanceOut'];

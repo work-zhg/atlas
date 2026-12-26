@@ -4,12 +4,12 @@
 它不认识智能体、告警、流程，只记机器人是哪个系统的；一条消息是什么意思由那个系统自己处理。
 设计、原理、C4 图见 `c4-model/message/design-message.html`；方案 `agent-platform/doc/design/message-channel-design.html`。
 
-现在能用的：渠道只有**钉钉**，接入的系统只有 **Agent 平台**（智能体编辑页的「机器人」）。下面的「还没有做的」列了设计里其余的部分。
+现在能用的：渠道只有**钉钉**，接入的系统有 **Agent 平台**（智能体编辑页的「机器人」）和**监控告警**（给个人发通知）。下面的「还没有做的」列了设计里其余的部分。
 
 | 部分 | 位置 |
 |---|---|
-| 服务 `atlas_message`（领域：access / accounts / bots / channels / inbound / delivery / outbound / links / ops，入口 api/） | `message/services/message/` |
-| 界面 message-ui（Next.js，basePath `/message-ui`）：我的渠道账号、机器人（管理员） | `message/web/` |
+| 服务 `atlas_message`（领域：access / accounts / bots / channels / inbound / delivery / outbound / links / ops；console 是管理员页面的查询；入口 api/） | `message/services/message/` |
+| 界面 message-ui（Next.js，basePath `/message-ui`）：我的渠道账号；管理员还有机器人、消息记录、账号匹配 | `message/web/` |
 | 运营应用 message-ops-ui：系统参数 | `message/ops-web/` |
 | 部署 | `deploy/services/message.yaml`、页面在 `deploy/images.yaml` 的 `sites`；网关 `infra-platform/gateway/routes.yaml` |
 
@@ -40,7 +40,9 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 | 现象 | 先看 |
 |---|---|
-| 给机器人发消息没有反应 | 「机器人」页面看状态：`未连接` 看 `message-connector` 的日志；`凭据失效` 到所属系统里更换凭据 |
+| 有人没收到、机器人没回 | 「消息记录」页面打开那条，看处理过程和原因，能重发的可以直接重发 |
+| 按人发的通知没到 | 「账号匹配」页面选那个机器人，看这个人为什么没匹配上；改好以后点「重新匹配」 |
+| 给机器人发消息没有反应 | 机器人详情的「运行状态」：`未连接` 看 `message-connector` 的日志；`凭据失效` 在机器人详情里更换凭据 |
 | 显示已连接，还是没有反应 | 钉钉应用里机器人的消息接收模式是不是 Stream；应用有没有发布、发消息的人在不在可见范围 |
 | 收到了，所属系统没有处理 | `msg_delivery` 那一行的状态和尝试次数；`systems` 里的 `receive_url` 从 Pod 里能不能访问 |
 | 回答没有发出去 | `msg_outbound`、`msg_send` 的状态和原因：渠道返回的错误原样记在里面 |
@@ -54,7 +56,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 | 谁来调 | 接口 |
 |---|---|
 | 接入的系统（集群内直接调，`X-Caller-App` 写自己的编码） | `GET /v1/channels`；`POST /v1/bots`、`POST /v1/bots/batch`、`PUT /v1/bots/{id}/credential`、`DELETE /v1/bots/{id}`；`POST /v1/messages`、`POST /v1/messages/batch` |
-| 管理员（`message:manage`，经网关 `/message/v1/…`） | `GET /v1/bots`、`POST /v1/bots/{id}/disable`、`POST /v1/bots/{id}/enable` |
+| 管理员（`message:manage`，经网关 `/message/v1/…`） | `GET /v1/bots`、`GET /v1/bots/{id}`、`POST /v1/bots/{id}/{disable,enable,credential,test}`；`GET /v1/records`、`GET /v1/records/{in或out}/{id}`、`POST /v1/records/out/{id}/{resend,settle}`；`GET、POST /v1/bots/{id}/matches`；`GET /v1/options` |
 | 员工（经网关） | `GET /v1/me`、`GET /v1/me/accounts`、`POST /v1/me/accounts/{channel}/code`、`DELETE /v1/me/accounts/{channel}` |
 
 系统只看得到自己建的机器人。收到的消息由本服务 `POST` 到那个系统的 `receive_url`，对方回 2xx 才算收下，否则稍后再送，
@@ -128,7 +130,8 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 ## 还没有做的
 
-设计稿里有、代码里没有：企业微信；扫码创建机器人；群机器人 webhook；发送额度；
+设计稿和原型里有、代码里没有：企业微信；扫码创建机器人；群机器人 webhook；发送额度；渠道、接入系统、接入指南三个页面；
+默认机器人；员工的优先渠道；智能体等批准、做完了时主动通知本人；
 图片和文件（收到时只说明暂时只能处理文字，语音用钉钉转好的文字）；已送达、已读回执；AI TeamFlow 的接入。监控告警只有发给个人的经本服务，群机器人和邮件还是它自己发。
 
 钉钉的接口按官方文档和官方 SDK 实现，测试用的是替身，**还没有用真实的钉钉企业验证过**。

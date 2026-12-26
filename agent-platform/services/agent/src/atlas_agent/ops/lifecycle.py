@@ -30,6 +30,8 @@ __all__ = ["ATLAS_PURGE_ORDER", "AtlasTenantLifecycle"]
 logger = logging.getLogger(__name__)
 
 ATLAS_PURGE_ORDER: tuple[type[Any], ...] = (
+    m.Reminder,
+    m.ReminderSetting,
     m.RunEvent,
     m.RunState,
     m.Approval,

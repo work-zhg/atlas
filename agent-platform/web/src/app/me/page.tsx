@@ -8,12 +8,13 @@ import { Suspense, useEffect } from "react";
 import { PageFrame } from "@/components/PageFrame";
 import { BrowserLogins } from "@/features/me/BrowserLogins";
 import { InstructionEditor } from "@/features/me/InstructionEditor";
+import { ReminderSettings } from "@/features/me/ReminderSettings";
 import { MemoryPage } from "@/features/memory/MemoryPage";
 
 function Personalize() {
   const router = useRouter();
   const asked = useSearchParams().get("tab");
-  const tab = asked === "instructions" || asked === "logins" ? asked : "memory";
+  const tab = asked === "instructions" || asked === "logins" || asked === "reminders" ? asked : "memory";
   useEffect(() => {
     if (asked === "credentials") router.replace("/credentials");
   }, [asked, router]);
@@ -41,6 +42,7 @@ function Personalize() {
             ),
           },
           { key: "logins", label: "我的登录", children: <BrowserLogins /> },
+          { key: "reminders", label: "通知", children: <ReminderSettings /> },
         ]}
       />
     </PageFrame>

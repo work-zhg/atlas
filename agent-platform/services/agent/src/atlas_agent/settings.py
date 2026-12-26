@@ -692,7 +692,7 @@ class Settings(ServiceSettings):
         "",
         name="web.base_url",
         description=(
-            "Atlas 页面的对外地址（如 https://atlas.example.com/atlas-ui）。机器人里遇到要批准的操作时，"
+            "Atlas 页面的对外地址（如 https://atlas.example.com/atlas-ui）。机器人的回复和提醒里，"
             "用它拼出对话的链接；空 = 只说「去网页上处理」，不带链接"
         ),
     )
@@ -701,6 +701,18 @@ class Settings(ServiceSettings):
         name="bot.idle_hours",
         ge=1,
         description="在机器人里多久没说话（小时），再说话就开一段新对话",
+    )
+    reminder_wait_s: int = param(
+        60,
+        name="reminder.wait_s",
+        ge=0,
+        description="等批准、等回答过了多久（秒）没人处理，或做完以后多久没人看，才发提醒",
+    )
+    reminder_min_run_s: int = param(
+        180,
+        name="reminder.min_run_s",
+        ge=0,
+        description="跑了多久（秒）以上的，做完或没做成时才发提醒",
     )
     device_gateway_url: str = param(
         "",

@@ -21,19 +21,25 @@ from ..channels import (
 )
 from ..errors import MessageError
 from ..inbound.model import Chat
-from .model import Match
+from .model import Match, Miss
 
-__all__ = ["Found", "PeopleFinder", "Phones"]
+__all__ = ["Found", "Missing", "PeopleFinder", "Phones"]
 
 FIND_WITHIN_S = 25.0
 
 type Phones = Callable[[Collection[str]], Awaitable[dict[str, str | None]]]
 
 
+@dataclass(frozen=True)
+class Missing:
+    kind: Miss
+    reason: str
+
+
 @dataclass
 class Found:
     peers: dict[str, str] = field(default_factory=dict)
-    missing: dict[str, str] = field(default_factory=dict)
+    missing: dict[str, Missing] = field(default_factory=dict)
     later: dict[str, str] = field(default_factory=dict)
 
 
@@ -49,8 +55,12 @@ class PeopleFinder:
         adapter: ChannelAdapter,
         credential: Credential,
         uids: Collection[str],
+        *,
+        again: bool = False,
     ) -> Found:
         fresh, stale = await self._matches(bot_uuid, uids)
+        if again:
+            fresh, stale = {}, stale | fresh
         found = Found(peers=fresh)
         rest = [u for u in uids if u not in fresh]
         if not rest:
@@ -70,11 +80,11 @@ class PeopleFinder:
         # 逐个：渠道的接口一次只能查一个手机号；找到以后存下来，不会每次都查
         for uid in rest:
             if uid not in phones:
-                found.missing[uid] = "用户中心里没有这个人，或者已经停用"
+                found.missing[uid] = Missing(Miss.GONE, "用户中心里没有这个人，或者已经停用")
             elif uid in verified:
                 new[uid] = verified[uid]
             elif not (phone := phones[uid]):
-                found.missing[uid] = "用户中心里没有填手机号"
+                found.missing[uid] = Missing(Miss.NO_PHONE, "用户中心里没有填手机号")
             elif down is not None or time.monotonic() > until:
                 self._later(found, [uid], stale, down or "要找的人多，还没找完")
             else:
@@ -84,14 +94,16 @@ class PeopleFinder:
                     down = str(exc)
                     self._later(found, [uid], stale, down)
                 except (LookupRefused, CredentialRejected) as exc:
-                    found.missing[uid] = str(exc)
+                    found.missing[uid] = Missing(Miss.REFUSED, str(exc))
                 else:
                     if peer is None:
-                        found.missing[uid] = f"{name}里没有用这个手机号的员工"
+                        found.missing[uid] = Missing(
+                            Miss.NOT_FOUND, f"{name}里没有用这个手机号的员工"
+                        )
                     else:
                         new[uid] = peer
         found.peers |= new
-        await self._save(bot_uuid, new, gone=found.missing)
+        await self._save(bot_uuid, new, missing=found.missing)
         return found
 
     async def forget(self, bot_uuid: UUID, uids: Collection[str]) -> None:
@@ -110,6 +122,8 @@ class PeopleFinder:
         fresh: dict[str, str] = {}
         stale: dict[str, str] = {}
         for m in rows:
+            if m.external_id is None:
+                continue
             (fresh if m.created_at > since else stale)[m.uid] = m.external_id
         return fresh, stale
 
@@ -129,12 +143,18 @@ class PeopleFinder:
             else:
                 found.later[uid] = reason
 
-    async def _save(self, bot_uuid: UUID, new: dict[str, str], *, gone: Collection[str]) -> None:
-        await self.forget(bot_uuid, [*new, *gone])
+    async def _save(
+        self, bot_uuid: UUID, new: dict[str, str], *, missing: dict[str, Missing]
+    ) -> None:
+        await self.forget(bot_uuid, [*new, *missing])
         try:
             async with self._session.begin_nested():
                 self._session.add_all(
                     Match(bot_uuid=bot_uuid, uid=uid, external_id=peer) for uid, peer in new.items()
+                )
+                self._session.add_all(
+                    Match(bot_uuid=bot_uuid, uid=uid, miss=m.kind.value, error=m.reason)
+                    for uid, m in missing.items()
                 )
         except IntegrityError:
             return

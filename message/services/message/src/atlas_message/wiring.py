@@ -19,6 +19,7 @@ from .accounts import AccountService, VerifyCodes
 from .bots import BotService, CredentialVault
 from .channels import ChannelAdapter, ChannelRegistry, DingTalkAdapter, RawMessage
 from .cleanup import CleanupJob
+from .console import MatchBoard, RecordService
 from .db.session import get_sessionmaker
 from .delivery import BotStateSink, Delivery, DeliveryService, DeliveryStatus, SystemClient
 from .inbound import Inbound, InboundService, InboundStatus
@@ -104,13 +105,26 @@ class Message:
     def accounts(self, session: AsyncSession) -> AccountService:
         return AccountService(session, self.codes, self.settings)
 
-    def outbound(self, session: AsyncSession) -> OutboundService:
-        finder = PeopleFinder(
+    def _finder(self, session: AsyncSession) -> PeopleFinder:
+        return PeopleFinder(
             session, self.access.phones, keep=timedelta(hours=self.settings.match_hours)
         )
+
+    def outbound(self, session: AsyncSession) -> OutboundService:
         return OutboundService(
-            session, self.channels, self.bots(session), self.vault, self.notices, finder
+            session,
+            self.channels,
+            self.bots(session),
+            self.vault,
+            self.notices,
+            self._finder(session),
         )
+
+    def records(self, session: AsyncSession) -> RecordService:
+        return RecordService(session, self.access, self.channels, self.systems)
+
+    def matches(self, session: AsyncSession) -> MatchBoard:
+        return MatchBoard(session, self.access, self.channels, self.vault, self._finder(session))
 
     def inbound(self, session: AsyncSession) -> InboundService:
         return InboundService(

@@ -717,12 +717,18 @@ const CHANNELS = [
   { id: 'c1', name: '运维群', type: 'bot', fixed: true, last: '03:16 发送成功', ok: true },
   { id: 'c2', name: '数据组群', type: 'bot', ch: 'wecom', last: '12-20 09:00 发送成功', ok: true },
   { id: 'c3', name: '财务组邮箱', type: 'mail', url: 'finance@example.com', last: '12-23 15:10 发送成功', ok: true },
+  { id: 'c4', name: '值班人员', type: 'person', ch: 'ding', people: ['张三', '李四'], last: '12-24 09:30 1 人未送达', ok: false },
 ];
+/* 渠道和要填的字段由消息服务返回；每个渠道一个通知机器人 */
+const NOTIFIERS = [{ ch: 'ding', name: '钉钉', fields: [['Client ID'], ['Client Secret', true]], steps: ['在钉钉开放平台创建企业内部应用，添加「机器人」能力', '开通发送消息、根据手机号姓名获取成员信息两项权限', '发布应用，复制凭据'], added: true }];
+const PEOPLE = ['张三', '李四', '王五', '赵六'];
+const chanKind = (c) => ({ mail: '邮件', person: `${NOTIFIERS.find((n) => n.ch === c.ch)?.name}个人通知` })[c.type] || `${c.ch === 'wecom' ? '企业微信' : '钉钉'}群机器人`;
 const WHEN = { any: '全天', day: '9:00 – 21:00' };
 const toName = (t) => CHANNELS.find((c) => c.id === t)?.name || t;
 const SENDS = [
   { id: 'm1', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'now', to: '财务组邮箱', how: '邮件', st: 'ok', n: '', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
   { id: 'm7', at: '12-23 15:10', title: '企业本月模型费用偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['企业 / 模型：星河科技 / 模型 A', '当前值：模型费用 8,010 元，调用次数 51,020 次', '触发条件：模型费用 > 8,000 元 且 调用次数 > 50,000 次'] },
+  { id: 'm8', at: '12-24 09:30', title: '企业注册数异常增长', lv: 'today', to: '值班人员', how: '个人通知', st: 'part', n: '李四：用户中心里没有填手机号', body: ['1 小时内注册 25 家，超过阈值 20 家'] },
   { id: 'm2', at: '12-23 09:20', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.05 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM，正在入库的文档需重新处理'] },
   { id: 'm3', at: '12-22 14:02', title: '知识库内存偏高', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', body: ['当前 3.08 GB，超过 3 GB 已持续 10 分钟', '继续上涨会触发 OOM'] },
   { id: 'm4', at: '12-22 10:15', title: '企业注册数异常增长', lv: 'today', to: '运维群', how: '群机器人', st: 'ok', n: '', retry: 2, body: ['1 小时内注册 23 家，超过阈值 20 家'] },
@@ -1103,7 +1109,7 @@ const toOnce = (c) => [...new Set(c.routes.map((t) => toName(t.who)))];
 const seriesOf = (c) => rowsOf(c).length * c.vals.length;
 function configPage() {
   const T = S.cfgTab; const q = S.ruleQ.trim();
-  const right = { biz: `<button class="btn primary" data-go="#/config/new" ${guard()}>${ic('plus')}新建告警配置</button>`, base: '', chan: `<button class="btn primary" data-act="modal" data-id="channel" data-c="" ${guard()}>${ic('plus')}添加邮箱</button> <button class="btn primary" data-act="modal" data-id="bot" data-c="" ${guard()}>${ic('plus')}添加群机器人</button>` }[T];
+  const right = { biz: `<button class="btn primary" data-go="#/config/new" ${guard()}>${ic('plus')}新建告警配置</button>`, base: '', chan: `<button class="btn primary" data-act="modal" data-id="channel" data-c="" ${guard()}>${ic('plus')}添加邮箱</button> <button class="btn primary" data-act="modal" data-id="bot" data-c="" ${guard()}>${ic('plus')}添加群机器人</button> <button class="btn primary" data-act="modal" data-id="person" data-c="" ${guard()}>${ic('plus')}添加个人</button>` }[T];
   const tab = (k, t, n) => [k, t, n, `data-act="setS" data-k="cfgTab" data-v="${k}"`];
   const top = head('告警配置', right) + tabs(T, [tab('biz', '业务告警', CFGS.length), tab('base', '基础告警', BASE.length), tab('chan', '通知渠道', CHANNELS.length)]);
   if (T === 'chan') return `<div class="page">${top}${chanTab()}</div>`;
@@ -1372,14 +1378,16 @@ function changes(cur, f) {
 /* =====================================================================
  * 通知渠道、通知记录
  * ===================================================================== */
-const howOf = (t) => (CHANNELS.find((c) => c.id === t)?.type === 'mail' ? '邮件' : '群机器人');
+const howOf = (t) => ({ mail: '邮件', person: '个人通知' })[CHANNELS.find((c) => c.id === t)?.type] || '群机器人';
 const toLine = (t) => `<div class="to-l"><span class="nw">${toName(t.who)} ${lvTag(t.lv, 'xs')}</span><span class="muted">${repText(t.repeat)}，${WHEN[t.when]}</span></div>`;
 function chanTab() {
   const used = (id) => CFGS.filter((c) => c.routes.some((t) => t.who === id)).length;
-  return `<table class="table"><thead><tr><th>渠道名称</th><th>地址</th><th>使用情况</th><th>最近发送</th><th></th></tr></thead><tbody>${CHANNELS.map((c) => `<tr>
-    <td><div class="row">${sq(c.type === 'mail' ? 'mail' : 'bot', c.type === 'mail' ? '#0ea5e9' : '#6366f1', 30)}<div><b>${esc(c.name)}</b><div class="xs muted">${c.type === 'mail' ? '邮件' : `${c.ch === 'wecom' ? '企业微信' : '钉钉'}群机器人`}</div></div></div></td>
-    <td>${c.type === 'bot' ? '<span class="muted">已加密保存</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id) ? `${used(c.id)} 条告警配置` : '<span class="muted">未使用</span>'}${c.fixed ? '、全部基础告警' : ''}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
-    <td class="acts"><button class="btn sm" data-act="testSend" data-name="${esc(c.name)}" ${guard()}>${ic('send')}发送测试</button> <button class="ibtn sm" data-act="modal" data-id="${c.type === 'bot' ? 'bot' : 'channel'}" data-c="${c.id}" title="编辑" ${guard()}>${ic('pencil')}</button></td></tr>`).join('')}</tbody></table>`;
+  return `<table class="table"><thead><tr><th>渠道名称</th><th>接收方</th><th>使用情况</th><th>最近发送</th><th></th></tr></thead><tbody>${CHANNELS.map((c) => `<tr>
+    <td><div class="row">${sq(c.type === 'mail' ? 'mail' : c.type === 'person' ? 'users' : 'bot', c.type === 'mail' ? '#0ea5e9' : c.type === 'person' ? '#0f766e' : '#6366f1', 30)}<div><b>${esc(c.name)}</b><div class="xs muted">${chanKind(c)}</div></div></div></td>
+    <td>${c.type === 'person' ? esc(c.people.join('、')) : c.type === 'bot' ? '<span class="muted">已加密保存</span>' : `<span class="mono">${esc(c.url)}</span>`}</td><td class="sm">${used(c.id) ? `${used(c.id)} 条告警配置` : '<span class="muted">未使用</span>'}${c.fixed ? '、全部基础告警' : ''}</td><td class="nw">${c.ok ? `<span class="ok-t">${ic('check')}</span> ` : ''}${c.last}</td>
+    <td class="acts"><button class="btn sm" data-act="testSend" data-name="${esc(c.name)}" ${guard()}>${ic('send')}发送测试</button> <button class="ibtn sm" data-act="modal" data-id="${{ bot: 'bot', person: 'person' }[c.type] || 'channel'}" data-c="${c.id}" title="编辑" ${guard()}>${ic('pencil')}</button></td></tr>`).join('')}</tbody></table>
+  <h2 style="margin:28px 0 4px">通知机器人</h2><p class="sm muted" style="margin-bottom:12px">用于向个人发送通知，每个渠道一个</p>
+  <table class="table"><thead><tr><th>渠道</th><th>状态</th><th></th></tr></thead><tbody>${NOTIFIERS.map((n) => `<tr><td>${n.name}</td><td>${n.added ? '<span class="tag success">正常</span>' : '<span class="tag">未添加</span>'}</td><td class="acts"><button class="btn sm" data-act="modal" data-id="notifier" data-c="${n.ch}" ${guard()}>${n.added ? '更换凭据' : '添加机器人'}</button></td></tr>`).join('')}</tbody></table>`;
 }
 const stTag = (m) => `<span class="tag ${ST[m.st][1]}">${ic(ST[m.st][2])}${ST[m.st][0]}</span>`;
 function sendsPage() {
@@ -1497,6 +1505,12 @@ function modal() {
         <div><label class="label">Webhook 地址</label><input class="input mono" type="password" placeholder="${c ? '已保存，不改就留空' : '从群机器人的设置里复制'}"></div><div data-sign ${c?.ch === 'wecom' ? 'style="display:none"' : ''}><label class="label">签名密钥</label><input class="input mono" type="password" placeholder="${c ? '已保存，不改就留空' : '以 SEC 开头'}"><div class="help">钉钉群机器人的安全设置需选择「加签」</div></div>
         <div><label class="label">严重告警提醒人（选填）</label><input class="input" placeholder="值班人的手机号"></div></div>`,
         `<button class="btn" data-act="testSend" data-name="${esc(c?.name || '该群')}">${ic('send')}发送测试</button><span class="sp"></span>${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">保存</button>`); }
+    case 'person': { const c = CHANNELS.find((x) => x.id === m.c); return wrap(c ? `编辑个人：${c.name}` : '添加个人', `<div class="form"><div><label class="label">渠道名称</label><input class="input" value="${esc(c?.name || '')}" placeholder="例如：值班人员"></div>
+        <div><label class="label">通知方式</label><select class="select" aria-label="通知方式">${NOTIFIERS.filter((n) => n.added).map((n) => `<option>${n.name}</option>`).join('')}</select></div>
+        <div><label class="label">接收人</label><select class="select" multiple size="4" style="height:auto" aria-label="接收人">${PEOPLE.map((p) => `<option ${c?.people.includes(p) ? 'selected' : ''}>${p}</option>`).join('')}</select><div class="help">按用户中心的手机号匹配渠道账号，未匹配的原因见通知记录</div></div></div>`,
+        `<button class="btn" data-act="testSend" data-name="${esc(c?.name || '所选人员')}">${ic('send')}发送测试</button><span class="sp"></span>${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">保存</button>`); }
+    case 'notifier': { const n = NOTIFIERS.find((x) => x.ch === m.c); return wrap(`${n.added ? '更换凭据' : '添加机器人'}：${n.name}`, `<div class="form"><ol class="sm muted" style="padding-left:20px">${n.steps.map((t) => `<li>${t}</li>`).join('')}</ol>${n.fields.map(([f, sec]) => `<div><label class="label">${f}</label><input class="input mono" ${sec ? 'type="password"' : ''}></div>`).join('')}</div>`,
+        `${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">验证并保存</button>`); }
     case 'channel': { const c = CHANNELS.find((x) => x.id === m.c); return wrap(c ? `编辑邮箱：${c.name}` : '添加邮箱', `<div class="form"><div><label class="label">渠道名称</label><input class="input" value="${esc(c?.name || '')}" placeholder="例如：财务组邮箱"></div>
         <div><label class="label">收件地址</label><input class="input mono" value="${esc(c?.url || '')}"><div class="help">多个地址用逗号分隔</div></div></div>`,
         `<button class="btn" data-act="testSend" data-name="${esc(c?.name || '该渠道')}">${ic('send')}发送测试</button><span class="sp"></span>${cancel}<button class="btn primary" data-act="toastClose" data-msg="（原型）已保存">保存</button>`); }
@@ -1521,7 +1535,7 @@ function drawer() {
   if (d.id === 'send') {
     const m = SENDS.find((x) => x.id === d.m);
     return shell(m.title, `${m.at} · ${m.to}`, `<div class="row" style="margin-bottom:14px">${stTag(m)}${lvTag(m.lv)}${m.n ? `<span class="sm muted">${m.n}</span>` : ''}</div>${m.err ? `<div style="margin-bottom:14px">${alertBox('warning', m.err)}</div>` : ''}<div class="label">通知内容</div>${msgCard({ lv: m.lv, title: m.title, lines: m.body, how: m.how })}
-      <div class="label" style="margin-top:18px">时间线</div><ul class="trail">${m.retry ? `<li><span class="t">${m.at}:02</span><span>第 1 次发送：群机器人响应超时（10 秒）</span></li><li><span class="t">${m.at}:32</span><span>第 2 次发送：成功</span></li>` : `<li><span class="t">${m.at}:02</span><span>${m.st === 'ok' ? '发送成功' : '1 个地址发送成功，1 个退信'}</span></li>`}</ul>`, m.st === 'ok' ? '' : `<button class="btn" data-act="toastClose" data-msg="（原型）已向失败的接收人重新发送" ${guard()}>${ic('refresh')}重新发送</button>`);
+      <div class="label" style="margin-top:18px">时间线</div><ul class="trail">${m.retry ? `<li><span class="t">${m.at}:02</span><span>第 1 次发送：群机器人响应超时（10 秒）</span></li><li><span class="t">${m.at}:32</span><span>第 2 次发送：成功</span></li>` : `<li><span class="t">${m.at}:02</span><span>${m.st === 'ok' ? '发送成功' : m.how === '个人通知' ? '1 人发送成功，1 人未匹配到账号' : '1 个地址发送成功，1 个退信'}</span></li>`}</ul>`, m.st === 'ok' ? '' : `<button class="btn" data-act="toastClose" data-msg="（原型）已向失败的接收人重新发送" ${guard()}>${ic('refresh')}重新发送</button>`);
   }
   if (d.id === 'dataset') {
     const [n, u, q, agg, by] = DATASETS[d.ds];
@@ -1549,7 +1563,7 @@ function notesFor(r) {
   if (r.p === 'config') {
     if (r.a === 'new' || r.b === 'edit') return N(r.a === 'new' ? '新建告警配置' : '编辑告警配置', ['一条配置在一页内完成：指标配置 → 告警规则 → 通知路由，三块一起发布、一起回滚', '每块左侧填写，右侧立即显示效果：查询结果、会触发哪些对象、收到的通知', '试运行后自动识别返回的列，由用户设为维度或值；未指定用途的列会提示，不能发布', '维度可添加多个，每种组合单独告警；只需设置列和名称，对企业、模型、副本等一视同仁', '值可添加多个，各自设置名称和单位；规则用列名引用，也可点击插入', '条件支持 > >= < <= == !=、四则运算、and、or 和括号，下方实时显示中文含义，写错时说明原因', '可添加多条规则，例如不同阈值对应不同级别', '持续时间直接填写分钟数，0 为立即触发；短于执行周期时提示', '路由按规则和维度取值匹配，可添加多条，命中多条时分别发送；未命中任何路由的由运维群接收'], ['SQL 仅查询 StarRocks 分析库，不访问业务数据库，不影响业务性能', '分析库目前每天凌晨同步一次，5 分钟级告警依赖实时同步（读取数据库日志），需提前到本期；企业维度表 dw.dim_tenant 需新增', '数据延迟超过 5 分钟时按执行失败处理，不用旧数据判断', '使用独立的只读账号和资源组，单次限制 10 秒、1,000 行，避免影响报表查询', '每个值存为一个 Prometheus 指标，维度存为标签；序列数 = 行数 × 值的个数', '条件转换为 PromQL 时按全部维度对齐；除数为 0 时不触发；通知中列出全部值，而不只是条件左侧的值', '发布流程：语法校验 → 下发配置 → 等待 Prometheus 加载 → 生效；3 分钟未加载则自动回滚', '维度取值按查询结果原样显示，需要名称时在 SQL 中关联维度表'], '第二期');
     if (r.a) return N('配置详情', ['顶部按指标、规则、路由三块汇总', '执行结果：展示每个对象的全部值，以及触发了哪条规则', '版本记录：回滚会生成新版本，历史版本均保留'], [], '第二期');
-    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 按消息服务「发消息」的格式直接交过去，发到运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['群机器人在这里添加，由消息服务代管凭据并负责发送；这里只记机器人编号', '渠道和要填的字段由消息服务返回：钉钉要签名密钥，企业微信不用；加新渠道时这里不改', '哪条告警发到哪个群、要不要提醒，由监控告警决定；提醒人的手机号随群机器人交给消息服务，由它 @', '每个渠道支持「发送测试」', '签名、限速、重试由消息服务处理，结果回到通知记录'], [], '第二期') }[S.cfgTab];
+    return { biz: N('业务告警', ['每行一条配置，直接列出指标、规则和接收人，无需进入详情', '单次执行失败时沿用上一次结果并标记；连续失败 3 次触发告警', 'SQL 指标序列数显示在右下角'], [], '第二期'), base: N('基础告警', ['监控平台自身的可用性，只读，在代码仓库中维护', '点击可查看触发条件、通知和 PromQL', '由 Alertmanager 按消息服务「发消息」的格式直接交过去，发到运维群，不经过通知路由：本平台故障时仍能送达'], [], '第一期'), chan: N('通知渠道', ['「个人」渠道按人发送：机器人由消息服务代管，按用户中心的手机号匹配账号，逐人返回结果', '群机器人在这里添加，由消息服务代管凭据并负责发送；这里只记机器人编号', '渠道和要填的字段由消息服务返回：钉钉要签名密钥，企业微信不用；加新渠道时这里不改', '哪条告警发到哪个群、要不要提醒，由监控告警决定；提醒人的手机号随群机器人交给消息服务，由它 @', '每个渠道支持「发送测试」', '签名、限速、重试由消息服务处理，结果回到通知记录'], [], '第二期') }[S.cfgTab];
   }
   if (r.p === 'board') return N('报表平台 · 主机与容器', ['本页属于报表平台，第一期上线，替代 Grafana', '右上：当前内存使用率排行；左上：变化趋势；下方：容器重启记录', '点击排行中的容器，左侧切换为该容器的内存使用量与内存限制', '系统预置看板不可修改，可复制后编辑', '时间范围越大采样间隔越大，内存取区间最大值而非平均值', '图表可切换为表格，并可查看数据来源'], ['报表平台新增 Prometheus 数据源，支持分钟、小时粒度和自动刷新'], '第一期');
   return N('', []);

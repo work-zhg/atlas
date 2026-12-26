@@ -31,6 +31,13 @@ from ..ops.setup import SetupStore
 from ..outbound import IdentityScopeMiddleware
 from ..params import RuntimeConfig
 from ..redisx import get_redis_component, make_redis, shared_notices, shared_redis
+from ..reminders import (
+    ReminderCleanupJob,
+    ReminderDelivery,
+    ReminderFinder,
+    RemindersJob,
+    Viewing,
+)
 from ..sandbox.base.lifecycle.templates import template_publisher
 from ..sandbox.component import SandboxComponent
 from ..services.service_models import follow_changes as follow_service_models
@@ -94,6 +101,18 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             BotConversationsJob(get_sessionmaker(), conversations), scope="instance", every=1.0
         )
         jobs.register(BotInboxCleanupJob(get_sessionmaker()), scope="instance", every=3600.0)
+        jobs.register(
+            RemindersJob(
+                get_sessionmaker(),
+                ReminderFinder(get_sessionmaker(), settings),
+                ReminderDelivery(
+                    get_sessionmaker(), settings, app.state.runtime_config, Viewing(shared_redis())
+                ),
+            ),
+            scope="instance",
+            every=5.0,
+        )
+        jobs.register(ReminderCleanupJob(get_sessionmaker()), scope="instance", every=3600.0)
     jobs.start()
     watch_jobs(jobs)
 

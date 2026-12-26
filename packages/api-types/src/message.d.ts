@@ -144,6 +144,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OptionsOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/channels": {
         parameters: {
             query?: never;
@@ -191,6 +226,9 @@ export interface paths {
                 query?: {
                     page?: number;
                     size?: number;
+                    q?: string;
+                    system?: string | null;
+                    channel?: string | null;
                 };
                 header?: never;
                 path?: never;
@@ -313,7 +351,31 @@ export interface paths {
                 };
             };
         };
-        post?: never;
+        /** @description 管理员更换凭据；所属系统自己换用 PUT。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CredentialIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -327,7 +389,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BotDetailOut"];
+                    };
+                };
+            };
+        };
         put?: never;
         post?: never;
         delete: {
@@ -350,6 +433,44 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bots/{bot_uuid}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 发一条测试消息给自己；结果看返回的那条消息记录。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TestOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -419,6 +540,74 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["BotOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bots/{bot_uuid}/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    show?: components["schemas"]["MatchFilter"];
+                    q?: string;
+                    page?: number;
+                    size?: number;
+                };
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MatchPageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description 现在就按手机号重新找这几个人，不等发通知时再找。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PeopleIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MatchOut"][];
                     };
                 };
             };
@@ -581,6 +770,195 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["NoticeStatusOut"][];
                     };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    direction?: components["schemas"]["Direction"] | null;
+                    status?: components["schemas"]["RecordStatus"] | null;
+                    system?: string | null;
+                    channel?: string | null;
+                    bot?: string | null;
+                    q?: string;
+                    cursor?: string | null;
+                    size?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecordPageOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/records/statuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatusOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/records/{direction}/{record_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    direction: components["schemas"]["Direction"];
+                    record_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecordDetailOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/records/out/{record_uuid}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 重新发送没送达的部分：已经收到的人不会再收到。结果未知的会再发一次。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    record_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/records/out/{record_uuid}/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 结果未知的标记为已送达。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    record_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -872,6 +1250,22 @@ export interface components {
             display_name: string | null;
             verified_at: string | null;
         };
+        BotDetailOut: {
+            id: string;
+            channel: string;
+            channel_name: string;
+            name: string;
+            system: string;
+            system_name: string;
+            status: components["schemas"]["BotStatus"];
+            reason: string | null;
+            connected: boolean;
+            last_in_at: string | null;
+            created_at: string;
+            created_by: string;
+            fields: components["schemas"]["FieldOut"][];
+            last_send: components["schemas"]["LastSendOut"] | null;
+        };
         BotIdsIn: {
             ids: string[];
         };
@@ -897,8 +1291,22 @@ export interface components {
             created_at: string;
         };
         BotPageOut: {
-            items: components["schemas"]["BotOut"][];
+            items: components["schemas"]["BotRowOut"][];
             total: number;
+        };
+        BotRowOut: {
+            id: string;
+            channel: string;
+            channel_name: string;
+            name: string;
+            system: string;
+            system_name: string;
+            status: components["schemas"]["BotStatus"];
+            reason: string | null;
+            connected: boolean;
+            last_in_at: string | null;
+            created_at: string;
+            created_by: string;
         };
         /** @enum {string} */
         BotStatus: "ready" | "invalid" | "disabled";
@@ -945,11 +1353,36 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @enum {string} */
+        Direction: "in" | "out";
         FieldOut: {
             code: string;
             label: string;
             secret: boolean;
         };
+        LastSendOut: {
+            at: string;
+            status: components["schemas"]["SendStatus"];
+            reason: string | null;
+        };
+        /** @enum {string} */
+        MatchFilter: "all" | "matched" | "unmatched";
+        MatchOut: {
+            uid: string;
+            name: string;
+            dept: string | null;
+            phone: string | null;
+            state: components["schemas"]["MatchState"];
+            reason: string | null;
+            advice: string | null;
+            checked_at: string | null;
+        };
+        MatchPageOut: {
+            items: components["schemas"]["MatchOut"][];
+            total: number;
+        };
+        /** @enum {string} */
+        MatchState: "verified" | "matched" | "unmatched" | "pending";
         MeOut: {
             uid: string;
             name: string;
@@ -973,6 +1406,10 @@ export interface components {
         MessagesIn: {
             messages: components["schemas"]["MessageIn"][];
         };
+        NamedOut: {
+            code: string;
+            name: string;
+        };
         NoticeIdsIn: {
             ids: components["schemas"]["ClientId"][];
         };
@@ -991,11 +1428,62 @@ export interface components {
         NoticesIn: {
             notices: components["schemas"]["NoticeIn"][];
         };
+        OptionsOut: {
+            systems: components["schemas"]["NamedOut"][];
+            channels: components["schemas"]["NamedOut"][];
+        };
+        PeopleIn: {
+            uids: string[];
+        };
+        PersonLineOut: {
+            name: string;
+            status: components["schemas"]["SendStatus"];
+            reason: string | null;
+        };
         PersonStatusOut: {
             uid: string;
             status: components["schemas"]["SendStatus"];
             reason: string | null;
         };
+        RecordDetailOut: {
+            id: string;
+            direction: components["schemas"]["Direction"];
+            at: string;
+            title: string;
+            who: string;
+            people: number;
+            bot_id: string;
+            bot_name: string | null;
+            channel_name: string | null;
+            system_name: string | null;
+            status: components["schemas"]["RecordStatus"];
+            status_name: string;
+            steps: components["schemas"]["StepOut"][];
+            recipients: components["schemas"]["PersonLineOut"][];
+            private: boolean;
+            text: string | null;
+            can_resend: boolean;
+        };
+        RecordOut: {
+            id: string;
+            direction: components["schemas"]["Direction"];
+            at: string;
+            title: string;
+            who: string;
+            people: number;
+            bot_id: string;
+            bot_name: string | null;
+            channel_name: string | null;
+            system_name: string | null;
+            status: components["schemas"]["RecordStatus"];
+            status_name: string;
+        };
+        RecordPageOut: {
+            items: components["schemas"]["RecordOut"][];
+            next: string | null;
+        };
+        /** @enum {string} */
+        RecordStatus: "sending" | "sent" | "partial" | "unmatched" | "unknown" | "failed" | "handling" | "handed" | "stuck" | "held" | "expired" | "ignored";
         RollbackIn: {
             to_version: number;
             expected_version: number;
@@ -1020,6 +1508,17 @@ export interface components {
         };
         /** @enum {string} */
         SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
+        StatusOut: {
+            code: components["schemas"]["RecordStatus"];
+            name: string;
+            direction: components["schemas"]["Direction"];
+        };
+        StepOut: {
+            text: string;
+            ok: boolean;
+            at: string | null;
+            note: string | null;
+        };
         TenantCreatedOut: {
             tenant_uuid: string;
             setup: components["schemas"]["SetupOutcomeOut"][];
@@ -1030,6 +1529,9 @@ export interface components {
             };
             remaining: boolean;
         };
+        TestOut: {
+            record_id: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1039,10 +1541,12 @@ export interface components {
 }
 export type AcceptedOut = components['schemas']['AcceptedOut'];
 export type AccountOut = components['schemas']['AccountOut'];
+export type BotDetailOut = components['schemas']['BotDetailOut'];
 export type BotIdsIn = components['schemas']['BotIdsIn'];
 export type BotIn = components['schemas']['BotIn'];
 export type BotOut = components['schemas']['BotOut'];
 export type BotPageOut = components['schemas']['BotPageOut'];
+export type BotRowOut = components['schemas']['BotRowOut'];
 export type BotStatus = components['schemas']['BotStatus'];
 export type ChannelOut = components['schemas']['ChannelOut'];
 export type ClientId = components['schemas']['ClientId'];
@@ -1050,24 +1554,41 @@ export type CodeOut = components['schemas']['CodeOut'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type CredentialIn = components['schemas']['CredentialIn'];
+export type Direction = components['schemas']['Direction'];
 export type FieldOut = components['schemas']['FieldOut'];
+export type LastSendOut = components['schemas']['LastSendOut'];
+export type MatchFilter = components['schemas']['MatchFilter'];
+export type MatchOut = components['schemas']['MatchOut'];
+export type MatchPageOut = components['schemas']['MatchPageOut'];
+export type MatchState = components['schemas']['MatchState'];
 export type MeOut = components['schemas']['MeOut'];
 export type MessageIdsIn = components['schemas']['MessageIdsIn'];
 export type MessageIn = components['schemas']['MessageIn'];
 export type MessageStatusOut = components['schemas']['MessageStatusOut'];
 export type MessagesIn = components['schemas']['MessagesIn'];
+export type NamedOut = components['schemas']['NamedOut'];
 export type NoticeIdsIn = components['schemas']['NoticeIdsIn'];
 export type NoticeIn = components['schemas']['NoticeIn'];
 export type NoticeStatusOut = components['schemas']['NoticeStatusOut'];
 export type NoticesIn = components['schemas']['NoticesIn'];
+export type OptionsOut = components['schemas']['OptionsOut'];
+export type PeopleIn = components['schemas']['PeopleIn'];
+export type PersonLineOut = components['schemas']['PersonLineOut'];
 export type PersonStatusOut = components['schemas']['PersonStatusOut'];
+export type RecordDetailOut = components['schemas']['RecordDetailOut'];
+export type RecordOut = components['schemas']['RecordOut'];
+export type RecordPageOut = components['schemas']['RecordPageOut'];
+export type RecordStatus = components['schemas']['RecordStatus'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type SendStatus = components['schemas']['SendStatus'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
 export type SetupStatus = components['schemas']['SetupStatus'];
+export type StatusOut = components['schemas']['StatusOut'];
+export type StepOut = components['schemas']['StepOut'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
 export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
+export type TestOut = components['schemas']['TestOut'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

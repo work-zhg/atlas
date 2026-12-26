@@ -168,6 +168,15 @@ async def test_phones_leave_out_whoever_the_user_center_does() -> None:
     assert found == {a: "13800000001", b: None}
 
 
+async def test_a_page_of_users_comes_with_the_total() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert dict(req.url.params) == {"q": "张", "page": "2", "size": "20", "types": "human"}
+        return httpx.Response(200, json={"total": 21, "items": [{"id": "a", "name": "张三"}]})
+
+    rows, total = await client(handler).users_page("张", page=2, size=20)
+    assert [u["name"] for u in rows] == ["张三"] and total == 21
+
+
 async def test_grants_are_written_in_one_transaction() -> None:
     bodies: list[dict[str, Any]] = []
 

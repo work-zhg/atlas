@@ -30,7 +30,7 @@ export default function ChannelsPage() {
   const test = (c: Channel) =>
     act(async (api) => {
       const { error } = await api.post(`/monitoring/channels/${c.channel_uuid}/test`);
-      if (error) message.error(`没发出去：${error}`);
+      if (error) message.error(`发送失败：${error}`);
       else message.success("已发送，请到对应的群、邮箱或个人消息里查看");
     });
   const remove = (c: Channel) =>
@@ -59,19 +59,19 @@ export default function ChannelsPage() {
         error={q.error}
         onRetry={() => void q.refetch()}
         dataSource={q.data?.data}
-        empty="还没有渠道"
+        empty="暂无通知渠道"
         columns={[
           {
             title: "名称",
             render: (_, c) => (
               <>
                 {c.name} {c.fixed && <Tag>部署时配置</Tag>}
-                {c.fixed && <div className="ops-sub">没有对上路由的告警都发到这里</div>}
+                {c.fixed && <div className="ops-sub">未匹配到路由的告警发送到此渠道</div>}
               </>
             ),
           },
           {
-            title: "发到哪",
+            title: "接收方",
             render: (_, c) => target(c, channelName),
           },
           { title: "最近发送", width: 170, render: (_, c) => <span className="ops-muted ops-nw">{dateTime(c.last_sent_at)}</span> },
@@ -80,13 +80,13 @@ export default function ChannelsPage() {
             render: (_, c) =>
               c.failures ? (
                 <>
-                  <Tag color="error">连着 {c.failures} 次没发出去</Tag>
+                  <Tag color="error">连续 {c.failures} 次发送失败</Tag>
                   <div className="ops-sub">{c.last_error}</div>
                 </>
               ) : c.last_sent_at ? (
                 <Tag color="success">正常</Tag>
               ) : (
-                <Tag>还没用过</Tag>
+                <Tag>未使用</Tag>
               ),
           },
           {

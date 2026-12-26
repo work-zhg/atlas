@@ -11,6 +11,7 @@ import { useCancelRun, useSendMessage } from "@atlas/chat-ui/src/api/runs";
 import { flattenMessages, useMessages, useThread } from "@atlas/chat-ui/src/api/threads";
 import type { Thread } from "@atlas/chat-ui/src/api/types";
 import { useThreadStream } from "@atlas/chat-ui/src/chat/useThreadStream";
+import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
 import { useAtlasHttp } from "@atlas/chat-ui/src/client";
 import { planConversation, waitingSince } from "@atlas/chat-ui/src/lib/conversation";
 import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
@@ -21,6 +22,7 @@ import { uploadThreadFile, useDeleteThread, useDeviceChanges, useRenameThread, u
 import { Avatar, Banner, Button, Header, Icon, IconButton, Loading, Sheet, SheetRow, Tag, useToast } from "@/components/ui";
 import { FilesSheet } from "@/features/files/FilesSheet";
 import { useSession } from "@/lib/session";
+import { useAppActive } from "@/lib/useAppActive";
 import { C, F, MONO } from "@/theme";
 import { Composer, type Attachment } from "./Composer";
 import { ChatCtx, findSubagent, type ChatCtxValue } from "./context";
@@ -54,6 +56,7 @@ export function Conversation({ threadId }: { threadId: string }) {
   const { state, reconnecting, streamError } = useThreadStream({ threadId });
   const activeRunId = state.activeRunId;
   const running = Boolean(activeRunId) && !isStreamDone(state.status);
+  useViewing(threadId, running, useAppActive());
   const live = activeRunId ? state : undefined;
   const liveRef = useRef(live);
   liveRef.current = live;

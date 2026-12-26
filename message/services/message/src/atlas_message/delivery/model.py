@@ -31,6 +31,7 @@ class Delivery(Queued, TenantOwned, Timestamps, Base):
     __table_args__ = (
         Index("ix_msg_delivery_due", "status", "next_try_at"),
         Index("ix_msg_delivery_order", "order_key", "id"),
+        Index("ix_msg_delivery_inbound", "inbound_uuid"),
         CheckConstraint("status IN ('waiting','delivered','failed')", name="status_enum"),
         CheckConstraint("kind IN ('message','bot_state')", name="kind_enum"),
     )
@@ -41,6 +42,7 @@ class Delivery(Queued, TenantOwned, Timestamps, Base):
     )
     system: Mapped[str] = mapped_column(String(64), nullable=False)
     kind: Mapped[DeliveryKind] = mapped_column(String(16), nullable=False)
+    inbound_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     chat_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     uid: Mapped[str | None] = mapped_column(String(64), nullable=True)
     body: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)

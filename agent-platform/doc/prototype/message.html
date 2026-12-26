@@ -398,10 +398,10 @@ let MSGS = [
   { id: 'g1', dir: 'out', at: '今天 03:16', bot: 'ops', who: ['运维群'], title: '【严重】服务不可用：知识库', body: '2 分钟未采集到指标', st: 'sent' },
   { id: 'g2', dir: 'out', at: '昨天 15:10', bot: 'ops2', who: ['运维群'], title: '【警告】企业本月模型费用偏高', body: '当前 8,010 元，阈值 8,000 元', st: 'sent' },
 ];
-const ST = { sent: ['已发送', 'success'], given: ['已投递', 'success'], none: ['未匹配账号', 'warning'], notalk: ['未建立会话', 'warning'], unknown: ['结果未知', 'warning'], fail: ['发送失败', 'danger'], stuck: ['投递失败', 'danger'], hold: ['待身份验证', 'warning'] };
-const S = { role: 'admin', scene: 'ok', many: 'no', manyCh: 'no', offCh: [], mch: 'ding', bch: 'ding', pref: 'ding', talked: { logw: true }, page: 1, notes: innerWidth > 1180, api: 'create', sys: 'all', ch: 'all', dir: 'all', st: 'all', q: '', pf: 'all', bot: 'xh', drawer: null, modal: null, menu: false, toast: '', bound: { ding: true, wecom: true }, kit: null, chat: 'log', ph: 'list', talk: {}, held: null, trace: [], done: {} };
+const ST = { sent: ['已发送', 'success'], part: ['部分未送达', 'warning'], given: ['已投递', 'success'], none: ['未匹配账号', 'warning'], notalk: ['未建立会话', 'warning'], unknown: ['结果未知', 'warning'], fail: ['发送失败', 'danger'], stuck: ['投递失败', 'danger'], hold: ['待身份验证', 'warning'] };
+const S = { role: 'admin', scene: 'ok', many: 'no', manyCh: 'no', offCh: [], mbot: 'log', bch: 'ding', pref: 'ding', talked: { logw: true }, page: 1, notes: innerWidth > 1180, api: 'create', sys: 'all', ch: 'all', dir: 'all', st: 'all', q: '', pf: 'all', bot: 'xh', drawer: null, modal: null, menu: false, toast: '', bound: { ding: true, wecom: true }, kit: null, chat: 'log', ph: 'list', talk: {}, held: null, trace: [], done: {} };
 const NAV = [['bots', '机器人', 'bot'], ['msgs', '消息记录', 'send'], ['staff', '账号匹配', 'users'], ['channels', '渠道', 'phone'], ['apps', '接入系统', 'link'], ['connect', '接入指南', 'file']];
-const DEMO = { agent: ['Agent 平台', '智', '#7c3aed'], phone: ['演示', '演', '#0f766e'] };
+const DEMO = { agent: ['Agent 平台', '智', '#7c3aed'], remind: ['Agent 平台', '智', '#7c3aed'], phone: ['演示', '演', '#0f766e'] };
 const isAdmin = () => S.role === 'admin';
 const route = () => { const [p, a, b] = (location.hash.slice(2) || 'bots').split('/'); return { p, a, b }; };
 const go = (h) => { S.drawer = S.modal = null; S.menu = false; location.hash = h; };
@@ -483,10 +483,10 @@ const stateOf = (p, k) => k === 'ding' ? p[3] : ch(k).match === 'verify' ? (["�
 const matchN = (k) => k === 'ding' ? 121 : k === 'wecom' ? 46 : 0;
 function staff() {
   if (!bots().length) return head('账号匹配') + none('users', '暂无法匹配', '首个机器人创建后自动开始匹配。');
-  const k = channels()[S.mch] ? S.mch : 'ding', c = ch(k), ph = c.match === 'phone', n = matchN(k);
+  const all = bots().filter((x) => !isGrp(x)), cur = all.find((x) => x.id === S.mbot) || all[0], k = cur.ch, c = ch(k), ph = c.match === 'phone', n = matchN(k);
   const L = PEOPLE.filter((p) => S.pf === 'all' || (S.pf === 'ok') === (stateOf(p, k) === 'ok')).filter((p) => p[0].includes(S.q));
-  return head('账号匹配', '员工与渠道账号的对应关系，由全部接入系统共用', ph ? btn(`${ic('refresh')}重新匹配`, 'toast', '', 'data-m="匹配完成：新增 0 人，未匹配 7 人"') : '') + `<div class="toolbar"><select class="select" data-sel="mch" id="sel-mch" style="width:150px" aria-label="渠道">${Object.entries(channels()).map(([v, x]) => `<option value="${v}" ${k === v ? 'selected' : ''}>${x.name}</option>`).join('')}</select>${search('搜索员工姓名')}${seg('pf', [['all', '全部', 128], ['ok', '已匹配', n], ['no', '未匹配', 128 - n]])}</div>
-  <div style="margin-bottom:14px">${box('plain', ph ? `${c.name}按手机号自动匹配，新员工自动加入。` : `${c.name}需员工本人验证：在「我的渠道账号」获取验证码，并发送给机器人。`)}</div>
+  return head('账号匹配', '员工能否通过机器人接收通知', ph ? btn(`${ic('refresh')}匹配本页员工`, 'toast', '', 'data-m="匹配完成：新增 0 人，未匹配 7 人"') : '') + `<div class="toolbar"><select class="select" data-sel="mbot" id="sel-mbot" style="width:220px" aria-label="机器人">${all.map((x) => `<option value="${x.id}" ${cur.id === x.id ? 'selected' : ''}>${esc(x.name)}（${ch(x.ch).name}）</option>`).join('')}</select>${search('搜索员工姓名')}${seg('pf', [['all', '全部', 128], ['ok', '已匹配', n], ['no', '未匹配', 128 - n]])}</div>
+  <div style="margin-bottom:14px">${box('plain', ph ? `${c.name}在发送通知时按手机号自动匹配，也可以在此提前匹配。` : `${c.name}需员工本人验证：在「我的渠道账号」获取验证码，并发送给机器人。`)}</div>
   <div class="card tw"><table class="table flat"><thead><tr><th>员工</th><th>部门</th><th>手机号</th><th>匹配方式</th><th>匹配状态</th><th>处理建议</th></tr></thead><tbody>${L.map((p) => { const [name, d, tel] = p, st = stateOf(p, k); return `<tr><td><span class="row">${avatar(name)}${name}</span></td><td>${d}</td><td class="mono">${tel || '—'}</td><td>${ph ? '手机号' : '验证码'}</td><td>${st === 'ok' ? '<span class="tag success">已匹配</span>' : `<span class="tag warning">${WHY[st][0]}</span>`}</td><td class="sm muted">${st === 'ok' ? '—' : WHY[st][1]}</td></tr>`; }).join('') || '<tr><td colspan="6"><div class="empty"><h3>暂无匹配结果</h3><p class="sm">请调整关键词或筛选条件</p></div></td></tr>'}</tbody></table><div class="pager sm muted">共 ${{ all: 128, ok: n, no: 128 - n }[S.pf]} 条，原型仅列出部分</div></div>`;
 }
 
@@ -504,7 +504,7 @@ function chanPage(k) {
   return crumb('#/channels', '渠道', c.name) + `<div class="page-head"><span class="dd" style="background:${c.color}">${c.mark}</span><div class="grow"><h1>${c.name}</h1><div class="sub">${off ? '<span class="tag">已停用</span>' : '<span class="tag success">已启用</span>'}</div></div>${off ? btn('启用', 'chon', 'primary', `data-id="${k}"`) : btn('停用', 'choff', '', `data-id="${k}"`)}</div>${k === 'ding' ? quotaBox() : ''}
   <div class="card pad"><div class="row" style="margin-bottom:12px"><h3 class="grow">本月用量</h3>${q.length ? btn('调整额度', 'quota', 'sm', `data-id="${k}"`) : ''}</div>${q.length ? `<div class="form-2" style="gap:32px">${q.map(usage).join('')}</div>` : '<p class="muted sm">该渠道无月度额度，仅限制发送频率。</p>'}</div>
   <h2 style="margin:24px 0 10px">渠道规则</h2><div class="card pad"><dl class="kv">${[['账号匹配', c.match === 'phone' ? '按手机号自动匹配' : '员工发送验证码绑定'], ...c.limits].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
-  <h2 style="margin:24px 0 10px">关联数据</h2><div class="card">${set('机器人', `${n} 个`, btn('查看', 'jump', 'sm', `data-h="#/bots" data-k="ch" data-v="${k}"`))}${set('账号匹配', `${S.scene === 'none' ? 0 : matchN(k)} / 128 人已匹配`, btn('查看', 'jump', 'sm', `data-h="#/staff" data-k="mch" data-v="${k}"`))}</div>`;
+  <h2 style="margin:24px 0 10px">关联数据</h2><div class="card">${set('机器人', `${n} 个`, btn('查看', 'jump', 'sm', `data-h="#/bots" data-k="ch" data-v="${k}"`))}${set('账号匹配', `${S.scene === 'none' ? 0 : matchN(k)} / 128 人已匹配`, btn('查看', 'jump', 'sm', `data-h="#/staff" data-k="mbot" data-v="${bots().find((x) => x.ch === k && !isGrp(x))?.id || ''}"`))}</div>`;
 }
 
 /* ---------- 接入系统 ---------- */
@@ -591,7 +591,14 @@ const botLine = (x, acts) => `<div class="botl">${chTag(x.ch)}<span class="grow"
 function agentPage() {
   const D = Object.values(AGENT_DEFAULT).map(botOf).filter(Boolean);
   return head('智能体机器人', '为智能体添加机器人，员工可在聊天软件中与其对话并接收通知') + `<div class="card tw"><table class="table flat"><thead><tr><th>智能体</th><th>我的权限</th><th>机器人</th><th></th></tr></thead><tbody>${AGENTS.map((a) => { const L = agentBots(a), own = a.my === 'OWNER', free = freeCh(a), no = own ? '' : 'disabled title="需要该智能体的 Owner 权限"', add = !own ? no : free.length ? '' : 'disabled title="已启用的渠道均已添加"'; return `<tr><td><b>${a.name}</b><div class="xs muted">${a.desc}</div></td><td><span class="tag ${LEVEL[a.my][1]}">${LEVEL[a.my][0]}</span></td><td>${L.map((x) => botLine(x, btn('试用', 'try', 'sm', `data-v="${x.id}"`) + btn('删除', 'ask', 'sm danger', `data-id="${x.id}" ${no}`))).join('') || `<span class="muted">${D.length ? '未添加，通知由默认机器人发送' : '未添加'}</span>`}</td><td class="acts">${btn('添加机器人', 'newkit', 'sm', `data-id="${a.id}" ${add}`)}</td></tr>`; }).join('')}</tbody></table></div>
-  <div class="row" style="margin:24px 0 10px"><h2 class="grow">默认机器人</h2>${isAdmin() ? btn('更换', 'toast', 'sm', 'data-m="（原型）按渠道更换默认机器人"') : ''}</div><div class="card pad">${D.map((x) => botLine(x, '')).join('') || '<span class="muted">未设置</span>'}<p class="help">为未添加机器人的智能体发送通知；用户直接发起的对话由「通用助手」处理</p></div>`;
+  <div class="row" style="margin:24px 0 10px"><h2 class="grow">默认机器人</h2></div><div class="card pad">${D.map((x) => botLine(x, '')).join('') || '<span class="muted">未设置</span>'}<p class="help">默认智能体「通用助手」的机器人，为未添加机器人的智能体发送通知。更换默认智能体请前往企业设置</p></div>`;
+}
+
+/* Agent 平台 › 个性化 › 通知 */
+function remind() {
+  if (S.scene === 'none') return head('个性化 · 通知') + none('bell', '企业尚未接入消息渠道', '接入后可在此选择接收的通知类型。');
+  const sw = (k) => `<select class="select" data-sel="${k}" id="sel-${k}" style="width:110px" aria-label="是否接收">${[['on', '接收'], ['off', '不接收']].map(([v, n]) => `<option value="${v}" ${(S[k] || 'on') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+  return head('个性化 · 通知', '通知通过钉钉等聊天软件发送，按用户中心的手机号匹配你的账号') + `<div class="card">${set('待处理', '智能体等待你批准、回答或接管，一段时间内没有处理时通知', sw('rw'))}${set('运行结束', '运行较久的对话完成或未完成，且你没有在查看时通知', sw('re'))}</div><p class="help">手动停止的对话不通知；在聊天软件或其他应用中发起的对话，由对应的应用通知</p>`;
 }
 
 /* ---------- 我的渠道账号：员工自己的 ---------- */
@@ -656,25 +663,26 @@ function modal() {
 const NOTES = {
   bots: ['机器人', ['只记录所属系统，不记录用于哪个智能体、项目。', '同一个智能体在两个渠道各有一个机器人，是两条记录：凭据、连接、状态都各管各的。', '系统、渠道会不断增加，所以用下拉筛选，选项取自数据；接入新系统不用改页面。把下面「接入系统数量」切到 30 个可以验证。', '创建和删除在所属系统里做：只有它知道谁有权限、还有没有地方在用。']],
   msgs: ['消息记录', ['收发放在一张表，查一条消息到了哪一步。', '聊天正文对管理员不可见；通知标题可见，方便排查。', '方向、状态是固定的几个值；系统、渠道取自数据。']],
-  staff: ['账号匹配', ['先选渠道再看员工，不给每个渠道加一列：渠道多了排不下。', '钉钉按手机号自动匹配；企业微信要员工发验证码。', '匹配按渠道做一次，同渠道的机器人共用。']],
+  staff: ['账号匹配', ['先选机器人再看员工：员工编号由机器人所在的企业分配，不同企业的编号不同，混用会发错人，所以匹配结果按机器人保存，不共用。', '钉钉按手机号匹配：发通知时自动进行，也可以在这里提前匹配。企业微信要员工发验证码。', '重新匹配一次处理一页：渠道的接口一次只能查一个手机号。', '尚未匹配不是异常，表示还没有给这个人发过通知。']],
   channels: ['渠道', ['每个渠道是一份能力描述：凭据字段、匹配方式、额度、频率。页面和表单按它显示，加渠道不改页面。', '把下面「渠道数量」切到 10 个可以验证，多出来的只是演示，不代表计划支持。', '管理员在这里决定启用哪些渠道，启用了才能添加机器人。', '额度各渠道分开算，所以从「接入系统」移到这里。']],
   apps: ['接入系统', ['只读，不在页面上添加：身份用用户中心已有的应用，允许哪些系统调用、消息投递到哪里写在部署配置里。', '用量按系统排行，不画按系统分色的图：系统多了颜色分不清。']],
   connect: ['接入指南', ['字段是示意，写代码时再定。', '发通知时把各渠道的机器人都给出来，由消息服务选一个：员工偏好、可不可达只有它知道。', '渠道列表和表单字段由接口返回，加渠道时接入系统不改代码。', '监控的 Alertmanager 用自己的模板拼出「发送消息」的格式，消息服务不用认它。']],
   agent: ['Agent 平台：智能体机器人', ['这一页归 Agent 平台。', '对智能体有 Owner 数据权限的人才能添加、删除；不另设操作码，也不需要消息服务的权限。', '权限由 Agent 平台校验，消息服务只认调用的系统。', '一个智能体在每个渠道最多一个机器人，已添加的渠道不再出现在选项里。', '钉钉扫码的人要有开发者权限；企业微信要由超级管理员创建，否则拿到的员工编号是加密的。', '两家的扫码接口都没有官方公开文档，动手前要实测；不行就只用凭据接入。']],
+  remind: ['Agent 平台：个性化 · 通知', ['这一页归 Agent 平台：有哪几类通知只有它知道，关掉的不会交给消息服务。', '只分两类：要人处理的、有了结果的。分得更细，员工不知道该关哪个。', '页面显示着这段对话时不发「运行结束」；待处理的过了 1 分钟没人处理才发，两个时长都是系统参数。']],
   phone: ['消息流转演示', ['每一步标明由谁处理：渠道和 Agent 平台从不直接交互。', '把「张三的优先渠道」切到企业微信，再触发三条通知：第一条走企业微信；第二条没有企业微信机器人，走钉钉；第三条因张三没跟默认机器人说过话，也走钉钉。', '把身份验证改成「未验证」再发一句，看消息服务怎么拦。', '批准、评审需要看清内容，所以聊天软件里只给链接。']],
   me: ['我的渠道账号', ['只管账号对应、身份验证和优先渠道。', '一条通知只发一个渠道，不会两边都响。', '通知类型归各系统：只有它们知道有哪几类。']],
 };
 function notes(p) {
   const [t, l] = NOTES[p] || NOTES.bots;
   const opt = (k, o) => `<div class="opts">${o.map(([v, n]) => `<a tabindex="0" class="${String(S[k]) === v ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${n}</a>`).join('')}</div>`;
-  return `<aside class="notes"><b>设计说明 · ${t}</b><div class="demo"><div class="dl">查看身份</div>${opt('role', [['admin', '管理员'], ['staff', '普通员工']])}<div class="dl">服务状态</div>${opt('scene', [['none', '无机器人'], ['ok', '正常'], ['quota', '额度紧张'], ['cred', '凭据失效'], ['down', '投递失败']])}<div class="dl">接入系统数量</div>${opt('many', [['no', '3 个'], ['yes', '30 个']])}<div class="dl">渠道数量</div>${opt('manyCh', [['no', '2 个'], ['yes', '10 个']])}<div class="dl">张三的优先渠道</div>${opt('pref', [['ding', '钉钉'], ['wecom', '企业微信']])}<div class="dl">张三的身份验证</div><div class="opts">${[['true', '已验证'], ['false', '未验证']].map(([v, n]) => `<a tabindex="0" class="${String(S.bound.ding && S.bound.wecom) === v ? 'on' : ''}" data-act="set" data-k="bound" data-v="${v}">${n}</a>`).join('')}</div></div><h4>为什么这样做</h4><ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul><h4>消息服务的页面</h4><div class="nav">${NAV.map(([k, n]) => `<a href="#/${k}">${n}</a>`).join('')}<a href="#/me">我的渠道账号</a></div><h4>其他系统的页面（演示用）</h4><div class="nav"><a href="#/agent">Agent 平台：智能体机器人</a><a href="#/phone">消息流转演示</a><a href="monitoring.html#/config" target="_blank">监控告警原型：通知渠道</a></div></aside>`;
+  return `<aside class="notes"><b>设计说明 · ${t}</b><div class="demo"><div class="dl">查看身份</div>${opt('role', [['admin', '管理员'], ['staff', '普通员工']])}<div class="dl">服务状态</div>${opt('scene', [['none', '无机器人'], ['ok', '正常'], ['quota', '额度紧张'], ['cred', '凭据失效'], ['down', '投递失败']])}<div class="dl">接入系统数量</div>${opt('many', [['no', '3 个'], ['yes', '30 个']])}<div class="dl">渠道数量</div>${opt('manyCh', [['no', '2 个'], ['yes', '10 个']])}<div class="dl">张三的优先渠道</div>${opt('pref', [['ding', '钉钉'], ['wecom', '企业微信']])}<div class="dl">张三的身份验证</div><div class="opts">${[['true', '已验证'], ['false', '未验证']].map(([v, n]) => `<a tabindex="0" class="${String(S.bound.ding && S.bound.wecom) === v ? 'on' : ''}" data-act="set" data-k="bound" data-v="${v}">${n}</a>`).join('')}</div></div><h4>为什么这样做</h4><ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul><h4>消息服务的页面</h4><div class="nav">${NAV.map(([k, n]) => `<a href="#/${k}">${n}</a>`).join('')}<a href="#/me">我的渠道账号</a></div><h4>其他系统的页面（演示用）</h4><div class="nav"><a href="#/agent">Agent 平台：智能体机器人</a><a href="#/remind">Agent 平台：个性化 · 通知</a><a href="#/phone">消息流转演示</a><a href="monitoring.html#/config" target="_blank">监控告警原型：通知渠道</a></div></aside>`;
 }
 
 /* ---------- 渲染 ---------- */
 function render() {
   const r = route(), a = document.activeElement, keep = a?.id && a.tagName !== 'SELECT' ? [a.id, a.selectionStart] : null, y = document.querySelector('.main')?.scrollTop, cm = document.getElementById('cm')?.value, say = document.getElementById('say')?.value, dm = DEMO[r.p];
-  if (!isAdmin() && !['me', 'phone', 'agent'].includes(r.p)) { location.replace('#/me'); return; }
-  const body = r.p === 'msgs' ? msgs() : r.p === 'me' ? mine() : r.p === 'phone' ? phone() : r.p === 'channels' ? (r.a ? chanPage(r.a) : chanList()) : r.p === 'staff' ? staff() : r.p === 'agent' ? agentPage() : r.p === 'connect' ? connect() : r.p === 'apps' ? (r.a ? appPage(r.a) : apps()) : r.a ? botPage(r.a) : botList();
+  if (!isAdmin() && !['me', 'phone', 'agent', 'remind'].includes(r.p)) { location.replace('#/me'); return; }
+  const body = r.p === 'msgs' ? msgs() : r.p === 'me' ? mine() : r.p === 'phone' ? phone() : r.p === 'channels' ? (r.a ? chanPage(r.a) : chanList()) : r.p === 'staff' ? staff() : r.p === 'agent' ? agentPage() : r.p === 'remind' ? remind() : r.p === 'connect' ? connect() : r.p === 'apps' ? (r.a ? appPage(r.a) : apps()) : r.a ? botPage(r.a) : botList();
   const menu = S.menu ? `<div class="pop" style="right:14px;top:46px"><div class="mi" tabindex="0" data-act="go" data-h="#/me">${ic('bell')}我的渠道账号</div></div>` : '';
   const brand = dm ? `<span class="brand"><span class="logo" style="background:${dm[2]}">${dm[1]}</span><span>${dm[0]}</span></span><nav class="pnav"><a href="#/bots">${ic('left')}<span>返回消息服务</span></a></nav>` : `<a class="brand" href="#/bots" style="color:inherit"><span class="logo msg">${ic('send')}</span><span class="bn">消息服务</span></a><nav class="pnav">${isAdmin() ? NAV.map(([k, n, i]) => `<a href="#/${k}" class="${r.p === k ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('') : ''}</nav>`;
   document.getElementById('app').innerHTML = `<header class="top">${brand}<div class="top-right"><button class="btn sm ${S.notes ? '' : 'ghost'}" data-act="notes" aria-label="设计说明">${ic('info')}<span class="hide">设计说明</span></button><span class="me-chip" tabindex="0" role="button" data-act="menu">${avatar('张三')}<span class="sm hide">张三</span>${ic('down')}</span></div>${menu}</header><div class="body"><main class="main"><div class="page">${body}</div></main>${S.notes ? notes(r.p) : ''}</div>${S.drawer ? drawer() : ''}${S.modal ? modal() : ''}${S.toast ? `<div class="toast" role="status">${S.toast}</div>` : ''}`;
@@ -694,7 +702,7 @@ const ACT = {
   cred: (d) => open('cred', d.id), savecred: () => { const f = S.scene === 'cred' && S.bot === 'log'; S.modal = null; if (f) S.scene = 'ok'; toast(f ? '凭据已更新，已补发 1 条积压消息' : '凭据已更新'); },
   stop: (d) => open('stop', d.id), dostop: () => { const x = botOf(S.bot); x.off = true; S.modal = null; toast(`已停用，并通知 ${sysName(x.sys)}`); }, enable: (d) => { botOf(d.id).off = false; toast('已启用'); },
   sendtest: (d) => toast(!works(d.id) ? '发送失败：凭据无效' : isGrp(botOf(d.id)) ? '测试消息已发送至群' : `测试消息已发送至你的${ch(botOf(d.id).ch).name}`),
-  clear: () => { S.st = S.sys = S.ch = S.dir = 'all'; S.q = ''; render(); }, open: (d) => { S.drawer = d.id; render(); }, nomatch: () => { S.mch = chOf(rows().find((x) => x.id === S.drawer)); S.pf = 'no'; S.q = ''; S.keep = true; go('#/staff'); },
+  clear: () => { S.st = S.sys = S.ch = S.dir = 'all'; S.q = ''; render(); }, open: (d) => { S.drawer = d.id; render(); }, nomatch: () => { S.mbot = rows().find((x) => x.id === S.drawer).bot; S.pf = 'no'; S.q = ''; S.keep = true; go('#/staff'); },
   mark: () => { MSGS.find((x) => x.id === S.drawer).st = 'sent'; S.drawer = null; toast('已标记为送达'); }, resend: () => { MSGS.find((x) => x.id === S.drawer).st = 'sent'; S.drawer = null; toast('已重新发送'); },
   /* 上层系统：建、删 */
   newkit: (d) => { S.kit = { a: d.id, ch: freeCh(AGENTS.find((x) => x.id === d.id))[0], way: 'scan', qr: 'wait', step: 'make' }; open('kit'); }, kit: (d) => { S.kit[d.k] = d.v; if (d.k === 'way') { S.kit.bad = ''; S.kit.qr = 'wait'; } render(); },

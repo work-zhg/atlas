@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, SecretStr
 
 from ..bots import Bot, BotStatus
+from ..outbound import SendStatus
 from ..wiring import Message
 from .deps import ManagerDep, MessageDep, SessionDep, SystemDep
 
@@ -41,9 +42,38 @@ class BotOut(TypedDict):
     created_at: str
 
 
+class BotRowOut(BotOut):
+    created_by: str
+
+
 class BotPageOut(TypedDict):
-    items: list[BotOut]
+    items: list[BotRowOut]
     total: int
+
+
+class LastSendOut(TypedDict):
+    at: str
+    status: SendStatus
+    reason: str | None
+
+
+class BotDetailOut(BotRowOut):
+    fields: list[FieldOut]
+    last_send: LastSendOut | None
+
+
+class NamedOut(TypedDict):
+    code: str
+    name: str
+
+
+class OptionsOut(TypedDict):
+    systems: list[NamedOut]
+    channels: list[NamedOut]
+
+
+class TestOut(TypedDict):
+    record_id: str
 
 
 class CredentialIn(BaseModel):
@@ -83,13 +113,34 @@ async def _views(ms: Message, bots: list[Bot]) -> list[BotOut]:
     ]
 
 
+def _fields(ms: Message, channel: str) -> list[FieldOut]:
+    spec = ms.channels.get(channel).spec
+    return [{"code": f.code, "label": f.label, "secret": f.secret} for f in spec.fields]
+
+
+async def _rows(ms: Message, bots: list[Bot]) -> list[BotRowOut]:
+    names = await ms.access.names({b.created_by for b in bots})
+    return [
+        {**view, "created_by": names.get(b.created_by) or view["system_name"]}
+        for b, view in zip(bots, await _views(ms, bots), strict=True)
+    ]
+
+
+@router.get("/options")
+async def options(_: ManagerDep, ms: MessageDep) -> OptionsOut:
+    return {
+        "systems": [{"code": s.code, "name": s.name} for s in ms.systems.entries()],
+        "channels": [{"code": s.code, "name": s.name} for s in ms.channels.specs()],
+    }
+
+
 @router.get("/channels")
 async def channels(_: SystemDep, ms: MessageDep) -> list[ChannelOut]:
     return [
         {
             "code": s.code,
             "name": s.name,
-            "fields": [{"code": f.code, "label": f.label, "secret": f.secret} for f in s.fields],
+            "fields": _fields(ms, s.code),
             "steps": list(s.steps),
         }
         for s in ms.channels.specs()
@@ -137,9 +188,49 @@ async def list_bots(
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: Annotated[str, Query(max_length=50)] = "",
+    system: str | None = None,
+    channel: str | None = None,
 ) -> BotPageOut:
-    rows, total = await ms.bots(session).page(page=page, size=size)
-    return {"items": await _views(ms, rows), "total": total}
+    rows, total = await ms.bots(session).page(
+        page=page, size=size, q=q, system=system, channel=channel
+    )
+    return {"items": await _rows(ms, rows), "total": total}
+
+
+@router.get("/bots/{bot_uuid}")
+async def bot_detail(
+    bot_uuid: UUID, _: ManagerDep, ms: MessageDep, session: SessionDep
+) -> BotDetailOut:
+    bot = await ms.bots(session).get(bot_uuid)
+    last = await ms.outbound(session).last_of(bot_uuid)
+    return {
+        **(await _rows(ms, [bot]))[0],
+        "fields": _fields(ms, bot.channel),
+        "last_send": {
+            "at": iso(last.updated_at),
+            "status": SendStatus(last.status),
+            "reason": last.error,
+        }
+        if last is not None
+        else None,
+    }
+
+
+@router.post("/bots/{bot_uuid}/credential", status_code=204)
+async def manager_replaces_credential(
+    bot_uuid: UUID, body: CredentialIn, _: ManagerDep, ms: MessageDep, session: SessionDep
+) -> Response:
+    """管理员更换凭据；所属系统自己换用 PUT。"""
+    await ms.bots(session).replace_credential(bot_uuid, body.fields(), system=None)
+    return Response(status_code=204)
+
+
+@router.post("/bots/{bot_uuid}/test", status_code=202)
+async def test_bot(bot_uuid: UUID, p: ManagerDep, ms: MessageDep, session: SessionDep) -> TestOut:
+    """发一条测试消息给自己；结果看返回的那条消息记录。"""
+    bot = await ms.bots(session).get(bot_uuid)
+    return {"record_id": str(await ms.outbound(session).test(bot, p.uid))}
 
 
 @router.post("/bots/{bot_uuid}/disable")

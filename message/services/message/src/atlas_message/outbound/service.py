@@ -7,25 +7,26 @@ from uuid import UUID
 
 from atlas_base import utcnow, uuid7
 from atlas_notices import Notices
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..bots import Bot, BotService, CredentialVault
 from ..channels import ChannelRegistry, Credential, SendOutcome, SendResult
 from ..db.queue import BACKOFF_S, retry_at
-from ..errors import NotFound
+from ..errors import Conflict, NotFound
 from ..inbound.model import Chat
 from ..notices import WORK_READY
 from .finding import Found, PeopleFinder
 from .fitting import split_text
 from .model import Outbound, Recipient, Send, SendStatus
 
-__all__ = ["Notice", "NoticeResult", "OutboundService", "Outgoing", "PersonResult", "Result"]
+__all__ = ["OWN", "Notice", "NoticeResult", "OutboundService", "Outgoing", "PersonResult", "Result"]
 
 logger = logging.getLogger(__name__)
 
 OWN = "message"
+TEST = "收到这条消息，说明机器人可以正常发送通知。"
 SYSTEM_BUSY_TEXT = "系统忙，稍后回复你。"
 
 
@@ -39,7 +40,7 @@ class Outgoing:
 
 @dataclass(frozen=True)
 class Notice:
-    client_id: str
+    client_id: str | None
     bot_uuid: UUID
     uids: Sequence[str]
     title: str
@@ -101,7 +102,7 @@ class OutboundService:
                 continue
         self._notices.after_commit(self._session, WORK_READY)
 
-    async def _known(self, system: str, client_ids: Collection[str]) -> set[str | None]:
+    async def _known(self, system: str, client_ids: Collection[str | None]) -> set[str | None]:
         return set(
             await self._session.scalars(
                 select(Outbound.client_id).where(
@@ -128,7 +129,89 @@ class OutboundService:
                 continue
         self._notices.after_commit(self._session, WORK_READY)
 
-    def _add_notice(self, system: str, bot: Bot, n: Notice) -> None:
+    async def test(self, bot: Bot, uid: str) -> UUID:
+        if not bot.usable:
+            raise Conflict("BOT_NOT_READY", bot.reason or "机器人已停用")
+        message = self._add_notice(OWN, bot, Notice(None, bot.bot_uuid, [uid], "测试消息", TEST))
+        await self._session.flush()
+        self._notices.after_commit(self._session, WORK_READY)
+        return message
+
+    async def last_of(self, bot_uuid: UUID) -> Send | None:
+        return await self._session.scalar(
+            select(Send)
+            .where(
+                Send.bot_uuid == bot_uuid,
+                Send.status.not_in([SendStatus.QUEUED.value, SendStatus.SENDING.value]),
+            )
+            .order_by(Send.id.desc())
+            .limit(1)
+        )
+
+    async def resend(self, message_uuid: UUID) -> None:
+        sends = list(
+            await self._session.scalars(
+                select(Send)
+                .where(Send.message_uuid == message_uuid)
+                .order_by(Send.id)
+                .with_for_update()
+            )
+        )
+        lost = list(
+            await self._session.scalars(
+                select(Recipient).where(
+                    Recipient.message_uuid == message_uuid, Recipient.error.is_not(None)
+                )
+            )
+        )
+        stuck = [s for s in sends if s.status in (SendStatus.FAILED, SendStatus.UNKNOWN)]
+        if any(s.status in (SendStatus.QUEUED, SendStatus.SENDING) for s in sends) or not (
+            stuck or lost
+        ):
+            raise Conflict("NOTHING_TO_RESEND", "这条消息没有要重发的")
+        if any(s.body is None for s in sends):
+            raise Conflict("CONTENT_CLEARED", "消息内容已过保留期，不能重发")
+        if lost:
+            await self._again(sends, lost)
+        kept = set(
+            await self._session.scalars(
+                select(Recipient.batch).where(Recipient.message_uuid == message_uuid)
+            )
+        )
+        empty = [s.id for s in stuck if s.batch is not None and s.batch not in kept]
+        now = utcnow()
+        for s in stuck:
+            if s.id not in empty:
+                s.status, s.error, s.attempts = SendStatus.QUEUED.value, None, 0
+                s.next_try_at = now
+        if empty:
+            await self._session.flush()
+            await self._session.execute(delete(Send).where(Send.id.in_(empty)))
+        self._notices.after_commit(self._session, WORK_READY)
+
+    async def _again(self, sends: list[Send], lost: list[Recipient]) -> None:
+        first = sends[0]
+        batch = max(s.batch or 0 for s in sends) + 1
+        for p in lost:
+            p.batch, p.error, p.external_id = batch, None, None
+        texts = [(s.part, s.body or "") for s in sends if s.batch == first.batch]
+        self._session.add_all(_pieces(first.message_uuid, first.bot_uuid, batch, texts))
+        await self._session.flush()
+
+    async def settle_unknown(self, message_uuid: UUID) -> None:
+        unknown = list(
+            await self._session.scalars(
+                select(Send).where(
+                    Send.message_uuid == message_uuid, Send.status == SendStatus.UNKNOWN.value
+                )
+            )
+        )
+        if not unknown:
+            raise Conflict("NOTHING_TO_SETTLE", "这条消息的结果已经明确")
+        for s in unknown:
+            s.status, s.error = SendStatus.SENT.value, None
+
+    def _add_notice(self, system: str, bot: Bot, n: Notice) -> UUID:
         message = uuid7()
         self._session.add(
             Outbound(
@@ -148,6 +231,7 @@ class OutboundService:
                 for uid in uids[start : start + spec.notify_batch]
             )
             self._session.add_all(_pieces(message, bot.bot_uuid, batch, pieces))
+        return message
 
     async def notice(self, chat_uuid: UUID, text: str) -> None:
         chat = await self._session.scalar(select(Chat).where(Chat.chat_uuid == chat_uuid))
@@ -349,7 +433,7 @@ class OutboundService:
             if p.external_id is not None:
                 ready.append(p)
             elif p.uid in found.missing:
-                p.error = found.missing[p.uid]
+                p.error = found.missing[p.uid].reason
             else:
                 waiting.append(p)
         if ready and waiting:

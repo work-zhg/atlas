@@ -16,6 +16,9 @@ class SystemRegistry:
     def find(self, code: str) -> SystemEntry | None:
         return self._entries.get(code)
 
+    def entries(self) -> list[SystemEntry]:
+        return list(self._entries.values())
+
     def receives(self, code: str) -> bool:
         entry = self._entries.get(code)
         return entry is None or entry.receive_url is not None

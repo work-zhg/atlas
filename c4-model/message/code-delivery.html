@@ -49,7 +49,7 @@
       "methods": [
         [
           "+",
-          "put(system, kind, order_key, body, chat_uuid, uid)"
+          "put(system, kind, order_key, body, inbound_uuid, chat_uuid, uid)"
         ],
         [
           "+",
@@ -138,6 +138,10 @@
         [
           "+",
           "find(code)"
+        ],
+        [
+          "+",
+          "entries()"
         ],
         [
           "+",
@@ -280,6 +284,12 @@
           "description": "message 收到的消息、bot_state 机器人状态"
         },
         {
+          "name": "inbound_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "对应收到的哪一条，状态类为空"
+        },
+        {
           "name": "chat_uuid",
           "type": "uuid",
           "nullable": true,
@@ -360,6 +370,14 @@
           ],
           "unique": false,
           "description": "查询用"
+        },
+        {
+          "name": "ix_msg_delivery_inbound",
+          "columns": [
+            "inbound_uuid"
+          ],
+          "unique": false,
+          "description": "消息记录里查投递结果"
         },
         {
           "name": "ix_msg_delivery_order",

@@ -50,6 +50,7 @@ class DeliveryService:
         order_key: str,
         body: dict[str, Any],
         *,
+        inbound_uuid: UUID | None = None,
         chat_uuid: UUID | None = None,
         uid: str | None = None,
     ) -> None:
@@ -61,6 +62,7 @@ class DeliveryService:
                 kind=kind,
                 order_key=order_key,
                 body=body,
+                inbound_uuid=inbound_uuid,
                 chat_uuid=chat_uuid,
                 uid=uid,
                 status=DeliveryStatus.WAITING.value,

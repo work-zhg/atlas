@@ -1113,11 +1113,11 @@ forbidden_modules = ["atlas_message"]
 
 [[tool.importlinter.contracts]]
 # 渠道适配在最下面，谁都能用；机器人、账号不认识收发；投递不认识接收，接收把认好人的交给投递。
-# 发送要认得会话（接收领域的表）和机器人
+# 发送要认得会话（接收领域的表）和机器人；console 是管理员页面的查询，只读各领域的表
 name = "消息服务的领域分层"
 type = "layers"
 containers = ["atlas_message"]
-layers = ["api", "wiring", "cleanup | ops", "links | outbound", "inbound", "delivery", "accounts | bots", "access", "channels | pump", "db", "errors | notices | settings"]
+layers = ["api", "wiring", "cleanup | console | ops", "links | outbound", "inbound", "delivery", "accounts | bots", "access", "channels | pump", "db", "errors | notices | settings"]
 ignore_imports = ["atlas_message.db.models -> atlas_message.**"]
 
 [[tool.importlinter.contracts]]

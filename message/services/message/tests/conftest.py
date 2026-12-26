@@ -81,6 +81,26 @@ def _usercenter(phones: dict[str, str | None]) -> FastAPI:
             "permissions": permissions,
         }
 
+    def brief(uid: str) -> dict[str, Any]:
+        return {"id": uid, "name": people[uid][0], "dept_id": "d1", "account": uid[-4:]}
+
+    def busy() -> JSONResponse | None:
+        return JSONResponse({"message": "忙"}, status_code=503) if "down" in phones else None
+
+    @api.post("/open/v1/users/batch")
+    async def batch(request: Request) -> Any:
+        ids = (await request.json())["ids"]
+        return busy() or [brief(i) for i in ids if i in people]
+
+    @api.get("/open/v1/users")
+    async def staff(q: str = "", page: int = 1, size: int = 50) -> Any:
+        rows = [brief(u) for u in people if q in people[u][0]]
+        return {"total": len(rows), "items": rows[(page - 1) * size : page * size]}
+
+    @api.get("/open/v1/depts/tree")
+    async def depts() -> Any:
+        return [{"id": "d1", "parent_id": None, "name": "研发部", "leader_id": None}]
+
     @api.post("/open/v1/users/phones")
     async def numbers(request: Request) -> Any:
         assert request.headers["x-caller-app"] == "message"

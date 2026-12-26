@@ -156,6 +156,13 @@ class UserCenterClient:
         params = {"q": q or "", "size": size, "types": types}
         return list((await self._call("GET", "/users", params=params))["items"])
 
+    async def users_page(
+        self, q: str | None, *, page: int, size: int, types: str = "human"
+    ) -> tuple[list[UserInfo], int]:
+        params = {"q": q or "", "page": page, "size": size, "types": types}
+        body = await self._call("GET", "/users", params=params)
+        return list(body["items"]), int(body["total"])
+
     async def all_users(self, *, types: str = "human") -> list[UserInfo]:
         out: list[UserInfo] = []
         page = 1

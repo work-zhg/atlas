@@ -14,7 +14,7 @@ from ..errors import CATALOG
 from ..ops import MessageTenantLifecycle
 from ..settings import MessageSettings, get_settings
 from ..wiring import Message
-from . import accounts, bots, messages
+from . import accounts, bots, matches, messages, records
 
 __all__ = ["create_app"]
 
@@ -49,7 +49,7 @@ def create_app(
             allow_headers=["*"],
         )
     drain.mount(app)
-    for module in (accounts, bots, messages):
+    for module in (accounts, bots, matches, messages, records):
         app.include_router(module.router)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     OpsRoutes.mount(app, OpsGuard(key), MessageTenantLifecycle(ms.sessions), config=ms.config)

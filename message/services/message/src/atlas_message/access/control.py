@@ -11,6 +11,7 @@ from atlas_ucclient import (
     Snapshots,
     UserCenterClient,
     UserCenterFault,
+    UserInfo,
     identity_headers,
 )
 
@@ -83,8 +84,26 @@ class AccessControl:
         return Person(tenant, uid, snap.name, self._settings.manage_operation in snap.operations)
 
     async def phones(self, uids: Collection[str]) -> dict[str, str | None]:
-        headers = identity_headers(self._settings.uc_app_code, TenantScope.require())
-        return await self._uc.acting(headers).phones(uids)
+        return await self._asking().phones(uids)
+
+    def _asking(self) -> UserCenterClient:
+        return self._uc.acting(identity_headers(self._settings.uc_app_code, TenantScope.require()))
+
+    async def names(self, uids: Collection[str]) -> dict[str, str]:
+        try:
+            found = await self._asking().users(uids)
+        except Unavailable:
+            return {}
+        return {uid: u["name"] for uid, u in found.items()}
+
+    async def people(self, uids: Collection[str]) -> list[UserInfo]:
+        return list((await self._asking().users(uids)).values())
+
+    async def staff(self, q: str, *, page: int, size: int) -> tuple[list[UserInfo], int]:
+        return await self._asking().users_page(q, page=page, size=size)
+
+    async def dept_names(self) -> dict[str, str]:
+        return {d["id"]: d["name"] for d in await self._asking().depts()}
 
     async def manager(self, headers: Mapping[str, str]) -> Person:
         person = await self.person(headers)

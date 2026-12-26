@@ -33,7 +33,7 @@
         0.7,
         -0.2
       ],
-      "description": "员工：我的渠道账号。管理员：机器人列表，停用、启用。添加机器人不在这里，在各接入系统自己的页面里。",
+      "description": "员工：我的渠道账号。管理员：机器人、消息记录、账号匹配。添加机器人不在这里，在各接入系统自己的页面里。",
       "shape": "browser",
       "technology": "Next.js / React（antd），basePath /message-ui"
     },
@@ -42,8 +42,8 @@
       "kind": "system",
       "name": "接入系统",
       "at": [
-        -2.2,
-        -0.1
+        -4.6,
+        -0.5
       ],
       "description": "用消息能力的上层系统，现在有 Agent 平台和监控告警。哪个机器人用在哪由它们自己记；Agent 平台收话来答，监控告警只发通知。",
       "color": "#ed8609"
@@ -53,7 +53,7 @@
       "kind": "system",
       "name": "运营中心",
       "at": [
-        -2.2,
+        -5.2,
         4.0
       ],
       "description": "开通、关闭企业时来调；改系统参数。",
@@ -78,7 +78,18 @@
         0.7,
         1.2
       ],
-      "description": "创建、换凭据、删除；管理员停用、启用。",
+      "description": "创建、换凭据、删除；管理员停用、启用、发送测试。",
+      "technology": "FastAPI Router"
+    },
+    {
+      "id": "rapi",
+      "kind": "component",
+      "name": "管理员查询接口",
+      "at": [
+        -2.2,
+        1.2
+      ],
+      "description": "消息记录、账号匹配；重新发送。",
       "technology": "FastAPI Router"
     },
     {
@@ -97,7 +108,7 @@
       "kind": "component",
       "name": "运营接口",
       "at": [
-        -0.7,
+        -3.4,
         4.0
       ],
       "description": "企业的删除，系统参数。",
@@ -113,6 +124,17 @@
       ],
       "description": "认出是哪个接入系统，还是哪个人。",
       "technology": "atlas_ucclient"
+    },
+    {
+      "id": "con2",
+      "kind": "component",
+      "name": "管理员页面的查询",
+      "at": [
+        -2.2,
+        2.6
+      ],
+      "description": "把收、投、发拼成一条记录；每个员工匹配上没有。",
+      "technology": "SQLAlchemy 异步"
     },
     {
       "id": "out",
@@ -222,6 +244,30 @@
       "to": "mapi",
       "description": "机器人",
       "technology": "JSON/HTTPS"
+    },
+    {
+      "from": "web",
+      "to": "rapi",
+      "description": "消息记录、账号匹配",
+      "technology": "JSON/HTTPS",
+      "labelAt": 0.7
+    },
+    {
+      "from": "rapi",
+      "to": "con2",
+      "description": "查询"
+    },
+    {
+      "from": "con2",
+      "to": "db",
+      "description": "只读各领域的表",
+      "technology": "SQL/TCP"
+    },
+    {
+      "from": "con2",
+      "to": "access",
+      "description": "员工姓名、手机号",
+      "labelAt": 0.12
     },
     {
       "from": "web",

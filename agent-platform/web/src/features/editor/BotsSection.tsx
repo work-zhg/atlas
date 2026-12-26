@@ -21,7 +21,7 @@ function BotStatus({ bot }: { bot: AgentBotOut }) {
 
 function describe(channel: AgentChannelOut): string {
   const { bot } = channel;
-  if (!bot) return "未添加";
+  if (!bot) return "未添加，通知由默认智能体的机器人发送";
   if (bot.status === "missing") return "请删除后重新添加";
   if (bot.reason) return bot.reason;
   return bot.last_in_at ? `最近收到消息：${relativeTime(bot.last_in_at)}` : "还没有收到过消息";
@@ -137,7 +137,7 @@ export function BotsSection({ agentId }: { agentId: string }) {
       ))}
       <p className={styles.hint} style={{ marginTop: 6 }}>
         {canManage
-          ? "只有对智能体有使用权限的员工能和机器人对话。以使用者身份运行的智能体只支持单聊。"
+          ? "机器人向对话发起人发送待处理和运行结束的通知。只有对智能体有使用权限的员工能和机器人对话；以使用者身份运行的智能体只支持单聊。"
           : "只有所有者能修改"}
       </p>
       {editing && <CredentialModal agentId={agentId} channel={editing} onClose={() => setEditing(null)} />}

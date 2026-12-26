@@ -15,6 +15,7 @@ from . import (
     memories,
     meta,
     previews,
+    reminders,
     runs,
     service_models,
     tenant_settings,
@@ -28,6 +29,7 @@ router.include_router(auth.router, dependencies=_authed)
 router.include_router(meta.router, dependencies=_authed)
 router.include_router(agents.router, dependencies=_authed)
 router.include_router(bots.router, dependencies=_authed)
+router.include_router(reminders.router, dependencies=_authed)
 router.include_router(threads.router, dependencies=_authed)
 router.include_router(runs.router, dependencies=_authed)
 router.include_router(memories.router, dependencies=_authed)

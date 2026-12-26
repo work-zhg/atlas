@@ -57,6 +57,22 @@
         ],
         [
           "+",
+          "test(bot, uid)"
+        ],
+        [
+          "+",
+          "last_of(bot_uuid)"
+        ],
+        [
+          "+",
+          "resend(message_uuid)"
+        ],
+        [
+          "+",
+          "settle_unknown(message_uuid)"
+        ],
+        [
+          "+",
           "notice(chat_uuid, text)"
         ],
         [
@@ -239,7 +255,7 @@
       "methods": [
         [
           "+",
-          "find(bot_uuid, adapter, credential, uids)"
+          "find(bot_uuid, adapter, credential, uids, again)"
         ],
         [
           "+",
@@ -257,7 +273,7 @@
       ],
       "stereotype": "实体",
       "source": "outbound/model.py",
-      "responsibility": "按手机号找到的编号，过了保留时间重新找。",
+      "responsibility": "按手机号找人的结果，过了保留时间重新找；没找到的记下原因，下次发通知仍会再找。",
       "attributes": [
         [
           "+",
@@ -454,6 +470,12 @@
       "description": "消息服务自己说的话"
     },
     {
+      "name": "重新发送",
+      "entry": "OutboundService.resend",
+      "callers": "消息记录页",
+      "description": "只发给没收到的人"
+    },
+    {
       "name": "发一段",
       "entry": "OutboundService.deliver",
       "callers": "Pump",
@@ -544,6 +566,16 @@
         }
       ],
       "indexes": [
+        {
+          "name": "ix_msg_outbound_time",
+          "columns": [
+            "tenant_uuid",
+            "created_at",
+            "message_uuid"
+          ],
+          "unique": false,
+          "description": "消息记录按时间翻页"
+        },
         {
           "name": "uk_msg_outbound_client",
           "columns": [
@@ -673,6 +705,15 @@
       ],
       "indexes": [
         {
+          "name": "ix_msg_send_bot",
+          "columns": [
+            "bot_uuid",
+            "id"
+          ],
+          "unique": false,
+          "description": "一个机器人最近一次发送"
+        },
+        {
           "name": "ix_msg_send_due",
           "columns": [
             "status",
@@ -793,7 +834,7 @@
     },
     {
       "name": "msg_match",
-      "description": "按手机号找到的渠道账号（Match），只用来发通知。",
+      "description": "按手机号找人的结果（Match），只用来发通知。",
       "at": [
         1.6,
         2.4
@@ -824,7 +865,20 @@
         {
           "name": "external_id",
           "type": "varchar(200)",
-          "description": "在渠道里的编号"
+          "nullable": true,
+          "description": "在渠道里的编号；没找到的为空"
+        },
+        {
+          "name": "miss",
+          "type": "varchar(16)",
+          "nullable": true,
+          "description": "没找到属于哪一类，决定给什么处理建议"
+        },
+        {
+          "name": "error",
+          "type": "text",
+          "nullable": true,
+          "description": "没找到的原因"
         },
         {
           "name": "tenant_uuid",

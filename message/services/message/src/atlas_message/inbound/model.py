@@ -51,6 +51,7 @@ class Inbound(Queued, TenantOwned, Timestamps, Base):
     __tablename__ = "msg_inbound"
     __table_args__ = (
         Index("uk_msg_inbound", "bot_uuid", "external_id", unique=True),
+        Index("ix_msg_inbound_time", "tenant_uuid", "created_at", "inbound_uuid"),
         Index("ix_msg_inbound_due", "status", "next_try_at"),
         Index("ix_msg_inbound_order", "order_key", "id"),
         Index("ix_msg_inbound_account", "account_uuid", "status"),

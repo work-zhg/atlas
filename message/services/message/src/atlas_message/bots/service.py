@@ -5,7 +5,7 @@ from uuid import UUID
 
 from atlas_base import uuid7
 from atlas_notices import Notices
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,10 +58,25 @@ class BotService:
             )
         )
 
-    async def page(self, *, page: int, size: int) -> tuple[list[Bot], int]:
-        total = await self._session.scalar(select(func.count()).select_from(Bot)) or 0
+    async def page(
+        self,
+        *,
+        page: int,
+        size: int,
+        q: str = "",
+        system: str | None = None,
+        channel: str | None = None,
+    ) -> tuple[list[Bot], int]:
+        where: list[ColumnElement[bool]] = []
+        if q.strip():
+            where.append(Bot.name.icontains(q.strip(), autoescape=True))
+        if system:
+            where.append(Bot.owner_system == system)
+        if channel:
+            where.append(Bot.channel == channel)
+        total = await self._session.scalar(select(func.count()).select_from(Bot).where(*where)) or 0
         rows = await self._session.scalars(
-            select(Bot).order_by(Bot.id.desc()).limit(size).offset((page - 1) * size)
+            select(Bot).where(*where).order_by(Bot.id.desc()).limit(size).offset((page - 1) * size)
         )
         return list(rows), int(total)
 
@@ -98,7 +113,7 @@ class BotService:
         return bot
 
     async def replace_credential(
-        self, bot_uuid: UUID, fields: Mapping[str, str], *, system: str
+        self, bot_uuid: UUID, fields: Mapping[str, str], *, system: str | None
     ) -> Bot:
         bot = await self.get(bot_uuid, system=system)
         adapter = self._channels.get(bot.channel)

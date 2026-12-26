@@ -1,86 +1,65 @@
 "use client";
 
-import type { BotOut } from "@atlas/api-types/message";
-import { DataTable, errorText, PAGE_SIZE, PageHead, RowActions, usePaging } from "@atlas/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { App, Result, Tag } from "antd";
+import { DataTable, ListToolbar, PAGE_SIZE, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
-import { api } from "@/lib/api";
-import { useBots, useMe } from "@/lib/hooks";
+import { BotStatus, SourceFilters, useSwitchBot } from "@/components/bots";
+import { Manager } from "@/components/Manager";
+import { when } from "@/lib/format";
+import { useBots } from "@/lib/hooks";
 
-function Status({ bot }: { bot: BotOut }) {
-  if (bot.status === "disabled") return <Tag>已停用</Tag>;
-  if (bot.status === "invalid") return <Tag color="error">凭据失效</Tag>;
-  return bot.connected ? <Tag color="success">已连接</Tag> : <Tag color="warning">未连接</Tag>;
-}
-
-export default function BotsPage() {
-  const { data: me } = useMe();
-  const { message, modal } = App.useApp();
-  const qc = useQueryClient();
-  const paging = usePaging();
-  const bots = useBots(paging.page, PAGE_SIZE, !!me?.manager);
-
-  if (!me?.manager) return <Result status="403" title="仅消息管理员可访问" />;
-
-  const change = async (bot: BotOut, to: "disable" | "enable") => {
-    try {
-      await (to === "disable" ? api.post(`/bots/${bot.id}/disable`) : api.post(`/bots/${bot.id}/enable`));
-      message.success(to === "disable" ? "已停用" : "已启用");
-    } catch (e) {
-      message.error(errorText(e));
-    }
-    await qc.invalidateQueries({ queryKey: ["bots"] });
-  };
-  const disable = (bot: BotOut) =>
-    modal.confirm({
-      title: `停用「${bot.name}」？`,
-      content: "停用后不再收发消息，可以随时重新启用。",
-      okText: "停用",
-      okButtonProps: { danger: true },
-      onOk: () => change(bot, "disable"),
-    });
+function Bots() {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const [from, setFrom] = useState<{ system?: string; channel?: string }>({});
+  const q = useDebounced(text, 300).trim();
+  const paging = usePaging(JSON.stringify([q, from]));
+  const bots = useBots(paging.page, PAGE_SIZE, { ...from, q: q || undefined });
+  const { enable, disable } = useSwitchBot();
+  const filtered = !!q || !!from.system || !!from.channel;
 
   return (
     <div className="ms-page">
-      <PageHead title="机器人" sub="各系统创建的机器人。添加、更换凭据、删除在所属系统里操作" />
+      <PageHead title="机器人" sub="统一管理各接入系统创建的机器人，创建和删除在所属系统中操作" />
+      <ListToolbar>
+        <SearchInput value={text} onChange={setText} placeholder="搜索机器人名称" />
+        <SourceFilters {...from} onChange={setFrom} />
+      </ListToolbar>
       <DataTable
         rowKey="id"
         dataSource={bots.data?.items}
         loading={bots.isLoading}
         error={bots.error}
         onRetry={() => void bots.refetch()}
+        onOpen={(b) => router.push(`/bots/${b.id}`)}
         pagination={paging.pagination(bots.data?.total)}
-        empty="还没有机器人。在智能体的编辑页里可以添加"
+        empty={filtered ? "没有符合条件的机器人" : "暂无机器人，请在接入系统中创建，例如智能体的编辑页"}
         columns={[
-          { title: "名称", dataIndex: "name" },
+          { title: "机器人名称", dataIndex: "name", render: (v: string) => <b>{v}</b> },
+          { title: "所属系统", dataIndex: "system_name", width: 130 },
           { title: "渠道", dataIndex: "channel_name", width: 100 },
-          { title: "所属系统", dataIndex: "system_name", width: 140 },
           {
             title: "状态",
-            width: 220,
-            render: (_, b: BotOut) => (
+            width: 200,
+            render: (_, b) => (
               <>
-                <Status bot={b} />
+                <BotStatus bot={b} />
                 {b.reason && <div className="ms-muted ms-xs">{b.reason}</div>}
               </>
             ),
           },
-          {
-            title: "最近收到消息",
-            dataIndex: "last_in_at",
-            width: 180,
-            render: (v: string | null) => (v ? new Date(v).toLocaleString("zh-CN") : "—"),
-          },
+          { title: "创建人", dataIndex: "created_by", width: 110 },
+          { title: "最近收到消息", dataIndex: "last_in_at", width: 180, render: when },
           {
             title: "操作",
-            width: 90,
-            render: (_, b: BotOut) => (
+            width: 80,
+            render: (_, b) => (
               <RowActions
                 items={[
                   b.status === "ready"
                     ? { key: "disable", label: "停用", danger: true, onClick: () => disable(b) }
-                    : { key: "enable", label: "启用", onClick: () => void change(b, "enable") },
+                    : { key: "enable", label: "启用", onClick: () => void enable(b) },
                 ]}
               />
             ),
@@ -88,5 +67,13 @@ export default function BotsPage() {
         ]}
       />
     </div>
+  );
+}
+
+export default function BotsPage() {
+  return (
+    <Manager>
+      <Bots />
+    </Manager>
   );
 }

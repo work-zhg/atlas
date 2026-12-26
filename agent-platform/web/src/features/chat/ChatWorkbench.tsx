@@ -10,9 +10,11 @@ import { type ThreadDevice, deviceStatusText, useDeviceChanges } from "@/api/dev
 import { qk } from "@/api/keys";
 import { uploadThreadFile, useDeleteThread, useRenameThread, useThread } from "@/api/threads";
 import { BASE_PATH, http } from "@/lib/http";
+import { usePageVisible } from "@/lib/usePageVisible";
 import { BackfillNotice } from "@/features/memory/BackfillNotice";
 import { useBrowserStatus } from "@atlas/chat-ui/src/api/browser";
 import { ThreadConversation, type ConversationStreamState } from "@atlas/chat-ui/src/chat/ThreadConversation";
+import { useViewing } from "@atlas/chat-ui/src/chat/useViewing";
 import type { ContextUsageData } from "@atlas/chat-ui/src/lib/events";
 
 import { ContextMeter } from "./ContextMeter";
@@ -41,6 +43,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         : { running: s.running, filesWritten: s.filesWritten, usage },
     );
   }, []);
+  useViewing(threadId, live.running, usePageVisible());
   const thread = threadQ.data;
   const device = thread?.device ?? undefined;
   useQuery({

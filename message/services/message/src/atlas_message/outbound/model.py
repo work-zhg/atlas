@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ..db.base import Base, Timestamps, pk
 from ..db.queue import Queued
 
-__all__ = ["Match", "Outbound", "Recipient", "Send", "SendStatus"]
+__all__ = ["Match", "Miss", "Outbound", "Recipient", "Send", "SendStatus"]
 
 
 class SendStatus(StrEnum):
@@ -24,10 +24,18 @@ class SendStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class Miss(StrEnum):
+    GONE = "gone"
+    NO_PHONE = "no_phone"
+    NOT_FOUND = "not_found"
+    REFUSED = "refused"
+
+
 class Outbound(TenantOwned, Timestamps, Base):
     __tablename__ = "msg_outbound"
     __table_args__ = (
         Index("uk_msg_outbound_client", "tenant_uuid", "system", "client_id", unique=True),
+        Index("ix_msg_outbound_time", "tenant_uuid", "created_at", "message_uuid"),
     )
 
     id: Mapped[int] = pk()
@@ -45,6 +53,7 @@ class Send(Queued, TenantOwned, Timestamps, Base):
         Index("ix_msg_send_due", "status", "next_try_at"),
         Index("ix_msg_send_order", "order_key", "id"),
         Index("ix_msg_send_message", "message_uuid"),
+        Index("ix_msg_send_bot", "bot_uuid", "id"),
         CheckConstraint(
             "status IN ('queued','sending','sent','failed','unknown')", name="status_enum"
         ),
@@ -79,10 +88,15 @@ class Recipient(TenantOwned, Timestamps, Base):
 
 class Match(TenantOwned, Timestamps, Base):
     __tablename__ = "msg_match"
-    __table_args__ = (Index("uk_msg_match", "bot_uuid", "uid", unique=True),)
+    __table_args__ = (
+        Index("uk_msg_match", "bot_uuid", "uid", unique=True),
+        CheckConstraint("miss IN ('gone','no_phone','not_found','refused')", name="miss_enum"),
+    )
 
     id: Mapped[int] = pk()
     match_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
     bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     uid: Mapped[str] = mapped_column(String(64), nullable=False)
-    external_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    miss: Mapped[Miss | None] = mapped_column(String(16), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

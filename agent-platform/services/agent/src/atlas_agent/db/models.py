@@ -410,6 +410,7 @@ class Run(TenantOwned, Base):
         Index("ix_run_root", "root_run_uuid"),
         Index("ix_run_queued", "status", "queued_at"),
         Index("ix_run_status_lease", "status", "lease_until"),
+        Index("ix_run_finished", "finished_at"),
         Index(
             "ix_run_active",
             "status",
@@ -1164,4 +1165,51 @@ class BotInbox(TenantOwned, Base):
         UniqueConstraint("inbox_uuid", name="uk_bot_inbox_uuid"),
         Index("ix_bot_inbox_chat", "chat_uuid", "handled_at"),
         Index("ix_bot_inbox_handled", "handled_at"),
+    )
+
+
+type ReminderKind = Literal["waiting", "ended"]
+type ReminderStatus = Literal["pending", "sent", "skipped"]
+type ReminderReason = Literal[
+    "merged", "off", "handled", "seen", "gone", "no_bot", "refused", "expired"
+]
+
+
+class Reminder(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "reminder"
+
+    id: Mapped[int] = _pk()
+    reminder_uuid: Mapped[UUID] = _logical_key()
+    kind: Mapped[ReminderKind] = mapped_column(String(16), nullable=False)
+    subject_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    run_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    thread_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    user_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    status: Mapped[ReminderStatus] = mapped_column(
+        String(16), nullable=False, server_default="pending"
+    )
+    reason: Mapped[ReminderReason | None] = mapped_column(String(16), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("reminder_uuid", name="uk_reminder_uuid"),
+        UniqueConstraint("subject_uuid", name="uk_reminder_subject"),
+        Index("ix_reminder_next", "next_at"),
+        Index("ix_reminder_lease", "lease_until"),
+        Index("ix_reminder_created", "created_at"),
+    )
+
+
+class ReminderSetting(TenantOwned, Base, TimestampMixin):
+    __tablename__ = "reminder_setting"
+
+    id: Mapped[int] = _pk()
+    user_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    waiting: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    ended: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+
+    __table_args__ = (
+        UniqueConstraint("tenant_uuid", "user_uuid", name="uk_reminder_setting_user"),
     )

@@ -1,6 +1,7 @@
-from .finding import PeopleFinder
-from .model import Match, Outbound, Recipient, Send, SendStatus
+from .finding import Missing, PeopleFinder
+from .model import Match, Miss, Outbound, Recipient, Send, SendStatus
 from .service import (
+    OWN,
     SYSTEM_BUSY_TEXT,
     Notice,
     NoticeResult,
@@ -11,8 +12,11 @@ from .service import (
 )
 
 __all__ = [
+    "OWN",
     "SYSTEM_BUSY_TEXT",
     "Match",
+    "Miss",
+    "Missing",
     "Notice",
     "NoticeResult",
     "Outbound",

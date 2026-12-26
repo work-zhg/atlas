@@ -596,6 +596,16 @@
           "description": "查询用"
         },
         {
+          "name": "ix_msg_inbound_time",
+          "columns": [
+            "tenant_uuid",
+            "created_at",
+            "inbound_uuid"
+          ],
+          "unique": false,
+          "description": "查询用"
+        },
+        {
           "name": "uk_msg_inbound",
           "columns": [
             "bot_uuid",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from atlas_appconfig import AppConfig, ConfigKey, ConfigScope, param_keys
 from atlas_engine.contracts.spec import SkillRefSpec
@@ -229,6 +230,12 @@ class RuntimeConfig:
 
     async def default_agent(self) -> str:
         return await self.config.get(self.keys.default_agent, tenant_uuid=TenantScope.require())
+
+    async def default_agent_id(self) -> UUID | None:
+        try:
+            return UUID(await self.default_agent())
+        except ValueError:
+            return None
 
     async def set_default_agent(self, agent_id: str, *, by: str) -> None:
         tenant = TenantScope.require()

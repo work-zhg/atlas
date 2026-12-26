@@ -30,7 +30,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：消息服务 - 领域总览",
-  "description": "七个领域和两种进程，只画对外入口，看依赖方向。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
+  "description": "七个领域、管理员页面的查询和两种进程，只画对外入口，看依赖方向。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
   "component": "领域总览",
   "package": "atlas_message",
   "overview": "消息服务一份代码、一个镜像、两种进程。api/ 只做 HTTP；access/ 认出谁在调；一个领域一个包；wiring.py 把它们装起来；ops/lifecycle.py 管企业的删除。\n\n依赖只往一个方向，由 import-linter 检查：接收和发送在上，投递、账号、机器人在中间，渠道在最下面。渠道不认识别的领域，所以加一个渠道只动渠道这一个包。",
@@ -66,6 +66,14 @@
         [
           "+",
           "outbound()"
+        ],
+        [
+          "+",
+          "records()"
+        ],
+        [
+          "+",
+          "matches()"
         ],
         [
           "+",
@@ -112,6 +120,28 @@
         [
           "+",
           "stop()"
+        ]
+      ]
+    },
+    {
+      "id": "rec",
+      "kind": "class",
+      "name": "RecordService",
+      "at": [
+        4.4,
+        -1.8
+      ],
+      "stereotype": "查询",
+      "source": "console/records.py",
+      "responsibility": "【管理员页面】消息记录、账号匹配，只读各领域的表。详见 code-console.html。",
+      "methods": [
+        [
+          "+",
+          "page(f, cursor, size)"
+        ],
+        [
+          "+",
+          "detail(direction, record_uuid)"
         ]
       ]
     },
@@ -163,6 +193,22 @@
         ],
         [
           "+",
+          "test(bot, uid)"
+        ],
+        [
+          "+",
+          "last_of(bot_uuid)"
+        ],
+        [
+          "+",
+          "resend(message_uuid)"
+        ],
+        [
+          "+",
+          "settle_unknown(message_uuid)"
+        ],
+        [
+          "+",
           "notice(chat_uuid, text)"
         ],
         [
@@ -193,7 +239,7 @@
       "methods": [
         [
           "+",
-          "put(system, kind, order_key, body, chat_uuid, uid)"
+          "put(system, kind, order_key, body, inbound_uuid, chat_uuid, uid)"
         ],
         [
           "+",
@@ -261,7 +307,7 @@
         ],
         [
           "+",
-          "page(page, size)"
+          "page(page, size, q, system, channel)"
         ],
         [
           "+",
@@ -359,6 +405,12 @@
     }
   ],
   "relationships": [
+    {
+      "from": "wire",
+      "to": "rec",
+      "type": "uses",
+      "description": "装配"
+    },
     {
       "from": "wire",
       "to": "links",
@@ -463,6 +515,10 @@
     {
       "decision": "领域里没有「智能体」「告警」这些词",
       "reason": "消息服务是底层。出现了就说明上层的事漏了下来；由 import-linter 检查。"
+    },
+    {
+      "decision": "管理员页面的查询单独一个包",
+      "reason": "跨收、投、发三个领域拼一张表，放进哪个领域都会让它反过来依赖别的；没有领域依赖它。"
     },
     {
       "decision": "进程间只用库和唤醒通知配合",
