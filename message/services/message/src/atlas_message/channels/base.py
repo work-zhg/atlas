@@ -9,13 +9,16 @@ from typing import Any, Literal, Protocol
 from .spec import ChannelSpec
 
 __all__ = [
+    "Button",
     "ChannelAdapter",
     "ChannelUnavailable",
     "ChatKind",
+    "Content",
     "Credential",
     "CredentialRejected",
     "InboundContent",
     "LookupRefused",
+    "Options",
     "RawMessage",
     "SendOutcome",
     "SendResult",
@@ -24,6 +27,7 @@ __all__ = [
 
 type ChatKind = Literal["single", "group"]
 type Credential = Mapping[str, str]
+type Options = Mapping[str, str]
 
 
 class CredentialRejected(Exception):
@@ -64,6 +68,20 @@ class Target:
     peer: str | None
 
 
+@dataclass(frozen=True)
+class Button:
+    text: str
+    url: str
+
+
+@dataclass(frozen=True)
+class Content:
+    title: str
+    text: str
+    button: Button | None = None
+    headed: bool = False
+
+
 class SendOutcome(StrEnum):
     SENT = "sent"
     RETRY = "retry"
@@ -98,13 +116,27 @@ class ChannelAdapter(Protocol):
     def normalize(self, raw: RawMessage) -> InboundContent: ...
 
     async def send(
-        self, credential: Credential, target: Target, title: str, text: str
+        self, credential: Credential, target: Target, content: Content
     ) -> SendResult: ...
 
     async def find(self, credential: Credential, phone: str) -> str | None: ...
 
     async def notify(
-        self, credential: Credential, peers: Sequence[str], title: str, text: str
+        self, credential: Credential, peers: Sequence[str], content: Content
     ) -> SendResult: ...
+
+    def live_wait_s(self, options: Options) -> float | None: ...
+
+    async def open_live(
+        self, credential: Credential, options: Options, target: Target, key: str
+    ) -> SendResult: ...
+
+    async def write_live(self, credential: Credential, key: str, text: str) -> SendResult: ...
+
+    async def close_live(
+        self, credential: Credential, key: str, content: Content
+    ) -> SendResult: ...
+
+    async def fail_live(self, credential: Credential, key: str) -> None: ...
 
     async def aclose(self) -> None: ...

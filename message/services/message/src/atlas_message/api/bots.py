@@ -5,7 +5,7 @@ from uuid import UUID
 
 from atlas_base import iso
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from ..bots import Bot, BotStatus
 from ..outbound import SendStatus
@@ -21,11 +21,18 @@ class FieldOut(TypedDict):
     secret: bool
 
 
+class OptionOut(TypedDict):
+    code: str
+    label: str
+    hint: str
+
+
 class ChannelOut(TypedDict):
     code: str
     name: str
     fields: list[FieldOut]
     steps: list[str]
+    options: list[OptionOut]
 
 
 class BotOut(TypedDict):
@@ -40,6 +47,7 @@ class BotOut(TypedDict):
     connected: bool
     last_in_at: str | None
     created_at: str
+    options: dict[str, str]
 
 
 class BotRowOut(BotOut):
@@ -83,7 +91,13 @@ class CredentialIn(BaseModel):
         return {k: v.get_secret_value() for k, v in self.credential.items()}
 
 
-class BotIn(CredentialIn):
+class OptionsIn(BaseModel):
+    options: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
+        default_factory=dict, max_length=20
+    )
+
+
+class BotIn(CredentialIn, OptionsIn):
     id: UUID | None = None
     channel: str = Field(min_length=1, max_length=32)
     name: str = Field(min_length=1, max_length=50)
@@ -108,6 +122,7 @@ async def _views(ms: Message, bots: list[Bot]) -> list[BotOut]:
             "connected": b.usable and b.bot_uuid in connected,
             "last_in_at": iso(b.last_in_at) if b.last_in_at else None,
             "created_at": iso(b.created_at),
+            "options": b.options,
         }
         for b in bots
     ]
@@ -142,6 +157,7 @@ async def channels(_: SystemDep, ms: MessageDep) -> list[ChannelOut]:
             "name": s.name,
             "fields": _fields(ms, s.code),
             "steps": list(s.steps),
+            "options": [{"code": o.code, "label": o.label, "hint": o.hint} for o in s.options],
         }
         for s in ms.channels.specs()
     ]
@@ -155,6 +171,7 @@ async def create_bot(body: BotIn, c: SystemDep, ms: MessageDep, session: Session
         channel=body.channel,
         name=body.name,
         fields=body.fields(),
+        options=body.options,
         by=c.uid,
     )
     return (await _views(ms, [bot]))[0]
@@ -172,6 +189,15 @@ async def replace_credential(
     bot_uuid: UUID, body: CredentialIn, c: SystemDep, ms: MessageDep, session: SessionDep
 ) -> BotOut:
     bot = await ms.bots(session).replace_credential(bot_uuid, body.fields(), system=c.code)
+    return (await _views(ms, [bot]))[0]
+
+
+@router.put("/bots/{bot_uuid}/options")
+async def set_options(
+    bot_uuid: UUID, body: OptionsIn, c: SystemDep, ms: MessageDep, session: SessionDep
+) -> BotOut:
+    """渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。"""
+    bot = await ms.bots(session).set_options(bot_uuid, body.options, system=c.code)
     return (await _views(ms, [bot]))[0]
 
 

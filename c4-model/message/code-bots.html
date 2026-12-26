@@ -61,11 +61,15 @@
         ],
         [
           "+",
-          "create(system, channel, name, fields, by, bot_uuid)"
+          "create(system, channel, name, fields, by, options, bot_uuid)"
         ],
         [
           "+",
           "replace_credential(bot_uuid, fields, system)"
+        ],
+        [
+          "+",
+          "set_options(bot_uuid, options, system)"
         ],
         [
           "+",
@@ -331,6 +335,11 @@
           "name": "credential_kms",
           "type": "text",
           "description": "凭据的密文"
+        },
+        {
+          "name": "options",
+          "type": "jsonb",
+          "description": "渠道的可选设置，不是机密；换凭据时不变"
         },
         {
           "name": "last_in_at",

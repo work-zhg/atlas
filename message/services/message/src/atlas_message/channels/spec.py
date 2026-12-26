@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-__all__ = ["ChannelSpec", "CredentialField"]
+__all__ = ["ChannelSpec", "CredentialField", "OptionField"]
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,13 @@ class CredentialField:
 
 
 @dataclass(frozen=True)
+class OptionField:
+    code: str
+    label: str
+    hint: str
+
+
+@dataclass(frozen=True)
 class ChannelSpec:
     code: str
     name: str
@@ -21,3 +28,4 @@ class ChannelSpec:
     steps: tuple[str, ...]
     text_limit: Callable[[], int]
     notify_batch: int
+    options: tuple[OptionField, ...] = ()

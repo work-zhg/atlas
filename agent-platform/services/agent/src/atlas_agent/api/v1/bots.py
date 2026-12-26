@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Request, status
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep
@@ -20,12 +21,19 @@ class BotFieldOut(BaseModel):
     secret: bool
 
 
+class BotOptionOut(BaseModel):
+    code: str
+    label: str
+    hint: str
+
+
 class AgentBotOut(BaseModel):
     status: str
     reason: str | None = None
     connected: bool = False
     last_in_at: str | None = None
     created_at: str
+    options: dict[str, str] = Field(default_factory=dict)
 
 
 class AgentChannelOut(BaseModel):
@@ -33,6 +41,7 @@ class AgentChannelOut(BaseModel):
     name: str
     fields: list[BotFieldOut]
     steps: list[str]
+    options: list[BotOptionOut] = Field(default_factory=list)
     bot: AgentBotOut | None
 
 
@@ -49,7 +58,13 @@ class BotCredentialIn(BaseModel):
         return {k: v.get_secret_value() for k, v in self.credential.items()}
 
 
-class AgentBotIn(BotCredentialIn):
+class BotOptionsIn(BaseModel):
+    options: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
+        default_factory=dict, max_length=20
+    )
+
+
+class AgentBotIn(BotCredentialIn, BotOptionsIn):
     channel: str = Field(min_length=1, max_length=32)
 
 
@@ -70,6 +85,7 @@ async def _view(bots: AgentBots, principal: PrincipalDep, agent_id: UUID) -> Age
                 connected=bool(live.get("connected")),
                 last_in_at=live.get("last_in_at"),
                 created_at=item.row.created_at.isoformat(),
+                options=live.get("options") or {},
             )
         channels.append(AgentChannelOut.model_validate({**item.channel, "bot": bot}))
     return AgentBotsOut(enabled=True, can_manage=can_manage, channels=channels)
@@ -98,7 +114,7 @@ async def add_bot(
     principal: PrincipalDep,
 ) -> AgentBotsOut:
     bots = _bots(request, session, settings)
-    await bots.add(principal, agent_id, payload.channel, payload.plain())
+    await bots.add(principal, agent_id, payload.channel, payload.plain(), payload.options)
     return await _view(bots, principal, agent_id)
 
 
@@ -114,6 +130,22 @@ async def replace_bot_credential(
 ) -> AgentBotsOut:
     bots = _bots(request, session, settings)
     await bots.replace_credential(principal, agent_id, channel, payload.plain())
+    return await _view(bots, principal, agent_id)
+
+
+@router.put("/{channel}/options", response_model=AgentBotsOut)
+async def set_bot_options(
+    agent_id: UUID,
+    channel: str,
+    payload: BotOptionsIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    principal: PrincipalDep,
+) -> AgentBotsOut:
+    """渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。"""
+    bots = _bots(request, session, settings)
+    await bots.set_options(principal, agent_id, channel, payload.options)
     return await _view(bots, principal, agent_id)
 
 

@@ -7,19 +7,26 @@ from uuid import UUID
 
 from atlas_base import utcnow, uuid7
 from atlas_notices import Notices
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..bots import Bot, BotService, CredentialVault
-from ..channels import ChannelRegistry, Credential, SendOutcome, SendResult
+from ..channels import (
+    Button,
+    ChannelRegistry,
+    Content,
+    Credential,
+    SendOutcome,
+    SendResult,
+)
 from ..db.queue import BACKOFF_S, retry_at
 from ..errors import Conflict, NotFound
 from ..inbound.model import Chat
 from ..notices import WORK_READY
 from .finding import Found, PeopleFinder
 from .fitting import split_text
-from .model import Outbound, Recipient, Send, SendStatus
+from .model import Live, LiveStatus, Outbound, Recipient, Send, SendStatus
 
 __all__ = ["OWN", "Notice", "NoticeResult", "OutboundService", "Outgoing", "PersonResult", "Result"]
 
@@ -28,14 +35,17 @@ logger = logging.getLogger(__name__)
 OWN = "message"
 TEST = "收到这条消息，说明机器人可以正常发送通知。"
 SYSTEM_BUSY_TEXT = "系统忙，稍后回复你。"
+_LIVE_TRIES = 3
 
 
 @dataclass(frozen=True)
 class Outgoing:
-    client_id: str
+    client_id: str | None
     chat_uuid: UUID
     title: str
     text: str
+    button: Button | None = None
+    live: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +55,14 @@ class Notice:
     uids: Sequence[str]
     title: str
     text: str
+    button: Button | None = None
+
+
+@dataclass(frozen=True)
+class _Piece:
+    part: int
+    body: str
+    button: dict[str, str] | None
 
 
 @dataclass(frozen=True)
@@ -90,6 +108,7 @@ class OutboundService:
             if m.chat_uuid not in chats:
                 raise NotFound("CHAT_NOT_FOUND", "会话不存在", chat_id=str(m.chat_uuid))
         known = await self._known(system, [m.client_id for m in messages])
+        lives = await self._lives(system, {m.live for m in messages if m.live})
         # 逐个：两个请求同时交同一个编号时靠唯一约束分先后，撞上的那条单独退回；一批最多 100 条
         for m in messages:
             if m.client_id in known:
@@ -97,10 +116,20 @@ class OutboundService:
             known.add(m.client_id)
             try:
                 async with self._session.begin_nested():
-                    self._add(system, m.client_id, *chats[m.chat_uuid], m.title, m.text)
+                    self._add(system, m, *chats[m.chat_uuid], lives.get(m.live or ""))
             except IntegrityError:
                 continue
         self._notices.after_commit(self._session, WORK_READY)
+
+    async def _lives(self, system: str, client_ids: Collection[str]) -> dict[str, Live]:
+        if not client_ids:
+            return {}
+        rows = await self._session.scalars(
+            select(Live)
+            .where(Live.system == system, Live.client_id.in_(list(client_ids)))
+            .with_for_update()
+        )
+        return {row.client_id: row for row in rows}
 
     async def _known(self, system: str, client_ids: Collection[str | None]) -> set[str | None]:
         return set(
@@ -194,8 +223,8 @@ class OutboundService:
         batch = max(s.batch or 0 for s in sends) + 1
         for p in lost:
             p.batch, p.error, p.external_id = batch, None, None
-        texts = [(s.part, s.body or "") for s in sends if s.batch == first.batch]
-        self._session.add_all(_pieces(first.message_uuid, first.bot_uuid, batch, texts))
+        pieces = [_piece(s) for s in sends if s.batch == first.batch]
+        self._session.add_all(_sends(first.message_uuid, first.bot_uuid, batch, pieces))
         await self._session.flush()
 
     async def settle_unknown(self, message_uuid: UUID) -> None:
@@ -223,14 +252,14 @@ class OutboundService:
             )
         )
         spec = self._channels.get(bot.channel).spec
-        pieces = list(enumerate(split_text(n.text, spec.text_limit())))
+        pieces = _cut(n.text, spec.text_limit(), n.button)
         uids = list(dict.fromkeys(n.uids))
         for batch, start in enumerate(range(0, len(uids), spec.notify_batch)):
             self._session.add_all(
                 Recipient(message_uuid=message, uid=uid, batch=batch)
                 for uid in uids[start : start + spec.notify_batch]
             )
-            self._session.add_all(_pieces(message, bot.bot_uuid, batch, pieces))
+            self._session.add_all(_sends(message, bot.bot_uuid, batch, pieces))
         return message
 
     async def notice(self, chat_uuid: UUID, text: str) -> None:
@@ -240,21 +269,26 @@ class OutboundService:
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == chat.bot_uuid))
         if bot is None:
             return
-        self._add(OWN, None, chat, bot, "提示", text)
+        self._add(OWN, Outgoing(None, chat_uuid, "提示", text), chat, bot)
         self._notices.after_commit(self._session, WORK_READY)
 
     def _add(
-        self, system: str, client_id: str | None, chat: Chat, bot: Bot, title: str, text: str
+        self, system: str, m: Outgoing, chat: Chat, bot: Bot, live: Live | None = None
     ) -> None:
         message = uuid7()
+        if live is not None and live.chat_uuid != chat.chat_uuid:
+            live = None
+        if live is not None:
+            _close(live)
         self._session.add(
             Outbound(
                 message_uuid=message,
                 system=system,
-                client_id=client_id,
+                client_id=m.client_id,
                 bot_uuid=bot.bot_uuid,
                 chat_uuid=chat.chat_uuid,
-                title=title,
+                title=m.title,
+                live_uuid=live.live_uuid if live is not None else None,
             )
         )
         limit = self._channels.get(bot.channel).spec.text_limit()
@@ -264,11 +298,12 @@ class OutboundService:
                 bot_uuid=bot.bot_uuid,
                 chat_uuid=chat.chat_uuid,
                 order_key=str(chat.chat_uuid),
-                part=n,
-                body=piece,
+                part=p.part,
+                body=p.body,
+                button=p.button,
                 status=SendStatus.QUEUED.value,
             )
-            for n, piece in enumerate(split_text(text, limit))
+            for p in _cut(m.text, limit, m.button)
         )
 
     async def _chats(
@@ -338,14 +373,28 @@ class OutboundService:
             return
         chat = await self._session.scalar(select(Chat).where(Chat.chat_uuid == send.chat_uuid))
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == send.bot_uuid))
-        title = await self._session.scalar(
-            select(Outbound.title).where(Outbound.message_uuid == send.message_uuid)
+        message = await self._session.scalar(
+            select(Outbound).where(Outbound.message_uuid == send.message_uuid)
         )
-        text = send.body or ""
+        button = _button(send)
+        content = Content(
+            message.title if message is not None else "",
+            send.body or "",
+            button,
+            headed=button is not None and send.part == 0,
+        )
+        live = None
+        if send.part == 0 and message is not None and message.live_uuid is not None:
+            live = await self._session.scalar(
+                select(Live.live_uuid).where(
+                    Live.live_uuid == message.live_uuid, Live.status == LiveStatus.CLOSED.value
+                )
+            )
+        attempts = send.attempts
         sealed = bot.credential_kms if bot is not None else ""
         await self._session.commit()
 
-        result = await self._send(bot, chat, title or "", text)
+        result = await self._send(bot, chat, content, live, attempts)
 
         await self._finish(send_uuid, result, bot, sealed)
 
@@ -360,14 +409,35 @@ class OutboundService:
             await self._bots.mark_invalid(bot.bot_uuid, sealed, result.reason or "凭据验证失败")
         self._notices.after_commit(self._session, WORK_READY)
 
-    async def _send(self, bot: Bot | None, chat: Chat | None, title: str, text: str) -> SendResult:
+    async def _send(
+        self,
+        bot: Bot | None,
+        chat: Chat | None,
+        content: Content,
+        live: UUID | None,
+        attempts: int,
+    ) -> SendResult:
         if chat is None:
             return SendResult(SendOutcome.REJECTED, reason="机器人已删除")
         opened = await self._open(bot)
         if isinstance(opened, SendResult):
             return opened
         usable, credential = opened
-        return await self._channels.get(usable.channel).send(credential, chat.target(), title, text)
+        adapter = self._channels.get(usable.channel)
+        if live is not None:
+            result = await adapter.close_live(credential, str(live), content)
+            if result.outcome is SendOutcome.SENT or result.credential_bad:
+                return result
+            if result.outcome is not SendOutcome.REJECTED and attempts < _LIVE_TRIES:
+                return SendResult(SendOutcome.RETRY, reason=result.reason)
+            await self._session.execute(
+                update(Live)
+                .where(Live.live_uuid == live)
+                .values(status=LiveStatus.FAILED.value, error=result.reason)
+            )
+            await self._session.commit()
+            await adapter.fail_live(credential, str(live))
+        return await adapter.send(credential, chat.target(), content)
 
     async def _open(self, bot: Bot | None) -> tuple[Bot, Credential] | SendResult:
         if bot is None:
@@ -381,6 +451,7 @@ class OutboundService:
 
     async def _deliver_notice(self, send: Send) -> None:
         send_uuid, message, text = send.send_uuid, send.message_uuid, send.body or ""
+        button, headed = _button(send), send.part == 0
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == send.bot_uuid))
         title = await self._session.scalar(
             select(Outbound.title).where(Outbound.message_uuid == message)
@@ -418,7 +489,9 @@ class OutboundService:
             await self._finish(send_uuid, result, bot, sealed)
             return
         peers = {p.external_id: p for p in people if p.external_id is not None}
-        result = await adapter.notify(credential, list(peers), title or "", text)
+        result = await adapter.notify(
+            credential, list(peers), Content(title or "", text, button, headed)
+        )
         for peer, reason in result.missed.items():
             peers[peer].error = reason
         await self._finder.forget(usable.bot_uuid, [peers[p].uid for p in result.missed])
@@ -450,9 +523,7 @@ class OutboundService:
         parts = await self._session.scalars(
             select(Send).where(Send.message_uuid == send.message_uuid, Send.batch == send.batch)
         )
-        rows = _pieces(
-            send.message_uuid, send.bot_uuid, batch, [(s.part, s.body or "") for s in parts]
-        )
+        rows = _sends(send.message_uuid, send.bot_uuid, batch, [_piece(s) for s in parts])
         for row in rows:
             row.attempts, row.next_try_at = send.attempts, retry_at(send.attempts)
             self._session.add(row)
@@ -481,20 +552,41 @@ class OutboundService:
         )
 
 
-def _pieces(
-    message: UUID, bot_uuid: UUID, batch: int, pieces: Iterable[tuple[int, str]]
-) -> list[Send]:
+def _close(live: Live) -> None:
+    match live.status:
+        case LiveStatus.OPEN:
+            live.status = LiveStatus.CLOSED.value
+        case LiveStatus.NEW:
+            live.status, live.error = LiveStatus.FAILED.value, "卡片未创建成功"
+
+
+def _cut(text: str, limit: int, button: Button | None) -> list[_Piece]:
+    texts = split_text(text, limit)
+    last = {"text": button.text, "url": button.url} if button is not None else None
+    return [_Piece(n, body, last if n == len(texts) - 1 else None) for n, body in enumerate(texts)]
+
+
+def _piece(send: Send) -> _Piece:
+    return _Piece(send.part, send.body or "", send.button)
+
+
+def _button(send: Send) -> Button | None:
+    return Button(**send.button) if send.button is not None else None
+
+
+def _sends(message: UUID, bot_uuid: UUID, batch: int, pieces: Iterable[_Piece]) -> list[Send]:
     return [
         Send(
             message_uuid=message,
             bot_uuid=bot_uuid,
             batch=batch,
             order_key=f"{message}:{batch}",
-            part=n,
-            body=piece,
+            part=p.part,
+            body=p.body,
+            button=p.button,
             status=SendStatus.QUEUED.value,
         )
-        for n, piece in pieces
+        for p in pieces
     ]
 
 

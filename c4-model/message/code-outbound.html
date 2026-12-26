@@ -116,6 +116,14 @@
         [
           "+",
           "text"
+        ],
+        [
+          "+",
+          "button"
+        ],
+        [
+          "+",
+          "live"
         ]
       ]
     },
@@ -220,6 +228,10 @@
         [
           "+",
           "text"
+        ],
+        [
+          "+",
+          "button"
         ]
       ]
     },
@@ -229,7 +241,7 @@
       "name": "Recipient",
       "at": [
         -4.2,
-        1.6
+        0.6
       ],
       "stereotype": "实体",
       "source": "outbound/model.py",
@@ -353,7 +365,7 @@
         ],
         [
           "+",
-          "send(credential, target, title, text)"
+          "send(credential, target, content)"
         ],
         [
           "+",
@@ -361,11 +373,97 @@
         ],
         [
           "+",
-          "notify(credential, peers, title, text)"
+          "notify(credential, peers, content)"
+        ],
+        [
+          "+",
+          "live_wait_s(options)"
+        ],
+        [
+          "+",
+          "open_live(credential, options, target, key)"
+        ],
+        [
+          "+",
+          "write_live(credential, key, text)"
+        ],
+        [
+          "+",
+          "close_live(credential, key, content)"
+        ],
+        [
+          "+",
+          "fail_live(credential, key)"
         ],
         [
           "+",
           "aclose()"
+        ]
+      ]
+    },
+    {
+      "id": "lm",
+      "kind": "class",
+      "name": "LiveMessages",
+      "at": [
+        0,
+        5.0
+      ],
+      "stereotype": "应用服务",
+      "source": "outbound/live.py",
+      "responsibility": "【边写边更新】第一次交时创建卡片，之后按渠道给的间隔更新全文；渠道限速就让调用方慢一点，被拒绝就标失败。",
+      "methods": [
+        [
+          "+",
+          "write(system, client_id, chat_uuid, text)"
+        ]
+      ]
+    },
+    {
+      "id": "lv",
+      "kind": "class",
+      "name": "Live",
+      "at": [
+        -4.2,
+        3.2
+      ],
+      "stereotype": "表 msg_live",
+      "source": "outbound/model.py",
+      "responsibility": "一条正在流式输出的消息；发正式消息时收尾。",
+      "attributes": [
+        [
+          "+",
+          "id"
+        ]
+      ]
+    },
+    {
+      "id": "ls",
+      "kind": "enum",
+      "name": "LiveStatus",
+      "at": [
+        -4.2,
+        5.0
+      ],
+      "stereotype": "枚举",
+      "source": "outbound/model.py",
+      "responsibility": "正在流式输出的状态。",
+      "attributes": [
+        [
+          "+",
+          "new"
+        ],
+        [
+          "+",
+          "open"
+        ],
+        [
+          "+",
+          "closed"
+        ],
+        [
+          "+",
+          "failed"
         ]
       ]
     }
@@ -436,6 +534,30 @@
       "to": "ad",
       "type": "uses",
       "description": "发"
+    },
+    {
+      "from": "lm",
+      "to": "lv",
+      "type": "uses",
+      "description": "记下状态"
+    },
+    {
+      "from": "lv",
+      "to": "ls",
+      "type": "uses",
+      "description": "状态"
+    },
+    {
+      "from": "lm",
+      "to": "ad",
+      "type": "uses",
+      "description": "创建、更新卡片"
+    },
+    {
+      "from": "o",
+      "to": "lv",
+      "type": "uses",
+      "description": "收尾哪一条"
     }
   ],
   "capabilities": [
@@ -480,6 +602,12 @@
       "entry": "OutboundService.deliver",
       "callers": "Pump",
       "description": "发请求时不占数据库连接"
+    },
+    {
+      "name": "流式输出",
+      "entry": "PUT /v1/messages/live",
+      "callers": "Agent 平台",
+      "description": "每次交到目前为止的全文，返回还要不要继续交、过多久再交。写完用 POST /v1/messages 发全文并带上 live，由发送收尾。"
     }
   ],
   "decisions": [
@@ -498,6 +626,14 @@
     {
       "decision": "只能发给自己的机器人的会话",
       "reason": "按会话查机器人归谁，不是自己的回「没有这个会话」。"
+    },
+    {
+      "decision": "更新可以丢，收尾不能丢",
+      "reason": "更新每次都是全文，漏一次下一次补上；正式消息先存后发，收尾重试 3 次不成就改发普通消息，回答一定能到。"
+    },
+    {
+      "decision": "更新间隔由消息服务给",
+      "reason": "限速和额度是渠道的规矩，调用方不用知道。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键（uuid7），接口、日志和表间引用都用它。每张表都带企业，按当前企业自动过滤。表间不建外键约束，引用别的领域的表只写说明。",
@@ -548,6 +684,12 @@
           "name": "title",
           "type": "text",
           "description": "标题"
+        },
+        {
+          "name": "live_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "要收尾的那条流式输出；没有就是普通发送"
         },
         {
           "name": "tenant_uuid",
@@ -648,6 +790,12 @@
           "type": "text",
           "nullable": true,
           "description": "内容，过了保留天数清空"
+        },
+        {
+          "name": "button",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "底部的链接按钮：文字和地址；拆成几条时只在最后一条"
         },
         {
           "name": "external_id",
@@ -754,7 +902,7 @@
       "description": "通知发给谁（Recipient）。",
       "at": [
         0,
-        1.4
+        1.8
       ],
       "columns": [
         {
@@ -837,7 +985,7 @@
       "description": "按手机号找人的结果（Match），只用来发通知。",
       "at": [
         1.6,
-        2.4
+        2.8
       ],
       "columns": [
         {
@@ -910,6 +1058,94 @@
           "name": "uq_msg_match_match_uuid",
           "columns": [
             "match_uuid"
+          ],
+          "unique": true,
+          "description": "逻辑主键"
+        }
+      ]
+    },
+    {
+      "name": "msg_live",
+      "description": "正在流式输出的消息（Live）。",
+      "at": [
+        0,
+        3.4
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "key": "PK",
+          "description": "库内主键"
+        },
+        {
+          "name": "live_uuid",
+          "type": "uuid",
+          "key": "UK",
+          "description": "编号，也是钉钉卡片的编号"
+        },
+        {
+          "name": "system",
+          "type": "varchar(64)",
+          "description": "谁交来的"
+        },
+        {
+          "name": "client_id",
+          "type": "varchar(200)",
+          "description": "对方给的编号"
+        },
+        {
+          "name": "bot_uuid",
+          "type": "uuid",
+          "description": "用哪个机器人"
+        },
+        {
+          "name": "chat_uuid",
+          "type": "uuid",
+          "description": "发到哪个会话"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)",
+          "description": "new 还没创建卡片、open 输出中、closed 已交正式消息、failed 改发普通消息"
+        },
+        {
+          "name": "error",
+          "type": "text",
+          "nullable": true,
+          "description": "失败的原因"
+        },
+        {
+          "name": "tenant_uuid",
+          "type": "uuid",
+          "description": "所属企业，写入时自动填，查询自动按它过滤"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "description": "记下的时间"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "description": "每次保存时刷新"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "uk_msg_live_client",
+          "columns": [
+            "tenant_uuid",
+            "system",
+            "client_id"
+          ],
+          "unique": true,
+          "description": "同一个编号只有一条"
+        },
+        {
+          "name": "uq_msg_live_live_uuid",
+          "columns": [
+            "live_uuid"
           ],
           "unique": true,
           "description": "逻辑主键"

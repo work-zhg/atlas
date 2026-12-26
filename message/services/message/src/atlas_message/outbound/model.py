@@ -8,12 +8,13 @@ from atlas_base import uuid7
 from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import CheckConstraint, Index, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
 from ..db.queue import Queued
 
-__all__ = ["Match", "Miss", "Outbound", "Recipient", "Send", "SendStatus"]
+__all__ = ["Live", "LiveStatus", "Match", "Miss", "Outbound", "Recipient", "Send", "SendStatus"]
 
 
 class SendStatus(StrEnum):
@@ -22,6 +23,13 @@ class SendStatus(StrEnum):
     SENT = "sent"
     FAILED = "failed"
     UNKNOWN = "unknown"
+
+
+class LiveStatus(StrEnum):
+    NEW = "new"
+    OPEN = "open"
+    CLOSED = "closed"
+    FAILED = "failed"
 
 
 class Miss(StrEnum):
@@ -45,6 +53,7 @@ class Outbound(TenantOwned, Timestamps, Base):
     bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     chat_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    live_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
 
 
 class Send(Queued, TenantOwned, Timestamps, Base):
@@ -67,8 +76,26 @@ class Send(Queued, TenantOwned, Timestamps, Base):
     batch: Mapped[int | None] = mapped_column(Integer, nullable=True)
     part: Mapped[int] = mapped_column(Integer, nullable=False)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    button: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Live(TenantOwned, Timestamps, Base):
+    __tablename__ = "msg_live"
+    __table_args__ = (
+        Index("uk_msg_live_client", "tenant_uuid", "system", "client_id", unique=True),
+        CheckConstraint("status IN ('new','open','closed','failed')", name="status_enum"),
+    )
+
+    id: Mapped[int] = pk()
+    live_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
+    system: Mapped[str] = mapped_column(String(64), nullable=False)
+    client_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    bot_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    chat_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Recipient(TenantOwned, Timestamps, Base):

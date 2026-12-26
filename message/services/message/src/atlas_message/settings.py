@@ -101,6 +101,13 @@ class MessageSettings(ServiceSettings):
         ge=200,
         description="钉钉一条消息最多多少个字，更长的按段落拆成几条",
     )
+    dingtalk_stream_interval_s: float = param(
+        2.0,
+        name="dingtalk.stream_interval_s",
+        ge=0.5,
+        le=30,
+        description="AI 卡片多久更新一次（秒）：每次更新调一次钉钉接口，可能计入企业每月的调用额度",
+    )
     match_hours: int = param(
         24,
         name="match.keep_hours",

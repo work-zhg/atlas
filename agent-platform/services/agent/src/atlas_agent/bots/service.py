@@ -56,7 +56,12 @@ class AgentBots:
         return items, LEVEL_RANK[level] >= LEVEL_RANK["OWNER"]
 
     async def add(
-        self, principal: Principal, agent_id: UUID, channel: str, credential: Mapping[str, str]
+        self,
+        principal: Principal,
+        agent_id: UUID,
+        channel: str,
+        credential: Mapping[str, str],
+        options: Mapping[str, str],
     ) -> None:
         agent = await self._owned(principal, agent_id)
         row = AgentBot(
@@ -71,7 +76,7 @@ class AgentBots:
         await self._session.commit()
         try:
             await self._client.create_bot(
-                row.bot_uuid, channel=channel, name=name, credential=credential
+                row.bot_uuid, channel=channel, name=name, credential=credential, options=options
             )
         except Exception:
             await self._client.delete_bot(row.bot_uuid)
@@ -86,6 +91,12 @@ class AgentBots:
         await self._client.replace_credential(
             (await self._bot(agent_id, channel)).bot_uuid, credential
         )
+
+    async def set_options(
+        self, principal: Principal, agent_id: UUID, channel: str, options: Mapping[str, str]
+    ) -> None:
+        await self._owned(principal, agent_id)
+        await self._client.set_options((await self._bot(agent_id, channel)).bot_uuid, options)
 
     async def remove(self, principal: Principal, agent_id: UUID, channel: str) -> None:
         await self._owned(principal, agent_id)

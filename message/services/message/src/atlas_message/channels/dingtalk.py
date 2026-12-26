@@ -13,21 +13,24 @@ from urllib.parse import quote_plus
 
 import httpx
 import websockets
+from atlas_base import uuid7
 from atlas_servicekit import observed_transport
 
 from .base import (
     ChannelUnavailable,
     ChatKind,
+    Content,
     Credential,
     CredentialRejected,
     InboundContent,
     LookupRefused,
+    Options,
     RawMessage,
     SendOutcome,
     SendResult,
     Target,
 )
-from .spec import ChannelSpec, CredentialField
+from .spec import ChannelSpec, CredentialField, OptionField
 
 __all__ = ["DingTalkAdapter"]
 
@@ -44,6 +47,10 @@ _TOKEN_MARGIN_S = 300
 _PING_EVERY_S = 30
 _STATUS_OK = 200
 _STATUS_FAILED = 500
+_THROTTLED = ("throttling", "qps")
+_TEMPLATE = "card_template"
+_CONTENT = "content"
+_PROCESSING, _FAILED = "1", "5"
 
 
 @dataclass
@@ -57,6 +64,7 @@ class DingTalkAdapter:
         self,
         *,
         text_limit: Callable[[], int],
+        live_interval_s: Callable[[], float] = lambda: 2.0,
         timeout_s: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
         connect: Callable[..., Any] = websockets.connect,
@@ -65,6 +73,7 @@ class DingTalkAdapter:
             base_url=_API, timeout=timeout_s, transport=observed_transport("dingtalk", transport)
         )
         self._connect = connect
+        self._live_interval = live_interval_s
         self._tokens: dict[str, _Token] = {}
         self._spec = ChannelSpec(
             code="dingtalk",
@@ -82,6 +91,15 @@ class DingTalkAdapter:
             ),
             text_limit=text_limit,
             notify_batch=_NOTIFY_BATCH,
+            options=(
+                OptionField(
+                    _TEMPLATE,
+                    "AI 卡片模板 ID",
+                    "填写后，回答以 AI 卡片流式输出。模板在钉钉卡片平台创建并发布，"
+                    f"流式组件绑定的变量名为 {_CONTENT}；应用需开通「互动卡片实例写权限」"
+                    "和「AI 卡片流式更新权限」。每次更新计一次接口调用",
+                ),
+            ),
         )
 
     @property
@@ -207,27 +225,24 @@ class DingTalkAdapter:
             skipped=tuple(dict.fromkeys(skipped)),
         )
 
-    async def send(
-        self, credential: Credential, target: Target, title: str, text: str
-    ) -> SendResult:
+    async def send(self, credential: Credential, target: Target, content: Content) -> SendResult:
         if target.kind == "group":
             r = await self._post(
                 credential,
                 "/v1.0/robot/groupMessages/send",
                 {"openConversationId": target.conversation},
-                title,
-                text,
+                content,
             )
             return r if isinstance(r, SendResult) else _sent(r)
         if target.peer is None:
             return SendResult(SendOutcome.REJECTED, reason="不知道对方在钉钉里的编号")
-        return await self.notify(credential, [target.peer], title, text)
+        return await self.notify(credential, [target.peer], content)
 
     async def notify(
-        self, credential: Credential, peers: Sequence[str], title: str, text: str
+        self, credential: Credential, peers: Sequence[str], content: Content
     ) -> SendResult:
         r = await self._post(
-            credential, "/v1.0/robot/oToMessages/batchSend", {"userIds": list(peers)}, title, text
+            credential, "/v1.0/robot/oToMessages/batchSend", {"userIds": list(peers)}, content
         )
         if isinstance(r, SendResult):
             return r
@@ -270,7 +285,23 @@ class DingTalkAdapter:
         )
 
     async def _post(
-        self, credential: Credential, path: str, to: dict[str, Any], title: str, text: str
+        self, credential: Credential, path: str, to: dict[str, Any], content: Content
+    ) -> httpx.Response | SendResult:
+        key, param = _message(content)
+        return await self._call(
+            credential,
+            "POST",
+            path,
+            {
+                "robotCode": credential["client_id"],
+                "msgKey": key,
+                "msgParam": json.dumps(param, ensure_ascii=False),
+                **to,
+            },
+        )
+
+    async def _call(
+        self, credential: Credential, method: str, path: str, body: dict[str, Any]
     ) -> httpx.Response | SendResult:
         try:
             token = await self._token(credential)
@@ -278,15 +309,9 @@ class DingTalkAdapter:
             return SendResult(SendOutcome.REJECTED, reason=str(exc), credential_bad=True)
         except ChannelUnavailable as exc:
             return SendResult(SendOutcome.RETRY, reason=str(exc))
-        body = {
-            "robotCode": credential["client_id"],
-            "msgKey": "sampleMarkdown",
-            "msgParam": json.dumps({"title": title, "text": text}, ensure_ascii=False),
-            **to,
-        }
         try:
-            r = await self._http.post(
-                path, json=body, headers={"x-acs-dingtalk-access-token": token}
+            r = await self._http.request(
+                method, path, json=body, headers={"x-acs-dingtalk-access-token": token}
             )
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             return SendResult(SendOutcome.RETRY, reason="连不上钉钉")
@@ -299,12 +324,94 @@ class DingTalkAdapter:
             return SendResult(SendOutcome.UNKNOWN, reason=f"钉钉返回 {r.status_code}")
         if r.status_code >= 400:
             code, message = _error(r)
-            throttled = r.status_code == 429 or "throttling" in code.lower()
+            throttled = r.status_code == 429 or any(w in code.lower() for w in _THROTTLED)
             return SendResult(
                 SendOutcome.RETRY if throttled else SendOutcome.REJECTED,
                 reason=f"钉钉：{message}",
             )
         return r
+
+    def live_wait_s(self, options: Options) -> float | None:
+        return self._live_interval() if options.get(_TEMPLATE) else None
+
+    async def open_live(
+        self, credential: Credential, options: Options, target: Target, key: str
+    ) -> SendResult:
+        body: dict[str, Any] = {
+            "cardTemplateId": options[_TEMPLATE],
+            "outTrackId": key,
+            "cardData": {"cardParamMap": {_CONTENT: "", "flowStatus": _PROCESSING}},
+            "callbackType": "STREAM",
+            "imGroupOpenSpaceModel": {"supportForward": True},
+            "imRobotOpenSpaceModel": {"supportForward": True},
+            "userIdType": 1,
+        }
+        if target.kind == "group":
+            body["openSpaceId"] = f"dtv1.card//IM_GROUP.{target.conversation}"
+            body["imGroupOpenDeliverModel"] = {"robotCode": credential["client_id"]}
+        elif target.peer is None:
+            return SendResult(SendOutcome.REJECTED, reason="不知道对方在钉钉里的编号")
+        else:
+            body["openSpaceId"] = f"dtv1.card//IM_ROBOT.{target.peer}"
+            body["imRobotOpenDeliverModel"] = {"spaceType": "IM_ROBOT"}
+        r = await self._call(credential, "POST", "/v1.0/card/instances/createAndDeliver", body)
+        if isinstance(r, SendResult):
+            return r
+        refused = _refusal(r)
+        if refused is not None:
+            return SendResult(SendOutcome.REJECTED, reason=f"钉钉没有投放卡片：{refused}")
+        return SendResult(SendOutcome.SENT, external_id=key)
+
+    async def write_live(self, credential: Credential, key: str, text: str) -> SendResult:
+        return await self._stream(credential, key, text, done=False)
+
+    async def close_live(self, credential: Credential, key: str, content: Content) -> SendResult:
+        text = content.text
+        if content.button is not None:
+            text = f"{text}\n\n[{content.button.text}]({content.button.url})"
+        return await self._stream(credential, key, text, done=True)
+
+    async def fail_live(self, credential: Credential, key: str) -> None:
+        body = {"outTrackId": key, "cardData": {"cardParamMap": {"flowStatus": _FAILED}}}
+        r = await self._call(credential, "PUT", "/v1.0/card/instances", body)
+        if isinstance(r, SendResult):
+            logger.warning("卡片没能标成失败：%s", r.reason)
+
+    async def _stream(
+        self, credential: Credential, key: str, text: str, *, done: bool
+    ) -> SendResult:
+        body = {
+            "outTrackId": key,
+            "guid": uuid7().hex,
+            "key": _CONTENT,
+            "content": text,
+            "isFull": True,
+            "isFinalize": done,
+            "isError": False,
+        }
+        r = await self._call(credential, "PUT", "/v1.0/card/streaming", body)
+        return r if isinstance(r, SendResult) else SendResult(SendOutcome.SENT, external_id=key)
+
+
+def _message(content: Content) -> tuple[str, dict[str, str]]:
+    text = f"### {content.title}\n\n{content.text}" if content.headed else content.text
+    said = {"title": content.title, "text": text}
+    if content.button is None:
+        return "sampleMarkdown", said
+    return "sampleActionCard", {
+        **said,
+        "singleTitle": content.button.text,
+        "singleURL": content.button.url,
+    }
+
+
+def _refusal(r: httpx.Response) -> str | None:
+    result = _json(r).get("result")
+    spaces = result.get("deliverResults") if isinstance(result, dict) else None
+    for space in spaces or ():
+        if space.get("success") is False:
+            return str(space.get("errorMsg") or "没有说明原因")[:200]
+    return None
 
 
 def _sent(r: httpx.Response, missed: dict[str, str] | None = None) -> SendResult:

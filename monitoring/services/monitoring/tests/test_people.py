@@ -6,6 +6,7 @@ from typing import Any
 
 import mock_pg
 import pytest
+from atlas_monitoring.configs import split_link
 from atlas_monitoring.errors import Conflict, Invalid
 from atlas_monitoring.notify import (
     Channel,
@@ -54,6 +55,7 @@ async def test_alert_reaches_the_people_on_duty(world: World, sender: ChannelSen
     assert notice["bot_id"] in world.message.bots
     assert notice["title"] == "【严重】企业本月模型费用偏高"
     assert "企业甲" in notice["text"]
+    assert notice["button"] is None
 
 
 async def test_who_was_not_reached_is_named(world: World, sender: ChannelSender) -> None:
@@ -151,3 +153,10 @@ async def test_not_connected_hides_people(ops: Ops, world: World) -> None:
     assert await ops("GET", "/messengers") == {"open": False, "data": []}
     r = await ops("PUT", "/messengers/dingtalk", {"credential": SECRET}, status=409)
     assert r["code"] == "MESSAGE_CLOSED"
+
+
+def test_the_link_becomes_a_button() -> None:
+    body = "企业甲：费用 9\n查看：https://atlas.example.com/ops/alerts"
+    assert split_link(body) == ("企业甲：费用 9", "https://atlas.example.com/ops/alerts")
+    assert split_link("企业甲：费用 9") == ("企业甲：费用 9", "")
+    assert split_link("查看：没有地址") == ("查看：没有地址", "")

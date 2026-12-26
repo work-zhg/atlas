@@ -53,11 +53,15 @@
         ],
         [
           "+",
-          "add(principal, agent_id, channel, credential)"
+          "add(principal, agent_id, channel, credential, options)"
         ],
         [
           "+",
           "replace_credential(principal, agent_id, channel, credential)"
+        ],
+        [
+          "+",
+          "set_options(principal, agent_id, channel, options)"
         ],
         [
           "+",
@@ -111,7 +115,7 @@
         ],
         [
           "+",
-          "create_bot(bot, channel, name, credential)"
+          "create_bot(bot, channel, name, credential, options)"
         ],
         [
           "+",
@@ -123,15 +127,23 @@
         ],
         [
           "+",
+          "set_options(bot, options)"
+        ],
+        [
+          "+",
           "delete_bot(bot)"
         ],
         [
           "+",
-          "send(chat, message_id, title, text)"
+          "write_live(chat, key, text)"
         ],
         [
           "+",
-          "notify(notice, bot, uid, title, text)"
+          "send(chat, message_id, title, text, button, live)"
+        ],
+        [
+          "+",
+          "notify(notice, bot, uid, title, text, button)"
         ]
       ]
     },
@@ -249,6 +261,28 @@
       ],
       "external": true,
       "source": "services/run_service.py"
+    },
+    {
+      "id": "lt",
+      "kind": "class",
+      "name": "LiveText",
+      "at": [
+        2.2,
+        4.4
+      ],
+      "stereotype": "组件",
+      "source": "bots/live.py",
+      "responsibility": "【读到哪了】从会话事件流接着上次的位置读，拼出这一轮到目前为止的回答；位置和文字存在 Redis。",
+      "methods": [
+        [
+          "+",
+          "read(thread_id, run_id)"
+        ],
+        [
+          "+",
+          "forget(run_id)"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -305,6 +339,12 @@
       "to": "cli",
       "type": "uses",
       "description": "发回答"
+    },
+    {
+      "from": "con",
+      "to": "lt",
+      "type": "uses",
+      "description": "回答到哪了"
     }
   ],
   "capabilities": [
@@ -343,6 +383,10 @@
     {
       "decision": "收件表处理完留 3 天",
       "reason": "给去重用：消息服务会重送。"
+    },
+    {
+      "decision": "流式输出由会话这一步定时交，不另起任务",
+      "reason": "换实例接管、重启以后从记下的位置接着读；Redis 丢了就从头拼一遍。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内用；xxx_uuid 是逻辑主键（uuid7），接口、日志和表间引用都用它。每张表都带企业，按当前企业自动过滤。表间不建外键约束，引用别的领域的表只写说明。",
@@ -494,6 +538,12 @@
           "name": "told",
           "type": "jsonb",
           "description": "这一轮已经说过哪些提示"
+        },
+        {
+          "name": "live",
+          "type": "jsonb",
+          "nullable": true,
+          "description": "正在流式输出的那条：编号、第几条、已交多少字；没有时为空"
         },
         {
           "name": "last_at",

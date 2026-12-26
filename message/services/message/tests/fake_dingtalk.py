@@ -59,6 +59,9 @@ class FakeDingTalk:
         self.invalid: set[str] = set()
         self.asked: list[str] = []
         self.lookup: dict[str, Any] | Exception | None = None
+        self.cards: dict[str, dict[str, Any]] = {}
+        self.card_answers: list[httpx.Response | Exception] = []
+        self.undelivered = ""
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._handle)
@@ -98,6 +101,8 @@ class FakeDingTalk:
                 return httpx.Response(200, json={"errcode": 60121, "errmsg": "找不到该用户"})
             return httpx.Response(200, json={"errcode": 0, "result": {"userid": staff}})
         assert request.headers["x-acs-dingtalk-access-token"] == "demo_token"
+        if path.startswith("/v1.0/card/"):
+            return self._card(path, body)
         if self.answers:
             answer = self.answers.pop(0)
             if isinstance(answer, Exception):
@@ -111,6 +116,28 @@ class FakeDingTalk:
                 "invalidStaffIdList": sorted(self.invalid & set(body.get("userIds") or ())),
             },
         )
+
+    def _card(self, path: str, body: dict[str, Any]) -> httpx.Response:
+        if self.card_answers:
+            answer = self.card_answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        key = body["outTrackId"]
+        if path.endswith("/createAndDeliver"):
+            said = {"success": not self.undelivered, "errorMsg": self.undelivered}
+            if not self.undelivered:
+                self.cards[key] = {"made": body, "texts": [], "state": "processing"}
+            return httpx.Response(200, json={"success": True, "result": {"deliverResults": [said]}})
+        card = self.cards[key]
+        if path.endswith("/streaming"):
+            assert (body["key"], body["isFull"]) == ("content", True)
+            card["texts"].append(body["content"])
+            card["state"] = "done" if body["isFinalize"] else "typing"
+        else:
+            assert body["cardData"]["cardParamMap"] == {"flowStatus": "5"}
+            card["state"] = "failed"
+        return httpx.Response(200, json={"success": True, "result": True})
 
     def texts(self) -> list[str]:
         return [json.loads(body["msgParam"])["text"] for _, body in self.sent]

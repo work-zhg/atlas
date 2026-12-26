@@ -18,7 +18,7 @@ from ..channels import ChannelRegistry, RawMessage
 from ..delivery import Delivery, DeliveryStatus
 from ..errors import NotFound
 from ..inbound import Chat, Inbound, InboundStatus
-from ..outbound import OWN, Outbound, Recipient, Send, SendStatus
+from ..outbound import OWN, Live, LiveStatus, Outbound, Recipient, Send, SendStatus
 
 __all__ = [
     "Direction",
@@ -388,6 +388,15 @@ class RecordService:
             steps.append(Step(f"已匹配 {len(placed)} 人的渠道账号"))
         if missing:
             steps.append(Step(f"{len(missing)} 人未匹配到渠道账号", ok=False))
+        live = await self._session.scalar(
+            select(Live)
+            .join(Outbound, Outbound.live_uuid == Live.live_uuid)
+            .where(Outbound.message_uuid == r.record_uuid)
+        )
+        if live is not None and live.status == LiveStatus.FAILED:
+            steps.append(Step("流式输出失败，已改为普通消息", ok=False, note=live.error))
+        elif live is not None:
+            steps.append(Step("已流式输出"))
         steps += _outcomes(sends, unplaced=bool(people) and not placed)
         names = await self._access.names({p.uid for p in people})
         by_batch: dict[int | None, Send] = {}

@@ -88,6 +88,7 @@ class BotService:
         name: str,
         fields: Mapping[str, str],
         by: str,
+        options: Mapping[str, str] | None = None,
         bot_uuid: UUID | None = None,
     ) -> Bot:
         adapter = self._channels.get(channel)
@@ -100,6 +101,7 @@ class BotService:
             external_id=adapter.external_id(credential),
             credential_kms=await self._vault.seal(credential),
             status=BotStatus.READY.value,
+            options=_chosen(adapter, options or {}),
             created_by=by,
         )
         try:
@@ -126,6 +128,11 @@ class BotService:
         if bot.status == BotStatus.INVALID:
             await self._move(bot, BotStatus.READY, None)
         self._notices.after_commit(self._session, BOTS_CHANGED)
+        return bot
+
+    async def set_options(self, bot_uuid: UUID, options: Mapping[str, str], *, system: str) -> Bot:
+        bot = await self.get(bot_uuid, system=system)
+        bot.options = _chosen(self._channels.get(bot.channel), options)
         return bot
 
     async def disable(self, bot: Bot, reason: str) -> None:
@@ -182,3 +189,8 @@ class BotService:
                 public=True,
             ) from exc
         return credential
+
+
+def _chosen(adapter: ChannelAdapter, options: Mapping[str, str]) -> dict[str, str]:
+    given = {o.code: str(options.get(o.code) or "").strip() for o in adapter.spec.options}
+    return {code: value for code, value in given.items() if value}

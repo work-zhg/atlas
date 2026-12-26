@@ -127,7 +127,9 @@ class World:
     def as_person(self, uid: str = UID) -> dict[str, str]:
         return {"X-Caller-App": "gateway", "X-Tenant-Id": str(TENANT), "X-Uid": uid}
 
-    async def add_bot(self, app: str = "demo_app", **kw: Any) -> str:
+    async def add_bot(
+        self, app: str = "demo_app", options: dict[str, str] | None = None, **kw: Any
+    ) -> str:
         r = await self.http.post(
             "/v1/bots",
             headers=self.as_system(**kw),
@@ -135,6 +137,7 @@ class World:
                 "channel": "dingtalk",
                 "name": "报销助手",
                 "credential": {"client_id": app, "client_secret": self.ding.apps[app]},
+                "options": options or {},
             },
         )
         assert r.status_code == 201, r.text

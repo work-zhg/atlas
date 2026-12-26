@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, update
 
 from .delivery import Delivery
 from .inbound import Inbound, InboundStatus
-from .outbound import Match, Outbound, Recipient, Send, SendStatus
+from .outbound import Live, Match, Outbound, Recipient, Send, SendStatus
 from .settings import MessageSettings
 
 __all__ = ["CleanupJob"]
@@ -78,9 +78,9 @@ class CleanupJob(Job):
                     "清空发出的正文",
                     update(Send)
                     .where(Send.created_at < content, Send.body.is_not(None))
-                    .values(body=None),
+                    .values(body=None, button=None),
                 )
-                for model in (Recipient, Send, Outbound, Delivery, Inbound, Match):
+                for model in (Recipient, Send, Outbound, Live, Delivery, Inbound, Match):
                     old = select(model.id).where(model.created_at < record).limit(BATCH)
                     await run(f"删除 {model.__tablename__}", delete(model).where(model.id.in_(old)))
         if done:

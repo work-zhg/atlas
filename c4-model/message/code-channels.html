@@ -95,7 +95,7 @@
         ],
         [
           "+",
-          "send(credential, target, title, text)"
+          "send(credential, target, content)"
         ],
         [
           "+",
@@ -103,7 +103,27 @@
         ],
         [
           "+",
-          "notify(credential, peers, title, text)"
+          "notify(credential, peers, content)"
+        ],
+        [
+          "+",
+          "live_wait_s(options)"
+        ],
+        [
+          "+",
+          "open_live(credential, options, target, key)"
+        ],
+        [
+          "+",
+          "write_live(credential, key, text)"
+        ],
+        [
+          "+",
+          "close_live(credential, key, content)"
+        ],
+        [
+          "+",
+          "fail_live(credential, key)"
         ],
         [
           "+",
@@ -146,6 +166,10 @@
         [
           "+",
           "notify_batch"
+        ],
+        [
+          "+",
+          "options"
         ]
       ]
     },
@@ -213,15 +237,35 @@
         ],
         [
           "+",
-          "send(credential, target, title, text)"
+          "send(credential, target, content)"
         ],
         [
           "+",
-          "notify(credential, peers, title, text)"
+          "notify(credential, peers, content)"
         ],
         [
           "+",
           "find(credential, phone)"
+        ],
+        [
+          "+",
+          "live_wait_s(options)"
+        ],
+        [
+          "+",
+          "open_live(credential, options, target, key)"
+        ],
+        [
+          "+",
+          "write_live(credential, key, text)"
+        ],
+        [
+          "+",
+          "close_live(credential, key, content)"
+        ],
+        [
+          "+",
+          "fail_live(credential, key)"
         ]
       ]
     },
@@ -356,6 +400,62 @@
           "missed"
         ]
       ]
+    },
+    {
+      "id": "ct",
+      "kind": "class",
+      "name": "Content",
+      "at": [
+        -2.2,
+        6
+      ],
+      "stereotype": "值对象",
+      "source": "channels/base.py",
+      "responsibility": "要发的内容：标题、正文、按钮。标题要不要显示在正文上面由发送决定。",
+      "attributes": [
+        [
+          "+",
+          "title"
+        ],
+        [
+          "+",
+          "text"
+        ],
+        [
+          "+",
+          "button"
+        ],
+        [
+          "+",
+          "headed"
+        ]
+      ]
+    },
+    {
+      "id": "opt",
+      "kind": "class",
+      "name": "OptionField",
+      "at": [
+        4.4,
+        1.4
+      ],
+      "stereotype": "值对象",
+      "source": "channels/spec.py",
+      "responsibility": "机器人的可选设置，例如钉钉的 AI 卡片模板。",
+      "attributes": [
+        [
+          "+",
+          "code"
+        ],
+        [
+          "+",
+          "label"
+        ],
+        [
+          "+",
+          "hint"
+        ]
+      ]
     }
   ],
   "relationships": [
@@ -405,6 +505,18 @@
       "to": "res",
       "type": "uses",
       "description": "翻译成"
+    },
+    {
+      "from": "dd",
+      "to": "ct",
+      "type": "uses",
+      "description": "发送"
+    },
+    {
+      "from": "spec",
+      "to": "opt",
+      "type": "uses",
+      "description": "可选设置"
     }
   ],
   "capabilities": [
@@ -445,6 +557,10 @@
     {
       "decision": "没等到答复不当成失败",
       "reason": "请求已经发出去了，可能到了；盲目重发会收到两遍。"
+    },
+    {
+      "decision": "流式输出是渠道的可选能力",
+      "reason": "live_wait_s 返回空就是不支持；调用方收到「不用再交」，写完发一条普通消息。"
     }
   ]
 }

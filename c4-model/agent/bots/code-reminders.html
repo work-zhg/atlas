@@ -223,7 +223,7 @@
         ],
         [
           "+",
-          "create_bot(bot, channel, name, credential)"
+          "create_bot(bot, channel, name, credential, options)"
         ],
         [
           "+",
@@ -235,15 +235,23 @@
         ],
         [
           "+",
+          "set_options(bot, options)"
+        ],
+        [
+          "+",
           "delete_bot(bot)"
         ],
         [
           "+",
-          "send(chat, message_id, title, text)"
+          "write_live(chat, key, text)"
         ],
         [
           "+",
-          "notify(notice, bot, uid, title, text)"
+          "send(chat, message_id, title, text, button, live)"
+        ],
+        [
+          "+",
+          "notify(notice, bot, uid, title, text, button)"
         ]
       ]
     }

@@ -11,7 +11,7 @@ from .definition import (
     Value,
     routes_for,
 )
-from .message import Firing, Message, compose
+from .message import Firing, Message, compose, split_link
 from .model import Config, ConfigState, ConfigVersion
 from .service import ConfigService, Preview, RulePreview
 
@@ -37,4 +37,5 @@ __all__ = [
     "compose",
     "condition_text",
     "routes_for",
+    "split_link",
 ]

@@ -24,13 +24,21 @@ from ..domain.run_executor import RunExecutor
 from ..errors import Conflict, ThreadLocked
 from ..memory import MemoryRuntime
 from ..outbound import CallIdentity, use_identity
-from ..redisx import get_redis_component, shared_notices
+from ..redisx import get_redis_component, shared_events_redis, shared_notices, shared_redis
 from ..schemas.run import RunCreate
 from ..schemas.thread import ThreadCreate
 from ..services.run import RunService
 from ..services.thread import ThreadService
 from ..settings import Settings
-from .client import MessageClient, MessageRejected, message_client
+from ..stream.relay import EventRelay
+from .client import (
+    Button,
+    MessageClient,
+    MessageRejected,
+    MessageUnavailable,
+    message_client,
+)
+from .live import LiveText
 from .questions import parse_answer, question_text
 
 __all__ = ["SOURCE_APP", "BotConversations"]
@@ -46,6 +54,7 @@ _QUIET_S = 2.0
 _GATHER_S = 5.0
 _BUSY_S = 10.0
 _POLL_MIN_S, _POLL_MAX_S = 1.0, 30.0
+_LIVE_IDLE_S = 3.0
 _MAX_ATTEMPTS = 5
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
@@ -116,6 +125,7 @@ class _Step:
         self._session = session
         self._c = c
         self._client = client
+        self._live = LiveText(shared_redis(), EventRelay(shared_events_redis()))
 
     async def go(self) -> float | None:
         c = self._c
@@ -193,9 +203,9 @@ class _Step:
                 c.batch_uuid = None
                 return await self._done(batch)
         c.run_uuid, c.batch_uuid = run, None
-        c.told, c.asking, c.last_at = [], None, utcnow()
+        c.told, c.asking, c.live, c.last_at = [], None, None, utcnow()
         await self._done(batch)
-        return _POLL_MIN_S
+        return 0.0
 
     async def _opened(self) -> UUID | None:
         c = self._c
@@ -269,6 +279,8 @@ class _Step:
         c = self._c
         run = await fetch_one(self._session, Run, Run.run_uuid == run_uuid)
         if run is None:
+            if self._live_key() is not None:
+                await self._say(run_uuid, f"run:{run_uuid}:gone", "已结束", "对话已删除。")
             return self._close(run_uuid)
         if run.status in _TERMINAL:
             await self._finish(run)
@@ -294,23 +306,79 @@ class _Step:
         for a in pending:
             if a.kind != "question":
                 await self._tell(
+                    run_uuid,
                     f"approval:{a.approval_uuid}",
                     "需要你确认",
                     f"有一步操作需要你确认：{a.reason or a.tool_name}\n\n"
-                    f"{self._web_link('打开网页处理')}。在这里回复不会生效。",
+                    "请打开网页处理，在这里回复不会生效。",
+                    self._button("去处理"),
                 )
         question = next((a for a in pending if a.kind == "question"), None)
         if question is not None:
-            return await self._ask(question, inbox)
+            return await self._ask(run_uuid, question, inbox)
         c.asking = None
         waited = (utcnow() - run.created_at).total_seconds()
-        if not pending and waited >= _BUSY_S:
+        again = min(max(waited / 20, _POLL_MIN_S), _POLL_MAX_S)
+        if pending:
+            return again
+        live = await self._write_live(run_uuid)
+        if live is not None:
+            return live
+        if waited >= _BUSY_S:
             await self._tell(
-                f"run:{run_uuid}:busy", "正在处理", "正在处理，做完发给你。要停下就回复「停止」。"
+                run_uuid,
+                f"run:{run_uuid}:busy",
+                "正在处理",
+                "正在处理，做完发给你。要停下就回复「停止」。",
             )
-        return min(max(waited / 20, _POLL_MIN_S), _POLL_MAX_S)
+        return again
 
-    async def _ask(self, a: Approval, inbox: Sequence[BotInbox]) -> float:
+    async def _write_live(self, run_uuid: UUID) -> float | None:
+        c = self._c
+        live = c.live or {"n": 0}
+        if live.get("off") or c.thread_uuid is None:
+            return None
+        text = await self._live.read(c.thread_uuid, run_uuid)
+        if live.get("sent") == len(text):
+            return _LIVE_IDLE_S
+        key = f"run:{run_uuid}:live:{live['n']}"
+        try:
+            wait_s = await self._client.write_live(c.chat_uuid, key, text)
+        except MessageUnavailable:
+            return _LIVE_IDLE_S
+        if wait_s is None:
+            c.live = {**live, "key": key, "off": True}
+            return None
+        c.live = {"n": live["n"], "key": key, "sent": len(text)}
+        return wait_s
+
+    def _live_key(self) -> str | None:
+        return (self._c.live or {}).get("key")
+
+    async def _say(
+        self,
+        run_uuid: UUID,
+        key: str,
+        title: str,
+        text: str,
+        button: Button | None = None,
+        *,
+        whole: bool = False,
+    ) -> None:
+        c = self._c
+        live = self._live_key()
+        streaming = live is not None and not (c.live or {}).get("off")
+        if streaming and not whole and c.thread_uuid is not None:
+            before = await self._live.read(c.thread_uuid, run_uuid)
+            text = f"{before}\n\n{text}" if before else text
+        await self._client.send(c.chat_uuid, key, title=title, text=text, button=button, live=live)
+        if streaming and c.live is not None:
+            await self._live.forget(run_uuid)
+            c.live = {"n": c.live["n"] + 1}
+        elif c.live is not None:
+            c.live = {"n": c.live["n"], "off": True}
+
+    async def _ask(self, run_uuid: UUID, a: Approval, inbox: Sequence[BotInbox]) -> float:
         c = self._c
         questions = a.args["questions"]
         state = c.asking
@@ -339,11 +407,11 @@ class _Step:
                 return _POLL_MIN_S
             self._mark([reply])
         n = len(answers)
-        await self._client.send(
-            c.chat_uuid,
+        await self._say(
+            run_uuid,
             f"ask:{a.approval_uuid}:{n}",
-            title="需要你回答",
-            text=question_text(questions[n], n + 1, len(questions)),
+            "需要你回答",
+            question_text(questions[n], n + 1, len(questions)),
         )
         c.asking = {
             "approval": str(a.approval_uuid),
@@ -374,15 +442,21 @@ class _Step:
     async def _finish(self, run: Run) -> None:
         if run.status == "succeeded":
             text = await self._answer(run.run_uuid)
-            title = "回答"
-            text = text or f"做完了，这次没有文字结果。{self._web_link('在网页上查看')}。"
+            title, button = "回答", None
+            if not text:
+                text, button = "做完了，这次没有文字结果。", self._button("查看")
         elif run.status == "cancelled":
-            title, text = "已停止", "已停止。"
+            title, text, button = "已停止", "已停止。", None
         else:
-            title = "没有做成"
-            text = f"这次没有做成，可以再说一遍重试。{self._web_link('在网页上看原因')}。"
-        await self._client.send(
-            self._c.chat_uuid, f"run:{run.run_uuid}:end", title=title, text=text
+            title, text = "没有做成", "这次没有做成，可以再说一遍重试。"
+            button = self._button("查看原因")
+        await self._say(
+            run.run_uuid,
+            f"run:{run.run_uuid}:end",
+            title,
+            text,
+            button,
+            whole=run.status == "succeeded",
         )
 
     async def _answer(self, run_uuid: UUID) -> str:
@@ -401,18 +475,20 @@ class _Step:
 
     def _close(self, run_uuid: UUID) -> float:
         c = self._c
-        c.run_uuid, c.last_run_uuid, c.asking, c.told = None, run_uuid, None, []
+        c.run_uuid, c.last_run_uuid, c.asking, c.live, c.told = None, run_uuid, None, None, []
         return 0.0
 
-    def _web_link(self, words: str) -> str:
+    def _button(self, words: str) -> Button | None:
         base = self._o._settings.web_base_url.rstrip("/")
-        return f"[{words}]({base}/chat/{self._c.thread_uuid})" if base else f"请{words}"
+        return Button(words, f"{base}/chat/{self._c.thread_uuid}") if base else None
 
-    async def _tell(self, key: str, title: str, text: str) -> None:
+    async def _tell(
+        self, run_uuid: UUID, key: str, title: str, text: str, button: Button | None = None
+    ) -> None:
         c = self._c
         if key in c.told:
             return
-        await self._client.send(c.chat_uuid, key, title=title, text=text)
+        await self._say(run_uuid, key, title, text, button)
         c.told = [*c.told, key]
 
     async def _reply(self, m: BotInbox, what: str, text: str) -> None:
@@ -459,4 +535,4 @@ class _Step:
     async def abandon(self) -> None:
         c = self._c
         self._mark(await self._inbox())
-        c.run_uuid = c.batch_uuid = c.asking = None
+        c.run_uuid = c.batch_uuid = c.asking = c.live = None

@@ -24,7 +24,14 @@ from .db.session import get_sessionmaker
 from .delivery import BotStateSink, Delivery, DeliveryService, DeliveryStatus, SystemClient
 from .inbound import Inbound, InboundService, InboundStatus
 from .links import LinkKeeper, LinkPresence
-from .outbound import SYSTEM_BUSY_TEXT, OutboundService, PeopleFinder, Send, SendStatus
+from .outbound import (
+    SYSTEM_BUSY_TEXT,
+    LiveMessages,
+    OutboundService,
+    PeopleFinder,
+    Send,
+    SendStatus,
+)
 from .params import CONFIG_KEYS
 from .pump import Pump
 from .settings import MessageSettings
@@ -66,6 +73,7 @@ class Message:
             else [
                 DingTalkAdapter(
                     text_limit=lambda: settings.dingtalk_text_limit,
+                    live_interval_s=lambda: settings.dingtalk_stream_interval_s,
                     timeout_s=settings.channel_timeout_s,
                 )
             ]
@@ -119,6 +127,9 @@ class Message:
             self.notices,
             self._finder(session),
         )
+
+    def live(self, session: AsyncSession) -> LiveMessages:
+        return LiveMessages(session, self.channels, self.vault)
 
     def records(self, session: AsyncSession) -> RecordService:
         return RecordService(session, self.access, self.channels, self.systems)

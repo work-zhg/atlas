@@ -1134,6 +1134,7 @@ class BotConversation(TenantOwned, Base, TimestampMixin):
     batch_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     asking: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
     told: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
+    live: Mapped[dict | None] = mapped_column(JSONTypeNullable, nullable=True)
     last_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

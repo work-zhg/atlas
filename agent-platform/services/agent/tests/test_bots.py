@@ -25,6 +25,7 @@ from atlas_jobs import NoParams
 from atlas_tenancy import TenantScope
 from httpx import ASGITransport
 from langchain_core.messages import AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
 from sqlalchemy import update
 
 from tests.fake_uc import AS_USER, TEST_TENANT, TEST_USER, FakeUC
@@ -52,6 +53,9 @@ class FakeMessage:
         self.sent: dict[str, str] = {}
         self.refuse: tuple[int, str] | None = None
         self.gone = False
+        self.streams = False
+        self.live: dict[str, list[str]] = {}
+        self.closed: dict[str, str] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["x-caller-app"] == "atlas"
@@ -62,12 +66,18 @@ class FakeMessage:
             case "GET", "/channels":
                 fields = [{"code": "client_secret", "label": "Client Secret", "secret": True}]
                 ding = {"code": "dingtalk", "name": "钉钉", "fields": fields, "steps": ["建应用"]}
+                ding["options"] = [{"code": "card_template", "label": "模板", "hint": ""}]
                 return httpx.Response(200, json=[ding])
             case "POST", "/bots":
                 if self.refuse:
                     status, code = self.refuse
                     return httpx.Response(status, json={"code": code, "message": "凭据不对"})
-                self.bots[body["id"]] = {"id": body["id"], "status": "ready", "connected": True}
+                self.bots[body["id"]] = {
+                    "id": body["id"],
+                    "status": "ready",
+                    "connected": True,
+                    "options": body["options"],
+                }
                 return httpx.Response(201, json=self.bots[body["id"]])
             case "POST", "/bots/batch":
                 return httpx.Response(
@@ -76,11 +86,26 @@ class FakeMessage:
             case "DELETE", _:
                 found = self.bots.pop(path.removeprefix("/bots/"), None)
                 return httpx.Response(204 if found else 404, json=None if found else {"code": "X"})
+            case "PUT", "/messages/live":
+                if self.streams:
+                    self.live.setdefault(body["id"], []).append(body["text"])
+                return httpx.Response(200, json={"live": self.streams, "wait_s": 0.01})
+            case "PUT", _:
+                bot = self.bots[path.split("/")[2]]
+                bot["options"] = body["options"]
+                return httpx.Response(200, json=bot)
             case "POST", "/messages":
                 if self.gone:
                     return httpx.Response(404, json={"code": "CHAT_NOT_FOUND", "message": "没有"})
                 for m in body["messages"]:
-                    self.sent.setdefault(m["id"], m["text"])
+                    button = m["button"]
+                    said = (
+                        f"{m['text']}\n[{button['text']}]({button['url']})" if button else m["text"]
+                    )
+                    self.sent.setdefault(m["id"], said)
+                    if m["live"] in self.live:
+                        assert m["live"] not in self.closed
+                        self.closed[m["live"]] = m["text"]
                 return httpx.Response(202, json={"accepted": 1})
         raise AssertionError(f"没想到会调 {request.method} {path}")
 
@@ -356,6 +381,69 @@ async def test_stops_when_the_bot_is_gone(make: Callable[..., World]) -> None:
     [row] = mock_pg.rows(BotConversation)
     assert (row["next_at"], row["lease_until"]) == (None, None)
     assert all(r["handled_at"] for r in mock_pg.rows(BotInbox))
+
+
+async def test_options_are_kept_with_the_bot(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    url = f"/v1/agents/{w.agent}/bots"
+    r = await w.http.put(f"{url}/dingtalk/options", json={"options": {"card_template": "t1"}})
+    [ding] = r.json()["channels"]
+    assert ding["bot"]["options"] == {"card_template": "t1"}
+    assert ding["options"][0]["code"] == "card_template"
+
+
+async def test_answer_is_written_into_a_card(make: Callable[..., World]) -> None:
+    gate = asyncio.Event()
+
+    class Slow(TurnModel):
+        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="三天"))
+            await gate.wait()
+            yield ChatGenerationChunk(message=AIMessageChunk(content="内到账。"))
+
+    w = await make().setup()
+    w.message.streams = True
+    w.model = Slow(scripts=[])
+    await w.hear("多久到账")
+    await w.until(lambda: any("三天" in texts for texts in w.message.live.values()))
+    assert w.message.texts == []
+    gate.set()
+    await w.told("三天内到账。")
+    [(key, _)] = w.message.live.items()
+    assert w.message.closed == {key: "三天内到账。"}
+    assert not any("正在处理" in t for t in w.message.texts)
+
+
+async def test_stopping_keeps_what_was_written(make: Callable[..., World]) -> None:
+    class Endless(TurnModel):
+        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="写到一半"))
+            while True:
+                await asyncio.sleep(0.05)
+                yield ChatGenerationChunk(message=AIMessageChunk(content="。"))
+
+    w = await make().setup()
+    w.message.streams = True
+    w.model = Endless(scripts=[])
+    await w.hear("写长文")
+    await w.until(lambda: any("写到一半" in t for v in w.message.live.values() for t in v))
+    await w.hear("停止")
+    await w.told("已停止。")
+    [text] = w.message.closed.values()
+    assert text.startswith("写到一半") and text.endswith("\n\n已停止。")
+
+
+async def test_each_question_ends_the_card_before_it(make: Callable[..., World]) -> None:
+    w = await make(*_asks()).setup(tool_names=[ASK_USER_QUESTION])
+    w.message.streams = True
+    await w.hear("做个工作流")
+    await w.told("（1/2）做哪类？")
+    await w.hear("2")
+    await w.told("（2/2）给谁用？")
+    await w.hear("1、3")
+    await w.told("需求摘要")
+    assert w.message.live and set(w.message.closed) == set(w.message.live)
+    assert "（1/2）做哪类？" in next(iter(w.message.closed.values()))
 
 
 def _asks() -> list[Any]:

@@ -382,6 +382,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bots/{bot_uuid}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OptionsIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BotOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bots/{bot_uuid}": {
         parameters: {
             query?: never;
@@ -627,6 +669,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description 发到会话里。button 是消息底部的链接按钮；live 是要收尾的那条「正在写」的编号。 */
         post: {
             parameters: {
                 query?: never;
@@ -651,6 +694,51 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/messages/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description 边写边更新：每次交到目前为止的全文，同一个 id 更新同一条；text 为空只显示「处理中」。
+         *
+         *     live 为 false：这个机器人不支持或没开启，不用再交，写完用 /v1/messages 发一条就行。
+         *     wait_s：过多久再交下一次。写完了用 /v1/messages 发全文，live 填这里的 id。
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LiveIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LiveOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -707,6 +795,8 @@ export interface paths {
         put?: never;
         /**
          * @description 按人发通知：to 是用户中心的员工编号，不用先有会话，也不用对方验证过。
+         *
+         *     标题会显示在正文上面，正文里不用再写；button 是底部的链接按钮。
          *
          *     同一个 id 只发一次；发没发到用 /v1/notices/batch 逐人看。
          */
@@ -1262,6 +1352,9 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
+            options: {
+                [key: string]: string;
+            };
             created_by: string;
             fields: components["schemas"]["FieldOut"][];
             last_send: components["schemas"]["LastSendOut"] | null;
@@ -1270,6 +1363,9 @@ export interface components {
             ids: string[];
         };
         BotIn: {
+            options?: {
+                [key: string]: string;
+            };
             credential: {
                 [key: string]: string;
             };
@@ -1289,6 +1385,9 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
+            options: {
+                [key: string]: string;
+            };
         };
         BotPageOut: {
             items: components["schemas"]["BotRowOut"][];
@@ -1306,15 +1405,23 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
+            options: {
+                [key: string]: string;
+            };
             created_by: string;
         };
         /** @enum {string} */
         BotStatus: "ready" | "invalid" | "disabled";
+        ButtonIn: {
+            text: string;
+            url: string;
+        };
         ChannelOut: {
             code: string;
             name: string;
             fields: components["schemas"]["FieldOut"][];
             steps: string[];
+            options: components["schemas"]["OptionOut"][];
         };
         ClientId: string;
         CodeOut: {
@@ -1365,6 +1472,16 @@ export interface components {
             status: components["schemas"]["SendStatus"];
             reason: string | null;
         };
+        LiveIn: {
+            id: components["schemas"]["ClientId"];
+            /** Format: uuid */
+            chat_id: string;
+            text?: string;
+        };
+        LiveOut: {
+            live: boolean;
+            wait_s: number;
+        };
         /** @enum {string} */
         MatchFilter: "all" | "matched" | "unmatched";
         MatchOut: {
@@ -1397,6 +1514,8 @@ export interface components {
             chat_id: string;
             title: string;
             text: string;
+            button?: components["schemas"]["ButtonIn"] | null;
+            live?: components["schemas"]["ClientId"] | null;
         };
         MessageStatusOut: {
             id: string;
@@ -1420,6 +1539,7 @@ export interface components {
             to: string[];
             title: string;
             text: string;
+            button?: components["schemas"]["ButtonIn"] | null;
         };
         NoticeStatusOut: {
             id: string;
@@ -1427,6 +1547,16 @@ export interface components {
         };
         NoticesIn: {
             notices: components["schemas"]["NoticeIn"][];
+        };
+        OptionOut: {
+            code: string;
+            label: string;
+            hint: string;
+        };
+        OptionsIn: {
+            options?: {
+                [key: string]: string;
+            };
         };
         OptionsOut: {
             systems: components["schemas"]["NamedOut"][];
@@ -1548,6 +1678,7 @@ export type BotOut = components['schemas']['BotOut'];
 export type BotPageOut = components['schemas']['BotPageOut'];
 export type BotRowOut = components['schemas']['BotRowOut'];
 export type BotStatus = components['schemas']['BotStatus'];
+export type ButtonIn = components['schemas']['ButtonIn'];
 export type ChannelOut = components['schemas']['ChannelOut'];
 export type ClientId = components['schemas']['ClientId'];
 export type CodeOut = components['schemas']['CodeOut'];
@@ -1557,6 +1688,8 @@ export type CredentialIn = components['schemas']['CredentialIn'];
 export type Direction = components['schemas']['Direction'];
 export type FieldOut = components['schemas']['FieldOut'];
 export type LastSendOut = components['schemas']['LastSendOut'];
+export type LiveIn = components['schemas']['LiveIn'];
+export type LiveOut = components['schemas']['LiveOut'];
 export type MatchFilter = components['schemas']['MatchFilter'];
 export type MatchOut = components['schemas']['MatchOut'];
 export type MatchPageOut = components['schemas']['MatchPageOut'];
@@ -1571,6 +1704,8 @@ export type NoticeIdsIn = components['schemas']['NoticeIdsIn'];
 export type NoticeIn = components['schemas']['NoticeIn'];
 export type NoticeStatusOut = components['schemas']['NoticeStatusOut'];
 export type NoticesIn = components['schemas']['NoticesIn'];
+export type OptionOut = components['schemas']['OptionOut'];
+export type OptionsIn = components['schemas']['OptionsIn'];
 export type OptionsOut = components['schemas']['OptionsOut'];
 export type PeopleIn = components['schemas']['PeopleIn'];
 export type PersonLineOut = components['schemas']['PersonLineOut'];

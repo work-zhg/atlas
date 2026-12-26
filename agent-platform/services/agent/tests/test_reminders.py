@@ -185,9 +185,8 @@ async def test_waiting_for_approval_is_told_once(world: World) -> None:
     [notice] = world.message.sent.values()
     assert (notice["bot_id"], notice["to"]) == (bot, [TEST_USER])
     assert notice["title"] == "待批准：整理昨天的报错"
-    assert notice["text"] == (
-        f"智能体「日志助手」：申请发送一条消息到值班群\n\n[去批准]({WEB}/chat/{thread})"
-    )
+    assert notice["text"] == "智能体「日志助手」：申请发送一条消息到值班群"
+    assert notice["button"] == {"text": "去批准", "url": f"{WEB}/chat/{thread}"}
 
 
 async def test_handled_or_recent_waits_are_quiet(world: World) -> None:
@@ -224,7 +223,7 @@ async def test_subagent_waits_for_the_outer_conversation(world: World) -> None:
     await world.tick()
     [notice] = world.message.sent.values()
     assert notice["title"] == "待批准：整理昨天的报错"
-    assert f"/chat/{outer})" in notice["text"]
+    assert notice["button"]["url"].endswith(f"/chat/{outer}")
 
 
 async def test_long_runs_tell_how_they_ended(world: World) -> None:
@@ -234,8 +233,10 @@ async def test_long_runs_tell_how_they_ended(world: World) -> None:
     await world.tick()
     assert world.message.titles == ["已完成：导出上月订单", "未完成：汇总报销单"]
     texts = [n["text"] for n in world.message.sent.values()]
-    assert "用时 6 分钟" in texts[0] and "[查看](" in texts[0]
-    assert "用时 2 小时 5 分钟" in texts[1] and "[查看原因](" in texts[1]
+    assert "用时 6 分钟" in texts[0]
+    assert "用时 2 小时 5 分钟" in texts[1]
+    buttons = [n["button"]["text"] for n in world.message.sent.values()]
+    assert buttons == ["查看", "查看原因"]
 
 
 @pytest.mark.parametrize(

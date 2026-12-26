@@ -8,9 +8,10 @@ from ..rules.text import amount
 from .compile import condition_text
 from .definition import Definition, Level
 
-__all__ = ["Firing", "Message", "compose", "object_name"]
+__all__ = ["Firing", "Message", "compose", "object_name", "split_link"]
 
 MAX_OBJECTS = 15
+_LINK = "查看："
 
 _LEVEL = {Level.CRITICAL: "严重", Level.WARNING: "警告"}
 
@@ -61,6 +62,13 @@ def compose(
             text = rule.expression
         lines.append(f"触发条件（{rule.name}）：{text}")
     if link:
-        lines.append(f"查看：{link}")
+        lines.append(f"{_LINK}{link}")
     tag = "已恢复" if recovered else _LEVEL[level]
     return Message(f"【{tag}】{definition.name}", "\n".join(lines))
+
+
+def split_link(body: str) -> tuple[str, str]:
+    rest, _, last = body.rpartition("\n")
+    if rest and last.startswith((f"{_LINK}http://", f"{_LINK}https://")):
+        return rest, last.removeprefix(_LINK)
+    return body, ""

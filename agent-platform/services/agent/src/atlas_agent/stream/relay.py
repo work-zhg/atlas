@@ -192,6 +192,23 @@ class ThreadEventStream:
                         if event is not None:
                             yield event
 
+    async def since(
+        self, thread_id: UUID, entry_id: str | None
+    ) -> tuple[str | None, list[TraceEvent]]:
+        out: list[TraceEvent] = []
+        # 逐页：下一页从上一页的最后一条接着读
+        while True:
+            start = f"({entry_id}" if entry_id else "-"
+            page = await self._redis.xrange(
+                thread_stream_key(thread_id), min=start, count=_REPLAY_PAGE
+            )
+            for entry_id, fields in page:
+                event = StreamEntry.parse(fields, thread_id, entry_id)
+                if event is not None:
+                    out.append(event)
+            if len(page) < _REPLAY_PAGE:
+                return entry_id, out
+
     async def scan_run(self, thread_id: UUID, run_id: UUID, *, after_seq: int) -> list[TraceEvent]:
         out: list[TraceEvent] = []
         for entry_id, fields in await self._redis.xrange(thread_stream_key(thread_id)):
@@ -310,6 +327,11 @@ class EventRelay:
         self, thread_id: UUID, *, after_seq: int, block_ms: int
     ) -> AsyncIterator[TraceEvent | None]:
         return self._stream.tail(thread_id, after_seq=after_seq, block_ms=block_ms)
+
+    async def events_since(
+        self, thread_id: UUID, entry_id: str | None
+    ) -> tuple[str | None, list[TraceEvent]]:
+        return await self._stream.since(thread_id, entry_id)
 
     async def run_events_after(
         self, thread_id: UUID, run_id: UUID, *, after_seq: int

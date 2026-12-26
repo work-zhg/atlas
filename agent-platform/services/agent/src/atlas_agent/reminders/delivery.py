@@ -94,16 +94,18 @@ class ReminderDelivery:
             pending = await self._pending(session, run.run_uuid)
             if not pending:
                 return "handled"
-            title, text = wording.waiting(pending)
+            title, text, button = wording.waiting(pending)
         else:
             if await self._seen(session, row, run):
                 return "seen"
-            title, text = wording.ended(run)
+            title, text, button = wording.ended(run)
         client = message_client(self._settings)
         bot = await self._bot(session, client, agent.agent_uuid)
         if bot is None:
             return "no_bot"
-        await client.notify(row.reminder_uuid, bot, row.user_uuid, title=title, text=text)
+        await client.notify(
+            row.reminder_uuid, bot, row.user_uuid, title=title, text=text, button=button
+        )
         return None
 
     async def _pending(self, session: AsyncSession, run_uuid: UUID) -> Sequence[Approval]:

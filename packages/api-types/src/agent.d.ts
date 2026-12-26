@@ -1262,6 +1262,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{agent_id}/bots/{channel}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                    channel: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BotOptionsIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentBotsOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{agent_id}/bots/{channel}": {
         parameters: {
             query?: never;
@@ -6408,6 +6451,9 @@ export interface components {
             data: components["schemas"]["AgentBriefOut"][];
         };
         AgentBotIn: {
+            options?: {
+                [key: string]: string;
+            };
             credential: {
                 [key: string]: string;
             };
@@ -6419,6 +6465,9 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
+            options: {
+                [key: string]: string;
+            };
         };
         AgentBotsOut: {
             enabled: boolean;
@@ -6466,6 +6515,7 @@ export interface components {
             name: string;
             fields: components["schemas"]["BotFieldOut"][];
             steps: string[];
+            options: components["schemas"]["BotOptionOut"][];
             bot: components["schemas"]["AgentBotOut"] | null;
         };
         AgentCreate: {
@@ -6837,6 +6887,16 @@ export interface components {
             code: string;
             label: string;
             secret: boolean;
+        };
+        BotOptionOut: {
+            code: string;
+            label: string;
+            hint: string;
+        };
+        BotOptionsIn: {
+            options?: {
+                [key: string]: string;
+            };
         };
         /** @description 浏览器所在虚拟屏幕的剪贴板：人在画面里粘贴（写）、复制（读）。 */
         BrowserClipboard: {
@@ -8702,6 +8762,8 @@ export type BackfillSplit = components['schemas']['BackfillSplit'];
 export type BackfillWritten = components['schemas']['BackfillWritten'];
 export type BotCredentialIn = components['schemas']['BotCredentialIn'];
 export type BotFieldOut = components['schemas']['BotFieldOut'];
+export type BotOptionOut = components['schemas']['BotOptionOut'];
+export type BotOptionsIn = components['schemas']['BotOptionsIn'];
 export type BrowserClipboard = components['schemas']['BrowserClipboard'];
 export type BrowserLoginList = components['schemas']['BrowserLoginList'];
 export type BrowserLoginOut = components['schemas']['BrowserLoginOut'];

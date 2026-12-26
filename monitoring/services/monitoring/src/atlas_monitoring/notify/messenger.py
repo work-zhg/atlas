@@ -13,7 +13,7 @@ from atlas_ucclient import UserCenterClient, UserCenterFault, identity_headers
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from ..configs import Message
+from ..configs import Message, split_link
 from ..db.session import Sessions
 from ..errors import Conflict, MonitoringError, NotFound, Unavailable
 from ..settings import MonitoringSettings
@@ -144,12 +144,14 @@ class MessengerService:
         return bot
 
     async def notify(self, channel: str, key: str, uids: Sequence[str], message: Message) -> None:
+        body, link = split_link(message.body)
         notice = {
             "id": key,
             "bot_id": str(await self.ready(channel)),
             "to": list(uids),
             "title": message.title[:100],
-            "text": _markdown(message)[:TEXT_MAX],
+            "text": body.replace("\n", "  \n")[:TEXT_MAX],
+            "button": {"text": "查看", "url": link} if link else None,
         }
         await self._call("POST", "/notices", {"notices": [notice]})
 
@@ -202,11 +204,6 @@ class MessengerService:
                 raise Unavailable("MESSAGE_UNAVAILABLE", said or "消息服务暂时不可用")
             raise _Rejected(r.status_code, said or "消息服务拒绝了请求")
         return r.json() if r.content else None
-
-
-def _markdown(message: Message) -> str:
-    body = message.body.replace("\n", "  \n")
-    return f"**{message.title}**\n\n{body}"
 
 
 def _uc_error(fault: UserCenterFault) -> MonitoringError:

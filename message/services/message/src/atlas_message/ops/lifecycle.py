@@ -11,13 +11,13 @@ from ..bots import Bot
 from ..db.base import Base
 from ..delivery import Delivery
 from ..inbound import Chat, Inbound
-from ..outbound import Match, Outbound, Recipient, Send
+from ..outbound import Live, Match, Outbound, Recipient, Send
 
 __all__ = ["MessageTenantLifecycle"]
 
 
 class MessageTenantLifecycle(TenantLifecycle):
-    purge_order = (Bot, Match, Recipient, Send, Outbound, Delivery, Inbound, Chat, Contact)
+    purge_order = (Bot, Match, Recipient, Send, Outbound, Live, Delivery, Inbound, Chat, Contact)
 
     def __init__(self, sessions: Sessions) -> None:
         super().__init__(sessions, base=Base)

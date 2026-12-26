@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection, Mapping
+from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from ..outbound import outbound_headers
 from ..settings import Settings
 
 __all__ = [
+    "Button",
     "MessageClient",
     "MessageNotConnected",
     "MessageRejected",
@@ -23,6 +25,12 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 _TEXT_MAX = 95_000
+
+
+@dataclass(frozen=True)
+class Button:
+    text: str
+    url: str
 
 
 class MessageUnavailable(DependencyUnavailable):
@@ -70,12 +78,24 @@ class MessageClient:
         return await self._call("GET", "/channels")
 
     async def create_bot(
-        self, bot: UUID, *, channel: str, name: str, credential: Mapping[str, str]
+        self,
+        bot: UUID,
+        *,
+        channel: str,
+        name: str,
+        credential: Mapping[str, str],
+        options: Mapping[str, str],
     ) -> dict[str, Any]:
         return await self._call(
             "POST",
             "/bots",
-            {"id": str(bot), "channel": channel, "name": name, "credential": dict(credential)},
+            {
+                "id": str(bot),
+                "channel": channel,
+                "name": name,
+                "credential": dict(credential),
+                "options": dict(options),
+            },
         )
 
     async def bots(self, ids: Collection[UUID]) -> dict[str, dict[str, Any]]:
@@ -87,6 +107,9 @@ class MessageClient:
     async def replace_credential(self, bot: UUID, credential: Mapping[str, str]) -> dict[str, Any]:
         return await self._call("PUT", f"/bots/{bot}/credential", {"credential": dict(credential)})
 
+    async def set_options(self, bot: UUID, options: Mapping[str, str]) -> dict[str, Any]:
+        return await self._call("PUT", f"/bots/{bot}/options", {"options": dict(options)})
+
     async def delete_bot(self, bot: UUID) -> None:
         try:
             await self._call("DELETE", f"/bots/{bot}")
@@ -94,19 +117,56 @@ class MessageClient:
             if exc.status_code != 404:
                 raise
 
-    async def send(self, chat: UUID, message_id: str, *, title: str, text: str) -> None:
+    async def write_live(self, chat: UUID, key: str, text: str) -> float | None:
+        body = {"id": key, "chat_id": str(chat), "text": text[:_TEXT_MAX]}
+        try:
+            state = await self._call("PUT", "/messages/live", body)
+        except MessageRejected as exc:
+            if exc.code == "CHAT_NOT_FOUND":
+                raise
+            logger.warning("消息服务不接流式输出：%s", exc.code)
+            return None
+        return float(state["wait_s"]) if state["live"] else None
+
+    async def send(
+        self,
+        chat: UUID,
+        message_id: str,
+        *,
+        title: str,
+        text: str,
+        button: Button | None = None,
+        live: str | None = None,
+    ) -> None:
         if len(text) > _TEXT_MAX:
             text = f"{text[:_TEXT_MAX]}\n\n（太长了，后面的请到网页上看）"
-        message = {"id": message_id, "chat_id": str(chat), "title": title, "text": text}
+        message = {
+            "id": message_id,
+            "chat_id": str(chat),
+            "title": title,
+            "text": text,
+            "button": asdict(button) if button else None,
+            "live": live,
+        }
         await self._call("POST", "/messages", {"messages": [message]})
 
-    async def notify(self, notice: UUID, bot: UUID, uid: UUID, *, title: str, text: str) -> None:
+    async def notify(
+        self,
+        notice: UUID,
+        bot: UUID,
+        uid: UUID,
+        *,
+        title: str,
+        text: str,
+        button: Button | None = None,
+    ) -> None:
         body = {
             "id": str(notice),
             "bot_id": str(bot),
             "to": [str(uid)],
             "title": title,
             "text": text,
+            "button": asdict(button) if button else None,
         }
         await self._call("POST", "/notices", {"notices": [body]})
 

@@ -54,7 +54,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 | 谁来调 | 接口 |
 |---|---|
-| 接入的系统（集群内直接调，`X-Caller-App` 写自己的编码） | `GET /v1/channels`；`POST /v1/bots`、`POST /v1/bots/batch`、`PUT /v1/bots/{id}/credential`、`DELETE /v1/bots/{id}`；`POST /v1/messages`、`POST /v1/messages/batch` |
+| 接入的系统（集群内直接调，`X-Caller-App` 写自己的编码） | `GET /v1/channels`；`POST /v1/bots`、`POST /v1/bots/batch`、`PUT /v1/bots/{id}/{credential,options}`、`DELETE /v1/bots/{id}`；`POST /v1/messages`、`POST /v1/messages/batch`、`PUT /v1/messages/live` |
 | 管理员（`message:manage`，经网关 `/message/v1/…`） | `GET /v1/bots`、`GET /v1/bots/{id}`、`POST /v1/bots/{id}/{disable,enable,credential,test}`；`GET /v1/records`、`GET /v1/records/{in或out}/{id}`、`POST /v1/records/out/{id}/{resend,settle}`；`GET、POST /v1/bots/{id}/matches`；`GET /v1/options` |
 | 员工（经网关） | `GET /v1/me`、`GET /v1/me/accounts`、`POST /v1/me/accounts/{channel}/code`、`DELETE /v1/me/accounts/{channel}` |
 
@@ -69,9 +69,29 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 只发通知、不收消息的系统，`systems` 里不写 `receive_url`，也不用做第 2 步的接收接口；有人对它的机器人说话，本服务回一句「只发通知」。
 
+## 流式输出和按钮
+
+- **按钮**：消息、通知都可以带 `button`（文字、地址），钉钉用按钮卡片（ActionCard）发，不用建模板。
+- **流式输出**：`PUT /v1/messages/live` 每次交到目前为止的全文，返回还要不要继续交、过多久再交；写完用 `POST /v1/messages` 发全文，
+  `live` 填同一个编号。更新丢了不补；收尾 3 次不成就改发普通消息。状态在 `msg_live`，失败原因在「消息记录」的处理过程里。
+
+机器人要开流式输出：
+
+1. 在[钉钉卡片平台](https://open-dev.dingtalk.com/fe/card)新建模板，场景选「AI 卡片」，放一个 Markdown 组件、打开流式、绑定变量 `content`，发布后复制模板 ID。
+2. 应用开通「互动卡片实例写权限」「AI 卡片流式更新权限」，重新发布。
+3. 所属系统的页面里填「AI 卡片模板 ID」（智能体在编辑页的「机器人 → 设置」）；接口是 `PUT /v1/bots/{id}/options`。清空就不再流式输出。
+
+每更新一次调一次钉钉接口，间隔是系统参数 `dingtalk.stream_interval_s`。标准版每月调用次数有限，见设计稿第 7 节。
+
+| 现象 | 原因 |
+|---|---|
+| 没有卡片，收到的是普通消息 | 没填模板 ID；或创建失败，看「消息记录」那条的「流式输出失败」和原因 |
+| 卡片显示失败，另外收到一条普通消息 | 更新被钉钉拒绝：多半是模板的变量名不是 `content`，或没开流式更新权限 |
+| 文字更新很慢 | 被钉钉限速，间隔放大到 3 倍；同时使用的人多时把 `dingtalk.stream_interval_s` 调长 |
+
 ## 按人发通知
 
-`POST /v1/notices` 给出机器人、员工编号（用户中心的）、标题和正文，不用先有会话，也不用对方验证过；
+`POST /v1/notices` 给出机器人、员工编号（用户中心的）、标题和正文（标题会显示在正文上面，正文里不用再写），不用先有会话，也不用对方验证过；
 `POST /v1/notices/batch` 按编号逐人查结果。同一个编号只发一次。
 
 一个人在渠道里是哪个账号，按下面的顺序找：和这个机器人验证过的账号；用户中心里的手机号。找到的存在 `msg_match`，
@@ -123,6 +143,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 | `match.keep_hours` | 24 | 按手机号找到的渠道账号用多久，过了重新找 |
 | `delivery.timeout_s` | 5 | 投递给所属系统等多久 |
 | `dingtalk.text_limit` | 4000 | 钉钉一条消息最多多少个字，更长的拆成几条 |
+| `dingtalk.stream_interval_s` | 2 | AI 卡片多久更新一次（秒） |
 | `channel.timeout_s` | 10 | 调渠道接口的超时，重启生效 |
 
 `uc.base_url`、`uc.app_code`、`uc.authz_ttl_s`、`kms.url` 是依赖的地址和缓存，重启生效。
@@ -130,7 +151,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 ## 还没有做的
 
 设计稿和原型里有、代码里没有：企业微信；扫码创建机器人；群机器人 webhook；发送额度；渠道、接入系统、接入指南三个页面；
-默认机器人；员工的优先渠道；智能体等批准、做完了时主动通知本人；
+员工的优先渠道；
 图片和文件（收到时只说明暂时只能处理文字，语音用钉钉转好的文字）；已送达、已读回执；AI TeamFlow 的接入。监控告警只有发给个人的经本服务，群机器人和邮件还是它自己发。
 
 钉钉的接口按官方文档和官方 SDK 实现，测试用的是替身，**还没有用真实的钉钉企业验证过**。

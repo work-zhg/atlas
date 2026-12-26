@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -153,3 +154,20 @@ def test_split_keeps_code_fences_closed(limit: int) -> None:
     assert all(len(p) <= limit and p.count("```") % 2 == 0 for p in parts)
     joined = "\n".join(parts)
     assert all(f"line {n}" in joined for n in range(60))
+
+
+async def test_button_makes_an_action_card(world: World) -> None:
+    _, chat = await _chat(world)
+    button = {"text": "去批准", "url": "https://atlas.example.com/a"}
+    said = {"id": "a", "chat_id": chat, "title": "待批准", "text": "申请发消息", "button": button}
+    r = await world.http.post("/v1/messages", headers=world.as_system(), json={"messages": [said]})
+    assert r.status_code == 202
+    await world.settle()
+    [(_, body)] = world.ding.sent
+    assert body["msgKey"] == "sampleActionCard"
+    assert json.loads(body["msgParam"]) == {
+        "title": "待批准",
+        "text": "### 待批准\n\n申请发消息",
+        "singleTitle": "去批准",
+        "singleURL": "https://atlas.example.com/a",
+    }

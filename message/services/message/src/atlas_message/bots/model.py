@@ -8,6 +8,7 @@ from atlas_base import uuid7
 from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
 from sqlalchemy import CheckConstraint, Index, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
@@ -41,6 +42,7 @@ class Bot(TenantOwned, Timestamps, Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     credential_kms: Mapped[str] = mapped_column(Text, nullable=False)
     last_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    options: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
 
     @property

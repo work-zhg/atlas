@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ..bots import Button
 from ..db.models import Agent, Approval, Run, Thread
 
 __all__ = ["Wording"]
@@ -31,7 +32,7 @@ class Wording:
         self._thread = thread
         self._agent = agent
 
-    def waiting(self, pending: Sequence[Approval]) -> tuple[str, str]:
+    def waiting(self, pending: Sequence[Approval]) -> tuple[str, str, Button | None]:
         first = pending[0]
         match first.kind:
             case "question":
@@ -47,18 +48,17 @@ class Wording:
         lines = [f"智能体「{self._agent.name}」：{_cut(what, _WHAT_MAX)}"]
         if len(pending) > 1:
             lines.append(f"共 {len(pending)} 项待处理")
-        return self._title(state), self._body(lines, go)
+        return self._title(state), "\n\n".join(lines), self._button(go)
 
-    def ended(self, run: Run) -> tuple[str, str]:
+    def ended(self, run: Run) -> tuple[str, str, Button | None]:
         done = run.status == "succeeded"
-        lines = [f"智能体「{self._agent.name}」{_lasted(run)}"]
-        return self._title("已完成" if done else "未完成"), self._body(
-            lines, "查看" if done else "查看原因"
-        )
+        text = f"智能体「{self._agent.name}」{_lasted(run)}"
+        button = self._button("查看" if done else "查看原因")
+        return self._title("已完成" if done else "未完成"), text, button
 
     def _title(self, state: str) -> str:
         return _cut(f"{state}：{self._thread.title or self._agent.name}", _TITLE_MAX)
 
-    def _body(self, lines: list[str], go: str) -> str:
-        link = f"[{go}]({self._base}/chat/{self._thread.thread_uuid})"
-        return "\n\n".join([*lines, link if self._base else f"请在网页上{go.removeprefix('去')}"])
+    def _button(self, words: str) -> Button | None:
+        url = f"{self._base}/chat/{self._thread.thread_uuid}"
+        return Button(words, url) if self._base else None
