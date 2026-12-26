@@ -340,6 +340,7 @@ const ICONS = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  store: '<path d="M3 9l1.5-5h15L21 9M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M5 12v8h14v-8"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   zap: '<path d="M13 2 3 14h8l-1 8 10-12h-8z"/>',
@@ -493,6 +494,7 @@ function siderItems(p) {
     ];
     case 'skills': return [
       { h: '#/skills', icon: 'grid', t: '技能广场', on: (r) => !r.a },
+      { h: '#/skills/market', icon: 'store', t: '技能市场', on: (r) => r.a === 'market' },
       { h: '#/skills/mine', icon: 'upload', t: '我上传的', on: (r) => r.a === 'mine' },
       ...(isAdmin() ? [{ h: '#/skills/review', icon: 'shield', t: '待审查', badge: D.skills.filter((s) => s.state === 'review').length, on: (r) => r.a === 'review' }] : []),
     ];
@@ -585,6 +587,7 @@ function page(r) {
       return { html: kbList() };
     case 'skills':
       if (r.a === 'review') return { html: skillReview() };
+      if (r.a === 'market') return { html: skillMarket() };
       return { html: skillList(r.a === 'mine') };
     case 'mcp':
       if (r.a === 's') return { html: mcpDetail(r.b) };
@@ -993,6 +996,22 @@ function skillList(mine) {
       <div class="desc">${esc(s.desc)}</div>
       <div class="foot">${ic('bot')}<span>${s.uses} 个智能体在用</span><span class="sp"></span><span>${s.ver}</span></div></div>`).join('')}</div></div>`;
 }
+const SKILL_MARKET = [
+  { name: 'slide-maker', ver: 2, desc: '把要点和表格做成演示文稿', script: true },
+  { name: 'meeting-notes', ver: 3, have: 2, desc: '把会议记录整理成纪要，列出结论、负责人和截止时间' },
+  { name: 'weekly-report', ver: 1, have: 1, desc: '按项目汇总一周的进展，生成周报' },
+];
+function skillMarket() {
+  return `<div class="page"><div class="page-head"><div><h1>技能市场</h1><div class="sm muted">平台提供的技能：安装到本企业后，建智能体时就能选用</div></div></div>
+    <div class="toolbar">${searchBox('搜索技能')}</div>
+    <div class="grid">${SKILL_MARKET.map((s) => {
+      const act = !s.have ? '安装' : s.have < s.ver ? `更新到 v${s.ver}` : '';
+      return `<div class="acard">
+      <div class="row">${iconSq(ic('spark'), 'var(--warning-weak)').replace('font-size:20px', 'color:var(--warning)')}<div class="grow"><b>${esc(s.name)}</b>${s.script ? ' <span class="tag">含脚本</span>' : ''}<div class="xs muted">最新版本 v${s.ver}</div></div></div>
+      <div class="desc">${esc(s.desc)}</div>
+      <div class="foot"><span>${s.have ? '<a data-go="#/skills">在「技能广场」里查看</a>' : isAdmin() ? '' : '请联系技能管理员安装'}</span><span class="sp"></span>${s.have ? `<span class="tag success">已安装 v${s.have}</span>` : ''}${act && isAdmin() ? `<button class="btn sm primary" data-act="toast" data-msg="已${s.have ? '更新' : '安装'} ${s.name} v${s.ver}">${act}</button>` : ''}</div></div>`;
+    }).join('')}</div></div>`;
+}
 function skillReview() {
   const list = D.skills.filter((s) => s.state === 'review');
   return `<div class="page"><div class="page-head"><h1>待审查</h1><span class="badge">${list.length}</span></div>
@@ -1291,6 +1310,7 @@ function notesFor(r) {
   ], ['「待审核」跨知识库汇总的接口（现在按库查）']);
   if (r.p === 'skills') return N('技能', [
     '技能广场 = 已发布的技能，按使用量排序，卡片显示多少智能体在用',
+    '技能市场 = 平台发布的技能，管理员安装到本企业以后才会出现在技能广场；有新版本时手动更新，在用的智能体不受影响',
     '我上传的 = 跟踪自己上传的技能状态；待审查 = 管理员处理队列',
     '上传：拖入 zip → 自动检查 → 提交审查；检查项用人话说明',
     '详情抽屉里可以直接「添加到智能体」',

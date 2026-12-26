@@ -52,6 +52,7 @@ function useInvalidateSkills() {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: qk.skillApp.skills });
+    void qc.invalidateQueries({ queryKey: qk.skillApp.market });
     void qc.invalidateQueries({ queryKey: qk.catalog.skills });
   };
 }
@@ -78,6 +79,23 @@ export function useReviewSkill() {
         `/api/v1/skill-uploads/${input.uploadId}/${input.approve ? "approve" : "reject"}`,
         { note: input.note },
       ),
+    onSuccess: done,
+  });
+}
+
+export function useSkillMarket() {
+  return useQuery({
+    queryKey: qk.skillApp.market,
+    queryFn: () => skillHttp.get("/api/v1/market/skills"),
+    staleTime: 15_000,
+    retry: 1,
+  });
+}
+
+export function useInstallSkill() {
+  const done = useInvalidateSkills();
+  return useMutation({
+    mutationFn: (slug: string) => skillHttp.post(`/api/v1/market/skills/${slug}/install`),
     onSuccess: done,
   });
 }

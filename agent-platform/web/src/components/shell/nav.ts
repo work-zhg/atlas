@@ -62,6 +62,7 @@ export const PLATFORMS: Platform[] = [
     primary: (a) => !!a.sk?.can_review || can(a.me, "settings:manage"),
     items: [
       { href: "/skills", icon: "grid", label: "技能广场", match: (p) => p === "/skills" },
+      { href: "/skills/market", icon: "store", label: "技能市场", match: under("/skills/market") },
       { href: "/skills/mine", icon: "upload", label: "我上传的", match: under("/skills/mine") },
       {
         href: "/skills/review",

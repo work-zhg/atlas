@@ -30,6 +30,7 @@ export const qk = {
     me: ["skill-app", "me"] as const,
     skills: ["skill-app", "skills"] as const,
     skill: (slug: string) => ["skill-app", "skills", slug] as const,
+    market: ["skill-app", "market"] as const,
     file: (key: string) => ["skill-app", "file", key] as const,
     audit: (targetId: string) => ["skill-app", "audit", targetId] as const,
   },

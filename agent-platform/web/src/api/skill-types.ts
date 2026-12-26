@@ -1,5 +1,6 @@
 export type {
   AuditOut as AuditEntry,
+  MarketSkillOut as MarketSkill,
   MeOut as SkMe,
   SkillDetailOut as ManagedSkill,
   SkillFile,
