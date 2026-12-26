@@ -1,0 +1,60 @@
+- id: ORG-P01
+  title: 建部门、设负责人
+  p: P0
+  kind: 正向
+  goal: 组织能搭起来，直属上级按负责人自动算出来
+  who: 甲管理员
+  steps:
+    - 选中根部门，点「新建子部门」，填「研发部」，保存: 左边的树里出现研发部
+    - 选中研发部，点「新建子部门」，填「后端组」: 后端组在研发部下面
+    - 给研发部调入甲成员一，再编辑研发部，负责人选甲成员一: 部门信息里负责人是甲成员一
+    - 给后端组调入甲成员二，打开甲成员二的详情: 直属上级是甲成员一，注明是上级部门负责人
+    - 再建一个同名的「研发部」放在根部门下: 保存不了，提示同一上级下已有同名部门
+  data:
+    - usercenter.uc_dept 研发部: {行数: 1, leader_uuid: 甲成员一, depth: 比根部门多 1}
+    - usercenter.uc_dept 后端组: {行数: 1, parent_uuid: 研发部}
+    - usercenter.uc_audit_event 动作是 dept.create 的: {行数: 2, actor_uuid: 甲管理员}
+- id: ORG-P02
+  title: 负责人调走
+  p: P1
+  kind: 边界
+  goal: 人调走以后，部门不会挂着一个已经不在的负责人
+  who: 甲管理员
+  given: 研发部的负责人是甲成员一
+  steps:
+    - 在「人员」里把甲成员一的部门改成市场部，保存: 提示已自动清空「研发部」的负责人
+    - 看研发部: 负责人是「未设置」
+    - 看研发部的成员: 没有甲成员一
+  data:
+    - usercenter.uc_dept 研发部: {leader_uuid: 空}
+    - usercenter.uc_user 甲成员一: {dept_uuid: 市场部}
+    - usercenter.uc_audit_event 动作是 dept.leader_clear 的: {行数: 1, target_uuid: 研发部}
+- id: ORG-P03
+  title: 整个部门换上级
+  p: P0
+  kind: 正向
+  goal: 移动以后，下面的部门和人一起过去，按部门授的权限跟着变
+  who: 甲管理员
+  given: 研发部授了一个智能体平台的角色并含下级部门，市场部没有授权；后端组有甲成员二
+  steps:
+    - 编辑后端组，上级部门改成市场部，保存: 后端组出现在市场部下面，成员没有变
+    - 看甲成员二详情的「权限」: 从研发部继承来的角色没有了
+    - 把研发部移到后端组下面以外的任意下级，例如移到它自己的下级部门: 选不到，或者提示不能移动到自己的下级
+  data:
+    - usercenter.uc_dept 后端组: {parent_uuid: 市场部, path: 以市场部的开头}
+    - usercenter.uc_user 甲成员二: {dept_uuid: 后端组}
+- id: ORG-P04
+  title: 删除部门
+  p: P0
+  kind: 边界
+  goal: 有人有下级的删不掉，能删的把授权一起收掉
+  who: 甲管理员
+  given: 研发部有成员；另有一个空的临时组，授过一个角色
+  steps:
+    - 删除研发部: 提示部门下还有子部门或成员
+    - 删除临时组: 先说明将撤销几条角色授权、几条数据授权，确认以后删除
+    - 选中根部门: 没有「删除部门」
+  data:
+    - usercenter.uc_dept 研发部: {行数: 1}
+    - usercenter.uc_dept 临时组: {行数: 0}
+    - usercenter.uc_grant 授给临时组的: {行数: 0}

@@ -1,0 +1,42 @@
+- id: ACC-A01
+  title: 绕开页面做超过级别的事
+  p: P0
+  kind: 反向
+  goal: 按钮是灰的不算数，服务端也要拦住
+  who: 平台值班员、平台运营员
+  given: 一个已停用的临时企业
+  steps:
+    - POST /opscenter/api/tenants 平台值班员开通企业: 403 MODULE_FORBIDDEN
+    - POST /opscenter/api/tenants/{tenant_id}/resume 平台值班员恢复: 403 MODULE_FORBIDDEN
+    - POST /opscenter/api/tenants/{tenant_id}/close 平台运营员关闭: 403 MODULE_FORBIDDEN
+    - POST /opscenter/api/tenants/{tenant_id}/admin-password 平台运营员补发密码: 403 MODULE_FORBIDDEN
+    - PUT /opscenter/api/systems/{system}/proxy/{path} 平台运营员改 Atlas 的一个系统参数: 403 MODULE_FORBIDDEN
+    - GET /opscenter/api/audit 平台运营员看审计: 403 PERMISSION_DENIED
+  data:
+    - usercenter.uc_tenant 那个临时企业: {行数: 1, status: suspended}
+    - opscenter.ops_tenant_operation 这段时间新增的: {行数: 0}
+- id: ACC-A02
+  title: 借运营中心转发去调别的接口
+  p: P0
+  kind: 反向
+  goal: 转发只认登记过的路径，不能拿它当跳板
+  who: 平台管理员
+  steps:
+    - GET /opscenter/api/systems/{system}/proxy/{path} 系统填 atlas、路径填 /configs: 200
+    - GET /opscenter/api/systems/{system}/proxy/{path} 系统填 atlas、路径填企业的会话: 403 NOT_ALLOWED
+    - DELETE /opscenter/api/systems/{system}/proxy/{path} 系统填 atlas、路径填某个企业: 403 NOT_ALLOWED，只能走关闭企业
+    - GET /opscenter/api/systems/{system}/proxy/{path} 路径里放两个点往上跳: 422 BAD_PATH，或者 404
+    - GET /opscenter/api/systems/{system}/proxy/{path} 系统填一个没有的: 404 SYSTEM_NOT_FOUND
+  data: 只读，不改数据
+- id: ACC-A03
+  title: 收回运营权限
+  p: P1
+  kind: 反向
+  goal: 收回以后很快就不能用了
+  who: 平台管理员收回，平台运营员使用
+  steps:
+    - GET /opscenter/api/tenants 平台运营员: 200
+    - 平台管理员在用户中心移除平台运营员的「企业运营」整类授权: 提示已移除
+    - 40 秒后 GET /opscenter/api/tenants 平台运营员: 403
+  data:
+    - usercenter.uc_data_type_acl 授给平台运营员的「企业运营」: {行数: 0}

@@ -1,0 +1,108 @@
+- id: AGT-P01
+  title: 创建、试聊、发布
+  p: P0
+  kind: 正向
+  goal: 从空白到能给别人用的完整过程
+  who: 甲构建者
+  model: 每次都回答「我是合同审阅助手」
+  steps:
+    - 在智能体列表点「创建智能体」，填名称「合同审阅助手」，点「创建」: 进入编辑页，标着草稿
+    - 填人设与指令、选模型、勾选文件和命令工具: 自动保存，没有报错
+    - 在右边「调试预览」发一条消息: 得到剧本里的回答；这次试聊不出现在对话历史里
+    - 点「发布」，写这次改了什么，确认: 提示已发布，状态变成已启用
+    - 回到智能体列表，再到首页: 两处都能选到它
+  api:
+    - GET /atlas/v1/agents/{agent_id}: 状态是已启用，指令、模型、工具和填的一致
+    - GET /atlas/v1/agents/{agent_id}/versions: 有一个已发布的版本，说明是刚才写的
+  data:
+    - agent.agent 这个智能体: {行数: 1, status: enabled, created_by_uuid: 甲构建者, draft_spec: 空}
+    - agent.agent_version 这个智能体，正式版本: {kind: release, note: 刚才写的说明}
+    - agent.thread 试聊用的会话: {status: preview}
+    - usercenter.uc_data_acl 这个智能体的权限: {行数: 1, user_uuid: 甲构建者, level: 所有者的级别}
+- id: AGT-P02
+  title: 两个人同时改
+  p: P1
+  kind: 反向
+  goal: 后保存的人不会悄悄覆盖先保存的人
+  who: 甲管理员、甲构建者
+  given: 两个人都有这个智能体的编辑权限
+  steps:
+    - 两人各开一个窗口打开同一个智能体: 两边都提示对方也在编辑
+    - 甲构建者先改指令并等它保存: 保存成功
+    - 甲管理员再改指令: 提示「别人刚改过这个智能体」，可以载入最新的
+    - 甲管理员点「载入最新」: 看到甲构建者的内容；自己刚写的内容有办法找回
+  api:
+    - PUT /atlas/v1/agents/{agent_id}/draft: 用旧的版本号保存返回 409 DRAFT_CONFLICT
+  data:
+    - agent.agent 这个智能体: {draft_updated_by_uuid: 甲构建者, draft_rev: 只加了 1}
+- id: AGT-P03
+  title: 改配置后新的一轮生效，还能恢复旧版本
+  p: P0
+  kind: 正向
+  goal: 发布以后下一轮就用新配置，历史版本不丢
+  who: 甲构建者
+  given: 一个已发布的智能体，已经聊过一轮
+  model: 每次都回答「收到」
+  steps:
+    - 把指令改成「你是新版助手」并发布: 提示已发布
+    - 在旧会话里再发一条: 正常得到回答
+    - 打开「历史版本」，看第一个版本，再点恢复并发布: 能看到原来的指令；恢复后编辑页是旧内容
+  api:
+    - GET /atlas/v1/agents/{agent_id}/versions/{version}: 第一个版本的指令没有变
+  upstream: 发布以后那一轮，模型收到的系统提示词里是「你是新版助手」，没有旧的指令
+  data:
+    - agent.agent_version 这个智能体的正式版本: {行数: 3, version: 依次加 1}
+    - agent.run 旧会话里的两轮: {行数: 2, agent_version_uuid: 分别是第 1 和第 2 个版本}
+- id: AGT-P04
+  title: 共享给别人用，再收回
+  p: P0
+  kind: 正向
+  goal: 被共享的人能用不能改，收回后马上不能用
+  who: 甲构建者共享给甲成员一
+  given: 一个已发布的智能体
+  model: 每次都回答「收到」
+  steps:
+    - 甲构建者在编辑页「共享」里添加甲成员一，权限选能使用: 名单里出现他
+    - 甲成员一打开智能体列表，筛选「共享给我的」: 能看到，没有编辑、归档按钮
+    - 甲成员一发一条消息: 正常得到回答
+    - 甲构建者收回共享，甲成员一刷新: 列表里没有了；再发消息说明没有权限
+  api:
+    - PUT /atlas/v1/agents/{agent_id}/draft: 甲成员一调用返回 403 或 404
+    - POST /atlas/v1/threads: 收回以后甲成员一调用返回 403 或 404
+  data:
+    - usercenter.uc_data_acl 甲成员一对这个智能体，共享期间: {行数: 1, granted_by: 甲构建者}
+    - usercenter.uc_data_acl 甲成员一对这个智能体，收回以后: {行数: 0}
+    - agent.run 甲成员一发的: {行数: 1, status: succeeded, created_by_uuid: 甲成员一}
+- id: AGT-P05
+  title: 归档后不能再用
+  p: P1
+  kind: 反向
+  goal: 归档的智能体不能开新对话，历史还能看
+  who: 甲构建者
+  given: 一个聊过的智能体
+  steps:
+    - 在编辑页点「归档」并确认: 从列表消失，「已归档的智能体」里能找到
+    - 打开原来的会话: 历史消息能看，不能再发新的，写明原因
+  api:
+    - POST /atlas/v1/threads: 用这个智能体新建会话被拒绝，说明已归档
+  data:
+    - agent.agent 这个智能体: {行数: 1, status: archived}
+    - agent.thread 它的会话: {status: archived}
+- id: AGT-P06
+  title: 以智能体自己的身份工作
+  p: P1
+  kind: 正向
+  goal: 数字员工有自己的账号，智能体归档后账号跟着停
+  who: 甲构建者
+  model: 每次都回答「收到」
+  steps:
+    - 新建智能体，访问权限选「以智能体自己的身份」，发布: 编辑页显示它的数字员工账号
+    - 和它聊一轮: 正常得到回答
+    - 归档: 提示归档成功
+  api:
+    - GET /atlas/v1/agents/{agent_id}/identity: 返回数字员工的账号和状态
+  data:
+    - agent.agent 这个智能体: {auth_subject: agent, digital_employee_uid: 有值}
+    - usercenter.uc_user 这个数字员工，归档以前: {行数: 1, user_type: digital, status: active, owner_uuid: 甲构建者}
+    - usercenter.uc_user 这个数字员工，归档以后: {status: disabled}
+    - agent.run 聊的那一轮: {auth_subject: agent, auth_uid: 数字员工, created_by_uuid: 甲构建者}

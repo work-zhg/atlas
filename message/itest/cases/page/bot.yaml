@@ -1,0 +1,86 @@
+- id: BOT-P01
+  title: 没有机器人时的机器人列表
+  p: P2
+  kind: 边界
+  goal: 管理员知道去哪里添加
+  who: 甲管理员
+  given: 甲企业还没有机器人
+  steps:
+    - 打开「消息管理 → 机器人」: 写明在智能体编辑页或监控告警的通知渠道中添加
+    - 打开「消息记录」: 写着暂无消息记录
+    - 打开「账号匹配」: 机器人选择框写着暂无机器人，「批量匹配本页」不能点
+  data: 只读，不写数据库
+- id: BOT-P02
+  title: 发送测试消息
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 正向
+  goal: 不用等真有告警，就能知道这个机器人发不发得出去
+  who: 甲管理员
+  given: 有一个正常的机器人
+  steps:
+    - 打开机器人详情: 有所属应用、渠道、创建人、最近收到和发送的时间，状态「正常」
+    - 点「发送测试消息」: 右边打开这条消息的详情，状态从「发送中」变成「已发送」
+    - 看钉钉: 甲管理员收到「测试消息」，别人没有收到
+  data:
+    - message.msg_outbound 这条测试消息: {行数: 1, title: 测试消息, chat_uuid: 空}
+    - message.msg_recipient 这条测试消息: {行数: 1, uid: 甲管理员, error: 空}
+    - message.msg_send 这条测试消息: {行数: 1, status: sent}
+- id: BOT-P03
+  title: 停用、启用机器人
+  p: P0
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 正向
+  goal: 停用以后不收也不发，所属的智能体也看得到；启用以后马上能用
+  who: 甲管理员、甲成员一
+  given: 一个正常的机器人，甲成员一能和它对话
+  model: 回答「在的」
+  steps:
+    - 甲管理员点「停用」: 说明会停止收发，可以重新启用
+    - 确定: 状态变成「已停用」，「发送测试消息」没有了
+    - 甲成员一在钉钉里发「在吗」: 没有回答
+    - 甲构建者打开智能体编辑页: 机器人写着已停用和原因
+    - 甲管理员点「启用」: 状态变成「正常」
+    - 甲成员一再发「在吗」: 回答「在的」
+  data:
+    - message.msg_bot 这个机器人: {行数: 1, status: ready, reason: 空}
+    - message.msg_delivery 这个机器人的状态通知: {行数: 2, kind: bot_state, status: delivered}
+- id: BOT-P04
+  title: 更换凭据
+  p: P1
+  round: 3
+  hold: 要两个真实的钉钉应用机器人，由你提供
+  kind: 正向
+  goal: 钉钉那边换了密钥以后，在这里换上就能接着用；不能悄悄换成另一个机器人
+  who: 甲管理员
+  given: 在钉钉开放平台重置了测试应用的密钥
+  steps:
+    - 打开机器人详情: 状态「凭据失效」，写明原因，有「更换凭据」
+    - 填一个错的密钥: 说明凭据验证失败，填的内容还在
+    - 填另一个机器人的凭据: 说明凭据属于另一个机器人
+    - 填新的密钥: 提示凭据已更换，状态变回「正常」
+    - 点「发送测试消息」: 收到了
+  api:
+    - POST /message/v1/bots/{bot_uuid}/credential: 错的 422 CREDENTIAL_REJECTED；另一个机器人的 422 CREDENTIAL_OTHER_BOT；对的 204，返回里没有凭据
+  data:
+    - message.msg_bot 这个机器人: {status: ready, credential_kms: 换成新的密文 不含原文, external_id: 不变}
+- id: BOT-P05
+  title: 同一个机器人不能加两次
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 反向
+  goal: 一个机器人只归一个智能体，不然不知道谁来回答
+  who: 甲构建者
+  given: 智能体 A 已经接了测试机器人
+  steps:
+    - 在智能体 B 的编辑页用同一组凭据添加: 说明该钉钉机器人已被添加，一个机器人只能添加一次
+    - 刷新智能体 B: 没有机器人
+    - 删掉智能体 A 的机器人，再加到 B 上: 成功
+  api:
+    - POST /atlas/v1/agents/{agent_id}/bots: 第一次 409 BOT_EXISTS
+  data:
+    - message.msg_bot 这个钉钉应用: {行数: 1}
+    - agent.agent_bot 智能体 A: {行数: 0}

@@ -1,0 +1,82 @@
+- id: FLW-P01
+  title: 从发起到完成
+  p: P0
+  kind: 正向
+  goal: 一条流程从头走到尾，每一步轮到谁、交了什么都对
+  who: 甲产品、甲开发
+  given: 标准流程配齐了人和数字员工
+  model: 第一步写文件 需求.md 后回答「需求整理好了」；第二步先读 需求.md，写 方案.md 后回答「方案写好了」
+  steps:
+    - 甲产品点「发起流程」，选标准流程，填标题: 打开流程页，提示上传参考资料、开始第一步
+    - 上传一份说明，点开始: 进入第一步，产品助手自己开始干活，不用人再说一句
+    - 等它回答完，点「提交评审」: 交付文件里已经勾上 需求.md；提交后状态是准出评审中
+    - 甲开发打开这一步，选「同意」，提交结论: 第一步是已准出，第二步变成准入评审中
+    - 甲开发在第二步选「同意，开始这一步」: 开发助手自己开始干活，说明里带着 需求.md
+    - 甲开发提交评审，甲产品同意: 流程显示完成了，文件和记录只能看不能改
+    - 看「记录」: 发起、开始、提交、同意、完成都在，顺序和人都对
+  upstream: 产品助手和开发助手各收到自己那一步的说明；第二步的请求里有上一步交付的文件名
+  data:
+    - teamflow.tf_process 这条流程: {行数: 1, status: completed, finished_at: 有值}
+    - teamflow.tf_process_node 这条流程的: {行数: 2, status: passed, round: 1}
+    - teamflow.tf_submission 每一步: {行数: 1, round: 1}
+    - teamflow.tf_node_instruction 这条流程的开工说明: {行数: 2, kind: kickoff, status: sent, last_error: 空}
+    - teamflow.tf_flow_space 这条流程的: {行数: 1, status: readonly}
+- id: FLW-P02
+  title: 同时进行的两步
+  p: P0
+  kind: 正向
+  goal: 两条线一起开始，都做完才进入下一步
+  who: 甲产品、甲开发
+  given: 模板是 需求整理 → 编码、测试用例同时进行 → 验收，后面三步都不设准入评审
+  model: 每一步写一个以步骤名命名的文件
+  steps:
+    - 第一步准出: 编码和测试用例同时变成进行中，两个数字员工都在干活
+    - 只让编码准出: 验收还是未开始
+    - 测试用例也准出: 验收自动开始，收到两条线交付的文件
+  data:
+    - teamflow.tf_process_node 验收这一步: {行数: 1, round: 1, started_at: 比两条线都晚}
+    - teamflow.tf_node_instruction 验收的开工说明: {行数: 1, kind: kickoff, status: sent}
+- id: FLW-P03
+  title: 在步骤里指点数字员工
+  p: P0
+  kind: 正向
+  goal: 负责人能随时说话，别人只能看
+  who: 甲产品说话，甲开发看
+  given: 流程停在第一步，产品助手刚回答完
+  model: 收到「加一节验收标准」后改 需求.md 并回答「加好了」
+  steps:
+    - 甲产品输入「加一节验收标准」，发送: 产品助手接着改，回答显示在同一个对话里
+    - 甲开发同时开着这一步: 看到同样的对话在更新，没有输入框
+    - 打开「工作空间」里的 需求.md: 是改过的内容
+  data:
+    - teamflow.tf_node_instruction 这句话: {行数: 1, kind: human, status: sent, author: 甲产品}
+    - teamflow.tf_node_session 这一步: {行数: 1, state: active}
+- id: FLW-P04
+  title: 终止流程
+  p: P0
+  kind: 正向
+  goal: 不做了能马上停，数字员工不会在后台继续跑
+  who: 甲产品发起并终止
+  given: 第二步的开发助手正在运行
+  model: 每 0.5 秒写一行，共 60 行
+  steps:
+    - 点「终止流程」，填原因: 流程显示已终止
+    - 打开第二步: 开发助手已停下，没有输入框，也没有提交和评审的按钮
+    - 看文件和记录: 都在，不能上传；记录里有终止的人和原因
+  data:
+    - teamflow.tf_process 这条流程: {status: terminated, finished_at: 有值}
+    - agent.run 第二步的那一轮: {status: cancelled}
+    - teamflow.tf_node_session 这条流程的: {state: stopped}
+    - teamflow.tf_review_round 这条流程还开着的: {行数: 0}
+- id: FLW-P05
+  title: 找流程
+  p: P1
+  kind: 正向
+  goal: 流程多了以后，先看到等自己处理的
+  who: 甲产品
+  given: 项目里有 60 条流程，2 条等甲产品评审
+  steps:
+    - 打开项目: 等自己处理的 2 条在最前面
+    - 选「只看与我有关」「已完成」，换一个模板，搜标题: 结果和条件一致
+    - 翻到最后一页: 一共 60 条，没有重复
+  data: 只读，不改数据

@@ -1,0 +1,24 @@
+- id: PRJ-A01
+  title: 授出比自己高的角色
+  p: P0
+  kind: 反向
+  goal: 项目管理员不能给自己或别人升到所有者，也动不了比自己高的人
+  who: 甲开发
+  steps:
+    - PATCH /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members/{remote_user_id} 把自己改成 owner: 422 ROLE_NOT_GRANTABLE
+    - POST /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members 角色写不存在的名字: 422 ROLE_NOT_GRANTABLE
+    - POST /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members 在自己只有写入的项目 B 上加人: 403 PROJECT_MANAGE_FORBIDDEN
+    - GET /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members 看自己不在里面的项目: 403 PROJECT_FORBIDDEN
+  data: 本系统的库里不存项目角色，用 Gitea 的接口核对没有变
+- id: PRJ-A02
+  title: 加已离职的人、设到期日
+  p: P2
+  kind: 反向
+  goal: 离职的人加不进来；Gitea 做不到的说清楚
+  who: 甲运维
+  steps:
+    - POST /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members 加一个已停用、没有账号的人: 422 SUBJECT_INACTIVE
+    - POST /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members 带到期日: 422 EXPIRY_UNSUPPORTED
+    - POST /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members 一个人都不选: 422 SUBJECTS_REQUIRED
+  data:
+    - coderepo.cr_account 已停用的人: {行数: 0}

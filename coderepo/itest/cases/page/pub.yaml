@@ -1,0 +1,29 @@
+- id: PUB-P01
+  title: 替人加公钥、删公钥
+  p: P1
+  kind: 正向
+  goal: 加上马上能拉代码，删掉马上不能
+  who: 甲运维
+  given: 甲新人有账号，在一个项目上有读取权限
+  steps:
+    - 贴一行公钥，标题留空: 列表里多一把，标题是公钥的备注，有指纹和类型
+    - 用对应的私钥拉这个项目: 成功
+    - 再贴一次同一把: 还是只有一把
+    - 删除这把公钥，再拉一次: 被拒绝
+  api:
+    - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/keys: 201，两次返回同一个 id
+    - DELETE /coderepo/v1/instances/{instance_uuid}/members/{uid}/keys/{key_id}: 204
+  data: 本系统的库里不存公钥，用 Gitea 的接口核对
+- id: PUB-P02
+  title: 误贴了私钥
+  p: P0
+  kind: 反向
+  goal: 不收、不存、不写进日志
+  who: 甲运维
+  steps:
+    - 贴一把测试用的私钥: 说明贴的是私钥，不是公钥
+    - 贴一段乱写的文字: 说明公钥格式不对
+    - 贴别人已经加过的公钥: 说明已经挂在哪个账号上
+  api:
+    - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/keys: 依次 422 PRIVATE_KEY_REJECTED、422 INVALID_PUBLIC_KEY、409 KEY_TAKEN
+  data: 不写数据库；在日志里搜那段私钥的内容，搜不到

@@ -1,0 +1,222 @@
+- id: RUN-P01
+  title: 一问一答
+  p: P0
+  kind: 正向
+  goal: 从发送到回答的整条链路是通的，用量记得准
+  who: 甲成员一
+  given: 一个已启用的智能体，没有工具
+  model: 每 0.3 秒出一个字，回答「你好，我是测试助手」，用量是输入 120、输出 30
+  steps:
+    - 在首页选这个智能体，输入「你好」，点「发送」: 马上看到自己的消息，回答一段一段出现，发送按钮变成「停止」
+    - 等回答写完: 按钮变回「发送」，左边「最近对话」里多了这一条
+    - 刷新页面: 一问一答都还在，内容和刷新前一样
+  api:
+    - GET /atlas/v1/threads/{thread_id}/messages: 正好 2 条，先用户后助手，内容和页面一致
+    - GET /atlas/v1/runs/{run_id}: 状态是成功，用量是输入 120、输出 30
+  upstream: 主对话只收到 1 次请求，最后一条用户消息是「你好」
+  data:
+    - agent.thread 这个会话: {行数: 1, status: active, message_count: 2, created_by_uuid: 甲成员一}
+    - agent.message 这个会话: {行数: 2, role: 先 user 后 assistant}
+    - agent.run 这一轮: {行数: 1, status: succeeded, input_tokens: 120, output_tokens: 30, step_count: 1, finished_at: 有值}
+    - agent.run_event 这一轮: {seq: 从 1 开始递增 没有重复 最后一个等于 run.last_seq, type: 第一条是 run.started 最后一条是 run.finished}
+    - modelgateway.gw_model_call 这一轮: {行数: 1, status: ok, input_tokens: 120, output_tokens: 30}
+- id: RUN-P02
+  title: 多轮对话带着前面的内容
+  p: P0
+  kind: 正向
+  goal: 第三轮时模型能看到前两轮
+  who: 甲成员一
+  model: 三次分别回答「一」「二」「三」
+  steps:
+    - 在同一个会话里依次发「第一句」「第二句」「第三句」，每次等回答写完: 三问三答，顺序正确
+  api:
+    - GET /atlas/v1/threads/{thread_id}/messages: 6 条，顺序和页面一致
+  upstream: 第三次请求里依次是「第一句」「一」「第二句」「二」「第三句」，没有重复也没有缺
+  data:
+    - agent.thread 这个会话: {行数: 1, message_count: 6}
+    - agent.run 这个会话: {行数: 3, status: succeeded}
+- id: RUN-P03
+  title: 连点两次发送
+  p: P0
+  kind: 边界
+  goal: 网络慢时手快多点一次，不会变成两条消息、花两次钱
+  who: 甲成员一
+  model: 回答「收到」
+  steps:
+    - 让发消息的请求慢 2 秒，输入内容后连点两次「发送」: 只出现一条自己的消息
+    - 等回答写完: 只有一个回答
+  upstream: 主对话只收到 1 次请求
+  data:
+    - agent.message 这个会话里用户说的: {行数: 1, role: user}
+    - agent.run 这个会话: {行数: 1, status: succeeded}
+- id: RUN-P04
+  title: 回答到一半停止
+  p: P0
+  kind: 正向
+  goal: 停得下来，已经写出的内容不丢，会话还能接着用
+  who: 甲成员一
+  model: 第 1 次每秒写 5 个字，共 200 字；第 2 次回答「继续」
+  steps:
+    - 发一条消息，看到开始写字以后点「停止」: 5 秒内停下来，写明已停止，已经写出的字还在
+    - 刷新页面: 写出的那部分还在
+    - 再发一条: 正常得到「继续」
+  api:
+    - GET /atlas/v1/runs/{run_id}: 状态是已取消
+  upstream: 停止以后，假模型那边的连接被断开，不再继续写
+  data:
+    - agent.run 第一轮: {status: cancelled, finished_at: 有值}
+    - agent.run_event 第一轮: {type: 最后一条是 run.cancelled}
+    - agent.run 第二轮: {status: succeeded}
+- id: RUN-P05
+  title: 模型写坏工具参数
+  p: P0
+  kind: 异常
+  goal: 坏的调用不执行，模型能改正，会话不会从此报错
+  who: 甲成员一
+  given: 智能体有文件工具，执行前确认选自动
+  model: 第 1 次给写文件工具一段不完整的 JSON；第 2 次给对的；第 3 次回答「写好了」；下一轮回答「还在」
+  steps:
+    - 发「写一个 a.txt」: 看到一次失败的调用和原因，接着一次成功的，最后是「写好了」
+    - 打开右边「文件」: 有 a.txt，内容正确，只有这一个
+    - 再发一条「还能用吗」: 正常得到「还在」
+  upstream: 第 2 次请求里，每个工具调用都有且只有一个结果，坏的那个结果里写着参数错在哪；下一轮的请求同样成对
+  data:
+    - agent.run 两轮: {行数: 2, status: succeeded}
+    - agent.run_event 第一轮: {type: 有一条 tool.failed 和一条 tool.completed}
+    - 工作空间: 只有 a.txt，内容和第 2 次给的一致
+- id: RUN-P06
+  title: 模型服务报错
+  p: P0
+  kind: 异常
+  goal: 用户看得懂发生了什么，不泄露上游信息，会话能继续
+  who: 甲成员一
+  model: 三个会话分别返回 500、429、401，之后都恢复正常；401 的原文里带一个假密钥
+  steps:
+    - 三个会话各发一条消息: 500 和 401 说系统忙不过来了；429 说模型正忙，可以换一个模型
+    - 看三处报错的全部文字: 没有英文原文、上游地址、假密钥
+    - 每个会话再发一条: 都能正常得到回答
+  api:
+    - GET /atlas/v1/runs/{run_id}: 失败的三轮，错误类别能分清是限流还是不可用
+  data:
+    - agent.run 失败的三轮: {status: failed, error_kind: 限流的是 model_rate_limited 其余是 model_unavailable, error_message: 不含假密钥}
+    - modelgateway.gw_model_call 失败的三轮: {status: error, error_category: 有值}
+- id: RUN-P07
+  title: 自动起标题，手动改名后不再动
+  p: P1
+  kind: 正向
+  goal: 标题自动生成，但不覆盖用户起的名字
+  who: 甲成员一
+  model: 主对话回答「收到」；起标题的模型回答「测试标题」
+  steps:
+    - 新会话发第一条，等一会儿: 左边列表里的名字变成「测试标题」
+    - 另开一个会话，先「重命名」成「我的名字」再发消息: 名字一直是「我的名字」
+  data:
+    - agent.thread 第一个会话: {title: 测试标题, title_source: generated}
+    - agent.thread 第二个会话: {title: 我的名字, title_source: manual}
+- id: RUN-P08
+  title: 长文字和特殊文字
+  p: P1
+  kind: 边界
+  goal: 用户粘贴什么都原样送到，也不撑坏页面
+  who: 甲成员一
+  model: 回答「收到」
+  steps:
+    - 分别发 2 万字长文、表情和少见的汉字、代码块、带尖括号的网页代码: 都能发出去，显示的和输入的一样
+    - 看页面: 没有横向滚动，尖括号里的内容没有被当成网页执行
+  upstream: 四条内容和输入逐字相同
+  data:
+    - agent.message 这个会话里用户说的: {行数: 4, content: 和输入逐字相同}
+- id: RUN-P09
+  title: 删除会话
+  p: P1
+  kind: 正向
+  goal: 删了就真的没了，别的会话不受影响
+  who: 甲成员一
+  given: 两个聊过的会话
+  steps:
+    - 在左边列表对第一个会话点「删除」并确认: 从列表消失，正在看的话回到首页
+    - 刷新，再搜它的标题: 都找不到；第二个会话还在
+    - 直接打开第一个会话的地址: 说明会话不存在
+  api:
+    - GET /atlas/v1/threads/{thread_id}: 404 NOT_FOUND
+  data:
+    - agent.thread 第一个会话: {行数: 0}
+    - agent.message 第一个会话: {行数: 0}
+    - agent.run 第一个会话: {行数: 0}
+    - agent.message 第二个会话: {行数: 和删除前一样}
+- id: RUN-P10
+  title: 思考内容
+  p: P1
+  kind: 正向
+  goal: 思考单独显示，下一步请求里原样带回，不混进回答
+  who: 甲成员一
+  given: 模型登记为支持思考，智能体有文件工具
+  model: 先思考再调用读文件；拿到结果后思考再回答「读完了」；思考都带签名
+  steps:
+    - 发一条消息: 思考显示在可以收起的一块里，写着用了几秒；回答里没有思考的文字
+    - 刷新页面: 思考还在，时长没有变
+  upstream: 第 2 次请求里带着第 1 次的思考和签名，一个字都没有改
+  data:
+    - agent.run 这一轮: {status: succeeded, thinking_tokens: 和剧本一致}
+    - agent.message 助手的回答: {content: 正文里没有思考的文字}
+- id: RUN-P11
+  title: 对话中换模型
+  p: P2
+  kind: 正向
+  goal: 换了以后一直用新的，换不了没权限的
+  who: 甲成员一
+  given: 两个有权限的模型，一个没权限的
+  model: 两个模型分别回答「我是一号」「我是二号」
+  steps:
+    - 在输入框旁边的「模型」里换成二号，发一条: 得到「我是二号」
+    - 刷新后再发一条: 还是二号
+    - 打开模型列表: 没有那个没权限的模型
+  api:
+    - POST /atlas/v1/threads/{thread_id}/runs: 指定没权限的模型返回 400 INVALID_MODEL_CHOICE
+  data:
+    - agent.thread 这个会话: {model: 二号模型}
+- id: RUN-P12
+  title: 手动压缩上下文
+  p: P1
+  kind: 正向
+  goal: 压缩后带着摘要继续聊，历史仍然能完整查看
+  who: 甲成员一
+  given: 聊了 4 轮的会话
+  model: 写摘要的模型回答「摘要：用户在问合同」；之后回答「收到」
+  steps:
+    - 点「上下文」，在里面手动压缩: 提示压缩了几条，下一轮生效
+    - 再发一条: 正常得到回答
+    - 往上翻: 前 4 轮的原文都还在
+  upstream: 压缩后的那次请求里有摘要，没有被压缩的原文
+  data:
+    - agent.thread_context 这个会话: {行数: 1, summary: 有值, compact_count: 1, failure_count: 0}
+    - agent.message 这个会话: {行数: 10}
+- id: RUN-P13
+  title: 回答到一半刷新，换窗口接着看
+  p: P0
+  kind: 异常
+  goal: 页面断开重来，内容不重复、不缺字
+  who: 甲成员一
+  model: 每秒写 10 个字，共 300 字，每个字都不同
+  steps:
+    - 写到大约三分之一时刷新页面: 先显示已经写出的，再接着往下写
+    - 同时在另一个窗口打开这个会话: 两个窗口内容一致，都在往下写
+    - 等写完: 两个窗口都是完整的 300 字，和剧本逐字相同
+  upstream: 主对话只收到 1 次请求，刷新没有让模型重来
+  data:
+    - agent.run 这一轮: {行数: 1, status: succeeded}
+    - agent.message 助手的回答: {行数: 1, content: 和剧本逐字相同}
+- id: RUN-P14
+  title: 回答里的各种内容
+  p: P1
+  kind: 正向
+  goal: 表格、代码、公式、图表都能正常显示
+  who: 甲成员一
+  given: 智能体有图表工具
+  model: 依次给出表格、三种语言的代码、公式、柱状图、一条很长的链接
+  steps:
+    - 逐个看显示: 表格有边框，代码有颜色，公式不是原始符号，图表有坐标和图例
+    - 点代码块的「复制」: 粘贴出来和原文一样
+    - 把窗口缩到手机宽度: 表格和代码在自己的区域里滚动，页面不横向滚动
+  data:
+    - agent.run 这一轮: {status: succeeded}

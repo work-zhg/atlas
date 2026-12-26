@@ -1,0 +1,14 @@
+- id: ROL-A01
+  title: 改内置角色、跨应用的角色
+  p: P0
+  kind: 反向
+  goal: 企业的管理员改不了所有企业共用的角色，也不能把别的应用的操作塞进来
+  who: 甲管理员
+  given: 智能体平台的一个内置角色；甲企业自己建的一个智能体平台的角色
+  steps:
+    - PATCH /uc/api/v1/roles/{role_id} 改内置角色的名字: 403 SHARED_ROLE_READONLY
+    - PUT /uc/api/v1/roles/{role_id}/operations 改内置角色的操作: 403 SHARED_ROLE_READONLY
+    - DELETE /uc/api/v1/roles/{role_id} 删内置角色: 403 SHARED_ROLE_READONLY
+    - PUT /uc/api/v1/roles/{role_id}/operations 给自己建的角色放 TeamFlow 的操作: 422 CROSS_APP_REFERENCE
+  data:
+    - usercenter.uc_role 这个内置角色: {行数: 1, version: 和之前相同, tenant_uuid: 空}

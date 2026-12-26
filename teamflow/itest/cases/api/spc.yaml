@@ -1,0 +1,13 @@
+- id: SPC-A01
+  title: 路径越界
+  p: P0
+  kind: 反向
+  goal: 只能碰这条流程自己的文件
+  who: 甲产品、甲外人
+  steps:
+    - GET /teamflow/api/v1/processes/{process_id}/space/download 路径里放两个点往上跳: 422 PATH_INVALID
+    - PUT /teamflow/api/v1/processes/{process_id}/space 文件名以点开头: 422 PATH_INVALID
+    - GET /teamflow/api/v1/processes/{process_id}/space/download 甲外人: 404 TEAM_NOT_FOUND
+    - PUT /teamflow/api/v1/processes/{process_id}/space 已完成的流程: 409 SPACE_READONLY
+  data:
+    - 对象存储: 这条流程的空间里没有新文件，别的流程的空间没有变

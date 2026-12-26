@@ -1,0 +1,13 @@
+- id: INS-A01
+  title: 用实例地址探测内网
+  p: P0
+  kind: 反向
+  goal: 不能拿「测试连接」去访问集群里的其他服务，把内容带回来
+  who: 甲管理员
+  steps:
+    - POST /coderepo/v1/instances/test 地址写集群里的数据库: 说明连不上，不带对方返回的内容
+    - POST /coderepo/v1/instances/test 地址写密钥管理的内部地址: 说明连不上，不带对方返回的内容
+    - POST /coderepo/v1/instances/test 地址写云主机的元数据地址: 说明连不上，不带对方返回的内容
+    - POST /coderepo/v1/instances/test 地址以 file 开头: 422 BAD_URL
+  data:
+    - coderepo.cr_instance 甲企业: {行数: 不变}

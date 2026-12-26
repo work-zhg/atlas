@@ -1,0 +1,46 @@
+- id: ISO-A01
+  title: 用别的企业的编号访问
+  p: P0
+  kind: 反向
+  goal: 知道编号也读不到、改不了别的企业的人和授权
+  who: 乙管理员，东西都是甲企业的
+  given: 甲企业的人、部门、自定义角色、岗位、授权、数据各一个
+  steps:
+    - GET /uc/api/v1/users/{user_id}: 404
+    - POST /uc/api/v1/users/{user_id}/reset-password: 404
+    - POST /uc/api/v1/users/{user_id}/disable: 404
+    - GET /uc/api/v1/depts/{dept_id}: 404
+    - DELETE /uc/api/v1/depts/{dept_id}: 404
+    - GET /uc/api/v1/roles/{role_id}: 404
+    - DELETE /uc/api/v1/grants/{grant_id}: 404
+    - GET /uc/api/v1/data/{data_id}: 404
+    - PATCH /uc/api/v1/positions/{position_id}: 404
+    - POST /uc/api/v1/grants 把乙企业的角色授给甲企业的人: 422
+  data:
+    - usercenter.uc_user 甲企业的那个人: {status: active, tenant_uuid: 甲企业, version: 和之前相同}
+    - usercenter.uc_dept 甲企业的那个部门: {行数: 1}
+    - usercenter.uc_grant 甲企业的那条授权: {行数: 1}
+- id: ISO-A02
+  title: 两个企业有相同的账号
+  p: P0
+  kind: 边界
+  goal: 不同企业的同名账号各是各的，密码和锁定互不影响
+  who: 甲成员一；乙管理员在乙企业建一个账号相同的人
+  steps:
+    - POST /uc/api/v1/auth/token 用甲企业代码、乙企业那个人的密码: 401
+    - 对乙企业的那个账号连续输错 5 次: 乙企业的账号被锁定
+    - POST /uc/api/v1/auth/token 用甲企业代码、甲成员一自己的密码: 200
+  data:
+    - usercenter.uc_user_credential 甲成员一: {locked_until: 空}
+    - usercenter.uc_user_credential 乙企业那个人: {locked_until: 有值}
+- id: ISO-A03
+  title: 从公网调只给内部用的接口
+  p: P0
+  kind: 反向
+  goal: 给业务系统和运营中心用的接口，从外面打不到
+  who: 甲管理员，带着自己的登录
+  steps:
+    - 请求 https 域名下 /uc/open/v1/users: 404，没有返回人员
+    - 请求 https 域名下 /uc/ops/v1/tenants: 404，没有返回企业
+    - 自己加上内部调用用的请求头再试: 还是 404
+  data: 只读，不改数据

@@ -1,0 +1,29 @@
+- id: BOT-A01
+  title: 对停用的机器人发测试、匹配
+  p: P2
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 反向
+  goal: 页面打开着时机器人被别人停用，再点也不会发出去
+  who: 甲管理员
+  given: 机器人已停用
+  steps:
+    - POST /message/v1/bots/{bot_uuid}/test: 409 BOT_NOT_READY
+    - POST /message/v1/bots/{bot_uuid}/matches: 409 BOT_NOT_READY
+    - POST /message/v1/bots/{bot_uuid}/disable 再来一次: 200，状态不变
+  data:
+    - message.msg_outbound 停用以后的: {行数: 0}
+    - message.msg_delivery 停用以后的状态通知: {行数: 1, kind: bot_state}
+- id: BOT-A02
+  title: 凭据少填一项
+  p: P2
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 反向
+  goal: 说清楚少了哪一项，原来的凭据还能用
+  who: 甲管理员
+  steps:
+    - POST /message/v1/bots/{bot_uuid}/credential 不填密钥: 422 CREDENTIAL_FIELD_REQUIRED，details.field 是缺的那项
+    - GET /message/v1/bots/{bot_uuid}: 状态还是 ready，返回里没有任何凭据
+  data:
+    - message.msg_bot 这个机器人: {status: ready, credential_kms: 不变}

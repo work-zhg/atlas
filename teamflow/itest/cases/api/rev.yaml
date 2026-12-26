@@ -1,0 +1,37 @@
+- id: REV-A01
+  title: 不在名单里的人评审、重复评审
+  p: P0
+  kind: 反向
+  goal: 谁也不能替别人放行
+  who: 甲产品、甲开发；第一步准出评审人只有甲开发
+  steps:
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/votes 甲产品自己给自己同意: 403 NOT_REVIEWER
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/votes 甲开发对没有提交的一步同意: 409 NO_OPEN_REVIEW
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/votes 准入退回时，退回到一个不在前面的步骤: 422 INVALID_RETURN_TARGET
+  data:
+    - teamflow.tf_vote 这三次请求产生的: {行数: 0}
+- id: REV-A02
+  title: 两个人同时给出相反的结论
+  p: P0
+  kind: 边界
+  goal: 一轮只有一个结果，流程不会同时往前又往后
+  who: 甲开发、甲团队管理员，规则是任一人同意
+  steps:
+    - 同时 POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/votes，一个同意、一个退回: 一个 200，另一个 409
+    - GET /teamflow/api/v1/processes/{process_id}: 第一步要么已准出、要么是第 2 轮，不会两样都有
+  data:
+    - teamflow.tf_review_round 这一轮: {行数: 1, status: approved 或 rejected 之一}
+    - teamflow.tf_vote 这一轮: {行数: 1}
+- id: REV-A03
+  title: 评审期间动不了
+  p: P1
+  kind: 反向
+  goal: 评审看到的和交上去的是同一份
+  who: 甲产品
+  given: 第一步在准出评审中
+  steps:
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/messages: 409 NODE_NOT_WORKING
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/takeover: 409 NODE_NOT_WORKING
+  data:
+    - teamflow.tf_node_session 第一步: {state: frozen}
+    - teamflow.tf_node_instruction 评审期间新增的: {行数: 0}

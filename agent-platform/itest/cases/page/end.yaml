@@ -1,0 +1,15 @@
+- id: END-P01
+  title: 停用企业
+  p: P0
+  kind: 正向
+  goal: 停用以后整个企业的人都进不来，数据还在
+  who: 平台管理员停用乙企业，乙管理员一直开着页面
+  steps:
+    - 平台管理员在运营中心停用乙企业，写原因: 状态变成已停用
+    - 乙管理员刷新页面，再重新登录: 都被拒绝，说明企业已停用
+  api:
+    - GET /atlas/v1/agents: 用乙管理员的登录状态调用被拒绝
+  data:
+    - usercenter.uc_tenant 乙企业: {status: suspended}
+    - opscenter.ops_tenant_operation 这次停用: {行数: 1, kind: SUSPEND, status: DONE, reason: 填的原因}
+    - agent.agent 乙企业的: {行数: 和停用前一样}

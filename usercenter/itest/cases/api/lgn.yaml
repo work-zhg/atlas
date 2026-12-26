@@ -1,0 +1,55 @@
+- id: LGN-A01
+  title: 偷来的刷新令牌
+  p: P0
+  kind: 反向
+  goal: 登录凭据被偷走以后，真的用户和偷的人一起被踢下线，不会让偷的人一直用
+  who: 甲成员一
+  given: 用手机的登录方式拿到一对令牌，记下这个刷新令牌
+  steps:
+    - POST /uc/api/v1/auth/token/refresh 用这个刷新令牌: 200，拿到新的一对
+    - 等 35 秒，POST /uc/api/v1/auth/token/refresh 再用原来的刷新令牌: 401 REFRESH_REUSED
+    - POST /uc/api/v1/auth/token/refresh 用新的刷新令牌: 401，整次登录已经作废
+  data:
+    - usercenter.uc_session 甲成员一这次登录: {行数: 0}
+- id: LGN-A02
+  title: 两个标签页同时刷新登录
+  p: P0
+  kind: 边界
+  goal: 登录快过期时开着几个标签页，不会被误当成被盗而退出
+  who: 甲成员一
+  given: 已登录
+  steps:
+    - 同时发 5 个 POST /uc/api/v1/auth/refresh，带同一个刷新 Cookie: 全部 200
+    - GET /uc/api/v1/auth/me: 200
+  data:
+    - usercenter.uc_session 甲成员一这次登录: {行数: 1}
+- id: LGN-A03
+  title: 停用以后，手上的令牌还能用多久
+  p: P0
+  kind: 反向
+  goal: 停用、重置密码以后，旧的登录马上作废
+  who: 甲管理员操作，甲成员二的令牌
+  given: 甲成员二用手机的登录方式拿到一对令牌
+  steps:
+    - POST /uc/api/v1/users/{user_id}/reset-password 甲管理员重置甲成员二: 200，返回临时密码和它的到期时间
+    - GET /uc/api/v1/auth/me 用甲成员二的旧访问令牌: 401
+    - POST /uc/api/v1/auth/token/refresh 用甲成员二的旧刷新令牌: 401
+    - POST /uc/api/v1/users/{user_id}/disable 停用甲成员二: 200
+    - POST /uc/api/v1/auth/token 用甲成员二的临时密码登录: 403，说明账号已停用
+  data:
+    - usercenter.uc_session 甲成员二: {行数: 0}
+    - usercenter.uc_user 甲成员二: {status: disabled, disabled_by: 甲管理员, disabled_at: 有值}
+- id: LGN-A04
+  title: 同一个 IP 一直猜密码
+  p: P1
+  round: 2
+  kind: 反向
+  goal: 换着账号猜也猜不下去，而且影响范围只有这个 IP
+  who: 外人，不登录；拿甲成员一的账号试
+  given: 从单独的一个 IP 发请求。放在最后跑，跑完在网关上解封
+  steps:
+    - 对同一个不存在的账号连续 POST /uc/api/v1/auth/token 10 次: 都是 401
+    - 第 11 次: 403，说明这个账号登录失败的次数太多，约几分钟后再试；没有转到用户中心
+    - 从另一个 IP 用正确的密码登录: 200
+  data:
+    - usercenter.uc_login_log 这个账号: {行数: 10, ok: false}

@@ -1,0 +1,36 @@
+- id: TNT-A01
+  title: 停用、关闭平台企业
+  p: P0
+  kind: 反向
+  goal: 谁也不能把平台自己关掉
+  who: 平台管理员
+  steps:
+    - POST /opscenter/api/tenants/{tenant_id}/suspend 平台企业: 409 SYSTEM_TENANT
+    - POST /opscenter/api/tenants/{tenant_id}/close 平台企业: 409 SYSTEM_TENANT
+    - POST /opscenter/api/tenants/{tenant_id}/setup 平台企业: 409 SYSTEM_TENANT
+  data:
+    - usercenter.uc_tenant 平台企业: {行数: 1, status: active, is_system: true}
+- id: TNT-A02
+  title: 同时对一个企业做两件事
+  p: P0
+  kind: 边界
+  goal: 停用和关闭撞在一起时，只有一件在做，不会删到一半又恢复
+  who: 平台管理员
+  given: 一个已停用的临时企业
+  steps:
+    - POST /opscenter/api/tenants/{tenant_id}/close 代码写错: 422 CONFIRM_MISMATCH
+    - 同时 POST /opscenter/api/tenants/{tenant_id}/close 和 POST /opscenter/api/tenants/{tenant_id}/resume: 一个 202，另一个 409；没有两个都 202
+  data:
+    - opscenter.ops_tenant_operation 这一次成功的那个: {行数: 1, status: DONE}
+- id: TNT-A03
+  title: 同时用一个代码开通两次
+  p: P1
+  kind: 边界
+  goal: 两个运营同时开通，或者连点两次，只建出一个企业
+  who: 平台管理员、平台运营员
+  steps:
+    - 同时发 2 个 POST /opscenter/api/tenants，企业代码相同: 1 个 201；另一个 4xx，说明企业代码已存在；没有 5xx
+  data:
+    - usercenter.uc_tenant 这个代码: {行数: 1}
+    - usercenter.uc_user 这个企业的: {行数: 1}
+    - opscenter.ops_tenant_operation 这个代码的开通: {行数: 1, kind: OPEN}

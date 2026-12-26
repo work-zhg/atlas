@@ -1,0 +1,77 @@
+- id: LGN-P01
+  title: 新员工第一次登录
+  p: P0
+  kind: 正向
+  goal: 临时密码只能用来改密码，改完才能进系统
+  who: 甲管理员建人，甲成员一登录
+  given: 甲管理员刚建了甲成员一，记下临时密码
+  steps:
+    - 甲成员一填企业代码、账号和临时密码，点「登录」: 转到改密码页，不能进别的页面
+    - 在地址栏直接输入个人中心的地址: 仍然回到改密码页
+    - 新密码填「abc」: 指出不符合哪几条要求，不能提交
+    - 新密码填一个 8 位以上、有大写字母和数字的，点「设置并进入」: 进入登录前要打开的页面
+    - 退出，再用临时密码登录: 提示企业代码、账号或密码错误
+    - 用新密码登录: 直接进入，不再要求改密码
+  api:
+    - GET /uc/api/v1/auth/me: 改密码之前 must_change_password 是 true，改完以后是 false
+    - GET /uc/api/v1/directory/users: 改密码之前 403 PASSWORD_CHANGE_REQUIRED，改完以后 200
+  data:
+    - usercenter.uc_user_credential 甲成员一，改完以后: {行数: 1, must_change_password: false, temp_expires_at: 空, password_changed_at: 有值, password_hash: 不是密码原文}
+    - usercenter.uc_user 甲成员一: {activated_at: 有值, status: active}
+    - usercenter.uc_audit_event 甲成员一的首次改密: {行数: 1, action: user.activate, actor_uuid: 甲成员一}
+- id: LGN-P02
+  title: 登录后回到原来要打开的页面
+  p: P1
+  kind: 正向
+  goal: 从别人发来的链接进来，登录以后就到那个页面；也不会被带到外面的网站
+  who: 甲管理员
+  given: 没有登录
+  steps:
+    - 打开一个人员详情页的地址: 转到登录页
+    - 登录: 回到刚才那个人的详情页
+    - 退出，打开登录页，把地址里登录后要去的地址改成外部网站，再登录: 进入用户中心自己的首页，没有跳到外部网站
+  data: 只读，不改数据
+- id: LGN-P03
+  title: 连续输错密码被锁定
+  p: P0
+  kind: 反向
+  goal: 猜密码的人猜不下去，管理员能帮本人解开
+  who: 甲成员一输错，甲管理员解锁
+  given: 甲成员一已经改过密码
+  steps:
+    - 连续输错 4 次: 每次都说还能错几次
+    - 第 5 次输错: 说明账号已锁定
+    - 再用正确的密码登录: 登录不了，说明多少分钟后再试或联系管理员
+    - 甲管理员在「人员」里点「已锁定」: 能看到甲成员一
+    - 点「解锁」: 提示已解锁，状态恢复
+    - 甲成员一用正确的密码登录: 登录成功
+    - 甲管理员看甲成员一的「登录记录」: 5 次密码错误、1 次账号已锁定、1 次成功都在，有时间和 IP
+  data:
+    - usercenter.uc_user_credential 甲成员一，解锁以后: {locked_until: 空, failed_count: 0}
+    - usercenter.uc_login_log 甲成员一这次的失败记录: {行数: 6, ok: false, ip: 有值}
+    - usercenter.uc_audit_event 甲成员一的锁定和解锁: {行数: 2, action: user.lock 和 user.unlock 各一条}
+- id: LGN-P04
+  title: 企业代码、账号填错时不透露是哪个错
+  p: P0
+  kind: 反向
+  goal: 外人不能靠登录页试出有哪些企业、哪些账号
+  who: 外人，不登录；用甲成员一的账号试
+  steps:
+    - 填不存在的企业代码: 提示企业代码、账号或密码错误
+    - 填正确的企业代码、不存在的账号: 提示和上一步一样
+    - 看登录页: 没有列出有哪些企业
+  data:
+    - usercenter.uc_login_log 这两次: {行数: 2, ok: false, user_uuid: 空}
+- id: LGN-P05
+  title: 退出登录
+  p: P0
+  kind: 正向
+  goal: 退出以后，这台电脑上谁也不能再进去，别的电脑不受影响
+  who: 甲成员一
+  given: 甲成员一在两个浏览器里都登录了
+  steps:
+    - 在第一个浏览器点「退出登录」: 回到登录页
+    - 点浏览器的后退: 看不到登录后的内容，或者又转到登录页
+    - 在第二个浏览器刷新: 仍然是登录状态
+  data:
+    - usercenter.uc_session 甲成员一: {行数: 1}

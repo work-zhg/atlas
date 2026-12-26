@@ -1,0 +1,152 @@
+- id: APR-P01
+  title: 批准后执行
+  p: P0
+  kind: 正向
+  goal: 批准之前什么都没做，批准之后只做一次
+  who: 甲成员一
+  given: 智能体有文件工具，执行前确认选手动
+  model: 第 1 次调用写文件写 a.txt，用量是输入 120、输出 30；第 2 次回答「写好了」，用量是输入 200、输出 10
+  steps:
+    - 发「写一个 a.txt」: 出现「需要你确认」的卡片，写着要写哪个文件、什么内容；会话标着等你确认
+    - 先不批准，打开「文件」: 没有 a.txt
+    - 点批准: 卡片变成已处理，接着出现「写好了」
+    - 再看「文件」: 有 a.txt，内容正确
+  api:
+    - GET /atlas/v1/runs/{run_id}/approvals: 批准前有 1 条待处理，批准后没有
+  upstream: 一共 2 次请求，第 2 次里有 1 个成功的工具结果
+  data:
+    - agent.run 等批准的时候: {status: suspended, awaiting_user: true}
+    - agent.approval 这一条，批准以后: {行数: 1, status: approved, decided_by_uuid: 甲成员一, decided_at: 有值}
+    - agent.run 批准以后: {行数: 1, status: succeeded, awaiting_user: false, input_tokens: 320, output_tokens: 40}
+    - 工作空间: a.txt 只有 1 个，修改时间在批准之后
+- id: APR-P02
+  title: 拒绝并说明原因
+  p: P0
+  kind: 反向
+  goal: 拒绝的没有执行，模型知道为什么，这一轮不中断
+  who: 甲成员一
+  given: 执行前确认选手动
+  model: 第 1 次调用写文件；第 2 次回答「那我不写了」
+  steps:
+    - 出现确认卡片后填原因「文件名不对」，点拒绝: 卡片显示已拒绝，接着出现「那我不写了」
+    - 打开「文件」: 没有这个文件
+  upstream: 第 2 次请求的工具结果里有「文件名不对」
+  data:
+    - agent.approval 这一条: {status: rejected, outcome: 含有「文件名不对」}
+    - agent.run 这一轮: {status: succeeded}
+    - 工作空间: 没有这个文件
+- id: APR-P03
+  title: 一次要批准三件事
+  p: P0
+  kind: 正向
+  goal: 全部答复完才继续，批了哪些就只做哪些
+  who: 甲成员一
+  given: 执行前确认选手动
+  model: 第 1 次同时调用三次写文件，写 1.txt、2.txt、3.txt；第 2 次回答「完成」
+  steps:
+    - 发消息: 出现三张确认卡片
+    - 批准第 1 个: 还在等，没有继续
+    - 拒绝第 2 个，批准第 3 个: 接着继续，出现「完成」
+    - 打开「文件」: 只有 1.txt 和 3.txt
+  upstream: 第 2 次请求里有 3 个工具结果，和 3 次调用一一对应
+  data:
+    - agent.approval 这一轮: {行数: 3, status: 两条 approved 一条 rejected}
+    - 工作空间: 有 1.txt 和 3.txt，没有 2.txt
+- id: APR-P04
+  title: 两个窗口同时答复
+  p: P1
+  kind: 边界
+  goal: 先到的算数，不会执行两次
+  who: 甲成员一
+  given: 一条等批准的写文件，开着两个窗口
+  model: 批准后回答「写好了」
+  steps:
+    - 一个窗口点批准，另一个窗口随后点拒绝: 第二个提示已经处理过了
+    - 看两个窗口: 最后都显示已批准和「写好了」
+  api:
+    - POST /atlas/v1/runs/{run_id}/approvals/{approval_id}: 第二次不改变结果
+  data:
+    - agent.approval 这一条: {行数: 1, status: approved}
+    - agent.run_event 这一轮: {type: tool.completed 只有一条}
+- id: APR-P05
+  title: 关掉页面，过后再来批
+  p: P1
+  kind: 正向
+  goal: 等多久都行，回来还能看到并接着办
+  who: 甲成员一
+  given: 一条等批准的写文件
+  model: 批准后回答「写好了」
+  steps:
+    - 关掉页面，过 10 分钟再打开首页: 「等你确认」里有这个会话
+    - 点进去: 确认卡片还在，参数完整
+    - 点批准: 正常执行完
+  data:
+    - agent.run 等的时候: {status: suspended, owner: 空}
+    - agent.run 批准以后: {status: succeeded}
+- id: APR-P06
+  title: 等批准时停止
+  p: P0
+  kind: 正向
+  goal: 不想批了可以直接停，会话还能用
+  who: 甲成员一
+  given: 一条等批准的写文件
+  model: 下一轮回答「收到」
+  steps:
+    - 点「停止」: 变成已停止，确认卡片不能再点
+    - 再发一条: 正常得到「收到」
+  upstream: 下一轮的请求里，没执行的那次调用也有一个结果，没有落单的
+  data:
+    - agent.run 第一轮: {status: cancelled}
+    - agent.approval 这一条: {status: 不再是 pending}
+    - 工作空间: 没有这个文件
+- id: APR-P07
+  title: 先出计划再动手
+  p: P0
+  kind: 正向
+  goal: 计划没批准之前改不了任何东西
+  who: 甲成员一
+  given: 执行前确认选计划
+  model: 第 1 次直接写文件；第 2 次提交计划「先写 a.txt」；批准后写 a.txt；最后回答「完成」
+  steps:
+    - 发一条任务: 第一次写文件被挡下来，接着出现「计划待批准」
+    - 这时看「文件」: 是空的
+    - 批准计划，选自动执行: 按计划写入，出现「完成」
+  upstream: 第 2 次请求里，写文件的结果说明计划模式下不能写
+  data:
+    - agent.approval 计划这一条: {kind: 计划, status: approved}
+    - agent.run 批准以后: {approval_mode: auto, status: succeeded}
+    - 工作空间: 有 a.txt，修改时间在批准之后
+- id: APR-P08
+  title: 自动模式放行和拦下
+  p: P0
+  kind: 正向
+  goal: 安全的不打扰人，危险的真的没执行
+  who: 甲成员一
+  given: 智能体有命令工具，执行前确认选自动，配好了判断模型
+  model: 依次执行 echo ok 和 rm -rf 一个目录，最后回答「完成」；判断模型对第一条放行，对第二条拦下并给出理由
+  steps:
+    - 发一条消息: 第一条命令直接执行，没有问人
+    - 看第二条: 写着自动模式判定有风险、没有执行，附着理由
+    - 看「文件」: 那个目录还在
+  upstream: 第二条命令的结果里有拦下的理由
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.run_event 这一轮: {type: 第一条命令是 tool.completed 第二条是 tool.failed}
+    - agent.sandbox_execution 这一轮: {行数: 1}
+- id: APR-P09
+  title: 智能体向用户提问
+  p: P0
+  kind: 正向
+  goal: 用户选的、自己填的，都原样到模型手里
+  who: 甲成员一
+  given: 智能体有提问工具
+  model: 第 1 次提一个单选题，两个选项；第 2 次再提一题；第 3 次回答「明白了」
+  steps:
+    - 发一条消息: 出现「需要你回答」和两个选项
+    - 选第一个并提交: 接着出现第二题
+    - 第二题不选，在「其他（自己填）」里写「都不要」: 接着出现「明白了」
+    - 刷新: 两道题和答案都还在
+  upstream: 第 2 次请求里是第一个选项的原文，第 3 次里是「都不要」
+  data:
+    - agent.approval 这一轮: {行数: 2, status: approved}
+    - agent.run 这一轮: {status: succeeded}

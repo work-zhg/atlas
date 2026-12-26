@@ -1,0 +1,27 @@
+- id: TEM-A01
+  title: 不够级别的人改团队
+  p: P0
+  kind: 反向
+  goal: 读写成员、只读成员绕开页面也改不了团队
+  who: 甲产品、甲只读、甲外人
+  steps:
+    - PATCH /teamflow/api/v1/teams/{team_id} 甲产品改名: 403
+    - POST /teamflow/api/v1/teams/{team_id}/members 甲产品加人: 403
+    - PATCH /teamflow/api/v1/teams/{team_id}/members/{acl_id} 甲只读把自己改成团队管理员: 403
+    - POST /teamflow/api/v1/teams/{team_id}/agents 甲产品接入数字员工: 403
+    - POST /teamflow/api/v1/teams/{team_id}/archive 甲外人归档: 403 PERMISSION_DENIED
+  data:
+    - teamflow.tf_team 这个团队: {status: active, version: 和之前相同}
+    - usercenter.uc_data_acl 这个团队的: {行数: 和之前相同}
+- id: TEM-A02
+  title: 接入别人的、不合适的智能体
+  p: P0
+  kind: 反向
+  goal: 不能把别人的智能体拉进自己的团队用
+  who: 甲团队管理员
+  given: 甲管理员建的一个数字员工；甲团队管理员建的一个以使用者身份工作的智能体
+  steps:
+    - POST /teamflow/api/v1/teams/{team_id}/agents 接入甲管理员的: 422 AGENT_OWNER_REQUIRED 或 AGENT_UNAVAILABLE
+    - POST /teamflow/api/v1/teams/{team_id}/agents 接入以使用者身份工作的: 422 NOT_DIGITAL_EMPLOYEE
+  data:
+    - teamflow.tf_team_agent 这个团队的: {行数: 和之前相同}

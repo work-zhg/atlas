@@ -1,0 +1,29 @@
+- id: AGT-A01
+  title: 没共享的智能体，别人碰不到
+  p: P0
+  kind: 反向
+  goal: 知道编号也不能看、不能用、不能改
+  who: 甲成员一，智能体是甲构建者的
+  given: 甲构建者有一个已发布、没共享的智能体；另有一个共享给甲成员一的作对照
+  steps:
+    - GET /atlas/v1/agents/{agent_id}: 404，返回里没有名称和指令
+    - POST /atlas/v1/threads 用它新建会话: 404
+    - PUT /atlas/v1/agents/{agent_id}/draft: 404
+    - POST /atlas/v1/agents/{agent_id}/grants 给自己授权: 404
+    - GET /atlas/v1/agents/{agent_id} 换成共享给他的那个: 200，说明不是接口坏了
+  data:
+    - agent.agent 没共享的那个: {draft_rev: 没有变}
+    - agent.thread 用没共享的那个建的: {行数: 0}
+    - usercenter.uc_data_acl 甲成员一对没共享的那个: {行数: 0}
+- id: AGT-A02
+  title: 引用不存在的东西
+  p: P1
+  round: 2
+  kind: 反向
+  goal: 保存时就说清楚哪一项不对
+  who: 甲构建者
+  steps:
+    - POST /atlas/v1/agents 分别填不存在的模型、技能、MCP 工具、知识集、协作智能体: 每次都是 400，指出是哪一项
+    - POST /atlas/v1/agents 填别人没共享的协作智能体: 400，说法和不存在一样，不透露它存在
+  data:
+    - agent.agent 这几次建的: {行数: 0}

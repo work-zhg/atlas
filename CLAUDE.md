@@ -11,6 +11,7 @@
 | 新建一个后端服务 | [docs/guides/new-service.md](docs/guides/new-service.md) |
 | 写、改后端代码（表、接口、配置、错误、测试） | [docs/guides/backend.md](docs/guides/backend.md) |
 | 写、改前端页面 | [docs/guides/frontend.md](docs/guides/frontend.md) |
+| 写集成测试用例（页面、接口、压测） | [docs/guides/integration-test.md](docs/guides/integration-test.md) |
 | 审查代码或设计、排查存量问题 | [skills/code-design-review/SKILL.md](skills/code-design-review/SKILL.md)，本项目的**审查规则**在 [docs/guides/review.md](docs/guides/review.md) |
 | 写方案设计、原理说明、原型 | [docs/guides/design-docs.md](docs/guides/design-docs.md) |
 | 画 C4 图（架构、类图、时序图、部署图） | [skills/c4-model/SKILL.md](skills/c4-model/SKILL.md) |
@@ -70,6 +71,7 @@ make types                     # 类型检查，不许有错误
 make api-types                 # 改了接口以后重新生成前端用的类型，和代码一起提交
 make config                    # 改了 Settings 以后重新生成 config/*.example.yaml
 make check                     # 上面这些检查加测试，合并前跑一遍
+make itest-cases               # 改了集成测试用例以后重新生成 cases.html，和用例一起提交
 make c4                        # 改了表、类、文件名：C4 图要和代码一致
 make migrations-check          # 改了表：从空库迁移一遍，和模型比（要先 make up）
 make alerts-check              # 改了基础告警、监控看板、消息模板：用假数据算一遍（要 Docker）
@@ -82,6 +84,7 @@ make alerts-check              # 改了基础告警、监控看板、消息模�
 | 开发指南（怎么做事） | [docs/guides/](docs/guides/) |
 | 方案设计 | [agent-platform/doc/design/](agent-platform/doc/design/) |
 | 页面原型 | [agent-platform/doc/prototype/](agent-platform/doc/prototype/) |
+| 集成测试用例 | `<产品>/itest/`，例如 [agent-platform/itest/](agent-platform/itest/product.yaml) |
 | C4 图和跨组件设计的总入口页 | [c4-model/](c4-model/) |
 | 一个服务怎么跑、怎么登记、怎么运维 | 服务自己的 `README.md` |
 

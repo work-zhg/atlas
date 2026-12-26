@@ -1,0 +1,47 @@
+- id: CON-A01
+  title: 重启连接进程，消息不丢不重
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供，还要重启 message-connector
+  kind: 异常
+  goal: 发布新版本时，员工感觉不到
+  who: 甲成员一，已验证
+  model: 每次回答收到了哪几句话
+  steps:
+    - 每 2 秒在钉钉里发一句带编号的话，共 20 句: 正常有回答
+    - 发到第 8 句时重启 message-connector: 接着发
+    - 等最后一句的回答: 20 句都处理到了，没有重复，先后没有反
+    - 看机器人状态: 「正常」
+    - 重启期间打开消息服务的页面: 一直能用
+  data:
+    - message.msg_inbound 这 20 句: {行数: 20, status: handed}
+    - message.msg_delivery 这 20 句: {行数: 20, status: delivered}
+- id: CON-A02
+  title: 到钉钉的网络断开再恢复
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供，还要断开 message-connector 到外网的连接几分钟
+  kind: 异常
+  goal: 自己重连，断开期间看得出来
+  who: 甲管理员
+  steps:
+    - 断开网络，等 2 分钟看机器人: 「未连接」，不是「凭据失效」
+    - 恢复网络: 1 分钟左右自己变回「正常」，不用人点
+    - 发一条测试消息: 收到了
+  data:
+    - message.msg_bot 这个机器人: {status: ready, reason: 空}
+- id: CON-A03
+  title: 发送到一半进程没了
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供，还要在发送的瞬间停掉 message-connector
+  kind: 异常
+  goal: 分不清发没发到的，标成结果未知，不擅自再发
+  who: 甲管理员
+  given: 用网络延迟让钉钉的回答晚 30 秒
+  steps:
+    - 发测试消息，5 秒后强行停掉 message-connector: 进程自己重新起来
+    - GET /message/v1/records/{direction}/{record_uuid} 等几分钟: 状态是结果未知，写明发送过程中服务中断
+    - 看钉钉: 最多收到一条
+  data:
+    - message.msg_send 这条: {行数: 1, status: unknown, error: 发送过程中服务中断}

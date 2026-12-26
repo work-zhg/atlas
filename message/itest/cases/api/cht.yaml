@@ -1,0 +1,32 @@
+- id: CHT-A01
+  title: 同一个编号的消息交了两次
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 边界
+  goal: 接入的系统没等到回答就重交时，员工只收到一次
+  who: 甲成员一收，测试程序在集群内以智能体平台的身份调
+  given: 甲成员一和机器人有一个会话
+  steps:
+    - POST /message/v1/messages 编号 itest-1: 202
+    - POST /message/v1/messages 编号 itest-1 再来一次: 202
+    - POST /message/v1/messages 编号 itest-2，同时发两个: 都是 202
+    - 看钉钉: 收到两条，不是四条
+  data:
+    - message.msg_outbound 编号 itest-1 和 itest-2: {行数: 2}
+- id: CHT-A02
+  title: 往别的系统的会话里发消息
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 反向
+  goal: 接入的系统之间互相隔开
+  who: 甲管理员所在的企业，测试程序在集群内以监控告警的身份调
+  given: 会话和机器人都是智能体平台的
+  steps:
+    - POST /message/v1/messages: 404 CHAT_NOT_FOUND
+    - POST /message/v1/notices 用智能体平台的机器人: 404 BOT_NOT_FOUND
+    - DELETE /message/v1/bots/{bot_uuid}: 404 BOT_NOT_FOUND
+  data:
+    - message.msg_bot 智能体平台的机器人: {行数: 1}
+    - message.msg_outbound 这两次请求产生的: {行数: 0}

@@ -1,0 +1,91 @@
+- id: SBX-P01
+  title: 写、读、改、搜、删文件
+  p: P0
+  kind: 正向
+  goal: 文件工具每一步都对，用户看到的和实际一致
+  who: 甲成员一
+  given: 智能体有文件工具，执行前确认选自动
+  model: 依次写 a.txt 和 b.txt、读 a.txt、把 a.txt 里的「旧」改成「新」、搜「新」、删 b.txt，最后回答「完成」
+  steps:
+    - 发一条消息: 每一步都显示做了什么，全部成功
+    - 打开「文件」: 只有 a.txt
+    - 点开 a.txt: 里面是「新」，没有「旧」
+  api:
+    - GET /atlas/v1/threads/{thread_id}/files/download: 内容和页面上看到的一致
+  upstream: 读到的内容、搜到的位置，和文件实际内容一致
+  data:
+    - agent.run 这一轮: {status: succeeded, step_count: 7}
+    - agent.run_event 这一轮: {type: 有 file.written 和 file.deleted}
+    - 工作空间: 只有 a.txt，内容是改过的
+- id: SBX-P02
+  title: 执行命令
+  p: P0
+  kind: 正向
+  goal: 成功、失败、报错输出都如实交给模型
+  who: 甲成员一
+  given: 智能体有命令工具，执行前确认选自动
+  model: 依次执行成功的命令、退出码是 3 的命令、往错误输出写字的命令，最后回答「完成」
+  steps:
+    - 发一条消息: 三条命令都显示输出；第二条写明退出码 3
+    - 看最后: 出现「完成」，第二条失败没有让这一轮中断
+  upstream: 三个结果里的输出、退出码、错误输出和实际一致
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.sandbox_execution 这一轮: {行数: 3, sandbox_uuid: 三条相同}
+    - agent.user_sandbox 甲成员一的: {行数: 1, status: ready}
+- id: SBX-P03
+  title: 上传的文件沙箱里能用
+  p: P0
+  kind: 正向
+  goal: 上传和下载都不改内容，中文名没问题
+  who: 甲成员一
+  given: 一个中文名的表格文件，一张图片
+  model: 执行命令算两个文件的校验和，再生成 结果.csv，最后回答「完成」
+  steps:
+    - 在输入框点「添加文件」选两个文件，发消息: 两个附件显示在消息里
+    - 等回答写完，打开「文件」: 有上传的两个和 结果.csv
+    - 下载 结果.csv: 能打开，内容正确
+  upstream: 命令输出的校验和，和本地算的一样
+  data:
+    - 工作空间: 三个文件都在，大小和本地一致
+    - agent.message 用户说的: {content: 带着两个附件}
+- id: SBX-P04
+  title: 命令输出很多
+  p: P1
+  kind: 边界
+  goal: 输出 2 MB 不会撑爆页面或上下文，完整内容还能看
+  who: 甲成员一
+  model: 执行输出 2 MB 的命令，再回答「完成」
+  steps:
+    - 发一条消息: 页面不卡，只显示一部分，写明还有多少
+    - 按提示找完整内容: 能打开，是完整的
+  upstream: 工具结果被截短，写明完整内容在哪个文件
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - 工作空间: 完整输出的文件大小是 2 MB
+- id: SBX-P05
+  title: 停止正在跑的命令
+  p: P0
+  kind: 正向
+  goal: 页面上停了，沙箱里也真的停了
+  who: 甲成员一
+  model: 执行一条每秒往 log.txt 加一行、共 300 秒的命令
+  steps:
+    - 发一条消息，看到命令在跑，过 5 秒点「停止」: 10 秒内变成已停止
+    - 隔 5 秒看两次 log.txt: 行数没有再增加
+  data:
+    - agent.run 这一轮: {status: cancelled}
+    - 沙箱: 没有这条命令的进程
+- id: SBX-P06
+  title: 预览网页文件
+  p: P2
+  kind: 正向
+  goal: 能看效果，拿不到令牌的人打不开
+  who: 甲成员一
+  given: 工作空间里有一个 index.html 和它引用的图片
+  steps:
+    - 在「文件」里点「在新标签预览」: 新标签里显示网页和图片
+    - 改掉地址里令牌的一个字再打开: 打不开
+  api:
+    - POST /atlas/v1/threads/{thread_id}/files/preview: 返回预览地址和有效期
+  data: 只读，不改数据

@@ -1,0 +1,28 @@
+- id: MKT-P01
+  title: 从市场拷贝一个模板
+  p: P0
+  kind: 正向
+  goal: 不用从头编，拷过来改一改就能用
+  who: 甲团队管理员
+  steps:
+    - 打开「流程市场」，按分类筛选，打开「软件研发（标准）」: 能看到每一步和角色
+    - 点拷贝到团队: 流程模板里多一个草稿，写着拷贝自流程市场的哪一版
+    - 改一步的名称，发布: 成功；市场里的没有变
+  data:
+    - teamflow.tf_flow_template 拷贝来的: {行数: 1, origin_market_version: 市场的版本号}
+    - teamflow.tf_market_copy 这次拷贝: {行数: 1, copied_by: 甲团队管理员}
+- id: MKT-P02
+  title: 运营上架和下架
+  p: P1
+  round: 3
+  hold: 上架的几分钟里，所有企业的流程市场里都能看到它
+  kind: 正向
+  goal: 平台维护的模板能发新版，能撤下来
+  who: 平台运营员操作，甲团队管理员看
+  steps:
+    - 点「新建市场模板」，名字带这次的编号，编排两步，发布: 甲团队管理员的市场里能看到
+    - 改一步再发布: 版本变成 v2；甲团队管理员之前拷贝的没有变
+    - 点下架: 甲团队管理员的市场里没有它；已经拷贝的照常用
+  data:
+    - teamflow.tf_market_template 这个模板: {行数: 1, status: unlisted, latest_version: 2}
+    - teamflow.tf_market_version 这个模板的: {行数: 2}

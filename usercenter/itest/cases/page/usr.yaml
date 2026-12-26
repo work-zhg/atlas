@@ -1,0 +1,75 @@
+- id: USR-P01
+  title: 新建用户
+  p: P0
+  kind: 正向
+  goal: 管理员建好人、把登录信息发给本人，本人就能用
+  who: 甲用户管理员
+  steps:
+    - 在「人员」点「新建用户」，填姓名、账号、邮箱、手机、部门，保存: 弹出登录信息，有企业代码、账号和临时密码，说明只显示一次
+    - 关掉弹窗，打开这个人的详情: 找不到临时密码；状态是未激活
+    - 再建一个账号相同的: 保存不了，提示账号已存在
+    - 再建一个邮箱相同的: 保存不了，提示邮箱已被其他用户使用
+    - 账号填「Zhang San」: 不能提交，说明账号格式
+  data:
+    - usercenter.uc_user 这个账号: {行数: 1, status: active, user_type: human, activated_at: 空, dept_uuid: 选的部门}
+    - usercenter.uc_user_credential 这个人: {行数: 1, must_change_password: true, temp_expires_at: 7 天后, password_hash: 不是临时密码的原文}
+    - usercenter.uc_audit_event 动作是 user.create 的: {行数: 1, detail: 里面没有临时密码}
+- id: USR-P02
+  title: 停用和启用
+  p: P0
+  kind: 正向
+  goal: 离职的人停用后不能登录，回来以后原来的授权还在
+  who: 甲管理员
+  given: 甲成员二有一个直接授予的角色
+  steps:
+    - 点甲成员二的「停用」，填原因「离职」，确认: 提示已停用，列表状态变成已停用
+    - 看详情: 显示停用原因「离职」
+    - 看自己那一行的「停用」: 点不了，写明不能停用自己
+    - 点甲成员二的「启用」: 状态恢复，原来的角色还在
+  api:
+    - GET /uc/api/v1/directory/users: 停用期间选人的列表里没有甲成员二
+  data:
+    - usercenter.uc_user 甲成员二，停用时: {status: disabled, disabled_reason: 离职, disabled_by: 甲管理员}
+    - usercenter.uc_user 甲成员二，启用后: {status: active, disabled_at: 空, disabled_reason: 空}
+    - usercenter.uc_session 甲成员二，停用时: {行数: 0}
+    - usercenter.uc_grant 直接授给甲成员二的: {行数: 1}
+- id: USR-P03
+  title: 重置密码
+  p: P0
+  kind: 正向
+  goal: 忘了密码能找管理员拿到新的，旧的立刻不能用
+  who: 甲用户管理员重置，甲成员一登录
+  steps:
+    - 点甲成员一的「重置密码」，确认: 弹出新的临时密码，说明只显示一次
+    - 甲成员一刷新已经打开的页面: 转到登录页
+    - 用原来的密码登录: 失败
+    - 用临时密码登录: 要求改密码，改完能进
+  data:
+    - usercenter.uc_user_credential 甲成员一，重置以后: {must_change_password: true, failed_count: 0, locked_until: 空}
+    - usercenter.uc_audit_event 动作是 user.reset_password 的: {行数: 1, detail: 里面没有临时密码}
+- id: USR-P04
+  title: 找人
+  p: P1
+  kind: 正向
+  goal: 人多的时候能按状态、部门、关键词找到，翻页不丢不重
+  who: 甲管理员
+  given: 甲企业有 45 个人，分在 3 个部门
+  steps:
+    - 翻完每一页: 一共 45 个，没有重复
+    - 搜一个姓名里的字、一个账号、一个手机号的后几位: 都能找到对应的人
+    - 部门选研发部: 只有研发部和它下级部门的人，总数跟着变
+    - 点「已停用」: 只有停用的人，和标签上的数字一致
+    - 搜一个不存在的名字: 说明没有匹配的人，不是一直转圈
+  data: 只读，不改数据
+- id: USR-P05
+  title: 两个人同时改同一个人
+  p: P1
+  kind: 边界
+  goal: 后保存的人知道自己看的是旧的，不会悄悄盖掉别人的修改
+  who: 甲管理员、甲用户管理员
+  steps:
+    - 两个人都打开甲成员一的「编辑」: 看到的内容一样
+    - 甲管理员改姓名并保存: 成功
+    - 甲用户管理员改手机并保存: 提示已被他人修改，请刷新后重试
+  data:
+    - usercenter.uc_user 甲成员一: {name: 甲管理员改的, phone: 和之前相同}

@@ -1,0 +1,150 @@
+- id: KNB-P01
+  title: 从上传到能查到
+  p: P0
+  kind: 正向
+  goal: 一份文档传上去，能按内容查出来，并指到正确的章节
+  who: 甲构建者
+  given: 一份 5 章的制度文档，「年假 7 天」只在第 3 章出现
+  steps:
+    - 在知识库新建知识集和一个库，点「创建并上传文档」，选文件: 文档出现在列表，状态依次变化，最后是启用中
+    - 点进文档看分段: 5 章都在，层级和标题正确
+    - 在「检索测试」输入「年假有几天」: 第一条是第 3 章，写着章节路径
+  api:
+    - POST /knowledge/v1/datasets/{dataset_id}/hit-testing: 结果和页面一致
+  data:
+    - knowledge.kb_dataset 这个库: {行数: 1, visibility: private, created_by: 甲构建者}
+    - knowledge.kb_document 这份文档: {行数: 1, indexing_status: completed, enabled: true, error: 空, completed_at: 有值}
+    - knowledge.kb_segment 这份文档: {行数: 大于等于 5, enabled: true, status: completed}
+    - 对象存储: 原文件在这个企业的目录下，校验和和本地一样
+    - 向量库: 这份文档的向量数等于子段数，都带着这个企业的编号
+- id: KNB-P02
+  title: 三种检索方式
+  p: P1
+  kind: 正向
+  goal: 语义、全文、混合都能用，编号能精确查到
+  who: 甲构建者
+  given: 接着上一条的库，文档里有编号「HR-2024-017」
+  steps:
+    - 分别选语义检索、全文检索、混合检索，问同一个问题: 三种都有结果
+    - 用全文检索搜「HR-2024-017」: 第一条就是含有这个编号的段
+    - 搜一个库里完全没有的内容: 写明没有查到，不硬凑结果
+  data:
+    - knowledge.kb_retrieval 这几次检索: {created_by: 甲构建者, latency_ms: 有值, results: 和页面一致}
+- id: KNB-P03
+  title: 智能体查知识库
+  p: P0
+  kind: 正向
+  goal: 智能体拿到的是原文，用户能看到出处
+  who: 甲成员一
+  given: 智能体绑定了这个知识集，甲成员一对库有查看权限
+  model: 第 1 次调用知识库检索「年假」；第 2 次回答「7 天」
+  steps:
+    - 问「年假几天」: 显示查了知识库，回答「7 天」
+    - 点开检索那一步: 能看到引用的段落、文档名和章节
+  upstream: 第 2 次请求的工具结果里有「年假 7 天」原文和出处
+  data:
+    - knowledge.kb_retrieval 这一次: {行数: 1, created_by: 甲成员一, source: 智能体}
+    - agent.run 这一轮: {status: succeeded}
+- id: KNB-P04
+  title: 私有库的权限
+  p: P0
+  kind: 反向
+  goal: 没授权看不到，授权了只能看，收回马上失效
+  who: 甲构建者授权给甲成员一
+  given: 一个私有库，里面有一份文档
+  steps:
+    - 甲成员一打开知识库: 看不到这个库；直接打开地址说明没有权限
+    - 甲构建者在「共享」里给甲成员一查看权限，甲成员一刷新: 能看到库和文档，没有上传、删除按钮
+    - 甲构建者收回，甲成员一刷新: 又看不到了
+  api:
+    - POST /knowledge/v1/datasets/{dataset_id}/hit-testing: 甲成员一授权前、收回后都是 403 或 404，授权期间 200
+    - DELETE /knowledge/v1/datasets/{dataset_id}/documents/{document_id}: 授权期间甲成员一调用也是 403
+  data:
+    - usercenter.uc_data_acl 甲成员一对这个库，授权期间: {行数: 1, granted_by: 甲构建者}
+    - usercenter.uc_data_acl 甲成员一对这个库，收回以后: {行数: 0}
+    - knowledge.kb_document 这份文档: {行数: 1, enabled: true}
+- id: KNB-P05
+  title: 用别人共享的智能体，查不到自己没权限的库
+  p: P0
+  kind: 反向
+  goal: 共享智能体不等于共享它背后的资料
+  who: 甲成员二
+  given: 智能体绑定了甲构建者的私有库，只把智能体共享给了甲成员二
+  model: 调用知识库检索；然后把工具结果原样说出来
+  steps:
+    - 甲成员二问库里的内容: 回答里没有库里的任何原文；写明跳过了没有权限的知识库
+  upstream: 工具结果里没有库的内容
+  data:
+    - knowledge.kb_retrieval 甲成员二查到这个库的: {行数: 0}
+- id: KNB-P06
+  title: 停用、启用、删除文档
+  p: P0
+  kind: 正向
+  goal: 停用后查不到，删除后不留残余
+  who: 甲构建者
+  given: 库里有两份文档，内容不同
+  steps:
+    - 停用第一份，在「检索测试」搜它的内容: 搜不到；第二份不受影响
+    - 重新启用再搜: 又能搜到
+    - 删除第一份并确认，再搜: 搜不到，文档列表里只剩第二份
+  data:
+    - knowledge.kb_document 第一份，停用以后: {enabled: false}
+    - knowledge.kb_document 第一份，删除以后: {行数: 0}
+    - knowledge.kb_segment 第一份，删除以后: {行数: 0}
+    - knowledge.kb_child_chunk 第一份，删除以后: {行数: 0}
+    - 向量库: 删除以后 1 分钟内，第一份的向量是 0 个，第二份的没有变
+    - 对象存储: 删除以后第一份的原文件和解析结果都没有了，第二份的还在
+- id: KNB-P07
+  title: 传不了的文件
+  p: P1
+  kind: 反向
+  goal: 说清楚为什么不行，不会一直停在处理中
+  who: 甲构建者
+  given: 一个不支持的类型、一个空文件、一个坏掉的 PDF、一个超过大小上限的文件
+  steps:
+    - 逐个上传: 前两个和超大的当场说明原因；坏的 PDF 最后变成失败，写着原因，可以删除或重试
+    - 过 5 分钟再看: 没有一直在处理中的
+  data:
+    - knowledge.kb_document 坏的 PDF: {indexing_status: error, error: 有值}
+    - knowledge.kb_document 其他三个: {行数: 0}
+    - 对象存储: 没有留下被拒绝的那三个文件
+- id: KNB-P08
+  title: 重复上传和新版本
+  p: P1
+  kind: 正向
+  goal: 提醒重复，新版取代旧版后只查到新的
+  who: 甲构建者
+  given: 库里有「制度 2025 版」，另有一份「制度 2026 版」
+  steps:
+    - 再传一次内容相同的文件: 提示和库里已有的完全相同
+    - 上传 2026 版: 提示像是新版本，点「设为新版本」
+    - 搜两版不同的那一条: 只查到 2026 版的内容；旧版标着已被取代
+  data:
+    - knowledge.kb_document 旧版: {is_current: false, valid_to: 有值, version_group: 和新版相同}
+    - knowledge.kb_document 新版: {is_current: true, valid_to: 空}
+- id: KNB-P09
+  title: 改一段内容马上生效
+  p: P1
+  kind: 正向
+  goal: 改完就能用新词查到，旧词查不到
+  who: 甲构建者
+  given: 某一段里有「蓝色流程」
+  steps:
+    - 在文档页把这一段改成「绿色流程」并保存: 显示新内容
+    - 全文检索「绿色流程」: 查到这一段
+    - 全文检索「蓝色流程」: 查不到
+  data:
+    - knowledge.kb_segment 这一段: {content: 含有绿色流程 不含蓝色流程, updated_by: 甲构建者}
+    - 向量库: 这一段的向量换成了新的，没有留下旧的
+- id: KNB-P10
+  title: 多种格式
+  p: P2
+  kind: 正向
+  goal: 常见办公文件都能解析
+  who: 甲构建者
+  given: docx、xlsx、pptx、html、csv 各一份，每份里有一句独特的话
+  steps:
+    - 一次选 5 个文件上传: 全部变成启用中
+    - 逐个搜那句独特的话: 都能查到，出处是对应的文件
+  data:
+    - knowledge.kb_document 这 5 份: {行数: 5, indexing_status: completed}

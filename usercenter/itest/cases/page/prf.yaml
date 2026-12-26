@@ -1,0 +1,29 @@
+- id: PRF-P01
+  title: 改自己的邮箱和手机
+  p: P1
+  kind: 正向
+  goal: 自己能维护联系方式，改不了姓名和部门
+  who: 甲成员一
+  steps:
+    - 打开「个人资料」: 有部门、直属上级；姓名、部门没有编辑框
+    - 手机改成新的 11 位号码，保存: 提示已保存，刷新后还在
+    - 手机填 5 位数字: 不能提交，说明要 11 位
+    - 邮箱改成甲成员二的邮箱: 保存不了，提示邮箱已被其他用户使用
+  data:
+    - usercenter.uc_user 甲成员一: {phone: 新号码, email: 和之前相同}
+    - usercenter.uc_audit_event 动作是 user.update_self 的: {行数: 1, detail: 手机号只有掩码}
+- id: PRF-P02
+  title: 改密码
+  p: P0
+  kind: 正向
+  goal: 改完以后，别的电脑上的登录都退出，自己不用重新登录
+  who: 甲成员一
+  given: 甲成员一在两个浏览器里都登录了
+  steps:
+    - 在第一个浏览器点「修改密码」，当前密码填错: 提示当前密码错误
+    - 新密码填成和当前一样: 提示新密码不能与当前密码相同
+    - 正确填写并提交: 提示密码已修改，还在登录状态
+    - 在第二个浏览器刷新: 转到登录页
+  data:
+    - usercenter.uc_session 甲成员一: {行数: 1}
+    - usercenter.uc_user_credential 甲成员一: {password_changed_at: 比之前晚, must_change_password: false}

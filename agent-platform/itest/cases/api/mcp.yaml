@@ -1,0 +1,40 @@
+- id: MCP-A01
+  title: 外部程序用个人 Key 连接
+  p: P0
+  kind: 正向
+  goal: 标准的 MCP 客户端能直接用
+  who: 外部程序，拿甲成员一的 Key
+  given: 一个公开的服务
+  steps:
+    - 用标准 MCP 协议连 /mcp/mcp/{service}，依次初始化、列工具、调用查询工具: 三步都成功，结果正确
+    - 用编造的 Key 连: 被拒绝，没有列出工具
+    - 甲成员一停用自己的 Key 后再连: 被拒绝
+  upstream: 只有 1 次工具调用，参数正确
+  data:
+    - mcpgateway.mcp_api_key 甲成员一的: {行数: 1, status: blocked}
+- id: MCP-A02
+  title: 上游地址填内网
+  p: P0
+  kind: 反向
+  goal: 不能借网关去访问平台内部
+  who: 甲管理员
+  steps:
+    - POST /mcp/api/v1/discover 地址依次填 127.0.0.1、集群内服务名、集群网段、云厂商的元数据地址、解析到内网的域名: 都返回 UPSTREAM_ADDRESS，说明不允许
+    - POST /mcp/api/v1/services 用同样的地址直接接入: 都被拒绝
+    - PUT /mcp/api/v1/services/{name}/connection 把已接入的服务改成内网地址: 被拒绝
+  data:
+    - mcpgateway.mcp_service 用内网地址的: {行数: 0}
+- id: MCP-A03
+  title: 把使用者的身份带给外部服务
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 开了就带，没开就不带，不会带错人
+  who: 甲成员一、甲成员二
+  given: 两个服务，一个开了传递调用者身份，一个没开
+  model: 调用两个服务的工具，然后回答「完成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 两个人各发一轮: 都成功
+  upstream: 开了的服务分别收到两个人各自的身份；没开的服务收不到
+  data:
+    - mcpgateway.mcp_service 开了的那个: {pass_identity: true}

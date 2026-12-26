@@ -1,0 +1,14 @@
+- id: CRD-A01
+  title: 读写别人的凭据
+  p: P0
+  kind: 反向
+  goal: 知道编号也看不到、改不了、删不掉
+  who: 甲成员二、甲管理员，凭据是甲成员一的
+  steps:
+    - GET /atlas/v1/credentials/{credential_id}: 两个人都是 404
+    - PATCH /atlas/v1/credentials/{credential_id}: 两个人都是 404
+    - POST /atlas/v1/credentials/{credential_id}/rotate: 两个人都是 404
+    - DELETE /atlas/v1/credentials/{credential_id}: 两个人都是 404
+    - GET /atlas/v1/credentials/{credential_id} 甲成员一自己来: 200，内容没有变
+  data:
+    - agent.credential 这一条: {行数: 1, version: 没有变, owner_uuid: 甲成员一}

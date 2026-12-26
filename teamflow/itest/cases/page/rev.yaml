@@ -1,0 +1,50 @@
+- id: REV-P01
+  title: 准出不通过，退回修改
+  p: P0
+  kind: 反向
+  goal: 退回的意见原样交给数字员工，它在原来的对话里接着改
+  who: 甲产品提交，甲开发退回
+  given: 第一步已经提交评审
+  model: 第一轮写 需求.md；收到退回意见后改 需求.md 并回答「按意见改好了」
+  steps:
+    - 甲开发选「退回修改」，不填意见: 「提交结论」点不了
+    - 填「缺少异常场景」，提交结论: 第一步变成第 2 轮
+    - 甲产品看第一步: 写着第 2 轮和退回意见；产品助手已经自己开始改；上一轮的对话还在
+    - 甲产品再提交，甲开发同意: 第一步已准出
+    - 看「评审记录」: 两轮都在，有各自的意见和交付的文件
+  upstream: 第 2 轮的请求里有「缺少异常场景」
+  data:
+    - teamflow.tf_process_node 第一步: {round: 2}
+    - teamflow.tf_review_round 第一步的: {行数: 2, status: 第 1 轮 rejected 第 2 轮 approved}
+    - teamflow.tf_node_session 第一步: {行数: 1, atlas_thread_id: 和第 1 轮相同}
+- id: REV-P02
+  title: 准入不通过，退回上一步重做
+  p: P0
+  kind: 反向
+  goal: 下一步的人能不接收，退回给上一步
+  who: 甲开发退回，甲产品重做
+  given: 第一步已准出，第二步准入评审中
+  model: 第一步重做时改 需求.md
+  steps:
+    - 甲开发选「退回重做」，填「需求范围不清楚」，提交结论: 第一步回到进行中，标着第 2 轮；第二步等它
+    - 甲产品打开第一步: 顶上写着被谁退回、为什么；产品助手已经开始改
+    - 甲产品再提交，准出同意: 第二步又变成准入评审中
+    - 甲开发同意: 第二步开始，看到的是改过的 需求.md
+  data:
+    - teamflow.tf_process_node 第一步: {round: 2}
+    - teamflow.tf_review_round 第二步的准入: {行数: 2, stage: admit, status: 第 1 轮 rejected 第 2 轮 approved}
+    - teamflow.tf_vote 第一次准入的结论: {行数: 1, decision: reject, return_to: 第一步, comment: 需求范围不清楚}
+- id: REV-P03
+  title: 几个人评审，要全部同意
+  p: P1
+  kind: 正向
+  goal: 按模板定的规则算结论，不会少一个人就放行
+  who: 甲产品、甲开发、甲团队管理员
+  given: 第一步的准出评审有三个人，通过规则是全部同意
+  steps:
+    - 两个人先后同意: 还在评审中，能看到谁已经同意、谁还没评
+    - 第三个人同意: 已准出
+    - 另一条流程里，第一个人退回: 马上结束这一轮，另外两个人的待办没有了
+  data:
+    - teamflow.tf_vote 第一条流程这一轮: {行数: 3, decision: approve}
+    - teamflow.tf_review_round 第二条流程这一轮: {行数: 1, status: rejected}

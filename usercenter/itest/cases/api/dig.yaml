@@ -1,0 +1,14 @@
+- id: DIG-A01
+  title: 拿数字员工的账号登录
+  p: P0
+  kind: 反向
+  goal: 数字员工没有密码，谁也不能冒用它登录
+  who: 外人，不登录；另由甲管理员操作
+  given: 甲企业有一个数字员工，知道它的账号
+  steps:
+    - POST /uc/api/v1/auth/token 用它的账号和任意密码: 401
+    - POST /uc/api/v1/users/{user_id}/reset-password 甲管理员给它重置密码: 409 DIGITAL_READONLY
+    - PATCH /uc/api/v1/users/{user_id} 甲管理员改它的名字: 409 DIGITAL_READONLY
+  data:
+    - usercenter.uc_user_credential 这个数字员工: {行数: 0}
+    - usercenter.uc_session 这个数字员工: {行数: 0}

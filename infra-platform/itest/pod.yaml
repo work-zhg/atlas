@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: itest
+  labels: {app: itest}
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+  containers:
+    - name: tests
+      image: docker.io/library/atlas-sandbox-browser:dev
+      imagePullPolicy: Never
+      command: [sleep, infinity]
+      env:
+        - {name: HOME, value: /work}
+        - {name: PYTHONPATH, value: /work/lib}
+        - {name: PIP_USER, value: "0"}
+      resources:
+        requests: {cpu: 200m, memory: 512Mi}
+        limits: {cpu: "1", memory: 1536Mi}
+      volumeMounts:
+        - {name: work, mountPath: /work}
+        - {name: config, mountPath: /etc/itest, readOnly: true}
+    - name: fake-model
+      image: docker.io/library/atlas-sandbox-browser:dev
+      imagePullPolicy: Never
+      command: [sh, -c]
+      args:
+        - >-
+          mkdir -p /srv-model/fixtures && cd /srv-model
+          && echo '{"fixtures":[{"match":{"model":"placeholder"},"response":{"content":"-"}}]}'
+          > fixtures/placeholder.json
+          && npm install --ignore-scripts --no-audit --no-fund @copilotkit/aimock@1.62.0
+          && exec node node_modules/@copilotkit/aimock/dist/cli.js
+          --host 0.0.0.0 --port 4010 --fixtures /srv-model/fixtures --strict
+      env:
+        - {name: HOME, value: /srv-model}
+      ports: [{containerPort: 4010}]
+      readinessProbe:
+        tcpSocket: {port: 4010}
+        periodSeconds: 3
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {cpu: 500m, memory: 512Mi}
+      volumeMounts:
+        - {name: model, mountPath: /srv-model}
+  volumes:
+    - {name: work, emptyDir: {sizeLimit: 2Gi}}
+    - {name: model, emptyDir: {sizeLimit: 500Mi}}
+    - name: config
+      secret: {secretName: itest, defaultMode: 0440}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-model
+spec:
+  selector: {app: itest}
+  externalIPs: ["${ATLAS_SERVER_IP}"]
+  ports: [{port: 18080, targetPort: 4010}]

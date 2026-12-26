@@ -1,0 +1,64 @@
+- id: MEM-P01
+  title: 记住，并在新会话用上
+  p: P0
+  kind: 正向
+  goal: 在一个会话里说过的，换一个会话还知道
+  who: 甲成员一
+  given: 智能体开着记忆
+  model: 第 1 次保存记忆「喜欢简短的回答」，然后回答「记住了」；新会话回答「好的」
+  steps:
+    - 说「以后回答短一点」: 显示记住了一条，回答「记住了」
+    - 打开个人设置里的记忆: 有这一条，写着来自哪个会话
+    - 新开一个会话随便说一句: 正常得到回答
+  api:
+    - GET /atlas/v1/memories/entries: 有这一条，来源是智能体
+  upstream: 新会话的请求里有「喜欢简短的回答」
+  data:
+    - memory.mem_entry 甲成员一的这一条: {行数: 1, status: active, source: agent, origin: 指到第一个会话}
+    - memory.mem_revision 这一次写入: {行数: 1, kind: write}
+- id: MEM-P02
+  title: 忘掉
+  p: P0
+  kind: 正向
+  goal: 让它忘掉以后，新会话里不再出现
+  who: 甲成员一
+  given: 接着上一条，已经记住了一条
+  model: 调用遗忘，然后回答「忘了」；新会话回答「好的」
+  steps:
+    - 说「忘掉刚才那条」: 显示忘掉了一条
+    - 打开记忆页面: 有效的里面没有它，「已删除」里能找到
+    - 新开一个会话: 正常得到回答
+  upstream: 新会话的请求里没有「喜欢简短的回答」
+  data:
+    - memory.mem_entry 这一条: {行数: 1, status: deleted, retired_at: 有值}
+- id: MEM-P03
+  title: 自己动手增改删和撤销
+  p: P1
+  kind: 正向
+  goal: 用户能完全控制自己的记忆
+  who: 甲成员一
+  steps:
+    - 在记忆页面手动加一条，再「更正」它的内容: 显示新内容，「演变过程」里有前后两条
+    - 删除，再到「已删除」里「恢复」: 又变成有效
+    - 在「修订历史」里撤销最近一次: 回到撤销前的样子，那一条标着已撤销
+    - 对一条点「彻底删除」并确认: 哪里都找不到了
+  data:
+    - memory.mem_entry 更正以后的旧条目: {status: deleted, superseded_by: 新条目的编号}
+    - memory.mem_revision 被撤销的那次: {undone_by_uuid: 有值}
+    - memory.mem_entry 彻底删除的那条: {行数: 0}
+- id: MEM-P04
+  title: 暂停记忆
+  p: P1
+  kind: 正向
+  goal: 暂停后不再记新的，已有的照常使用
+  who: 甲成员一
+  given: 已经有一条有效的记忆
+  model: 调用保存记忆，然后回答「收到」
+  steps:
+    - 在记忆页面关掉记忆: 提示不会再记住新内容，已有的照常使用
+    - 和智能体对话，让它保存一条: 没有存进去
+    - 重新打开，再试一次: 存进去了
+  upstream: 暂停期间，请求里仍然有原来那一条
+  data:
+    - agent.memory_user_setting 甲成员一的，暂停期间: {paused: true}
+    - memory.mem_entry 暂停期间新增的: {行数: 0}

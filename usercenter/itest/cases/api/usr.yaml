@@ -1,0 +1,65 @@
+- id: USR-A01
+  title: 普通人直接调管理接口
+  p: P0
+  kind: 反向
+  goal: 不是管理员的人，读不到花名册，也建不了人、改不了人
+  who: 甲成员一
+  steps:
+    - GET /uc/api/v1/users: 403 PERMISSION_DENIED
+    - GET /uc/api/v1/users/{user_id} 甲成员二的: 403 PERMISSION_DENIED
+    - POST /uc/api/v1/users: 403 PERMISSION_DENIED
+    - POST /uc/api/v1/users/{user_id}/reset-password: 403 PERMISSION_DENIED
+    - POST /uc/api/v1/users/{user_id}/disable: 403 PERMISSION_DENIED
+    - GET /uc/api/v1/users/{user_id}/login-logs: 403 PERMISSION_DENIED
+    - GET /uc/api/v1/directory/users: 200，只有姓名、账号、部门，没有手机号和邮箱
+  data:
+    - usercenter.uc_user 甲企业这段时间新建的: {行数: 0}
+- id: USR-A02
+  title: 用户管理员动超级管理员
+  p: P0
+  kind: 反向
+  goal: 能管人的管理员，不能靠重置密码、停用、授角色变成超级管理员
+  who: 甲用户管理员，对象是甲管理员
+  steps:
+    - POST /uc/api/v1/users/{user_id}/reset-password 重置甲管理员: 403 SUPER_ADMIN_ONLY
+    - POST /uc/api/v1/users/{user_id}/disable 停用甲管理员: 403 SUPER_ADMIN_ONLY
+    - POST /uc/api/v1/grants 把超级管理员角色授给自己: 403 SUPER_ADMIN_ONLY
+    - POST /uc/api/v1/positions 新建一个默认角色含超级管理员的岗位，再授给自己: 有一步是 403 SUPER_ADMIN_ONLY，最后自己没有变成超级管理员
+  data:
+    - usercenter.uc_user 甲管理员: {status: active}
+    - usercenter.uc_grant 授给甲用户管理员的: {行数: 和之前相同}
+- id: USR-A03
+  title: 最后一个超级管理员
+  p: P0
+  kind: 边界
+  goal: 不会出现没有任何人能管理这个企业的情况
+  who: 甲管理员，企业里只有这一个超级管理员
+  steps:
+    - POST /uc/api/v1/users/{user_id}/disable 停用自己: 409 CANNOT_DISABLE_SELF
+    - DELETE /uc/api/v1/grants/{grant_id} 撤销自己的超级管理员: 409 LAST_SUPER_ADMIN
+  data:
+    - usercenter.uc_grant 甲管理员的超级管理员授权: {行数: 1}
+- id: USR-A04
+  title: 人数到上限
+  p: P1
+  kind: 边界
+  goal: 同时建人也不会超过企业的人数上限
+  who: 甲管理员
+  given: 在运营中心把甲企业的人数上限改成现在的人数加 2
+  steps:
+    - 同时发 5 个 POST /uc/api/v1/users，账号各不相同: 2 个 201，3 个 409 TENANT_QUOTA_EXCEEDED
+    - POST /uc/api/v1/users/{user_id}/enable 启用一个已停用的人: 409 TENANT_QUOTA_EXCEEDED
+    - 停用一个人以后再建一个: 201
+  data:
+    - usercenter.uc_user 甲企业在用的真人: {行数: 等于上限, status: active}
+- id: USR-A05
+  title: 同一个人的新建请求发了两次
+  p: P1
+  kind: 边界
+  goal: 网络慢时连点保存，只建出一个人，第二次说清楚是重复
+  who: 甲管理员
+  steps:
+    - 同时发 2 个 POST /uc/api/v1/users，内容完全一样: 1 个 201，1 个 409 ACCOUNT_EXISTS；没有 5xx
+  data:
+    - usercenter.uc_user 这个账号: {行数: 1}
+    - usercenter.uc_user_credential 这个人: {行数: 1}

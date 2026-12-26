@@ -1,0 +1,80 @@
+- id: CRY-A01
+  title: 密文被改过就解不开
+  p: P0
+  kind: 反向
+  goal: 改一个字符、换一把密钥的头，都不能解出东西，也不说是哪里不对
+  who: 平台管理员建的测试密钥，测试程序调
+  given: 用测试密钥加密了一条
+  steps:
+    - POST /kms/v1/decrypt 原样: 200，内容一样
+    - POST /kms/v1/decrypt 改掉末尾一个字符: 400 DECRYPT_FAILED
+    - POST /kms/v1/decrypt 把版本号改成另一个存在的版本: 400 DECRYPT_FAILED
+    - POST /kms/v1/decrypt 截掉一半: 400 DECRYPT_FAILED
+    - POST /kms/v1/decrypt 传一句普通文字: 400 DECRYPT_FAILED，和上面的提示一样
+  data:
+    - kms.kms_audit_event 这几次失败: {行数: 4, outcome: failed}
+- id: CRY-A02
+  title: 同样的内容加密两次
+  p: P1
+  kind: 正向
+  goal: 密文不一样，看不出两个人用了同一个密码
+  who: 平台管理员建的测试密钥，测试程序调
+  steps:
+    - POST /kms/v1/encrypt 同样的内容，两次: 都是 200，密文不同
+    - POST /kms/v1/decrypt/batch 两条一起解: 200，两条内容一样
+  data:
+    - kms.kms_audit_event 这两次加密: {行数: 2, action: encrypt, outcome: ok}
+- id: CRY-A03
+  title: 一批里有一条解不开
+  p: P1
+  kind: 异常
+  goal: 坏的那条说明原因，好的照样能用
+  who: 平台管理员建的测试密钥，测试程序调
+  steps:
+    - POST /kms/v1/decrypt/batch 三条，中间一条被改过: 200，按顺序三个结果，中间是 DECRYPT_FAILED，另外两条有内容
+    - POST /kms/v1/decrypt/batch 101 条: 422
+    - POST /kms/v1/decrypt/batch 空的: 200，空的
+  data:
+    - kms.kms_audit_event 第一批: {行数: 3, outcome: 两条 ok 一条 failed}
+- id: CRY-A04
+  title: 内容太大
+  p: P2
+  kind: 边界
+  goal: 说清楚上限和该怎么做
+  who: 平台管理员建的测试密钥，测试程序调
+  given: 系统参数 crypto.max_plaintext 是默认的 32 KB
+  steps:
+    - POST /kms/v1/encrypt 正好 32 KB: 200
+    - POST /kms/v1/encrypt 多 1 个字节: 413 TOO_LARGE，提示用数据密钥
+    - POST /kms/v1/data-keys: 没有授权时 403 NOT_GRANTED；授权后 200，返回一把随机钥匙和它的密文
+    - POST /kms/v1/decrypt 数据密钥的密文: 200，和刚才的钥匙一样
+  data:
+    - kms.kms_audit_event 太大的那次: {行数: 1, outcome: failed, reason: too_large}
+- id: CRY-A05
+  title: 审计写不进去就不加解密
+  p: P1
+  round: 3
+  hold: 要让密钥管理的数据库几分钟内不能写，平台所有应用这段时间都解不开新的凭据
+  kind: 异常
+  goal: 不能有查不到记录的解密
+  who: 平台管理员建的测试密钥，测试程序调
+  steps:
+    - POST /kms/v1/decrypt 数据库不能写的时候: 503，没有返回内容
+    - POST /kms/v1/decrypt 恢复以后: 200
+  data:
+    - kms.kms_audit_event 不能写的时候: {行数: 0}
+- id: CRY-A06
+  title: 密钥管理停几分钟，正在用的功能不受影响
+  p: P1
+  round: 3
+  hold: 要停掉密钥管理几分钟，影响平台所有企业
+  kind: 异常
+  goal: 刚用过的凭据 5 分钟内还能用；恢复以后自己好
+  who: 平台管理员停服务，甲企业的人在用智能体
+  given: 智能体刚用过一次带凭据的 MCP 服务
+  steps:
+    - 停掉密钥管理，1 分钟内再用同一个 MCP 服务: 成功
+    - 停着的时候添加一个新的凭据: 说明暂时处理不了，请稍后重试，没有存下半截
+    - 恢复以后再添加: 成功，不用重启别的服务
+  data:
+    - kms.kms_audit_event 停着的时候: {行数: 0}

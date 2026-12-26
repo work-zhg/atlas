@@ -1,0 +1,63 @@
+- id: DST-P01
+  title: 从订单表建数据集
+  p: P0
+  kind: 正向
+  goal: 字段含义自动从表的注释来，常用的求和指标一次建好
+  who: 甲报表管理员
+  steps:
+    - 点「新建数据集」，选数据源，搜表名并选订单表: 有字段、猜好的类型和显示名
+    - 选要生成求和指标的列，时间粒度按日，名称「订单」，可见范围「私有」: 能保存
+    - 保存: 进到数据集，字段和指标都在
+    - 再建一个同名的: 说明名称已被占用，填的内容还在
+  api:
+    - POST /report/v1/datasets: 201；同名 409 NAME_TAKEN
+  data:
+    - report.rp_dataset 「订单」: {行数: 1, source: table, visibility: private, time_grain: day, created_by: 甲报表管理员}
+    - report.rp_dataset_field 这个数据集: {行数: 等于表的列数}
+    - usercenter.uc_data_object 这个数据集: {行数: 1}
+- id: DST-P02
+  title: 改显示名、隐藏字段
+  p: P1
+  kind: 正向
+  goal: 改了显示名，用到它的图和指标都跟着变
+  who: 甲报表管理员
+  given: 看板上有一张按「区域」分组的图
+  steps:
+    - 把「区域」改成「大区」: 提示有未保存的修改
+    - 改成和另一个字段一样的名字并保存: 说明显示名重复
+    - 改回「大区」并保存: 成功
+    - 打开看板: 图例和表头是「大区」，数没有变
+    - 隐藏一个字段: 图表编辑器里选不到它
+  data:
+    - report.rp_dataset_field 区域: {label: 大区, hidden: false}
+- id: DST-P03
+  title: 数据库的表结构变了
+  p: P1
+  kind: 异常
+  goal: 少了的列说清楚影响哪些图；新的列由管理员决定要不要
+  who: 甲报表管理员
+  given: 用多列表建了数据集和两张图；在数据库里删一列、加一列
+  steps:
+    - 刷新用到被删列的图: 写着字段已不存在，另一张图正常
+    - 打开数据集: 被删的列标着已不存在；新的列可以「加入」或「忽略」
+    - 点「加入」: 字段里多了它，图表编辑器里能选
+    - 删除不存在的字段: 先列出哪些指标和图会受影响，确定后删掉
+  api:
+    - GET /report/v1/datasets/{dataset_uuid}/fields/{code}/impact: 200，列出用到它的指标和图
+  data:
+    - report.rp_dataset 这个数据集: {schema_missing: 空的, schema_added: 空的}
+    - report.rp_dataset_field 新加的列: {行数: 1}
+- id: DST-P04
+  title: 删除数据集
+  p: P1
+  kind: 反向
+  goal: 有图在用时删不掉，说清楚几张图
+  who: 甲报表管理员
+  steps:
+    - 有图在用时删除: 说明正被几个图表使用
+    - 删掉图以后再删: 说明无法恢复、授权一并删除，确定后消失
+  api:
+    - DELETE /report/v1/datasets/{dataset_uuid}: 有图时 409 DATASET_IN_USE；之后 204
+  data:
+    - report.rp_dataset 这个数据集: {行数: 0}
+    - usercenter.uc_data_object 这个数据集: {行数: 0}

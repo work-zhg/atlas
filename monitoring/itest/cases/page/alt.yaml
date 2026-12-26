@@ -1,0 +1,58 @@
+- id: ALT-P01
+  title: 从触发到恢复
+  p: P0
+  kind: 正向
+  goal: 该响的 3 分钟内响，恢复了自己消失，群里各收到一条
+  who: 监控值班员
+  given: 测试规则已启用，级别是严重，发到测试群一；itest-target 是 1 个副本
+  steps:
+    - 把 itest-target 调到 3 个副本: 3 分钟内告警列表里出现，对象是 itest-target，当前值是 3
+    - 看测试群一: 收到一条，有级别、规则名、对象、副本数、触发条件和能点的链接
+    - 点开告警: 有触发时间、持续时间、通知记录里发给了哪个渠道
+    - 调回 1 个副本: 几分钟内从「未恢复」消失，在「已恢复」里，有恢复前的值
+    - 再看测试群一: 收到一条「已恢复」，一共两条
+  upstream: Prometheus、Alertmanager、钉钉
+  data:
+    - monitoring.mon_alert 这条告警: {行数: 1, kind: business, open_key: 空, ended_at: 有值}
+    - monitoring.mon_message 这条规则: {行数: 2, status: sent}
+- id: ALT-P02
+  title: 静默一条告警
+  p: P1
+  kind: 正向
+  goal: 静默期间不再发，别的对象不受影响
+  who: 监控运营员
+  given: atlas-itest 里有两个 Deployment 都在触发，级别是严重，都已发过一次
+  steps:
+    - 点「静默」不写原因: 说明请输入原因
+    - 静默第一个对象 1 小时，写原因: 标着已静默，点开有谁静默的、到几点、原因
+    - 两个都调回 1 个副本: 群里只有第二个对象的「已恢复」
+    - 再触发一次第一个对象: 又响、又发，不受上次静默影响
+  data:
+    - monitoring.mon_alert 第一次静默的那条: {行数: 1, silenced_by: 监控运营员, silence_reason: 写的原因}
+- id: ALT-P03
+  title: 取消静默
+  p: P2
+  kind: 正向
+  goal: 取消以后恢复通知
+  who: 监控运营员
+  given: 一条正在触发、已静默的告警，级别是严重
+  steps:
+    - 点「取消静默」: 提示已取消静默，状态变回触发中
+    - 让它恢复: 群里收到「已恢复」
+  data:
+    - monitoring.mon_alert 这条告警: {silenced_until: 空, ended_at: 有值}
+- id: ALT-P04
+  title: 看不到数的时候不算恢复
+  p: P1
+  round: 3
+  hold: 要停 Prometheus 5 分钟，这段时间所有告警都不响，和 RUL-P05 一起跑
+  kind: 异常
+  goal: 监控自己断了，不能误报成已经恢复
+  who: 监控值班员
+  given: 一条级别是严重的告警正在触发
+  steps:
+    - 把 Prometheus 缩到 0 个，等 5 分钟: 告警还在未恢复里，群里没有「已恢复」
+    - 恢复 Prometheus，等 3 分钟: 还是同一条，没有多出一条，也没有重复发
+    - 把 itest-target 调回 1 个副本: 正常恢复，群里收到「已恢复」
+  data:
+    - monitoring.mon_alert 这个对象的: {行数: 1, ended_at: 有值}

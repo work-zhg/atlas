@@ -1,0 +1,52 @@
+- id: PRJ-P01
+  title: 项目管理员自己给项目加人
+  p: P0
+  kind: 正向
+  goal: 不用找实例管理员；没有账号的人当场建好
+  who: 甲开发，没有实例权限，是项目 A 的管理员
+  given: 甲新人还没有账号
+  steps:
+    - 打开代码仓库: 只列出自己能管的项目 A，没有「成员」菜单
+    - 打开项目 A，点「添加成员」，选甲新人和甲只读，角色选写入: 提示已添加 2 人，并写明给谁创建了账号
+    - 看成员表: 两个人都在，来源是「直接授权」
+    - 在 Gitea 上看: 两个人都是写入
+  api:
+    - GET /coderepo/v1/instances/{instance_uuid}/projects: 只有项目 A
+    - POST /coderepo/v1/instances/{instance_uuid}/{kind}/{project_id}/members: 200
+  data:
+    - coderepo.cr_account 甲新人: {行数: 1, state: linked, created_by_platform: true, linked_by: 甲开发}
+- id: PRJ-P02
+  title: 改角色、移除成员
+  p: P1
+  kind: 正向
+  goal: 改了马上在实例上生效
+  who: 甲运维
+  given: 甲新人在项目 A 上是写入
+  steps:
+    - 把甲新人改成读取: 提示已改角色；用甲新人的公钥推代码被拒绝，拉代码可以
+    - 移除甲新人: 从表里消失；私有项目拉不了了
+    - 刷新: 和刚才一样
+  data: 本系统的库里不存项目角色，用 Gitea 的接口核对
+- id: PRJ-P03
+  title: 项目里对不上人的账号
+  p: P1
+  kind: 正向
+  goal: 看得出项目里混进了谁都不认识的账号，能认领或移除
+  who: 甲运维
+  given: 项目 A 里有一个在 Gitea 上手工加的用户
+  steps:
+    - 打开项目 A: 单独一块写着对不上平台成员的账号
+    - 关联到一个成员: 移到上面的成员表
+    - 再手工加一个并移除: 消失，Gitea 上也没有了
+  data:
+    - coderepo.cr_account 刚关联的: {行数: 1, state: linked}
+- id: PRJ-P04
+  title: 只能看不能改的人
+  p: P1
+  kind: 反向
+  goal: 写明为什么不能改、要什么角色
+  who: 甲只读
+  steps:
+    - 打开项目 A: 能看到成员，没有「添加成员」，写着对这个实例只读
+    - 打开成员页里的一个人: 能看公钥，添加和停用的按钮不能点，说明要读写权限
+  data: 只读，不写数据库

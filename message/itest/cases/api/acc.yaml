@@ -1,0 +1,71 @@
+- id: ACC-A01
+  title: 普通员工调管理接口
+  p: P0
+  kind: 反向
+  goal: 页面上看不到的，直接调接口也不行
+  who: 甲成员一
+  steps:
+    - GET /message/v1/bots: 403 MANAGER_ONLY
+    - GET /message/v1/records: 403 MANAGER_ONLY
+    - GET /message/v1/options: 403 MANAGER_ONLY
+    - POST /message/v1/bots/{bot_uuid}/disable: 403 MANAGER_ONLY
+    - POST /message/v1/bots/{bot_uuid}/matches: 403 MANAGER_ONLY
+    - POST /message/v1/records/out/{record_uuid}/resend: 403 MANAGER_ONLY
+    - GET /message/v1/me/accounts: 200，只有自己的
+  data: 不写数据库
+- id: ACC-A02
+  title: 没开通消息服务的人
+  p: P1
+  kind: 反向
+  goal: 没开通就进不来，说清楚找谁
+  who: 甲成员三
+  steps:
+    - GET /message/v1/me: 403 APP_FORBIDDEN，写明请联系企业管理员开通
+    - POST /message/v1/me/accounts/{channel}/code: 403 APP_FORBIDDEN
+  data:
+    - message.msg_account 甲成员三: {行数: 0}
+- id: ACC-A03
+  title: 从外面冒充接入的系统
+  p: P0
+  kind: 反向
+  goal: 建机器人、发消息只有集群内登记过的系统能做，请求头写什么都没用
+  who: 甲管理员，请求头 X-Caller-App 写成智能体平台的编码
+  steps:
+    - POST /message/v1/bots: 403 SYSTEM_ONLY
+    - POST /message/v1/messages: 403 SYSTEM_ONLY
+    - POST /message/v1/notices: 403 SYSTEM_ONLY
+    - DELETE /message/v1/bots/{bot_uuid}: 403 SYSTEM_ONLY
+  data:
+    - message.msg_bot 甲企业: {行数: 不变}
+    - message.msg_outbound 甲企业: {行数: 不变}
+- id: ACC-A04
+  title: 别的企业的机器人和消息
+  p: P0
+  round: 3
+  hold: 要一个真实的钉钉测试机器人，由你提供
+  kind: 反向
+  goal: 知道编号也拿不到
+  who: 乙管理员
+  given: 甲企业有一个机器人和几条消息
+  steps:
+    - GET /message/v1/bots: 200，空的
+    - GET /message/v1/bots/{bot_uuid}: 404 BOT_NOT_FOUND
+    - POST /message/v1/bots/{bot_uuid}/disable: 404 BOT_NOT_FOUND
+    - POST /message/v1/bots/{bot_uuid}/credential: 404 BOT_NOT_FOUND
+    - GET /message/v1/bots/{bot_uuid}/matches: 404 BOT_NOT_FOUND
+    - GET /message/v1/records/{direction}/{record_uuid}: 404 RECORD_NOT_FOUND
+    - POST /message/v1/records/out/{record_uuid}/resend: 404 RECORD_NOT_FOUND
+  data:
+    - message.msg_bot 甲企业的机器人: {status: ready}
+- id: ACC-A05
+  title: 收回「消息管理员」角色以后
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 最多 5 分钟以后就管不了了
+  who: 甲管理员收回甲构建者临时得到的「消息管理员」角色
+  given: 甲构建者有这个角色时打开过机器人列表
+  steps:
+    - GET /message/v1/bots 收回以后 5 分钟再调: 403 MANAGER_ONLY
+    - 甲构建者刷新页面: 左边没有「消息管理」了
+  data: 只读，不写消息服务的库

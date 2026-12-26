@@ -1,0 +1,13 @@
+- id: NTF-A01
+  title: 自己的通知渠道
+  p: P2
+  round: 2
+  kind: 正向
+  goal: 能绑定、能解绑，只影响自己。页面上现在没有这个入口，只能用接口
+  who: 甲产品
+  steps:
+    - PUT /teamflow/api/v1/me/channels/{channel}: 200
+    - GET /teamflow/api/v1/me/channels: 有刚绑定的这一个
+    - DELETE /teamflow/api/v1/me/channels/{channel}: 200
+  data:
+    - teamflow.tf_channel_binding 甲产品，解绑以后: {行数: 0}

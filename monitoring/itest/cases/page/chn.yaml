@@ -1,0 +1,49 @@
+- id: CHN-P01
+  title: 新建群机器人渠道
+  p: P0
+  kind: 正向
+  goal: 填错当场知道；地址存成密文，页面上只看得到最后几位
+  who: 监控负责人
+  steps:
+    - 新建渠道，地址填一个普通网站: 说明仅支持飞书、钉钉、企业微信群机器人的 https 地址
+    - 填钉钉的地址但令牌写错，保存后点「发送测试」: 写着发送失败和钉钉返回的原因
+    - 编辑，换成对的地址再「发送测试」: 提示测试消息已发送，群里收到一条
+    - 再打开编辑: 地址是空的，只有最后 4 位的提示；只改名称也能保存，测试还能发出去
+  upstream: 钉钉
+  data:
+    - monitoring.mon_channel 这个渠道: {行数: 1, kind: bot, bot_format: dingtalk, url_kms: 密文 不含原文}
+- id: CHN-P02
+  title: 删除正在用的渠道
+  p: P1
+  kind: 反向
+  goal: 有规则在用时删不掉，说清楚是哪几条
+  who: 监控负责人
+  steps:
+    - 删除一个被规则使用的渠道: 说明正在被哪条规则使用
+    - 把规则改成发到别的渠道，只保存草稿再删: 还是删不掉，正在用的版本还指着它
+    - 发布以后再删: 渠道消失，以前的发送记录还在
+    - 看「运维群」: 标着默认，不能编辑和删除
+  api:
+    - DELETE /opscenter/api/systems/{system}/proxy/{path}: 409 CHANNEL_IN_USE，之后 204
+  data:
+    - monitoring.mon_channel 这个渠道: {行数: 0}
+    - monitoring.mon_message 这个渠道以前的: {行数: 不变}
+- id: CHN-P03
+  title: 通知到个人
+  p: P1
+  round: 3
+  hold: 要用真的钉钉组织和应用机器人，会给真人发消息
+  kind: 正向
+  goal: 选了谁就发给谁，找不到的人说清楚原因
+  who: 监控负责人
+  given: 平台企业里有两个测试用的人，一个手机号和钉钉里一致，一个没填手机号
+  steps:
+    - 点「机器人」，添加钉钉机器人，凭据填错: 说明原因，没有添加
+    - 改对: 状态正常
+    - 新建「个人」渠道，选这两个人并「发送测试」: 有手机号的收到；写着另一个人没有发到和原因
+    - 用它触发一条告警: 发送记录是部分失败，写着谁没收到
+    - 删除机器人: 说明正在被哪个渠道使用
+  upstream: 消息服务、钉钉
+  data:
+    - monitoring.mon_channel 这个渠道: {行数: 1, kind: person, platform: dingtalk}
+    - monitoring.mon_message 这条告警: {行数: 1, status: partial}

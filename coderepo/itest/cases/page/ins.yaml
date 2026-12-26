@@ -1,0 +1,98 @@
+- id: INS-P01
+  title: 接入一台 Gitea
+  p: P0
+  kind: 正向
+  goal: 先测试再接入，令牌权限不够当场说出来
+  who: 甲管理员
+  given: 甲企业还没有接入实例
+  steps:
+    - 打开代码仓库，点「接入实例」，选 Gitea，填地址和普通用户的令牌: 「接入」不能点，要先测试连接
+    - 点「测试连接」: 写着令牌持有人不是管理员，不能接入
+    - 换成管理员令牌再测试: 有版本、令牌持有人是管理员、SSH 地址、能做什么
+    - 填数字员工邮箱域名，点「接入」: 进到这个实例的项目页，能看到两个项目
+    - 再接入同一个地址: 说明已经接入过了
+  api:
+    - POST /coderepo/v1/instances/test: 200，权限不够时 problems 里写明原因
+    - POST /coderepo/v1/instances: 201；同一个地址 409 INSTANCE_EXISTS
+  data:
+    - coderepo.cr_instance 这个地址: {行数: 1, kind: gitea, health: ok, credential_kms: 密文 不含原文, created_by: 甲管理员}
+- id: INS-P02
+  title: 令牌失效，换一个新的
+  p: P0
+  kind: 异常
+  goal: 说清楚是令牌的问题、谁能修；换好以后原来的对应关系都在
+  who: 甲管理员、甲运维
+  given: 已接入，并关联了几个账号；在 Gitea 上把令牌吊销
+  steps:
+    - 甲运维打开成员页里的一个人: 提示连不上实例，改动的按钮不能用，写着请联系实例管理员更新令牌
+    - 甲管理员打开: 提示在当前实例设置里换令牌
+    - 甲管理员在实例设置里填一个不是管理员的令牌并「换上」: 不让换，说明原因，原来的不变
+    - 填新的管理员令牌: 连接恢复，项目、成员、公钥都出来了，关联过的账号还在
+  api:
+    - PUT /coderepo/v1/instances/{instance_uuid}/credential: 普通用户的令牌 422 INSTANCE_NOT_USABLE；对的 200
+  data:
+    - coderepo.cr_instance 测试实例: {行数: 1, health: ok, health_reason: 空, credential_kms: 换成新的密文}
+    - coderepo.cr_account 测试实例: {行数: 不变}
+- id: INS-P03
+  title: 实例停机几分钟
+  p: P1
+  kind: 异常
+  goal: 页面不白屏，恢复以后不用人做任何事
+  who: 甲运维
+  given: 停掉测试 Gitea
+  steps:
+    - 打开项目页: 说明连不上，不是「没有找到项目」
+    - 打开成员页: 名单还在，因为名单来自用户中心
+    - 恢复 Gitea，刷新: 项目出来了，能改成员
+  data:
+    - coderepo.cr_instance 测试实例: {health: ok}
+- id: INS-P04
+  title: 断开实例，再接回来
+  p: P1
+  kind: 正向
+  goal: 断开只删本系统的记录，代码托管服务上的东西一样不动
+  who: 甲管理员
+  given: 关联了三个账号，加过公钥和项目成员
+  steps:
+    - 在实例设置里点「断开」: 写明只删对应关系，要输入实例名才能确定
+    - 输错名字: 不能确定
+    - 输对并断开: 顶栏没有这个实例了
+    - 在 Gitea 上看: 用户、公钥、项目成员都在
+    - 重新接入，点「确认邮箱匹配」: 按邮箱列出能对上的人
+  data:
+    - coderepo.cr_instance 断开的那个: {行数: 0}
+    - coderepo.cr_account 断开的那个实例: {行数: 0}
+    - usercenter.uc_data_object 这个实例登记的数据: {行数: 0}
+- id: INS-P05
+  title: 接入自建 GitLab
+  p: P1
+  round: 3
+  hold: 要一台真实的自建 GitLab 和管理员令牌，由你提供
+  kind: 正向
+  goal: 群组、继承的权限、到期日这些 Gitea 没有的也对
+  who: 甲管理员
+  steps:
+    - 填缺 sudo 权限的令牌并测试: 说明缺哪个权限，不能接入
+    - 填对的令牌接入: 项目页能切到「群组」
+    - 打开一个子群组里的项目: 继承来的成员写着来自哪个群组，不能直接移除
+    - 加一个人，到期选 30 天: 到期列有日期
+    - 填 gitlab.com 的地址: 说明只接自建的 GitLab
+  api:
+    - POST /coderepo/v1/instances/test: gitlab.com 422 GITLAB_COM_UNSUPPORTED
+  data:
+    - coderepo.cr_instance 这台 GitLab: {行数: 1, kind: gitlab}
+- id: INS-P06
+  title: 接入 GitHub 组织并邀请人
+  p: P2
+  round: 3
+  hold: 要一个真实的 GitHub 测试组织、安装好的 App 和一个 GitHub 账号，由你提供
+  kind: 正向
+  goal: GitHub 做不到的事说清楚，能做的走邀请
+  who: 甲管理员
+  steps:
+    - 填 App id、安装号和私钥接入: 成功，写明不能建账号、不能管个人公钥、不能停用账号
+    - 打开甲新人: 只有「邀请」，没有「创建账号」
+    - 填 GitHub 用户名邀请: 变成「已邀请，等对方接受」
+    - 对方接受以后再打开: 自动变成「已关联」
+  data:
+    - coderepo.cr_account 甲新人: {行数: 1, state: linked, created_by_platform: false}

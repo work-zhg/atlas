@@ -1,0 +1,29 @@
+- id: SUB-A01
+  title: 一直保留的子智能体记得之前的事
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 第二次派给它时接着上次的对话
+  who: 甲成员一
+  given: 协作智能体设成一直保留
+  model: 两轮各派一次任务，子智能体分别回答「第一次」「第二次」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 发两轮: 都成功
+  upstream: 子智能体第二次的请求里，有第一次的任务书和回答
+  data:
+    - agent.thread 子智能体的会话: {行数: 1, message_count: 4}
+    - agent.run 子的: {行数: 2, status: succeeded}
+- id: SUB-A02
+  title: 子智能体失败
+  p: P1
+  round: 2
+  kind: 异常
+  goal: 主智能体知道失败了，并能继续
+  who: 甲成员一
+  model: 主智能体派任务；子智能体的模型一直返回 500；主智能体回答「它没做成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 主的成功，子的失败
+  upstream: 主智能体收到失败说明，里面没有上游的原文
+  data:
+    - agent.run 子的: {行数: 1, status: failed, error_kind: model_unavailable}
+    - agent.run 主的: {行数: 1, status: succeeded}

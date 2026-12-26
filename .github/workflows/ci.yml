@@ -68,6 +68,9 @@ jobs:
       - name: Error codes
         run: uv run python scripts/check_errors.py
 
+      - name: Integration test cases match code
+        run: uv run python scripts/itest_cases.py check
+
       # c4-model/ 里画的表和代码里的模型一致：列、类型、能不能为空、索引；代码里有的表都要画
       - name: C4 tables match code
         run: uv run python scripts/check_c4.py

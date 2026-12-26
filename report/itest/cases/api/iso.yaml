@@ -1,0 +1,54 @@
+- id: ISO-A01
+  title: 拿数据源探测内网
+  p: P0
+  kind: 反向
+  goal: 不能连平台自己的数据库、密钥管理和服务器本机
+  who: 甲报表管理员
+  steps:
+    - POST /report/v1/connections/test 地址写本机: 200，failure 是 unsafe_address
+    - POST /report/v1/connections/test 地址写平台数据库在集群里的名字: 200，failure 是 unsafe_address
+    - POST /report/v1/connections/test 类型选 Prometheus、地址写密钥管理: 200，failure 是 unsafe_address
+    - POST /report/v1/connections/test 地址写一个解析到内网的公网域名: 200，failure 是 unsafe_address
+    - POST /report/v1/connections 地址写平台数据库: 422 CONNECTION_TEST_FAILED
+  data:
+    - report.rp_connection 这几个地址: {行数: 0}
+- id: ISO-A02
+  title: 在筛选值和表达式里夹带 SQL
+  p: P0
+  kind: 反向
+  goal: 只当成一个普通的值，查不到别的表
+  who: 甲分析员、甲报表管理员
+  steps:
+    - POST /report/v1/query 筛选值写成带单引号的 OR 1=1: 200，0 行，不是全部
+    - POST /report/v1/query 字段写成不存在的名字: 不返回数据，说明字段不存在
+    - POST /report/v1/query/trial 甲报表管理员在表达式里写子查询: 200，ok 为 false，说明哪里不支持
+  data: 只读，在测试数据库的日志里看不到拼进去的语句
+- id: ISO-A03
+  title: 别的企业的看板、数据集和数据源
+  p: P0
+  kind: 反向
+  goal: 知道编号也拿不到
+  who: 乙管理员
+  steps:
+    - GET /report/v1/dashboards/{dashboard_uuid}: 404 DASHBOARD_NOT_FOUND
+    - POST /report/v1/dashboards/{dashboard_uuid}/export: 404 DASHBOARD_NOT_FOUND
+    - GET /report/v1/datasets/{dataset_uuid}: 404 DATASET_NOT_FOUND
+    - POST /report/v1/query 用甲企业的数据集: 200，ok 为 false，没有数据
+    - GET /report/v1/connections/{conn_uuid}: 404 CONNECTION_NOT_FOUND
+    - POST /report/v1/connections/{conn_uuid}/test: 404 CONNECTION_NOT_FOUND
+  data: 不写数据库
+- id: ISO-A04
+  title: 不是报表管理员的人调管理接口
+  p: P0
+  kind: 反向
+  goal: 页面上没有的，直接调接口也不行
+  who: 甲分析员
+  steps:
+    - GET /report/v1/connections: 403 MANAGER_ONLY
+    - POST /report/v1/connections: 403 MANAGER_ONLY
+    - POST /report/v1/datasets: 403 MANAGER_ONLY
+    - PUT /report/v1/datasets/{dataset_uuid}/visibility: 403 MANAGER_ONLY
+    - DELETE /report/v1/datasets/{dataset_uuid}: 403 MANAGER_ONLY
+    - POST /report/v1/query/trial: 403 MANAGER_ONLY
+  data:
+    - report.rp_dataset 「订单」: {行数: 1, visibility: private}

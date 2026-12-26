@@ -1,0 +1,82 @@
+- id: RUL-P01
+  title: 新建一条规则并发布
+  p: P0
+  kind: 正向
+  goal: 发布以前就知道会不会响、响了发什么；发布后 2 分钟内生效
+  who: 监控负责人
+  given: itest-target 是 3 个副本，已有测试群的通知渠道
+  steps:
+    - 点「新建规则」，查询语句写错一个括号并「试运行」: 说明 PromQL 哪里错，填的内容还在
+    - 改对，按 deployment 分组，数值叫「副本数」，条件写大于 2，接收对象选测试群并「试运行」: 查询结果有 1 行，写着触发；有最近 7 天模拟触发次数；通知预览和要发的一样
+    - 把条件改成大于 5 再「试运行」: 写着未触发，当前无触发，不发送通知
+    - 改回大于 2，点「发布」: 提示预计 1～2 分钟生效，列表里先是发布中，2 分钟内变成启用
+  api:
+    - POST /opscenter/api/systems/{system}/proxy/{path}: 写错时 422 PROMQL_REFUSED，写对时 200
+  upstream: Prometheus
+  data:
+    - monitoring.mon_config 这条规则: {行数: 1, state: on, live_version: 1, draft: 空}
+    - monitoring.mon_release 这次发布: {行数: 1, action: publish, status: live}
+- id: RUL-P02
+  title: 修改、看版本、回滚
+  p: P1
+  kind: 正向
+  goal: 没发布的修改不影响正在用的；改坏了能回去
+  who: 监控负责人
+  given: 有一条已启用的测试规则
+  steps:
+    - 改条件并「保存草稿」: 标着有未发布的修改，告警还按原来的条件算
+    - 点「放弃修改」: 先问，确定后回到已发布的内容
+    - 再改条件并「发布」: 版本记录里多一版，写着条件从什么改成什么、谁发布的
+    - 在版本记录里回滚到第 1 版: 先说明会以该版本重新发布；之后多出第 3 版，条件是原来的
+  data:
+    - monitoring.mon_config_version 这条规则: {行数: 3}
+    - monitoring.mon_config 这条规则: {live_version: 3, state: on}
+- id: RUL-P03
+  title: 停用、启用、删除
+  p: P1
+  kind: 正向
+  goal: 停用后马上不响；启用着的不能直接删
+  who: 监控负责人
+  given: 测试规则正在触发
+  steps:
+    - 看「…」里的菜单: 启用着的规则没有「删除」
+    - 点「停用」: 先说明触发中的告警同时结束；1 分钟内告警列表里没有它，也没有发「已恢复」
+    - 点「启用」: 2 分钟内重新触发，群里又收到一条
+    - 停用后点「删除」: 先说明规则和全部版本不可恢复，确定后消失；已恢复里的旧告警还在
+  data:
+    - monitoring.mon_config 这条规则: {行数: 0}
+    - monitoring.mon_config_version 这条规则: {行数: 0}
+    - monitoring.mon_alert 这条规则的告警: {行数: 不变}
+- id: RUL-P04
+  title: 规则没填全
+  p: P1
+  kind: 反向
+  goal: 每一处都说清楚缺什么，不会发布一半
+  who: 监控负责人
+  steps:
+    - 不填名称就保存: 说明请输入规则名称
+    - 删掉数值字段和触发条件再发布: 对应的位置各有提示
+    - 触发条件里用一个没有的字段: 输入框下面说明哪里不对
+    - 接收对象不选渠道就发布: 说明请选择通知渠道
+    - 名称和别的规则一样: 说明已存在，填的内容还在
+    - 没配分析库时看数据来源: 「业务数据（SQL）」不能选，写着未配置数据源
+  data:
+    - monitoring.mon_release 这段时间新增的: {行数: 0}
+    - monitoring.mon_config 这条规则: {state: draft, live_version: 空}
+- id: RUL-P05
+  title: 发布以后 Prometheus 没换上新规则
+  p: P1
+  round: 3
+  hold: 要停 Prometheus 5 分钟，这段时间所有告警都不响
+  kind: 异常
+  goal: 自己放回上一版，说清楚原因，改的内容不丢
+  who: 监控负责人
+  given: 测试规则已启用；把 Prometheus 缩到 0 个
+  steps:
+    - 改条件并发布: 试着查数就失败，说明 Prometheus 连接失败，规则没有变
+    - 恢复 Prometheus，发布后立刻再缩到 0 个: 列表里是发布中
+    - 等 4 分钟: 变成发布失败，写着原因；规则还是启用、还是原来的版本，改的内容在草稿里
+    - 恢复 Prometheus 再发布: 成功
+  data:
+    - monitoring.mon_release 失败的那次: {行数: 1, status: reverted, reason: 有值}
+    - monitoring.mon_config 这条规则: {state: on, draft: 空}

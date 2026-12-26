@@ -1,0 +1,56 @@
+- id: ACC-A01
+  title: 从外面调加解密接口
+  p: P0
+  kind: 反向
+  goal: 加解密只给集群内的应用用，管理员登录了也不行
+  who: 平台管理员，经过网关
+  steps:
+    - POST /kms/v1/encrypt: 404
+    - POST /kms/v1/decrypt: 404
+    - POST /kms/v1/decrypt/batch: 404
+    - POST /kms/v1/data-keys: 404
+  data:
+    - kms.kms_audit_event 这几次请求: {行数: 0}
+- id: ACC-A02
+  title: 不同级别能做什么
+  p: P0
+  kind: 反向
+  goal: 按单把密钥授权的人，动不了别的密钥，也做不了 Owner 的事
+  who: 平台编辑员
+  steps:
+    - GET /kms/v1/keys: 200，只有测试密钥
+    - GET /kms/v1/keys/{key_uuid} 平台自己的密钥: 403 KEY_LEVEL_FORBIDDEN
+    - POST /kms/v1/keys/{key_uuid}/rotate 平台自己的密钥: 403 KEY_LEVEL_FORBIDDEN
+    - POST /kms/v1/keys: 403 KEY_LEVEL_FORBIDDEN
+    - POST /kms/v1/keys/{key_uuid}/disable 测试密钥: 403 KEY_LEVEL_FORBIDDEN
+    - POST /kms/v1/keys/{key_uuid}/versions/{n}/schedule-destroy 测试密钥: 403 KEY_LEVEL_FORBIDDEN
+    - POST /kms/v1/root/rewrap: 403 KEY_LEVEL_FORBIDDEN
+    - GET /kms/v1/audit: 403 PERMISSION_DENIED
+  data:
+    - kms.kms_key 平台自己的那把: {primary_version: 不变, status: enabled}
+- id: ACC-A03
+  title: 没有权限的人和别的企业
+  p: P0
+  kind: 反向
+  goal: 进不来，也看不到有哪些密钥
+  who: 平台员工、乙管理员
+  steps:
+    - GET /kms/v1/me 平台员工: 403 NOT_KMS_ADMIN
+    - GET /kms/v1/keys 乙管理员: 403 NOT_KMS_ADMIN
+    - GET /kms/v1/keys/{key_uuid} 乙管理员: 403 NOT_KMS_ADMIN
+    - GET /kms/v1/root 乙管理员: 403 NOT_KMS_ADMIN
+    - 平台员工打开密钥管理的页面: 写着无访问权限，请联系管理员授权
+  data: 不写数据库
+- id: ACC-A04
+  title: 不写应用编码、冒充网关
+  p: P1
+  kind: 反向
+  goal: 集群内调的也要说清楚自己是谁
+  who: 平台管理员建的测试密钥，测试程序调
+  steps:
+    - POST /kms/v1/encrypt 不写请求头 X-Caller-App: 401 NO_CALLER
+    - POST /kms/v1/encrypt 写 gateway: 403 GATEWAY_CANNOT_CRYPT
+    - POST /kms/v1/encrypt 用平台自己的密钥: 403 NOT_GRANTED
+    - POST /kms/v1/encrypt 用不存在的密钥: 403 NOT_GRANTED，和上一条说法一样，看不出密钥存不存在
+  data:
+    - kms.kms_audit_event 这四次: {行数: 4, outcome: denied}

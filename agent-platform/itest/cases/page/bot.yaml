@@ -1,0 +1,76 @@
+- id: BOT-P01
+  title: 接钉钉时凭据填错
+  p: P1
+  kind: 反向
+  goal: 当场说明哪里不对，不留下半截的机器人
+  who: 甲构建者
+  given: 已经部署消息服务
+  steps:
+    - 在编辑页「机器人」里看钉钉: 写着在钉钉那边要做哪几步
+    - 填一组错误的凭据并提交: 说明钉钉不认这组凭据，填的内容还在
+    - 刷新: 仍然是没有接上
+  api:
+    - GET /atlas/v1/agents/{agent_id}/bots: 钉钉这一项没有机器人
+  data:
+    - agent.agent_bot 这个智能体: {行数: 0}
+    - message.msg_bot 这个企业: {行数: 0}
+- id: BOT-P02
+  title: 在钉钉里和智能体对话
+  p: P0
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和一个钉钉账号，由你提供
+  kind: 正向
+  goal: 钉钉里问，钉钉里答，要确认的也能在钉钉里回
+  who: 甲成员一
+  given: 智能体接了钉钉测试机器人，甲成员一的钉钉手机号和平台账号一致
+  model: 回答「你好」；下一轮提一个选择题，选完回答「明白了」
+  steps:
+    - 在钉钉里给机器人发「你好」: 收到「你好」
+    - 连着发两句: 合成一轮回答，不是答两次
+    - 收到选择题后回复「1」: 收到「明白了」
+    - 打开网页上的智能体平台: 能看到同一个会话，内容一致
+  data:
+    - agent.agent_bot 这个智能体: {行数: 1, channel: dingtalk}
+    - message.msg_bot 这个机器人: {status: ready, credential_kms: 密文 不含原文}
+    - agent.bot_conversation 这个对话: {行数: 1, uid: 甲成员一, thread_uuid: 网页上看到的会话}
+    - agent.run 这个会话: {行数: 3, status: succeeded, created_by_uuid: 甲成员一}
+- id: BOT-P03
+  title: 人走开以后，智能体等着批准
+  p: P1
+  round: 3
+  hold: 要真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 正向
+  goal: 1 分钟没人处理就在钉钉里通知，处理了就不打扰
+  who: 甲成员一
+  given: 通用助手接了钉钉测试机器人；用的是另一个没接机器人的智能体，审批方式是每次询问
+  model: 写一个文件，批准后回答「写好了」
+  steps:
+    - 发消息，等批准卡片出来后关掉网页: 2 分钟内钉钉里收到一条，写着哪个智能体、等什么，有打开会话的链接
+    - 点链接并批准: 打开的是这个会话，智能体接着做完
+    - 再来一次，30 秒内就批准: 钉钉里没有收到
+    - 在「个性化 › 通知」关掉「待处理」，再来一次，等 3 分钟: 钉钉里没有收到
+  upstream: 消息服务、钉钉
+  data:
+    - agent.reminder 第一次: {行数: 1, kind: waiting, status: sent}
+    - agent.reminder 关掉以后那次: {行数: 1, status: skipped, reason: "off"}
+    - agent.reminder_setting 甲成员一: {行数: 1, waiting: false, ended: true}
+- id: BOT-P04
+  title: 跑得久的任务结束了
+  p: P1
+  round: 3
+  hold: 要真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 边界
+  goal: 没在看的才通知，自己停的、正在看的不通知
+  who: 甲成员一
+  given: 通用助手接了钉钉测试机器人
+  model: 执行一条要跑 4 分钟的命令，然后回答「跑完了」
+  steps:
+    - 发消息后关掉网页: 结束后 2 分钟内钉钉里收到一条「已完成」，写着哪个智能体、跑了多久，有打开会话的链接
+    - 再来一次，一直开着这个会话看: 钉钉里没有收到
+    - 再来一次，跑了 3 分多钟时点「停止」: 钉钉里没有收到
+    - 换成跑 10 秒的命令，关掉网页: 钉钉里没有收到
+  upstream: 消息服务、钉钉
+  data:
+    - agent.reminder 第一次: {行数: 1, kind: ended, status: sent}
+    - agent.reminder 一直看着的那次: {行数: 1, status: skipped, reason: seen}
+    - agent.reminder 停止的和 10 秒的: {行数: 0}

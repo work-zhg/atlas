@@ -1,0 +1,43 @@
+- id: PRV-P01
+  title: 没有数据权限的人打开看板
+  p: P0
+  kind: 反向
+  goal: 能打开看板，但看不到数，知道找谁要权限
+  who: 甲同事
+  given: 甲分析员发布的看板用了私有数据集「订单」
+  steps:
+    - 打开看板: 用「订单」的图写着无查看权限和能找的人，公开数据集的图正常
+    - 看数据集列表: 「订单」有锁，选「我可查看」时没有它
+    - 自己建看板加图: 选不到「订单」
+    - 甲报表管理员在用户中心给甲同事授「订单」只读，5 分钟后刷新: 图出来了
+  api:
+    - POST /report/v1/query: 授权之前 200，ok 为 false，failure.code 是 NO_PERMISSION，返回里没有数据
+  data:
+    - usercenter.uc_data_acl 甲同事对「订单」: {行数: 1}
+- id: PRV-P02
+  title: 管理员不等于能看数据
+  p: P1
+  kind: 边界
+  goal: 能改数据集和能看里面的数是两回事
+  who: 甲报表管理员，不是「订单」的创建人
+  given: 另一个报表管理员建了私有数据集，没有给甲报表管理员授权
+  steps:
+    - 打开这个数据集: 能看字段和指标，写着无查看权限，没有数据预览
+    - 改字段显示名: 能保存
+  api:
+    - POST /report/v1/query/preview: 没有返回数据，说明没有权限
+  data: 只改显示名，不读数据
+- id: PRV-P03
+  title: 公开改成私有
+  p: P1
+  kind: 正向
+  goal: 改了以后没授权的人看不到，缓存里的也不行
+  who: 甲报表管理员、甲同事
+  given: 甲同事刚看过用公开数据集的图
+  steps:
+    - 甲报表管理员改成「私有」: 成功
+    - 甲同事马上刷新看板: 这张图写着无查看权限
+    - 改回「公开」: 甲同事又能看
+  data:
+    - report.rp_dataset 这个数据集: {visibility: public}
+    - usercenter.uc_data_object 这个数据集: {行数: 0}

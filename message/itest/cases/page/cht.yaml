@@ -1,0 +1,68 @@
+- id: CHT-P01
+  title: 在群里 @ 机器人
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供，还要一个能加机器人的测试群
+  kind: 正向
+  goal: 群里谁问的就按谁的身份处理，没验证的人不能在群里直接用
+  who: 甲成员一（已验证）、甲管理员（没验证）
+  given: 智能体以数字员工的身份运行，机器人加进了测试群
+  model: 回答「收到」
+  steps:
+    - 甲成员一在群里 @ 机器人说「今天有什么安排」: 机器人在群里回答「收到」
+    - 甲管理员在群里 @ 机器人: 提示先单独给机器人发消息完成验证
+    - 甲管理员 10 分钟内再 @ 一次: 不重复提示
+    - 在群里说话但不 @: 机器人没有反应
+  data:
+    - message.msg_chat 这个群: {行数: 1, kind: group, title: 群名}
+    - message.msg_inbound 甲成员一这条: {status: handed}
+    - message.msg_inbound 甲管理员的两条: {行数: 2, status: unverified}
+- id: CHT-P02
+  title: 回答很长时拆成几条
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 边界
+  goal: 超过钉钉一条的长度也能完整看到，顺序不乱，代码块不断开
+  who: 甲成员一，已验证
+  given: 系统参数 dingtalk.text_limit 是默认的 4000
+  model: 回答约 9,000 字，中间有一段跨过 4,000 字位置的代码块，末尾是「全文完」
+  steps:
+    - 在钉钉里提问: 收到 3 条，按顺序
+    - 看拆开的地方: 代码块在每一条里都是完整的
+    - 看最后一条: 末尾是「全文完」
+  data:
+    - message.msg_outbound 这次回答: {行数: 1}
+    - message.msg_send 这次回答的: {行数: 3, part: 0 1 2, status: sent}
+- id: CHT-P03
+  title: 发图片、语音和别的内容
+  p: P2
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供
+  kind: 边界
+  goal: 看不懂的内容要告诉智能体，不能当作没发生
+  who: 甲成员一，已验证
+  model: 回答「我只能看文字」
+  steps:
+    - 在钉钉里发一张图片: 有回答，不是没反应
+    - 发一条图文混排的消息: 文字部分被看到了
+  upstream: 智能体收到的内容里写明有一张图片没有收到
+  data:
+    - message.msg_inbound 这两条: {行数: 2, status: handed}
+- id: CHT-P04
+  title: 智能体平台停了一会儿，消息不丢
+  p: P1
+  round: 3
+  hold: 要一个真实的钉钉测试机器人和钉钉账号，由你提供，还要把智能体平台停几分钟
+  kind: 异常
+  goal: 停的时候员工知道要等，恢复以后按顺序处理，每条只处理一次
+  who: 甲成员一，已验证
+  given: 智能体平台停掉
+  model: 每次回答收到了哪几句话
+  steps:
+    - 在钉钉里连着发「第一句」「第二句」: 过一会儿回复「系统忙，稍后回复你。」，只回一次
+    - 在「消息记录」里打开第一条: 「投递中」或「投递失败」，写明试了几次、会不会再试
+    - 恢复智能体平台: 几分钟内收到回答，两句都处理到了，先后没有反
+  data:
+    - message.msg_delivery 这两条: {行数: 2, status: delivered, told_at: 只有一条有值}
+    - agent.run 这个会话: {status: succeeded, 行数: 1 或 2（两句话可能合成一轮）}

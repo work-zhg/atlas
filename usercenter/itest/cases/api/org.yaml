@@ -1,0 +1,28 @@
+- id: ORG-A01
+  title: 没有权限的人改组织
+  p: P0
+  kind: 反向
+  goal: 页面上没有按钮，直接发请求也改不了
+  who: 甲审计员
+  steps:
+    - GET /uc/api/v1/depts/tree: 200
+    - POST /uc/api/v1/depts: 403 PERMISSION_DENIED
+    - PATCH /uc/api/v1/depts/{dept_id}: 403 PERMISSION_DENIED
+    - POST /uc/api/v1/depts/{dept_id}/move: 403 PERMISSION_DENIED
+    - DELETE /uc/api/v1/depts/{dept_id}: 403 PERMISSION_DENIED
+    - POST /uc/api/v1/depts/{dept_id}/members/move-in: 403 PERMISSION_DENIED
+  data:
+    - usercenter.uc_dept 甲企业的: {行数: 和之前相同, version: 和之前相同}
+- id: ORG-A02
+  title: 两个人同时移动部门
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 甲移到乙下面、乙移到甲下面同时发生时，不会变成一个圈
+  who: 甲管理员
+  given: 根部门下有两个平级的部门，A 组和 B 组
+  steps:
+    - 同时 POST /uc/api/v1/depts/{dept_id}/move 把 A 组移到 B 组下、把 B 组移到 A 组下: 一个成功，另一个 409 或 422
+    - GET /uc/api/v1/depts/tree: 两个组都在，都能追到根部门
+  data:
+    - usercenter.uc_dept A 组和 B 组: {行数: 2, path: 都以根部门的开头}

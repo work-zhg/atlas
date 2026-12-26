@@ -175,23 +175,31 @@ def frontend_problems(files: Mapping[Path, str], known: set[str]) -> list[str]:
     ]
 
 
-def main() -> int:
-    python = [
+def python_sources() -> list[Source]:
+    return [
         Source.read(p)
         for p in _tracked("*.py")
         if "src" in p.parts and not {"tests", "migrations"} & set(p.parts)
     ]
+
+
+def shared_codes() -> set[str]:
+    common = _keys(Source.read(_KIT).tree, "_COMMON")
+    forwarded = _keys(Source.read(_FORWARDED).tree, "FORWARDED_CODES")
+    return {*common, *forwarded} if common and forwarded else set()
+
+
+def main() -> int:
+    python = python_sources()
     frontend = {
         p: (ROOT / p).read_text(encoding="utf-8")
         for p in _tracked("*.ts", "*.tsx")
         if ".test." not in p.name
     }
-    common = _keys(Source.read(_KIT).tree, "_COMMON")
-    forwarded = _keys(Source.read(_FORWARDED).tree, "FORWARDED_CODES")
-    if not common or not forwarded:
+    shared = shared_codes()
+    if not shared:
         print(f"没读到公共的错误码：{_KIT} 的 _COMMON、{_FORWARDED} 的 FORWARDED_CODES")
         return 1
-    shared = {*common, *forwarded}
     found = services(error_classes(python), python)
     known = shared.union(_MADE_BY_FRONTEND, *(s.listed for s in found))
     problems = backend_problems(found, python, shared) + frontend_problems(frontend, known)

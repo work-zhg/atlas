@@ -122,7 +122,7 @@
 
 ## 测试
 
-- **只写单元测试，不连外部服务**。数据库、Redis 由 [unit_env.py](../../infra-platform/testing/unit_env.py) 换成内存里的替身，连别的地址一律失败；用户中心、KMS 用各服务 `tests/fakes.py` 和 `LocalKms`。
+- **服务的 `tests/` 里只写单元测试，不连外部服务**。各部分连起来对不对、页面能不能用，写成集成测试用例，见 [integration-test.md](integration-test.md)。数据库、Redis 由 [unit_env.py](../../infra-platform/testing/unit_env.py) 换成内存里的替身，连别的地址一律失败；用户中心、KMS 用各服务 `tests/fakes.py` 和 `LocalKms`。
 - 替身不执行 SQL：并发锁、排序规则、视图、已有数据时迁移对不对，单元测试看不出来（CI 只在空库上跑迁移），要在真的库上另外验证，并在提交说明里写明验过什么。
 - 能抽成纯函数的先抽出来测。
 - 类型错误一个都不许有（`make types`），覆盖率不许掉。〔查〕

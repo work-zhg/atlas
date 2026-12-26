@@ -1,0 +1,97 @@
+- id: MCP-P01
+  title: 接入一个 MCP 服务
+  p: P0
+  kind: 正向
+  goal: 填地址就能发现工具，试调能通，凭据不外露
+  who: 甲管理员
+  given: 假的 MCP 服务有查询和下单两个工具，要求带凭据
+  steps:
+    - 在 MCP 页面点「接入服务」，填地址和凭据，发现工具: 列出两个工具和参数
+    - 填显示名称，点「接入」: 出现在列表里，状态正常
+    - 对查询工具点「试调」，填参数，点「调用」: 显示假服务返回的内容
+    - 看连接设置: 凭据只显示末尾几位
+  api:
+    - GET /mcp/api/v1/services/{name}: 返回里没有凭据原文
+  upstream: 假服务收到登记的凭据和填的参数
+  data:
+    - mcpgateway.mcp_service 这个服务: {行数: 1, status: enabled, credential_secret_kms: 密文 不含原文, credential_tail: 末尾几位}
+    - mcpgateway.mcp_tool 这个服务: {行数: 2, status: active}
+    - mcpgateway.mcp_audit 这个服务: {action: 有接入的记录}
+- id: MCP-P02
+  title: 智能体调用外部工具
+  p: P0
+  kind: 正向
+  goal: 参数送到外部服务，结果回到模型
+  who: 甲成员一
+  given: 智能体选了上一条的查询工具，甲成员一有权限
+  model: 第 1 次调用查询，参数是「云帆」；第 2 次回答「查到了」
+  steps:
+    - 发一条消息: 显示调用了哪个服务的哪个工具，出现「查到了」
+    - 点开这一步: 能看到参数和结果
+  upstream: 假服务收到「云帆」；模型第 2 次请求里有假服务返回的内容
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.run_event 这一轮: {type: 有 tool.completed}
+- id: MCP-P03
+  title: 需要授权的服务
+  p: P0
+  kind: 反向
+  goal: 没授权看不到也调不通，收回后马上失效
+  who: 甲管理员授权给甲成员一
+  given: 一个谁能用选「需授权」的服务，甲成员一有自己的 Key
+  steps:
+    - 甲成员一打开 MCP 页面: 看不到这个服务
+    - 甲管理员给甲成员一的 Key 授权查询工具: 授权列表里出现他
+    - 甲成员一刷新: 能看到服务，只有查询能调，下单不能
+    - 甲管理员点「收回」: 甲成员一又看不到了
+  api:
+    - POST /mcp/api/v1/services/{name}/tools/{tool}/call: 甲成员一授权前、收回后都被拒绝
+  data:
+    - usercenter.uc_data_acl 甲成员一对查询工具，授权期间: {行数: 1, source: 授权}
+    - usercenter.uc_data_acl 甲成员一对这个服务的全部工具，收回以后: {行数: 0}
+- id: MCP-P04
+  title: 外部工具报错或连不上
+  p: P1
+  kind: 异常
+  goal: 模型知道失败了，这一轮不中断
+  who: 甲成员一
+  given: 一个会返回错误的工具；另一个服务的地址已经连不上
+  model: 依次调用两个工具，最后回答「都没成功」
+  steps:
+    - 发一条消息: 两次调用都标着失败，写着原因；最后出现「都没成功」
+    - 看失败的说明: 没有内部地址和堆栈
+  upstream: 模型收到两个失败结果，第一个是假服务的错误说明
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.run_event 这一轮: {type: tool.failed 有两条}
+- id: MCP-P05
+  title: 把 REST 接口变成工具
+  p: P1
+  kind: 正向
+  goal: 导入接口说明就能给智能体用
+  who: 甲管理员
+  given: 假 REST 服务的 OpenAPI 文件，有路径参数、查询参数和请求体
+  steps:
+    - 接入服务选 REST，点「解析 OpenAPI」，上传文件: 每个接口列成一个工具
+    - 选两个，点「接入」: 工具清单里有这两个
+    - 分别「试调」: 结果正确
+  upstream: 假服务收到的路径、查询参数、请求体都正确
+  data:
+    - mcpgateway.mcp_service 这个服务: {行数: 1, kind: rest, status: enabled}
+    - mcpgateway.mcp_tool 这个服务: {行数: 2, mapping: 有值}
+- id: MCP-P06
+  title: 停用服务
+  p: P1
+  kind: 正向
+  goal: 停用后智能体调不到，启用后恢复
+  who: 甲管理员停用，甲成员一对话
+  given: 智能体选了这个服务的工具
+  model: 调用查询工具；然后回答「完成」
+  steps:
+    - 甲管理员点「停用」并确认: 标着已停用，写明影响哪些智能体
+    - 甲成员一发一条消息: 写明这个工具用不了；这一轮不中断
+    - 甲管理员启用，甲成员一再试: 能调通
+  upstream: 停用期间假服务没有收到请求
+  data:
+    - mcpgateway.mcp_service 这个服务，停用期间: {status: disabled}
+    - agent.run 两轮: {status: succeeded}

@@ -1,0 +1,47 @@
+- id: BFL-P01
+  title: 补一天的数据
+  p: P0
+  round: 3
+  hold: 会重新计算所有企业那一天的数据
+  kind: 正向
+  goal: 补完和直接统计业务库的一样，有记录可查
+  who: 平台运营员
+  given: 选 7 天前的一天，记下那天的行数和费用
+  steps:
+    - 点「补数」，选那一天、选「模型调用记录」、写原因并提交: 提示补数任务已提交，列表里多一行「补数」
+    - 等它完成: 状态成功，进度是全部完成
+    - 看报表里那一天: 和记下的一样；前后两天没有变
+    - 打开「补数记录」: 有日期、数据表、原因和提交人
+  data:
+    - dataplatform.dp_backfill 这次补数: {行数: 1, status: done, with_downstream: true}
+    - dataplatform.dp_batch 这次补数: {行数: 1, kind: backfill, status: done}
+- id: BFL-P02
+  title: 补数填错
+  p: P1
+  kind: 反向
+  goal: 提交前就说清楚，不会开始跑
+  who: 平台运营员
+  steps:
+    - 什么都不填就提交: 日期、数据表、原因各有提示
+    - 选今天: 不能选，最晚到昨天
+    - 选超过 400 天的一段: 说明单次最多补数 400 天
+    - 选数据平台上线之前的一天，只选「模型用量日汇总」: 说明上游数据缺失，要一起选哪张表
+  api:
+    - POST /opscenter/api/systems/{system}/proxy/{path}: 422 DATE_RANGE、422 UPSTREAM_MISSING
+  data:
+    - dataplatform.dp_backfill 这段时间新增的: {行数: 0}
+- id: BFL-P03
+  title: 停止补数
+  p: P2
+  round: 3
+  hold: 会重新计算所有企业其中一天的数据
+  kind: 边界
+  goal: 做完的留下，没做的不再做
+  who: 平台运营员
+  steps:
+    - 补连续 5 天，第一天完成后点「停止」: 说明已完成的日期保留，未开始的不再执行
+    - 确定: 「补数记录」里是已停止，列表里不再出现后面几天
+    - 看报表里这 5 天: 数都和原来一样
+  data:
+    - dataplatform.dp_backfill 这次补数: {行数: 1, status: cancelled}
+    - dataplatform.dp_run 这次补数没结束的: {行数: 0}

@@ -1,0 +1,32 @@
+- id: PRJ-P01
+  title: 建项目，配齐角色
+  p: P0
+  kind: 正向
+  goal: 配齐了才能发起，没配齐时说清楚还差什么
+  who: 甲团队管理员
+  given: 标准流程已发布
+  steps:
+    - 点「新建项目」，填名称，绑定标准流程: 写明还差几个角色没配齐
+    - 只配产品这个角色的人和数字员工: 还差的数量变少
+    - 在项目里点「发起流程」: 模板是灰的，写着还差哪个角色的什么，配齐才能发起
+    - 给角色选成员: 只能选到读写以上的成员，找不到甲只读
+    - 全部配齐: 显示已配齐，可以发起
+  data:
+    - teamflow.tf_project 这个项目: {行数: 1, status: active}
+    - teamflow.tf_project_role 这个项目的产品角色: {行数: 2, assignee_type: 一条 user 一条 agent}
+- id: PRJ-P02
+  title: 换人和解绑
+  p: P1
+  kind: 正向
+  goal: 换人以后，正在跑的流程由新的人接着做；解绑不影响已发起的
+  who: 甲团队管理员操作，甲产品和甲开发使用
+  given: 一条流程停在第一步，负责人是甲产品
+  steps:
+    - 把产品角色的成员从甲产品换成甲开发: 提示已保存
+    - 甲开发打开这条流程: 负责人是自己，能提交评审
+    - 甲产品打开: 只能看，没有「提交评审」
+    - 解绑这个模板，确认: 发起流程时没有它了；已经发起的还能继续
+  data:
+    - teamflow.tf_project_role 产品角色的成员: {行数: 1, assignee_uuid: 甲开发}
+    - teamflow.tf_project_template 这个绑定: {行数: 0}
+    - teamflow.tf_process 已经发起的那条: {status: running}

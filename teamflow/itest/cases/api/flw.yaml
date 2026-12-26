@@ -1,0 +1,62 @@
+- id: FLW-A01
+  title: 替别人做事
+  p: P0
+  kind: 反向
+  goal: 不是这一步的负责人，不能开始、提交、发消息、暂停
+  who: 甲开发、甲只读；第一步的负责人是甲产品
+  steps:
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/begin 甲开发: 403 NOT_EXECUTOR
+    - 第一步开始以后 POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/submissions 甲开发: 403 NOT_EXECUTOR
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/messages 甲开发: 403 NOT_EXECUTOR
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/takeover 甲开发: 403 NOT_EXECUTOR
+    - POST /teamflow/api/v1/projects/{project_id}/processes 甲只读发起: 403
+    - POST /teamflow/api/v1/processes/{process_id}/terminate 甲开发终止: 403 TERMINATE_DENIED
+  data:
+    - teamflow.tf_process 这条流程: {status: running}
+    - teamflow.tf_submission 这条流程的: {行数: 0}
+- id: FLW-A02
+  title: 同时开始、同时提交
+  p: P0
+  kind: 边界
+  goal: 连点两次不会让数字员工干两遍
+  who: 甲产品
+  steps:
+    - 同时发 2 个 POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/begin: 1 个 200，1 个 409 NODE_ALREADY_STARTED
+    - 数字员工做完以后，同时发 2 个 POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/submissions: 1 个 201，1 个 409 ALREADY_IN_REVIEW
+  data:
+    - teamflow.tf_node_instruction 第一步的开工说明: {行数: 1, kind: kickoff}
+    - teamflow.tf_submission 第一步: {行数: 1}
+    - teamflow.tf_review_round 第一步: {行数: 1, stage: exit, status: open}
+- id: FLW-A03
+  title: 智能体平台暂时没有回应
+  p: P0
+  round: 3
+  hold: 要重启 Agent 服务，会打断正在对话的人
+  kind: 异常
+  goal: 那边恢复以后自己接着开工，不用人再点一次，也不会开两次
+  who: 甲产品
+  steps:
+    - 停掉 Agent 服务，POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/begin: 200，或者 502 ATLAS_UNAVAILABLE 且第一步仍是未开始
+    - 恢复 Agent 服务，等 2 分钟（开始失败的再点一次）: 产品助手开始干活
+  data:
+    - teamflow.tf_node_instruction 第一步的开工说明: {行数: 1, kind: kickoff, status: sent}
+    - agent.run 第一步的会话: {行数: 1, status: succeeded}
+- id: FLW-A04
+  title: 暂停数字员工自己改，再交还
+  p: P1
+  kind: 正向
+  goal: 人能接过来自己改文件，改完再交还。页面上现在没有「暂停」的入口，只能用接口暂停
+  who: 甲产品
+  given: 产品助手正在写第一步的文件
+  model: 每 0.5 秒写一行，共 60 行
+  steps:
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/takeover: 200，产品助手停下来；流程页写明是甲产品暂停的
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/takeover 再来一次: 409 ALREADY_TAKEN_OVER
+    - POST /teamflow/api/v1/processes/{process_id}/nodes/{node_id}/messages: 409 NODE_TAKEN_OVER
+    - PUT /teamflow/api/v1/processes/{process_id}/space 传改过的 需求.md: 201
+    - 在页面填「我改了第二节，接着补第三节」，点「让它继续」: 产品助手接着干活
+  upstream: 继续时收到的说明里有这句话
+  data:
+    - teamflow.tf_node_session 这一步: {state: active, taken_by: 空}
+    - teamflow.tf_node_instruction 继续的那条: {行数: 1, kind: handback, status: sent}
+    - agent.run 被停下的那一轮: {status: cancelled}

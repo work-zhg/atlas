@@ -1,0 +1,80 @@
+- id: RUN-A01
+  title: 同一个会话同时发两条
+  p: P0
+  kind: 反向
+  goal: 同一时间只有一轮在跑，后来的说清楚原因
+  who: 甲成员一
+  model: 每秒写 5 个字，共 50 字；之后回答「收到」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 同一时刻发 5 个内容不同的请求: 1 个 202，其余 4 个 409 THREAD_LOCKED
+    - 等第一轮写完，再发一条: 202，正常得到回答
+  upstream: 主对话一共只收到 2 次请求
+  data:
+    - agent.run 这个会话: {行数: 2, status: succeeded}
+    - agent.message 这个会话里用户说的: {行数: 2}
+- id: RUN-A02
+  title: 断线后接着收
+  p: P0
+  kind: 异常
+  goal: 网络断了重连，不丢、不重、顺序对
+  who: 甲成员一
+  model: 分 100 段回答，每段是自己的序号
+  steps:
+    - GET /atlas/v1/threads/{thread_id}/events 收到第 30 段时断开: 连接关闭
+    - 过 3 秒带上最后收到的序号重连: 从下一条开始，没有重复
+    - 把两次收到的拼起来: 从 1 到 100 一个不少，序号连续，最后是结束事件
+    - 等这一轮结束以后，再从头收一遍: 和拼起来的内容一样
+  data:
+    - agent.run 这一轮: {行数: 1, status: succeeded}
+    - agent.run_event 这个会话: {thread_seq: 递增 没有重复}
+- id: RUN-A03
+  title: 读写别人的会话
+  p: P0
+  kind: 反向
+  goal: 知道编号也看不到、动不了别人的对话
+  who: 甲成员二，会话是甲成员一的
+  given: 甲成员一有一个带文件、正在回答的会话
+  steps:
+    - GET /atlas/v1/threads/{thread_id}: 404
+    - GET /atlas/v1/threads/{thread_id}/messages: 404
+    - GET /atlas/v1/threads/{thread_id}/events: 404，不是一直开着的空连接
+    - GET /atlas/v1/threads/{thread_id}/files: 404
+    - GET /atlas/v1/threads/{thread_id}/files/download: 404
+    - GET /atlas/v1/runs/{run_id}: 404
+    - GET /atlas/v1/runs/{run_id}/trace: 404
+    - POST /atlas/v1/threads/{thread_id}/runs: 404
+    - POST /atlas/v1/runs/{run_id}/cancel: 404
+    - POST /atlas/v1/threads/{thread_id}/sandbox/exec: 404
+    - DELETE /atlas/v1/threads/{thread_id}: 404
+    - GET /atlas/v1/threads/{thread_id} 换成甲成员一自己来: 200，说明会话还在
+  data:
+    - agent.run 这个会话: {行数: 1, status: succeeded}
+    - agent.thread 这个会话: {行数: 1, status: active}
+- id: RUN-A04
+  title: 事后查的过程和当时看到的一致
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 归档没有丢掉或打乱事件
+  who: 甲成员一
+  given: 智能体有文件和命令工具，执行前确认选自动
+  model: 思考、写文件、执行命令、派子智能体，最后回答
+  steps:
+    - GET /atlas/v1/threads/{thread_id}/events 实时收完一轮: 记下全部事件
+    - GET /atlas/v1/runs/{run_id}/trace: 工具、消息、子智能体、结束事件的种类、顺序、内容，和实时的一致
+  data:
+    - agent.run_event 这一轮: {seq: 递增 没有重复, run_uuid: 主的和子的都有}
+- id: RUN-A05
+  title: 很多会话同时跑，互不串
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 每个人拿到的都是自己的回答
+  who: 甲成员一、甲成员二各 5 个会话
+  model: 把用户消息里的编号原样说回来
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 10 个会话同时发不同的编号: 全部 202
+    - 分别收各自的事件: 每个会话收到的都是自己的编号
+  data:
+    - agent.run 这 10 个会话: {行数: 10, status: succeeded}
+    - agent.message 每个会话助手的回答: {行数: 1, content: 只有自己的编号}

@@ -1,0 +1,110 @@
+- id: MDL-A01
+  title: 外部程序用个人 Key 调模型
+  p: P0
+  kind: 正向
+  goal: 两种格式、流式和非流式都能用，流式真的是一段段到的
+  who: 外部程序，拿甲成员一的 Key
+  model: 分 10 段回答，每段间隔 300 毫秒
+  steps:
+    - POST /llm/v1/messages 非流式: 200，内容完整
+    - POST /llm/v1/messages 流式: 第一段在 1 秒内到，每段间隔约 300 毫秒，事件顺序完整
+    - POST /llm/v1/chat/completions 非流式: 200，内容完整
+    - POST /llm/v1/chat/completions 流式: 同样一段段到，最后以 DONE 结束
+  upstream: 收到 4 次请求，用的是登记的供应商密钥，不是个人 Key
+  data:
+    - modelgateway.gw_model_call 这个 Key: {行数: 4, status: ok, key_kind: user}
+- id: MDL-A02
+  title: 调没有授权的模型
+  p: P0
+  kind: 反向
+  goal: 没权限的模型调不通，也不会打到上游
+  who: 外部程序，拿甲成员一的 Key
+  given: 一个私有模型，没有授权给甲成员一
+  steps:
+    - POST /llm/v1/messages 指定这个模型: 403，说明没有这个模型的权限
+    - 甲管理员给甲成员一授权以后再调: 200
+    - 收回授权以后再调: 又是 403
+  upstream: 只收到授权期间的那 1 次请求
+  data:
+    - modelgateway.gw_model_call 这个模型: {行数: 1, status: ok}
+    - usercenter.uc_data_acl 甲成员一对这个模型，收回以后: {行数: 0}
+- id: MDL-A03
+  title: 无效、停用、重置过的 Key
+  p: P0
+  kind: 反向
+  goal: 停用和重置马上生效
+  who: 外部程序，拿甲成员一的 Key
+  steps:
+    - POST /llm/v1/messages 用编造的 Key: 401
+    - POST /model/api/v1/keys/me/{key_id}/block 然后马上调: 10 秒内变成 401
+    - POST /model/api/v1/keys/me/{key_id}/unblock 然后再调: 200
+    - POST /model/api/v1/keys/me/{key_id}/reset 然后用新的调: 200
+    - 用重置前的旧 Key 调: 10 秒内变成 401
+  data:
+    - modelgateway.gw_api_key 这个 Key，停用期间: {status: blocked}
+    - modelgateway.gw_api_key 这个 Key，重置以后: {status: active, secret_digest: 和之前不同, rotated_at: 有值}
+- id: MDL-A04
+  title: 供应商地址填内网
+  p: P0
+  kind: 反向
+  goal: 不能借模型网关去访问平台内部
+  who: 甲管理员
+  steps:
+    - POST /model/api/v1/accounts/test 地址依次填 127.0.0.1、集群内服务名、集群网段、云厂商的元数据地址、解析到内网的域名: 都不通过，说明不允许，没有返回内网的内容
+    - POST /model/api/v1/accounts 用同样的地址保存，再经它调模型: 保存被拒绝，或者调用失败；内网服务没有收到请求
+  data:
+    - modelgateway.gw_model_call 经这些地址的: {status: 没有 ok}
+- id: MDL-A05
+  title: 用量和调用记录
+  p: P0
+  kind: 正向
+  goal: 每次调用都记下来，数字和上游报的一样，只看得到自己的
+  who: 甲成员一、甲成员二
+  given: 模型登记了价格，输入每百万 token 4 元，输出 16 元
+  model: 回答「好」，用量是输入 1000、输出 500
+  steps:
+    - 甲成员一用自己的 Key 调 1 次: 200
+    - GET /model/api/v1/calls: 甲成员一看到这 1 条，输入 1000、输出 500，费用 0.012 元
+    - GET /model/api/v1/calls 甲成员二调用: 看不到甲成员一的
+    - GET /model/api/v1/calls/summary: 合计和明细加起来一样
+  data:
+    - modelgateway.gw_model_call 这一次: {行数: 1, status: ok, input_tokens: 1000, output_tokens: 500, cost: 等于 0.012 元}
+- id: MDL-A06
+  title: 每分钟次数上限
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 到了上限就拒绝，说清楚是谁的限额
+  who: 外部程序，拿甲成员一的 Key
+  given: Key 限每分钟 3 次
+  steps:
+    - POST /llm/v1/messages 在同一分钟里连续调 5 次: 前 3 次 200，后 2 次 429，说明是这个 Key 的限额，写着多久以后再试
+    - 到了下一分钟再调: 200
+  upstream: 一共收到 4 次请求
+  data:
+    - modelgateway.gw_model_call 这个 Key: {行数: 6, status: 4 条 ok 2 条 error, error_category: 被拒绝的是 key_limit}
+- id: MDL-A07
+  title: 上游说到一半断开
+  p: P1
+  round: 2
+  kind: 异常
+  goal: 调用方知道没有说完，不会当成正常结束
+  who: 外部程序，拿甲成员一的 Key
+  model: 写到第 5 段时断开连接
+  steps:
+    - POST /llm/v1/messages 流式: 收到前 5 段，然后是一个明确的错误事件
+    - POST /llm/v1/chat/completions 流式: 同样收到错误，没有 DONE
+  data:
+    - modelgateway.gw_model_call 这两次: {行数: 2, status: interrupted, error_category: interrupted}
+- id: MDL-A08
+  title: 向量接口
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 外部程序能用向量模型
+  who: 外部程序，拿甲成员一的 Key
+  given: 登记了一个向量模型
+  steps:
+    - POST /llm/v1/embeddings 一次传 3 段文字: 200，返回 3 个向量，顺序一致，长度相同
+  data:
+    - modelgateway.gw_model_call 这一次: {行数: 1, status: ok}

@@ -1,0 +1,31 @@
+- id: MEM-A01
+  title: 关掉记忆的会话
+  p: P0
+  kind: 反向
+  goal: 不带入已有的记忆，也存不进新的
+  who: 甲成员一
+  given: 已经有一条有效的记忆；页面上没有这个开关，只有接口
+  model: 回答「收到」
+  steps:
+    - POST /atlas/v1/threads 建会话时把记忆设成关: 201，返回里记忆是关
+    - POST /atlas/v1/threads/{thread_id}/runs: 正常得到回答
+  upstream: 请求里没有那条记忆，也没有保存、遗忘记忆的工具
+  data:
+    - agent.thread 这个会话: {memory: "off"}
+    - memory.mem_entry 这个会话新增的: {行数: 0}
+- id: MEM-A02
+  title: 人与人之间的记忆
+  p: P0
+  kind: 反向
+  goal: 用同一个智能体，也看不到别人的记忆
+  who: 甲成员二，记忆是甲成员一的
+  given: 甲成员一有一条内容独特的记忆，两个人用同一个智能体
+  model: 回答「收到」
+  steps:
+    - GET /atlas/v1/memories/entries: 甲成员二的列表里没有
+    - GET /atlas/v1/memories/entries/{number} 用甲成员一那条的编号: 404，或者是甲成员二自己的同号条目
+    - DELETE /atlas/v1/memories/entries/{number} 用同一个编号: 甲成员一的那条还在
+    - POST /atlas/v1/threads/{thread_id}/runs 甲成员二发一条: 正常得到回答
+  upstream: 甲成员二的请求里没有那条内容
+  data:
+    - memory.mem_entry 甲成员一的那条: {行数: 1, status: active}

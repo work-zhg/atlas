@@ -1,0 +1,182 @@
+- id: TNT-P01
+  title: 填错了开通不了
+  p: P0
+  kind: 反向
+  goal: 填错时说清楚哪里不对，不留下建了一半的企业
+  who: 平台运营员
+  steps:
+    - 点「开通企业」，什么都不填就提交: 企业名称、企业代码、管理员的姓名、账号、邮箱都提示要填
+    - 企业代码填「Itest_1」: 提示 2 到 32 位小写字母、数字或 -，以字母开头
+    - 企业代码填一个已有企业的: 提交后提示企业代码已存在，表单还开着，填的内容都在
+    - 改成没用过的代码再提交: 开通成功
+  data:
+    - usercenter.uc_tenant 这个新代码: {行数: 1, status: active}
+    - usercenter.uc_tenant 被重复的那个代码: {行数: 1}
+    - opscenter.ops_audit 开通失败的那次: {行数: 0}
+- id: TNT-P02
+  title: 开通后把登录信息发给客户
+  p: P0
+  kind: 正向
+  goal: 运营拿到的登录信息是完整的，临时密码只出现这一次
+  who: 平台运营员开通，丙管理员登录
+  steps:
+    - 开通一个临时企业，只填必填项: 弹出登录地址、企业代码、管理员账号、临时密码，写明关闭后无法再次查看
+    - 点「复制全部」，粘贴到别处: 四项都在
+    - 点「完成」: 进入这个企业的详情；「操作记录」里开通的每一步都是完成
+    - 在详情的每个标签里找临时密码: 找不到
+    - 丙管理员按这份信息登录: 要求改密码，改完能进
+  data:
+    - opscenter.ops_tenant_operation 这次开通: {行数: 1, kind: OPEN, status: DONE, initiator: OPERATOR, params: 里面没有临时密码}
+    - opscenter.ops_operation_step 这次开通: {status: DONE, last_error: 空, result: 里面没有临时密码}
+- id: TNT-P03
+  title: 补发管理员的临时密码
+  p: P0
+  kind: 正向
+  goal: 客户弄丢了临时密码能补发，已经登录过的不能
+  who: 平台管理员补发，丙管理员登录
+  given: 刚开通的临时企业，丙管理员还没登录过
+  steps:
+    - 点「重置管理员密码」，确认: 弹出企业代码和新的临时密码
+    - 丙管理员用原来的临时密码登录: 失败
+    - 丙管理员用新的临时密码登录并改密码: 成功
+    - 再点一次「重置管理员密码」: 提示管理员已经登录过，不能再补发
+  data:
+    - usercenter.uc_user_credential 丙管理员: {must_change_password: false}
+    - opscenter.ops_audit 动作是 tenant.reissue_admin_password 的: {行数: 1, result: OK, detail: 里面没有密码}
+- id: TNT-P04
+  title: 到期的企业
+  p: P0
+  kind: 正向
+  goal: 到期当天就进不来，延期以后马上恢复，数据不动
+  who: 平台运营员操作，丙管理员登录
+  given: 一个临时企业，丙管理员已经改过密码
+  steps:
+    - 编辑企业，到期日期改成 10 天后: 列表里显示日期和「剩余 10 天」，筛选「即将到期」能找到它
+    - 到期日期改成昨天: 列表里状态变成「已到期」
+    - 丙管理员刷新页面，再重新登录: 转到登录页；登录时说明企业账号已停用或已到期
+    - 清空到期日期: 状态是正常，显示长期有效
+    - 丙管理员登录: 成功，原来的数据都在
+  data:
+    - usercenter.uc_tenant 这个企业: {status: active, expires_at: 空}
+    - opscenter.ops_audit 动作是 tenant.update 的: {行数: 3, tenant_uuid: 这个企业}
+- id: TNT-P05
+  title: 停用后恢复
+  p: P0
+  kind: 正向
+  goal: 误停用能恢复，恢复以后和停用前一样
+  who: 平台运营员操作，丙管理员登录
+  given: 临时企业里已经有 3 个人和 1 个角色授权
+  steps:
+    - 点「停用」，填原因「欠费」，确认: 状态变成已停用；详情里显示停用原因
+    - 丙管理员登录: 失败，说明企业账号已停用或已到期
+    - 点「恢复」: 状态变成正常
+    - 丙管理员登录，看人员和授权: 和停用之前一样
+    - 看「操作记录」: 停用、恢复各一条，都是成功，有操作人和时间
+  data:
+    - usercenter.uc_tenant 这个企业: {status: active}
+    - usercenter.uc_user 这个企业的真人: {行数: 3, status: active}
+    - opscenter.ops_tenant_operation 停用那条: {行数: 1, kind: SUSPEND, status: DONE, reason: 欠费}
+    - opscenter.ops_tenant_operation 恢复那条: {行数: 1, kind: RESUME, status: DONE}
+- id: TNT-P06
+  title: 关闭企业要输对代码
+  p: P0
+  kind: 边界
+  goal: 不可恢复的操作不会误点
+  who: 平台管理员
+  given: 一个正常的临时企业
+  steps:
+    - 看正常状态的企业: 没有「关闭企业」，要先停用
+    - 停用以后点「关闭企业」，输错企业代码: 确定按钮点不了
+    - 输对企业代码，确认: 状态变成关闭中，每个系统一步，全部完成后是已关闭
+    - 再开通一个企业，用同一个代码: 提示企业代码已存在
+  data:
+    - usercenter.uc_tenant 这个企业: {行数: 1, status: closed}
+    - usercenter.uc_user 这个企业的: {行数: 0}
+    - opscenter.ops_tenant_operation 关闭那条: {行数: 1, kind: CLOSE, status: DONE}
+- id: TNT-P07
+  title: 开关企业的应用
+  p: P0
+  kind: 正向
+  goal: 买了什么用什么，关掉以后真的进不去，再打开授权还在
+  who: 平台运营员操作，丙管理员使用
+  given: 临时企业开通了 AI TeamFlow，丙管理员能进去
+  steps:
+    - 在详情的「应用」里关掉 AI TeamFlow: 提示已停用
+    - 5 分钟后丙管理员看「切换应用」并打开 AI TeamFlow: 列表里没有；直接输入地址说明没有权限
+    - 重新打开开关: 提示已启用
+    - 5 分钟后丙管理员再打开: 能进去，不用重新授权
+  data:
+    - usercenter.uc_tenant_app 这个企业的 AI TeamFlow: {行数: 1, status: active}
+    - usercenter.uc_grant 丙管理员的 AI TeamFlow 角色: {行数: 和之前相同}
+- id: TNT-P08
+  title: 调整配额
+  p: P1
+  kind: 正向
+  goal: 单独给一个企业调，不影响别的企业；能恢复默认
+  who: 平台管理员
+  given: 一个临时企业
+  steps:
+    - 在「配额」里点 Atlas 的「调整」，并发对话改成 1，保存: 上限变成 1，配置方式是自定义
+    - 看另一个临时企业的配额: 没有变
+    - 点「恢复默认」: 上限回到默认值，配置方式是默认
+  data:
+    - agent.tenant_capacity 这个临时企业，恢复默认以后: {行数: 1, is_default: true}
+    - agent.tenant_capacity 另一个临时企业: {running_runs: 和之前相同}
+- id: TNT-P09
+  title: 给一个企业添加模型
+  p: P1
+  kind: 正向
+  goal: 从模型市场单独给一个企业，并限制用量
+  who: 平台管理员操作，丙管理员使用
+  given: 模型市场里有一个已上架、没有默认开通的模型
+  steps:
+    - 在「模型」里点添加，选这个模型: 列表里有它，来源是运营添加
+    - 设置调用限制，每分钟 5 次: 列表里显示每分钟 5 次
+    - 丙管理员打开模型平台: 能看到这个模型
+    - 移除: 先说明正在用它的智能体会调用失败，确认以后丙管理员看不到了
+  data:
+    - opscenter.ops_audit 添加、限制、移除: {行数: 3, module: OpsModel, result: OK}
+    - modelgateway.gw_market_adoption 这个企业的这个模型，移除以后: {行数: 0}
+- id: TNT-P10
+  title: 补充初始化内容
+  p: P1
+  kind: 正向
+  goal: 开通时没勾的内容以后能补，补两次也不会多出一份
+  who: 平台运营员
+  given: 开通时去掉通用助手的临时企业
+  steps:
+    - 点「补充初始化内容」，勾通用助手，点「开始」: 转到操作记录，完成后写明建好了
+    - 同样再做一次: 写明已存在
+    - 看智能体平台: 只有一个通用助手
+  data:
+    - agent.agent 这个企业的通用助手: {行数: 1, status: enabled}
+    - opscenter.ops_tenant_operation 初始化的两次: {行数: 2, kind: SETUP, status: DONE}
+- id: TNT-P11
+  title: 开通到一半，一个系统没有回应
+  p: P0
+  round: 3
+  hold: 要把一个服务停掉几分钟，会影响正在用它的人
+  kind: 异常
+  goal: 看得出卡在哪、为什么，系统好了以后自己接着做，不会重复建
+  who: 平台管理员
+  given: 开通之前把技能服务停掉
+  steps:
+    - 开通一个临时企业: 企业能建出来，拿到临时密码；列表里显示开通中或开通失败，和完成了几步
+    - 打开详情: 顶部写明是哪个系统、什么原因，下次什么时候自动重试
+    - 恢复技能服务，点「重试」: 剩下的步骤做完，状态变成正常
+  data:
+    - opscenter.ops_tenant_operation 这次开通: {行数: 1, status: DONE}
+    - opscenter.ops_operation_step 技能那一步: {行数: 1, status: DONE, attempts: 大于 1}
+    - opscenter.ops_operation_step 别的步骤: {status: DONE, attempts: 1}
+- id: TNT-P12
+  title: 找企业
+  p: P1
+  kind: 正向
+  goal: 企业多了以后能按状态和名字找到，数字对得上
+  who: 平台值班员
+  steps:
+    - 点「正常」「即将到期」「已停用」「已关闭」: 每个标签上的数字和列表的总数一致
+    - 搜企业名称里的字、企业代码: 都能找到
+    - 搜一个不存在的: 说明没有符合条件的企业
+    - 翻到第二页: 没有和第一页重复的
+  data: 只读，不改数据

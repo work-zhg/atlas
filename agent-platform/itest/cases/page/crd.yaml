@@ -1,0 +1,31 @@
+- id: CRD-P01
+  title: 保存凭据
+  p: P0
+  kind: 正向
+  goal: 存进去以后，谁也看不到原文，库里也是密文
+  who: 甲成员一
+  given: 一个 demo_ 开头的假令牌
+  steps:
+    - 在凭据页面添加一条令牌，选网站，粘贴令牌，点「创建」: 列表里出现，只显示掩码
+    - 刷新，点开详情和编辑: 都看不到原文
+  api:
+    - GET /atlas/v1/credentials: 返回里没有原文
+    - GET /atlas/v1/credentials/{credential_id}: 返回里没有原文
+  data:
+    - agent.credential 这一条: {行数: 1, kind: token, owner_kind: user, owner_uuid: 甲成员一, sealed: 密文 不含原文, enabled: true}
+    - agent.credential_event 这一条: {行数: 1, summary: 不含原文}
+- id: CRD-P02
+  title: 更换和删除凭据
+  p: P1
+  kind: 正向
+  goal: 换了以后用新的，删了以后不留密文
+  who: 甲成员一
+  given: 接着上一条
+  steps:
+    - 点更换，粘贴新的令牌: 掩码变了，写着更换时间
+    - 点「删除」并确认: 从列表消失
+  data:
+    - agent.credential 这一条，更换以后: {version: 加 1, sealed: 和更换前不同}
+    - agent.credential 这一条，删除以后: {行数: 0}
+    - agent.credential_slot 这一条，删除以后: {行数: 0}
+    - agent.credential_event 这一条: {行数: 3}

@@ -1,0 +1,32 @@
+- id: END-A01
+  title: 关闭企业并清理数据
+  p: P0
+  kind: 正向
+  goal: 每个系统都清干净，只留审计和关闭记录
+  who: 平台管理员
+  given: 甲、乙两个企业的用例都跑完了
+  steps:
+    - POST /opscenter/api/tenants/{tenant_id}/suspend: 停用成功
+    - POST /opscenter/api/tenants/{tenant_id}/close 填错确认的企业代码: 被拒绝
+    - POST /opscenter/api/tenants/{tenant_id}/close 填对: 开始关闭，10 分钟内全部步骤完成
+    - GET /opscenter/api/tenants/{tenant_id}: 状态是已关闭
+    - 看其他企业的首页和对话: 不受影响
+  data:
+    - usercenter.uc_tenant 这个企业: {行数: 1, status: closed}
+    - opscenter.ops_tenant_operation 这次关闭: {行数: 1, kind: CLOSE, status: DONE}
+    - opscenter.ops_operation_step 这次关闭的每一步: {status: DONE, last_error: 空}
+    - usercenter.uc_user 这个企业: {行数: 0}
+    - agent.agent 这个企业: {行数: 0}
+    - agent.thread 这个企业: {行数: 0}
+    - agent.run_event 这个企业: {行数: 0}
+    - agent.credential 这个企业: {行数: 0}
+    - knowledge.kb_document 这个企业: {行数: 0}
+    - knowledge.kb_child_chunk 这个企业: {行数: 0}
+    - memory.mem_entry 这个企业: {行数: 0}
+    - skill.skill 这个企业: {行数: 0}
+    - mcpgateway.mcp_service 这个企业: {行数: 0}
+    - modelgateway.gw_account 这个企业: {行数: 0}
+    - modelgateway.gw_api_key 这个企业: {行数: 0}
+    - 对象存储: 这个企业的目录下没有文件
+    - 向量库: 带这个企业编号的向量是 0 个
+    - 集群: 没有这个企业的沙箱和 CLI Pod

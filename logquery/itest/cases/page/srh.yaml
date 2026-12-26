@@ -1,0 +1,73 @@
+- id: SRH-P01
+  title: 用请求 ID 查一次对话经过的每个服务
+  p: P0
+  kind: 正向
+  goal: 贴一个编号，就能看完这次请求从头到尾
+  who: 甲成员一产生，平台值班员查
+  given: 甲成员一发一条消息并等它回答完，从浏览器的响应头里记下请求 ID
+  steps:
+    - 粘贴请求 ID: 时间范围自动变成最近 7 天
+    - 点「查询」: 按时间从早到晚，有网关、Agent、模型平台的日志，它引起的后台任务也在
+    - 点开一条: 有时间、级别、服务、请求 ID 和内容，能复制
+    - 在另一条没有带编号查到的日志里点「查看同一请求」: 只剩那一次请求的
+  api:
+    - GET /opscenter/api/systems/{system}/proxy/{path}: 200，truncated 为 false
+  data:
+    - logquery.lq_query_record 这次查询: {行数: 1, request_id: 粘贴的编号, rows: 和页面上的条数一样}
+- id: SRH-P02
+  title: 按服务、级别、关键词、时间查
+  p: P0
+  kind: 正向
+  goal: 条件加在一起生效，新的在前
+  who: 平台值班员
+  given: 10 分钟内某个服务有几条已知的警告
+  steps:
+    - 选服务、选「警告」、选最近 15 分钟并查询: 每条都是这个服务的警告，条数和原始日志里的一样
+    - 再加上日志里的一段文字: 只剩包含它的；大小写不一样就查不到
+    - 点柱状图上最高的一根: 时间变成那一小段，列表跟着变
+    - 选「自定义时间」查昨天的一个小时: 只有那一小时的
+    - 复制地址发给别人打开: 条件和结果一样
+  data:
+    - logquery.lq_query_record 平台值班员这几次查询: {service: 选的服务, level: warning, rows: 和页面上的条数一样}
+- id: SRH-P03
+  title: 结果太多、时间太长
+  p: P1
+  kind: 边界
+  goal: 说清楚只显示了一部分，怎么缩小
+  who: 平台值班员
+  steps:
+    - 什么条件都不加，查最近 24 小时: 写着结果过多，仅显示最近的 500 条，请缩小查询范围
+    - 自定义时间选 10 天: 说明时间范围不能超过 168 小时
+    - 查一段没有日志的时间: 写着该时间范围内没有日志
+  api:
+    - GET /opscenter/api/systems/{system}/proxy/{path}: 选 10 天时 422 TIME_RANGE
+  data: 只加查询记录，不改别的
+- id: SRH-P04
+  title: 关键词里有特殊符号
+  p: P1
+  kind: 反向
+  goal: 当成普通文字查，不会查出条件以外的日志
+  who: 平台值班员
+  given: 选好一个服务
+  steps:
+    - 查一个双引号、一个反斜杠、一个星号: 只有内容里真有它的，不报错
+    - 查「" or service:="kms」: 0 条，或者只有内容里真有这段的，没有别的服务的日志
+    - 查「| delete」: 只当成文字查，日志还在
+  data: 只加查询记录，不改别的
+- id: SRH-P05
+  title: 日志库停了又恢复
+  p: P1
+  round: 3
+  hold: 要停日志库 5 分钟
+  kind: 异常
+  goal: 说清楚是日志库的问题，业务不受影响，停的时候的日志不丢
+  who: 平台值班员、甲成员一
+  given: 把日志库缩到 0 个
+  steps:
+    - 点「查询」: 写着日志库连接失败，能重试
+    - 甲成员一发一条消息: 正常回答
+    - 恢复日志库，等 5 分钟，查刚才那条消息的请求 ID: 停的那段时间的日志都补上了
+  api:
+    - GET /opscenter/api/systems/{system}/proxy/{path}: 停的时候 503 LOGS_UNREACHABLE
+  data:
+    - logquery.lq_query_record 停的时候那次查询: {行数: 1, rows: 空}

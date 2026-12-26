@@ -1,0 +1,54 @@
+- id: VER-P01
+  title: 停用旧版本以前，先看还有没有人在用
+  p: P1
+  kind: 正向
+  goal: 误停了也能看出来，并且能立刻恢复
+  who: 平台编辑员
+  given: 轮换到了 v2，刚刚还解密过一条 v1 的数据
+  steps:
+    - 打开「版本」: v1 写着最近解密时间；v2 是主版本，没有操作
+    - 停用 v1: 提醒最近还有数据在使用该版本
+    - 仍然停用，再解密 v1 的数据: 被拒绝，说明版本已停用
+    - 解密 v2 的数据: 成功
+    - 启用 v1，再解密: 成功
+  api:
+    - POST /kms/v1/decrypt: 停用期间 403 VERSION_UNUSABLE，details.state 是 disabled
+  data:
+    - kms.kms_key_version 测试密钥的 v1: {state: enabled}
+    - kms.kms_audit_event 停用期间解密 v1: {行数: 1, outcome: denied, version: 1}
+- id: VER-P02
+  title: 计划销毁，等待期内反悔
+  p: P1
+  kind: 正向
+  goal: 销毁不能马上发生，等待期内能取消，别人也看得到要销毁了
+  who: 平台管理员
+  given: v1 已停用，停用以后测试程序又请求解密过一次
+  steps:
+    - 对 v1 点「计划销毁」: 写明以后永久不能解密；提醒停用后仍有应用请求该版本
+    - 等待期选 7 天，输入编码确定: v1 变成「待销毁」，写着哪天销毁
+    - 回到密钥列表: 最上面提醒哪把密钥的哪个版本哪天销毁，点「查看」能到
+    - 点「取消销毁」: v1 变回「已停用」，列表上的提醒没有了
+  api:
+    - POST /kms/v1/keys/{key_uuid}/versions/{n}/schedule-destroy: 等待期 1 天时 422 DESTROY_DAYS
+  data:
+    - kms.kms_key_version 测试密钥的 v1: {state: disabled, destroy_after: 空}
+    - kms.kms_key_material 测试密钥的 v1: {行数: 1}
+    - kms.kms_audit_event 计划销毁和取消: {行数: 2, action: schedule_destroy 和 cancel_destroy}
+- id: VER-P03
+  title: 到期自动销毁
+  p: P1
+  round: 3
+  hold: 等待期最少 7 天，要跨一周来看结果
+  kind: 正向
+  goal: 到了日子自己销毁，密钥材料真的没了
+  who: 平台管理员
+  given: v1 已停用，计划 7 天后销毁
+  steps:
+    - 第 6 天看 v1: 还是「待销毁」
+    - 第 8 天看 v1: 「已销毁」，写着日期，没有任何操作
+    - 解密 v1 的数据: 被拒绝，说明版本已销毁
+    - 解密 v2 的数据: 成功
+  data:
+    - kms.kms_key_version 测试密钥的 v1: {行数: 1, state: destroyed, destroyed_at: 有值}
+    - kms.kms_key_material 测试密钥的 v1: {行数: 0}
+    - kms.kms_audit_event 这次销毁: {行数: 1, action: destroy, version: 1}

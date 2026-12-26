@@ -1,0 +1,13 @@
+- id: SEC-A01
+  title: 绕开页面查日志、改日志
+  p: P0
+  kind: 反向
+  goal: 没有权限的查不了；谁都只能查，不能写和删
+  who: 平台运营员、甲管理员、平台管理员
+  steps:
+    - GET /opscenter/api/systems/{system}/proxy/{path} 平台运营员查日志: 403 MODULE_FORBIDDEN
+    - GET /opscenter/api/systems/{system}/proxy/{path} 甲管理员查日志: 403 NOT_OPERATOR
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台管理员往日志接口写: 403 NOT_ALLOWED
+    - DELETE /opscenter/api/systems/{system}/proxy/{path} 平台管理员删查询记录: 403 NOT_ALLOWED
+  data:
+    - logquery.lq_query_record 这几次调用的: {行数: 0}

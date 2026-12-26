@@ -1,0 +1,22 @@
+- id: AUD-A01
+  title: 审计里没有密码
+  p: P0
+  kind: 反向
+  goal: 审计记了内容，但不会变成泄露密码的地方
+  who: 平台管理员
+  given: 已经做过开通企业、补发临时密码、更换市场模型的 Key、接入应用
+  steps:
+    - GET /opscenter/api/audit: 200，搜不到这几次用过的临时密码、Key 和应用凭据
+  data:
+    - opscenter.ops_audit 这几次操作: {detail: 里面没有任何密码和 Key 的原文}
+- id: AUD-A02
+  title: 被拒绝的操作也对得上
+  p: P1
+  kind: 边界
+  goal: 对方系统拒绝时，审计写的是失败，不是成功
+  who: 平台管理员
+  steps:
+    - PATCH /opscenter/api/systems/{system}/proxy/{path} 改一个不存在的应用: 4xx
+    - GET /opscenter/api/audit: 最新一条是这次修改，结果是失败
+  data:
+    - opscenter.ops_audit 这一次: {行数: 1, result: FAILED}

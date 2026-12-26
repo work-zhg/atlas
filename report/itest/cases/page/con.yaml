@@ -1,0 +1,56 @@
+- id: CON-P01
+  title: 新建数据源
+  p: P0
+  kind: 正向
+  goal: 连得上才存；密码存成密文，页面上再也看不到
+  who: 甲报表管理员
+  steps:
+    - 点「新建数据源」，选 PostgreSQL，密码填错并测试: 说明用户名或密码不对，填的内容还在
+    - 改对再测试: 连接成功，有版本和几张表
+    - 保存: 列表里多一行，类型、来源「自建」、状态正常
+    - 点编辑: 密码是空的，写着留空则不修改
+    - 不填密码改描述并保存: 成功，再测试还是连得上
+  api:
+    - POST /report/v1/connections/test: 200，密码错时 failure 是 auth_failed
+    - POST /report/v1/connections: 201，返回里没有密码
+  data:
+    - report.rp_connection 这个数据源: {行数: 1, kind: postgresql, source: own, status: ok, password_kms: 密文 不含原文}
+- id: CON-P02
+  title: 用有写权限的账号
+  p: P2
+  kind: 边界
+  goal: 提醒用只读账号，但不拦
+  who: 甲报表管理员
+  steps:
+    - 用有写权限的账号测试: 连接成功，提醒账号有写权限，建议使用只读账号
+    - 保存: 能保存
+  data:
+    - report.rp_connection 这个数据源: {行数: 1, writable: true}
+- id: CON-P03
+  title: 数据库停了又恢复
+  p: P1
+  kind: 异常
+  goal: 图上说清楚是哪个数据源连不上；恢复以后不用人改任何东西
+  who: 甲分析员、甲报表管理员
+  given: 看板上有这个数据源的图；停掉测试数据库
+  steps:
+    - 甲分析员点刷新: 图上写着数据源连接失败和名字，页面别的部分正常
+    - 甲报表管理员看数据源列表: 状态是连接失败
+    - 恢复数据库，点「测试连接」: 连接成功，状态正常
+    - 甲分析员刷新: 图出来了
+  data:
+    - report.rp_connection 这个数据源: {status: ok, status_reason: 空}
+- id: CON-P04
+  title: 删除数据源
+  p: P1
+  kind: 反向
+  goal: 有数据集在用时删不掉；删了也不动数据库里的数据
+  who: 甲报表管理员
+  steps:
+    - 有数据集在用时看「删除」: 不能点，说明已被数据集使用
+    - 删掉数据集以后再删数据源: 说明仅删除连接信息，确定后消失
+    - 在测试数据库里看: 三张表和数据都在
+  api:
+    - DELETE /report/v1/connections/{conn_uuid}: 有数据集时 409 CONNECTION_IN_USE；之后 204
+  data:
+    - report.rp_connection 这个数据源: {行数: 0}

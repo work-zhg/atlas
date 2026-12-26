@@ -1,0 +1,23 @@
+- id: MEM-A01
+  title: 同时给一个人创建两次账号
+  p: P2
+  round: 2
+  kind: 边界
+  goal: 实例上只多一个用户，两边都有明确的结果
+  who: 甲运维
+  steps:
+    - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/account 同时发两个: 一个 201，另一个说明已经有账号，没有 5xx
+    - 在 Gitea 上看: 只多了一个用户
+  data:
+    - coderepo.cr_account 这个人: {行数: 1, state: linked}
+- id: MEM-A02
+  title: 一批匹配里有一个已经被别人认领
+  p: P2
+  kind: 异常
+  goal: 要么都成要么都不成，不留一半
+  who: 甲运维
+  given: 名单打开以后，其中一个账号被另一个人关联走了
+  steps:
+    - POST /coderepo/v1/instances/{instance_uuid}/candidates/confirm 三对一起: 409 REMOTE_ACCOUNT_TAKEN，写明关联给了谁
+  data:
+    - coderepo.cr_account 另外两对: {行数: 0}

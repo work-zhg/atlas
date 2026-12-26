@@ -1,0 +1,14 @@
+- id: PRJ-A01
+  title: 配不该配的人和模板
+  p: P1
+  kind: 反向
+  goal: 绕开页面也不能把只读的人、别的团队的模板配进来
+  who: 甲团队管理员、甲产品
+  steps:
+    - PUT /teamflow/api/v1/projects/{project_id}/templates/{template_id}/roles/{role_key} 配甲只读: 422 NOT_TEAM_WRITER
+    - POST /teamflow/api/v1/projects/{project_id}/templates 绑定别的团队的模板: 422 TEMPLATE_OTHER_TEAM
+    - POST /teamflow/api/v1/projects/{project_id}/templates 绑定没发布过的模板: 422 TEMPLATE_NOT_PUBLISHED
+    - PUT /teamflow/api/v1/projects/{project_id}/templates/{template_id}/roles/{role_key} 甲产品来配: 403
+  data:
+    - teamflow.tf_project_role 这个项目的: {行数: 和之前相同}
+    - teamflow.tf_project_template 这个项目的: {行数: 和之前相同}

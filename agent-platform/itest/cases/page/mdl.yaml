@@ -1,0 +1,51 @@
+- id: MDL-P01
+  title: 登记供应商账号并测试
+  p: P0
+  kind: 正向
+  goal: 两种格式的账号都能登记，密钥错了能看出来
+  who: 甲管理员
+  given: 假模型同时提供 Anthropic 和 OpenAI 两种格式，密钥是 demo_ 开头的假密钥
+  steps:
+    - 新建两个账号，分别选 Anthropic 格式和 OpenAI 格式，填地址和密钥，点「测试连接」: 都通过
+    - 把其中一个的密钥改错，再测: 不通过，写明是密钥问题，没有显示密钥原文
+    - 改回来并保存，刷新: 密钥只显示末尾几位
+    - 用这两个账号各建一个模型: 模型列表里状态是可用
+  api:
+    - GET /model/api/v1/accounts/{account_id}: 返回里没有密钥原文
+  data:
+    - modelgateway.gw_account 这两个账号: {行数: 2, enabled: true, secret_kms: 密文 不含原文, secret_tail: 末尾几位, check_error: 空}
+    - modelgateway.gw_model 这两个模型: {行数: 2, enabled: true}
+    - modelgateway.gw_route 这两个模型: {行数: 2, account_uuid: 各对各的账号}
+    - modelgateway.gw_audit 这两个账号: {detail: 不含密钥原文}
+- id: MDL-P02
+  title: 停用模型
+  p: P1
+  kind: 正向
+  goal: 停用马上生效，对话里说得清楚
+  who: 甲管理员停用，甲成员一对话
+  given: 智能体用的就是这个模型
+  model: 回答「收到」
+  steps:
+    - 甲管理员停用这个模型: 显示已停用
+    - 甲成员一发一条消息: 写明这个模型用不了，可以换一个
+    - 甲管理员启用，甲成员一再发: 正常得到回答
+  upstream: 停用期间没有收到请求
+  data:
+    - modelgateway.gw_model 这个模型，停用期间: {enabled: false}
+    - agent.run 停用期间那一轮: {status: failed, error_kind: 有值}
+- id: MDL-P03
+  title: 新建、重置个人 Key
+  p: P0
+  kind: 正向
+  goal: 完整的 Key 只显示一次，库里不存原文
+  who: 甲成员一
+  steps:
+    - 在 Key 管理新建一个个人 Key，选模型和有效期: 显示完整的 Key 和调用示例，写明只显示这一次
+    - 关掉再打开: 只显示末尾几位
+    - 点「重置」并确认: 显示新的 Key
+    - 点「停用」，再点「删除」: 状态变成已停用，然后从列表消失
+  api:
+    - GET /model/api/v1/keys/me: 返回里没有完整的 Key
+  data:
+    - modelgateway.gw_api_key 这个 Key，停用以前: {行数: 1, key_type: user, user_uuid: 甲成员一, status: active, secret_digest: 摘要 不是原文}
+    - modelgateway.gw_api_key 这个 Key，删除以后: {行数: 0}

@@ -1,0 +1,14 @@
+- id: MKT-A01
+  title: 普通企业的人改流程市场
+  p: P0
+  kind: 反向
+  goal: 市场是所有企业共用的，只有平台的人能改
+  who: 甲管理员
+  steps:
+    - POST /teamflow/api/v1/market: 403 MARKET_MAINTAIN_REQUIRED
+    - PUT /teamflow/api/v1/market/{template_id}/draft: 403 MARKET_MAINTAIN_REQUIRED
+    - POST /teamflow/api/v1/market/{template_id}/publish: 403 MARKET_MAINTAIN_REQUIRED
+    - POST /teamflow/api/v1/market/{template_id}/listing: 403 MARKET_MAINTAIN_REQUIRED
+    - GET /teamflow/api/v1/jobs: 403
+  data:
+    - teamflow.tf_market_template 全部: {行数: 和之前相同, latest_version: 和之前相同}

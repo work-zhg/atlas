@@ -1,0 +1,66 @@
+- id: SKL-P01
+  title: 从上传到发布
+  p: P0
+  kind: 正向
+  goal: 作者传，别人审，审过才能用
+  who: 甲构建者上传，甲管理员审查
+  given: 一个带脚本的技能包
+  steps:
+    - 甲构建者在技能页点「上传技能」，选文件，点「上传」: 出现在「我上传的」，状态是待审查
+    - 甲构建者看待审查列表: 自己传的不能自己通过
+    - 甲管理员打开「待审查」，看文件内容和扫描结果，通过: 状态变成已发布，有版本号
+    - 甲成员一打开技能广场: 能看到这个技能
+  api:
+    - POST /skill/api/v1/skill-uploads/{upload_id}/approve: 甲构建者对自己的包调用返回 403
+  data:
+    - skill.skill_version 这个包: {行数: 1, status: published, version: 1, uploaded_by: 甲构建者, reviewed_by: 甲管理员, has_scripts: true}
+    - skill.skill_audit 这个包: {action: 有上传和通过两条}
+    - 对象存储: 技能包在这个企业的目录下
+- id: SKL-P02
+  title: 智能体用技能
+  p: P0
+  kind: 正向
+  goal: 模型知道有这个技能，用到时能读到全文
+  who: 甲成员一
+  given: 智能体挂了上一条发布的技能
+  model: 第 1 次读技能说明文件；第 2 次执行技能里的脚本；第 3 次回答「完成」
+  steps:
+    - 发一条消息: 显示用了哪个技能，最后出现「完成」
+  upstream: 系统提示词里有技能的名字和一句说明；第 2 次请求里有说明全文；第 3 次请求里有脚本的输出
+  data:
+    - agent.skill_usage_daily 这个技能今天的: {loads: 加 1, completed_runs: 加 1}
+    - agent.run_event 这一轮: {type: 有 skill.loaded}
+- id: SKL-P03
+  title: 停用技能
+  p: P1
+  kind: 反向
+  goal: 停用后智能体照常工作，只是不再用它
+  who: 甲管理员停用，甲成员一对话
+  given: 接着上一条
+  model: 回答「收到」
+  steps:
+    - 甲管理员在技能详情点「停用」并确认: 状态变成已停用
+    - 甲成员一再发一条: 正常得到回答，写明跳过了这个技能
+  upstream: 系统提示词里没有这个技能
+  data:
+    - skill.skill_version 这个版本: {status: disabled}
+    - agent.run_event 这一轮: {type: 有 skill.skipped}
+    - agent.run 这一轮: {status: succeeded}
+- id: SKL-P04
+  title: 从市场安装技能
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 平台发布的技能，装完就能在本企业用
+  who: 甲管理员安装，甲构建者选用
+  given: 技能市场里有一个已发布的技能，甲企业没有装过
+  steps:
+    - 甲构建者打开「技能市场」: 能看到这个技能，没有「安装」按钮，写着「请联系技能管理员安装」
+    - 甲管理员在「技能市场」点「安装」并确认: 提示已安装，卡片上变成「已安装」和版本号，「安装」按钮没有了
+    - 甲管理员打开「技能广场」: 有这个技能，来源是「技能市场」
+    - 甲构建者新建智能体，加技能: 能选到它
+  api:
+    - POST /skill/api/v1/market/skills/{slug}/install 再装一次: 成功，返回的 copied 是 false
+  data:
+    - skill.skill 甲企业的这个技能: {行数: 1, source: market}
+    - skill.skill_version 甲企业的这个技能: {行数: 1, status: published}

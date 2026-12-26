@@ -1,0 +1,26 @@
+- id: GRA-A01
+  title: 不能授的授不上
+  p: P0
+  kind: 反向
+  goal: 没权限的人授不了，不存在的、停用的授不上，也不会一半成功
+  who: 甲审计员、甲管理员
+  given: 甲成员二已停用
+  steps:
+    - POST /uc/api/v1/grants 甲审计员给自己授角色: 403 PERMISSION_DENIED
+    - POST /uc/api/v1/grants 甲管理员一次授给甲成员一和已停用的甲成员二: 422，说明哪个人已停用
+    - POST /uc/api/v1/grants 授一个不存在的角色: 422 TARGET_NOT_FOUND
+    - DELETE /uc/api/v1/grants/{grant_id} 撤销一条不存在的: 404 GRANT_NOT_FOUND
+  data:
+    - usercenter.uc_grant 这段时间新增的: {行数: 0}
+- id: GRA-A02
+  title: 同时授同一个角色
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 两个管理员同时点，只有一条授权
+  who: 甲管理员、甲用户管理员
+  steps:
+    - 同时 POST /uc/api/v1/grants 把同一个角色授给甲成员一: 都不是 5xx
+    - GET /uc/api/v1/subjects/{subject_type}/{subject_id}/grants: 这个角色只有一条
+  data:
+    - usercenter.uc_grant 甲成员一的这个角色: {行数: 1}

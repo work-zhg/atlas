@@ -1,0 +1,78 @@
+- id: MEM-P01
+  title: 给新人创建账号
+  p: P0
+  kind: 正向
+  goal: 点一下就建好，用户名不撞，本人知道怎么设密码
+  who: 甲运维
+  given: Gitea 上已经有一个用户，用户名和甲新人的账号一样，邮箱不同
+  steps:
+    - 在成员页选「没有账号」，打开甲新人: 写着「未关联」
+    - 点「创建账号」，用户名留空: 说明用户名怎么来的、本人用忘记密码设密码
+    - 点「创建」: 变成「已关联」，用户名后面加了数字，写着由本系统创建
+    - 在 Gitea 上看: 有这个用户，邮箱是用户中心里的
+  api:
+    - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/account: 201；再来一次 409 ACCOUNT_EXISTS
+  data:
+    - coderepo.cr_account 甲新人: {行数: 1, state: linked, created_by_platform: true, linked_by: 甲运维}
+- id: MEM-P02
+  title: 按邮箱批量认领已有的账号
+  p: P0
+  kind: 正向
+  goal: 刚接入时，老账号不用一个个找；认错的能否掉，不会再出来
+  who: 甲运维
+  given: Gitea 上有两个用户的邮箱和用户中心里的人一样，一个对不上任何人
+  steps:
+    - 点「确认邮箱匹配」: 列出两对，没有第三个
+    - 对其中一对选「不是」: 从名单里消失
+    - 确认另一对: 提示已确认 1 个，成员页上关联好了
+    - 关掉再打开: 否掉的那对没有再出来
+    - 选「对不上的账号」: 有否掉的和对不上的，能手工关联到人
+  api:
+    - POST /coderepo/v1/instances/{instance_uuid}/candidates/confirm: 200
+    - POST /coderepo/v1/instances/{instance_uuid}/candidates/reject: 204
+  data:
+    - coderepo.cr_account 确认的那对: {行数: 1, state: linked, created_by_platform: false}
+    - coderepo.cr_account 否掉的那对: {行数: 1, state: rejected}
+- id: MEM-P03
+  title: 离职处理
+  p: P0
+  kind: 正向
+  goal: 一次停掉这个人在各个实例上的账号，做不到的说明为什么
+  who: 甲运维，只对其中一台实例有读写
+  given: 接入两台测试 Gitea，同一个人都有账号；在用户中心里停用这个人
+  steps:
+    - 在成员页打开这个人: 标着「已离职」，有「离职处理」，不能再创建账号
+    - 点「离职处理」: 说明只停有读写权限的实例
+    - 确定: 一台写着已停用，另一台写着跳过和原因
+    - 在 Gitea 上看: 第一台上不能登录，用原来的公钥拉代码也被拒绝；第二台不变
+  api:
+    - POST /coderepo/v1/members/{uid}/offboard: 200，每台实例一条结果
+  data:
+    - coderepo.cr_account 这个人: {行数: 2, state: linked}
+- id: MEM-P04
+  title: 解除关联和停用是两回事
+  p: P1
+  kind: 正向
+  goal: 解除关联只是本系统忘掉对应，账号照常能用；停用才让它不能用
+  who: 甲运维
+  given: 甲新人在实例上有账号
+  steps:
+    - 点「解除关联」: 写明实例上的账号照常能用
+    - 确定: 变成「未关联」，Gitea 上还能登录
+    - 点「关联已有」，搜用户名并关联: 变回「已关联」
+    - 点「在实例上停用」并确定: 写着「实例上已停用」，Gitea 上不能登录
+  data:
+    - coderepo.cr_account 甲新人: {行数: 1, state: linked, created_by_platform: false}
+- id: MEM-P05
+  title: 给数字员工建账号
+  p: P1
+  kind: 正向
+  goal: 一看就知道是智能体的账号，默认什么项目都看不到
+  who: 甲运维
+  given: 甲企业有一个数字员工，实例设置里前缀是 atlas-
+  steps:
+    - 在成员页选「数字员工」并打开它: 写着所有者是谁
+    - 创建账号: 用户名以 atlas- 开头，标着「外部用户」
+    - 在 Gitea 上以它的身份看: 除了公开项目，什么都看不到
+  data:
+    - coderepo.cr_account 这个数字员工: {行数: 1, state: linked, created_by_platform: true, username: 以 atlas- 开头}

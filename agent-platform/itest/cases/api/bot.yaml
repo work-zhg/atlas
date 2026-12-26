@@ -1,0 +1,15 @@
+- id: BOT-A01
+  title: 没有编辑权限的人不能管机器人
+  p: P1
+  round: 2
+  kind: 反向
+  goal: 能用智能体不等于能把它接到钉钉
+  who: 甲成员一，对智能体只有使用权限
+  given: 已经部署消息服务
+  steps:
+    - GET /atlas/v1/agents/{agent_id}/bots: 写明不能管理
+    - POST /atlas/v1/agents/{agent_id}/bots: 403
+    - PUT /atlas/v1/agents/{agent_id}/bots/{channel}/credential: 403
+    - DELETE /atlas/v1/agents/{agent_id}/bots/{channel}: 403
+  data:
+    - agent.agent_bot 这个智能体: {行数: 0}

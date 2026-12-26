@@ -1,0 +1,32 @@
+- id: APR-A01
+  title: 别人不能替你批准
+  p: P0
+  kind: 反向
+  goal: 只有会话的主人能答复
+  who: 甲成员二、甲管理员，会话是甲成员一的
+  given: 甲成员一有一条等批准的写文件
+  model: 批准后回答「写好了」
+  steps:
+    - GET /atlas/v1/runs/{run_id}/approvals 甲成员二调用: 404
+    - POST /atlas/v1/runs/{run_id}/approvals/{approval_id} 甲成员二批准: 404
+    - POST /atlas/v1/runs/{run_id}/approvals/{approval_id} 甲管理员批准: 404，管理员也不能替人批
+    - POST /atlas/v1/runs/{run_id}/approvals/{approval_id} 甲成员一自己批准: 成功，说明前面不是接口坏了
+  data:
+    - agent.approval 甲成员一批准以前: {status: pending, decided_by_uuid: 空}
+    - agent.approval 甲成员一批准以后: {status: approved, decided_by_uuid: 甲成员一}
+- id: APR-A02
+  title: 自动模式的判断模型坏了
+  p: P1
+  round: 2
+  kind: 异常
+  goal: 判断不了就问人，不能直接放行
+  who: 甲成员一
+  given: 智能体有命令工具，执行前确认选自动
+  model: 执行一条命令；判断模型一直返回 500
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 这一轮停下来等人，原因写着判断不了
+    - GET /atlas/v1/runs/{run_id}/approvals: 有 1 条待处理
+  data:
+    - agent.run 这一轮: {status: suspended, awaiting_user: true}
+    - agent.approval 这一条: {行数: 1, status: pending, source: judge_failed}
+    - agent.sandbox_execution 这一轮: {行数: 0}

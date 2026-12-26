@@ -1,0 +1,15 @@
+- id: WSP-A01
+  title: 工作空间路径越界
+  p: P0
+  kind: 反向
+  goal: 上传、下载、移动都出不了自己的文件区
+  who: 甲成员一
+  given: 甲成员二的工作空间里有一个文件
+  steps:
+    - PUT /atlas/v1/workspace/files 路径依次写 ../a.txt、a/../../b.txt: 都是 400
+    - PUT /atlas/v1/workspace/files 路径写 /etc/a.txt: 201，存在自己文件区的 etc 文件夹里
+    - GET /atlas/v1/workspace/files/download 路径写成甲成员二的目录: 400，没有返回内容
+    - POST /atlas/v1/workspace/move 把自己的文件移到 ../ 外面: 400，文件还在原处
+    - GET /atlas/v1/workspace/zip 打包 ../: 400
+  data:
+    - 对象存储: 甲成员一的目录外面没有新文件，甲成员二的文件没有变

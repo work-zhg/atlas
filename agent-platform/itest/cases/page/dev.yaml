@@ -1,0 +1,15 @@
+- id: DEV-P01
+  title: 申请配对码
+  p: P1
+  kind: 正向
+  goal: 能拿到配对码和操作说明，没配上之前列表是空的
+  who: 甲成员一
+  steps:
+    - 打开「我的设备」: 说明还没有设备、怎么添加
+    - 点「添加设备」: 显示配对码、有效期和在电脑上要执行的命令
+    - 关掉再点一次: 是新的配对码
+  api:
+    - POST /atlas/v1/devices/pairing: 返回配对码和到期时间
+    - GET /atlas/v1/devices: 列表是空的
+  data:
+    - agent.device 甲成员一的: {行数: 0}

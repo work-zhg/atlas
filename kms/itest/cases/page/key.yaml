@@ -1,0 +1,69 @@
+- id: KEY-P01
+  title: 新建一把密钥，应用马上能用
+  p: P0
+  kind: 正向
+  goal: 填编码、用途和授权应用就能用，不用改 KMS 的代码
+  who: 平台管理员
+  steps:
+    - 点「新建密钥」，编码填大写字母: 说明只支持小写字母、数字、点和连字符
+    - 改成 itest. 开头的编码，填用途，应用编码填 itest，权限选加密和解密: 能创建
+    - 点「创建」: 直接进到这把密钥，主版本 v1，写着下次轮换的日期
+    - 测试程序用它加密再解密: 得到原来的内容
+    - 再建一把同样编码的: 说明已存在，填的内容还在
+  api:
+    - POST /kms/v1/keys: 201；第二次 409 KEY_EXISTS
+  data:
+    - kms.kms_key 这个编码: {行数: 1, status: enabled, primary_version: 1, created_by_uuid: 平台管理员}
+    - kms.kms_key_version 这把密钥: {行数: 1, state: primary}
+    - kms.kms_grant 这把密钥: {行数: 2, caller_code: itest, operation: encrypt 和 decrypt}
+    - kms.kms_audit_event 这把密钥的新建: {行数: 1, action: key_create, actor_uid: 平台管理员, outcome: ok}
+- id: KEY-P02
+  title: 轮换以后，老数据还能解开
+  p: P0
+  kind: 正向
+  goal: 轮换不用停应用，也不用先搬数据
+  who: 平台编辑员
+  given: 用 v1 加密了一条数据
+  steps:
+    - 点「轮换」: 说明会生成新的主版本，历史数据仍可解密
+    - 确定: 主版本变成 v2，v1 变成「可解密」，下次轮换的日期往后推
+    - 解密原来那条: 内容一样
+    - 再加密一条: 用的是 v2
+    - 对原来那条做重新加密: 得到新密文，用的是 v2，内容一样
+  data:
+    - kms.kms_key 测试密钥: {primary_version: 2}
+    - kms.kms_key_version 测试密钥: {行数: 2, state: primary 和 enabled}
+    - kms.kms_audit_event 这次轮换: {行数: 1, action: key_rotate, version: 2}
+- id: KEY-P03
+  title: 停用、启用整把密钥
+  p: P0
+  kind: 正向
+  goal: 停用影响大，要输入编码才能停；停了马上不能用，启用马上恢复
+  who: 平台管理员
+  steps:
+    - 点「停用」: 写明哪些应用会用不了；没输入编码时按钮不能点
+    - 输入一个错的编码: 按钮还是不能点
+    - 输入正确的编码并确定: 状态变成「停用」，操作里变成「启用」，没有「轮换」
+    - 测试程序加密、解密: 都被拒绝，说明密钥已停用
+    - 点「启用」，再加密、解密: 都成功
+  api:
+    - POST /kms/v1/keys/{key_uuid}/disable: 编码不对时 422 CONFIRM_MISMATCH
+    - POST /kms/v1/decrypt: 停用期间 403 KEY_DISABLED
+  data:
+    - kms.kms_key 测试密钥: {status: enabled}
+    - kms.kms_audit_event 停用和启用: {行数: 2, action: key_status}
+    - kms.kms_audit_event 停用期间的加解密: {行数: 2, outcome: denied, reason: key_disabled}
+- id: KEY-P04
+  title: 查找和编辑密钥
+  p: P2
+  kind: 正向
+  goal: 按编码、用途、应用都能找到；编码建了就不能改
+  who: 平台管理员
+  steps:
+    - 分别搜索编码、用途里的字、应用编码 itest: 都能找到测试密钥
+    - 状态选「停用」: 只剩停用的
+    - 点「编辑」: 编码是灰的，不能改
+    - 改用途并保存: 列表和详情都变了
+  data:
+    - kms.kms_key 测试密钥: {purpose: 新的用途, code: 不变}
+    - kms.kms_audit_event 这次编辑: {行数: 1, action: key_update, params: 有改之前和改之后的用途}

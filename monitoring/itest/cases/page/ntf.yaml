@@ -1,0 +1,73 @@
+- id: NTF-P01
+  title: 不同的对象发给不同的群
+  p: P1
+  kind: 正向
+  goal: 按规则里写的分，不串，不漏
+  who: 监控负责人
+  given: atlas-itest 里有 itest-a 和 itest-b，两个测试群各有一个渠道
+  steps:
+    - 规则加两个接收对象，itest-a 的发到群一，itest-b 的发到群二并「试运行」: 通知预览里分成两条，各写着渠道
+    - 发布，两个都调到 3 个副本: 群一只有 itest-a，群二只有 itest-b
+    - 打开「发送记录」: 两条都成功，展开的内容和群里的一样
+  data:
+    - monitoring.mon_message 这条规则: {行数: 2, status: sent}
+- id: NTF-P02
+  title: 很多对象同时触发
+  p: P1
+  kind: 边界
+  goal: 合成一条，不刷屏
+  who: 监控负责人
+  given: 规则改成查 atlas-system 里每个容器的内存，条件是大于 0
+  steps:
+    - 「试运行」: 每个容器一行，都写着触发；预览只有一条消息
+    - 发布: 群里收到的不超过 2 条，列出前 15 个，写着共多少个对象
+    - 看告警列表: 每个容器一行，能搜到其中一个
+    - 停用规则: 1 分钟内列表清空，群里没有一串「已恢复」
+  data:
+    - monitoring.mon_alert 这条规则没恢复的: {行数: 0}
+- id: NTF-P03
+  title: 每小时提醒一次、只在白天通知
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 没恢复时按设的间隔再提醒；夜里触发的留到早上
+  who: 监控负责人
+  given: 21 点以后开始。规则有两个接收对象，群一每小时、全天，群二每天、仅白天
+  steps:
+    - 触发: 群一马上收到，群二没有
+    - 过 1 小时多: 群一又收到一条，群二还是没有
+    - 第二天 9 点后: 群二收到一条，不是一串
+  data:
+    - monitoring.mon_delivery 这条告警: {行数: 2}
+- id: NTF-P04
+  title: 群机器人的地址失效
+  p: P1
+  round: 3
+  hold: 连着发送失败 3 次，会触发系统告警「业务告警失灵」并发到运维群
+  kind: 异常
+  goal: 自己重试，说清楚是哪个渠道、为什么；修好以后能再发
+  who: 监控负责人、监控运营员
+  given: 测试规则只发到一个渠道，渠道的地址令牌是错的
+  steps:
+    - 触发告警: 「发送记录」里是待发送，写着原因和重试了几次
+    - 等 10 分钟: 通知渠道标着异常；告警列表的系统告警里有「业务告警失灵」，写着渠道名
+    - 换成对的地址: 不用再点，下一次重试时群里收到，状态变成成功
+    - 看通知渠道: 变回正常，「业务告警失灵」恢复
+  upstream: 钉钉
+  data:
+    - monitoring.mon_message 这条告警: {行数: 1, status: sent, attempts: 大于 1}
+    - monitoring.mon_channel 这个渠道: {failures: 0, last_error: 空}
+- id: NTF-P05
+  title: 触发时监控告警服务重启
+  p: P1
+  round: 3
+  hold: 会重启监控告警服务
+  kind: 异常
+  goal: 不丢，也不重复发
+  who: 监控值班员
+  steps:
+    - 把 itest-target 调到 3 个副本，马上重启监控告警服务: 服务 1 分钟内起来
+    - 等 5 分钟: 列表里有这条告警，群里只有一条
+  data:
+    - monitoring.mon_alert 这个对象没恢复的: {行数: 1}
+    - monitoring.mon_message 这条规则: {行数: 1, status: sent}

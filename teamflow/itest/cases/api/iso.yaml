@@ -1,0 +1,41 @@
+- id: ISO-A01
+  title: 不在团队里的人
+  p: P0
+  kind: 反向
+  goal: 同一个企业的人，不在团队里也看不到流程和文件
+  who: 甲外人
+  steps:
+    - GET /teamflow/api/v1/teams: 200，没有研发一部
+    - GET /teamflow/api/v1/teams/{team_id}: 404
+    - GET /teamflow/api/v1/projects/{project_id}/processes: 404
+    - GET /teamflow/api/v1/processes/{process_id}: 404
+    - GET /teamflow/api/v1/processes/{process_id}/space: 404
+    - GET /teamflow/api/v1/processes/{process_id}/stream: 404
+  data: 只读，不改数据
+- id: ISO-A02
+  title: 用别的企业的编号访问
+  p: P0
+  kind: 反向
+  goal: 知道编号也读不到、改不了别的企业的东西
+  who: 乙管理员，东西都是甲企业的
+  steps:
+    - GET /teamflow/api/v1/teams/{team_id}: 404
+    - GET /teamflow/api/v1/processes/{process_id}: 404
+    - POST /teamflow/api/v1/processes/{process_id}/terminate: 404
+    - GET /teamflow/api/v1/processes/{process_id}/space/download: 404
+    - GET /teamflow/api/v1/templates/{template_id}: 404
+    - POST /teamflow/api/v1/teams/{team_id}/members: 404
+  data:
+    - teamflow.tf_process 甲企业的那条: {行数: 1, status: running, tenant_uuid: 甲企业}
+- id: ISO-A03
+  title: 移出团队以后
+  p: P0
+  kind: 反向
+  goal: 移出以后，已经打开的流程也看不了
+  who: 甲团队管理员移出甲开发
+  steps:
+    - GET /teamflow/api/v1/processes/{process_id} 甲开发，移出之前: 200
+    - DELETE /teamflow/api/v1/teams/{team_id}/members/{acl_id} 甲团队管理员: 200
+    - 5 分钟内 GET /teamflow/api/v1/processes/{process_id} 甲开发: 变成 404
+  data:
+    - usercenter.uc_data_acl 这个团队授给甲开发的: {行数: 0}

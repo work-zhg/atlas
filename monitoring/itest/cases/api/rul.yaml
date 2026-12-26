@@ -1,0 +1,28 @@
+- id: RUL-A01
+  title: 两个人同时发布
+  p: P1
+  kind: 边界
+  goal: 一次只发一个，后来的知道要等，两条规则最后都在
+  who: 监控负责人
+  given: 两条写好的草稿
+  steps:
+    - POST /opscenter/api/systems/{system}/proxy/{path} 同时发布两条: 一个 200，另一个 409 RELEASE_BUSY
+    - POST /opscenter/api/systems/{system}/proxy/{path} 2 分钟后再发布没成的那条: 200
+    - DELETE /opscenter/api/systems/{system}/proxy/{path} 删一条启用着的: 409 CONFIG_RUNNING
+  data:
+    - monitoring.mon_config 这两条规则: {行数: 2, state: on}
+    - monitoring.mon_release 这两条规则: {行数: 2, status: live}
+- id: RUL-A02
+  title: 用 SQL 读不该读的表
+  p: P0
+  round: 2
+  kind: 反向
+  goal: 只能查开放给告警的库，而且只能查
+  who: 监控负责人
+  given: 已经配好分析库。现在线上还没配，配好以后再跑；没配时下面每一步都是 409 SQL_CLOSED
+  steps:
+    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，查没开放的库: 422 SQL_NOT_ALLOWED，写着能查哪几个库
+    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，写一条 DELETE: 422 SQL_NOT_ALLOWED
+    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，两条查询连着写: 422 SQL_NOT_ALLOWED
+    - POST /opscenter/api/systems/{system}/proxy/{path} 试运行，从函数里读外部文件: 422 SQL_NOT_ALLOWED
+  data: 不写数据库

@@ -1,0 +1,16 @@
+- id: DIG-P01
+  title: 看和停用数字员工
+  p: P1
+  kind: 正向
+  goal: 智能体的身份也能查到、授权、停用
+  who: 甲管理员
+  given: 智能体平台里有一个以自己身份工作的智能体
+  steps:
+    - 打开「数字员工」: 有这个智能体，写着负责人和来源应用
+    - 打开详情: 没有「重置密码」「编辑」；写明不能登录
+    - 给它授一个知识库相关的角色: 授权列表里有
+    - 给它授用户中心的角色: 提示用户中心的角色不能授给数字员工
+    - 点「停用」，再点「启用」: 状态跟着变
+  data:
+    - usercenter.uc_user 这个数字员工: {行数: 1, user_type: digital, owner_uuid: 智能体的创建人, status: active}
+    - usercenter.uc_user_credential 这个数字员工: {行数: 0}

@@ -1,0 +1,34 @@
+- id: GRT-P01
+  title: 应用没授权被拒绝，管理员在页面上看到并授权
+  p: P0
+  kind: 正向
+  goal: 新应用接入时，不用来回问编码是什么
+  who: 平台编辑员
+  given: 测试程序改用应用编码 itest-two 调，没有授权
+  steps:
+    - 测试程序用测试密钥加密: 被拒绝，说明应用 itest-two 没有这把密钥的加密权限
+    - 打开这把密钥的「授权应用」: 提醒应用 itest-two 未授权、请求被拒绝和时间
+    - 点提醒上的「授权」，权限只选加密: 列表里多了 itest-two
+    - 测试程序再加密: 马上成功；解密仍被拒绝
+    - 编辑授权，加上解密: 解密也成功
+  api:
+    - POST /kms/v1/encrypt: 授权之前 403 NOT_GRANTED
+  data:
+    - kms.kms_grant 测试密钥的 itest-two: {行数: 2, operation: encrypt 和 decrypt}
+    - kms.kms_audit_event 授权之前被拒绝的: {行数: 1, outcome: denied, reason: not_granted, caller_code: itest-two}
+    - kms.kms_audit_event 两次授权: {行数: 2, action: grant}
+- id: GRT-P02
+  title: 取消授权立即生效
+  p: P1
+  kind: 正向
+  goal: 应用下线或泄露时，能马上收回
+  who: 平台编辑员
+  given: itest-two 有加密和解密的授权
+  steps:
+    - 点「取消授权」: 说明该应用立即不能使用此密钥
+    - 确定，测试程序马上以 itest-two 解密: 被拒绝
+    - 以 itest 解密: 成功，不受影响
+  data:
+    - kms.kms_grant 测试密钥的 itest-two: {行数: 0}
+    - kms.kms_grant 测试密钥的 itest: {行数: 不变}
+    - kms.kms_audit_event 这次取消: {行数: 1, action: revoke}

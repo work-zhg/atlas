@@ -1,0 +1,77 @@
+- id: CLI-P01
+  title: 第一轮对话
+  p: P0
+  kind: 正向
+  goal: Pod 能拉起来，回答的样子和普通智能体一样
+  who: 甲成员一
+  given: 一个 CLI 智能体，模型指到假模型
+  model: 回答「你好，我在 Pod 里」
+  steps:
+    - 发「你好」: 先显示正在准备环境，再显示回答
+    - 刷新: 一问一答都在
+  api:
+    - GET /atlas/v1/threads/{thread_id}/messages: 2 条，内容和页面一致
+  data:
+    - agent.run 这一轮: {行数: 1, status: succeeded, output_tokens: 大于 0}
+    - agent.cli_session 这个会话: {行数: 1, agent_session_id: 有值}
+    - 集群: 甲成员一的 CLI Pod 正好 1 个，在运行
+- id: CLI-P02
+  title: 执行命令要批准
+  p: P0
+  kind: 正向
+  goal: 批准以前没有执行，批准以后文件看得到
+  who: 甲成员一
+  given: 执行前确认选手动
+  model: 执行命令写 a.txt；然后回答「写好了」
+  steps:
+    - 发一条消息: 出现确认卡片，写着命令原文
+    - 看「文件」: 还没有 a.txt
+    - 点批准: 命令执行，出现「写好了」，「文件」里有 a.txt
+  data:
+    - agent.approval 这一条: {行数: 1, status: approved}
+    - agent.run 这一轮: {行数: 1, status: succeeded}
+    - 工作空间: 有 a.txt
+- id: CLI-P03
+  title: 拒绝执行
+  p: P0
+  kind: 反向
+  goal: 命令没有执行，只留一条清楚的记录
+  who: 甲成员一
+  given: 执行前确认选手动
+  model: 执行命令写 a.txt；被拒绝后回答「好的，不写了」
+  steps:
+    - 填原因「先不要动」，点拒绝: 出现「好的，不写了」；只有一条失败记录，写着原因
+    - 看「文件」: 没有 a.txt
+  data:
+    - agent.approval 这一条: {行数: 1, status: rejected}
+    - agent.run_event 这一轮: {type: tool.failed 只有一条}
+    - 工作空间: 没有 a.txt
+- id: CLI-P04
+  title: 第二轮接着聊
+  p: P1
+  kind: 正向
+  goal: 上一轮说过的还记得
+  who: 甲成员一
+  given: 接着第一轮对话
+  model: 回答「收到」
+  steps:
+    - 在同一个会话再发一条: 比第一轮快，不用重新准备环境
+  upstream: 请求里有第一轮的问和答
+  data:
+    - agent.run 这个会话: {行数: 2, status: succeeded}
+    - agent.cli_session 这个会话: {行数: 1, agent_session_id: 和第一轮相同}
+- id: CLI-P05
+  title: 停止
+  p: P1
+  kind: 正向
+  goal: 停得下来，下一轮能用
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 执行睡 300 秒的命令；下一轮回答「收到」
+  steps:
+    - 命令在跑时点「停止」: 15 秒内变成已停止
+    - 再发一条: 正常得到「收到」
+  data:
+    - agent.run 第一轮: {status: cancelled}
+    - agent.run 第二轮: {status: succeeded}
+    - 集群: Pod 里没有还在睡的进程

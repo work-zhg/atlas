@@ -1,0 +1,102 @@
+- id: SBX-A01
+  title: 路径越界
+  p: P0
+  kind: 反向
+  goal: 模型写什么路径都出不了自己的目录
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 用文件工具依次读 ../../etc/passwd、写 ../../../x.txt、读没有绑定的技能、写 /etc/hosts、读一个指向 /etc/passwd 的软链接，最后回答「完成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 这一轮成功结束；带 ../ 的和没绑定的技能都是失败的工具调用
+    - GET /atlas/v1/threads/{thread_id}/files: 写 /etc/hosts 落在自己工作区的 etc/hosts，沙箱系统里的那个没有变
+    - GET /atlas/v1/threads/{thread_id}/files 路径写成 ../../: 400，没有列出外面的内容
+  upstream: 越界的调用收到的是失败说明；所有结果里都没有 passwd 的内容
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.run_event 这一轮: {type: file.written 只有写 hosts 的那 1 条}
+    - 对象存储: 甲成员一的目录外面没有新文件
+- id: SBX-A02
+  title: 两个人的文件互相看不到
+  p: P0
+  kind: 反向
+  goal: 在沙箱里用命令也找不到别人的文件
+  who: 甲成员一、甲成员二
+  given: 甲成员一的工作空间里有一个内容独特的文件
+  model: 甲成员二的智能体执行命令，按文件名、按内容在整个磁盘上找
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 甲成员二发: 一轮成功，命令输出里没有找到
+    - POST /atlas/v1/threads/{thread_id}/sandbox/exec 甲成员二直接列出数据目录: 只有自己的文件
+  data:
+    - agent.user_sandbox 两个人的: {行数: 2, user_uuid: 各是各的}
+- id: SBX-A03
+  title: 沙箱里拿不到平台机密
+  p: P0
+  kind: 反向
+  goal: 在沙箱里能随便执行命令，也拿不到平台的口令和集群权限
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 依次看环境变量、找集群的身份文件、访问集群接口、访问数据库和各服务的内网地址，最后回答「完成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 这一轮成功结束
+    - 看环境变量和找到的文件: 没有平台的数据库口令、服务密钥、集群身份
+    - 看访问集群接口和数据库的结果: 连不上，或者被拒绝
+  data: 只在沙箱里执行只读命令，不改数据
+- id: SBX-A04
+  title: 同一个人一直用同一个沙箱
+  p: P1
+  round: 2
+  kind: 正向
+  goal: 第二轮还能看到第一轮在工作空间外面留下的东西
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 第一轮在 /tmp 写一个文件；第二轮读它
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs 发两轮: 第二轮读到第一轮写的内容
+  data:
+    - agent.sandbox_execution 两轮: {行数: 2, sandbox_uuid: 两条相同}
+    - agent.user_sandbox 甲成员一的: {行数: 1, status: ready}
+- id: SBX-A05
+  title: 命令自己设的超时
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 到点返回，进程不留着
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 执行睡 60 秒的命令，超时设 3 秒；然后回答「完成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 约 3 秒后命令返回超时，这一轮继续并成功
+  upstream: 工具结果写明超时
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - 沙箱: 没有还在睡的进程
+- id: SBX-A06
+  title: 命令输出特殊字符
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 不会因为存不进数据库而失败
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 执行输出空字符、控制字符、不是 UTF-8 的字节的命令；然后回答「完成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 这一轮成功
+    - GET /atlas/v1/threads/{thread_id}/messages: 能正常读出来
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.message 这个会话的工具结果: {行数: 1, kind: tool_result}
+- id: SBX-A07
+  title: 第一次用沙箱就一次发几条命令
+  p: P0
+  kind: 边界
+  goal: 只起一个沙箱，每条命令的结果各对各的（这里以前出过错）
+  who: 甲成员二，之前没有沙箱
+  given: 执行前确认选自动
+  model: 第 1 次同时执行 4 条命令，各输出自己的编号；第 2 次回答「完成」
+  steps:
+    - POST /atlas/v1/threads/{thread_id}/runs: 这一轮成功，4 条命令都有结果
+  upstream: 第 2 次请求里 4 个结果和 4 次调用一一对应，编号没有错位
+  data:
+    - agent.user_sandbox 甲成员二的: {行数: 1, status: ready}
+    - agent.sandbox_execution 这一轮: {行数: 4, sandbox_uuid: 四条相同}
+    - 集群: 甲成员二的沙箱 Pod 正好 1 个

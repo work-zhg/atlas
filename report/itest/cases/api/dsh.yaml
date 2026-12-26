@@ -1,0 +1,26 @@
+- id: DSH-A01
+  title: 改别人的看板、看别人的草稿
+  p: P0
+  kind: 反向
+  goal: 已发布的能看不能改；草稿连有没有都不说
+  who: 甲同事
+  steps:
+    - PUT /report/v1/dashboards/{dashboard_uuid} 已发布的: 403 DASHBOARD_FORBIDDEN
+    - DELETE /report/v1/dashboards/{dashboard_uuid} 已发布的: 403 DASHBOARD_FORBIDDEN
+    - POST /report/v1/dashboards/{dashboard_uuid}/publish 已发布的: 403 DASHBOARD_FORBIDDEN
+    - GET /report/v1/dashboards/{dashboard_uuid} 别人的草稿: 404 DASHBOARD_NOT_FOUND
+    - POST /report/v1/dashboards/{dashboard_uuid}/copy 别人的草稿: 404 DASHBOARD_NOT_FOUND
+  data:
+    - report.rp_dashboard 这两张看板: {行数: 2, row_version: 不变}
+- id: DSH-A02
+  title: 往看板里塞没权限的数据集
+  p: P1
+  kind: 反向
+  goal: 页面上选不到的，直接调接口也加不进去
+  who: 甲同事，在自己的看板上
+  steps:
+    - POST /report/v1/dashboards/{dashboard_uuid}/charts 用私有的「订单」: 403 NO_DATA_PERMISSION，写着能找谁
+    - POST /report/v1/query/preview 用「订单」: 没有返回数据
+    - POST /report/v1/query/values 用「订单」: 没有返回数据
+  data:
+    - report.rp_chart 甲同事的看板: {行数: 不变}

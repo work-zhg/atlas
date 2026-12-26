@@ -1,0 +1,89 @@
+- id: REC-A01
+  title: 回答和执行命令时 Agent 服务突然没了
+  p: P0
+  round: 3
+  hold: 会让服务器上所有人的对话中断约 1 分钟
+  kind: 异常
+  goal: 任务由新的实例接着跑完，什么都不丢、不重做
+  who: 甲成员一
+  given: 三个会话，一个在慢慢回答，一个在跑 60 秒的命令，一个在等子智能体
+  model: 慢的每秒 5 个字共 200 字；命令每秒往 log.txt 加一行共 60 行
+  steps:
+    - 三个会话都在跑时强制删掉 Agent 服务的 Pod，不等它收尾: 连接断开
+    - 等新实例起来，再等租约过期: 1 分钟内三个会话都自己接着跑，最后都跑完，不用用户再点
+    - GET /atlas/v1/threads/{thread_id}/events 从头收一遍: 内容完整，没有重复的段落
+  upstream: 命令没有让模型再决定一次
+  data:
+    - agent.run 三轮: {status: succeeded, takeovers: 大于等于 1}
+    - agent.sandbox_execution 跑命令的那一轮: {行数: 1}
+    - agent.run_event 三个会话: {thread_seq: 递增 没有重复}
+    - 工作空间: log.txt 正好 60 行
+- id: REC-A02
+  title: 等批准时重启
+  p: P0
+  round: 3
+  hold: 会让服务器上所有人的对话中断十几秒
+  kind: 异常
+  goal: 重启不影响等着的事
+  who: 甲成员一
+  given: 一条等批准的写文件，一道等回答的题
+  model: 批准后回答「写好了」；答题后回答「明白了」
+  steps:
+    - 重启 Agent 服务，等新实例起来: 两个会话仍然标着等你确认
+    - POST /atlas/v1/runs/{run_id}/approvals/{approval_id} 分别批准和回答: 都接着跑完
+  data:
+    - agent.approval 这两条: {行数: 2, status: approved}
+    - agent.run 这两轮: {status: succeeded}
+- id: REC-A03
+  title: CLI 智能体运行时重启
+  p: P0
+  round: 3
+  hold: 会让服务器上所有人的对话中断十几秒
+  kind: 异常
+  goal: 回答完整，不重发，要批准的只提醒一次
+  who: 甲成员一
+  given: 两个 CLI 会话，一个在跑命令，一个在等批准
+  model: 命令跑完回答 300 字，每个字不同
+  steps:
+    - 重启 Agent 服务，等新实例起来: 两个会话都接上了
+    - 等第一个跑完: 300 字完整，没有重复
+    - 看第二个: 还是只有 1 张确认卡片，批准后跑完
+  data:
+    - agent.run 这两轮: {status: succeeded}
+    - agent.approval 第二个会话: {行数: 1, status: approved}
+    - agent.message 第一个会话助手的回答: {行数: 1, content: 和剧本逐字相同}
+- id: REC-A04
+  title: 沙箱突然没了
+  p: P1
+  round: 3
+  hold: 要直接删集群里的 Pod
+  kind: 异常
+  goal: 说清楚结果不确定，下一条命令能接着用
+  who: 甲成员一
+  given: 执行前确认选自动
+  model: 执行 60 秒的命令；拿到结果后再执行 echo ok；最后回答「完成」
+  steps:
+    - 命令在跑时删掉这个沙箱的 Pod: 1 分钟内这条命令返回，写明沙箱没了、结果不确定
+    - 等下一条命令: 自动换了新沙箱，执行成功
+    - GET /atlas/v1/threads/{thread_id}/files: 之前写在工作空间里的文件都还在
+  data:
+    - agent.run 这一轮: {status: succeeded}
+    - agent.user_sandbox 甲成员一的: {行数: 1, status: ready}
+- id: REC-A05
+  title: Redis、向量库短暂不可用
+  p: P1
+  round: 3
+  hold: 会影响服务器上全部服务
+  kind: 异常
+  goal: 明确报错，恢复以后自己好，已经存的不丢
+  who: 甲成员一
+  given: 一个有历史的会话，一个知识库
+  model: 回答「收到」
+  steps:
+    - 重启 Redis 时发一条消息: 说明系统忙不过来了，不会一直转圈
+    - Redis 起来以后再发: 正常，不用重新登录
+    - 重启向量库时检索: 说明知识库暂时用不了，对话不中断
+    - 向量库起来以后再检索: 正常
+  data:
+    - agent.message 原来的历史: {行数: 和重启前一样}
+    - agent.run 这期间的: {status: 没有一直停在 running 的}

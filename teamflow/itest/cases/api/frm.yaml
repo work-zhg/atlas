@@ -1,0 +1,13 @@
+- id: FRM-A01
+  title: 改不该改的字段
+  p: P1
+  kind: 反向
+  goal: 表单规则在服务端也成立，一次里有一项不对就都不改
+  who: 甲产品、甲只读
+  steps:
+    - PATCH /teamflow/api/v1/processes/{process_id}/form 同时改一个对的和一个选项里没有的: 422 FORM_INVALID，details 里指出是哪一项
+    - PATCH /teamflow/api/v1/processes/{process_id}/form 数字字段填文字: 422 FORM_INVALID
+    - PATCH /teamflow/api/v1/processes/{process_id}/form 甲只读: 403
+    - 流程完成以后 PATCH /teamflow/api/v1/processes/{process_id}/form: 409 PROCESS_NOT_RUNNING
+  data:
+    - teamflow.tf_process 这条流程: {form_values: 和之前相同}

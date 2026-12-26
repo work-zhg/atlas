@@ -1,0 +1,14 @@
+- id: GRT-A01
+  title: 两个人同时给不同的应用授权
+  p: P1
+  round: 2
+  kind: 边界
+  goal: 两个应用都授权上，不能后保存的把先保存的盖掉
+  who: 平台管理员、平台编辑员
+  given: 两个人都打开着测试密钥的「授权应用」
+  steps:
+    - PUT /kms/v1/keys/{key_uuid}/callers 平台管理员加上 itest-a: 200
+    - PUT /kms/v1/keys/{key_uuid}/callers 平台编辑员用打开时的名单加上 itest-b: 200，或者说明名单已经变了请刷新
+    - GET /kms/v1/keys/{key_uuid}: itest-a 还在
+  data:
+    - kms.kms_grant 测试密钥的 itest-a: {行数: 大于 0}

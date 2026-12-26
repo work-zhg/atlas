@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+READ_ONLY = ("GET", "HEAD")
+
+
+class ApiError(RuntimeError):
+    def __init__(self, method: str, path: str, response: httpx.Response) -> None:
+        super().__init__(f"{method} {path} 返回 {response.status_code}：{response.text[:500]}")
+        self.status = response.status_code
+
+
+class Api:
+    def __init__(self, base_url: str, tenant: str, account: str, password: str) -> None:
+        self._base_url = base_url
+        self._http = httpx.Client(base_url=base_url, timeout=120, trust_env=False)
+        self._login = {"tenant": tenant, "account": account, "password": password}
+        self._sign_in()
+
+    def _sign_in(self) -> None:
+        path = "/uc/api/v1/auth/login"
+        self._http.cookies.clear()
+        response = self._http.post(path, json=self._login, headers={"Origin": self._base_url})
+        if response.is_error:
+            raise ApiError("POST", path, response)
+
+    def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        headers = {}
+        if method not in READ_ONLY:
+            headers = {
+                "Origin": self._base_url,
+                "X-UC-CSRF": self._http.cookies.get("uc_csrf") or "",
+            }
+        return self._http.request(method, path, headers=headers, **kw)
+
+    def call(self, method: str, path: str, **kw: Any) -> Any:
+        response = self._send(method, path, **kw)
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            self._sign_in()
+            response = self._send(method, path, **kw)
+        if response.is_error:
+            raise ApiError(method, path, response)
+        return response.json() if response.content else None
+
+    def get(self, path: str, **params: Any) -> Any:
+        return self.call("GET", path, params=params)
+
+    def post(self, path: str, body: Any = None) -> Any:
+        return self.call("POST", path, json=body if body is not None else {})
+
+    def put(self, path: str, body: Any) -> Any:
+        return self.call("PUT", path, json=body)
+
+    def close(self) -> None:
+        self._http.close()

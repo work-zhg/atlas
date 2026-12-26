@@ -1,0 +1,39 @@
+- id: SGN-A01
+  title: 一直试企业代码、一直注册
+  p: P0
+  kind: 反向
+  goal: 不能拿注册页扫出有哪些企业，也不能刷出一堆空企业
+  who: 丁注册人，不登录
+  given: 从单独的一个 IP 发请求，注册设置是默认的上限
+  steps:
+    - 在同一分钟里 GET /opscenter/api/v1/signup/codes/{code} 25 次: 前 20 次 200，之后 429 SIGNUP_TOO_FREQUENT，写明多久后再试
+    - 连续 POST /opscenter/api/v1/signup 4 次，都用保留的代码: 前 3 次 422 CODE_UNAVAILABLE，第 4 次 429 SIGNUP_TOO_FREQUENT
+    - 从另一个 IP 查一次代码: 200
+  data:
+    - opscenter.ops_signup_counter 这个 IP 查代码的计数: {行数: 1, hits: 25}
+    - opscenter.ops_signup_record 这个 IP 的: {行数: 0}
+- id: SGN-A02
+  title: 注册接口能看到什么
+  p: P0
+  kind: 反向
+  goal: 不用登录的接口只回答该回答的
+  who: 丁注册人，不登录
+  steps:
+    - GET /opscenter/api/v1/signup/status: 200，只有开没开放和条款链接
+    - GET /opscenter/api/v1/signup/codes/{code} 一个已有企业的代码: 200，只说不能用，没有企业名称
+    - POST /opscenter/api/v1/signup/result 随便编一个回执: 404 SIGNUP_NOT_FOUND
+    - GET /opscenter/api/signup/records: 401
+    - GET /opscenter/api/signup/settings: 401
+  data: 只读，不改数据
+- id: SGN-A03
+  title: 同一个代码同时注册两次
+  p: P1
+  kind: 边界
+  goal: 两个人抢同一个代码，只有一个成功，另一个说清楚
+  who: 丁注册人，两个 IP
+  steps:
+    - 同时发 2 个 POST /opscenter/api/v1/signup，企业代码相同、账号不同: 1 个 201；另一个 4xx，指出是企业代码这一项；没有 5xx
+    - 用成功的那个账号登录: 成功
+  data:
+    - usercenter.uc_tenant 这个代码: {行数: 1}
+    - opscenter.ops_signup_record 这个代码: {行数: 1}

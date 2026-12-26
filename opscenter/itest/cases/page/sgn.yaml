@@ -1,0 +1,68 @@
+- id: SGN-P01
+  title: 自己注册一个企业
+  p: P0
+  kind: 正向
+  goal: 不找人就能注册好，并直接用起来
+  who: 丁注册人
+  given: 自助注册是开放的
+  steps:
+    - 在登录页点「注册新企业」，填企业名称和没用过的企业代码: 代码下面写可以使用
+    - 填姓名、账号，密码先填「abc」: 要求没满足的那几条不打勾，不能提交
+    - 填合格的密码，再输一次填得不一样: 提示两次输入不一致
+    - 全部填对，点「创建企业」: 显示注册成功、企业代码和账号
+    - 点「进入 Atlas」: 不用再登录，进入智能体平台
+    - 退出，用企业代码、账号、密码登录: 成功，不要求改密码
+    - 平台值班员看「自助注册」: 有这条记录，状态是已完成，有来源 IP
+  data:
+    - usercenter.uc_tenant 这个企业: {行数: 1, status: active, max_users: 和注册设置里的一样, expires_at: 按注册设置里的试用期}
+    - opscenter.ops_signup_record 这次注册: {行数: 1, ip: 有值, receipt_hash: 不是回执原文}
+    - opscenter.ops_tenant_operation 这次开通: {行数: 1, initiator: SIGNUP, status: DONE, params: 里面没有密码}
+    - usercenter.uc_user_credential 丁注册人: {must_change_password: false}
+- id: SGN-P02
+  title: 企业代码不能用
+  p: P0
+  kind: 反向
+  goal: 占用的、保留的代码提前说，不用等提交
+  who: 丁注册人
+  steps:
+    - 企业代码填一个已有的，移开光标: 提示已被占用，换一个
+    - 填「admin」: 提示是保留的，换一个
+    - 填「Xinghe」: 自动变成小写
+    - 代码填「admin」，其余填对，点「创建企业」: 没有注册成功，在企业代码这一项下面说明原因
+  data:
+    - opscenter.ops_signup_record 这段时间丁注册人的: {行数: 0}
+- id: SGN-P03
+  title: 关闭自助注册
+  p: P1
+  round: 3
+  hold: 关着的几分钟里，真的客户也注册不了
+  kind: 正向
+  goal: 不想开放时一键关掉，已经注册的企业照常用
+  who: 平台管理员操作，丁注册人注册
+  steps:
+    - 关掉「开放注册」，确认: 提示已关闭
+    - 打开登录页: 没有「注册新企业」
+    - 直接输入注册页的地址: 说明暂未开放，联系平台运营人员
+    - 之前自己注册的企业登录: 成功
+    - 重新打开: 登录页又有「注册新企业」
+  data:
+    - opscenter.ops_signup_settings 唯一一行: {行数: 1, enabled: true, version: 比之前多 2}
+    - opscenter.ops_audit 动作是 signup.settings 的: {行数: 2, result: OK}
+- id: SGN-P04
+  title: 改注册设置
+  p: P1
+  round: 3
+  hold: 改的是所有新注册企业的规则
+  kind: 正向
+  goal: 试用期、人数、上限改了以后只对新注册的生效
+  who: 平台管理员
+  given: 记下原来的设置
+  steps:
+    - 打开「注册设置」，试用期改成 7 天、人数上限改成 3、填一个服务条款链接，保存: 提示对新注册的企业生效
+    - 丁注册人打开注册页: 要勾选同意服务条款才能提交
+    - 丁注册人注册一个企业: 到期日期是 7 天后，人数上限是 3
+    - 两个窗口同时打开设置，先后保存: 后保存的提示已被其他人修改
+    - 改回原来的设置: 提示已保存
+  data:
+    - usercenter.uc_tenant 新注册的企业: {max_users: 3, expires_at: 7 天后}
+    - usercenter.uc_tenant 之前注册的企业: {expires_at: 和之前相同}

@@ -1,0 +1,43 @@
+- id: ACC-A01
+  title: 只读、读写和 Owner 的边界
+  p: P0
+  kind: 反向
+  goal: 页面上不能点的，直接调接口也不行
+  who: 甲只读、甲运维、甲开发
+  steps:
+    - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/account 甲只读: 403 INSTANCE_LEVEL_FORBIDDEN
+    - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/keys 甲只读: 403 INSTANCE_LEVEL_FORBIDDEN
+    - PUT /coderepo/v1/instances/{instance_uuid}/credential 甲运维: 403 INSTANCE_LEVEL_FORBIDDEN
+    - DELETE /coderepo/v1/instances/{instance_uuid} 甲运维: 403 INSTANCE_LEVEL_FORBIDDEN
+    - POST /coderepo/v1/instances 甲运维: 403 INSTANCE_LEVEL_FORBIDDEN
+    - GET /coderepo/v1/instances/{instance_uuid}/members 甲开发: 403 INSTANCE_LEVEL_FORBIDDEN
+    - POST /coderepo/v1/instances/{instance_uuid}/unmatched/{remote_user_id}/block 甲开发: 403 INSTANCE_LEVEL_FORBIDDEN
+  data:
+    - coderepo.cr_instance 测试实例: {行数: 1, health: ok}
+- id: ACC-A02
+  title: 别的企业的实例
+  p: P0
+  kind: 反向
+  goal: 知道编号也拿不到
+  who: 乙管理员
+  steps:
+    - GET /coderepo/v1/instances: 200，空的
+    - GET /coderepo/v1/instances/{instance_uuid}: 404 INSTANCE_NOT_FOUND
+    - GET /coderepo/v1/instances/{instance_uuid}/projects: 404 INSTANCE_NOT_FOUND
+    - GET /coderepo/v1/instances/{instance_uuid}/members: 不是 200，返回里没有甲企业的人
+    - DELETE /coderepo/v1/instances/{instance_uuid}: 不是 204
+    - POST /coderepo/v1/members/{uid}/offboard 甲企业的人: 200，空的，没有停任何账号
+  data:
+    - coderepo.cr_instance 测试实例: {行数: 1}
+    - coderepo.cr_account 测试实例: {行数: 不变}
+- id: ACC-A03
+  title: 从外面调内部接口
+  p: P0
+  kind: 反向
+  goal: 给智能体建账号、加公钥的内部接口，外面进不来
+  who: 甲管理员，经过网关
+  steps:
+    - 请求 /coderepo/internal/v1/instances: 404
+    - 请求 /coderepo/v1/../internal/v1/instances: 404
+    - 请求 /coderepo/ops/v1/configs: 404
+  data: 不写数据库

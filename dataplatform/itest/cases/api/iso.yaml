@@ -1,0 +1,27 @@
+- id: ISO-A01
+  title: 拿「平台数据」去读别的库
+  p: P0
+  kind: 反向
+  goal: 页面上选不到的表，直接调接口也读不到
+  who: 甲管理员
+  steps:
+    - GET /report/v1/connections/{conn_uuid}/tables: 200，只有自己企业发布库里的几张
+    - POST /report/v1/datasets 表名写成加工库的明细表: 404 TABLE_NOT_FOUND
+    - POST /report/v1/datasets 表名写成乙企业发布库里的表: 404 TABLE_NOT_FOUND
+    - PUT /report/v1/connections/{conn_uuid}: 403 CONNECTION_PROVIDED
+    - DELETE /report/v1/connections/{conn_uuid}: 403 CONNECTION_PROVIDED
+  data:
+    - report.rp_dataset 这几次新增的: {行数: 0}
+- id: ISO-A02
+  title: 绕开页面补数和重新执行
+  p: P0
+  kind: 反向
+  goal: 按钮是灰的不算数，服务端也要拦住
+  who: 平台值班员、甲管理员
+  steps:
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台值班员提交补数: 403 MODULE_FORBIDDEN
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台值班员重新执行一个任务: 403 MODULE_FORBIDDEN
+    - GET /opscenter/api/systems/{system}/proxy/{path} 甲管理员看批次: 403 NOT_OPERATOR
+    - DELETE /opscenter/api/systems/{system}/proxy/{path} 平台管理员删一个批次: 403 NOT_ALLOWED
+  data:
+    - dataplatform.dp_backfill 这段时间新增的: {行数: 0}

@@ -1,0 +1,59 @@
+- id: SUB-P01
+  title: 派一个任务并拿回结论
+  p: P0
+  kind: 正向
+  goal: 任务书送到，结论回来，过程能看到
+  who: 甲成员一
+  given: 主智能体配了一个协作智能体
+  model: 主智能体派任务「查合同」；子智能体回答「结论：没问题」；主智能体回答「查完了」
+  steps:
+    - 发一条消息: 出现子智能体的卡片，状态从运行中变成已完成
+    - 点开卡片: 能看到任务书和子智能体的过程
+    - 看最后: 主智能体回答「查完了」
+  upstream: 子智能体收到的是任务书，没有主对话的历史；主智能体第 2 次请求里有「结论：没问题」，只出现一次
+  data:
+    - agent.run 主的和子的: {行数: 2, status: succeeded, depth: 分别是 0 和 1}
+    - agent.run 子的: {parent_run_uuid: 主的, root_run_uuid: 主的}
+    - agent.thread 子智能体的会话: {行数: 1, parent_thread_uuid: 主会话, subagent_name: 协作智能体的名字}
+- id: SUB-P02
+  title: 同时派三个
+  p: P0
+  kind: 正向
+  goal: 三个结论各对各的，等齐了才继续
+  who: 甲成员一
+  model: 主智能体一次派三个任务；三个子智能体分别用 1、2、4 秒回答「一」「二」「三」；主智能体回答「齐了」
+  steps:
+    - 发一条消息: 同时出现三张卡片，先后完成
+    - 看最后: 三张都完成以后才出现「齐了」
+  upstream: 主智能体第 2 次请求里有三个结果，和三次派发一一对应
+  data:
+    - agent.run 子的: {行数: 3, status: succeeded, parent_run_uuid: 主的}
+    - agent.run 主的: {行数: 1, status: succeeded}
+- id: SUB-P03
+  title: 子智能体要批准
+  p: P0
+  kind: 正向
+  goal: 用户在主对话里就能看到并批准
+  who: 甲成员一
+  given: 执行前确认选手动，子智能体有文件工具
+  model: 主智能体派任务；子智能体写 a.txt，然后回答「写好了」；主智能体回答「完成」
+  steps:
+    - 发一条消息: 主对话里出现确认卡片，写明是哪个子智能体要做什么
+    - 点批准: 子智能体继续，主智能体最后回答「完成」
+  data:
+    - agent.approval 子的那一轮: {行数: 1, status: approved, decided_by_uuid: 甲成员一}
+    - agent.run 主的和子的: {status: succeeded}
+    - 工作空间: 有 a.txt
+- id: SUB-P04
+  title: 停止时一起停
+  p: P0
+  kind: 正向
+  goal: 停主智能体，正在跑的子智能体也停
+  who: 甲成员一
+  model: 主智能体派两个任务，子智能体每秒写一个字，共 300 字
+  steps:
+    - 看到两个子智能体在跑时点「停止」: 10 秒内主对话和两张卡片都变成已停止
+    - 过 10 秒再看: 没有新的内容冒出来
+  upstream: 停止以后，两个子智能体的连接都断开
+  data:
+    - agent.run 主的和子的: {行数: 3, status: cancelled}

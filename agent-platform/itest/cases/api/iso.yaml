@@ -1,0 +1,50 @@
+- id: ISO-A01
+  title: 用别的企业的编号访问
+  p: P0
+  kind: 反向
+  goal: 知道编号也读不到、改不了别的企业的东西
+  who: 乙管理员，东西都是甲企业的
+  given: 甲企业的智能体、会话、知识库、文档、模型、技能、MCP 服务各一个
+  steps:
+    - GET /atlas/v1/agents/{agent_id}: 404
+    - GET /atlas/v1/threads/{thread_id}/messages: 404
+    - GET /knowledge/v1/datasets/{dataset_id}: 404
+    - POST /knowledge/v1/datasets/{dataset_id}/hit-testing: 404
+    - GET /knowledge/v1/datasets/{dataset_id}/documents/{document_id}/file: 404
+    - GET /model/api/v1/models/{model_id}: 404
+    - GET /skill/api/v1/skills/{slug}: 404
+    - GET /mcp/api/v1/services/{name}: 404
+    - PATCH /atlas/v1/agents/{agent_id}: 404
+    - DELETE /knowledge/v1/datasets/{dataset_id}: 404
+    - 拿甲成员一的个人 Key，请求头里写乙企业: 仍然按甲企业处理
+  data:
+    - agent.agent 甲企业的那个: {行数: 1, tenant_uuid: 甲企业, status: enabled}
+    - knowledge.kb_dataset 甲企业的那个: {行数: 1, tenant_uuid: 甲企业}
+- id: ISO-A02
+  title: 列表和搜索里没有别的企业的
+  p: P0
+  kind: 反向
+  goal: 列表只有自己企业的
+  who: 乙管理员
+  given: 甲企业已经放了数据
+  steps:
+    - GET /atlas/v1/agents: 没有甲企业的
+    - GET /atlas/v1/directory/users: 没有甲企业的人
+    - GET /knowledge/v1/knowledge-sets: 没有甲企业的
+    - GET /model/api/v1/models: 只有乙企业自己的和平台市场的
+    - GET /model/api/v1/calls: 没有甲企业的调用
+    - GET /skill/api/v1/skills: 没有甲企业的
+    - GET /mcp/api/v1/services: 只有乙企业自己的和平台提供的
+  data: 只读，不改数据
+- id: ISO-A03
+  title: 平台管理员也看不到企业的内容
+  p: P0
+  kind: 反向
+  goal: 平台只管开通和配额，不能看企业的对话和资料
+  who: 平台管理员
+  steps:
+    - GET /atlas/v1/agents/{agent_id} 甲企业的: 404
+    - GET /atlas/v1/threads/{thread_id}/messages 甲企业的: 404
+    - GET /knowledge/v1/datasets/{dataset_id} 甲企业的: 404
+    - GET /opscenter/api/tenants/{tenant_id} 甲企业: 200，只有名称、状态、人数、用量，没有对话和文档内容
+  data: 只读，不改数据
