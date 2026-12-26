@@ -11,6 +11,7 @@ from atlas_agent.db.models import Message, Run, RunEvent, Thread
 from atlas_agent.db.session import fetch_one, get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.repositories.event_archive import EventArchive
+from atlas_agent.services.subagent import BatchClaims, SubAgentRejected
 from atlas_agent.settings import get_settings
 from httpx import ASGITransport
 from langchain_core.messages import AIMessageChunk
@@ -472,7 +473,17 @@ async def test_same_subagent_twice_in_one_turn_is_rejected(client_factory) -> No
         blob = json.dumps(
             [e.data for e in (await session.execute(stmt)).scalars()], ensure_ascii=False
         )
-    assert "串行" in blob and ("合并" in blob or "不同的子智能体" in blob), blob
+    assert "串行" in blob, blob
+
+
+def test_batch_claims_reject_the_same_subagent_until_released() -> None:
+    claims = BatchClaims()
+    claims.claim("coder")
+    claims.claim("researcher")
+    with pytest.raises(SubAgentRejected, match=r"串行.*合并成一次"):
+        claims.claim("coder")
+    claims.release("coder")
+    claims.claim("coder")
 
 
 async def test_different_subagents_in_one_turn_run_in_parallel(client_factory) -> None:
