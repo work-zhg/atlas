@@ -10,7 +10,7 @@ import fakeredis
 import mock_pg
 import pytest
 
-__all__ = ["DATABASE_URL", "REDIS_URL"]
+__all__ = ["DATABASE_URL", "REDIS_URL", "redis_keys", "redis_server"]
 
 DATABASE_URL = mock_pg.URL
 REDIS_URL = "redis://unit-test.invalid:6379/0"
@@ -27,6 +27,10 @@ _servers: dict[str, fakeredis.FakeServer] = {}
 
 def redis_server(url_or_host: str = "unit-test.invalid", port: int = 6379) -> fakeredis.FakeServer:
     return _servers.setdefault(f"{url_or_host}:{port}", fakeredis.FakeServer())
+
+
+def redis_keys() -> set[str]:
+    return {k.decode() for server in _servers.values() for db in server.dbs.values() for k in db}
 
 
 def _fake_redis_connections() -> None:

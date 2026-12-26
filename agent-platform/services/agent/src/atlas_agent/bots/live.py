@@ -14,7 +14,7 @@ _TTL_S = 86_400
 
 
 def _key(run_id: UUID) -> str:
-    return f"bot:live:{run_id}"
+    return f"atlas:bot:live:{run_id}"
 
 
 class LiveText:

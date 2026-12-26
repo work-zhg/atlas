@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator, Iterator
+from fnmatch import fnmatchcase
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+import yaml
 from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.redisx import get_redis_component
 from atlas_agent.settings import Settings, get_settings
@@ -118,6 +120,21 @@ def fake_user_center(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeUC]:
     yield fake
     snapshot_cache.clear()
     data_level_cache.clear()
+
+
+ACCOUNTS = yaml.safe_load(
+    (REPO_ROOT / "deploy/local/config/accounts.yaml").read_text(encoding="utf-8")
+)
+REDIS_KEYS = ACCOUNTS["services"]["agent"]["redis"]["keys"]
+
+
+@pytest.fixture(autouse=True)
+def _redis_keys_are_granted() -> Iterator[None]:
+    from unit_env import redis_keys
+
+    yield
+    denied = sorted(k for k in redis_keys() if not any(fnmatchcase(k, p) for p in REDIS_KEYS))
+    assert not denied, f"accounts.yaml 没给 Agent 的 Redis 账号这些键的权限：{denied}"
 
 
 LOCAL_KMS = LocalKms()
