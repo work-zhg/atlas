@@ -46,7 +46,7 @@ class DataExport:
         for bound, defn in await self._dashboards.bind_board(d, values, now):
             ws = wb.create_sheet(_sheet_name(bound.title or "图表", used))
             if defn is None:
-                ws.append(["用到的数据集已被删除"])
+                ws.append(["数据集已被删除"])
                 continue
             try:
                 result = await self._query.run(caller, bound.query, bound.conditions)
@@ -57,9 +57,9 @@ class DataExport:
             for row in result.rows:
                 ws.append(row)
             if result.truncated:
-                ws.append([f"只导出了前 {result.limit} 行"])
+                ws.append([f"仅导出前 {result.limit} 行"])
         if not d.charts:
-            wb.create_sheet("看板").append(["这个看板还没有图表"])
+            wb.create_sheet("看板").append(["暂无图表"])
         buf = io.BytesIO()
         wb.save(buf)
         return f"{d.name}.xlsx", buf.getvalue()

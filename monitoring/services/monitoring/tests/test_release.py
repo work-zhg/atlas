@@ -56,9 +56,7 @@ async def test_nothing_changes_when_the_check_fails(world: World) -> None:
 async def test_incomplete_drafts_are_refused(world: World) -> None:
     with pytest.raises(Invalid) as caught:
         await world.publish(definition(rules=[]))
-    assert caught.value.details["problems"] == [
-        {"field": "rules", "message": "至少要有一条告警规则"}
-    ]
+    assert caught.value.details["problems"] == [{"field": "rules", "message": "请添加触发条件"}]
 
 
 async def test_one_release_at_a_time(world: World) -> None:
@@ -176,7 +174,7 @@ async def test_promtool(tmp_path: object) -> None:
     await Promtool(str(tool)).check(yaml.safe_dump({"groups": []}))
     with pytest.raises(Invalid) as caught:
         await Promtool(str(tool)).check("bad")
-    assert caught.value.message == "规则检查没通过：规则文件: bad rule"
+    assert caught.value.message == "规则检查未通过：规则文件: bad rule"
     with pytest.raises(Unavailable):
         await Promtool(str(folder / "missing")).check("")
 

@@ -183,4 +183,4 @@ class Connection(TenantOwned, Timestamps, Base):
 
     def revoke(self) -> None:
         self.password_kms = None
-        self.status, self.status_reason = ConnStatus.REVOKED.value, "平台停用了这个分析库"
+        self.status, self.status_reason = ConnStatus.REVOKED.value, "数据源已被平台停用"

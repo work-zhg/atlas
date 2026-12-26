@@ -61,7 +61,7 @@ class OpsModule:
 
 class ModuleCatalog:
     def __init__(self, registry: SystemRegistry) -> None:
-        self._tenant = OpsModule(TENANT_MODULE, "租户运营")
+        self._tenant = OpsModule(TENANT_MODULE, "企业运营")
         self._systems = {
             e.code: OpsModule(e.module_code, f"{e.name}运营", e.code) for e in registry.all()
         }
@@ -120,7 +120,7 @@ class AccessPolicy:
         if principal.grants.level(module) < need:
             raise Forbidden(
                 "MODULE_FORBIDDEN",
-                f"你在「{module.name}」的权限不够（要{need.text}）",
+                f"需要「{module.name}」的{need.text}权限",
                 module=module.code,
                 need=need.name,
             )
@@ -138,7 +138,7 @@ def _error(fault: UserCenterFault) -> Exception:
 
 
 def _not_operator() -> Forbidden:
-    return Forbidden("NOT_OPERATOR", "你还没有开通运营中心（只有系统租户的人能用）")
+    return Forbidden("NOT_OPERATOR", "未开通运营中心，请联系平台管理员")
 
 
 class AuthzSnapshotClient:
@@ -208,7 +208,7 @@ class CatalogSync(Job):
     def spec(self) -> dict[str, Any]:
         return {
             "name": "运营中心",
-            "description": "管平台本身：租户的开通与关闭，各系统的运营。只能开给系统租户",
+            "description": "企业开通与关闭、各系统运营。仅平台企业可用",
             "icon": "🛠",
             "home_url": self.home_url,
             "system_only": True,

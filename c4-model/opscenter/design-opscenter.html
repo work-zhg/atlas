@@ -150,8 +150,8 @@
     <tbody>
       <tr><td>租户</td><td>租户列表、详情、操作进度</td><td>开通、停用、恢复租户；给租户开通或关闭应用；给新登记的系统补建；立即重试</td><td>关闭租户（删掉它在所有系统里的数据）；补发首个管理员的临时密码</td></tr>
       <tr><td>用户中心</td><td>应用目录</td><td>接入应用、启停；维护应用的操作码、菜单、数据编码、内置角色</td><td>轮换应用凭据（接入方会立刻断开）；删除应用</td></tr>
-      <tr><td>每个业务系统</td><td>份额与用量、系统参数、系统任务、运行资源</td><td>改份额和系统参数；修订、发布沙箱模板；上架、下架市场技能；改记忆作用域</td><td>目前没有</td></tr>
-      <tr><td>数据平台（OpsDataPlatform，上图没画）</td><td>批次、运行、失败原因、每张表更新到哪天；系统参数。只有行数和状态，看不到数据</td><td>重跑、补数据；改系统参数</td><td>目前没有</td></tr>
+      <tr><td>每个业务系统</td><td>配额与用量、系统参数、系统任务、运行资源</td><td>改配额和系统参数；修订、发布沙箱模板；上架、下架市场技能；改记忆作用域</td><td>目前没有</td></tr>
+      <tr><td>数据平台（OpsDataPlatform，上图没画）</td><td>批次、运行、失败原因、每张表更新到哪天；系统参数。只有行数和状态，看不到数据</td><td>重跑、补数；改系统参数</td><td>目前没有</td></tr>
     </tbody>
   </table>
   <ol class="steps">
@@ -259,10 +259,10 @@
       <tr><td>每个模块一个数据编码，授「全部」级别；级别决定能做什么</td><td>和 Atlas 按智能体授只读 / 读写 / Owner 同一套，模块就是运营中心的「数据」；同一个人在不同模块可以是不同级别，角色表达不了。</td><td><a href="code-access.html" target="_blank" rel="noopener">权限与审计</a></td></tr>
       <tr><td>不可恢复的操作要 Owner</td><td>关闭租户删掉它在所有系统里的数据，补发临时密码等于拿到一个租户的管理员，轮换凭据让接入方立刻断开；和 Atlas「只有 Owner 能删」一致，日常运营给读写就够。</td><td><a href="code-tenants.html" target="_blank" rel="noopener">租户</a></td></tr>
       <tr><td>角色只管跨模块的功能，现在只有 ops:audit</td><td>操作码只表达「能不能做某类事」；看审计不属于任何模块，审计员要看全部、却不该改任何东西。</td><td><a href="code-access.html" target="_blank" rel="noopener">权限与审计</a></td></tr>
-      <tr><td>模块 = 租户 + 每个登记的系统；数据编码写在系统登记里</td><td>运营按系统分工；新接入一个系统，在登记里写上编码，再给它建一个运营应用。</td><td><a href="code-gateway.html" target="_blank" rel="noopener">系统接入</a></td></tr>
+      <tr><td>模块 = 租户 + 每个登记的系统；数据编码写在系统登记里</td><td>运营按系统分工；新接入一个系统，在登记里写上编码，它的系统参数、系统任务就出现在运营中心里；有特有的页面再给它建站点。</td><td><a href="code-gateway.html" target="_blank" rel="noopener">系统接入</a></td></tr>
       <tr><td>运营中心自己的应用目录随代码同步进用户中心（和用户中心自己的目录一样，是例外）</td><td>第一个人登录之前目录里就得有它；模块来自系统登记，手工录入会对不上。只同步目录，授权始终由人在用户中心做。</td><td><a href="code-access.html" target="_blank" rel="noopener">权限与审计</a></td></tr>
       <tr><td>系统租户不能停用、关闭，也不能在运营中心开通</td><td>运营人员都靠它登录，停了就把自己锁在门外；它由用户中心的部署命令定。</td><td><a href="code-tenants.html" target="_blank" rel="noopener">租户</a></td></tr>
-      <tr><td>一个系统一个运营应用，代码归这个系统的团队；运营中心只留跨系统的事</td><td>各系统的页面都写在运营中心里，改一个市场页要动别人的应用、一起发版，这个应用也说不清归谁。判断放哪：只调一个系统的运营接口，归这个系统；要编排几个系统（开通、关闭租户），归运营中心。权限、签名、审计仍只在运营服务一处，页面不直连自己的后端。代价：每个系统多一个前端进程。</td><td><a href="container.html" target="_blank" rel="noopener">容器</a></td></tr>
+      <tr><td>页面的代码归各系统，菜单只有一份；系统参数、系统任务合在运营中心</td><td>各系统的页面都写在运营中心里，改一个市场页要动别人的应用、一起发版，这个应用也说不清归谁。判断放哪：只调一个系统的运营接口，归这个系统；要编排几个系统（开通、关闭租户），归运营中心。权限、签名、审计仍只在运营服务一处，页面不直连自己的后端。每个系统一套菜单、一个入口，用的人要先想清楚去哪个系统，所以菜单统一登记在共享包 ops-ui 里，各站点画出来是同一个运营中心；系统参数、系统任务每个系统都长得一样，合成两页，先选系统。代价：跨站点切菜单时整页加载。</td><td><a href="container.html" target="_blank" rel="noopener">容器</a></td></tr>
       <tr><td>运营中心挂在 Atlas 站点（/opscenter/、/opscenter-ui/），走 auth 路由；名字不叫 ops</td><td>网关对它没有特例；/ops/ 是网关的禁区段，叫 ops 会整个 404，运营中心自己的路径也不含 /ops/ 段。代价：和租户业务共用站点和登录态，有模块授权的人被盗号就能进运营中心，靠只授必要的模块、不可恢复的要 Owner 收窄。</td><td><a href="../apigateway/code-routing.html" target="_blank" rel="noopener">网关路由表</a></td></tr>
       <tr><td>授权按（用户，租户）缓存 30 秒</td><td>每个请求都问用户中心太慢；运营权限大，收回授权最长 30 秒生效，比 Atlas 的 5 分钟短。</td><td><a href="code-access.html" target="_blank" rel="noopener">权限与审计</a></td></tr>
     </tbody>
@@ -274,8 +274,8 @@
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="system-context.html" target="_blank" rel="noopener">运营中心 · 系统上下文</a></td><td>运营人员先在用户中心登录；运营中心读用户中心的授权，经运营接口连各系统。数据平台的运营应用见 <a href="../dataplatform/design-dataplatform.html" target="_blank" rel="noopener">数据平台设计</a>。</td></tr>
-      <tr><td><a href="container.html" target="_blank" rel="noopener">运营中心 · 容器</a></td><td>运营中心和各系统的运营应用都经 API 网关调运营服务；运营库只剩审计和租户操作进度。</td></tr>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">运营中心 · 系统上下文</a></td><td>运营人员先在用户中心登录；运营中心读用户中心的授权，经运营接口连各系统。数据平台的页面见 <a href="../dataplatform/design-dataplatform.html" target="_blank" rel="noopener">数据平台设计</a>。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">运营中心 · 容器</a></td><td>运营中心和各系统的运营页面都经 API 网关调运营服务；运营库只剩审计和租户操作进度。</td></tr>
       <tr><td><a href="component-server.html" target="_blank" rel="noopener">运营服务 · 组件</a></td><td>五个组件：权限与审计、租户、应用目录、系统模块、系统接入。</td></tr>
     </tbody>
   </table>
@@ -300,7 +300,7 @@
   <table>
     <thead><tr><th style="width: 28%">设计</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="design-tenant-isolation.html" target="_blank" rel="noopener">多租户隔离设计</a></td><td>运营中心只经运营接口做事、租户操作怎么拆步骤、份额怎么分。</td></tr>
+      <tr><td><a href="design-tenant-isolation.html" target="_blank" rel="noopener">多租户隔离设计</a></td><td>运营中心只经运营接口做事、租户操作怎么拆步骤、配额怎么分。</td></tr>
       <tr><td><a href="design-tenant-signup.html" target="_blank" rel="noopener">自助注册设计</a></td><td>来访者在统一登录页自己开通企业：运营中心唯一不用登录的一组接口、注册方案、首个管理员的权限。</td></tr>
       <tr><td><a href="design-tenant-setup.html" target="_blank" rel="noopener">新租户初始化设计</a></td><td>开通时各系统按初始化项准备默认配置（默认模型，Atlas 的技能、MCP 服务、通用助手）：开关、依赖顺序、跳过与补做。</td></tr>
       <tr><td><a href="../apigateway/design-api-gateway.html" target="_blank" rel="noopener">API 网关设计</a></td><td>访问 JWT 怎么验、禁区段、运营中心的两条路由。</td></tr>

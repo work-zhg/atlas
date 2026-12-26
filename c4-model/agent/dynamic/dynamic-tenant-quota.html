@@ -35,8 +35,8 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：Agent 平台 - run 按租户份额排队",
-  "description": "星河科技的份额是同时 20 个 run，已经在跑 20 个：新 run 先排队，不算失败；有 run 结束、空出位置后，兜底任务把它接走。认领 run 的细节同 executor/design-run-dispatch.html。整体设计见 ../../opscenter/design-tenant-isolation.html",
+  "title": "动态图：Agent 平台 - run 按租户配额排队",
+  "description": "星河科技的配额是同时 20 个 run，已经在跑 20 个：新 run 先排队，不算失败；有 run 结束、空出位置后，兜底任务把它接走。认领 run 的细节同 executor/design-run-dispatch.html。整体设计见 ../../opscenter/design-tenant-isolation.html",
   "boundaries": [
     {
       "id": "platform",
@@ -137,7 +137,7 @@
     {
       "from": "capacity",
       "to": "db",
-      "description": "锁住星河科技的份额行，数在跑的 run",
+      "description": "锁住星河科技的配额行，数在跑的 run",
       "technology": "SQL/TCP",
       "details": {
         "example": "SELECT … FROM tenant_capacity WHERE tenant_uuid = :t FOR UPDATE;\nSELECT count(*) FROM run\n WHERE tenant_uuid = :t AND lease_owner IS NOT NULL;   -- 挂起、排队的不算"
@@ -190,7 +190,7 @@
     {
       "from": "capacity",
       "to": "db",
-      "description": "锁份额行，数在跑的 run：19 / 20",
+      "description": "锁配额行，数在跑的 run：19 / 20",
       "technology": "SQL/TCP"
     },
     {

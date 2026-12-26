@@ -39,7 +39,7 @@ kubectl -n atlas-system logs -l app=atlas-<服务> --previous     # 上一次是
 |---|---|---|
 | `INTERNAL`（500） | 代码出错 | 按编号看 `exc` |
 | `DB_BUSY`（503） | 数据库连接占满，等了还没等到 | 指标 `http_requests_in_progress` 是不是突然涨了；有没有慢查询；连接池大小在启动配置 `db_pool_size` |
-| `DEPENDENCY_UNAVAILABLE`（502、503） | 它调的服务连不上 | 日志里有对方的地址。地址是系统参数，在它的运营应用里看 |
+| `DEPENDENCY_UNAVAILABLE`（502、503） | 它调的服务连不上 | 日志里有对方的地址。地址是系统参数，在运营中心「系统参数」里选这个系统查看 |
 | 名字以 `_UNAVAILABLE`、`_UNREACHABLE` 结尾的 | 同上，前半截就是哪个服务 | 去看那个服务 |
 | 突然大片 401、403 | 用户中心，或者网关验登录 | 先看 [用户中心](../../usercenter/services/usercenter/README.md) |
 
@@ -62,8 +62,8 @@ kubectl -n atlas-system port-forward deploy/atlas-<服务> 9464 && curl -s local
 
 ## 5. 最近改了什么
 
-- **系统参数**：运营应用「系统参数」有每次修改的记录，能回滚。改了几秒生效，标了「重启生效」的要等重启。
-- **定时任务**：运营应用「系统任务」看每个实例上次什么时候跑的、报了什么错。
+- **系统参数**：运营中心「系统 → 系统参数」有每次修改的记录，能回滚。改了几秒生效，标了「重启生效」的要等重启。
+- **定时任务**：运营中心「系统 → 系统任务」看每个实例上次什么时候跑的、报了什么错。
 - **发布**：`uv run --script scripts/release.py rollback <服务>` 退回上一版；数据库不往回退（[release.md](release.md)）。
 
 重启之前先把日志存下来：Pod 换掉以后，旧日志就没了。

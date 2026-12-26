@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：报表平台 - 打开看板取一张图的数",
-  "description": "管理层的李娜打开「人力成本月报」，时间筛选是默认的「今年」；看板上 5 张图各发一次取数，这里画其中「月度人力成本（按部门）」一张。人力成本是私有数据集，李娜经角色「管理层」有数据权限。顺序：先核对企业、进入企业作用域，再问权限、核对字段、查缓存，最后才碰分析库（设计稿图 5）。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
+  "description": "管理层的李娜打开「人力成本月报」，时间筛选是默认的「今年」；看板上 5 张图各发一次取数，这里画其中「月度人力成本（按部门）」一张。人力成本是私有数据集，李娜经角色「管理层」有数据权限。顺序：先核对企业、进入企业作用域，再问权限、核对字段、查缓存，最后才碰数据源（设计稿图 5）。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
   "boundaries": [
     {
       "id": "rp",
@@ -103,7 +103,7 @@
     {
       "id": "conns",
       "kind": "component",
-      "name": "分析库",
+      "name": "数据源",
       "technology": "asyncpg / aiomysql + atlas_kmsclient",
       "in": "srv"
     },
@@ -130,9 +130,9 @@
     {
       "id": "dw",
       "kind": "system",
-      "name": "经营分析库（PostgreSQL）",
+      "name": "经营数据源（PostgreSQL）",
       "color": "#6d4c41",
-      "tag": "分析库"
+      "tag": "数据源"
     }
   ],
   "messages": [
@@ -180,7 +180,7 @@
       "description": "GET 授权快照（这个人 30 秒内第一次）",
       "technology": "JSON/HTTP（开放接口）",
       "details": {
-        "note": "快照里这个人所属的企业必须和 X-Tenant-Id 一致，否则 401；企业没开通报表平台、或这个人没访问权，快照里没有这个应用，403。核对过才进入企业作用域，之后看板、数据集、分析库的查询都自动加上企业条件。授给角色「管理层」的数据权限由用户中心展开，报表平台只认结果。",
+        "note": "快照里这个人所属的企业必须和 X-Tenant-Id 一致，否则 401；企业没开通报表平台、或这个人没访问权，快照里没有这个应用，403。核对过才进入企业作用域，之后看板、数据集、数据源的查询都自动加上企业条件。授给角色「管理层」的数据权限由用户中心展开，报表平台只认结果。",
         "example": "{\n  \"tenant_id\": \"<北辰制造 tenant_uuid>\",\n  \"apps\": [\"report\", \"…\"],\n  \"operations\": [\"report:manage\"],\n  \"data\": { \"ReportDataset\": { \"all\": false,\n    \"ids\": [\"<人力成本 dataset_uuid>\", \"…\"] } }\n}"
       }
     },
@@ -258,7 +258,7 @@
     {
       "from": "query",
       "to": "conns",
-      "description": "⑤ run(经营分析库, sql, params, max_rows=1001)"
+      "description": "⑤ run(经营数据源, sql, params, max_rows=1001)"
     },
     {
       "from": "conns",
@@ -281,7 +281,7 @@
       "description": "只读事务里执行（新连接先查 IP，再用这个 IP 连）",
       "technology": "PostgreSQL 协议",
       "details": {
-        "note": "超时由库自己的 statement_timeout 停下；连不上回 Unreachable，图上显示「分析库『经营分析库』连不上」，看板其他部分照常。"
+        "note": "超时由库自己的 statement_timeout 停下；连不上回 Unreachable，图上显示「数据源『经营数据源』连不上」，看板其他部分照常。"
       }
     },
     {

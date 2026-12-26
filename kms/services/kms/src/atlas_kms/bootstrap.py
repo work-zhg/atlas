@@ -27,16 +27,16 @@ def parse_manifest(text: str) -> list[dict[str, Any]]:
     except json.JSONDecodeError as exc:
         raise Invalid("BAD_MANIFEST", f"清单不是 JSON：{exc}") from exc
     if not isinstance(data, list):
-        raise Invalid("BAD_MANIFEST", "清单要是一个数组")
+        raise Invalid("BAD_MANIFEST", "清单必须是数组")
     out = []
     for i, item in enumerate(data):
         if not isinstance(item, dict) or not item.get("code"):
-            raise Invalid("BAD_MANIFEST", f"第 {i + 1} 项要有 code")
+            raise Invalid("BAD_MANIFEST", f"第 {i + 1} 项缺少 code")
         callers = item.get("callers") or {}
         try:
             parsed = {str(c): [Operation(o) for o in ops] for c, ops in callers.items()}
         except (ValueError, AttributeError, TypeError) as exc:
-            raise Invalid("BAD_MANIFEST", f"{item['code']} 的调用方写得不对：{exc}") from exc
+            raise Invalid("BAD_MANIFEST", f"{item['code']} 的授权应用格式错误：{exc}") from exc
         out.append(
             {
                 "code": str(item["code"]),
@@ -60,7 +60,7 @@ async def bootstrap(kms: Kms, manifest: list[dict[str, Any]]) -> BootstrapReport
             key = await kms.keys(s).by_code(item["code"])
             if key is None:
                 if not any(item["callers"].values()):
-                    raise Invalid("NO_CALLERS", f"{item['code']}：至少写一个调用方")
+                    raise Invalid("NO_CALLERS", f"{item['code']}：请至少授权一个应用")
                 now = utcnow()
                 key = await kms.lifecycle(s).create(item["code"], item["purpose"], None, now)
                 added, _ = await grants.replace(key.key_uuid, item["callers"], None)

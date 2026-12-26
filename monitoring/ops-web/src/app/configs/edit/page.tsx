@@ -1,18 +1,20 @@
 "use client";
 
-import { ErrorBox, PageHead, errorText } from "@atlas/ui";
-import { App, Button, Card, ConfigProvider, Input, Skeleton } from "antd";
+import { ErrorBox, errorText, PageHead, RowActions } from "@atlas/ui";
+import { App, Button, Card, Form, Input, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import styles from "@/components/edit.module.css";
-import { blank, filled, problemAt, type Draft } from "@/components/form";
-import { MetricForm, Wrong } from "@/components/MetricForm";
-import { PreviewPanel } from "@/components/PreviewPanel";
+import { blank, type Draft, filled, newRoute, newRule, problemAt } from "@/components/form";
+import { Add, MetricForm } from "@/components/MetricForm";
+import { PreviewDrawer } from "@/components/PreviewDrawer";
 import { RouteForm } from "@/components/RouteForm";
 import { RuleForm } from "@/components/RuleForm";
 import { StateTags } from "@/components/tags";
-import { ADMIN_TIP, useAct, useConfig, useConfigs, useMonitoring, type AlertConfig, type Preview, type Problem } from "@/lib/monitoring";
+import { VersionsDrawer } from "@/components/VersionsDrawer";
+import { monitoring, useCan } from "@/lib/api";
+import { type AlertConfig, type Preview, type Problem, useAct, useConfig, useConfigs } from "@/lib/monitoring";
 
 export default function Page() {
   return (
@@ -25,7 +27,7 @@ export default function Page() {
 function EditPage() {
   const id = useSearchParams().get("id");
   const config = useConfig(id);
-  const list = useConfigs("", 1);
+  const list = useConfigs("", 1, !id);
   const q = id ? config : list;
   if (q.isLoadingError) return <ErrorBox error={q.error} onRetry={() => void q.refetch()} />;
   if (id ? !config.data : !list.data) return <Skeleton active />;
@@ -40,7 +42,7 @@ function problemsOf(e: unknown): Problem[] {
 
 function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfig | undefined; sqlOpen: boolean }) {
   const router = useRouter();
-  const { api, owner } = useMonitoring();
+  const can = useCan();
   const { modal, message } = App.useApp();
   const act = useAct();
   const [draft, setDraft] = useState<Draft>(() => {
@@ -53,6 +55,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
   const [failed, setFailed] = useState<unknown>(null);
   const [own, setOwn] = useState(id);
   const [busy, setBusy] = useState<"preview" | "save" | "publish" | null>(null);
+  const [panel, setPanel] = useState<"preview" | "versions" | null>(null);
 
   const change = (part: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...part }));
@@ -68,10 +71,11 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
   }, [touched]);
 
   const preview = async () => {
+    setPanel("preview");
     setBusy("preview");
     setFailed(null);
     try {
-      const found = await api!.post("/monitoring/preview", { definition: draft, backtest: draft.source === "promql" });
+      const found = await monitoring.post("/monitoring/preview", { definition: draft, backtest: draft.source === "promql" });
       setResult(found);
       setProblems(found.problems);
     } catch (e) {
@@ -84,10 +88,10 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
 
   const store = async (): Promise<string> => {
     if (own) {
-      await api!.put(`/monitoring/configs/${own}`, draft);
+      await monitoring.put(`/monitoring/configs/${own}`, draft);
       return own;
     }
-    const { config_uuid } = await api!.post("/monitoring/configs", draft);
+    const { config_uuid } = await monitoring.post("/monitoring/configs", draft);
     setOwn(config_uuid);
     return config_uuid;
   };
@@ -97,7 +101,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     let saved = "";
     const ok = await act(async () => {
       saved = await store();
-    }, "已存成草稿，发布以后才生效");
+    }, "草稿已保存");
     setBusy(null);
     if (!ok) return;
     setTouched(false);
@@ -109,8 +113,8 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     try {
       const saved = await store();
       setTouched(false);
-      await api!.post(`/monitoring/configs/${saved}/publish`);
-      message.success("正在生效，一般一两分钟");
+      await monitoring.post(`/monitoring/configs/${saved}/publish`);
+      message.success("已发布，预计 1～2 分钟生效");
       await act(async () => {});
       router.push("/configs");
     } catch (e) {
@@ -123,12 +127,12 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
 
   const discard = () =>
     modal.confirm({
-      title: "放弃没发布的修改？",
-      content: "回到正在用的那一版。",
+      title: "放弃未发布的修改？",
+      content: "修改将被删除，已发布的版本不受影响。",
       okText: "放弃修改",
       okButtonProps: { danger: true },
       onOk: async () => {
-        if (await act((a) => a.del(`/monitoring/configs/${id!}/draft`), "已放弃")) {
+        if (await act(() => monitoring.del(`/monitoring/configs/${id!}/draft`), "已放弃修改")) {
           setTouched(false);
           router.push("/configs");
         }
@@ -136,70 +140,53 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
     });
 
   const publishable = touched || !config?.live || !!config.draft;
+  const nameProblem = problemAt(problems, "name");
   return (
     <>
       <PageHead
         back="/configs"
-        title={config ? config.name : "新建告警"}
+        title={config ? config.name : "新建规则"}
         tags={config && <StateTags row={{ state: config.state, release: config.release, dirty: !!config.draft }} />}
-        sub={owner ? "改完先试运行，再发布。没发布之前，正在用的那一版不变" : ADMIN_TIP}
         extra={
-          owner && (
-            <>
-              {config?.live && config.draft && <Button onClick={discard}>放弃修改</Button>}
-              <Button loading={busy === "save"} disabled={!!busy || !touched} onClick={() => void save()}>
-                存草稿
-              </Button>
-              <Button type="primary" loading={busy === "publish"} disabled={!!busy || !publishable} title={publishable ? undefined : "没有要发布的修改"} onClick={() => void publish()}>
-                发布
-              </Button>
-            </>
-          )
+          <>
+            <Button disabled={!can.own || !!busy || !draft.query.trim()} title={can.ownHint} loading={busy === "preview"} onClick={() => void preview()}>
+              试运行
+            </Button>
+            <Button disabled={!can.own || !!busy || !touched} title={can.ownHint} loading={busy === "save"} onClick={() => void save()}>
+              保存草稿
+            </Button>
+            <Button type="primary" disabled={!can.own || !!busy || !publishable} title={can.ownHint} loading={busy === "publish"} onClick={() => void publish()}>
+              发布
+            </Button>
+            {config && config.state !== "draft" && (
+              <RowActions
+                items={[
+                  { key: "versions", label: "版本记录", onClick: () => setPanel("versions") },
+                  !!config.live && !!config.draft && { key: "discard", label: "放弃修改", danger: true, disabled: !can.own, hint: can.ownHint, onClick: discard },
+                ]}
+              />
+            )}
+          </>
         }
       />
-      <div className={styles.grid}>
-        <ConfigProvider componentDisabled={!owner}>
-          <div className={styles.sections}>
-            <Card size="small">
-              <Input
-                aria-label="名称"
-                size="large"
-                value={draft.name}
-                maxLength={60}
-                status={problemAt(problems, "name") ? "error" : undefined}
-                placeholder="名称，如 企业本月模型费用偏高"
-                onChange={(e) => change({ name: e.target.value })}
-              />
-              <Wrong>{problemAt(problems, "name")}</Wrong>
-            </Card>
-            <Card size="small" title="查什么数">
-              <MetricForm draft={draft} change={change} sqlOpen={sqlOpen} result={result} problems={problems} />
-            </Card>
-            <Card size="small" title="多少算超">
-              <RuleForm draft={draft} change={change} result={result} problems={problems} />
-              <Wrong>{problemAt(problems, "rules")}</Wrong>
-            </Card>
-            <Card size="small" title="通知谁">
-              <RouteForm draft={draft} change={change} problems={problems} />
-            </Card>
-          </div>
-        </ConfigProvider>
-        {owner && (
-          <div className={styles.side}>
-            <Card
-              size="small"
-              title="试运行"
-              extra={
-                <Button size="small" loading={busy === "preview"} disabled={!!busy || !draft.query.trim()} onClick={() => void preview()}>
-                  试运行
-                </Button>
-              }
-            >
-              <PreviewPanel result={result} error={failed} onRetry={() => void preview()} />
-            </Card>
-          </div>
-        )}
-      </div>
+      <Form component={false} layout="vertical" disabled={!can.own}>
+        <div className={styles.sections}>
+          <Card title="数据查询">
+            <Form.Item label="规则名称" required validateStatus={nameProblem ? "error" : undefined} help={nameProblem || undefined}>
+              <Input aria-label="规则名称" value={draft.name} maxLength={60} placeholder="例如：企业本月模型费用超限" onChange={(e) => change({ name: e.target.value })} />
+            </Form.Item>
+            <MetricForm draft={draft} change={change} sqlOpen={sqlOpen} result={result} problems={problems} />
+          </Card>
+          <Card title="触发条件" extra={<Add onClick={() => change({ rules: [...draft.rules, newRule()] })}>添加条件</Add>}>
+            <RuleForm draft={draft} change={change} problems={problems} />
+          </Card>
+          <Card title="通知策略" extra={<Add onClick={() => change({ routes: [...draft.routes, newRoute()] })}>添加接收对象</Add>}>
+            <RouteForm draft={draft} change={change} problems={problems} />
+          </Card>
+        </div>
+      </Form>
+      {panel === "preview" && <PreviewDrawer draft={draft} busy={busy === "preview"} result={result} error={failed} onRetry={() => void preview()} onClose={() => setPanel(null)} />}
+      {panel === "versions" && config && <VersionsDrawer config={config} onClose={() => setPanel(null)} />}
     </>
   );
 }

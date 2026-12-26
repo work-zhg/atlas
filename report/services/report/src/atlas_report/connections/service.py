@@ -61,7 +61,7 @@ class ConnectionDraft:
         if not self.needs_password:
             return None
         if self.password is None:
-            raise Invalid("PASSWORD_REQUIRED", "要填密码")
+            raise Invalid("PASSWORD_REQUIRED", "请输入密码")
         return self.password
 
     def spec(self) -> ConnectionSpec:
@@ -112,7 +112,7 @@ class ConnectionService:
     async def get(self, conn_uuid: UUID, *, lock: str | None = None) -> Connection:
         conn = await self.repo.get(conn_uuid, lock=lock)
         if conn is None:
-            raise NotFound("CONNECTION_NOT_FOUND", "分析库不存在或已被删除")
+            raise NotFound("CONNECTION_NOT_FOUND", "数据源不存在或已被删除")
         return conn
 
     async def tables(self, conn_uuid: UUID) -> builtins.list[TableInfo]:
@@ -150,13 +150,15 @@ class ConnectionService:
     def _require_sql(conn: Connection) -> None:
         if not conn.sql:
             raise Invalid(
-                "CONNECTION_KIND_MISMATCH", f"「{conn.name}」是指标库，没有表；数据集从 PromQL 建"
+                "CONNECTION_KIND_MISMATCH",
+                f"「{conn.name}」为 Prometheus 数据源，请使用 PromQL 新建数据集",
             )
 
     async def sample(self, conn: Connection, promql: str) -> builtins.list[Series]:
         if conn.sql:
             raise Invalid(
-                "CONNECTION_KIND_MISMATCH", f"「{conn.name}」不是指标库，数据集从它的表建"
+                "CONNECTION_KIND_MISMATCH",
+                f"「{conn.name}」不是 Prometheus 数据源，请选择数据表新建数据集",
             )
 
         async def fetch(session: PromSession, timeout_s: int) -> builtins.list[Series]:
@@ -172,7 +174,7 @@ class ConnectionService:
         if draft is not None:
             self._editable(conn)
         if conn.revoked:
-            raise Conflict("CONNECTION_REVOKED", f"平台停用了「{conn.name}」，不能测试")
+            raise Conflict("CONNECTION_REVOKED", f"「{conn.name}」已被平台停用，无法测试")
         spec = draft.spec() if draft else conn.spec()
         if conn.password_kms is None or (
             draft is not None and (draft.password is not None or not draft.needs_password)
@@ -182,7 +184,7 @@ class ConnectionService:
             password = await self._decrypt(conn.password_kms)
         report = await self._test(spec, password, trusted=conn.provided)
         if conn.provided and not report.ok:
-            report = replace(report, message="暂时连不上，平台恢复后会自动好")
+            report = replace(report, message="暂时无法连接，平台恢复后自动可用")
         if draft is None:
             await self._record(conn, report)
         return report
@@ -235,7 +237,7 @@ class ConnectionService:
         conn = await self.get(conn_uuid)
         self._editable(conn)
         if conn.row_version != expected_version:
-            raise Conflict("VERSION_CONFLICT", "这个分析库刚被别人改过，请刷新后再改")
+            raise Conflict("VERSION_CONFLICT", "数据源已被其他人修改，请刷新后重试")
         if draft.name.strip() != conn.name:
             await self._unique_name(draft.name)
         spec = draft.spec()
@@ -263,7 +265,7 @@ class ConnectionService:
         if used:
             raise Conflict(
                 "CONNECTION_IN_USE",
-                f"还有 {used} 个数据集建在「{conn.name}」上，先删掉这些数据集才能删分析库",
+                f"「{conn.name}」正被 {used} 个数据集使用，无法删除",
                 datasets=used,
             )
         await self.repo.delete(conn)
@@ -290,7 +292,7 @@ class ConnectionService:
             await self.repo.save()
         except IntegrityError as exc:
             raise Conflict(
-                "CONNECTION_REGISTERING", "同一个连接正在登记，或者名字和别的平台连接重了"
+                "CONNECTION_REGISTERING", "连接正在登记，或名称与其他平台连接重复"
             ) from exc
         self.runner.forget_schema(conn.conn_uuid)
         return conn
@@ -306,9 +308,7 @@ class ConnectionService:
     @staticmethod
     def _editable(conn: Connection) -> None:
         if conn.provided:
-            raise Forbidden(
-                "CONNECTION_PROVIDED", f"「{conn.name}」由平台提供，不能修改，也不能删除"
-            )
+            raise Forbidden("CONNECTION_PROVIDED", f"「{conn.name}」由平台提供，不能修改或删除")
 
     async def mark_failure(self, conn: Connection, status: ConnStatus, reason: str) -> None:
         await self.session.execute(
@@ -343,9 +343,9 @@ class ConnectionService:
 
     async def _unique_name(self, name: str) -> None:
         if not name.strip():
-            raise Invalid("NAME_REQUIRED", "要填名称")
+            raise Invalid("NAME_REQUIRED", "请输入名称")
         if await self.repo.by_name(name.strip()) is not None:
-            raise Conflict("NAME_TAKEN", f"已经有叫「{name.strip()}」的分析库了")
+            raise Conflict("NAME_TAKEN", f"数据源「{name.strip()}」已存在")
 
     def _mark(self, conn: Connection, report: TestReport) -> None:
         if report.ok:
@@ -367,13 +367,13 @@ class ConnectionService:
         try:
             return await self._kms.encrypt(self._kms_key, password)
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后再保存") from exc
+            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后重试") from exc
 
     async def _decrypt(self, ciphertext: str) -> str:
         try:
             return (await self._kms.decrypt(ciphertext)).get_secret_value()
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后再试") from exc
+            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后重试") from exc
 
 
 def _plain(password: SecretStr | None) -> str:

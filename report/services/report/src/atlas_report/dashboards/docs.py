@@ -24,7 +24,7 @@ class ChartDoc(BaseModel):
     @classmethod
     def _type(cls, v: dict[str, Any]) -> dict[str, Any]:
         if v.get("type") not in CHART_TYPES:
-            raise ValueError(f"图表形式只能是：{'、'.join(sorted(CHART_TYPES))}")
+            raise ValueError(f"不支持的图表类型，可选：{'、'.join(sorted(CHART_TYPES))}")
         return v
 
 

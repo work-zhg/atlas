@@ -264,7 +264,7 @@ async def test_recount_reruns_when_rows_arrived_later(world: World) -> None:
     assert st["ods_model_call"] is RunStatus.WAITING
     assert st["dws_model_usage_day"] is RunStatus.WAITING
     assert st["ods_user"] is RunStatus.SUCCEEDED, "不相干的不动"
-    assert "从 1 行变成 2 行" in (await _alerts(world))[0][1]
+    assert "由 1 行变为 2 行" in (await _alerts(world))[0][1]
 
 
 async def test_recount_ignores_closed_tenants_and_shrinking(world: World) -> None:

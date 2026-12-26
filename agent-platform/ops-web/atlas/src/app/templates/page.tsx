@@ -1,64 +1,65 @@
 "use client";
 
-import { DataTable, ErrorBox, errorText, Icon, PageHead } from "@atlas/ui";
+import { dateTime, NO_WRITE, useAccess } from "@atlas/ops-ui";
+import { DataTable, ErrorBox, errorText, FormDrawer, Icon, NameCell, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Drawer, Empty, Form, Input, Space, Tag, Tooltip } from "antd";
+import { Alert, App, Button, Form, Input, Skeleton, Tag } from "antd";
 import { useState } from "react";
 
-import { dateTime, OBSERVER_TIP, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
-
-import { agentOps } from "@/lib/api";
+import { agent, SYSTEM } from "@/lib/api";
 import type { SandboxTemplate } from "@/lib/types";
 
-export default function TemplatesPage() {
-  const { data: systems } = useSystems();
-  const env = withCapability(systems, "runtime_env")[0];
-  if (systems && !env)
-    return (
-      <>
-        <PageHead title="沙箱模板" />
-        <Empty description="没有登记提供运行环境的系统" />
-      </>
-    );
-  return env ? <Templates code={env.code} /> : null;
-}
+type Shown = SandboxTemplate & { drifted?: boolean | null };
 
-function VersionTags({ t }: { t: SandboxTemplate & { drifted?: boolean | null } }) {
+const pending = (t: SandboxTemplate) => t.published_version !== t.version;
+
+function VersionTags({ t }: { t: Shown }) {
   return (
-    <>
-      {t.published_version === null ? (
-        <Tag>没发布过</Tag>
-      ) : t.published_version === t.version ? (
-        <Tag color="success">已发布</Tag>
-      ) : (
-        <Tag color="warning">已发布 v{t.published_version}，有新修订</Tag>
-      )}
-      {t.drifted && (
-        <Tag color="error" title="集群里的和已发布的对不上">
-          被手工改过
-        </Tag>
-      )}
-    </>
+    <span className="ops-tags">
+      {t.published_version === null ? <Tag>未发布</Tag> : <Tag color="success">v{t.published_version}</Tag>}
+      {t.published_version !== null && pending(t) && <Tag color="warning">v{t.version} 待发布</Tag>}
+      {t.drifted && <Tag color="error">配置不一致</Tag>}
+    </span>
   );
 }
 
-function Templates({ code }: { code: string }) {
-  const ops = agentOps(code);
+function usePublish() {
+  const qc = useQueryClient();
+  const { message, modal } = App.useApp();
+  return (t: SandboxTemplate) =>
+    modal.confirm({
+      title: `发布「${t.code}」v${t.version}？`,
+      content: "发布后，新建的沙箱将使用该版本。",
+      okText: "发布",
+      onOk: async () => {
+        try {
+          await agent.post(`/sandbox-templates/${t.code}/publish`);
+          message.success(`已发布 v${t.version}`);
+        } catch (e) {
+          message.error(errorText(e));
+        }
+        await Promise.all([qc.invalidateQueries({ queryKey: ["templates"] }), qc.invalidateQueries({ queryKey: ["template", t.code] })]);
+      },
+    });
+}
+
+export default function TemplatesPage() {
   const acc = useAccess();
-  const admin = acc.write(acc.moduleOf(code));
-  const q = useQuery({ queryKey: ["templates", code], queryFn: () => ops.get("/sandbox-templates") });
-  const [open, setOpen] = useState<string | "new" | null>(null);
+  const admin = acc.write(acc.moduleOf(SYSTEM));
+  const hint = admin ? undefined : NO_WRITE;
+  const q = useQuery({ queryKey: ["templates"], queryFn: () => agent.get("/sandbox-templates") });
+  const publish = usePublish();
+  const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+
   return (
     <>
       <PageHead
         title="沙箱模板"
-        sub="智能体的沙箱按模板创建，所有企业共用。改了先存成新修订，发布后新建的沙箱才用它"
         extra={
-          <Tooltip title={admin ? undefined : OBSERVER_TIP}>
-            <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} onClick={() => setOpen("new")}>
-              新建模板
-            </Button>
-          </Tooltip>
+          <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} title={hint} onClick={() => setCreating(true)}>
+            新建模板
+          </Button>
         }
       />
       <DataTable<SandboxTemplate>
@@ -66,156 +67,154 @@ function Templates({ code }: { code: string }) {
         onRetry={() => void q.refetch()}
         rowKey="code"
         loading={q.isLoading}
-        dataSource={q.data ?? []}
+        dataSource={q.data}
+        empty="暂无模板"
         onOpen={(t) => setOpen(t.code)}
         columns={[
+          { title: "模板", minWidth: 240, render: (_, t) => <NameCell name={t.description || t.code} sub={t.description ? t.code : undefined} mono /> },
+          { title: "线上版本", width: 240, render: (_, t) => <VersionTags t={t} /> },
+          { title: "发布时间", width: 180, render: (_, t) => dateTime(t.published_at) },
           {
-            title: "模板",
+            title: "操作",
+            width: 130,
             render: (_, t) => (
-              <div>
-                <b className="ops-mono">{t.code}</b>
-                <div className="ops-sub">{t.description || "没有说明"}</div>
-              </div>
+              <RowActions
+                items={[
+                  { key: "edit", label: admin ? "编辑" : "查看", primary: true, onClick: () => setOpen(t.code) },
+                  pending(t) && { key: "publish", label: "发布", primary: true, disabled: !admin, hint, onClick: () => publish(t) },
+                ]}
+              />
             ),
           },
-          { title: "OpenSandbox 实例", dataIndex: "server", render: (v: string) => <span className="ops-mono ops-muted">{v}</span> },
-          {
-            title: "版本",
-            render: (_, t) => (
-              <div className="ops-row" style={{ gap: 4, flexWrap: "wrap" }}>
-                <span>v{t.version}</span>
-                <VersionTags t={t} />
-              </div>
-            ),
-          },
-          { title: "发布时间", dataIndex: "published_at", render: (v: string | null) => <span className="ops-muted">{dateTime(v)}</span> },
         ]}
       />
-      {open && <TemplateDrawer system={code} code={open} admin={admin} onClose={() => setOpen(null)} />}
+      {creating && <CreateDrawer onClose={() => setCreating(false)} onCreated={setOpen} />}
+      {open && <EditDrawer code={open} admin={admin} onPublish={publish} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-function TemplateDrawer({ system, code, admin, onClose }: { system: string; code: string | "new"; admin: boolean; onClose: () => void }) {
-  const ops = agentOps(system);
+const yaml = (
+  <Form.Item name="yaml" label="模板内容（YAML）" rules={[{ required: true, message: "请输入模板内容" }]}>
+    <Input.TextArea rows={22} className="ops-mono" spellCheck={false} />
+  </Form.Item>
+);
+
+function CreateDrawer({ onClose, onCreated }: { onClose: () => void; onCreated: (code: string) => void }) {
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const isNew = code === "new";
-  const q = useQuery({
-    queryKey: ["template", system, code],
-    enabled: !isNew,
-    queryFn: () => ops.get(`/sandbox-templates/${code}`),
-  });
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<{ code: string; server: string; description?: string; yaml: string }>();
   const [busy, setBusy] = useState(false);
-  const t = q.data;
-  const canPublish = !!t && (t.published_version !== t.version || !!t.drifted);
+  const [error, setError] = useState<unknown>(null);
+  return (
+    <FormDrawer title="新建模板" width={780} okText="新建" busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
+      <ErrorBox error={error} />
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ server: "opensandbox-sbx" }}
+        onFinish={async (v) => {
+          setBusy(true);
+          try {
+            await agent.post("/sandbox-templates", v);
+            await qc.invalidateQueries({ queryKey: ["templates"] });
+            message.success("已新建，发布后生效");
+            onClose();
+            onCreated(v.code);
+          } catch (e) {
+            setError(e);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Form.Item name="description" label="名称">
+          <Input />
+        </Form.Item>
+        <div className="ops-cols-2">
+          <Form.Item name="code" label="编码" rules={[{ required: true, message: "请输入编码" }]}>
+            <Input className="ops-mono" placeholder="例如：sbx-gpu" />
+          </Form.Item>
+          <Form.Item name="server" label="OpenSandbox 实例" rules={[{ required: true, message: "请输入实例" }]}>
+            <Input className="ops-mono" />
+          </Form.Item>
+        </div>
+        {yaml}
+      </Form>
+    </FormDrawer>
+  );
+}
 
-  async function act(fn: () => Promise<unknown>, ok: string) {
+function EditDrawer({ code, admin, onPublish, onClose }: { code: string; admin: boolean; onPublish: (t: SandboxTemplate) => void; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const q = useQuery({ queryKey: ["template", code], queryFn: () => agent.get(`/sandbox-templates/${code}`) });
+  const [form] = Form.useForm<{ description: string; yaml: string }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const t = q.data;
+  const hint = admin ? undefined : NO_WRITE;
+
+  async function save(v: { description: string; yaml: string }) {
     setBusy(true);
+    setError(null);
     try {
-      await fn();
-      message.success(ok);
-      await Promise.all([qc.invalidateQueries({ queryKey: ["templates", system] }), qc.invalidateQueries({ queryKey: ["template", system, code] })]);
-      return true;
+      await agent.put(`/sandbox-templates/${code}`, v);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["templates"] }), qc.invalidateQueries({ queryKey: ["template", code] })]);
+      message.success("已保存，发布后生效");
     } catch (e) {
-      message.error(errorText(e));
-      return false;
+      setError(e);
     } finally {
       setBusy(false);
     }
   }
 
-  const publish = () => act(() => ops.post(`/sandbox-templates/${code}/publish`), `已发布 v${t?.version}，已同步到集群`);
-
   return (
-    <Drawer
-      open
-      width={780}
+    <FormDrawer
       title={
-        <div className="ops-row">
-          <span className={isNew ? "" : "ops-mono"}>{isNew ? "新建沙箱模板" : code}</span>
+        <span className="ops-row">
+          {code}
           {t && <VersionTags t={t} />}
-        </div>
+        </span>
       }
+      width={780}
+      busy={busy}
+      disabled={!admin || !t}
+      hint={hint}
       onClose={onClose}
-      footer={
-        admin && (
-          <div className="ops-row">
-            <span className="ops-sub ops-grow">{isNew ? "建好是 v1，发布后才生效" : "保存 = 存成新修订（不影响在用的）；发布后新建的沙箱才用它"}</span>
-            <Button loading={busy} onClick={() => form.submit()}>
-              {isNew ? "新建" : "存为新修订"}
-            </Button>
-            {!isNew && (
-              <Button type="primary" loading={busy} disabled={!canPublish} onClick={() => void publish()}>
-                发布 v{t?.version}
-              </Button>
-            )}
-          </div>
+      onSubmit={() => form.submit()}
+      extra={
+        t &&
+        (pending(t) || t.drifted) && (
+          <Button disabled={!admin} title={hint} onClick={() => onPublish(t)}>
+            发布 v{t.version}
+          </Button>
         )
       }
     >
-      <ErrorBox error={q.error} />
+      <ErrorBox error={q.error ?? error} />
       {t?.drifted && (
         <Alert
           type="error"
           showIcon
-          style={{ marginBottom: 14 }}
-          message={`集群里的模板和已发布的 v${t.published_version} 对不上，被人手工改过。新建的沙箱按集群里的走`}
-          action={
-            admin && (
-              <Button size="small" danger onClick={() => void publish()}>
-                重新发布覆盖
-              </Button>
-            )
-          }
+          style={{ marginBottom: 16 }}
+          message={`集群中的配置与 v${t.published_version} 不一致，重新发布后恢复`}
         />
       )}
+      {!t && !q.error && <Skeleton active />}
       {t && (
-        <dl className="ops-kv" style={{ marginBottom: 16 }}>
-          <dt>沙箱实例</dt>
-          <dd className="ops-mono">{t.server}</dd>
-          <dt>已发布</dt>
-          <dd>{t.published_version !== null ? `v${t.published_version} · ${dateTime(t.published_at)}` : "没发布过"}</dd>
-          <dt>最后修改</dt>
-          <dd>
-            v{t.version} · {t.updated_by}
-          </dd>
-        </dl>
-      )}
-      {(isNew || t) && (
-        <Form
-          key={t?.version ?? "new"}
-          form={form}
-          layout="vertical"
-          disabled={!admin}
-          requiredMark={false}
-          initialValues={isNew ? { server: "opensandbox-sbx" } : { description: t?.description, yaml: t?.yaml }}
-          onFinish={async (v) => {
-            const ok = isNew
-              ? await act(() => ops.post("/sandbox-templates", v), "已新建 v1，发布后才生效")
-              : await act(() => ops.put(`/sandbox-templates/${code}`, { yaml: v.yaml, description: v.description }), "已存为新修订");
-            if (ok && isNew) onClose();
-          }}
-        >
-          {isNew && (
-            <Space.Compact block style={{ gap: 14 }}>
-              <Form.Item name="code" label="编码" style={{ flex: 1 }} rules={[{ required: true, message: "请输入编码" }]}>
-                <Input className="ops-mono" placeholder="如 sbx-gpu" />
-              </Form.Item>
-              <Form.Item name="server" label="OpenSandbox 实例" style={{ flex: 1 }} rules={[{ required: true, message: "请输入实例" }]}>
-                <Input className="ops-mono" />
-              </Form.Item>
-            </Space.Compact>
-          )}
-          <Form.Item name="description" label="说明">
-            <Input />
-          </Form.Item>
-          <Form.Item name="yaml" label="模板（YAML）" rules={[{ required: true, message: "请填写模板" }]}>
-            <Input.TextArea rows={22} className="ops-mono" spellCheck={false} style={{ background: "var(--bg-side)" }} />
-          </Form.Item>
+        <Form key={t.version} form={form} layout="vertical" disabled={!admin} initialValues={{ description: t.description, yaml: t.yaml }} onFinish={(v) => void save(v)}>
+          <div className="ops-cols-2">
+            <Form.Item name="description" label="名称">
+              <Input />
+            </Form.Item>
+            <Form.Item label="OpenSandbox 实例">
+              <Input className="ops-mono" disabled value={t.server} />
+            </Form.Item>
+          </div>
+          {yaml}
         </Form>
       )}
-    </Drawer>
+    </FormDrawer>
   );
 }

@@ -1,16 +1,5 @@
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.side {
-  position: sticky;
-  top: 16px;
-}
-
-.sections {
+.sections,
+.stack {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -21,31 +10,11 @@ textarea.code {
   font-family: var(--mono);
 }
 
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.lead {
-  width: 34px;
-  color: var(--fg-3);
-}
-
-.label {
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.label > span {
-  font-weight: 400;
+.two {
+  display: grid;
+  grid-template-columns: auto 200px;
+  justify-content: start;
+  gap: 0 24px;
 }
 
 .row {
@@ -61,6 +30,10 @@ textarea.code {
   min-width: 100px;
 }
 
+.last:global(.ant-form-item) {
+  margin-bottom: 0;
+}
+
 .wrong {
   flex-basis: 100%;
   color: var(--danger);
@@ -69,25 +42,47 @@ textarea.code {
 }
 
 .loose {
-  background: var(--warning-soft);
-  border-radius: var(--r-md);
-  padding: 10px 12px;
-  line-height: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  padding: 12px;
+  padding: 14px 16px;
+}
+
+.rule,
+.route,
+.match {
+  display: grid;
+  gap: 0 14px;
+}
+
+.rule {
+  grid-template-columns: minmax(0, 1fr) 180px 32px;
+}
+
+.route {
+  grid-template-columns: minmax(0, 1fr) 110px 130px 130px 32px;
+}
+
+.match {
+  grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1fr);
+}
+
+.rule > button,
+.route > button {
+  margin-top: 30px;
 }
 
 .words {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin: 8px 0 4px;
 }
 
 .words button {
@@ -120,12 +115,9 @@ textarea.code {
   word-break: break-word;
 }
 
-@media (max-width: 1100px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .side {
-    position: static;
+@media (max-width: 900px) {
+  .route,
+  .match {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }

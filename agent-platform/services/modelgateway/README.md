@@ -19,7 +19,7 @@ make modelgw-gateway    # 另开一个终端：模型网关 http://localhost:809
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/modelgateway.yaml`，照 `config/modelgateway.example.yaml` 写；集群里 `deploy/local/config/modelgateway.yaml` |
-| 系统参数（KMS、用户中心的地址，超时、重试、停机等多久） | 本机 `python -m atlas_modelgateway params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/modelgateway-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/modelgateway.json` |
+| 系统参数（KMS、用户中心的地址，超时、重试、停机等多久） | 本机 `python -m atlas_modelgateway params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/modelgateway.json` |
 | 机密 | 数据库、Redis 的账号，海外供应商的出网代理，旧主密钥：`deploy/services/modelgateway.yaml` 的 `secrets`。**供应商的 Key 不在这里**：在页面里填，交 KMS 加密存库 |
 
 模型、单价、线路、账号都是业务数据，在页面里改，网关几秒内生效。
@@ -41,7 +41,7 @@ make modelgw-gateway    # 另开一个终端：模型网关 http://localhost:809
 ## 用户中心登记
 
 代码里只有判断用到的编码（`atlas_modelgateway/auth.py`、`perms.py`），不往用户中心登记。下面这些由
-运营人员在用户中心运营「应用目录」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
+运营人员在运营中心「系统 → 应用管理」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
 
 **应用**
 
@@ -49,7 +49,7 @@ make modelgw-gateway    # 另开一个终端：模型网关 http://localhost:809
 |---|---|---|
 | `model-gateway` | 模型管理 | 登记模型、私有模型授权、API Key |
 
-应用编码由系统参数 `uc.app_code` 决定（默认 `model-gateway`，运营应用「系统参数」里改）。
+应用编码由系统参数 `uc.app_code` 决定（默认 `model-gateway`，运营中心「系统参数」里改）。
 
 **操作码**
 

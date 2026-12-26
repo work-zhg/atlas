@@ -48,7 +48,7 @@ export function PromqlMetricEditor({
       const out = metric
         ? await api.put(`/datasets/${ds.dataset_uuid}/metrics/${metric.metric_uuid}`, body)
         : await api.post(`/datasets/${ds.dataset_uuid}/metrics`, body);
-      message.success(metric ? "指标已保存：用到它的图下次取数就按新口径算" : "指标已建好");
+      message.success("已保存");
       onSaved(out);
       onClose();
     } catch (e) {
@@ -60,7 +60,7 @@ export function PromqlMetricEditor({
 
   return (
     <Modal
-      title={metric ? `改指标：${metric.name}` : "新建指标"}
+      title={metric ? "编辑指标" : "新建指标"}
       open
       onCancel={onClose}
       width={760}

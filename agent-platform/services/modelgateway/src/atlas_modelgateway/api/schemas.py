@@ -141,7 +141,7 @@ class ProbeOut(BaseModel):
 class ParamSpecIO(BaseModel):
     """模型登记的一个参数（shared/params.py 的 ParamSpec）。
 
-    通用参数只填 key 和要收窄的范围、默认值；定制参数（custom=true）还要填类型、写到上游请求的
+    通用参数只填 key 和要收窄的范围、默认值；自定义参数（custom=true）还要填类型、写到上游请求的
     字段（field），可以限定只用于哪些账号的线路。"""
 
     key: str = Field(min_length=1, max_length=64)
@@ -294,7 +294,7 @@ class StyleOut(BaseModel):
 
 
 class ParamCatalogOut(BaseModel):
-    """登记模型、加线路时要的：通用参数有哪些、有哪些写法可选。"""
+    """登记模型、加线路时要的：通用参数有哪些、有哪些参数映射可选。"""
 
     generic: list[GenericKeyOut]
     styles: list[StyleOut]

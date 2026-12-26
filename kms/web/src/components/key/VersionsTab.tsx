@@ -1,122 +1,62 @@
 "use client";
 
-import { DataTable, type RowAction, RowActions } from "@atlas/ui";
+import { DataTable, LOCAL_PAGING, type RowAction, RowActions } from "@atlas/ui";
 
-import { date, daysSince, daysUntil, VSTATE } from "@/lib/format";
+import { date, dateTime } from "@/lib/format";
 import { guard } from "@/lib/session";
 import type { KeyDetail, Level, VersionRow } from "@/lib/types";
 
-import { Hint, VersionTag } from "../common";
+import { VersionTag } from "../common";
+import type { useKeyActions } from "../useKeyActions";
 
-export type VersionAction = "disable" | "enable" | "destroy" | "cancel";
-
-function LastRead({ v }: { v: VersionRow }) {
-  if (v.state === "destroyed") return <span className="kms-muted">—</span>;
-  if (!v.last_read) return <span className="kms-muted">还没有解密过</span>;
-  const d = daysSince(v.last_read) ?? 0;
-  return (
-    <span className="kms-nw">
-      {date(v.last_read)}
-      <div className="kms-xs kms-muted">{d === 0 ? "今天" : `${d} 天前`}</div>
-    </span>
-  );
+function Due({ v }: { v: VersionRow }) {
+  if (v.state === "pending_destroy") return <div className="kms-sub">{date(v.destroy_after)} 销毁</div>;
+  if (v.state === "destroyed") return <div className="kms-sub">{date(v.destroyed_at)}</div>;
+  return null;
 }
 
-function Note({ v }: { v: VersionRow }) {
-  switch (v.state) {
-    case "primary":
-      return <span className="kms-sm kms-muted">新加密都用它</span>;
-    case "enabled": {
-      const d = daysSince(v.last_read);
-      if (d === null || d >= 14)
-        return <Hint tone="ok">{d === null ? "没人解密过" : `${d} 天没人解密`}，换新应该做完了，可以停用</Hint>;
-      return <Hint tone="warn">{d} 天前还有人解密：还有旧密文没换新</Hint>;
-    }
-    case "disabled":
-      return (
-        <Hint tone={v.denied_since_disabled ? "bad" : "ok"}>
-          停用于 {date(v.state_changed_at)}；之后被拒 {v.denied_since_disabled} 次
-        </Hint>
-      );
-    case "pending_destroy":
-      return (
-        <div>
-          <Hint tone="bad">
-            {date(v.destroy_after)} 销毁（还有 {daysUntil(v.destroy_after)} 天）
-          </Hint>
-          <div className="kms-xs kms-muted" style={{ marginTop: 2 }}>
-            待销毁期间被拒 {v.denied_since_disabled} 次{v.denied_since_disabled ? "：还有人在用，应该撤销" : ""}
-          </div>
-        </div>
-      );
-    case "destroyed":
-      return <span className="kms-sm kms-muted">{date(v.destroyed_at)} 销毁，材料已删</span>;
-  }
-}
-
-export function VersionsTab({
-  k,
-  level,
-  onAction,
-}: {
-  k: KeyDetail;
-  level: Level;
-  onAction: (a: VersionAction, v: VersionRow) => void;
-}) {
+export function VersionsTab({ k, level, actions }: { k: KeyDetail; level: Level; actions: ReturnType<typeof useKeyActions> }) {
   const write = guard(level, "WRITE");
   const owner = guard(level, "OWNER");
-  const actions = (v: VersionRow): RowAction[] => {
+  const w = { disabled: write.disabled, hint: write.title };
+  const o = { disabled: owner.disabled, hint: owner.title };
+  const of = (v: VersionRow): RowAction[] => {
     switch (v.state) {
       case "enabled":
-        return [{ key: "disable", label: "停用", primary: true, disabled: write.disabled, hint: write.title, onClick: () => onAction("disable", v) }];
+        return [{ key: "disable", label: "停用", primary: true, ...w, onClick: () => actions.disableVersion(k, v) }];
       case "disabled":
         return [
-          { key: "enable", label: "恢复", primary: true, disabled: write.disabled, hint: write.title, onClick: () => onAction("enable", v) },
-          { key: "destroy", label: "计划销毁", danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => onAction("destroy", v) },
+          { key: "enable", label: "启用", primary: true, ...w, onClick: () => void actions.enableVersion(k, v) },
+          { key: "destroy", label: "计划销毁", danger: true, ...o, onClick: () => actions.destroyVersion(k, v) },
         ];
       case "pending_destroy":
-        return [{ key: "cancel", label: "撤销销毁", primary: true, disabled: owner.disabled, hint: owner.title, onClick: () => onAction("cancel", v) }];
+        return [{ key: "cancel", label: "取消销毁", primary: true, ...o, onClick: () => void actions.cancelDestroy(k, v) }];
       default:
         return [];
     }
   };
   return (
-    <>
-      <DataTable<VersionRow>
-        rowKey="version"
-        dataSource={k.versions}
-        rowClassName={(v) => (v.state === "destroyed" ? "kms-dead" : "")}
-        columns={[
-          { title: "版本", dataIndex: "version", width: 70, render: (n: number) => <b className="kms-mono">v{n}</b> },
-          {
-            title: "状态",
-            render: (_, v) => (
-              <div>
-                <VersionTag state={v.state} />
-                <div className="kms-xs kms-muted" style={{ marginTop: 3 }}>
-                  {VSTATE[v.state].can}
-                </div>
-              </div>
-            ),
-          },
-          { title: "生成", render: (_, v) => <span className="kms-nw">{date(v.created_at)}</span> },
-          { title: "最近一次解密", render: (_, v) => <LastRead v={v} /> },
-          { title: "说明", render: (_, v) => <Note v={v} /> },
-          {
-            title: "",
-            align: "right",
-            render: (_, v) =>
-              v.state === "primary" ? (
-                <span className="kms-xs kms-muted">要停先轮换</span>
-              ) : (
-                <RowActions items={actions(v)} />
-              ),
-          },
-        ]}
-      />
-      <p className="kms-sm kms-muted" style={{ margin: "12px 0 0" }}>
-        轮换只决定新加密用哪个版本，旧密文照样能解；要把旧密文换成主版本，由持有密文的应用调「换新」（明文不出 KMS）。停用：所有副本马上拒绝这个版本的解密，可以恢复。销毁：只能销毁已停用的版本，要再等 7–30 天；到期删材料，之后用它加密的数据永远解不开。
-      </p>
-    </>
+    <DataTable<VersionRow>
+      rowKey="version"
+      dataSource={k.versions}
+      pagination={LOCAL_PAGING}
+      empty="暂无版本"
+      columns={[
+        { title: "版本", width: 120, render: (_, v) => <b>v{v.version}</b> },
+        {
+          title: "状态",
+          minWidth: 180,
+          render: (_, v) => (
+            <>
+              <VersionTag state={v.state} />
+              <Due v={v} />
+            </>
+          ),
+        },
+        { title: "创建时间", width: 190, render: (_, v) => dateTime(v.created_at) },
+        { title: "最近解密时间", width: 190, render: (_, v) => dateTime(v.last_read) },
+        { title: "操作", width: 130, render: (_, v) => <RowActions items={of(v)} /> },
+      ]}
+    />
   );
 }

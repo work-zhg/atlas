@@ -36,17 +36,17 @@ def check_sql(sql: str, schemas: Collection[str]) -> list[str]:
         trees = [t for t in sqlglot.parse(sql, read="starrocks") if t is not None]
     except SqlglotError as exc:
         first = str(exc).splitlines()[0]
-        raise Invalid("SQL_NOT_ALLOWED", f"SQL 读不懂：{first}") from exc
+        raise Invalid("SQL_NOT_ALLOWED", f"SQL 语法错误：{first}") from exc
     if len(trees) != 1 or not isinstance(trees[0], exp.Query):
-        raise Invalid("SQL_NOT_ALLOWED", "只能写一条 SELECT 查询")
+        raise Invalid("SQL_NOT_ALLOWED", "只支持一条 SELECT 查询")
     tree = trees[0]
     if tree.find(exp.Into):
-        raise Invalid("SQL_NOT_ALLOWED", "不能把结果写到别处（INTO）")
+        raise Invalid("SQL_NOT_ALLOWED", "不支持 INTO")
     ctes = {c.alias_or_name for c in tree.find_all(exp.CTE)}
     tables: set[str] = set()
     for table in tree.find_all(exp.Table):
         if not isinstance(table.this, exp.Identifier):
-            raise Invalid("SQL_NOT_ALLOWED", f"不能从「{table.sql('starrocks')}」里查")
+            raise Invalid("SQL_NOT_ALLOWED", f"不支持查询「{table.sql('starrocks')}」")
         if not table.db and table.name in ctes:
             continue
         if table.catalog or table.db not in schemas:
@@ -57,7 +57,7 @@ def check_sql(sql: str, schemas: Collection[str]) -> list[str]:
             )
         tables.add(f"{table.db}.{table.name}")
     if not tables:
-        raise Invalid("SQL_NOT_ALLOWED", "没有查任何一张表")
+        raise Invalid("SQL_NOT_ALLOWED", "查询中未指定数据表")
     return sorted(tables)
 
 
@@ -65,7 +65,7 @@ def to_result(
     names: Sequence[str], rows: Sequence[Sequence[Any]], elapsed_ms: int, data_at: datetime | None
 ) -> QueryResult:
     if len(set(names)) != len(names):
-        raise Invalid("RESULT_SHAPE", "有两列同名，给它们起不同的别名")
+        raise Invalid("RESULT_SHAPE", "查询结果中字段名重复，请设置别名")
     cells = [[_cell(v) for v in row] for row in rows]
     columns = [
         ResultColumn(name, all(row[i] is None or isinstance(row[i], float) for row in cells))
@@ -98,13 +98,13 @@ class StarRocksDb:
     async def run(self, sql: str) -> QueryResult:
         s = self._settings
         if not s.sql_open:
-            raise Conflict("SQL_CLOSED", "还没有分析库，先用 PromQL")
+            raise Conflict("SQL_CLOSED", "未配置数据源，请使用 PromQL")
         tables = check_sql(sql, s.analytics_schemas)
         try:
             async with asyncio.timeout(s.query_timeout_s + CONNECT_TIMEOUT_S + GRACE_S):
                 return await self._run(sql, tables)
         except TimeoutError as exc:
-            raise Invalid("ANALYTICS_REFUSED", f"超过 {s.query_timeout_s} 秒没查完") from exc
+            raise Invalid("ANALYTICS_REFUSED", f"超过 {s.query_timeout_s} 秒，查询超时") from exc
         except (pymysql.err.MySQLError, OSError) as exc:
             raise _translate(exc) from exc
 
@@ -149,13 +149,13 @@ class StarRocksDb:
             )
             found = {str(n): float(at) for n, at in await cur.fetchall() if at is not None}
         if missing := [t for t in tables if t not in found]:
-            raise Unavailable("ANALYTICS_STALE", f"{'、'.join(missing)} 还没有开始实时同步")
+            raise Unavailable("ANALYTICS_STALE", f"{'、'.join(missing)} 未开始实时同步")
         oldest = min(tables, key=lambda t: found[t])
         data_at = datetime.fromtimestamp(found[oldest], UTC)
         late = utcnow() - data_at
         if late > timedelta(seconds=s.query_max_lag_s):
             minutes = round(late.total_seconds() / 60)
-            raise Unavailable("ANALYTICS_STALE", f"{oldest} 的数据晚了 {minutes} 分钟")
+            raise Unavailable("ANALYTICS_STALE", f"{oldest} 的数据延迟 {minutes} 分钟")
         return data_at
 
 
@@ -163,5 +163,5 @@ def _translate(exc: Exception) -> Invalid | Unavailable:
     code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
     message = str(exc.args[1]) if len(exc.args) > 1 else str(exc) or type(exc).__name__
     if code in _UNREACHABLE or not isinstance(exc, pymysql.err.MySQLError):
-        return Unavailable("ANALYTICS_UNREACHABLE", f"分析库连不上：{message}")
-    return Invalid("ANALYTICS_REFUSED", f"分析库不接受：{message}")
+        return Unavailable("ANALYTICS_UNREACHABLE", f"数据源连接失败：{message}")
+    return Invalid("ANALYTICS_REFUSED", f"SQL 执行错误：{message}")

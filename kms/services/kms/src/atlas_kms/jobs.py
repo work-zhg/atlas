@@ -20,7 +20,7 @@ def _meta(kms: Kms, job: str) -> RequestMeta:
 
 class KeyRotationJob(Job):
     type = "kms.key_rotation"
-    description = "到期自动轮换：主版本满全平台统一的周期就生成新版本"
+    description = "密钥自动轮换"
 
     def __init__(self, kms: Kms) -> None:
         self.kms = kms
@@ -60,7 +60,7 @@ class KeyRotationJob(Job):
 
 class VersionDestroyJob(Job):
     type = "kms.version_destroy"
-    description = "待销毁的版本到期就删材料（版本行留着）"
+    description = "销毁到期的密钥版本"
 
     def __init__(self, kms: Kms) -> None:
         self.kms = kms
@@ -101,7 +101,7 @@ class VersionDestroyJob(Job):
 
 class AuditPurgeJob(Job):
     type = "kms.audit_purge"
-    description = "按保留期分批删审计记录"
+    description = "清理过期的审计记录"
 
     MAX_BATCHES = 50
 

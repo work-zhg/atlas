@@ -33,12 +33,10 @@ _TELLS_ADDRESS = frozenset(
 def hide_address(conn: Connection, exc: DbError) -> DbError:
     if not conn.provided or exc.kind not in _TELLS_ADDRESS:
         return exc
-    logger.warning("平台提供的分析库 %s 出错（%s）：%s", conn.conn_uuid, exc.kind, exc.message)
+    logger.warning("平台提供的数据源 %s 出错（%s）：%s", conn.conn_uuid, exc.kind, exc.message)
     return DbError(
         exc.kind,
-        "这次查询没有成功"
-        if exc.kind is DbErrorKind.FAILED
-        else "暂时连不上。它由平台提供，平台恢复后会自动好，不用你处理",
+        "查询失败" if exc.kind is DbErrorKind.FAILED else "暂时无法连接，平台恢复后自动可用",
     )
 
 
@@ -120,7 +118,7 @@ class QueryRunner:
             async with pool.acquire() as session:
                 value = await asyncio.wait_for(fn(dialect, session), timeout=CONNECT_TIMEOUT_S * 3)
         except TimeoutError as exc:
-            raise DbError(DbErrorKind.TIMEOUT, "读表结构超时") from exc
+            raise DbError(DbErrorKind.TIMEOUT, "读取表结构超时") from exc
         except DbError as exc:
             raise hide_address(conn, exc) from exc
         if cache_key is not None:
@@ -182,10 +180,8 @@ class QueryRunner:
         try:
             return (await self._kms.decrypt(ciphertext)).get_secret_value()
         except KmsError as exc:
-            logger.warning("解密分析库密码失败：%s", exc)
-            raise DbError(
-                DbErrorKind.UNREACHABLE, "分析库的密码暂时解不开（密钥管理不可用）"
-            ) from exc
+            logger.warning("解密数据源密码失败：%s", exc)
+            raise DbError(DbErrorKind.UNREACHABLE, "数据源密码解密失败（密钥管理不可用）") from exc
 
     async def drop(self, conn_uuid: UUID) -> None:
         for key in [k for k in self._pools if k[0] == conn_uuid]:
@@ -199,4 +195,4 @@ class QueryRunner:
             try:
                 await p.close()
             except Exception:
-                logger.warning("关闭分析库连接池失败", exc_info=True)
+                logger.warning("关闭数据源连接池失败", exc_info=True)

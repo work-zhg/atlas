@@ -70,11 +70,11 @@ async def _connect(source: SourceSpec) -> AsyncIterator[asyncpg.Connection]:
             server_settings={"default_transaction_read_only": "on"},
         )
     except (asyncpg.InvalidPasswordError, asyncpg.InvalidAuthorizationSpecificationError) as exc:
-        raise SourceError(f"{source.code} 的只读账号登录不了", retryable=False, auth=True) from exc
+        raise SourceError(f"{source.code} 的只读账号登录失败", retryable=False, auth=True) from exc
     except asyncpg.InvalidCatalogNameError as exc:
         raise SourceError(f"{source.code}：库 {source.database} 不存在", retryable=False) from exc
     except (OSError, TimeoutError, asyncpg.PostgresError) as exc:
-        raise SourceError(f"{source.code} 连不上：{exc}", retryable=True) from exc
+        raise SourceError(f"{source.code} 连接失败：{exc}", retryable=True) from exc
     try:
         yield conn
     except asyncpg.InsufficientPrivilegeError as exc:
@@ -82,7 +82,7 @@ async def _connect(source: SourceSpec) -> AsyncIterator[asyncpg.Connection]:
     except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as exc:
         raise SourceError(f"{source.code}：{exc}", retryable=False) from exc
     except (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
-        raise SourceError(f"{source.code} 读的时候出错：{exc}", retryable=True) from exc
+        raise SourceError(f"{source.code} 读取失败：{exc}", retryable=True) from exc
     finally:
         await conn.close(timeout=5)
 

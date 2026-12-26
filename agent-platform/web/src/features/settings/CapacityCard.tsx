@@ -42,7 +42,7 @@ function Meter({ row }: { row: Row }) {
       {row.perPerson !== undefined && (
         <div style={{ fontSize: 12.5, color: over ? "var(--warning)" : "var(--fg-3)", marginTop: 2 }}>
           每人上限：{row.perPerson === 0 ? "不限" : row.fmt(row.perPerson)}
-          {over && "（高于本企业份额，多出来的用不上）"}
+          {over && "（高于本企业配额，以企业配额为准）"}
         </div>
       )}
     </div>
@@ -58,9 +58,9 @@ export function CapacityCard() {
     <Card>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 16, marginBottom: 4 }}>
         <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 600 }}>份额与用量</div>
+          <div style={{ fontWeight: 600 }}>配额与用量</div>
           <div style={{ fontSize: 13, color: "var(--fg-3)", marginTop: 2 }}>
-            份额由平台运营方分配；每人上限在<Link href="/settings/configs">「配置项」</Link>里设置
+            配额由平台分配；每人上限在<Link href="/settings/configs">「配置项」</Link>里设置
           </div>
         </div>
       </div>
@@ -110,7 +110,7 @@ export function CapacityCard() {
             />
           )}
           {data.quota.is_default && (
-            <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginTop: 8 }}>当前用的是平台的默认份额</div>
+            <div style={{ fontSize: 12.5, color: "var(--fg-3)", marginTop: 8 }}>当前使用平台默认配额</div>
           )}
         </>
       )}

@@ -27,21 +27,21 @@ class ReportSettings(ServiceSettings):
     model_config = SettingsConfigDict(env_prefix="ATLAS_REPORT_")
 
     http_port: int = 8130
-    #: 元数据库：分析库连接、数据集、看板。分析库里的业务数据不复制进来
+    #: 元数据库：数据源连接、数据集、看板。数据源里的业务数据不复制进来
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_report"
     #: 取数结果缓存、查询合并、同时查询槽位、表结构缓存
     redis_url: str = "redis://localhost:6380/0"
     #: Redis 键的服务段：atlas:{redis_service}:t:{企业}:…（测试用别的值，不碰开发数据）
     redis_service: str = "report"
     cors_origins: list[str] = Field(default_factory=list)
-    #: 平台自己的网段（集群 Pod / Service 网段、节点地址）：分析库地址落在里面一律拒绝。
+    #: 平台自己的网段（集群 Pod / Service 网段、节点地址）：数据源地址落在里面一律拒绝。
     #: 部署时注入（deploy/local/apply.sh 从集群探测），不在代码里猜常见网段；
     #: 系统参数 conn.allowed_networks 可开例外。★ 防 SSRF 的安全边界，所以是部署配置
     platform_networks: list[str] = Field(default_factory=list)
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
 
-    #: 平台里能给企业登记分析库连接的系统，每个一把签名密钥（JSON：{"dataplatform": "…"}）。
+    #: 平台里能给企业登记数据源连接的系统，每个一把签名密钥（JSON：{"dataplatform": "…"}）。
     #: 这把密钥只能登记和撤销自己名下的连接（api/provided.py），进不了别的运营接口。空 = 没启用
     provider_keys: dict[str, SecretStr] = Field(default_factory=dict)
 

@@ -108,8 +108,8 @@ class RowCount(Check):
         return [
             self.result(
                 low <= ctx.rows <= high,
-                ok=f"行数和源头一致：{ctx.rows} 行",
-                bad=f"行数对不上：源头 {want} 行，搬过来 {ctx.rows} 行",
+                ok=f"行数与来源一致：{ctx.rows} 行",
+                bad=f"行数不一致：来源 {want} 行，同步 {ctx.rows} 行",
                 expected=low if ctx.rows < low else high,
                 actual=ctx.rows,
             )
@@ -127,9 +127,9 @@ class NotShrunk(Check):
         return [
             self.result(
                 ctx.rows >= ctx.current_rows,
-                ok=f"不比已经发布的少：{ctx.rows} 行，原来 {ctx.current_rows} 行",
-                bad=f"业务库里只剩 {ctx.rows} 行，比已经发布的 {ctx.current_rows} 行少，"
-                "多半是它清了旧数据，不覆盖",
+                ok=f"行数未减少：{ctx.rows} 行，已发布 {ctx.current_rows} 行",
+                bad=f"业务库仅有 {ctx.rows} 行，少于已发布的 {ctx.current_rows} 行，"
+                "可能已清理历史数据，未覆盖",
                 expected=ctx.current_rows,
                 actual=ctx.rows,
             )
@@ -146,7 +146,7 @@ class PrimaryKey(Check):
         return [
             self.result(
                 not dup and not empty,
-                ok="主键不重复、不为空",
+                ok="主键唯一且不为空",
                 bad=f"主键 {', '.join(key)}：{dup} 组重复，{empty} 行为空",
                 expected=0,
                 actual=dup + empty,
@@ -162,8 +162,8 @@ class TenantId(Check):
         return [
             self.result(
                 not empty,
-                ok="每一行都有企业编号",
-                bad=f"{empty} 行没有企业编号",
+                ok="企业 ID 完整",
+                bad=f"{empty} 行缺少企业 ID",
                 expected=0,
                 actual=empty,
             )
@@ -190,8 +190,8 @@ class TotalMatch(Check):
             out.append(
                 self.result(
                     want == got,
-                    ok=f"{rule.column} 加起来和 {rule.upstream} 一致：{got}",
-                    bad=f"{rule.column} 加起来是 {got}，{rule.upstream} 里是 {want}",
+                    ok=f"{rule.column} 合计与 {rule.upstream} 一致：{got}",
+                    bad=f"{rule.column} 合计为 {got}，{rule.upstream} 为 {want}",
                     expected=want,
                     actual=got,
                 )
@@ -207,8 +207,8 @@ class Documented(Check):
         return [
             self.result(
                 not missing,
-                ok="表和每个字段都有中文说明",
-                bad=f"没有中文说明：{', '.join(missing)}",
+                ok="表和字段说明完整",
+                bad=f"缺少说明：{', '.join(missing)}",
             )
         ]
 
@@ -229,8 +229,7 @@ class Fluctuation(Check):
         return [
             self.result(
                 average / 2 <= ctx.rows <= average * 2,
-                ok=f"和平时差不多：{ctx.rows} 行，"
-                f"前 {len(ctx.recent_rows)} 天平均 {average:.0f} 行",
+                ok=f"行数正常：{ctx.rows} 行，前 {len(ctx.recent_rows)} 天平均 {average:.0f} 行",
                 bad=f"{ctx.table.title} 有 {ctx.rows} 行，"
                 f"前 {len(ctx.recent_rows)} 天平均 {average:.0f} 行",
                 expected=average.quantize(Decimal("1")),

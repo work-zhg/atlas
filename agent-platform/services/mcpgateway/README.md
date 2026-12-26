@@ -17,7 +17,7 @@ make mcpgw-serve      # http://localhost:8070
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/mcpgateway.yaml`，照 `config/mcpgateway.example.yaml` 写；集群里 `deploy/local/config/mcpgateway.yaml` |
-| 系统参数（KMS、用户中心的地址，连上游的超时，多久重拉一次工具） | 本机 `python -m atlas_mcpgateway params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/mcpgateway-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/mcpgateway.json` |
+| 系统参数（KMS、用户中心的地址，连上游的超时，多久重拉一次工具） | 本机 `python -m atlas_mcpgateway params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/mcpgateway.json` |
 | 机密 | 数据库账号、运营接口的签名密钥、验「替谁调用」的密钥：`deploy/services/mcpgateway.yaml` 的 `secrets`。上游的凭据不在这里：在页面里填，交 KMS 加密存库 |
 
 ## 出事先看哪里
@@ -36,7 +36,7 @@ make mcpgw-serve      # http://localhost:8070
 ## 用户中心登记
 
 代码里只有判断用到的编码（`atlas_mcpgateway/access/authorization.py`、`access/usercenter.py`），不往用户中心登记。下面这些由
-运营人员在用户中心运营「应用目录」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
+运营人员在运营中心「系统 → 应用管理」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
 
 **应用**
 
@@ -44,7 +44,7 @@ make mcpgw-serve      # http://localhost:8070
 |---|---|---|
 | `mcp-gateway` | MCP 网关 | MCP 服务的唯一入口：连 MCP Server、把 REST / gRPC 转成工具、API Key、按授权调用 |
 
-应用编码由系统参数 `uc.app_code` 决定（默认 `mcp-gateway`，运营应用「系统参数」里改）。
+应用编码由系统参数 `uc.app_code` 决定（默认 `mcp-gateway`，运营中心「系统参数」里改）。
 
 **操作码**
 

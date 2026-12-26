@@ -125,7 +125,7 @@ async def test_bad_rows_are_not_published(world: World) -> None:
     await world.drive()
     run = (await world.runs())["ods_model_call"]
     assert (run.status, run.failure_kind) == ("queued", "check"), "换个临时块重搬一次"
-    assert "源头 1 行，搬过来 2 行" in run.error
+    assert "来源 1 行，同步 2 行" in run.error
     assert "1 组重复" in run.error
     assert world.warehouse.day("ods_model_call", D) == []
     assert world.warehouse.staged["ods_model_call"] == {}, "不合格的丢掉"
@@ -141,7 +141,7 @@ async def test_total_mismatch_stops_the_transform(world: World) -> None:
     await world.drive()
     run = (await world.runs())["dwd_model_call"]
     assert (run.status, run.failure_kind) == ("failed", "check"), "加工再算也一样，不重试"
-    assert "call_count 加起来是 2，ods_model_call 里是 1" in run.error
+    assert "call_count 合计为 2，ods_model_call 为 1" in run.error
     batches, _ = await world.dp.schedule.batches(kind=None, offset=0, limit=1)
     assert batches[0].status == "stuck"
 
@@ -315,7 +315,7 @@ async def test_stalled_pod_is_stopped(world: World) -> None:
     await worker.idle()
     run = (await world.runs())["ods_model_call"]
     assert (run.status, run.failure_kind) == ("queued", "stalled")
-    assert "没有进展" in run.error
+    assert "无进展" in run.error
     assert world.kube.pods == {}
 
 
@@ -331,7 +331,7 @@ async def test_missing_column_stops_the_sync(world: World) -> None:
     await world.drive()
     run = (await world.runs())["ods_model_call"]
     assert (run.status, run.failure_kind) == ("failed", "config")
-    assert "少了列 cost" in run.error
+    assert "缺少列 cost" in run.error
 
 
 async def _backfill(world: World, first: date, last: date, *tasks: str) -> None:
@@ -400,7 +400,7 @@ async def test_backfill_does_not_wipe_what_the_source_already_dropped(world: Wor
     await _backfill(world, D, D, "ods_model_call")
     await world.drive()
     run = (await world.runs())["ods_model_call"]
-    assert "业务库里只剩 0 行，比已经发布的 1 行少" in run.error
+    assert "业务库仅有 0 行，少于已发布的 1 行" in run.error
     assert len(world.warehouse.day("ods_model_call", D)) == 1
 
 
@@ -423,7 +423,7 @@ async def test_rows_without_tenant_are_caught_not_dropped(world: World) -> None:
     world.business.call(beijing("2026-12-22 11:00"), call_uuid=uuid4())
     await world.drive()
     run = (await world.runs())["ods_model_call"]
-    assert "1 行没有企业编号" in run.error
+    assert "1 行缺少企业 ID" in run.error
 
 
 async def test_fluctuation_warns_but_publishes(world: World) -> None:

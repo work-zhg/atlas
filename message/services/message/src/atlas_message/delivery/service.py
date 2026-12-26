@@ -79,9 +79,7 @@ class DeliveryService:
         body = {"id": str(d.delivery_uuid), "type": d.kind, **(d.body or {})}
         await self._session.commit()
 
-        error = (
-            await self._client.post(url, tenant, uid, body) if url else "这个系统不在接入名单里了"
-        )
+        error = await self._client.post(url, tenant, uid, body) if url else "所属应用已取消接入"
 
         d = await self._get(delivery_uuid)
         if d is None or d.status != DeliveryStatus.WAITING:

@@ -54,7 +54,7 @@ class ReportConnections:
 
     async def _call(self, method: str, tenant_uuid: UUID, body: bytes = b"") -> httpx.Response:
         if self._key is None:
-            raise Unavailable("READER_KEY_MISSING", "没有配置往报表平台登记连接的密钥")
+            raise Unavailable("READER_KEY_MISSING", "未配置报表平台的登记密钥")
         path = f"/ops/v1/tenants/{tenant_uuid}/provided-connections/{self._provider}"
         headers = sign(self._key.get_secret_value().encode(), method, path, body)
         if body:
@@ -62,11 +62,11 @@ class ReportConnections:
         try:
             response = await self._http.request(method, path, content=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise Unavailable("REPORT_UNREACHABLE", f"报表平台连不上：{exc}") from exc
+            raise Unavailable("REPORT_UNREACHABLE", f"报表平台连接失败：{exc}") from exc
         if response.is_error:
             raise Unavailable(
                 "REPORT_REFUSED",
-                f"报表平台没有接受（{response.status_code}）：{response.text[:300]}",
+                f"报表平台拒绝了请求（{response.status_code}）：{response.text[:300]}",
             )
         return response
 

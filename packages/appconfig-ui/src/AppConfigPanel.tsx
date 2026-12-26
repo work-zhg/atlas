@@ -1,42 +1,30 @@
 "use client";
 
-import { CountFilter, DataTable, errorText, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
-import { Alert, Button, Modal, type TableColumnType, Tag, Typography, message, theme } from "antd";
-import { type ReactNode, type TdHTMLAttributes, useMemo, useState } from "react";
+import { DataTable, ListToolbar, LOCAL_PAGING, NameCell, RowActions, SearchInput } from "@atlas/ui";
+import { Checkbox, Modal, Tag, message } from "antd";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { type ConfigOut, SYSTEM, appConfigApi, useConfigs } from "./api";
 import { EditDrawer } from "./EditDrawer";
 import { HistoryDrawer } from "./HistoryDrawer";
-import { StateTag, ValueView, useMono } from "./ValueView";
-import { type ValueType, compactText, parseType } from "./value";
+import { StateTag, ValueView } from "./ValueView";
+import { type ValueType, compactText, formatTime, parseType } from "./value";
 
 export interface AppConfigPanelProps {
   endpoint: string;
   readOnly?: boolean;
   renderUser?: (by: string) => ReactNode;
+  lead?: ReactNode;
 }
-
-type Filter = "all" | "changed" | "default";
-
-type Row =
-  | { kind: "group"; id: string; label: string }
-  | { kind: "item"; id: string; entry: ConfigOut; type: ValueType | null };
 
 const defaultUser = (by: string): ReactNode => (by === SYSTEM ? "系统" : by);
 
-function groupLabel(key: string): string {
-  const dot = key.indexOf(".");
-  return dot > 0 ? `${key.slice(0, dot)}.*` : "其他";
-}
-
-export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaultUser }: AppConfigPanelProps) {
+export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaultUser, lead }: AppConfigPanelProps) {
   const api = useMemo(() => appConfigApi(endpoint), [endpoint]);
   const q = useConfigs(api);
-  const { token } = theme.useToken();
-  const mono = useMono();
   const [messageApi, messageHolder] = message.useMessage();
   const [modalApi, modalHolder] = Modal.useModal();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [changedOnly, setChangedOnly] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [edit, setEdit] = useState<{ entry: ConfigOut; type: ValueType; open: boolean; nonce: number } | null>(null);
   const [history, setHistory] = useState<{ key: string; open: boolean } | null>(null);
@@ -44,26 +32,12 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
   const list = useMemo(() => q.data ?? [], [q.data]);
   const rows = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    const out: Row[] = [];
-    let group: string | null = null;
-    for (const entry of list) {
-      if (filter === "changed" && !entry.overridden) continue;
-      if (filter === "default" && entry.overridden) continue;
-      if (kw && !`${entry.key}\n${entry.description}`.toLowerCase().includes(kw)) continue;
-      const label = groupLabel(entry.key);
-      if (label !== group) {
-        group = label;
-        out.push({ kind: "group", id: `group:${label}`, label });
-      }
-      out.push({ kind: "item", id: entry.key, entry, type: parseType(entry.type) });
-    }
-    return out;
-  }, [list, filter, keyword]);
+    return list.filter((c) => (!changedOnly || c.overridden) && (!kw || `${c.key}\n${c.description}`.toLowerCase().includes(kw)));
+  }, [list, changedOnly, keyword]);
 
-  const changed = list.filter((c) => c.overridden).length;
-
-  function openEdit(entry: ConfigOut, type: ValueType | null) {
-    if (type === null) return;
+  function openEdit(entry: ConfigOut) {
+    const type = parseType(entry.type);
+    if (type === null) return openHistory(entry.key);
     setHistory((h) => h && { ...h, open: false });
     setEdit({ entry, type, open: true, nonce: Date.now() });
   }
@@ -77,115 +51,64 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
   const notify = (text: string) => void messageApi.success(text);
   const notifyError = (text: ReactNode) => void messageApi.error(text);
 
-  const cell =
-    (first: boolean) =>
-    (r: Row): TdHTMLAttributes<HTMLTableCellElement> =>
-      r.kind === "group"
-        ? { colSpan: first ? 4 : 0, style: { background: token.colorFillAlter, padding: "6px 12px" } }
-        : {};
-
-  const columns: TableColumnType<Row>[] = [
-    {
-      title: "配置项",
-      width: "38%",
-      onCell: cell(true),
-      render: (_, r) =>
-        r.kind === "group" ? (
-          <Typography.Text type="secondary" style={{ ...mono, fontSize: 12 }}>
-            {r.label}
-          </Typography.Text>
-        ) : (
-          <div>
-            <div style={{ ...mono, fontSize: 13, wordBreak: "break-all" }}>
-              {r.entry.key}
-              {r.entry.restart && (
-                <Tag color="orange" style={{ marginInlineStart: 6, fontFamily: "inherit" }}>
-                  重启生效
-                </Tag>
-              )}
-            </div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {r.entry.description}
-            </Typography.Text>
-          </div>
-        ),
-    },
-    {
-      title: "类型",
-      width: "13%",
-      onCell: cell(false),
-      render: (_, r) => r.kind === "item" && <Tag style={mono}>{r.entry.type}</Tag>,
-    },
-    {
-      title: "当前值",
-      width: "33%",
-      onCell: cell(false),
-      render: (_, r) =>
-        r.kind === "item" && (
-          <div>
-            <ValueView type={r.type} value={r.entry.effective} short /> <StateTag overridden={r.entry.overridden} />
-            {r.entry.overridden && (
-              <div style={{ marginTop: 4, fontSize: 12, wordBreak: "break-all" }}>
-                <Typography.Text type="secondary">默认：{compactText(r.type, r.entry.default)}</Typography.Text>
-              </div>
-            )}
-          </div>
-        ),
-    },
-    {
-      title: "操作",
-      onCell: cell(false),
-      render: (_, r) =>
-        r.kind === "item" && (
-          <RowActions
-            items={[
-              !readOnly && r.type !== null && { key: "edit", label: "修改", primary: true, onClick: () => openEdit(r.entry, r.type) },
-              { key: "history", label: "历史", primary: true, onClick: () => openHistory(r.entry.key) },
-            ]}
-          />
-        ),
-    },
-  ];
-
   return (
     <div>
       {messageHolder}
       {modalHolder}
-
-      <div style={{ marginBottom: 12 }}>
-        <ListToolbar
-          extra={
-            <Button loading={q.isFetching} onClick={() => void q.refetch()}>
-              刷新
-            </Button>
-          }
-        >
-          <SearchInput placeholder="搜索配置项或说明" value={keyword} onChange={setKeyword} />
-          <CountFilter
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: "all", label: "全部", count: list.length },
-              { value: "changed", label: "已修改", count: changed },
-              { value: "default", label: "默认值", count: list.length - changed },
-            ]}
-          />
-        </ListToolbar>
-      </div>
-
-      {q.error ? (
-        <Alert type="error" showIcon message="读取配置失败" description={errorText(q.error)} />
-      ) : (
-        <DataTable<Row>
-          rowKey="id"
-          loading={q.isLoading}
-          dataSource={rows}
-          columns={columns}
-          empty={list.length === 0 ? "这个应用还没有声明配置项" : "没有符合条件的配置项"}
-          onOpen={(r) => r.kind === "item" && (r.type ? openEdit(r.entry, r.type) : openHistory(r.entry.key))}
-          onRow={(r) => (r.kind === "group" ? { style: { cursor: "default" } } : {})}
-        />
-      )}
+      <ListToolbar>
+        {lead}
+        <SearchInput placeholder="搜索参数说明、参数键" value={keyword} onChange={setKeyword} />
+        <Checkbox checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)}>
+          仅显示已修改
+        </Checkbox>
+      </ListToolbar>
+      <DataTable<ConfigOut>
+        rowKey="key"
+        loading={q.isLoading}
+        error={q.error}
+        onRetry={() => void q.refetch()}
+        dataSource={rows}
+        pagination={LOCAL_PAGING}
+        empty={list.length === 0 ? "暂无参数" : "没有符合条件的参数"}
+        onOpen={openEdit}
+        columns={[
+          {
+            title: "参数",
+            minWidth: 280,
+            render: (_, r) => <NameCell name={r.description} sub={r.key} mono tags={r.restart && <Tag color="orange">重启后生效</Tag>} />,
+          },
+          {
+            title: "当前值",
+            width: 260,
+            render: (_, r) => (
+              <>
+                <ValueView type={parseType(r.type)} value={r.effective} short /> {r.overridden && <StateTag overridden />}
+              </>
+            ),
+          },
+          { title: "默认值", width: 180, render: (_, r) => <span style={{ wordBreak: "break-all" }}>{compactText(parseType(r.type), r.default)}</span> },
+          { title: "最近修改", width: 170, render: (_, r) => (r.updated_by !== SYSTEM ? <NameCell name={renderUser(r.updated_by)} sub={formatTime(r.updated_at)} /> : "—") },
+          {
+            title: "操作",
+            width: 120,
+            render: (_, r) => (
+              <RowActions
+                items={[
+                  parseType(r.type) !== null && {
+                    key: "edit",
+                    label: "编辑",
+                    primary: true,
+                    disabled: readOnly,
+                    hint: readOnly ? "无编辑权限" : undefined,
+                    onClick: () => openEdit(r),
+                  },
+                  { key: "history", label: "修改记录", onClick: () => openHistory(r.key) },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
 
       {edit && (
         <EditDrawer

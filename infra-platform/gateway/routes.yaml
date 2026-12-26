@@ -100,20 +100,13 @@ services:
       - {subpath: /api/v1/signup, mode: public, anonymous: true}
       - {subpath: /api/v1/signup/, mode: public, anonymous: true}
   - {name: opscenter-ui, kind: ui}
-  # 各系统的运营页面：每个系统一个站点，接口都走上面的 /opscenter
+  # 有自己运营页面的系统各一个站点，接口都走上面的 /opscenter
   - {name: usercenter-ops-ui, kind: ui}
   - {name: atlas-ops-ui, kind: ui}
-  - {name: knowledge-ops-ui, kind: ui}
   - {name: skill-ops-ui, kind: ui}
-  - {name: mcpgateway-ops-ui, kind: ui}
   - {name: modelgateway-ops-ui, kind: ui}
   - {name: memory-ops-ui, kind: ui}
-  - {name: teamflow-ops-ui, kind: ui}
-  - {name: coderepo-ops-ui, kind: ui}
-  - {name: report-ops-ui, kind: ui}
-  - {name: message-ops-ui, kind: ui}
   - {name: dataplatform-ops-ui, kind: ui}
-  - {name: devicegw-ops-ui, kind: ui}
   - {name: monitoring-ops-ui, kind: ui}
   - {name: logquery-ops-ui, kind: ui}
 

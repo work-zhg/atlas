@@ -125,7 +125,7 @@ class Worker:
         task = graph.tasks.get(lease.task_uuid)
         try:
             if task is None:
-                raise TaskFailure(FailureKind.CONFIG, "这个任务已经从目录里撤掉了")
+                raise TaskFailure(FailureKind.CONFIG, "任务已下线")
             await self._attempt(lease, task, graph)
         except LeaseLost:
             logger.warning("%s 已经被别人接走，结果作废", lease.tag)
@@ -157,7 +157,7 @@ class Worker:
             filled = await executor.fill(Work(task, lease, staging, progress))
         report, rows = await self._check(lease, task, graph, staging, filled)
         if report.blocked:
-            raise TaskFailure(FailureKind.CHECK, f"检查没过，没有换上去：{report.describe()}")
+            raise TaskFailure(FailureKind.CHECK, f"数据校验未通过，未发布：{report.describe()}")
         read = max(filled.source_rows) if filled.source_rows else None
         await self._queue.begin_publish(
             lease, rows_read=read, rows_written=rows, borrowed_from=filled.borrowed_from
@@ -193,9 +193,7 @@ class Worker:
             for rule in self._catalog.definition(task.code).totals:
                 upstream = graph.by_code(rule.upstream)
                 if upstream is None:
-                    raise TaskFailure(
-                        FailureKind.CONFIG, f"总额对账要用的 {rule.upstream} 不在目录里"
-                    )
+                    raise TaskFailure(FailureKind.CONFIG, f"总额对账依赖的 {rule.upstream} 不存在")
                 totals.append((rule, upstream.table))
         return await self._releases.check(
             task.table,

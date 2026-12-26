@@ -1,32 +1,39 @@
 "use client";
 
+import { ConsoleFrame, type ConsoleMenu } from "@atlas/shell-ui";
 import { errorText } from "@atlas/ui";
 import { ApiError, loginUrl, logout } from "@atlas/web-core";
-import { Result, Spin } from "antd";
-import { useEffect, type ReactNode } from "react";
+import { Button, Result, Spin } from "antd";
+import { type ReactNode, useEffect } from "react";
 
-import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/session";
+
+const KEYS: ConsoleMenu = { label: "密钥", icon: "key", pages: [{ href: "/keys", label: "密钥", icon: "key" }] };
+const AUDIT: ConsoleMenu = { label: "审计", icon: "scroll", pages: [{ href: "/audit", label: "审计", icon: "scroll" }] };
 
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
   const { data: me, error } = useMe();
-  const unauth = error instanceof ApiError && error.status === 401;
+  const status = error instanceof ApiError ? error.status : null;
 
   useEffect(() => {
-    if (unauth) window.location.assign(loginUrl());
-  }, [unauth]);
+    if (status === 401) window.location.assign(loginUrl());
+  }, [status]);
 
-  if (error instanceof ApiError && error.status === 403) {
+  if (status === 403) {
     return (
       <Result
         status="403"
-        title="你还没有开通密钥管理"
-        subTitle="这里只对平台运营人员开放，需要的话请联系平台管理员"
-        extra={<a onClick={() => void logout()}>换个账号登录</a>}
+        title="无访问权限"
+        subTitle="请联系管理员授权"
+        extra={<Button onClick={() => void logout()}>切换账号</Button>}
       />
     );
   }
-  if (error && !unauth) return <Result status="error" title="打不开密钥管理" subTitle={errorText(error)} />;
+  if (error && status !== 401) return <Result status="error" title="加载失败" subTitle={errorText(error)} />;
   if (!me) return <Spin style={{ display: "block", marginTop: 120 }} />;
-  return <Shell me={me}>{children}</Shell>;
+  return (
+    <ConsoleFrame app="kms" title="密钥管理" icon="key" home={{ href: "/keys" }} menus={me.can_audit ? [KEYS, AUDIT] : [KEYS]} user={{ name: me.name || me.account }}>
+      {children}
+    </ConsoleFrame>
+  );
 }

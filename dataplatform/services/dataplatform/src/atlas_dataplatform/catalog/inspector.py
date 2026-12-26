@@ -54,17 +54,17 @@ class SqlInspector:
     def check(self) -> list[Violation]:
         code = self.definition.code
         if self._many or not isinstance(self.tree, exp.Query):
-            return [Violation(code, "只能写一条 SELECT")]
+            return [Violation(code, "仅支持单条 SELECT")]
         return [*self._sources(), *self._selects(), *self._output()]
 
     def _sources(self) -> Iterator[Violation]:
         for t in self.tree.find_all(exp.Table):
             if not isinstance(t.this, exp.Identifier):
-                yield Violation(_short(t), "不能用表函数")
+                yield Violation(_short(t), "不支持表函数")
             elif t.db or t.catalog:
-                yield Violation(_short(t), "表名不带库名")
+                yield Violation(_short(t), "表名不能包含库名")
         for u in self.tree.find_all(exp.UDTF, exp.Lateral):
-            yield Violation(_short(u), "不能用表函数")
+            yield Violation(_short(u), "不支持表函数")
         for sub in self.tree.find_all(exp.Subquery, exp.Exists, exp.In):
             nested = sub.args.get("query") if isinstance(sub, exp.In) else sub
             if nested is None:
@@ -73,14 +73,14 @@ class SqlInspector:
                 sub.parent, exp.From | exp.Join | exp.SetOperation
             )
             if not in_from:
-                yield Violation(_short(sub), "子查询只能放在 FROM 里，条件里的改写成 JOIN")
+                yield Violation(_short(sub), "子查询仅支持用于 FROM，条件中的子查询请改为 JOIN")
 
     def _selects(self) -> Iterator[Violation]:
         for select in self.tree.find_all(exp.Select):
             where = _short(select)
             out = [e for e in select.expressions if e.alias_or_name == TENANT]
             if len(out) != 1 or not _is_tenant(out[0].unalias()):
-                yield Violation(where, f"要原样带出 {TENANT}")
+                yield Violation(where, f"必须原样输出 {TENANT}")
             yield from self._joins(select)
             yield from self._groups(select, where)
 
@@ -91,7 +91,7 @@ class SqlInspector:
             name = join.this.alias_or_name
             on = join.args.get("on")
             if on is None or not any(self._links(c, name, seen) for c in _all_of(on)):
-                yield Violation(_short(join), f"要带上两边 {TENANT} 相等")
+                yield Violation(_short(join), f"关联条件必须包含两表 {TENANT} 相等")
             seen.add(name)
 
     @staticmethod
@@ -109,24 +109,24 @@ class SqlInspector:
         own = list(_own(select))
         plain = [a for a in own if isinstance(a, exp.AggFunc) and not a.find_ancestor(exp.Window)]
         if group is None and plain:
-            yield Violation(where, f"有聚合就要按 {TENANT} 分组")
+            yield Violation(where, f"使用聚合时必须按 {TENANT} 分组")
         if group is not None and not any(_is_tenant(k) for k in group.expressions):
-            yield Violation(where, f"GROUP BY 要含 {TENANT}")
+            yield Violation(where, f"GROUP BY 必须包含 {TENANT}")
         for w in own:
             if isinstance(w, exp.Window) and not any(
                 _is_tenant(k) for k in w.args.get("partition_by") or []
             ):
-                yield Violation(_short(w), f"PARTITION BY 要含 {TENANT}")
+                yield Violation(_short(w), f"PARTITION BY 必须包含 {TENANT}")
 
     def _output(self) -> Iterator[Violation]:
         code = self.definition.code
         got = [e.alias_or_name for e in self.tree.selects]  # type: ignore[attr-defined]
         want = [c.name for c in self.definition.columns]
         if got != want:
-            yield Violation(code, f"查出来的列是 {got}，说明里写的是 {want}：名字和顺序要一致")
+            yield Violation(code, f"输出列为 {got}，与说明中的 {want} 不一致")
         params = {p.name for p in self.tree.find_all(exp.Placeholder)}
         if params != {DATE_PARAM}:
-            yield Violation(code, f"要用 :{DATE_PARAM} 限定业务日期，不能有别的参数")
+            yield Violation(code, f"必须使用 :{DATE_PARAM} 限定业务日期，且不能包含其他参数")
 
     def render(self, biz_date: date, zone_of: Callable[[str], Zone]) -> str:
         tree = self.tree.copy()

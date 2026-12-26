@@ -1,46 +1,74 @@
 "use client";
 
-import { DataTable, ErrorBox, ListToolbar, PageHead, usePaging } from "@atlas/ui";
-import { Segmented, Tag } from "antd";
+import { dateTime, systemName, useSystems } from "@atlas/ops-ui";
+import { DataTable, ErrorBox, Icon, ListToolbar, PageHead, RowActions, usePaging } from "@atlas/ui";
+import { Alert, Button, Select } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
-import { dateTime } from "@atlas/ops-ui";
+import { BackfillForm } from "@/components/BackfillForm";
+import { BackfillsDrawer } from "@/components/BackfillsDrawer";
 import { BatchDrawer } from "@/components/BatchDrawer";
+import { IssuesDrawer } from "@/components/IssuesDrawer";
+import { SOURCE, TablesDrawer } from "@/components/TablesDrawer";
 import { BatchTag, elapsed } from "@/components/tags";
-import { useBatches, useOverview, type Batch, type BatchKind, type Overview } from "@/lib/pipeline";
+import { useStopBackfill } from "@/components/useStopBackfill";
+import { useCan } from "@/lib/api";
+import { type Batch, type BatchKind, useBatches, useOverview, useSources } from "@/lib/pipeline";
+
+const KIND: Record<BatchKind, string> = { daily: "每日同步", backfill: "补数" };
+
+type Panel = "backfill" | "backfills" | "issues" | "tables" | "sources";
 
 export default function Page() {
   return (
     <Suspense>
-      <RunsPage />
+      <DataJobs />
     </Suspense>
   );
 }
 
-function RunsPage() {
-  const [kind, setKind] = useState<BatchKind | null>(null);
+function DataJobs() {
+  const can = useCan();
+  const router = useRouter();
+  const batch = useSearchParams().get("batch");
+  const openBatch = (id: string | null) => router.replace(id ? `/runs?batch=${id}` : "/runs", { scroll: false });
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [kind, setKind] = useState<BatchKind>();
   const paging = usePaging(kind ?? "");
   const q = useBatches(kind, paging.page);
-  const overview = useOverview();
-  const router = useRouter();
-  const opened = useSearchParams().get("batch");
-  const open = (id: string | null) => router.replace(id ? `/runs?batch=${id}` : "/runs", { scroll: false });
+  const stop = useStopBackfill();
+  const close = () => setPanel(null);
 
   return (
     <>
-      <PageHead title="批次" sub="每天凌晨把业务系统前一天的数据搬进分析库、加工好、发布给各企业的报表。这里只有运行情况，看不到数据内容" />
-      <ErrorBox error={overview.error} />
-      {overview.data && <Topics data={overview.data} />}
+      <PageHead
+        title="数据任务"
+        extra={
+          <>
+            <Button onClick={() => setPanel("tables")}>数据表</Button>
+            <Button type="primary" icon={<Icon name="plus" />} disabled={!can.write} title={can.hint} onClick={() => setPanel("backfill")}>
+              补数
+            </Button>
+            <RowActions
+              items={[
+                { key: "backfills", label: "补数记录", onClick: () => setPanel("backfills") },
+                { key: "issues", label: "异常记录", onClick: () => setPanel("issues") },
+              ]}
+            />
+          </>
+        }
+      />
+      <Issues onSources={() => setPanel("sources")} />
       <ListToolbar>
-        <Segmented
+        <Select
+          allowClear
+          aria-label="类型"
+          placeholder="全部类型"
+          style={{ width: 130 }}
           value={kind}
           onChange={setKind}
-          options={[
-            { value: null, label: "全部" },
-            { value: "daily", label: "每日批次" },
-            { value: "backfill", label: "补数据" },
-          ]}
+          options={(["daily", "backfill"] as const).map((value) => ({ value, label: KIND[value] }))}
         />
       </ListToolbar>
       <DataTable<Batch>
@@ -50,51 +78,85 @@ function RunsPage() {
         onRetry={() => void q.refetch()}
         dataSource={q.data?.data}
         pagination={paging.pagination(q.data?.total)}
-        onOpen={(b) => open(b.batch_uuid)}
-        empty="还没有批次。第一个会在明天凌晨自动开始"
+        onOpen={(b) => openBatch(b.batch_uuid)}
+        empty={kind ? "没有符合条件的数据任务" : "暂无数据任务"}
         columns={[
-          { title: "业务日期", dataIndex: "biz_date", width: 130 },
-          { title: "来源", width: 110, render: (_, b) => (b.kind === "daily" ? "每日批次" : "补数据") },
-          { title: "状态", width: 170, render: (_, b) => <BatchTag status={b.status} /> },
+          { title: "业务日期", minWidth: 130, render: (_, b) => <b>{b.biz_date}</b> },
+          { title: "类型", width: 120, render: (_, b) => KIND[b.kind] },
+          { title: "状态", width: 120, render: (_, b) => <BatchTag status={b.status} /> },
+          { title: "进度", width: 110, align: "right", render: (_, b) => `${b.succeeded} / ${b.total}` },
+          { title: "开始时间", width: 190, render: (_, b) => dateTime(b.opened_at) },
+          { title: "耗时", width: 140, align: "right", render: (_, b) => elapsed(b.opened_at, b.finished_at) },
           {
-            title: "任务",
+            title: "操作",
+            width: 110,
             render: (_, b) => (
-              <span className="ops-nw">
-                {b.succeeded} / {b.total} 成功
-                {b.failed > 0 && <span style={{ color: "var(--danger)" }}> · {b.failed} 个失败</span>}
-              </span>
+              <RowActions
+                items={[
+                  { key: "view", label: "查看", primary: true, onClick: () => openBatch(b.batch_uuid) },
+                  b.backfill_uuid !== null &&
+                    b.status === "running" && {
+                      key: "stop",
+                      label: "停止",
+                      danger: true,
+                      disabled: !can.write,
+                      hint: can.hint,
+                      onClick: () => stop(b.backfill_uuid!),
+                    },
+                ]}
+              />
             ),
           },
-          { title: "开始", render: (_, b) => <span className="ops-muted ops-nw">{dateTime(b.opened_at)}</span> },
-          { title: "用时", width: 130, render: (_, b) => <span className="ops-nw">{elapsed(b.opened_at, b.finished_at)}</span> },
         ]}
       />
-      {opened && <BatchDrawer id={opened} onClose={() => open(null)} />}
+      {panel === "backfill" && <BackfillForm onClose={close} />}
+      {panel === "backfills" && <BackfillsDrawer onClose={close} />}
+      {panel === "issues" && (
+        <IssuesDrawer
+          onClose={close}
+          onOpenBatch={(id) => {
+            close();
+            openBatch(id);
+          }}
+        />
+      )}
+      {(panel === "tables" || panel === "sources") && <TablesDrawer initial={panel} onClose={close} />}
+      {batch && <BatchDrawer id={batch} onClose={() => openBatch(null)} />}
     </>
   );
 }
 
-function Topics({ data }: { data: Overview }) {
+function Issues({ onSources }: { onSources: () => void }) {
+  const overview = useOverview();
+  const sources = useSources();
+  const { data: systems } = useSystems();
+  const late = overview.data?.topics.filter((t) => t.late) ?? [];
+  const broken = sources.data?.data.filter((s) => s.status !== "ok") ?? [];
   return (
-    <div style={{ marginBottom: 20 }}>
-      <DataTable
-        rowKey="code"
-        dataSource={data.topics}
-        columns={[
-          { title: "主题", dataIndex: "title" },
-          {
-            title: "数据到",
-            render: (_, t) => (
-              <span className="ops-row" style={{ gap: 8 }}>
-                {t.biz_date ?? "还没有发布过"}
-                {t.late ? <Tag color="error">晚了</Tag> : t.behind ? <Tag color="processing">{data.due} 的还在跑</Tag> : <Tag color="success">最新</Tag>}
-              </span>
-            ),
-          },
-          { title: "发布于", render: (_, t) => <span className="ops-muted">{dateTime(t.released_at)}</span> },
-          { title: "最晚几点", width: 120, render: (_, t) => t.deadline },
-        ]}
-      />
-    </div>
+    <>
+      <ErrorBox error={overview.error} onRetry={() => void overview.refetch()} />
+      {late.map((t) => (
+        <Alert
+          key={t.code}
+          type="error"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`「${t.title}」${overview.data!.due} 的数据未按时发布（截止时间 ${t.deadline}）`}
+        />
+      ))}
+      {broken.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={broken.map((s) => `业务库「${systemName(systems, s.code)}」${SOURCE[s.status][0]}`).join("；")}
+          action={
+            <Button size="small" onClick={onSources}>
+              查看
+            </Button>
+          }
+        />
+      )}
+    </>
   );
 }

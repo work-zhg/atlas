@@ -77,9 +77,7 @@ class AccessControl:
         if snap.disabled:
             raise Unauthorized("ACCOUNT_DISABLED", "账号已停用")
         if not snap.can_access:
-            raise Forbidden(
-                "APP_FORBIDDEN", "你还没有使用「消息服务」的权限：请管理员在用户中心给你开通"
-            )
+            raise Forbidden("APP_FORBIDDEN", "未开通消息服务，请联系企业管理员在用户中心开通")
         TenantScope.bind(tenant)
         return Person(tenant, uid, snap.name, self._settings.manage_operation in snap.operations)
 
@@ -108,7 +106,7 @@ class AccessControl:
     async def manager(self, headers: Mapping[str, str]) -> Person:
         person = await self.person(headers)
         if not person.manager:
-            raise Forbidden("MANAGER_ONLY", "只有有「消息管理」权限的人能做")
+            raise Forbidden("MANAGER_ONLY", "需要「消息管理」权限")
         return person
 
 
@@ -117,7 +115,7 @@ def _error(fault: UserCenterFault) -> MessageError:
         case Fault.UNAVAILABLE:
             return Unavailable("UC_UNAVAILABLE", "用户中心暂时不可用，请稍后重试")
         case Fault.NOT_FOUND:
-            return NotFound("UC_NOT_FOUND", "用户中心里没有这个人")
+            return NotFound("UC_NOT_FOUND", "用户不存在")
         case Fault.APP_NOT_ENABLED:
             return Forbidden("APP_FORBIDDEN", fault.message)
     return MessageError("UC_REJECTED", fault.message)

@@ -60,7 +60,7 @@ class Progress:
         elif now - self._since > self._stall_after:
             raise TaskFailure(
                 FailureKind.STALLED,
-                f"{waiting_for}，{int((now - self._since) // 60)} 分钟没有进展",
+                f"{waiting_for}，已 {int((now - self._since) // 60)} 分钟无进展",
             )
 
 

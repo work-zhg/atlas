@@ -286,7 +286,7 @@ class PipelineRoutes:
             "run_uuid": run.run_uuid,
             "batch_uuid": run.batch_uuid,
             "task": task.code if task else None,
-            "title": task.table.title if task else "已撤掉的任务",
+            "title": task.table.title if task else "已下线的任务",
             "layer": task.table.layer if task else None,
             "biz_date": run.biz_date,
             "status": RunStatus(run.status),

@@ -198,7 +198,7 @@
           ]
         ],
         "example": "{\n  \"company_name\": \"星河科技\",\n  \"code\": \"xinghe\",\n  \"admin_name\": \"张三\",\n  \"account\": \"zhangsan\",\n  \"password\": \"********\",\n  \"accept_terms\": true\n}",
-        "note": "只有这六项；带了别的（应用、份额……）一概不认。"
+        "note": "只有这六项；带了别的（应用、配额……）一概不认。"
       }
     },
     {
@@ -305,13 +305,13 @@
       "to": "gateway",
       "description": "后台任务推进下一步：各系统创建",
       "details": {
-        "note": "OperationSweeper，和运营人员开通一样（见 dynamic-tenant-open.html）。注册人不用等它：在这之前各系统按默认份额服务，通用助手、技能晚一点出现。"
+        "note": "OperationSweeper，和运营人员开通一样（见 dynamic-tenant-open.html）。注册人不用等它：在这之前各系统按默认配额服务，通用助手、技能晚一点出现。"
       }
     },
     {
       "from": "gateway",
       "to": "agent",
-      "description": "为这个租户创建（试用份额）",
+      "description": "为这个租户创建（试用配额）",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
         "items": [

@@ -392,6 +392,7 @@ textarea.input.code { font-family: var(--mono); font-size: 12.5px; line-height: 
 </style>
 </head>
 <body>
+<div style="position:relative;z-index:9999;padding:8px 16px;background:#fff7e6;border-bottom:1px solid #ffd591;color:#874d00;font:13px/1.6 -apple-system,'PingFang SC',sans-serif">旧版原型。页面以 <a href="ops-console.html#/ops/tenants" style="color:#874d00;text-decoration:underline">运营界面原型 · 运营中心</a> 为准。</div>
 <div id="app"></div>
 <script>
 /* =====================================================================
@@ -502,7 +503,7 @@ FILL.add('dot');
  * ===================================================================== */
 const TODAY = '2026-11-21';
 const CAP_LABEL = {
-  user_center: '租户与应用目录', lifecycle: '租户生命周期', capacity: '份额与容量', settings: '系统参数',
+  user_center: '租户与应用目录', lifecycle: '租户生命周期', capacity: '配额与容量', settings: '系统参数',
   jobs: '系统任务', runtime_env: '沙箱模板', skill_market: '技能市场', memory_scopes: '记忆作用域',
 };
 const SYSTEMS = [
@@ -675,7 +676,7 @@ const PARAMS = {
   atlas: [
     { key: 'sandbox.images', name: '可选的沙箱镜像', type: 'list', value: ['atlas-sandbox:dev', 'python:3.13-slim', 'node:22'], changed: true, desc: '智能体编辑器里能选的镜像' },
     { key: 'workspace.max_upload_mb', name: '单个文件上传上限（MB）', type: 'int', value: 200, changed: false, desc: '' },
-    { key: 'workspace.quota_gb', name: '每人工作空间配额（GB）', type: 'int', value: 20, changed: true, desc: '租户份额之内，每个人的默认上限' },
+    { key: 'workspace.quota_gb', name: '每人工作空间配额（GB）', type: 'int', value: 20, changed: true, desc: '租户配额之内，每个人的默认上限' },
     { key: 'browser.skill', name: '浏览器技能（快照方式）', type: 'str', value: 'browser@3', changed: true, desc: '开了浏览器的智能体自动带上' },
     { key: 'browser.computer_use_skill', name: '浏览器技能（computer use）', type: 'str', value: 'browser-computer-use@4', changed: true, desc: '' },
     { key: 'cli.prompt_idle_timeout_s', name: 'CLI 等模型的最大静默（秒）', type: 'int', value: 600, changed: false, desc: '超过就判卡死' },
@@ -772,7 +773,7 @@ function siderItems(p) {
   switch (p) {
     case 'tenants': return [
       { h: '#/tenants', icon: 'building', t: '租户', on: (r) => r.a !== 'capacity' },
-      { h: '#/tenants/capacity', icon: 'gauge', t: '份额与容量', on: (r) => r.a === 'capacity' },
+      { h: '#/tenants/capacity', icon: 'gauge', t: '配额与容量', on: (r) => r.a === 'capacity' },
     ];
     case 'apps': return [{ h: '#/apps', icon: 'grid', t: '应用目录', on: (r) => !r.a }];
     case 'system': return [
@@ -992,7 +993,7 @@ function homePage() {
       </div>
       <div class="col" style="gap:16px">
         <div class="card">
-          <div class="card-h"><h3>系统用量</h3><span class="sp"></span><a class="sm" href="#/tenants/capacity">份额与容量 ${ic('right')}</a></div>
+          <div class="card-h"><h3>系统用量</h3><span class="sp"></span><a class="sm" href="#/tenants/capacity">配额与容量 ${ic('right')}</a></div>
           <div class="card-b col" style="gap:12px">
             <div class="usage-row">${sq('spark', '#4f46e5', 28)}<div class="grow"><b>Atlas</b><div class="xs muted">每个实例 ${CAPACITY.atlas.perInstance} 个并发槽位</div></div>
               <div class="mini-stat"><b>${atlasU.running_runs}</b><span>运行中</span></div><div class="mini-stat"><b>${atlasU.sandboxes}</b><span>沙箱</span></div><div class="mini-stat"><b>${bytes(atlasU.storage_bytes)}</b><span>存储</span></div></div>
@@ -1020,7 +1021,7 @@ function tenantsPage() {
   const rows = TENANTS.filter(by[S.tStatus]).filter((t) => !q || t.name.toLowerCase().includes(q) || t.code.includes(q));
   const n = (k) => TENANTS.filter(by[k]).length;
   return `<div class="page">
-    ${head('租户', `<button class="btn primary" ${guard()} data-act="modal" data-type="openTenant">${ic('plus')}开通租户</button>`, '每个企业一个租户：账号、数据、份额彼此隔开。运营中心只看得到元数据和数字，看不到企业的业务内容')}
+    ${head('租户', `<button class="btn primary" ${guard()} data-act="modal" data-type="openTenant">${ic('plus')}开通租户</button>`, '每个企业一个租户：账号、数据、配额彼此隔开。运营中心只看得到元数据和数字，看不到企业的业务内容')}
     <div class="toolbar">${searchBox('搜索名称或企业代码', 'tQ')}
       ${seg('tStatus', [['all', '全部', n('all')], ['active', '正常', n('active')], ['expired', '到期', n('expired')], ['suspended', '已挂起', n('suspended')], ['closed', '已关闭', n('closed')]])}</div>
     ${rows.length ? `<table class="table"><thead><tr><th>租户</th><th>状态</th><th>人数 / 名额</th><th>开通的应用</th><th>到期</th><th></th></tr></thead><tbody>
@@ -1065,7 +1066,7 @@ function tenantDetail(id) {
     <button class="btn" ${guard()} data-act="modal" data-type="editTenant" data-id="${t.id}">${ic('pencil')}编辑</button>
     ${t.status === 'suspended' ? `<button class="btn" ${guard()} ${run ? 'disabled' : ''} data-act="toast" data-msg="已发起恢复：先放开各系统，最后放开用户中心的入口">${ic('play')}恢复</button>` : ''}
     <button class="ibtn" data-pop="tenantMore" data-id="${t.id}">${ic('more')}</button></div>`;
-  const tabsHtml = tabs('tenantTab', [['overview', '概况'], ['apps', '应用', S.enabledApps[t.id].length], ['quota', '份额与用量'], ['ops', '操作记录', ops.length]]);
+  const tabsHtml = tabs('tenantTab', [['overview', '概况'], ['apps', '应用', S.enabledApps[t.id].length], ['quota', '配额与用量'], ['ops', '操作记录', ops.length]]);
   let body = '';
   if (S.tenantTab === 'overview') {
     const au = CAPACITY.atlas.tenantUsage[t.id] || {};
@@ -1081,7 +1082,7 @@ function tenantDetail(id) {
         <dt>开通时间</dt><dd>${t.created}</dd>
         <dt>租户 id</dt><dd><span class="mono xs">${'44351406-5cd8-4936-99ea-56be6ea18edb'.replace('4435', '44' + t.id.slice(1) + '5')}</span>${copyBtn()}</dd>
       </dl></div></div>
-      <div class="card"><div class="card-h"><h3>用量</h3><span class="sp"></span><a class="sm" data-act="setS" data-k="tenantTab" data-v="quota">份额与用量 ${ic('right')}</a></div><div class="card-b col" style="gap:14px">
+      <div class="card"><div class="card-h"><h3>用量</h3><span class="sp"></span><a class="sm" data-act="setS" data-k="tenantTab" data-v="quota">配额与用量 ${ic('right')}</a></div><div class="card-b col" style="gap:14px">
         ${t.status === 'closed' ? '<div class="muted sm">已关闭，数据已删除</div>' : ['running_runs', 'sandboxes', 'storage_bytes'].map((f) => usageBar(`Atlas · ${QF[f][0]}`, f, au[f] ?? 0, aq[f])).join('') + usageBar('知识库 · 存储', 'storage_bytes', CAPACITY.knowledge.tenantUsage[t.id]?.storage_bytes ?? 0, (quotaOf('knowledge', t.id) || CAPACITY.knowledge.def).storage_bytes)}
       </div></div>
     </div>`;
@@ -1100,11 +1101,11 @@ function tenantDetail(id) {
       const q = own || CAPACITY[s.code].def;
       const u = CAPACITY[s.code].tenantUsage[t.id] || {};
       const fields = Object.keys(CAPACITY[s.code].def);
-      return `<div class="card"><div class="card-h">${sq(s.icon, s.color, 24)}<h3>${s.name}</h3>${own ? `<span class="tag primary xs">单独定的份额</span><span class="xs muted">${esc(own.by)} · ${own.at}</span>` : '<span class="tag xs">用默认份额</span>'}<span class="sp"></span>
-        ${own ? `<button class="btn sm ghost" ${guard()} data-act="toast" data-msg="已改回默认份额">改回默认</button>` : ''}<button class="btn sm" ${guard()} data-act="modal" data-type="quota" data-sys="${s.code}" data-t="${t.id}">${own ? '修改' : '单独定份额'}</button></div>
+      return `<div class="card"><div class="card-h">${sq(s.icon, s.color, 24)}<h3>${s.name}</h3>${own ? `<span class="tag primary xs">单独定的配额</span><span class="xs muted">${esc(own.by)} · ${own.at}</span>` : '<span class="tag xs">用默认配额</span>'}<span class="sp"></span>
+        ${own ? `<button class="btn sm ghost" ${guard()} data-act="toast" data-msg="已改回默认配额">改回默认</button>` : ''}<button class="btn sm" ${guard()} data-act="modal" data-type="quota" data-sys="${s.code}" data-t="${t.id}">${own ? '修改' : '单独定配额'}</button></div>
         <div class="card-b quota-grid">${fields.map((f) => usageBar(QF[f][0], f, u[f] ?? 0, q[f])).join('')}</div></div>`;
     }).join('')}
-    ${alertBox('plain', '企业里每个人的上限由企业管理员在这份额度内自己定。超了份额的新请求会被拒（已在跑的不打断）')}</div>`;
+    ${alertBox('plain', '企业里每个人的上限由企业管理员在这配额度内自己定。超了配额的新请求会被拒（已在跑的不打断）')}</div>`;
   } else {
     body = ops.length ? `<div class="col" style="gap:10px">${ops.map((o, i) => opTimeline(o, i === 0)).join('')}</div>` : `<div class="card">${empty('history', '还没有操作', '开通、挂起、恢复、关闭都会记在这里')}</div>`;
   }
@@ -1124,7 +1125,7 @@ function usageBar(label, f, used, cap) {
 
 function capacityPage() {
   return `<div class="page">
-    ${head('份额与容量', '', '份额管的是每个企业最多能占多少共用资源（同时运行的对话、沙箱、存储）。没单独定的企业用默认份额')}
+    ${head('配额与容量', '', '配额管的是每个企业最多能占多少共用资源（同时运行的对话、沙箱、存储）。没单独定的企业用默认配额')}
     <div class="col" style="gap:16px">${withCap('capacity').map((s) => {
       const c = CAPACITY[s.code];
       const fields = Object.keys(c.def);
@@ -1133,16 +1134,16 @@ function capacityPage() {
         <div class="card-b">
           <div class="stats4">${c.perInstance ? `<div class="stat"><div class="k">每个实例的并发槽位</div><div class="v">${c.perInstance}</div></div>` : ''}
             ${fields.map((f) => `<div class="stat"><div class="k">当前用量 · ${QF[f][0]}</div><div class="v">${fmtQ(f, c.usage[f])}</div></div>`).join('')}</div>
-          <div class="def-row"><b class="sm">默认份额</b>${fields.map((f) => `<span class="chip">${QF[f][0]} <b>${fmtQ(f, c.def[f])}</b></span>`).join('')}<span class="sp"></span>
-            <button class="btn sm" ${guard()} data-act="modal" data-type="quota" data-sys="${s.code}">${ic('pencil')}改默认份额</button></div>
+          <div class="def-row"><b class="sm">默认配额</b>${fields.map((f) => `<span class="chip">${QF[f][0]} <b>${fmtQ(f, c.def[f])}</b></span>`).join('')}<span class="sp"></span>
+            <button class="btn sm" ${guard()} data-act="modal" data-type="quota" data-sys="${s.code}">${ic('pencil')}改默认配额</button></div>
         </div>
-        <div class="sub-h">单独定了份额的企业 <span class="muted">${c.tenants.length}</span></div>
+        <div class="sub-h">单独定了配额的企业 <span class="muted">${c.tenants.length}</span></div>
         ${c.tenants.length ? `<table class="table flat"><thead><tr><th>企业</th>${fields.map((f) => `<th>${QF[f][0]}</th>`).join('')}<th>改的人 · 时间</th><th></th></tr></thead><tbody>
           ${c.tenants.map((q) => { const t = tenantOf(q.t); return `<tr><td><a href="#/tenants/${t.id}">${esc(t.name)}</a> <span class="xs muted mono">${t.code}</span></td>
             ${fields.map((f) => `<td class="sm">${usageMini(f, c.tenantUsage[t.id]?.[f] ?? 0, q[f])}</td>`).join('')}
             <td class="sm muted">${esc(q.by)} · ${q.at}</td>
-            <td class="acts"><button class="btn sm ghost" ${guard()} data-act="modal" data-type="quota" data-sys="${s.code}" data-t="${t.id}">修改</button><button class="btn sm ghost" ${guard()} data-act="toast" data-msg="已改回默认份额">改回默认</button></td></tr>`; }).join('')}
-        </tbody></table>` : '<div class="card-b sm muted">都用默认份额</div>'}
+            <td class="acts"><button class="btn sm ghost" ${guard()} data-act="modal" data-type="quota" data-sys="${s.code}" data-t="${t.id}">修改</button><button class="btn sm ghost" ${guard()} data-act="toast" data-msg="已改回默认配额">改回默认</button></td></tr>`; }).join('')}
+        </tbody></table>` : '<div class="card-b sm muted">都用默认配额</div>'}
       </div>`;
     }).join('')}</div>
   </div>`;
@@ -1385,7 +1386,7 @@ function modal() {
         <div class="form-2"><div><label class="label">人员名额</label><input class="input" placeholder="不限" value="200"><div class="help">不填 = 不限</div></div><div><label class="label">到期日</label><input class="input" type="date" value="2027-11-20"><div class="help">不填 = 不到期；到期后自动停用，续期即恢复</div></div></div>
         <div class="sec-t">开通的应用 <span class="help" style="margin:0 0 0 6px;display:inline">用户中心必开；谁能用由企业管理员定</span></div>
         <div class="app-pick">${APPS.filter((a) => a.status === 'active').map((a) => `<label class="app-opt"><input type="checkbox" ${['a1', 'a2', 'a3'].includes(a.id) ? 'checked' : ''} ${a.code === 'usercenter' ? 'disabled' : ''}>${sq(a.icon, a.color, 26)}<span class="sm">${esc(a.name)}</span></label>`).join('')}</div>
-        <div class="sec-t">份额</div>
+        <div class="sec-t">配额</div>
         ${withCap('capacity').map((s) => { const own = S.openQuota[s.code]; return `<div class="q-row">${sq(s.icon, s.color, 24)}<b class="sm" style="width:64px">${s.name}</b>
           ${seg2(`openQuota.${s.code}`, own)}
           ${own ? Object.keys(CAPACITY[s.code].def).map((f) => `<div class="q-in"><span class="xs muted">${QF[f][0]}</span><input class="input" placeholder="不限" value="${f === 'storage_bytes' ? '500 GB' : 40}"></div>`).join('') : `<span class="xs muted">${Object.keys(CAPACITY[s.code].def).map((f) => `${QF[f][0]} ${fmtQ(f, CAPACITY[s.code].def[f])}`).join(' · ')}</span>`}</div>`; }).join('')}
@@ -1407,9 +1408,9 @@ function modal() {
     case 'quota': {
       const s = sysOf(m.sys); const fields = Object.keys(CAPACITY[m.sys].def); const tt = m.t ? tenantOf(m.t) : null;
       const cur = tt ? (quotaOf(m.sys, tt.id) || CAPACITY[m.sys].def) : CAPACITY[m.sys].def;
-      return modalFrame(`${s.name} · ${tt ? `${esc(tt.name)}的份额` : '默认份额'}`, `<div class="form">
+      return modalFrame(`${s.name} · ${tt ? `${esc(tt.name)}的配额` : '默认配额'}`, `<div class="form">
         ${fields.map((f) => `<div class="form-2" style="align-items:center"><label class="label" style="margin:0">${QF[f][0]}</label><input class="input" placeholder="不限" value="${cur[f] === null ? '' : f === 'storage_bytes' ? bytes(cur[f]) : cur[f]}"></div>`).join('')}
-        <div class="help">留空 = 不限。${tt ? '只对这个企业生效' : '改的是系统参数，有修订历史；单独定了份额的企业不受影响'}</div></div>`, cancelOk('保存', '已保存'));
+        <div class="help">留空 = 不限。${tt ? '只对这个企业生效' : '改的是系统参数，有修订历史；单独定了配额的企业不受影响'}</div></div>`, cancelOk('保存', '已保存'));
     }
     case 'createApp': return modalFrame('接入应用', `<div class="form">
         <div class="form-2"><div><label class="label">名称</label><input class="input" placeholder="如 合同审查助手"></div><div><label class="label">应用编码</label><input class="input" placeholder="如 contract"><div class="help">内网调用表明身份用，建好不能改</div></div></div>
@@ -1436,7 +1437,7 @@ function modal() {
     case 'createOp': return modalFrame('开运营账号', `<div class="form">
         <div class="form-2"><div><label class="label">账号</label><input class="input" placeholder="如 zhang"></div><div><label class="label">名字</label><input class="input"></div></div>
         <label class="label" style="margin-bottom:0">角色</label>
-        <div class="col">${[['ADMIN', '运营管理员', '开通、挂起、关闭企业，改份额和系统配置，管运营账号'], ['OBSERVER', '运营观察员', '什么都能看，什么都不能改；适合审计、值班查看']].map(([k, n, d], i) => `<div class="radio-card ${i === 1 ? 'on' : ''}"><span class="r"></span><div><b class="sm">${n}</b><div class="xs muted">${d}</div></div></div>`).join('')}</div></div>`,
+        <div class="col">${[['ADMIN', '运营管理员', '开通、挂起、关闭企业，改配额和系统配置，管运营账号'], ['OBSERVER', '运营观察员', '什么都能看，什么都不能改；适合审计、值班查看']].map(([k, n, d], i) => `<div class="radio-card ${i === 1 ? 'on' : ''}"><span class="r"></span><div><b class="sm">${n}</b><div class="xs muted">${d}</div></div></div>`).join('')}</div></div>`,
         `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="modal" data-type="opCreated">开账号</button>`);
     case 'opCreated': return modalFrame('账号已开', onceBox([['账号', 'zhang'], ['临时密码', 'Wd6p-3Kx8-Nr2v']], '临时密码只显示这一次。他第一次登录要改成自己的密码'), '<button class="btn primary" data-act="closeModal">完成</button>');
     case 'resetPw': { const o = OPERATORS.find((x) => x.id === m.id); return modalFrame(`重置 ${o.account} 的密码`, onceBox([['账号', o.account], ['临时密码', 'Jm4t-8Qw1-Zc5x']], '旧密码已失效、锁定已解除。临时密码只显示这一次，他登录后要改成自己的'), '<button class="btn primary" data-act="closeModal">完成</button>'); }
@@ -1547,15 +1548,15 @@ function notesFor(r) {
     '指标卡可点：租户、用户、进行中的操作、到期，点进去是对应筛选后的列表',
     '系统用量取各系统的 /capacity；最近的运营操作取审计前 6 条',
   ], ['不需要新接口：GET /api/operations（进行中的操作）、/api/tenants、各系统 /capacity、/api/audit 都已有'], ['原来登录后直接进租户列表，卡住的操作只能逐个点进租户看']);
-  if (r.p === 'tenants' && r.a === 'capacity') return N('份额与容量', [
-    '从一级菜单挪到「租户」下面：份额是按企业定的，和租户放一起',
-    '每个系统一张卡：总量（每实例槽位、当前用量）→ 默认份额（可改）→ 单独定了份额的企业（显示用量 / 份额）',
+  if (r.p === 'tenants' && r.a === 'capacity') return N('配额与容量', [
+    '从一级菜单挪到「租户」下面：配额是按企业定的，和租户放一起',
+    '每个系统一张卡：总量（每实例槽位、当前用量）→ 默认配额（可改）→ 单独定了配额的企业（显示用量 / 配额）',
     '单独定的企业可以「改回默认」',
-  ], ['单独定份额的表里要显示用量：现在各系统 /usage/{tenant} 是逐个查，企业多了要一个批量接口（可先逐个查）'], ['原来是一级菜单「容量」，表里只有份额没有用量']);
+  ], ['单独定配额的表里要显示用量：现在各系统 /usage/{tenant} 是逐个查，企业多了要一个批量接口（可先逐个查）'], ['原来是一级菜单「容量」，表里只有配额没有用量']);
   if (r.p === 'tenants' && r.a) return N('租户详情', [
     '标题区：企业名 + 状态标签（正常/已到期/已挂起/已关闭/操作进行中）；主操作「编辑」直接放出来，挂起、关闭、补发临时密码收进「⋯」',
     '有进行中的操作、已挂起、已关闭时，标题下方一条横幅说明现状和影响',
-    '分四个页签：概况（基本信息 + 用量）、应用（开关）、份额与用量（按系统，可单独定 / 改回默认）、操作记录（每次操作可展开看各系统的步骤）',
+    '分四个页签：概况（基本信息 + 用量）、应用（开关）、配额与用量（按系统，可单独定 / 改回默认）、操作记录（每次操作可展开看各系统的步骤）',
     '操作记录：每个系统一行，失败的写原因和下次重试时间；关闭操作显示各系统删了多少',
     '关闭要输入企业代码确认，并写明「删了找不回来」',
   ], ['概况里的「首个管理员账号」取开通操作第一步的结果（admin_account），已有', '用量卡同时要 Atlas、知识库的 /usage/{tenant}，已有'], ['原来所有内容堆在一页（描述 + 三张卡片），操作按钮一排平铺']);
@@ -1564,7 +1565,7 @@ function notesFor(r) {
     '列：租户（名称 + 企业代码）、状态（含进行中的操作）、人数 / 名额（进度条，90% 以上变橙）、开通的应用（图标叠放）、到期（快到期、已过期标出来）',
     '整行可点进详情；行尾「⋯」放编辑、补发临时密码、挂起 / 恢复、关闭',
     '左侧二级菜单下方列出进行中的操作，卡住的标红，一点直达',
-    '开通租户：一个宽弹窗分区填写（企业、首个管理员、名额与到期、应用、份额、默认技能）；开通后给出登录地址、企业代码、账号、临时密码（只显示一次，可一键复制）',
+    '开通租户：一个宽弹窗分区填写（企业、首个管理员、名额与到期、应用、配额、默认技能）；开通后给出登录地址、企业代码、账号、临时密码（只显示一次，可一键复制）',
   ], ['列表要带每个企业的人数（users）和开通的应用：现在只有详情里有，要在 /api/tenants 里一并返回（或前端逐个查）'], ['原来列表只有名称、状态、到期、操作、开通时间']);
   if (r.p === 'apps' && r.a) return N('应用详情', [
     '页签：基本信息、操作码、菜单、数据编码、内置角色（同原来），数字标在页签上',
@@ -1579,7 +1580,7 @@ function notesFor(r) {
   ], ['卡片上的「几个企业在用」要按应用统计开通数：用户中心加一个统计字段（或不显示这一项）', '图标：现在是 emoji 字段。落地可以把 emoji 放进同样的方块里；要线性图标 + 颜色就得加字段'], ['原来是表格']);
   if (r.p === 'system' && !r.a) return N('接入的系统（新增）', [
     '列出部署配置里登记的系统：编码、能力、运营密钥有没有配',
-    '能力做成可点的标签，直达对应页面（份额与容量、系统参数、系统任务、沙箱模板……）',
+    '能力做成可点的标签，直达对应页面（配额与容量、系统参数、系统任务、沙箱模板……）',
     '没配密钥的系统标红，并说明后果（租户操作到这一步会一直失败）；总览的「需要处理」里也会出现',
   ], ['不需要新接口：GET /api/systems 已返回 capabilities 和 key_configured'], ['原来没有这一页，系统列表只用来生成各页的页签']);
   if (r.p === 'system' && r.a === 'templates') return N('沙箱模板', [
@@ -1641,13 +1642,13 @@ function iaPage() {
     ['登录', '#/login', '独立账号；临时密码第二步改'], ['总览', '#/home', '新增：需要处理、系统用量、最近操作'],
     ['租户列表', '#/tenants', '筛选 + 开通租户'], ['租户详情（卡住的开通）', '#/tenants/t4', '操作进行中、有步骤失败'],
     ['租户详情（已挂起）', '#/tenants/t5', ''], ['租户详情（已关闭）', '#/tenants/t6', '关闭时各系统删了多少'],
-    ['份额与容量', '#/tenants/capacity', ''], ['应用目录', '#/apps', ''], ['应用详情', '#/apps/a1', '五个页签'],
+    ['配额与容量', '#/tenants/capacity', ''], ['应用目录', '#/apps', ''], ['应用详情', '#/apps/a1', '五个页签'],
     ['接入的系统', '#/system', '新增'], ['沙箱模板', '#/system/templates', '点行打开抽屉'], ['技能市场', '#/system/skills', ''],
     ['记忆作用域', '#/system/scopes', ''], ['系统参数', '#/system/params', ''], ['系统任务', '#/system/jobs', ''],
     ['运营账号', '#/ops/operators', ''], ['运营审计', '#/ops/audit', ''],
   ];
   const map = [
-    ['（无，登录后进租户列表）', '总览', '新增'], ['租户', '租户 › 租户', ''], ['容量', '租户 › 份额与容量', '挪位置'],
+    ['（无，登录后进租户列表）', '总览', '新增'], ['租户', '租户 › 租户', ''], ['容量', '租户 › 配额与容量', '挪位置'],
     ['应用目录', '应用 › 应用目录', ''], ['系统设置 › 沙箱模板', '系统 › 运行资源 › 沙箱模板', ''], ['系统设置 › 技能市场', '系统 › 运行资源 › 技能市场', ''],
     ['系统设置 › 记忆作用域', '系统 › 运行资源 › 记忆作用域', ''], ['系统设置 › 系统参数', '系统 › 配置 › 系统参数', ''], ['系统设置 › 系统任务', '系统 › 配置 › 系统任务', ''],
     ['（无）', '系统 › 接入的系统', '新增'], ['运营 › 运营账号', '运营 › 运营账号', ''], ['运营 › 运营审计', '运营 › 运营审计', ''], ['/password 页', '登录第二步 + 账号菜单「修改密码」', '合并'],
@@ -1658,7 +1659,7 @@ function iaPage() {
     <h2>一级菜单</h2>
     <table class="table"><thead><tr><th>一级</th><th>二级</th><th>给谁看</th></tr></thead><tbody>
       <tr><td>总览</td><td>—（整页，没有左侧菜单）</td><td>每天先看这里</td></tr>
-      <tr><td>租户</td><td>租户、份额与容量；下方列出进行中的操作</td><td>开通、续期、挂起、关闭企业</td></tr>
+      <tr><td>租户</td><td>租户、配额与容量；下方列出进行中的操作</td><td>开通、续期、挂起、关闭企业</td></tr>
       <tr><td>应用</td><td>应用目录；下方列出已接入的应用</td><td>接入应用、维护操作码 / 菜单 / 内置角色</td></tr>
       <tr><td>系统</td><td>接入的系统；运行资源（沙箱模板、技能市场、记忆作用域）；配置（系统参数、系统任务）</td><td>平台本身的配置</td></tr>
       <tr><td>运营</td><td>运营账号、运营审计</td><td>运营团队自己</td></tr>

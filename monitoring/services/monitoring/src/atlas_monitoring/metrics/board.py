@@ -30,7 +30,7 @@ class SnapshotBoard(Collector):
     def collect(self) -> Iterator[Metric]:
         now, stale_runs = self._clock(), self._stale_runs()
         failing = GaugeMetricFamily(
-            "sql_metric_consecutive_failures", "一段 SQL 连着几次没跑成", labels=["name"]
+            "sql_metric_consecutive_failures", "SQL 查询连续失败次数", labels=["name"]
         )
         families: dict[str, Metric] = {}
         for snap in self._snapshots:

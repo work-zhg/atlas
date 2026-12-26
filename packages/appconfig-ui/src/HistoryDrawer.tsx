@@ -40,8 +40,8 @@ function RollbackPreview({ entry, type, current, target }: { entry: ConfigOut; t
         column={1}
         size="small"
         items={[
-          { key: "key", label: "配置项", children: <span style={mono}>{entry.key}</span> },
-          { key: "current", label: `当前（第 ${current.version} 版）`, children: show(current, before) },
+          { key: "key", label: "参数", children: <span style={mono}>{entry.key}</span> },
+          { key: "current", label: `当前（版本 ${current.version}）`, children: show(current, before) },
           { key: "target", label: "回滚后", children: show(target, after) },
         ]}
       />
@@ -57,11 +57,6 @@ function RollbackPreview({ entry, type, current, target }: { entry: ConfigOut; t
           <ChangePreview type={type} before={before} after={after} />
         </div>
       )}
-      <Alert
-        type="info"
-        style={{ marginTop: 12 }}
-        message={`会记为第 ${current.version + 1} 版，保存后对所有实例立即生效。`}
-      />
     </div>
   );
 }
@@ -75,9 +70,9 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
   const rollback = useMutation({
     mutationFn: ({ to, expected }: { to: number; expected: number }) =>
       api.rollback(entry.key, { to_version: to, expected_version: expected }),
-    onSuccess: (out, { to }) => notify(`已回滚到第 ${to} 版，记为第 ${out.version} 版；下一次读取就生效`),
+    onSuccess: (_, { to }) => notify(`已回滚到版本 ${to}`),
     onError: (e) =>
-      notifyError(isConflict(e) ? "别人刚改过这个配置，历史已刷新，请再确认一次" : errorText(e)),
+      notifyError(isConflict(e) ? "该参数已被他人修改，请重新确认" : errorText(e)),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.all(api.endpoint) }),
   });
 
@@ -85,7 +80,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
     const current = revisions[0];
     if (!current) return;
     modal.confirm({
-      title: `回滚到第 ${target.version} 版`,
+      title: `回滚到版本 ${target.version}`,
       icon: null,
       width: 520,
       content: <RollbackPreview entry={entry} type={type} current={current} target={target} />,
@@ -102,17 +97,14 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
       onClose={onClose}
       title={
         <div>
-          <div>修改历史</div>
+          <div>修改记录</div>
           <div style={{ ...mono, marginTop: 4, fontWeight: "normal", fontSize: 12 }}>{entry.key}</div>
         </div>
       }
       footer={<Button onClick={onClose}>关闭</Button>}
     >
-      <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-        最新的在前。回滚 = 把那一版的值写成一个新版本，不删除任何历史。
-      </Typography.Paragraph>
       {q.error ? (
-        <Alert type="error" showIcon message={errorText(q.error, "读取历史失败：")} />
+        <Alert type="error" showIcon message={errorText(q.error, "加载失败：")} />
       ) : (
         <DataTable<RevisionOut>
           rowKey="version"
@@ -125,7 +117,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
               width: 80,
               render: (_, r, i) => (
                 <div>
-                  第 {r.version} 版
+                  {r.version}
                   {i === 0 && (
                     <div>
                       <Tag color="success">当前</Tag>
@@ -143,7 +135,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
               render: (_, r) => (r.note ? r.note : <Typography.Text type="secondary">—</Typography.Text>),
             },
             {
-              title: "修改人 · 时间",
+              title: "修改人",
               width: 150,
               render: (_, r) => (
                 <div>
@@ -160,10 +152,10 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
             },
             {
               title: "操作",
-              width: 130,
+              width: 80,
               render: (_, r, i) => (
                 <RowActions
-                  items={[i > 0 && !readOnly && { key: "rollback", label: "回滚到这一版", primary: true, onClick: () => confirmRollback(r) }]}
+                  items={[i > 0 && !readOnly && { key: "rollback", label: "回滚", primary: true, onClick: () => confirmRollback(r) }]}
                 />
               ),
             },

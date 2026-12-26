@@ -456,7 +456,7 @@ function SpecTab({ model: m }: { model: MgModel }) {
       )}
       <Kv k="价格" v={`${priceText(m.price)}（元 / 百万 token，输入 / 输出）`} />
       <p className={styles.muted} style={{ marginTop: 8 }}>
-        超出能力的请求（比如给不能看图的模型发图片）网关直接拒绝；参数只发登记了的，按线路的参数写法写成厂商的字段。
+        超出能力的请求（比如给不能看图的模型发图片）网关直接拒绝；参数只发登记了的，按线路的参数映射转换为厂商的字段。
       </p>
     </>
   );

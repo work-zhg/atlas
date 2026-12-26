@@ -104,12 +104,12 @@ class ChannelSender:
         if channel.fixed:
             url = self._settings.ops_bot_url
             if url is None:
-                raise SendFailed("部署时没有配运维群机器人的地址（ops_bot_url）")
+                raise SendFailed("未配置运维群机器人地址（ops_bot_url）")
             return url.get_secret_value()
         try:
             return (await self._kms.decrypt(channel.url_kms or "")).get_secret_value()
         except KmsError as exc:
-            raise SendFailed(f"取不到机器人的地址：{exc.message}") from exc
+            raise SendFailed(f"获取机器人地址失败：{exc.message}") from exc
 
     async def _bot(self, channel: Channel, message: Message) -> None:
         url = await self._url(channel)
@@ -118,22 +118,22 @@ class ChannelSender:
         try:
             response = await self._http.post(url, json=_payload(BotFormat(kind or ""), text))
         except httpx.HTTPError as exc:
-            raise SendFailed(f"连不上（{type(exc).__name__}）") from None
+            raise SendFailed(f"连接失败（{type(exc).__name__}）") from None
         if response.is_error:
-            raise SendFailed(f"对方回了 HTTP {response.status_code}")
+            raise SendFailed(f"对方返回 HTTP {response.status_code}")
         try:
             reply = response.json()
         except ValueError:
-            raise SendFailed("对方回的不是 JSON，地址可能不对") from None
+            raise SendFailed("对方返回的内容不是 JSON，请检查地址") from None
         code = reply.get("code", reply.get("errcode", 0)) if isinstance(reply, dict) else 1
         if code:
             said = reply.get("msg") or reply.get("errmsg") or "" if isinstance(reply, dict) else ""
-            raise SendFailed(f"对方拒绝了：{said}（{code}）")
+            raise SendFailed(f"对方拒绝：{said}（{code}）")
 
     def _mail(self, addresses: list[str], message: Message) -> None:
         s = self._settings
         if not s.smtp_host or not s.smtp_sender:
-            raise SendFailed("还没有配邮件服务器（系统参数 smtp.host、smtp.sender）")
+            raise SendFailed("未配置邮件服务器（系统参数 smtp.host、smtp.sender）")
         mail = EmailMessage()
         mail["Subject"], mail["From"] = message.title, s.smtp_sender
         mail["To"] = ", ".join(addresses)
@@ -144,9 +144,9 @@ class ChannelSender:
                     smtp.login(s.smtp_user, s.smtp_password.get_secret_value())
                 refused = smtp.send_message(mail)
         except smtplib.SMTPRecipientsRefused as exc:
-            raise SendFailed(f"{len(exc.recipients)} 个地址都被退回，请核对") from exc
+            raise SendFailed(f"{len(exc.recipients)} 个地址全部被退回，请检查") from exc
         except (smtplib.SMTPException, OSError) as exc:
-            raise SendFailed(f"邮件服务器没有收：{type(exc).__name__}") from exc
+            raise SendFailed(f"邮件服务器拒绝：{type(exc).__name__}") from exc
         if refused:
             raise SendFailed(
                 f"{len(addresses)} 个地址里有 {len(refused)} 个被退回："
@@ -169,11 +169,11 @@ def _conclude(results: list[PersonResult], names: dict[str, str]) -> None:
     if waiting or not results:
         why = next((r.reason for r in waiting if r.reason), None)
         tail = f"：{why}" if why else ""
-        raise SendFailed(f"消息服务还在发，{len(waiting)} 个人没有结果{tail}", pending=True)
+        raise SendFailed(f"发送中，{len(waiting)} 人暂无结果{tail}", pending=True)
     missed = [r for r in results if r.status != "sent"]
     if not missed:
         return
-    said = "；".join(f"{names.get(r.uid, r.uid)}：{r.reason or '没发到'}" for r in missed[:5])
+    said = "；".join(f"{names.get(r.uid, r.uid)}：{r.reason or '发送失败'}" for r in missed[:5])
     more = f"等 {len(missed)} 人" if len(missed) > 5 else ""
     raise SendFailed(f"{said}{more}", partial=len(missed) < len(results), final=True)
 

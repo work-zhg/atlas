@@ -237,7 +237,7 @@ async def test_bot(bot_uuid: UUID, p: ManagerDep, ms: MessageDep, session: Sessi
 async def disable_bot(bot_uuid: UUID, _: ManagerDep, ms: MessageDep, session: SessionDep) -> BotOut:
     bots = ms.bots(session)
     bot = await bots.get(bot_uuid, lock=True)
-    await bots.disable(bot, "管理员停用了这个机器人")
+    await bots.disable(bot, "管理员已停用该机器人")
     return (await _views(ms, [bot]))[0]
 
 

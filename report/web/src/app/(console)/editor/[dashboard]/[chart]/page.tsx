@@ -184,7 +184,7 @@ export default function ChartEditorPage() {
 
   if (error) return <Result status="404" title="看板不存在" subTitle={errorText(error)} />;
   if (!board || !draft) return <Spin style={{ display: "block", margin: "120px auto" }} />;
-  if (!board.editable) return <Result status="403" title="你不能改这个看板的图" />;
+  if (!board.editable) return <Result status="403" title="无编辑权限" />;
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const setSlots = (slots: SlotValues) =>
@@ -218,7 +218,7 @@ export default function ChartEditorPage() {
 
   const save = async () => {
     if (!query || !viewSpec || missing) {
-      message.warning(missing ?? "先选数据集");
+      message.warning(missing ?? "请选择数据集");
       return;
     }
     setSaving(true);
@@ -235,10 +235,10 @@ export default function ChartEditorPage() {
       if (isNew) await api.post(`/dashboards/${board.dashboard_uuid}/charts`, body);
       else await api.put(`/dashboards/${board.dashboard_uuid}/charts/${params.chart}`, body);
       await qc.invalidateQueries({ queryKey: ["dashboard", board.dashboard_uuid] });
-      message.success(`已存到「${board.name}」`);
+      message.success(`已保存到「${board.name}」`);
       router.push(`/dashboards/${board.dashboard_uuid}/edit`);
     } catch (e) {
-      if (e instanceof ApiError && e.code === "VERSION_CONFLICT") message.error("看板刚被别人改过：回到看板刷新后再改");
+      if (e instanceof ApiError && e.code === "VERSION_CONFLICT") message.error("看板已被其他人修改，请刷新后重试");
       else message.error(errorText(e));
     } finally {
       setSaving(false);
@@ -342,7 +342,7 @@ function FieldsColumn({
   const groups = new Map<string, { value: string; label: string }[]>();
   const current = ds && !candidates.some((d) => d.dataset_uuid === ds.dataset_uuid) ? [ds] : [];
   for (const d of [...current, ...candidates]) {
-    const g = d.conn_name ?? "分析库";
+    const g = d.conn_name ?? "数据源";
     groups.set(g, [...(groups.get(g) ?? []), { value: d.dataset_uuid, label: d.name }]);
   }
   const drag = (e: DragEvent, kind: "dim" | "metric", value: string) => {
@@ -357,11 +357,11 @@ function FieldsColumn({
         showSearch
         style={{ width: "100%" }}
         value={draft.dataset ?? undefined}
-        placeholder="选一个能看的数据集"
+        placeholder="选择数据集"
         filterOption={false}
         onSearch={setTyped}
         loading={isFetching}
-        notFoundContent={dsQ ? "没有匹配的数据集" : "还没有你能看的数据集"}
+        notFoundContent={dsQ ? "没有符合条件的数据集" : "暂无可查看的数据集"}
         onChange={(id: string) => {
           setTyped("");
           onDataset(id);
@@ -374,7 +374,7 @@ function FieldsColumn({
           <span className="rp-mono">{ds.source === "promql" ? "PromQL" : ds.table}</span>
         </div>
       )}
-      <Input size="small" allowClear placeholder="搜字段、指标" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input size="small" allowClear placeholder="搜索字段、指标" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="rp-sec-title">维度</div>
       {dims.map((f) => (
         <div
@@ -383,12 +383,12 @@ function FieldsColumn({
           draggable={!f.missing}
           data-lost={f.missing ? "1" : undefined}
           onDragStart={(e) => drag(e, "dim", f.code)}
-          title={f.missing ? "字段已变：在分析库里找不到了" : `${f.code} · 拖到中间的位置`}
+          title={f.missing ? "字段已不存在" : f.code}
         >
           <FieldType kind={f.kind} />
           {f.label}
           {f.kind === "time" && ds?.source === "table" && <span className="t">{ds.time_grain === "day" ? "按日" : "按月"}</span>}
-          {f.missing && <span className="t rp-bad">字段已变</span>}
+          {f.missing && <span className="t rp-bad">字段变更</span>}
         </div>
       ))}
       <div className="rp-sec-title">指标</div>
@@ -404,7 +404,7 @@ function FieldsColumn({
             >
               <FieldType kind="metric" />
               {m.name}
-              <span className={`t ${lost ? "rp-bad" : ""}`}>{lost ? "字段已变" : TYPE_TEXT[m.data_type]}</span>
+              <span className={`t ${lost ? "rp-bad" : ""}`}>{lost ? "字段变更" : TYPE_TEXT[m.data_type]}</span>
             </div>
           </Tooltip>
         );
@@ -543,21 +543,21 @@ function SlotsColumn({
         options={[
           { value: "__default", label: "默认顺序" },
           ...columns.flatMap((c) => [
-            { value: `${c.value}:desc`, label: `${c.label} 从大到小` },
-            { value: `${c.value}:asc`, label: `${c.label} 从小到大` },
+            { value: `${c.value}:desc`, label: `${c.label} 降序` },
+            { value: `${c.value}:asc`, label: `${c.label} 升序` },
           ]),
         ]}
       />
       {!(ds?.source === "promql" && parts.dims.some((c) => c === ds.time_field)) && (
         <div className="rp-row" style={{ marginTop: 8 }}>
-          <span className="rp-sm">最多取</span>
+          <span className="rp-sm">最多</span>
           <InputNumber size="small" min={1} max={5000} value={draft.limit} onChange={(v) => v && set({ limit: v })} />
           <span className="rp-sm">行</span>
         </div>
       )}
       {ds?.source === "promql" && (
         <div className="rp-row" style={{ marginTop: 8 }}>
-          <span className="rp-sm">只看最高的</span>
+          <span className="rp-sm">仅显示前</span>
           <InputNumber size="small" min={1} max={50} value={draft.top} placeholder="全部" onChange={(v) => set({ top: v })} />
           <span className="rp-sm">个</span>
         </div>
@@ -600,7 +600,7 @@ function ChartFilter({
         size="small"
         mode="multiple"
         style={{ width: "100%", marginTop: 6 }}
-        placeholder="选取值"
+        placeholder="选择"
         value={cond.values as string[]}
         onChange={(v) => onChange({ ...cond, values: v })}
         options={(data?.ok ? data.values : []).map((v) => ({ value: v, label: String(v) }))}
@@ -688,7 +688,7 @@ function PropsColumn({
             <Seg value={opt.compare ?? "none"} options={[["none", "无"], ["yoy", "同比"], ["pop", "环比"]]} onChange={(v) => setOpt({ compare: v === "none" ? null : (v as "yoy" | "pop") })} />
             <span className="k">迷你趋势</span>
             <Switch size="small" checked={!!opt.spark} onChange={(v) => setOpt({ spark: v })} />
-            <span className="k">上升标红</span>
+            <span className="k">上升显示为红色</span>
             <Switch size="small" checked={!!opt.upBad} onChange={(v) => setOpt({ upBad: v })} />
           </div>
         </>

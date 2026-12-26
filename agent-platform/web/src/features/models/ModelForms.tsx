@@ -259,8 +259,8 @@ export function ModelFormModal({ model: m, models, onClose }: { model?: MgModel;
                   <Form.Item name={[field.name, "param_style"]} style={{ width: 130, marginBottom: 8 }}>
                     <Select
                       allowClear
-                      placeholder="参数写法"
-                      title="通用参数写成这家厂商的哪个字段；不选 = 供应商的默认写法"
+                      placeholder="参数映射"
+                      title="通用参数对应该厂商的哪个字段，不选则使用供应商的默认映射"
                       loading={catalogQ.isPending}
                       options={(catalogQ.data?.styles ?? []).map((st) => ({ value: st.code, label: st.name }))}
                     />

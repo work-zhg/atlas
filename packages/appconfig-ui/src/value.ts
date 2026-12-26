@@ -35,17 +35,17 @@ export function parseScalar(kind: ScalarKind, text: string): Checked<Scalar> {
     case "string":
       return { ok: true, value: text };
     case "bool":
-      return text === "true" || text === "false" ? { ok: true, value: text === "true" } : { ok: false, error: "要选开或关" };
+      return text === "true" || text === "false" ? { ok: true, value: text === "true" } : { ok: false, error: "请选择开或关" };
     case "int": {
       const t = text.trim();
-      if (!INT.test(t)) return { ok: false, error: "要一个整数" };
+      if (!INT.test(t)) return { ok: false, error: "请输入整数" };
       const n = Number(t);
-      return Number.isSafeInteger(n) ? { ok: true, value: n } : { ok: false, error: "整数太大" };
+      return Number.isSafeInteger(n) ? { ok: true, value: n } : { ok: false, error: "数值过大" };
     }
     case "float": {
       const t = text.trim();
       const n = Number(t);
-      return FLOAT.test(t) && Number.isFinite(n) ? { ok: true, value: n } : { ok: false, error: "要一个数" };
+      return FLOAT.test(t) && Number.isFinite(n) ? { ok: true, value: n } : { ok: false, error: "请输入数字" };
     }
   }
 }
@@ -65,7 +65,7 @@ function checkScalar(kind: ScalarKind, value: unknown, where: string): string | 
         : kind === "float"
           ? typeof value === "number" && Number.isFinite(value)
           : typeof value === "string";
-  return ok ? null : `${where}要是 ${kind}，拿到的是 ${JSON.stringify(value)}`;
+  return ok ? null : `${where}应为 ${kind}，实际为 ${JSON.stringify(value)}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,14 +75,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function checkValue(type: ValueType, value: unknown): string | null {
   switch (type.kind) {
     case "list":
-      if (!Array.isArray(value)) return `要一个列表（list<${type.element}>）`;
+      if (!Array.isArray(value)) return `应为列表 list<${type.element}>`;
       for (const [i, item] of value.entries()) {
         const error = checkScalar(type.element, item, `第 ${i + 1} 项`);
         if (error) return error;
       }
       return null;
     case "map":
-      if (!isRecord(value)) return `要一个映射（map<${type.element}>）`;
+      if (!isRecord(value)) return `应为映射 map<${type.element}>`;
       for (const [k, item] of Object.entries(value)) {
         const error = checkScalar(type.element, item, `键 ${JSON.stringify(k)} 的值`);
         if (error) return error;

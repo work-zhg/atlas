@@ -5,28 +5,28 @@ import { Tag } from "antd";
 import type { BatchStatus, FailureKind, Run, RunStatus } from "@/lib/pipeline";
 
 const RUN: Record<RunStatus, [string, string]> = {
-  waiting: ["等上游", "default"],
-  queued: ["排队", "default"],
-  running: ["在跑", "processing"],
-  publishing: ["正在换上", "processing"],
+  waiting: ["等待上游", "default"],
+  queued: ["排队中", "default"],
+  running: ["运行中", "processing"],
+  publishing: ["发布中", "processing"],
   succeeded: ["成功", "success"],
   failed: ["失败", "error"],
   cancelled: ["已取消", "default"],
 };
 
 const BATCH: Record<BatchStatus, [string, string]> = {
-  running: ["在跑", "processing"],
-  done: ["完成", "success"],
-  stuck: ["停住了，等人处理", "error"],
+  running: ["运行中", "processing"],
+  done: ["成功", "success"],
+  stuck: ["失败", "error"],
   cancelled: ["已取消", "default"],
 };
 
 export const FAILURE: Record<FailureKind, string> = {
-  transient: "临时故障，会自动重试",
-  stalled: "一直没有进展，会自动重试",
-  config: "配置或账号不对，要改好再重跑",
-  check: "数据检查没通过，这一天没有发布",
-  sql: "加工语句报错",
+  transient: "临时故障，将自动重试",
+  stalled: "执行无进展，将自动重试",
+  config: "配置或账号错误，请修正后重新执行",
+  check: "数据校验未通过，未发布",
+  sql: "加工语句执行错误",
 };
 
 export function RunTag({ run }: { run: Pick<Run, "status" | "retry_at"> }) {
@@ -44,7 +44,7 @@ export function BatchTag({ status }: { status: BatchStatus }) {
 export function elapsed(from: string | null, to: string | null): string {
   if (!from) return "—";
   const s = Math.max(0, Math.round(((to ? new Date(to).getTime() : Date.now()) - new Date(from).getTime()) / 1000));
-  if (s < 1) return "不到 1 秒";
+  if (s < 1) return "< 1 秒";
   if (s < 60) return `${s} 秒`;
   const m = Math.floor(s / 60);
   return m < 60 ? `${m} 分 ${s % 60} 秒` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;

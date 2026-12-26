@@ -161,7 +161,7 @@ function TimePanel({
         ))}
       </div>
       <div className="rp-xs rp-muted" style={{ margin: "12px 0 6px" }}>
-        自己选起止（含两端）
+        自定义（含起止日期）
       </div>
       <DatePicker.RangePicker
         picker={grain === "month" ? "month" : "date"}
@@ -212,7 +212,7 @@ function DimPanel({
   if (!source) return <div className="rp-sm rp-muted" style={{ width: 220 }}>无可选值</div>;
   return (
     <div style={{ width: 240 }}>
-      <Input size="small" placeholder="搜取值" allowClear value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input size="small" placeholder="搜索" allowClear value={q} onChange={(e) => setQ(e.target.value)} />
       <div style={{ maxHeight: 260, overflow: "auto", margin: "8px 0" }}>
         {isLoading && <Spin size="small" />}
         {data && !data.ok && <div className="rp-sm rp-warn-text">{data.failure.message}</div>}
@@ -240,7 +240,7 @@ function DimPanel({
       </div>
       {!single && allowAll && (
         <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onChange([])}>
-          清空（全部）
+          清空
         </Button>
       )}
     </div>

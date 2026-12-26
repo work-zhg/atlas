@@ -1,23 +1,11 @@
 "use client";
 
-import { colorOf, Icon, type IconName } from "@atlas/ui";
+import { Icon } from "@atlas/ui";
 import { Alert, Button, Tag, Typography } from "antd";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { bytes, limit } from "./format";
 import type { Quota } from "./types";
-
-export function SquareIcon({ icon, size = 36, color }: { icon: IconName; size?: number; color?: string }) {
-  return (
-    <span
-      className="ops-sq"
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.28), ...(color ? { background: `${color}1a`, color } : {}) }}
-      aria-hidden
-    >
-      <Icon name={icon} size={Math.round(size * 0.52)} />
-    </span>
-  );
-}
 
 export function AppIcon({ app, size = 36 }: { app: { icon: string | null; name: string }; size?: number }) {
   return (
@@ -27,46 +15,9 @@ export function AppIcon({ app, size = 36 }: { app: { icon: string | null; name: 
   );
 }
 
-const SYSTEM_LOOK: Record<string, { icon: IconName; color: string }> = {
-  usercenter: { icon: "users", color: "#6366f1" },
-  atlas: { icon: "spark", color: "#4f46e5" },
-  knowledge: { icon: "book", color: "#0ea5e9" },
-  skill: { icon: "zap", color: "#f59e0b" },
-  mcpgateway: { icon: "plug", color: "#10b981" },
-  modelgateway: { icon: "layers", color: "#8b5cf6" },
-  memory: { icon: "brain", color: "#ec4899" },
-  message: { icon: "chat", color: "#0284c7" },
-  dataplatform: { icon: "database", color: "#0f766e" },
-  monitoring: { icon: "alert", color: "#dc2626" },
-  logquery: { icon: "search", color: "#475569" },
-};
-export function SystemIcon({ code, size = 28 }: { code: string; size?: number }) {
-  const look = SYSTEM_LOOK[code] ?? { icon: "server", color: colorOf(code) };
-  return <SquareIcon icon={look.icon} color={look.color} size={size} />;
-}
-
-export const QUOTA_LABEL: Record<keyof Quota, string> = { running_runs: "同时运行的对话", sandboxes: "沙箱", storage_bytes: "存储" };
+export const QUOTA_LABEL: Record<keyof Quota, string> = { running_runs: "并发对话", sandboxes: "沙箱", storage_bytes: "存储空间" };
 export const quotaFields = (quota: Quota) => Object.keys(quota) as (keyof Quota)[];
 export const quotaText = (field: keyof Quota, v: number | null | undefined) => (field === "storage_bytes" ? bytes(v) : limit(v));
-
-export function UsageBar({ label, field, used, cap }: { label: ReactNode; field: keyof Quota; used: number; cap: number | null | undefined }) {
-  const p = cap ? Math.min(100, Math.round((used * 100) / cap)) : 0;
-  return (
-    <div className="ops-ubar">
-      <div className="ops-row">
-        <span>{label}</span>
-        <span className="ops-grow" />
-        <span className="ops-nw">
-          <b>{quotaText(field, used)}</b>
-          <span className="ops-muted"> / {quotaText(field, cap)}</span>
-        </span>
-      </div>
-      <div className="track">
-        <i data-warn={p >= 90} style={{ width: `${cap ? p : 0}%` }} />
-      </div>
-    </div>
-  );
-}
 
 export function ResultTag({ result }: { result: string | null }) {
   if (result === "OK") return <Tag color="success">成功</Tag>;
@@ -74,7 +25,7 @@ export function ResultTag({ result }: { result: string | null }) {
   return <Tag color="processing">进行中</Tag>;
 }
 
-export function OnceBox({ rows, warn }: { rows: [string, string][]; warn: string }) {
+export function OnceBox({ rows, warn = "关闭后无法再次查看" }: { rows: [string, string][]; warn?: string }) {
   return (
     <div>
       <Alert type="warning" showIcon message={warn} style={{ marginBottom: 10 }} />
@@ -103,9 +54,5 @@ export function CopyAll({ rows }: { rows: [string, string][] }) {
   );
 }
 
-export function OneTimeSecret({ label, value }: { label: string; value: string }) {
-  return <OnceBox rows={[[label, value]]} warn={`${label}只显示这一次，关掉就再也看不到`} />;
-}
-
-export const OBSERVER_TIP = "你在这个模块只能查看；要改请找系统租户的管理员在用户中心授「读写」";
-export const OWNER_TIP = "这个操作不可恢复，要这个模块的 Owner 权限";
+export const NO_WRITE = "无编辑权限";
+export const NO_OWNER = "需要 Owner 权限";

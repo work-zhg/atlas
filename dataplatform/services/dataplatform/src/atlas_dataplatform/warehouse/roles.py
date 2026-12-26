@@ -110,7 +110,7 @@ async def _wait_ready(client: WarehouseClient, *, timeout_s: float) -> None:
             if exc.kind is WarehouseErrorKind.AUTH:
                 raise
         if loop.time() > until:
-            raise WarehouseError(WarehouseErrorKind.UNREACHABLE, "分析库的计算节点一直没有起来")
+            raise WarehouseError(WarehouseErrorKind.UNREACHABLE, "分析库的计算节点启动失败")
         await asyncio.sleep(2)
 
 
@@ -135,9 +135,9 @@ async def bootstrap(
         statements += [
             f"CREATE TABLE IF NOT EXISTS `{Zone.MODELED.value}`.`{FRESHNESS_TABLE}` ("
             "`table_name` VARCHAR(128) NOT NULL COMMENT '表名', "
-            "`table_title` VARCHAR(512) NULL COMMENT '表的中文名', "
-            "`biz_date` DATE NULL COMMENT '数据到哪一天', "
-            "`released_at` DATETIME NULL COMMENT '什么时候发布的') "
+            "`table_title` VARCHAR(512) NULL COMMENT '表中文名', "
+            "`biz_date` DATE NULL COMMENT '数据日期', "
+            "`released_at` DATETIME NULL COMMENT '发布时间') "
             "PRIMARY KEY(`table_name`) COMMENT '数据更新情况' "
             "DISTRIBUTED BY HASH(`table_name`) BUCKETS 1",
         ]

@@ -12,7 +12,7 @@ import { useRecord, type RecordRef } from "@/lib/hooks";
 
 import { RecordStatus } from "./RecordStatus";
 
-const PERSON = { queued: "等待发送", sending: "发送中", sent: "已发送", failed: "未送达", unknown: "结果未知" };
+const PERSON = { queued: "等待发送", sending: "发送中", sent: "已发送", failed: "发送失败", unknown: "结果未知" };
 
 export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: () => void }) {
   const { message, modal } = App.useApp();
@@ -37,7 +37,7 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
     r?.status === "unknown"
       ? modal.confirm({
           title: "重新发送？",
-          content: "上一次可能已经送达，重新发送后接收人可能收到两条。请先与接收人确认。",
+          content: "上次发送结果未知，重新发送可能导致接收人重复收到消息。",
           okText: "重新发送",
           onOk: () => act("resend"),
         })
@@ -46,7 +46,7 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
   return (
     <Drawer
       open={at !== null}
-      width={480}
+      width={560}
       title="消息详情"
       onClose={onClose}
       footer={
@@ -80,8 +80,8 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
               { key: "status", label: "状态", children: <RecordStatus record={r} /> },
               { key: "direction", label: "方向", children: r.direction === "in" ? "接收" : "发送" },
               { key: "who", label: r.direction === "in" ? "发送人" : "接收人", children: r.people > 1 ? `${r.people} 人` : r.who },
-              { key: "bot", label: "机器人", children: r.bot_name ?? "已删除的机器人" },
-              { key: "system", label: "所属系统", children: r.system_name ?? "—" },
+              { key: "bot", label: "机器人", children: r.bot_name ?? "已删除" },
+              { key: "system", label: "所属应用", children: r.system_name ?? "—" },
               { key: "channel", label: "渠道", children: r.channel_name ?? "—" },
               { key: "at", label: "时间", children: when(r.at) },
             ]}
@@ -94,8 +94,8 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
               children: (
                 <>
                   {s.text}
-                  {s.note && <div className="ms-muted ms-xs">{s.note}</div>}
-                  {s.at && <div className="ms-muted ms-xs">{when(s.at)}</div>}
+                  {s.note && <div className="ms-sub">{s.note}</div>}
+                  {s.at && <div className="ms-sub">{when(s.at)}</div>}
                 </>
               ),
             }))}
@@ -118,11 +118,11 @@ export function RecordDrawer({ at, onClose }: { at: RecordRef | null; onClose: (
           )}
           <h3 className="ms-h3">消息内容</h3>
           {r.private ? (
-            <Alert type="info" showIcon message="聊天正文涉及用户隐私，管理员不可查看。" />
+            <Alert type="info" showIcon message="聊天内容涉及用户隐私，不可查看" />
           ) : (
             <div className="ms-bubble">
               <b>{r.title}</b>
-              <div className="ms-muted">{r.text ?? "正文已过保留期"}</div>
+              <div className="ms-muted">{r.text ?? "内容已过保留期"}</div>
             </div>
           )}
         </>

@@ -15,6 +15,13 @@ export interface SwitcherApp {
   home_url: string | null;
 }
 
+export interface ExtraApp {
+  code: string;
+  name: string;
+  icon?: string;
+  href: string;
+}
+
 const uc = makeHttp(webClient(`${UC_API_BASE}/api/v1`));
 
 const myApps = () => uc.get<SwitcherApp[]>("/me/apps").catch(() => [] as SwitcherApp[]);
@@ -61,10 +68,13 @@ function Tile({ name, icon, href, current }: { name: string; icon: string | null
   );
 }
 
-export function AppSwitcher({ current, className }: { current: string; className?: string }) {
+export function AppSwitcher({ current, className, extra = [] }: { current: string; className?: string; extra?: ExtraApp[] }) {
   const [open, setOpen] = useState(false);
   const { data = [] } = useQuery({ queryKey: ["shell", "me", "apps"], queryFn: myApps, enabled: open, staleTime: 60_000 });
-  const apps = data.filter((a) => a.home_url);
+  const apps = [
+    ...data.filter((a) => a.home_url).map((a) => ({ key: a.id, code: a.code, name: a.name, icon: a.icon, href: a.home_url! })),
+    ...extra.filter((e) => !data.some((a) => a.code === e.code)).map((e) => ({ key: e.code, icon: null, ...e })),
+  ];
   return (
     <Popover
       open={open}
@@ -78,7 +88,7 @@ export function AppSwitcher({ current, className }: { current: string; className
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2 }}>
             <Tile name="用户中心" icon="用" href={`${UC_UI_BASE}/`} current={false} />
             {apps.map((a) => (
-              <Tile key={a.id} name={a.name} icon={a.icon} href={a.home_url!} current={a.code === current} />
+              <Tile key={a.key} name={a.name} icon={a.icon} href={a.href} current={a.code === current} />
             ))}
           </div>
         </div>

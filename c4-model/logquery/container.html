@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：日志查询",
-  "description": "页面是运营应用，接口经运营中心转发，登录、权限、审计在那里做。日志本身不复制过来，只在日志库里有一份。服务很简单，不画组件图，直接看代码图 code-records.html。整体设计见 ../monitoring/design-monitoring.html，方案见 observability-design.html",
+  "description": "页面在监控告警的菜单里，接口经运营中心转发，登录、权限、审计在那里做。日志本身不复制过来，只在日志库里有一份。服务很简单，不画组件图，直接看代码图 code-records.html。整体设计见 ../monitoring/design-monitoring.html，方案见 observability-design.html",
   "system": "日志查询",
   "elements": [
     {
@@ -45,7 +45,7 @@
         0,
         0
       ],
-      "description": "运营应用，单独的入口。贴编号，或者选服务、时间、级别；看谁查过什么。从告警点过来时，服务已经填好。"
+      "description": "监控告警里的一个菜单，单独部署。打开就查最近 15 分钟；贴编号，或者选服务、时间、级别；「查询记录」看谁查过什么。从告警点过来时，服务已经填好。"
     },
     {
       "id": "server",

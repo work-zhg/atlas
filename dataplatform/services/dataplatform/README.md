@@ -11,7 +11,7 @@
 | 业务系统交数据的约定（导出视图、清单）`atlas_dataexport` | `infra-platform/libs/dataexport/` |
 | 各业务系统的导出声明 | 各服务包里的 `exports.py`（模型网关、用户中心、Agent 服务） |
 | 同步镜像（精简的 SeaTunnel） | `docker/seatunnel/` |
-| 页面 | 数据平台运营 `/dataplatform-ops-ui`：`dataplatform/ops-web/` |
+| 页面 | 运营中心「数据平台 → 数据任务」（`/dataplatform-ops-ui`）：`dataplatform/ops-web/` |
 | 部署 | `deploy/services/dataplatform.yaml`，页面在 `deploy/images.yaml` 的 `sites`；分析库 `deploy/local/60-starrocks.yaml`、`warehouse.sh`；`.env` 写 `ATLAS_DATAPLATFORM=on` 才装 |
 
 ## 在本机跑
@@ -30,7 +30,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/dataplatform.yaml`，照 `config/dataplatform.example.yaml` 写；集群里 `deploy/local/config/dataplatform.yaml` |
-| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_dataplatform params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/dataplatform-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/dataplatform.json` |
+| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_dataplatform params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/dataplatform.json` |
 | 机密 | 数据库账号、往报表平台登记连接的签名密钥：`deploy/services/dataplatform.yaml` 的 `secrets`。业务库、分析库的密码交 KMS 加密存库 |
 
 业务库的地址和只读账号用 `sources register` 登记，`warehouse.sh init` 会做。
@@ -41,13 +41,13 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 
 | 现象 | 先看 |
 |---|---|
-| 报表里没有昨天的数据 | 数据平台运营的「批次」：昨天的开了没有、停在哪个任务 |
+| 报表里没有昨天的数据 | 运营中心「数据任务」：昨天的批次有没有、停在哪个任务 |
 | 批次没开 | 定时任务 `dataplatform.schedule`；系统参数 `schedule.open_at` |
 | 任务失败 | 任务详情里有原因和同步 Pod 的日志。修好以后点「重跑」，跑多少次结果都一样 |
 | 任务被判「卡住」停掉 | 一直没有新写入的行。业务库慢就把 `worker.stall_after_s` 调大 |
 | 检查没通过 | 详情里写了是哪条；这时报表看到的还是上一版，数不会错，只是旧 |
 | 任务都在排队 | 执行器在不在：`kubectl -n atlas-system get pods -l app=atlas-dataplatform-worker` |
-| 新开的企业没有平台数据 | 「接入的系统」里对数据平台做一次「补建」；`REPORT_REFUSED` 是报表平台不接受登记，看两边的签名密钥 |
+| 新开的企业没有平台数据 | 运营中心「企业列表」的「…」里点「补建系统数据」，选数据平台；`REPORT_REFUSED` 是报表平台不接受登记，看两边的签名密钥 |
 
 ## 一天的数据怎么走
 
@@ -58,7 +58,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 | 1. 搬 | 执行器给每张导出视图起一个同步 Pod，跑完就删 | 原始库 `ods.ods_model_call` 等，一天一块 |
 | 2. 加工 | 执行器给 StarRocks 发 SQL，数据不出分析库 | 加工库 `dw`：维度 `dim_*` → 明细 `dwd_*` → 汇总 `dws_*` |
 | 3. 检查 | 行数和业务库对得上、主键不重复、汇总和明细对得上 | 不过就不换，报表看到的还是上一版 |
-| 4. 换上 | 临时块和正式块整块对调，一瞬间的事 | 重跑、补数据多少次，结果都一样 |
+| 4. 换上 | 临时块和正式块整块对调，一瞬间的事 | 重跑、补数多少次，结果都一样 |
 | 5. 企业看到 | 每个企业一个库，里面只有视图，企业编号写死在视图里 | `mart_<企业编号>`，报表平台用只读账号连 |
 
 任务之间的先后不用配：加工 SQL 里读了哪张表，就等哪张表。
@@ -75,7 +75,7 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 - 只读一天的数据：`WHERE biz_date = :biz_date`；
 - `publish: true` 的才会给企业看，它必须有 `tenant_uuid` 列。
 
-**口径改了**：改 SQL 发版，然后在数据平台运营「补数据」把要重算的日期补一遍。
+**口径改了**：改 SQL 发版，然后在运营中心「数据任务」点「补数」，选要重算的日期。
 
 ## 接口
 
@@ -84,14 +84,14 @@ uv run python -m atlas_dataplatform worker     # 另开一个终端：执行器
 | 路径 | 内容 |
 |---|---|
 | `/tenants/{企业}` | 开通：建发布库、视图、只读账号，登记到报表平台。关闭：先撤连接、删账号和库，再分批清它的行 |
-| `/pipeline/…` | 批次、运行、重跑、补数据、表、业务库、告警（`api/pipeline.py`） |
+| `/pipeline/…` | 批次、运行、重跑、补数、表、业务库、告警（`api/pipeline.py`） |
 | `/settings`、`/jobs` | 系统参数、系统任务 |
 
 ## 登记
 
 - 运营中心：系统 `dataplatform`，能力 `lifecycle`、`settings`、`jobs`、`data_pipeline`，模块数据编码 `OpsDataPlatform`。
   它是**可选**系统：地址（系统参数 `systems.dataplatform.base_url`）留空就当没部署，开通企业时跳过。
-- 已有的企业：第一次装上之后，在运营中心「接入的系统」对数据平台做一次「补建」，给每个企业开发布库。
+- 已有的企业：第一次装上之后，在运营中心「企业列表」右上角的「…」里点「补建系统数据」，选数据平台，给每个企业开发布库。
 - KMS：密钥 `dataplatform.account-password`，调用方 `dataplatform`（`deploy/local/kms-keys.json`）。
 - 报表平台：提供方编码 `dataplatform`，签名密钥在 Secret `atlas-report-providers`（`apply.sh` 建，两边同一把）。
 

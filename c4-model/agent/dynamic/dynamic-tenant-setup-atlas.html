@@ -111,10 +111,10 @@
     {
       "from": "opscenter",
       "to": "ops",
-      "description": "PUT /ops/v1/tenants/{星河科技}（份额 + 初始化开关 + 基本信息）",
+      "description": "PUT /ops/v1/tenants/{星河科技}（配额 + 初始化开关 + 基本信息）",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "note": "运营接口库验签名、进入这个租户的上下文；先调 create 记份额，再由 SetupRunner 按开关逐项执行初始化项。"
+        "note": "运营接口库验签名、进入这个租户的上下文；先调 create 记配额，再由 SetupRunner 按开关逐项执行初始化项。"
       }
     },
     {

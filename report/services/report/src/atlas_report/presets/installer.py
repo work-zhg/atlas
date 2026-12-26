@@ -180,12 +180,12 @@ class PresetInstaller:
 def _connection(url: str) -> ConnectionDraft:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError(f"指标库的地址要写成 http://主机:端口，现在是 {url}")
+        raise ValueError(f"Prometheus 地址格式应为 http://主机:端口，当前为 {url}")
     return ConnectionDraft(
         name="平台监控",
         kind=DbKind.PROMETHEUS,
         host=parts.hostname,
         port=parts.port,
         ssl_mode=SslMode.REQUIRE if parts.scheme == "https" else SslMode.DISABLE,
-        description="平台自己的指标：主机、容器、每个服务的请求。保留 15 天",
+        description="主机、容器和服务请求的监控指标，保留 15 天",
     )

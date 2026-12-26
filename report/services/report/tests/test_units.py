@@ -86,16 +86,16 @@ def test_expr_count_distinct_and_star() -> None:
 @pytest.mark.parametrize(
     ("src", "message"),
     [
-        ("", "还没写表达式"),
-        ("SUM([大区])", "[大区] 不是数值，不能求和；要数有几个不同的值，用 COUNT(DISTINCT [大区])"),
-        ("[销售额]", "[销售额] 要放进函数里，比如 SUM([销售额])"),
-        ("SUM(AVG([毛利]))", "函数里不能再套函数"),
+        ("", "请输入表达式"),
+        ("SUM([大区])", "[大区] 不是数值，不能求和；去重计数请使用 COUNT(DISTINCT [大区])"),
+        ("[销售额]", "[销售额] 需要使用聚合函数，例如 SUM([销售额])"),
+        ("SUM(AVG([毛利]))", "函数不能嵌套"),
         ("MEDIAN([毛利])", "不支持函数「MEDIAN」"),
-        ("SUM([库存])", "数据集里没有字段「库存」"),
-        ("SUM([毛利]", "少了右括号"),
-        ("SUM([毛利]) SUM([成本])", "前面少了运算符"),
-        ("1 + 2", "至少要有一个函数"),
-        ("SUM([毛利]) ; drop table x", "不认识「;」"),
+        ("SUM([库存])", "数据集中没有字段「库存」"),
+        ("SUM([毛利]", "缺少右括号"),
+        ("SUM([毛利]) SUM([成本])", "前缺少运算符"),
+        ("1 + 2", "至少需要一个聚合函数"),
+        ("SUM([毛利]) ; drop table x", "不支持的字符「;」"),
     ],
 )
 def test_expr_errors(src: str, message: str) -> None:
@@ -106,7 +106,7 @@ def test_expr_errors(src: str, message: str) -> None:
 
 def test_expr_avg_of_ratio_warns() -> None:
     e = MetricExpr.parse("AVG([毛利] / [销售额])", FIELDS)
-    assert e.warnings and "一样重" in e.warnings[0]
+    assert e.warnings and "权重相同" in e.warnings[0]
 
 
 def test_suggest_type() -> None:
@@ -283,7 +283,7 @@ def test_shifted_yoy_and_pop() -> None:
     pop, _ = ComparePeriod(Compare.POP).shifted(conds, defn)
     assert pop is not None and pop[0].values == ["2025-02-01", "2026-01-01"]
     none, note = ComparePeriod(Compare.YOY).shifted([], defn)
-    assert none is None and note == "没有时间范围，不能比"
+    assert none is None and note == "未设置时间范围，无法对比"
 
 
 async def test_address_guard() -> None:

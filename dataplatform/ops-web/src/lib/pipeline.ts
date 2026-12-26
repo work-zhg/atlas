@@ -2,9 +2,7 @@ import type { BatchKind, Layer, RunStatus } from "@atlas/api-types/dataplatform"
 import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { useAccess, useSystems, withCapability } from "@atlas/ops-ui";
-
-import { pipelineOps } from "./api";
+import { pipeline } from "./api";
 
 export type {
   AlertRow as PipelineAlert,
@@ -20,41 +18,28 @@ export type {
   TableRow,
 } from "@atlas/api-types/dataplatform";
 
-type PipelineApi = ReturnType<typeof pipelineOps>;
-
 export const LAYER: Record<Layer, string> = { ods: "原始", dim: "维度", dwd: "明细", dws: "汇总" };
 
-export function usePipeline() {
-  const { data: systems } = useSystems();
-  const acc = useAccess();
-  const system = withCapability(systems, "data_pipeline")[0];
-  return { api: system ? pipelineOps(system.code) : undefined, writable: !!system && acc.write(system.module) };
-}
-
 const LIVE_MS = 5_000;
+const at = (page: number) => ({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
+const MOVING: RunStatus[] = ["queued", "running", "publishing"];
 
-function usePipelineQuery<T>(key: unknown[], fetch: (api: PipelineApi) => Promise<T>, live?: (data: T) => boolean, enabled = true) {
-  const { api } = usePipeline();
+function usePipelineQuery<T>(key: unknown[], queryFn: () => Promise<T>, live?: (data: T) => boolean) {
   return useQuery({
     queryKey: ["pipeline", ...key],
-    queryFn: () => fetch(api!),
-    enabled: !!api && enabled,
+    queryFn,
     placeholderData: keepPreviousData,
     refetchInterval: (q) => (live && q.state.data && live(q.state.data) ? LIVE_MS : false),
   });
 }
 
-const at = (page: number) => ({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
-const MOVING: RunStatus[] = ["queued", "running", "publishing"];
-
-export const useOverview = () => usePipelineQuery(["overview"], (api) => api.get("/pipeline/overview"), (d) => d.latest?.status === "running");
-export const useBatches = (kind: BatchKind | null, page: number) =>
-  usePipelineQuery(["batches", kind, page], (api) => api.get("/pipeline/batches", { kind, ...at(page) }), (d) => d.data.some((b) => b.status === "running"));
-export const useBatch = (id: string | undefined) =>
-  usePipelineQuery(["batch", id], (api) => api.get(`/pipeline/batches/${id!}`), (d) => d.status === "running", !!id);
-export const useRun = (id: string) => usePipelineQuery(["run", id], (api) => api.get(`/pipeline/runs/${id}`), (d) => MOVING.includes(d.status));
-export const useTables = () => usePipelineQuery(["tables"], (api) => api.get("/pipeline/tables"));
-export const useSources = () => usePipelineQuery(["sources"], (api) => api.get("/pipeline/sources"));
-export const useAlerts = (page: number) => usePipelineQuery(["alerts", page], (api) => api.get("/pipeline/alerts", at(page)));
+export const useOverview = () => usePipelineQuery(["overview"], () => pipeline.get("/pipeline/overview"), (d) => d.latest?.status === "running");
+export const useBatches = (kind: BatchKind | undefined, page: number) =>
+  usePipelineQuery(["batches", kind, page], () => pipeline.get("/pipeline/batches", { kind, ...at(page) }), (d) => d.data.some((b) => b.status === "running"));
+export const useBatch = (id: string) => usePipelineQuery(["batch", id], () => pipeline.get(`/pipeline/batches/${id}`), (d) => d.status === "running");
+export const useRun = (id: string) => usePipelineQuery(["run", id], () => pipeline.get(`/pipeline/runs/${id}`), (d) => MOVING.includes(d.status));
+export const useTables = () => usePipelineQuery(["tables"], () => pipeline.get("/pipeline/tables"));
+export const useSources = () => usePipelineQuery(["sources"], () => pipeline.get("/pipeline/sources"));
+export const useAlerts = (page: number) => usePipelineQuery(["alerts", page], () => pipeline.get("/pipeline/alerts", at(page)));
 export const useBackfills = (page: number) =>
-  usePipelineQuery(["backfills", page], (api) => api.get("/pipeline/backfills", at(page)), (d) => d.data.some((b) => b.status === "running"));
+  usePipelineQuery(["backfills", page], () => pipeline.get("/pipeline/backfills", at(page)), (d) => d.data.some((b) => b.status === "running"));

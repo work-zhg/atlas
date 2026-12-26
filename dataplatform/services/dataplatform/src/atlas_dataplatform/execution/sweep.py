@@ -14,7 +14,7 @@ __all__ = ["SweepJob"]
 
 class SweepJob(Job):
     type = "dataplatform.sweep"
-    description = "清掉过了保留期的数据、没人要的临时块和同步 Pod"
+    description = "清理过期数据、临时分区和同步 Pod"
 
     def __init__(
         self,

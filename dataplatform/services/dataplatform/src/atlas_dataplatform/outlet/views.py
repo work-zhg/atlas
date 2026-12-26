@@ -18,9 +18,9 @@ _FRESHNESS = ViewSpec(
     comment="数据更新情况",
     columns=(
         ColumnSpec("table_name", "", "表名"),
-        ColumnSpec("table_title", "", "表的中文名"),
-        ColumnSpec("biz_date", "", "数据到哪一天"),
-        ColumnSpec("released_at", "", "什么时候发布的（世界标准时间）"),
+        ColumnSpec("table_title", "", "表中文名"),
+        ColumnSpec("biz_date", "", "数据日期"),
+        ColumnSpec("released_at", "", "发布时间（UTC）"),
     ),
     select="SELECT `table_name`, `table_title`, `biz_date`, `released_at` "
     f"FROM `{Zone.MODELED.value}`.`data_freshness`",

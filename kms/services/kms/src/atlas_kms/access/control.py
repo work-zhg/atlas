@@ -29,15 +29,13 @@ class AccessControl:
     def caller(headers: Any) -> CallerCode:
         raw = (headers.get("x-caller-app") or "").strip()
         if not raw:
-            raise CallerDenied(
-                Unauthorized("NO_CALLER", "没写调用方（请求头 X-Caller-App）"), "no_caller"
-            )
+            raise CallerDenied(Unauthorized("NO_CALLER", "缺少请求头 X-Caller-App"), "no_caller")
         if raw == GATEWAY:
             raise CallerDenied(
-                Forbidden("GATEWAY_CANNOT_CRYPT", "经 API 网关来的请求不能加解密"), "gateway"
+                Forbidden("GATEWAY_CANNOT_CRYPT", "不支持经 API 网关加解密"), "gateway"
             )
         if not CallerCode.well_formed(raw):
-            raise CallerDenied(Forbidden("INVALID_CALLER", "调用方编码格式不对"), "invalid_caller")
+            raise CallerDenied(Forbidden("INVALID_CALLER", "应用编码格式错误"), "invalid_caller")
         return CallerCode(raw)
 
     async def granted(self, caller: str, key_uuids: Collection[UUID], op: Operation) -> set[UUID]:
@@ -52,8 +50,7 @@ class AccessControl:
         raise CallerDenied(
             Forbidden(
                 "NOT_GRANTED",
-                f"调用方 {caller} 在密钥 {code} 上没有「{OP_TEXT[op]}」："
-                "请密钥管理员在 kms-ui 里加上",
+                f"应用 {caller} 没有密钥 {code} 的「{OP_TEXT[op]}」权限，请联系密钥管理员授权",
                 caller=caller,
                 key=code,
                 operation=op.value,

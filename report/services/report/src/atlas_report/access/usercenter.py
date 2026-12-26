@@ -64,7 +64,7 @@ class UserCenterGateway:
         if got.disabled:
             raise Unauthorized("ACCOUNT_DISABLED", "账号已停用")
         if got.tenant != tenant:
-            raise Unauthorized("TENANT_MISMATCH", "请求头里的企业和用户所属的不一致")
+            raise Unauthorized("TENANT_MISMATCH", "请求中的企业与用户所属企业不一致")
         all_datasets, datasets = False, frozenset[UUID]()
         if got.can_access:
             found = await client.accessible_by(self.data_code, uid)
@@ -91,7 +91,7 @@ class UserCenterGateway:
             raise
         except ReportError as exc:
             raise ReportError(
-                "UC_REGISTER_FAILED", f"在用户中心登记这个私有数据集失败：{exc.message}"
+                "UC_REGISTER_FAILED", f"用户中心登记数据集失败：{exc.message}"
             ) from exc
 
     async def rename(self, tenant: UUID, dataset_uuid: UUID, name: str) -> None:
@@ -109,7 +109,7 @@ class UserCenterGateway:
             raise
         except ReportError as exc:
             raise ReportError(
-                "UC_UNREGISTER_FAILED", f"在用户中心注销这个数据集失败：{exc.message}"
+                "UC_UNREGISTER_FAILED", f"用户中心注销数据集失败：{exc.message}"
             ) from exc
 
     async def owners(self, tenant: UUID, dataset_uuid: UUID) -> list[str]:

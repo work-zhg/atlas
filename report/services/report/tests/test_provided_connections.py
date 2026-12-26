@@ -143,7 +143,7 @@ async def test_errors_do_not_reveal_the_address(env: Env) -> None:
 
     own = Connection(source="own")
     provided = Connection(source="provided")
-    raw = DbError(DbErrorKind.UNREACHABLE, "连不上：Can't connect to MySQL server on '10.43.9.9'")
+    raw = DbError(DbErrorKind.UNREACHABLE, "连接失败：Can't connect to MySQL server on '10.43.9.9'")
     assert hide_address(own, raw) is raw
     assert "10.43" not in hide_address(provided, raw).message
     lost = DbError(DbErrorKind.MISSING_COLUMN, "字段不存在：cost", column="cost")

@@ -20,7 +20,7 @@ make uc-dev            # 后端 http://localhost:8030 和前端一起起
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/usercenter.yaml`，照 `config/usercenter.example.yaml` 写；集群里 `deploy/local/config/usercenter.yaml` |
-| 系统参数（登录有效期、密码规则、输错几次锁定） | 本机 `python -m atlas_usercenter params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/usercenter-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/usercenter.json` |
+| 系统参数（登录有效期、密码规则、输错几次锁定） | 本机 `python -m atlas_usercenter params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/usercenter.json` |
 | 机密 | 数据库账号、签发登录令牌的私钥：`deploy/services/usercenter.yaml` 的 `secrets` |
 
 ## 出事先看哪里

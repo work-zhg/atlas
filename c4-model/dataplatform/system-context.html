@@ -21,14 +21,14 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：数据平台",
-  "description": "第一期；监控告警平台要的实时同步还没有实现，先画上。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；它只有给运维用的运营应用（和其他系统的一样，接口经运营中心转发）。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
+  "description": "第一期；监控告警平台要的实时同步还没有实现，先画上。数据平台归平台方管：企业的人不直接用它，在报表平台看结果；它只有给运维用的一页，在运营中心的「数据任务」（接口经运营中心转发）。企业自己的数据源属于第二期，这里不画。整体设计见 design-dataplatform.html，方案见 data-platform-design.html",
   "elements": [
     {
       "id": "operator",
       "kind": "person",
       "name": "平台数据运维",
       "color": "#297e06",
-      "description": "系统租户里的人，在数据平台的运营应用里看批次、失败原因，重跑、补数据。只看得到行数和状态，看不到数据本身。",
+      "description": "系统租户里的人，在运营中心的「数据任务」里看批次、失败原因，重跑、补数。只看得到行数和状态，看不到数据本身。",
       "at": [
         1.35,
         -0.15
@@ -105,12 +105,12 @@
     {
       "from": "operator",
       "to": "ops",
-      "description": "看批次和失败原因，重跑、补数据"
+      "description": "看批次和失败原因，重跑、补数"
     },
     {
       "from": "ops",
       "to": "dp",
-      "description": "开通、关闭企业；查批次，重跑、补数据；改系统参数",
+      "description": "开通、关闭企业；查批次，重跑、补数；改系统参数",
       "labelAt": 0.5
     },
     {

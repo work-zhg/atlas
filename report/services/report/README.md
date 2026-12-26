@@ -1,8 +1,8 @@
 # 报表平台（report）
 
-企业添加自己的分析库（PostgreSQL、Doris、StarRocks、Prometheus），或者用平台登记好的「平台数据」，把一张表（指标库是几句 PromQL）建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
-分析库里的业务数据不复制进来，每次取数现查；报表平台只读：只发查询，不建表、不改数据。
-设计、原理、C4 图见 `c4-model/report/design-report.html`；界面原型 `agent-platform/doc/prototype/report.html`。
+企业添加自己的数据源（PostgreSQL、Doris、StarRocks、Prometheus），或者用平台登记好的「平台数据」，把一张表（指标库是几句 PromQL）建成数据集（字段含义 + 指标口径 + 谁能看），再用数据集拼看板。
+数据源里的业务数据不复制进来，每次取数现查；报表平台只读：只发查询，不建表、不改数据。
+设计、原理、C4 图见 `c4-model/report/design-report.html`；界面原型 `agent-platform/doc/prototype/report.html`，菜单和列表页以 `agent-platform/doc/prototype/ops-console.html` 为准。
 
 | 部分 | 位置 |
 |---|---|
@@ -18,15 +18,15 @@ uv run python -m atlas_report migrate
 uv run python -m atlas_report serve      # http://localhost:8130
 ```
 
-添加分析库要 KMS 和用户中心在跑。用本机的 PostgreSQL 当分析库时，要把它的地址加进系统参数 `conn.allowed_networks`：默认不许连本机。
+添加数据源要 KMS 和用户中心在跑。用本机的 PostgreSQL 当数据源时，要把它的地址加进系统参数 `conn.allowed_networks`：默认不许连本机。
 
 ## 配置在哪
 
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/report.yaml`，照 `config/report.example.yaml` 写；集群里 `deploy/local/config/report.yaml` |
-| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_report params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/report-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/report.json` |
-| 机密 | 数据库、Redis 的账号，给平台系统登记连接用的签名密钥：`deploy/services/report.yaml` 的 `secrets`。分析库的密码在页面里填，交 KMS 加密存库 |
+| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_report params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/report.json` |
+| 机密 | 数据库、Redis 的账号，给平台系统登记连接用的签名密钥：`deploy/services/report.yaml` 的 `secrets`。数据源的密码在页面里填，交 KMS 加密存库 |
 
 ## 出事先看哪里
 
@@ -35,14 +35,14 @@ uv run python -m atlas_report serve      # http://localhost:8130
 | 现象 | 先看 |
 |---|---|
 | 一张图取不到数 | 图上写了原因，对应下面「接口」里的取数失败码。这种不算接口报错，日志里没有 `ERROR` |
-| `TIMEOUT` | 分析库自己跑得慢：去那台分析库的慢查询里找；等多久放弃是 `query.default_timeout_s` |
-| `BUSY`（排队中） | 这个分析库同时查询的数满了：`query.default_concurrency`，或分析库自己单独设的 |
-| `CONNECTION_UNREACHABLE` | 从 Pod 里能不能连上分析库；地址是不是落在不许连的网段 |
+| `TIMEOUT` | 数据源自己跑得慢：去那台数据源的慢查询里找；等多久放弃是 `query.default_timeout_s` |
+| `BUSY`（排队中） | 这个数据源同时查询的数满了：`query.default_concurrency`，或数据源自己单独设的 |
+| `CONNECTION_UNREACHABLE` | 从 Pod 里能不能连上数据源；地址是不是落在不许连的网段 |
 | 数不对 | 先看是不是缓存（`query.cache_ttl_s`），再看指标的口径；平台数据去看数据平台那天的批次 |
 | 指标算不出来（`METRIC_BROKEN`） | PromQL 执行不了，图上带着 Prometheus 的原话；到数据集里改这个指标 |
 | 没有「主机与容器」看板 | 它只装在平台企业。先看平台企业有没有开通报表平台（运营中心 → 企业 → 应用），再跑下面的 `presets`，输出写着装了没有、为什么 |
 | 「主机与容器」有几张图是空的 | 指标库里有没有数：`kubectl -n atlas-observability port-forward svc/atlas-prometheus 9090`，打开 `/targets` 看采集目标 |
-| 提示字段变了 | 分析库的表结构改了，由 `report.schema_check` 发现：到数据集里处理 |
+| 提示字段变了 | 数据源的表结构改了，由 `report.schema_check` 发现：到数据集里处理 |
 
 ## 接口
 
@@ -50,7 +50,7 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 | 文件 | 内容 |
 |---|---|
-| `api/connections.py` | 分析库：类型、添加（先测试，通过才保存）、修改、测试、删除、表和字段；指标库试一句 PromQL（只有报表管理员） |
+| `api/connections.py` | 数据源：类型、添加（先测试，通过才保存）、修改、测试、删除、表和字段；指标库试一句 PromQL（只有报表管理员） |
 | `api/datasets.py` | 数据集：从表建、从 PromQL 建、字段设置、指标、公开 / 私有、表结构核对、删字段前看影响面、使用情况 |
 | `api/query.py` | 取数：`POST /v1/query`（每张图一次，取不到数回 200 和原因）、指标试算、维度取值、数据集预览 |
 | `api/dashboards.py` | 看板：草稿、排版整份保存、图表、发布、复制、收藏、导出 xlsx |
@@ -60,12 +60,12 @@ uv run python -m atlas_report serve      # http://localhost:8130
 `NO_PERMISSION`（`details.ask` 是能找谁申请）、`FIELD_CHANGED`、`METRIC_DELETED`、`METRIC_BROKEN`、
 `DATASET_DELETED`、`CONNECTION_DELETED`、`CONNECTION_REVOKED`（平台停用了它提供的连接）、`TIMEOUT`、`UNREACHABLE`、`BUSY`、`BAD_QUERY`。
 
-**平台提供的连接**（`/ops/v1/tenants/{企业}/provided-connections`，`api/provided.py`，网关不登记）：平台里别的系统替企业登记的分析库，现在只有
+**平台提供的连接**（`/ops/v1/tenants/{企业}/provided-connections`，`api/provided.py`，网关不登记）：平台里别的系统替企业登记的数据源，现在只有
 数据平台。每个提供方一把签名密钥（机密 `provider_keys`，JSON `{编码: 密钥}`），只能动自己名下的。企业能用
 它建数据集，不能改、不能删，也看不到地址和账号；地址不经「不许连平台网段」的检查，因为它不是企业填的。
 
 **运营接口**（`/ops/v1`，运营中心签名，网关不登记）：租户创建（什么都不用准备）、删除（按表删本租户的数据，
-再清 `atlas:report:t:{租户}:*` 的 Redis 键；分析库本身一样不动）、系统参数、系统任务。
+再清 `atlas:report:t:{租户}:*` 的 Redis 键；数据源本身一样不动）、系统参数、系统任务。
 
 ## 指标库（Prometheus）
 
@@ -84,7 +84,7 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 ## 用户中心登记
 
-代码里只用到下面的编码，不往用户中心写应用目录。由运营人员在用户中心运营「应用目录」里录入，编码必须一致。
+代码里只用到下面的编码，不往用户中心写应用目录。由运营人员在运营中心「系统 → 应用管理」里录入，编码必须一致。
 
 **应用**
 
@@ -96,7 +96,7 @@ uv run python -m atlas_report serve      # http://localhost:8130
 
 | 操作码 | 角色（建议） | 能做什么 |
 |---|---|---|
-| `report:manage` | 报表管理员 | 添加分析库、建改数据集和指标、改任何人的看板 |
+| `report:manage` | 报表管理员 | 添加数据源、建改数据集和指标、改任何人的看板 |
 
 **数据编码**
 
@@ -113,17 +113,17 @@ uv run python -m atlas_report serve      # http://localhost:8130
   （`deploy/local/params/opscenter.json`）；运营密钥是 Secret `atlas-ops-keys` 的 `report`（`secrets.sh` 建）。
 - KMS：密钥 `report.connection-password`，调用方 `report`（加密、解密、换新），写在 `deploy/local/kms-keys.json`。
 
-## 系统参数（运营应用「系统参数」里改，每次用时读）
+## 系统参数（运营中心「系统 → 系统参数」里改，每次用时读）
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `query.row_limit` | 5000 | 一张图最多取多少行 |
-| `query.default_timeout_s` | 30 | 分析库没单独设时的查询超时；也是单独设的上限 |
-| `query.default_concurrency` | 8 | 分析库没单独设时同时查询几条；也是上限 |
+| `query.default_timeout_s` | 30 | 数据源没单独设时的查询超时；也是单独设的上限 |
+| `query.default_concurrency` | 8 | 数据源没单独设时同时查询几条；也是上限 |
 | `query.cache_ttl_s` | 300 | 取数结果缓存多久 |
 | `query.slot_wait_s` | 3 | 同时查询满了等多久，等不到回「排队中」 |
-| `conn.denied_networks` | 本机、链路本地 | 分析库地址还不能落在这些网段 |
-| `conn.allowed_networks` | 空 | 例外：落在拒绝网段里、但可以作为分析库的地址（如集群里专门放的演示库） |
+| `conn.denied_networks` | 本机、链路本地 | 数据源地址还不能落在这些网段 |
+| `conn.allowed_networks` | 空 | 例外：落在拒绝网段里、但可以作为数据源的地址（如集群里专门放的演示库） |
 | `schema_check.due_minutes` | 60 | 一个数据集多久核对一次表结构 |
 
 ★ 平台自己的网段（集群 Pod / Service 网段、各节点和宿主地址）由部署写进启动配置
@@ -147,5 +147,5 @@ python -m atlas_report presets --prometheus http://atlas-prometheus.atlas-observ
 ## 测试
 
 ```bash
-uv run pytest -q report/services/report/tests   # 分析库是 tests/fake_dw.py，指标库是 tests/fake_prom.py
+uv run pytest -q report/services/report/tests   # 数据源是 tests/fake_dw.py，指标库是 tests/fake_prom.py
 ```

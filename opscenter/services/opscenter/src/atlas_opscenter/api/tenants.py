@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 from ..gateway_api import TenantAdminPassword, TenantInfo
 from ..setup import Quota, parse_selection
 from ..tenants import (
-    BusyTenantOut,
     OpenRequest,
     OperationOut,
     TenantDetailOut,
@@ -77,14 +76,6 @@ async def list_tenants(
     if ids is not None:
         found["ids"] = [str(i) for i in ids]
     return await TenantOps(session, client).search(p.who, **found)
-
-
-@router.get("/tenants/in-progress")
-async def tenants_in_progress(
-    p: TenantReadDep, session: SessionDep, client: ClientDep
-) -> list[BusyTenantOut]:
-    """有进行中操作的租户（左侧列表）。"""
-    return await TenantOps(session, client).in_progress(p.who)
 
 
 @router.post("/tenants", status_code=201)

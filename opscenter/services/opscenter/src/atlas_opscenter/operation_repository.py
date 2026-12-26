@@ -2,16 +2,22 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID
 
 from atlas_servicekit import affected
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import Initiator, OperationStep, StepStatus, TenantOperation
 
-__all__ = ["OperationRepository"]
+__all__ = ["OperationRepository", "Progress"]
+
+
+class Progress(NamedTuple):
+    done: int
+    total: int
+    stuck: bool
 
 
 class OperationRepository:
@@ -85,15 +91,18 @@ class OperationRepository:
                 out[step.operation_uuid].append(step)
         return out
 
-    async def stuck(self, operation_uuids: Collection[UUID]) -> set[UUID]:
-        return set(
-            await self._session.scalars(
-                select(OperationStep.operation_uuid).where(
-                    OperationStep.operation_uuid.in_(operation_uuids),
-                    OperationStep.status == StepStatus.FAILED,
-                )
+    async def progress(self, operation_uuids: Collection[UUID]) -> dict[UUID, Progress]:
+        rows = await self._session.execute(
+            select(
+                OperationStep.operation_uuid,
+                func.count().filter(OperationStep.status == StepStatus.DONE),
+                func.count(),
+                func.count().filter(OperationStep.status == StepStatus.FAILED),
             )
+            .where(OperationStep.operation_uuid.in_(operation_uuids))
+            .group_by(OperationStep.operation_uuid)
         )
+        return {uuid: Progress(done, total, failed > 0) for uuid, done, total, failed in rows}
 
     async def due(self, now: datetime, limit: int) -> list[UUID]:
         free = or_(TenantOperation.lease_until.is_(None), TenantOperation.lease_until < now)

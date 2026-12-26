@@ -40,6 +40,11 @@ async def _uc_tenant(c: Console, tenant_id: str) -> dict[str, Any]:
     return r.json()  # type: ignore[no-any-return]
 
 
+async def _busy(c: Console) -> list[dict[str, Any]]:
+    rows = (await c.get("/api/tenants")).json()["data"]
+    return [t for t in rows if t["operation"]]
+
+
 async def _settle(world: World, rounds: int = 10) -> None:
     for _ in range(rounds):
         await world.sweeper.tick()
@@ -190,9 +195,9 @@ async def test_tenant_list_is_paged_searched_and_filtered(world: World) -> None:
         "bb": (await _open(c, "bb", expires_at=soon))["tenant"]["id"],
         "cc": (await _open(c, "cc"))["tenant"]["id"],
     }
-    assert len((await c.get("/api/tenants/in-progress")).json()) == 3
+    assert len(await _busy(c)) == 3
     await _settle(world)
-    assert (await c.get("/api/tenants/in-progress")).json() == []
+    assert await _busy(c) == []
     assert (await c.post(f"/api/tenants/{ids['cc']}/suspend", {"reason": "欠费"})).is_success
     await _settle(world)
 
@@ -226,7 +231,7 @@ async def test_open_params_only_for_systems_that_take_tenants(world: World) -> N
     r = await c.post("/api/tenants", {**body, "params": {"usercenter": {}}})
     assert r.json()["code"] == "VALIDATION_FAILED"
     r = await c.post("/api/tenants", {**body, "quotas": {"beta": {"storage_bytes": 1}}})
-    assert r.json()["code"] == "VALIDATION_FAILED", "beta 没有份额"
+    assert r.json()["code"] == "VALIDATION_FAILED", "beta 没有配额"
     await c.close()
 
 
@@ -259,11 +264,17 @@ async def test_a_failing_system_is_retried_with_the_same_key(world: World) -> No
     await _settle(world, 3)
     op = (await _uc_tenant(c, tid))["operations"][0]
     assert op["status"] == "RUNNING" and op["stuck"] is True
-    [mine] = (await c.get("/api/tenants/in-progress")).json()
+    [mine] = await _busy(c)
     assert (mine["id"], mine["name"]) == (tid, "星河科技")
-    assert mine["operation"] == {"id": op_id, "kind": "OPEN", "stuck": True}
-    listed = (await c.get("/api/tenants?q=xinghe")).json()["data"]
-    assert [t["operation"]["stuck"] for t in listed] == [True]
+    done = sum(s["status"] == "DONE" for s in op["steps"])
+    assert 0 < done < len(op["steps"])
+    assert mine["operation"] == {
+        "id": op_id,
+        "kind": "OPEN",
+        "stuck": True,
+        "done": done,
+        "total": len(op["steps"]),
+    }
     failed = next(s for s in op["steps"] if s["status"] == "FAILED")
     assert failed["system"] == "beta" and "暂时不可用" in failed["last_error"]
     r = await c.post(f"/api/tenants/{tid}/suspend", {})

@@ -27,12 +27,9 @@ async def past(world: World) -> int:
 async def test_one_open_alert_per_object(world: World) -> None:
     config = await firing(world)
     await world.sync()
-    (group,) = await world.m.alerts.groups()
-    (alert,) = group.alerts
-    assert (group.kind, group.config_uuid, alert.labels) == (AlertKind.BUSINESS, config, A)
+    (alert,) = await world.m.alerts.current()
+    assert (alert.kind, alert.config_uuid, alert.labels) == (AlertKind.BUSINESS, config, A)
     assert alert.values == {"model_cost": 8030.0, "model_calls": 51200.0}
-    weekly, _ = await world.m.alerts.counts(world.clock() - timedelta(days=7))
-    assert weekly == {config: 1}
 
 
 async def test_recovery_needs_a_number_back_under_the_limit(world: World) -> None:
@@ -42,17 +39,17 @@ async def test_recovery_needs_a_number_back_under_the_limit(world: World) -> Non
     world.clock.forward(minutes=5)
     await world.collect()
     await world.sync()
-    assert await world.m.alerts.groups(), "数断着：Alertmanager 说恢复了也不算"
+    assert await world.m.alerts.current(), "数断着：Alertmanager 说恢复了也不算"
     world.analytics.error = None
     world.clock.forward(minutes=5)
     await world.collect()
     await world.sync()
-    assert await world.m.alerts.groups(), "数回来了，还超着"
+    assert await world.m.alerts.current(), "数回来了，还超着"
     world.analytics.rows = [("企业甲", "模型 A", 100, 5)]
     world.clock.forward(minutes=5)
     await world.collect()
     await world.sync()
-    assert await world.m.alerts.groups() == []
+    assert await world.m.alerts.current() == []
     assert await past(world) == 1
 
 
@@ -62,8 +59,8 @@ async def test_firing_again_before_it_is_settled_is_the_same_one(world: World) -
     await world.sync()
     world.alertmanager.firing = [world.fires(config, **A)]
     await world.sync()
-    (group,) = await world.m.alerts.groups()
-    assert (len(group.alerts), group.alerts[0].resolved_at) == (1, None)
+    (alert,) = await world.m.alerts.current()
+    assert alert.resolved_at is None
 
 
 async def test_disabling_ends_its_alerts(world: World) -> None:
@@ -71,7 +68,7 @@ async def test_disabling_ends_its_alerts(world: World) -> None:
     await world.m.releases.disable(config, "小李")
     await world.sync()
     await world.sync()
-    assert await world.m.alerts.groups() == [], "Prometheus 还没换规则，也不能又记成新的"
+    assert await world.m.alerts.current() == [], "Prometheus 还没换规则，也不能又记成新的"
     assert await past(world) == 1
 
 
@@ -81,16 +78,16 @@ async def test_unknown_business_alerts_are_ignored(world: World) -> None:
         {"origin": "business", "config": "x", "alertname": "y"},
     ]
     await world.sync()
-    assert await world.m.alerts.groups() == []
+    assert await world.m.alerts.current() == []
 
 
 async def test_base_alerts(world: World) -> None:
     down = {"alertname": "服务没起来", "severity": "critical", "service": "report"}
     world.alertmanager.firing = [down]
     await world.sync()
-    (group,) = await world.m.alerts.groups()
-    assert (group.kind, group.name, group.config_uuid) == (AlertKind.BASE, "服务没起来", None)
-    uuid = group.alerts[0].alert_uuid
+    (alert,) = await world.m.alerts.current()
+    assert (alert.kind, alert.name, alert.config_uuid) == (AlertKind.BASE, "服务没起来", None)
+    uuid = alert.alert_uuid
     await world.m.alerts.silence([uuid], hours=2, reason="在修", who="小李")
     (silence,) = world.alertmanager.silences.values()
     assert {m["name"]: m["value"] for m in silence["matchers"]} == down
@@ -99,14 +96,14 @@ async def test_base_alerts(world: World) -> None:
     assert world.alertmanager.silences == {}
     world.alertmanager.firing = []
     await world.sync()
-    assert await world.m.alerts.groups() == []
+    assert await world.m.alerts.current() == []
 
 
 async def test_silence_goes_away_with_the_alert(world: World) -> None:
     world.alertmanager.firing = [{"alertname": "x"}]
     await world.sync()
-    ((group),) = await world.m.alerts.groups()
-    uuid = group.alerts[0].alert_uuid
+    (alert,) = await world.m.alerts.current()
+    uuid = alert.alert_uuid
     await world.m.alerts.silence([uuid], hours=2, reason="", who="小李")
     world.alertmanager.firing = []
     await world.sync()
@@ -126,4 +123,4 @@ async def test_alertmanager_down_still_settles_what_we_know(world: World) -> Non
     world.clock.forward(minutes=5)
     await world.collect()
     await world.sync()
-    assert await world.m.alerts.groups() == []
+    assert await world.m.alerts.current() == []

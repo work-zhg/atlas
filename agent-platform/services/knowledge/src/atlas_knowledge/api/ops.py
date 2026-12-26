@@ -137,7 +137,7 @@ async def quotas(
 
 @CapacityOps.put("/quotas/default", response_model=QuotaOut)
 async def set_default(body: QuotaIn, op: Operator, cap: Capacity) -> QuotaOut:
-    """默认份额是系统参数 capacity.default_storage_mb：经应用配置库改（有版本和修订历史）。"""
+    """默认配额是系统参数 capacity.default_storage_mb：经应用配置库改（有版本和修订历史）。"""
     from ..params import DEFAULT_STORAGE_MB
 
     entry = await cap.config.entry(DEFAULT_STORAGE_MB.name)

@@ -2,7 +2,7 @@
 
 import { errorText } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Descriptions, Drawer, Flex, Input, Tag, Typography, theme } from "antd";
+import { Alert, Button, Descriptions, Drawer, Flex, Input, Typography, theme } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { type AppConfigApi, type ConfigOut, isConflict, qk } from "./api";
@@ -13,11 +13,11 @@ import { type ConfigValue, KIND_LABEL, type ValueType, compactText, formatTime, 
 function hint(type: ValueType, def: ConfigValue): string {
   switch (type.kind) {
     case "list":
-      return `一行一项，元素类型 ${type.element}；默认：${compactText(type, def)}`;
+      return `列表，元素类型 ${type.element}；默认值：${compactText(type, def)}`;
     case "map":
-      return `键不能重复，值的类型 ${type.element}；默认：${compactText(type, def)}`;
+      return `映射，值类型 ${type.element}；默认值：${compactText(type, def)}`;
     default:
-      return `${KIND_LABEL[type.kind]} · 默认：${compactText(type, def)}`;
+      return `${KIND_LABEL[type.kind]}；默认值：${compactText(type, def)}`;
   }
 }
 
@@ -52,7 +52,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
     onSuccess: (out, value) => {
       qc.setQueryData<ConfigOut[]>(qk.list(api.endpoint), (list) => list?.map((c) => (c.key === out.key ? out : c)));
       void qc.invalidateQueries({ queryKey: qk.all(api.endpoint) });
-      notify(value === null ? `已恢复默认值，记为第 ${out.version} 版` : `已保存为第 ${out.version} 版；下一次读取就生效`);
+      notify(value === null ? "已恢复默认值" : "已保存");
       onClose();
     },
     onError: async (e) => {
@@ -90,14 +90,10 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
       afterOpenChange={(visible) => !visible && onClosed()}
       title={
         <div>
-          <div style={{ ...mono, fontSize: 15 }}>{base.key}</div>
-          <div style={{ marginTop: 4, fontWeight: "normal", fontSize: 12 }}>
-            <Tag style={mono}>{base.type}</Tag>
-            <Typography.Text type="secondary">{base.description}</Typography.Text>
-            {base.restart && (
-              <Alert type="warning" showIcon style={{ marginTop: 8 }} message="这个参数在服务启动时读一次：改了要等服务重启（发版、重启 Pod）才生效" />
-            )}
-          </div>
+          <div>{base.description}</div>
+          <Typography.Text type="secondary" style={{ ...mono, fontWeight: "normal", fontSize: 12 }}>
+            {base.key}
+          </Typography.Text>
         </div>
       }
       footer={
@@ -113,13 +109,10 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
                 loading={write.isPending && write.variables === null}
                 onClick={() => write.mutate(null)}
               >
-                恢复默认
+                恢复默认值
               </Button>
             )}
             <span style={{ flex: 1 }} />
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              保存后对所有实例立即生效
-            </Typography.Text>
             <Button onClick={onClose}>取消</Button>
             <Button
               type="primary"
@@ -138,18 +131,17 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
           type="error"
           showIcon
           style={{ marginBottom: 16 }}
-          message="没有保存：别人先改了这个配置"
+          message="保存失败：该参数已被他人修改"
           description={
             <div>
               <div>
-                {renderUser(latest.updated_by)} 在 {formatTime(latest.updated_at)} 改成了第 {latest.version} 版，你是基于第{" "}
-                {base.version} 版改的。最新的值：
+                {renderUser(latest.updated_by)} 于 {formatTime(latest.updated_at)} 修改为：
               </div>
               <div style={{ margin: "6px 0 8px" }}>
                 <ValueView type={type} value={latest.effective} /> <StateTag overridden={latest.overridden} />
               </div>
               <Button size="small" onClick={() => reloadLatest(latest)}>
-                用最新值重新编辑
+                使用最新值重新编辑
               </Button>
             </div>
           }
@@ -158,7 +150,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
       {error && (
         <Alert type="error" showIcon closable style={{ marginBottom: 16 }} message={error} onClose={() => setError(null)} />
       )}
-      {readOnly && <Alert type="info" showIcon style={{ marginBottom: 16 }} message="你没有修改配置的权限，只能查看。" />}
+      {base.restart && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="服务重启后生效" />}
 
       <Descriptions
         column={1}
@@ -167,7 +159,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
         items={[
           {
             key: "current",
-            label: "当前",
+            label: "当前值",
             children: (
               <span>
                 <ValueView type={type} value={base.effective} /> <StateTag overridden={base.overridden} />
@@ -176,12 +168,12 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
           },
           {
             key: "version",
-            label: "版本",
+            label: "最近修改",
             children: (
               <span>
-                第 {base.version} 版 · {renderUser(base.updated_by)} · {formatTime(base.updated_at)}
+                {renderUser(base.updated_by)} · {formatTime(base.updated_at)}
                 <Button type="text" size="small" onClick={onHistory}>
-                  看历史
+                  修改记录
                 </Button>
               </span>
             ),
@@ -191,7 +183,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
 
       {!readOnly && (
         <>
-          {label("新的值")}
+          {label("新值")}
           <ValueEditor type={type} draft={draft} result={result} onChange={setDraft} />
           <div style={{ marginTop: 6, fontSize: 12 }}>
             {result.ok ? (
@@ -211,18 +203,18 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
                 border: `1px solid ${token.colorBorderSecondary}`,
               }}
             >
-              <div style={{ marginBottom: 6, fontWeight: 500 }}>修改前后</div>
+              <div style={{ marginBottom: 6, fontWeight: 500 }}>变更对比</div>
               <ChangePreview type={type} before={base.effective} after={result.value} />
             </div>
           )}
 
           <div style={{ marginTop: 20 }}>
-            {label("修改说明", "可选，会记进历史")}
+            {label("修改说明", "选填")}
             <Input
               value={note}
               maxLength={500}
               showCount
-              placeholder="为什么改？比如：评测期间临时放宽"
+              placeholder="例如：评测期间临时放宽"
               onChange={(e) => setNote(e.target.value)}
             />
           </div>

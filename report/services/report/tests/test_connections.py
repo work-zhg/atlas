@@ -32,7 +32,7 @@ async def test_test_reports_tables_and_writable_account(env: Env) -> None:
     assert report["ok"] is True
     assert report["tables"] == 4
     assert report["writable"] is True
-    assert "建议换只读账号" in report["message"]
+    assert "建议使用只读账号" in report["message"]
 
 
 async def test_platform_network_is_refused(env: Env) -> None:
@@ -46,7 +46,7 @@ async def test_platform_network_is_refused(env: Env) -> None:
     }
     r = await env.http.post("/v1/connections/test", json=body, headers=env.as_(env.lina))
     assert r.json()["failure"] == "unsafe_address"
-    assert "平台自己的网络" in r.json()["message"]
+    assert "平台内部网络" in r.json()["message"]
     r = await env.http.post("/v1/connections", json=body, headers=env.as_(env.lina))
     assert r.status_code == 422
     assert r.json()["code"] == "CONNECTION_TEST_FAILED"
@@ -89,7 +89,7 @@ async def test_update_needs_retest_and_version(env: Env) -> None:
     conn = await env.add_dw()
     url = f"/v1/connections/{conn['conn_uuid']}"
     base = {
-        "name": "经营分析库（只读副本）",
+        "name": "经营数据源（只读副本）",
         "kind": "postgresql",
         "host": "dw.test",
         "port": 5432,

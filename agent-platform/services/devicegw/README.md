@@ -27,7 +27,7 @@ uv run python -m atlas_devicegw serve     # http://localhost:8095
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/devicegw.yaml`，照 `config/devicegw.example.yaml` 写；集群里 `deploy/local/config/devicegw.yaml` |
-| 系统参数（Agent 服务的地址、连接器最低版本、多久没消息算断开） | 本机 `python -m atlas_devicegw params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/devicegw-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/devicegw.json` |
+| 系统参数（Agent 服务的地址、连接器最低版本、多久没消息算断开） | 本机 `python -m atlas_devicegw params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/devicegw.json` |
 | 机密 | 数据库、Redis 的账号，和 Agent 服务互认的令牌：`deploy/services/devicegw.yaml` 的 `secrets` |
 
 ## 出事先看哪里

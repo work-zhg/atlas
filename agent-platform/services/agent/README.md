@@ -19,7 +19,7 @@ make serve         # http://localhost:8000，改了代码自动重启
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/agent.yaml`，照 `config/agent.example.yaml` 写；集群里 `deploy/local/config/agent.yaml` |
-| 系统参数（并发、租约、沙箱规格、各服务的地址） | 本机 `python -m atlas_agent params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/atlas-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/agent.json` |
+| 系统参数（并发、租约、沙箱规格、各服务的地址） | 本机 `python -m atlas_agent params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/agent.json` |
 | 机密 | 数据库、Redis、对象存储的账号，沙箱平台的密钥，浏览器登录态的密钥：`deploy/services/agent.yaml` 的 `secrets` |
 
 ## 出事先看哪里
@@ -54,7 +54,7 @@ make serve         # http://localhost:8000，改了代码自动重启
 ## 用户中心登记
 
 代码里只有判断用到的编码（`atlas_agent/auth/catalog.py`），不往用户中心登记。下面这些由运营人员
-在用户中心运营「应用目录」里录入；编码必须和这里一致，名称、模块、角色怎么组合可以按需调整。
+在运营中心「系统 → 应用管理」里录入；编码必须和这里一致，名称、模块、角色怎么组合可以按需调整。
 知识库服务也按 Atlas 的编码判断（它属于 Atlas 应用），一并列在这里。
 
 **应用**

@@ -257,19 +257,19 @@ def spec_problems(specs: Sequence[ParamSpec]) -> list[str]:
         seen.add(s.key)
         if s.custom:
             if not _CUSTOM_KEY.match(s.key):
-                problems.append(f"定制参数 {name}：key 只能用小写字母、数字、下划线，以字母开头")
+                problems.append(f"自定义参数 {name}：key 只能用小写字母、数字、下划线，以字母开头")
             elif s.key in GENERIC_KEYS:
-                problems.append(f"定制参数 {name} 和通用参数重名，直接登记通用参数")
+                problems.append(f"自定义参数 {name} 和通用参数重名，直接登记通用参数")
             if not _FIELD_PATH.match(s.field):
-                problems.append(f"定制参数 {name}：要写到上游请求的哪个字段（如 enable_search）")
+                problems.append(f"自定义参数 {name}：要写到上游请求的哪个字段（如 enable_search）")
             if s.type is ValueType.ENUM and not s.choices:
-                problems.append(f"定制参数 {name}：枚举要填可选值")
+                problems.append(f"自定义参数 {name}：枚举要填可选值")
             if s.type is ValueType.ENUM and not all(isinstance(c, str) for c in s.choices):
-                problems.append(f"定制参数 {name}：可选值只能是文字")
+                problems.append(f"自定义参数 {name}：可选值只能是文字")
         else:
             g = GENERIC_KEYS.get(s.key)
             if g is None:
-                problems.append(f"没有叫 {name} 的通用参数；厂商私有的能力请登记成定制参数")
+                problems.append(f"没有叫 {name} 的通用参数；厂商私有的能力请登记成自定义参数")
                 continue
             if g.type is ValueType.ENUM:
                 extra = [c for c in s.choices if c not in g.choices]
@@ -401,9 +401,9 @@ def resolve_style(code: str, styles: Mapping[str, ParamStyle]) -> ParamStyle | N
 def style_problems(style: ParamStyle, known: Iterable[str]) -> list[str]:
     problems: list[str] = []
     if style.base and style.base not in set(known):
-        problems.append(f"基础写法 {style.base} 不存在")
+        problems.append(f"继承的映射 {style.base} 不存在")
     if style.base == style.code:
-        problems.append("基础写法不能是它自己")
+        problems.append("不能继承自身")
     for fmt, keys in style.templates.items():
         if fmt not in _FORMATS:
             problems.append(f"没有 {fmt} 格式（只有 {'、'.join(_FORMATS)}）")
@@ -415,16 +415,16 @@ def style_problems(style: ParamStyle, known: Iterable[str]) -> list[str]:
             g = GENERIC_KEYS.get(key)
             if g is None:
                 problems.append(
-                    f"{fmt}：没有叫 {key} 的通用参数（定制参数不用写法，登记时直接写字段）"
+                    f"{fmt}：通用参数 {key} 不存在（自定义参数不需要映射，登记时直接填写字段）"
                 )
                 continue
             if g.placeholder_only:
                 problems.append(
-                    f"{fmt}：{g.label}没有自己的写法，在思考的 budget 片段里用 {{{key}}}"
+                    f"{fmt}：{g.label}不能单独映射，请在思考的 budget 片段中使用 {{{key}}}"
                 )
                 continue
             if not isinstance(table, Mapping) or not table:
-                problems.append(f"{fmt} · {g.label}：至少写一个取值的片段")
+                problems.append(f"{fmt} · {g.label}：至少填写一个取值的片段")
                 continue
             for value, fragment in table.items():
                 if value != ANY_VALUE and (g.type is not ValueType.ENUM or value not in g.choices):
@@ -506,7 +506,7 @@ def render(
 ) -> Rendered:
     out: dict[str, Any] = {}
     notes: list[str] = []
-    label = style.name or style.code if style is not None else "（没有写法）"
+    label = style.name or style.code if style is not None else "（无映射）"
     for key, value in values.items():
         if key in custom_fields:
             deep_merge(out, _at_path(custom_fields[key], value))
@@ -516,16 +516,16 @@ def render(
             continue
         table = style.table(fmt, key) if style is not None else None
         if not table:
-            notes.append(f"写法「{label}」在 {fmt} 格式下没有{g.label}的写法，{key} 不传")
+            notes.append(f"映射「{label}」未定义 {fmt} 格式的{g.label}，{key} 不传")
             continue
         fragment = table.get(str(value)) if isinstance(value, str) else None
         if fragment is None:
             fragment = table.get(ANY_VALUE)
         if fragment is None:
-            notes.append(f"写法「{label}」在 {fmt} 格式下没有 {key}={value} 的写法，不传")
+            notes.append(f"映射「{label}」未定义 {fmt} 格式的 {key}={value}，不传")
             continue
         try:
             deep_merge(out, _fill(fragment, value, values))
         except _Missing as missing:
-            notes.append(f"写法「{label}」的 {key}={value} 要用 {missing.name}，这次没有，不传")
+            notes.append(f"映射「{label}」的 {key}={value} 需要 {missing.name}，本次请求没有，不传")
     return Rendered(out, tuple(notes))

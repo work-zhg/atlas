@@ -68,26 +68,26 @@ def test_good_sql_and_upstreams() -> None:
 @pytest.mark.parametrize(
     ("sql", "why"),
     [
-        (GOOD.replace("a.tenant_uuid = b.tenant_uuid AND ", ""), "要带上两边 tenant_uuid 相等"),
-        (GOOD.replace("b.tenant_uuid AND a.x", "b.tenant_uuid OR a.x"), "两边 tenant_uuid 相等"),
-        (GOOD.replace(" ON a.tenant_uuid = b.tenant_uuid AND a.x = b.x", ""), "两边 tenant_uuid"),
-        (GOOD.replace("GROUP BY a.tenant_uuid, ", "GROUP BY "), "GROUP BY 要含 tenant_uuid"),
+        (GOOD.replace("a.tenant_uuid = b.tenant_uuid AND ", ""), "必须包含两表 tenant_uuid 相等"),
+        (GOOD.replace("b.tenant_uuid AND a.x", "b.tenant_uuid OR a.x"), "两表 tenant_uuid 相等"),
+        (GOOD.replace(" ON a.tenant_uuid = b.tenant_uuid AND a.x = b.x", ""), "两表 tenant_uuid"),
+        (GOOD.replace("GROUP BY a.tenant_uuid, ", "GROUP BY "), "GROUP BY 必须包含 tenant_uuid"),
         (GOOD.replace("SELECT a.tenant_uuid", "SELECT MAX(a.tenant_uuid) AS tenant_uuid"), "原样"),
-        (GOOD.replace("ods_a AS a", "ods.ods_a AS a"), "表名不带库名"),
-        (GOOD.replace("ods_b AS b", "FILES('path' = 'file:///x') AS b"), "不能用表函数"),
+        (GOOD.replace("ods_a AS a", "ods.ods_a AS a"), "表名不能包含库名"),
+        (GOOD.replace("ods_b AS b", "FILES('path' = 'file:///x') AS b"), "不支持表函数"),
         (
             GOOD.replace("WHERE ", "WHERE a.x IN (SELECT x FROM ods_c) AND "),
-            "子查询只能放在 FROM 里",
+            "子查询仅支持用于 FROM",
         ),
         (
             GOOD.replace("COUNT(*) AS n", "ROW_NUMBER() OVER (PARTITION BY a.x) AS n").split(
                 " GROUP"
             )[0],
-            "PARTITION BY 要含 tenant_uuid",
+            "PARTITION BY 必须包含 tenant_uuid",
         ),
-        (GOOD.replace("AS n", "AS m"), "名字和顺序要一致"),
-        (GOOD.replace(":biz_date", "'2026-12-22'"), "要用 :biz_date"),
-        (GOOD + "; DROP TABLE ods_a", "只能写一条 SELECT"),
+        (GOOD.replace("AS n", "AS m"), "不一致"),
+        (GOOD.replace(":biz_date", "'2026-12-22'"), "必须使用 :biz_date"),
+        (GOOD + "; DROP TABLE ods_a", "仅支持单条 SELECT"),
     ],
 )
 def test_isolation_rules(sql: str, why: str) -> None:
@@ -109,10 +109,10 @@ def test_column_policy() -> None:
     assert [c.name for c in more.added] == ["c"]
     less = ColumnPolicy.judge(old, old[:1])
     assert less.blocked
-    assert "少了列 b" in less.describe()
+    assert "缺少列 b" in less.describe()
     assert not ColumnPolicy.judge(old, [Column("a", "SMALLINT", "甲"), old[1]]).blocked
     wide = ColumnPolicy.judge(old, [Column("a", "BIGINT", "甲"), old[1]])
-    assert "列 a 从 INT 变成 BIGINT，放不下" in wide.describe()
+    assert "列 a 由 INT 变更为 BIGINT，类型不兼容" in wide.describe()
 
 
 async def test_manifest_becomes_tables_and_tasks(world: Any) -> None:
@@ -153,13 +153,13 @@ async def test_new_column_is_added_missing_one_stops_the_sync(world: Any) -> Non
     )
     business.publish(tuple(more if v is agent else v for v in VIEWS))
     notes = await catalog.refresh_sources()
-    assert [n.message for n in notes] == ["多了列 kind"]
+    assert [n.message for n in notes] == ["新增列 kind"]
     table = await world.table("ods_agent")
     assert "kind" in {c.name for c in table.columns}
 
     business.publish(VIEWS)
     notes = await catalog.refresh_sources()
-    assert [n.message for n in notes] == ["少了列 kind"]
+    assert [n.message for n in notes] == ["缺少列 kind"]
     task = (await catalog.graph()).by_code("ods_agent")
     assert (await catalog.schema_change(task, business.spec)).blocked
 
@@ -167,7 +167,7 @@ async def test_new_column_is_added_missing_one_stops_the_sync(world: Any) -> Non
 async def test_withdrawn_view_disables_the_task(world: Any) -> None:
     world.business.publish(tuple(v for v in VIEWS if v.name != "agent"))
     notes = await world.dp.catalog.refresh_sources()
-    assert [n.message for n in notes] == ["清单里没有 ods_agent 了，停止同步"]
+    assert [n.message for n in notes] == ["导出清单中已无 ods_agent，停止同步"]
     graph = await world.dp.catalog.graph()
     assert graph.by_code("ods_agent") is None
     assert graph.by_code("dim_agent").absent == ("ods_agent",)

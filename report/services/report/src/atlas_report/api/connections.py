@@ -24,11 +24,11 @@ from ..errors import Invalid, SourceUnreachable
 from .deps import ManagerDep, ReportDep, SessionDep
 from .views import ConnectionOut, connection_view
 
-router = APIRouter(prefix="/v1", tags=["分析库"])
+router = APIRouter(prefix="/v1", tags=["数据源"])
 
 
 class KindOut(TypedDict):
-    """一种分析库；enabled=False 是还没支持的，界面上灰着。"""
+    """一种数据源；enabled=False 是还没支持的，界面上灰着。"""
 
     kind: str
     name: str
@@ -43,31 +43,37 @@ _KINDS: list[KindOut] = [
         "name": KIND_TEXT[DbKind.POSTGRESQL],
         "port": 5432,
         "enabled": True,
-        "note": "用 PostgreSQL 协议连；可以指定 Schema",
+        "note": "使用 PostgreSQL 协议连接，可指定 Schema",
     },
     {
         "kind": DbKind.DORIS.value,
         "name": KIND_TEXT[DbKind.DORIS],
         "port": 9030,
         "enabled": True,
-        "note": "用 MySQL 协议连 FE 的查询端口",
+        "note": "使用 MySQL 协议连接 FE 的查询端口",
     },
     {
         "kind": DbKind.STARROCKS.value,
         "name": KIND_TEXT[DbKind.STARROCKS],
         "port": 9030,
         "enabled": True,
-        "note": "用 MySQL 协议连 FE 的查询端口",
+        "note": "使用 MySQL 协议连接 FE 的查询端口",
     },
     {
         "kind": DbKind.PROMETHEUS.value,
         "name": KIND_TEXT[DbKind.PROMETHEUS],
         "port": 9090,
         "enabled": True,
-        "note": "指标库，用 PromQL 查；不用登录的话账号留空",
+        "note": "使用 PromQL 查询；无需认证时账号留空",
     },
-    {"kind": "mysql", "name": "MySQL", "port": 3306, "enabled": False, "note": "以后加"},
-    {"kind": "clickhouse", "name": "ClickHouse", "port": 8123, "enabled": False, "note": "以后加"},
+    {"kind": "mysql", "name": "MySQL", "port": 3306, "enabled": False, "note": "即将支持"},
+    {
+        "kind": "clickhouse",
+        "name": "ClickHouse",
+        "port": 8123,
+        "enabled": False,
+        "note": "即将支持",
+    },
 ]
 
 
@@ -91,7 +97,7 @@ class ConnectionIn(BaseModel):
     @model_validator(mode="after")
     def _filled(self) -> Self:
         if self.kind.sql and not (self.database.strip() and self.account.strip()):
-            raise ValueError("要填数据库和账号")
+            raise ValueError("请输入数据库和账号")
         return self
 
     def draft(self) -> ConnectionDraft:
@@ -281,7 +287,7 @@ async def try_promql(
         found = await connections.sample(conn, body.expr)
     except DbError as exc:
         if exc.kind is DbErrorKind.BAD_QUERY:
-            raise Invalid("EXPR_INVALID", f"PromQL 不对：{exc.message}", pos=0) from exc
+            raise Invalid("EXPR_INVALID", f"PromQL 错误：{exc.message}", pos=0) from exc
         raise SourceUnreachable(conn.name, exc.message) from exc
     return {
         "series": len(found),

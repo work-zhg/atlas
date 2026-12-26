@@ -1,21 +1,23 @@
 "use client";
 
-import { DataTable, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
-import { Button, DatePicker, Select, Tag } from "antd";
+import { DataTable, ListToolbar, LOCAL_PAGING, PageHead, SearchInput } from "@atlas/ui";
+import { Alert, Button, DatePicker, Select, Tag } from "antd";
 import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
 import styles from "@/components/logs.module.css";
+import { LogDrawer } from "@/components/LogDrawer";
+import { RecordsDrawer } from "@/components/RecordsDrawer";
 import { Volume } from "@/components/Volume";
-import { DEFAULT_LAST, isRequestId, LEVEL, toQuery, useLogs, useServices, useVolume, type Filter, type Level, type LogLine } from "@/lib/logs";
+import { DEFAULT_LAST, type Filter, isRequestId, LEVEL, type Level, levelOf, type LogLine, toQuery, useLogs, useServices, useVolume } from "@/lib/logs";
 
 const CUSTOM = 0;
 const LAST = [
   { value: 15, label: "最近 15 分钟" },
   { value: 60, label: "最近 1 小时" },
   { value: 360, label: "最近 6 小时" },
-  { value: 1440, label: "最近 1 天" },
+  { value: 1440, label: "最近 24 小时" },
   { value: 10080, label: "最近 7 天" },
 ];
 const LEVELS = (Object.keys(LEVEL) as Level[]).map((l) => ({ value: l, label: LEVEL[l].label }));
@@ -41,11 +43,13 @@ function read(params: URLSearchParams): Filter {
   };
 }
 
+const LONGEST = LAST[LAST.length - 1]!.value;
+
 function SearchPage() {
   const router = useRouter();
   const params = useSearchParams();
   const applied = useMemo(() => read(new URLSearchParams(params)), [params]);
-  return <Search key={params.toString()} applied={applied} apply={(f) => router.push(`/search?${write(f)}`)} asked={params.size > 0} />;
+  return <Search key={params.toString()} applied={applied} apply={(f) => router.push(`/search?${write(f)}`)} />;
 }
 
 function write(f: Filter): string {
@@ -58,48 +62,51 @@ function write(f: Filter): string {
   return out.toString();
 }
 
-function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter) => void; asked: boolean }) {
+function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => void }) {
   const [form, setForm] = useState(applied);
   const [now, setNow] = useState(() => Date.now());
-  const query = useMemo(() => (asked ? toQuery(applied, now) : null), [asked, applied, now]);
+  const query = useMemo(() => toQuery(applied, now), [applied, now]);
   const logs = useLogs(query);
   const volume = useVolume(query);
   const services = useServices();
+  const [opened, setOpened] = useState<LogLine | null>(null);
+  const [records, setRecords] = useState(false);
   const set = (part: Partial<Filter>) => setForm((f) => ({ ...f, ...part }));
 
-  const submit = (f: Filter) => {
-    if (!asked || write(f) !== write(applied)) return apply(f);
-    if (!f.from) return setNow(Date.now());
+  const submit = () => {
+    if (write(form) !== write(applied)) return apply(form);
+    if (!form.from) return setNow(Date.now());
     void logs.refetch();
     void volume.refetch();
   };
-  const typed = (q: string) => set(isRequestId(q) && !form.from ? { q, last: LAST[LAST.length - 1]!.value } : { q });
+  const typed = (q: string) => set(isRequestId(q) && !form.from ? { q, last: LONGEST } : { q });
 
   return (
     <>
-      <PageHead title="查日志" sub="贴上报错里的编号，搜出这次请求在每个服务里的日志。每次查询都会记下来" />
+      <PageHead title="日志查询" extra={<Button onClick={() => setRecords(true)}>查询记录</Button>} />
       <ListToolbar
         extra={
-          <Button type="primary" loading={logs.isFetching} onClick={() => submit(form)}>
+          <Button type="primary" loading={logs.isFetching} onClick={submit}>
             查询
           </Button>
         }
       >
-        <SearchInput value={form.q} onChange={typed} onPressEnter={() => submit(form)} placeholder="请求编号，或要找的文字" width={360} maxLength={200} autoFocus />
+        <SearchInput value={form.q} onChange={typed} onPressEnter={submit} placeholder="请求 ID 或关键词" width={340} maxLength={200} autoFocus />
         <Select
           allowClear
           showSearch
+          aria-label="服务"
           value={form.service || undefined}
           onChange={(v) => set({ service: v ?? "" })}
           options={services.data?.data.map((s) => ({ value: s, label: s }))}
           placeholder="全部服务"
           style={{ width: 160 }}
         />
-        <Select allowClear value={form.level || undefined} onChange={(v) => set({ level: v ?? "" })} options={LEVELS} placeholder="全部级别" style={{ width: 110 }} />
+        <Select allowClear aria-label="级别" value={form.level || undefined} onChange={(v) => set({ level: v ?? "" })} options={LEVELS} placeholder="全部级别" style={{ width: 110 }} />
         <Select
           value={form.from ? CUSTOM : form.last}
           onChange={(v) => set(v === CUSTOM ? { from: dayjs().subtract(1, "hour").toISOString(), to: dayjs().toISOString() } : { last: v, from: "", to: "" })}
-          options={[...LAST, { value: CUSTOM, label: "自己选时间" }]}
+          options={[...LAST, { value: CUSTOM, label: "自定义时间" }]}
           style={{ width: 140 }}
           aria-label="时间范围"
         />
@@ -113,11 +120,14 @@ function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter)
         )}
       </ListToolbar>
 
-      {asked && !logs.error && <Volume data={volume.data?.data} error={volume.error} onPick={(from, to) => apply({ ...applied, from, to })} />}
+      {!logs.error && <Volume data={volume.data?.data} error={volume.error} onRetry={() => void volume.refetch()} onPick={(from, to) => apply({ ...applied, from, to })} />}
       {logs.data?.truncated && (
-        <div className="ops-muted" style={{ marginBottom: 8 }}>
-          只显示{isRequestId(applied.q) ? "最早" : "最近"}的 {logs.data.data.length} 行，后面还有。缩短时间范围，或再加一个条件。
-        </div>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`结果过多，仅显示${isRequestId(applied.q) ? "最早" : "最近"}的 ${logs.data.data.length} 条，请缩小查询范围`}
+        />
       )}
       <DataTable<LogLine>
         rowKey={(line) => String(logs.data!.data.indexOf(line))}
@@ -125,37 +135,27 @@ function Search({ applied, apply, asked }: { applied: Filter; apply: (f: Filter)
         error={logs.error}
         onRetry={() => void logs.refetch()}
         dataSource={logs.data?.data}
-        empty={asked ? "没有查到。看看时间范围够不够大，编号是不是复制全了" : "填上条件，点「查询」"}
-        expandable={{ expandRowByClick: true, expandedRowRender: (line) => <Fields line={line} onRequest={(q) => apply({ ...applied, q, service: "", level: "", last: LAST[LAST.length - 1]!.value, from: "", to: "" })} /> }}
+        pagination={LOCAL_PAGING}
+        onOpen={setOpened}
+        empty="该时间范围内没有日志"
         columns={[
           { title: "时间", width: 180, render: (_, line) => <span className="ops-mono ops-nw">{dayjs(line.at).format("MM-DD HH:mm:ss.SSS")}</span> },
-          { title: "级别", width: 80, render: (_, line) => <Tag color={LEVEL[line.level].tag}>{LEVEL[line.level].label}</Tag> },
+          { title: "级别", width: 80, render: (_, line) => <Tag color={levelOf(line.level).tag}>{levelOf(line.level).label}</Tag> },
           { title: "服务", width: 140, dataIndex: "service" },
-          { title: "内容", render: (_, line) => <div className={styles.message}>{line.message}</div> },
+          { title: "内容", minWidth: 300, render: (_, line) => <div className={styles.message}>{line.message}</div> },
         ]}
       />
+      {opened && (
+        <LogDrawer
+          line={opened}
+          onClose={() => setOpened(null)}
+          onRequest={(q) => {
+            setOpened(null);
+            apply({ q, service: "", level: "", last: LONGEST, from: "", to: "" });
+          }}
+        />
+      )}
+      {records && <RecordsDrawer onClose={() => setRecords(false)} />}
     </>
-  );
-}
-
-function Fields({ line, onRequest }: { line: LogLine; onRequest: (id: string) => void }) {
-  return (
-    <dl className={styles.fields}>
-      <dt>内容</dt>
-      <dd>{line.message}</dd>
-      {Object.entries(line.fields).map(([name, value]) => (
-        <div key={name} style={{ display: "contents" }}>
-          <dt>{name}</dt>
-          <dd>
-            {value}
-            {(name === "request_id" || name === "caused_by") && (
-              <Button type="link" size="small" icon={<Icon name="search" size={12} />} onClick={() => onRequest(value)}>
-                看这次请求的全部日志
-              </Button>
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }

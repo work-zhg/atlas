@@ -34,9 +34,9 @@ class CallerCode(str):
     def parse(cls, text: str) -> CallerCode:
         code = (text or "").strip()
         if code == GATEWAY:
-            raise Invalid("RESERVED_CALLER", "gateway 是人经 API 网关来的请求，不能加解密")
+            raise Invalid("RESERVED_CALLER", "gateway 是保留编码")
         if not cls.well_formed(code):
-            raise Invalid("INVALID_CALLER", f"调用方编码只能用小写字母、数字和连字符：{code!r}")
+            raise Invalid("INVALID_CALLER", f"应用编码只支持小写字母、数字和连字符：{code!r}")
         return cls(code)
 
 
@@ -50,7 +50,7 @@ class Operation(StrEnum):
 OP_TEXT = {
     Operation.ENCRYPT: "加密",
     Operation.DECRYPT: "解密",
-    Operation.REWRAP: "换新",
+    Operation.REWRAP: "重新加密",
     Operation.DATA_KEY: "数据密钥",
 }
 _ORDER = list(Operation)

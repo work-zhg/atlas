@@ -1,7 +1,7 @@
 # 密钥管理服务（KMS）
 
 平台统一的钥匙柜：替各应用加密、解密那些「存进库、用的时候又要拿回原文」的机密，密文留在应用自己的库里。
-设计、原理、C4 图见 `c4-model/kms/design-kms.html`；界面原型 `agent-platform/doc/prototype/kms.html`。
+设计、原理、C4 图见 `c4-model/kms/design-kms.html`；界面原型 `agent-platform/doc/prototype/ops-console.html`。
 
 | 部分 | 位置 |
 |---|---|
@@ -28,7 +28,7 @@ uv run python -m atlas_kms serve              # http://localhost:8110
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/kms.yaml`，照 `config/kms.example.yaml` 写；集群里 `deploy/local/config/kms.yaml` |
-| 系统参数（轮换周期、审计留多久、用户中心的地址） | 本机 `python -m atlas_kms params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/kms-ui` 的「系统参数」改。初始值 `deploy/local/params/kms.json` |
+| 系统参数（轮换周期、审计留多久、用户中心的地址） | 本机 `python -m atlas_kms params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/kms-ui` 右上角「…」的「参数设置」改。初始值 `deploy/local/params/kms.json` |
 | 机密 | 数据库账号：`deploy/services/kms.yaml`；根密钥是 Secret `atlas-kms-root`，见下面的「根密钥」 |
 
 ## 出事先看哪里
@@ -64,7 +64,7 @@ uv run python -m atlas_kms serve              # http://localhost:8110
 
 ## 用户中心登记
 
-KMS 只按编码判断，不往用户中心写应用目录。下面这些由运营人员在用户中心运营「应用目录」里录入，编码必须一致。
+KMS 只按编码判断，不往用户中心写应用目录。下面这些由运营人员在运营中心「系统 → 应用管理」里录入，编码必须一致。
 
 **应用**
 

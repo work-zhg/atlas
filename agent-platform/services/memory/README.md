@@ -18,7 +18,7 @@ make memory-serve     # http://localhost:8060
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/memory.yaml`，照 `config/memory.example.yaml` 写；集群里 `deploy/local/config/memory.yaml` |
-| 系统参数（用户中心的地址） | 本机 `python -m atlas_memory params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/memory-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/memory.json` |
+| 系统参数（用户中心的地址） | 本机 `python -m atlas_memory params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/memory.json` |
 | 机密 | 数据库账号、运营接口的签名密钥：`deploy/services/memory.yaml` 的 `secrets` |
 
 ## 出事先看哪里
@@ -33,7 +33,7 @@ make memory-serve     # http://localhost:8060
 
 ## 用户中心登记
 
-本服务不往用户中心登记任何东西。下面这些由运营人员在用户中心运营「应用目录」里录入；编码必须和这里一致。
+本服务不往用户中心登记任何东西。下面这些由运营人员在运营中心「系统 → 应用管理」里录入；编码必须和这里一致。
 
 **应用**
 
@@ -58,7 +58,7 @@ make memory-serve     # http://localhost:8060
 ```bash
 python -m atlas_memory migrate        # 部署时自动跑
 python -m atlas_memory scope list     # 有哪些作用域
-python -m atlas_memory scope --help   # 新建、修改作用域；平时在运营应用里改
+python -m atlas_memory scope --help   # 新建、修改作用域；平时在运营中心「智能平台 → 记忆作用域」里改
 ```
 
 ## 测试

@@ -65,13 +65,13 @@ class CatalogService:
         try:
             views = await self.reader.manifest(spec)
         except SourceError as exc:
-            raise Invalid("SOURCE_UNREADABLE", f"读不到导出清单：{exc.message}") from exc
+            raise Invalid("SOURCE_UNREADABLE", f"读取导出清单失败：{exc.message}") from exc
         if not views:
-            raise Invalid("MANIFEST_EMPTY", f"{spec.code} 的导出清单是空的")
+            raise Invalid("MANIFEST_EMPTY", f"{spec.code} 的导出清单为空")
         try:
             sealed = await self._kms.encrypt(self._kms_key, spec.password)
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后再登记") from exc
+            raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后重试") from exc
         async with self._sessions() as s, s.begin():
             source_uuid = await CatalogRepository(s).save_source(
                 {
@@ -104,7 +104,7 @@ class CatalogService:
             password = (await self._kms.decrypt(row.password_kms)).get_secret_value()
         except KmsError as exc:
             raise SourceError(
-                f"{row.code} 的密码暂时解不开（密钥管理不可用）", retryable=True
+                f"{row.code} 的密码解密失败（密钥管理不可用）", retryable=True
             ) from exc
         return SourceSpec(row.code, row.host, row.port, row.database_name, row.account, password)
 
@@ -141,7 +141,7 @@ class CatalogService:
             if owners.get(code, source.source_uuid) != source.source_uuid:
                 notes.append(
                     RefreshNote(
-                        source.code, view.view, f"{code} 已经由另一个业务库导出，视图要换个名字"
+                        source.code, view.view, f"{code} 已由其他业务库导出，请修改视图名称"
                     )
                 )
                 continue
@@ -150,7 +150,7 @@ class CatalogService:
                 notes.append(RefreshNote(source.code, view.view, change.describe()))
             if view.unsupported:
                 cols = ", ".join(f"{n}（{t}）" for n, t in view.unsupported)
-                notes.append(RefreshNote(source.code, view.view, f"这些列的类型不收：{cols}"))
+                notes.append(RefreshNote(source.code, view.view, f"不支持以下列的类型：{cols}"))
             table_uuid = await repo.save_table(table)
             await repo.save_task(
                 code,
@@ -168,7 +168,7 @@ class CatalogService:
             TaskKind.SYNC, [_ods_name(v.view) for v in views], source_uuid=source.source_uuid
         )
         return notes + [
-            RefreshNote(source.code, None, f"清单里没有 {c} 了，停止同步") for c in gone
+            RefreshNote(source.code, None, f"导出清单中已无 {c}，停止同步") for c in gone
         ]
 
     async def schema_change(self, task: TaskDef, source: SourceSpec) -> SchemaChange:
@@ -176,7 +176,7 @@ class CatalogService:
         views = {v.view: v for v in await self.reader.manifest(source)}
         view = views.get(task.export_view)
         if view is None:
-            raise SourceError(f"{source.code} 的清单里没有 {task.export_view} 了", retryable=False)
+            raise SourceError(f"{source.code} 的导出清单中已无 {task.export_view}", retryable=False)
         return ColumnPolicy.judge([c for c in task.table.columns if c != BIZ_DATE], view.columns)
 
     def problems(self) -> list[str]:
@@ -185,7 +185,7 @@ class CatalogService:
     async def load_repo(self) -> None:
         problems = self.problems()
         if problems:
-            raise CatalogProblem("加工定义不合规：\n" + "\n".join(problems))
+            raise CatalogProblem("加工定义校验失败：\n" + "\n".join(problems))
         async with self._sessions() as s, s.begin():
             repo = CatalogRepository(s)
             await repo.lock_for_load()

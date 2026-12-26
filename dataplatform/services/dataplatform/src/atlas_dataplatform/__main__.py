@@ -41,7 +41,7 @@ def serve() -> Any:
     return create_app()
 
 
-@service.server("worker", help="执行器：领任务、起同步 Pod、发加工 SQL")
+@service.server("worker", help="执行器：领取任务、启动同步 Pod、提交加工 SQL")
 def worker() -> Any:
     from .api.worker import create_worker_app
 
@@ -60,13 +60,13 @@ async def _bootstrap(
         for node in await join_nodes(*where, root_password, nodes):
             print(f"登记了计算节点 {node}")
         if await dp.accounts.saved() and not rotate:
-            print("分析库已经初始化过")
+            print("分析库已初始化")
             return
         accounts = await bootstrap(*where, root_password)
         await dp.accounts.save(accounts)
     finally:
         await dp.aclose()
-    print(f"分析库初始化好了，{len(accounts)} 个平台账号已加密存好")
+    print(f"分析库初始化完成，{len(accounts)} 个平台账号已加密保存")
 
 
 async def _list_sources(settings: PlatformSettings) -> None:
@@ -92,21 +92,21 @@ async def _register(settings: PlatformSettings, items: list[dict[str, object]]) 
         for item in items:
             spec = SourceSpec(**item)  # type: ignore[arg-type]
             await dp.catalog.register_source(spec)
-            print(f"登记好了 {spec.code}")
+            print(f"已登记 {spec.code}")
     finally:
         await dp.aclose()
 
 
 def _bootstrap_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--compute-node", action="append", default=[], metavar="主机名:心跳端口")
-    p.add_argument("--rotate", action="store_true", help="初始化过了也换一遍平台账号的密码")
+    p.add_argument("--rotate", action="store_true", help="已初始化时也重置平台账号密码")
 
 
-@service.command("bootstrap", help="初始化分析库；root 密码从标准输入读", args=_bootstrap_args)
+@service.command("bootstrap", help="初始化分析库；root 密码从标准输入读取", args=_bootstrap_args)
 def bootstrap_command(args: argparse.Namespace) -> int:
     password = sys.stdin.readline().strip()
     if not password:
-        print("✗ root 密码从标准输入读，现在是空的", file=sys.stderr)
+        print("✗ root 密码需从标准输入读取，当前为空", file=sys.stderr)
         return 2
     asyncio.run(_bootstrap(get_settings(), password, args.compute_node, args.rotate))
     return 0
@@ -114,7 +114,7 @@ def bootstrap_command(args: argparse.Namespace) -> int:
 
 @service.command(
     "sources",
-    help="业务库；register 的内容从标准输入读（JSON 数组）",
+    help="业务库；register 的内容从标准输入读取（JSON 数组）",
     args=lambda p: p.add_argument("action", choices=["list", "register"]),
 )
 def sources_command(args: argparse.Namespace) -> None:

@@ -11,7 +11,7 @@ const ENDPOINT = `${API_ROOT}/jobs`;
 export default function JobsPage() {
   return (
     <Page>
-      <PageHead title="定时任务" sub="后台定期执行的任务（系统机制，每个实例各跑一份，只能查看）" />
+      <PageHead title="定时任务" />
       <JobsPanel endpoint={ENDPOINT} />
     </Page>
   );

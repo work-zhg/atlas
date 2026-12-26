@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：报表平台 - 报表服务",
-  "description": "组件按领域拆：身份与权限、分析库、数据集、看板、取数；前面是按功能分的三个接口（管理、取数，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由分析库、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 分析库；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。整体设计见 design-report.html，方案见 report-design.html",
+  "description": "组件按领域拆：身份与权限、数据源、数据集、看板、取数；前面是按功能分的三个接口（管理、取数，运营接口由 atlas_opsapi 提供）。所有入口都先经身份与权限认人：请求头的企业和用户中心的授权快照核对后进入企业作用域，之后各领域的表由 atlas_tenancy 按企业自动过滤，图上只画管理接口这一条。元数据库 atlas_report 由数据源、数据集、看板三个领域各自读写自己的表（图中不画）；删企业时 atlas_opsapi 按顺序删本企业的行。依赖只往一个方向：入口 → 看板 → 取数 → 数据集 → 数据源；身份与权限不依赖别的领域（类级依赖见 code-domains.html）。整体设计见 design-report.html，方案见 report-design.html",
   "system": "报表平台",
   "container": "报表服务",
   "elements": [
@@ -35,7 +35,7 @@
         0.7,
         -0.1
       ],
-      "description": "看板、编辑器、数据集、分析库几页；看板上每张图各发一次取数，浏览器并行。"
+      "description": "看板、编辑器、数据集、数据源几页；看板上每张图各发一次取数，浏览器并行。"
     },
     {
       "id": "mcpgw",
@@ -79,7 +79,7 @@
         1.4,
         1.2
       ],
-      "description": "/report/v1/connections、datasets、dashboards：分析库、数据集、看板与图表的增删改，发布、复制、收藏、导出数据。先判角色，再调领域。"
+      "description": "/report/v1/connections、datasets、dashboards：数据源、数据集、看板与图表的增删改，发布、复制、收藏、导出数据。先判角色，再调领域。"
     },
     {
       "id": "opsapi",
@@ -139,7 +139,7 @@
     {
       "id": "conns",
       "kind": "component",
-      "name": "分析库",
+      "name": "数据源",
       "technology": "asyncpg / aiomysql + atlas_kmsclient",
       "at": [
         0.7,
@@ -157,7 +157,7 @@
         2.8,
         6.4
       ],
-      "description": "取数结果（5 分钟）、查询合并的锁、每个分析库的同时查询槽位、表结构。键都带企业。"
+      "description": "取数结果（5 分钟）、查询合并的锁、每个数据源的同时查询槽位、表结构。键都带企业。"
     },
     {
       "id": "uc",
@@ -175,7 +175,7 @@
       "kind": "system",
       "name": "密钥管理服务（KMS）",
       "color": "#8411bd",
-      "description": "加密、解密分析库的密码。",
+      "description": "加密、解密数据源的密码。",
       "at": [
         5.6,
         4.15
@@ -184,7 +184,7 @@
     {
       "id": "dw",
       "kind": "system",
-      "name": "分析库",
+      "name": "数据源",
       "color": "#6d4c41",
       "description": "平台的 StarRocks 发布库，或企业的 PostgreSQL、Doris、StarRocks，都用只读账号；指标库 Prometheus 只用查询接口。",
       "at": [

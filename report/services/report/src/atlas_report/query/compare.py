@@ -30,16 +30,16 @@ class ComparePeriod:
         tf = defn.time_field
         idx = next((i for i, c in enumerate(conditions) if c.field == tf and c.op == "range"), None)
         if tf is None or idx is None:
-            return None, "没有时间范围，不能比"
+            return None, "未设置时间范围，无法对比"
         cond = conditions[idx]
         raw_start = cond.values[0] if cond.values else None
         raw_end = cond.values[1] if len(cond.values) > 1 else None
         if not raw_start or not raw_end:
-            return None, "时间范围不完整，不能比"
+            return None, "时间范围不完整，无法对比"
         out = list(conditions)
         if defn.time_grain is TimeGrain.MINUTE:
             if self.mode is Compare.YOY:
-                return None, "指标库没有去年的数据，不能和去年同期比"
+                return None, "暂无去年同期数据"
             lo, hi = datetime.fromisoformat(str(raw_start)), datetime.fromisoformat(str(raw_end))
             shifted: list[Scalar] = [(lo - (hi - lo)).isoformat(), lo.isoformat()]
             out[idx] = cond.model_copy(update={"values": shifted})

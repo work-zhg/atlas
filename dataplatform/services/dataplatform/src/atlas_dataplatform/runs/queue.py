@@ -122,7 +122,7 @@ class RunQueue:
             select(TaskRun).where(TaskRun.run_uuid == run_uuid).with_for_update()
         )
         if run is None:
-            raise NotFound("RUN_NOT_FOUND", "这次运行不存在")
+            raise NotFound("RUN_NOT_FOUND", "运行记录不存在")
         below = await self._downstream(session, run_uuid) if with_downstream else []
         busy = await session.scalar(
             select(func.count())
@@ -130,7 +130,7 @@ class RunQueue:
             .where(TaskRun.run_uuid.in_([run_uuid, *below]), TaskRun.status.in_(_ACTIVE))
         )
         if busy:
-            raise Conflict("RUN_ACTIVE", "它或它的下游正在跑，等跑完再重跑")
+            raise Conflict("RUN_ACTIVE", "任务或其下游正在运行，请稍后重试")
         fresh = {
             "retries": 0,
             "not_before": None,
@@ -454,7 +454,7 @@ class RunQueue:
         async with self._sessions() as s:
             run = await s.scalar(select(TaskRun).where(TaskRun.run_uuid == run_uuid))
             if run is None:
-                raise NotFound("RUN_NOT_FOUND", "这次运行不存在")
+                raise NotFound("RUN_NOT_FOUND", "运行记录不存在")
             attempts = await s.scalars(
                 select(RunAttempt)
                 .where(RunAttempt.run_uuid == run_uuid)

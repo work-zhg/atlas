@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@atlas/api-types": "workspace:*",
-    "@atlas/mcp-forms-ui": "workspace:*",
     "@atlas/ops-ui": "workspace:*",
     "@atlas/ui": "workspace:*",
     "@tanstack/react-query": "^5.62.0",

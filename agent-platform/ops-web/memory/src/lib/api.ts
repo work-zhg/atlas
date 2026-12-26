@@ -1,4 +1,5 @@
-import type { paths as Memory } from "@atlas/api-types/memory";
+import type { paths } from "@atlas/api-types/memory";
 import { opsOf } from "@atlas/ops-ui";
 
-export const memoryOps = (system: string) => opsOf<Memory>(system);
+export const SYSTEM = "memory";
+export const memory = opsOf<paths>(SYSTEM);

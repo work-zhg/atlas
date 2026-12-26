@@ -400,7 +400,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 平台自己坏没坏的那些：在代码仓库里、随部署更新，这里问 Prometheus 正在算哪几条。 */
+        /** @description 系统告警规则：在代码仓库里、随部署更新，这里问 Prometheus 正在算哪几条。 */
         get: {
             parameters: {
                 query?: never;
@@ -701,7 +701,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 在响的不分页：每个对象至少占一条时间序列，总数有上限。 */
+        /** @description 未恢复的不分页：每个对象至少占一条时间序列，总数有上限。 */
         get: {
             parameters: {
                 query?: never;
@@ -757,7 +757,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PastAlertsOut"];
+                        "application/json": components["schemas"]["AlertsOut"];
                     };
                 };
             };
@@ -1264,24 +1264,19 @@ export interface components {
             release: components["schemas"]["ReleaseOut"] | null;
             sql_open: boolean;
         };
-        AlertGroupOut: {
-            kind: components["schemas"]["AlertKind"];
-            name: string;
-            config_uuid: string | null;
-            summary: string;
-            level: string;
-            service: string;
-            conditions: string[];
-            started_at: string;
-            objects: components["schemas"]["AlertObject"][];
-        };
         /** @enum {string} */
         AlertKind: "base" | "business";
-        AlertObject: {
+        AlertOut: {
             /** Format: uuid */
             alert_uuid: string;
+            kind: components["schemas"]["AlertKind"];
             name: string;
+            object: string;
+            config_uuid: string | null;
             rule: string;
+            condition: string;
+            summary: string;
+            service: string;
             values: string[];
             started_at: string;
             ended_at: string | null;
@@ -1289,7 +1284,7 @@ export interface components {
             told: components["schemas"]["ToldOut"][];
         };
         AlertsOut: {
-            data: components["schemas"]["AlertGroupOut"][];
+            data: components["schemas"]["AlertOut"][];
             total: number;
         };
         BaseRuleOut: {
@@ -1299,7 +1294,6 @@ export interface components {
             query: string;
             hold_seconds: number;
             firing: boolean;
-            week: number;
         };
         BaseRulesOut: {
             data: components["schemas"]["BaseRuleOut"][];
@@ -1405,7 +1399,7 @@ export interface components {
             rules: string[];
             channels: string[];
             firing: number;
-            week: number;
+            updated_at: string;
             collect: components["schemas"]["CollectOut"] | null;
             release: components["schemas"]["ReleaseOut"] | null;
         };
@@ -1557,24 +1551,6 @@ export interface components {
             open: boolean;
             data: components["schemas"]["MessengerOut"][];
         };
-        PastAlert: {
-            /** Format: uuid */
-            alert_uuid: string;
-            name: string;
-            rule: string;
-            values: string[];
-            started_at: string;
-            ended_at: string | null;
-            silence: components["schemas"]["SilenceOut"] | null;
-            told: components["schemas"]["ToldOut"][];
-            kind: components["schemas"]["AlertKind"];
-            title: string;
-            config_uuid: string | null;
-        };
-        PastAlertsOut: {
-            data: components["schemas"]["PastAlert"][];
-            total: number;
-        };
         PeopleOut: {
             data: components["schemas"]["FoundPersonOut"][];
         };
@@ -1694,10 +1670,12 @@ export interface components {
             version: number;
         };
         ToldOut: {
+            message_uuid: string | null;
             channel: string;
             level: components["schemas"]["Level"];
             at: string;
             status: components["schemas"]["MessageStatus"];
+            error: string | null;
         };
         UnsilenceIn: {
             alert_uuids: string[];
@@ -1731,9 +1709,8 @@ export interface components {
     pathItems: never;
 }
 export type AlertConfigOut = components['schemas']['AlertConfigOut'];
-export type AlertGroupOut = components['schemas']['AlertGroupOut'];
 export type AlertKind = components['schemas']['AlertKind'];
-export type AlertObject = components['schemas']['AlertObject'];
+export type AlertOut = components['schemas']['AlertOut'];
 export type AlertsOut = components['schemas']['AlertsOut'];
 export type BaseRuleOut = components['schemas']['BaseRuleOut'];
 export type BaseRulesOut = components['schemas']['BaseRulesOut'];
@@ -1772,8 +1749,6 @@ export type MessengerBody = components['schemas']['MessengerBody'];
 export type MessengerField = components['schemas']['MessengerField'];
 export type MessengerOut = components['schemas']['MessengerOut'];
 export type MessengersOut = components['schemas']['MessengersOut'];
-export type PastAlert = components['schemas']['PastAlert'];
-export type PastAlertsOut = components['schemas']['PastAlertsOut'];
 export type PeopleOut = components['schemas']['PeopleOut'];
 export type PersonOut = components['schemas']['PersonOut'];
 export type PreviewColumn = components['schemas']['PreviewColumn'];

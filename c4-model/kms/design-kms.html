@@ -495,7 +495,7 @@
     <path class="e-hot" d="M600 100 H638" marker-end="url(#h)"/>
     <rect class="node-hot" x="640" y="40" width="270" height="120" rx="4"/>
     <text class="t-name" x="775" y="66">重新包材料</text>
-    <text class="t-sub" x="775" y="92">kms-ui 点「换根」（Owner）</text>
+    <text class="t-sub" x="775" y="92">kms-ui 点「重新加密」（Owner）</text>
     <text class="t-sub" x="775" y="112">r2 包的 11 份 → r3 包</text>
     <text class="t-sub" x="775" y="132">几秒做完，可中断续跑</text>
     <path class="e-hot" d="M910 100 H948" marker-end="url(#h)"/>
@@ -515,8 +515,8 @@
   <ol class="steps">
     <li><span class="n">1</span>运维生成新的 32 字节随机数，以 r3 的编号加到 Secret 文件的第一行，r2 留在后面。</li>
     <li><span class="n">2</span>KMS 两个副本滚动重启，重新读文件：从此新版本的材料用 r3 包，旧材料按记录里的编号找 r2 解开。文件里一把根密钥都没有时，KMS 启动失败，不会带病运行。</li>
-    <li><span class="n">3</span>Owner 在 kms-ui 的根密钥页点「换根」（也可以 kubectl exec 进 KMS 的 Pod 跑运维命令）：分批把不是 r3 包的材料用 r2 解开、用 r3 重新包。包材料时附加数据是「密钥 uuid + 版本号」，换完也一样，抄到别的行还是解不开。</li>
-    <li><span class="n">4</span>根密钥页显示 r2 已经包着 0 份，就可以从 Secret 里删掉它，再滚动重启一次。从此旧的 Secret 备份即使泄露，也解不开现在库里的任何材料。</li>
+    <li><span class="n">3</span>Owner 在 kms-ui 密钥列表右上角「…」的「根密钥」里点「重新加密」（也可以 kubectl exec 进 KMS 的 Pod 跑运维命令）：分批把不是 r3 包的材料用 r2 解开、用 r3 重新包。包材料时附加数据是「密钥 uuid + 版本号」，换完也一样，抄到别的行还是解不开。</li>
+    <li><span class="n">4</span>根密钥抽屉里 r2 加密的密钥版本变成 0，就可以从 Secret 里删掉它，再滚动重启一次。从此旧的 Secret 备份即使泄露，也解不开现在库里的任何材料。</li>
   </ol>
 
   <h2>原理 8　大数据：用数据密钥在应用本地加密</h2>
@@ -726,7 +726,7 @@
   <table>
     <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="../../agent-platform/doc/prototype/kms.html" target="_blank" rel="noopener">kms-ui 原型</a></td><td>密钥列表与详情（版本、调用方、用量、审计、接入说明）、审计、根密钥；新建密钥时直接写调用方；可切换管理员级别看按钮怎么变。</td></tr>
+      <tr><td><a href="../../agent-platform/doc/prototype/ops-console.html#/kms/keys" target="_blank" rel="noopener">运营界面原型 · 密钥管理</a></td><td>密钥列表与详情（版本、授权应用）；新建密钥时直接选授权应用；接入示例、根密钥、参数设置在抽屉里；可切换只读权限看按钮怎么变。</td></tr>
     </tbody>
   </table>
 </main>

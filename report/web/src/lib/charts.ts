@@ -42,30 +42,30 @@ export interface ChartTypeInfo {
   slots: Slot[];
 }
 
-const X: Slot = { key: "x", label: "横轴", hint: "维度 · 通常放时间", kind: "dim", min: 1, max: 1 };
+const X: Slot = { key: "x", label: "横轴", hint: "维度，通常为时间", kind: "dim", min: 1, max: 1 };
 const Y4: Slot = { key: "y", label: "纵轴", hint: "数值，最多 4 个", kind: "metric", min: 1, max: 4 };
 const Y1: Slot = { key: "y", label: "数值", hint: "数值", kind: "metric", min: 1, max: 1 };
 const COLOR: Slot = {
   key: "color",
-  label: "分色",
-  hint: "维度 · 按维度拆成多条（只放一个指标时）",
+  label: "系列",
+  hint: "维度，仅单个指标时可用",
   kind: "dim",
   min: 0,
   max: 1,
 };
 
 export const CHART_TYPES: ChartTypeInfo[] = [
-  { type: "Line", label: "折线图", use: "随时间的变化", slots: [X, Y4, COLOR] },
-  { type: "Area", label: "面积图", use: "随时间的变化，可以堆叠看总量", slots: [X, Y4, COLOR] },
-  { type: "Column", label: "柱状图", use: "比较几个分类；可分组、可堆叠", slots: [X, Y4, COLOR] },
-  { type: "Bar", label: "条形图", use: "分类多、名字长时排行", slots: [{ ...X, label: "分类", hint: "维度" }, Y1] },
-  { type: "Pie", label: "饼图", use: "占比；超过 6 块的并成「其他」", slots: [{ ...X, label: "分类", hint: "维度" }, { ...Y1, label: "大小" }] },
+  { type: "Line", label: "折线图", use: "趋势", slots: [X, Y4, COLOR] },
+  { type: "Area", label: "面积图", use: "趋势，可堆叠显示总量", slots: [X, Y4, COLOR] },
+  { type: "Column", label: "柱状图", use: "分类对比，可分组、堆叠", slots: [X, Y4, COLOR] },
+  { type: "Bar", label: "条形图", use: "排行", slots: [{ ...X, label: "分类", hint: "维度" }, Y1] },
+  { type: "Pie", label: "饼图", use: "占比，超过 6 项合并为「其他」", slots: [{ ...X, label: "分类", hint: "维度" }, { ...Y1, label: "大小" }] },
   {
     type: "Scatter",
     label: "散点图",
-    use: "两个指标之间的关系",
+    use: "两个指标的相关性",
     slots: [
-      { ...X, key: "point", label: "每个点", hint: "维度" },
+      { ...X, key: "point", label: "数据点", hint: "维度" },
       { ...Y1, key: "x", label: "横轴" },
       { ...Y1, key: "y2", label: "纵轴" },
     ],
@@ -73,27 +73,27 @@ export const CHART_TYPES: ChartTypeInfo[] = [
   {
     type: "DualAxes",
     label: "双轴图",
-    use: "柱 + 线，两个刻度",
+    use: "柱线组合，两个刻度",
     slots: [X, { ...Y1, key: "left", label: "左轴（柱）" }, { ...Y1, key: "right", label: "右轴（线）" }],
   },
-  { type: "Funnel", label: "漏斗图", use: "有先后的阶段转化", slots: [{ ...X, label: "阶段", hint: "维度（先后在数据集里定）" }, Y1] },
+  { type: "Funnel", label: "漏斗图", use: "阶段转化", slots: [{ ...X, label: "阶段", hint: "维度，顺序由数据集的排序依据决定" }, Y1] },
   {
     type: "Radar",
     label: "雷达图",
-    use: "几个方面的对比",
-    slots: [{ ...X, label: "各个轴", hint: "维度" }, Y1, { ...COLOR, hint: "维度 · 最多 3 组" }],
+    use: "多维对比",
+    slots: [{ ...X, label: "轴", hint: "维度" }, Y1, { ...COLOR, hint: "维度，最多 3 组" }],
   },
   {
     type: "Heatmap",
     label: "热力图",
-    use: "两个维度交叉的强弱",
-    slots: [X, { ...X, key: "y", label: "纵轴" }, { ...Y1, key: "value", label: "颜色深浅" }],
+    use: "两个维度的交叉分布",
+    slots: [X, { ...X, key: "y", label: "纵轴" }, { ...Y1, key: "value", label: "颜色" }],
   },
-  { type: "Kpi", label: "指标卡", use: "一个关键数字", slots: [Y1] },
+  { type: "Kpi", label: "指标卡", use: "单个关键指标", slots: [Y1] },
   {
     type: "Table",
     label: "表格",
-    use: "看明细数字",
+    use: "明细数据",
     slots: [
       { key: "dims", label: "行", hint: "维度，0–3 个", kind: "dim", min: 0, max: 3 },
       { key: "metrics", label: "列", hint: "数值，1–6 个", kind: "metric", min: 1, max: 6 },
@@ -137,7 +137,7 @@ export function queryParts(
 
 export function missingSlot(type: ChartType, slots: SlotValues): string | null {
   const miss = TYPE_INFO[type].slots.find((s) => (slots[s.key]?.length ?? 0) < s.min);
-  return miss ? `还没放「${miss.label}」` : null;
+  return miss ? `请选择「${miss.label}」` : null;
 }
 
 const OTHER_TEXT = "其他";

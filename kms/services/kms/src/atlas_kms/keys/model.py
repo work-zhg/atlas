@@ -32,7 +32,9 @@ class KeyCode(str):
     def parse(cls, text: str) -> KeyCode:
         code = (text or "").strip()
         if not cls._FORMAT.fullmatch(code) or len(code) > 64:
-            raise Invalid("INVALID_KEY_CODE", "密钥编码只能用小写字母、数字、点和连字符（最长 64）")
+            raise Invalid(
+                "INVALID_KEY_CODE", "密钥编码只支持小写字母、数字、点和连字符，最多 64 个字符"
+            )
         return cls(code)
 
 
@@ -87,7 +89,7 @@ class KeyVersion(Base):
         if self.vstate is not frm:
             raise Conflict(
                 "VERSION_STATE",
-                f"v{self.version} 现在是「{_STATE_TEXT[self.vstate]}」，不能这样改",
+                f"v{self.version} 当前状态为「{_STATE_TEXT[self.vstate]}」，不支持该操作",
                 state=self.state,
             )
         self.state = to.value
@@ -96,7 +98,7 @@ class KeyVersion(Base):
 
     def disable(self, actor: UUID | None, now: datetime) -> None:
         if self.vstate is VersionState.PRIMARY:
-            raise Conflict("PRIMARY_VERSION", "主版本不能停用：要停先轮换出一个新的")
+            raise Conflict("PRIMARY_VERSION", "主版本不能停用，请先轮换")
         self._move(VersionState.ENABLED, VersionState.DISABLED, actor, now)
 
     def enable(self, actor: UUID | None, now: datetime) -> None:
@@ -104,7 +106,7 @@ class KeyVersion(Base):
 
     def schedule_destroy(self, at: datetime, actor: UUID | None, now: datetime) -> None:
         if self.vstate is VersionState.PRIMARY:
-            raise Conflict("PRIMARY_VERSION", "主版本不能销毁：要停先轮换出一个新的")
+            raise Conflict("PRIMARY_VERSION", "主版本不能销毁，请先轮换")
         self._move(VersionState.DISABLED, VersionState.PENDING_DESTROY, actor, now)
         self.destroy_after = at
 
@@ -144,7 +146,7 @@ class Key(Base):
 
     def primary(self) -> KeyVersion:
         v = self.version(self.primary_version)
-        assert v is not None and v.vstate is VersionState.PRIMARY, "主版本和版本行对不上"
+        assert v is not None and v.vstate is VersionState.PRIMARY, "主版本与版本记录不一致"
         return v
 
     def rotate(self, now: datetime) -> KeyVersion:

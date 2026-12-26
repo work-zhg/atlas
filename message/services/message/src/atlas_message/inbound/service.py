@@ -84,7 +84,7 @@ class InboundService:
             return
         bot = await self._session.scalar(select(Bot).where(Bot.bot_uuid == m.bot_uuid))
         if bot is None:
-            _ignore(m, "机器人已经删除")
+            _ignore(m, "机器人已删除")
             return
         bot.last_in_at = m.sent_at
         content = self._content(bot, m)

@@ -20,7 +20,7 @@ DEFAULT_STORAGE_MB = ConfigKey(
     "capacity.default_storage_mb",
     int,
     default=0,
-    description="没单独定份额的租户：知识库文件的存储（MB，0 = 不限）",
+    description="未单独设置配额的企业：知识库文件存储上限（MB，0 表示不限）",
 )
 CONFIG_KEYS = [
     DEFAULT_STORAGE_MB,

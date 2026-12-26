@@ -261,7 +261,7 @@
 </svg>
 </div>
 <p class="cap">图 4　时间是举例。等的是「同一批次」的上游：12-22 的明细只会用 12-22 的数据，不会拿 12-21 的来凑。</p>
-<p>补数据没有另一套流程，就是给过去的日期开批次，一天一个、挨个跑，排在当天的批次后面。有一样补不出来：过去的人员快照，业务库里只有现在的样子，只能用手上最早的一份，并在表的说明里写明。</p>
+<p>补数没有另一套流程，就是给过去的日期开批次，一天一个、挨个跑，排在当天的批次后面。有一样补不出来：过去的人员快照，业务库里只有现在的样子，只能用手上最早的一份，并在表的说明里写明。</p>
 
 <h2>原理 5　先写在旁边，对上账再换</h2>
 <p>每次运行都写自己的临时块，读的人看不到。写完检查：行数和源头一样吗，主键有没有重复，每行有没有企业编号，汇总加起来等不等于明细。全过了，才用临时块整个换掉那一天。</p>
@@ -430,7 +430,7 @@
   <tr><th>图</th><th>看什么</th></tr>
   <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>七个领域谁依赖谁，三个扩展点</td></tr>
   <tr><td><a href="code-catalog.html" target="_blank" rel="noopener">目录</a></td><td>有哪些表、上下游怎么来、隔离规则怎么查</td></tr>
-  <tr><td><a href="code-schedule.html" target="_blank" rel="noopener">调度</a></td><td>开批次、放行、补数据、迟到通知</td></tr>
+  <tr><td><a href="code-schedule.html" target="_blank" rel="noopener">调度</a></td><td>开批次、放行、补数、迟到通知</td></tr>
   <tr><td><a href="code-runs.html" target="_blank" rel="noopener">任务运行</a></td><td>状态、租约、尝试号、重试</td></tr>
   <tr><td><a href="code-execution.html" target="_blank" rel="noopener">执行</a></td><td>执行循环、同步、加工、接手</td></tr>
   <tr><td><a href="code-release.html" target="_blank" rel="noopener">检查与发布</a></td><td>临时块、六项检查、换上、更新情况、清理</td></tr>

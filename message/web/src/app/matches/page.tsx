@@ -6,6 +6,7 @@ import {
   DataTable,
   errorText,
   ListToolbar,
+  NameCell,
   PageHead,
   RowActions,
   SearchInput,
@@ -26,10 +27,10 @@ type Show = "all" | "matched" | "unmatched";
 
 const SIZE = 20;
 const STATE = {
-  verified: <Tag color="success">已匹配（本人验证）</Tag>,
-  matched: <Tag color="success">已匹配（手机号）</Tag>,
+  verified: <Tag color="success">本人已验证</Tag>,
+  matched: <Tag color="success">已匹配</Tag>,
   unmatched: <Tag color="warning">未匹配</Tag>,
-  pending: <Tag>尚未匹配</Tag>,
+  pending: <Tag>待匹配</Tag>,
 };
 
 function Matches() {
@@ -69,10 +70,9 @@ function Matches() {
   }
 
   return (
-    <div className="ms-page ms-wide">
+    <>
       <PageHead
         title="账号匹配"
-        sub="员工能否通过机器人接收通知。发送通知时按手机号自动匹配，也可以在此提前匹配"
         extra={
           <Button
             type="primary"
@@ -80,7 +80,7 @@ function Matches() {
             loading={busy === "page"}
             onClick={() => void again((rows ?? []).map((m) => m.uid), "page")}
           >
-            匹配本页员工
+            批量匹配本页
           </Button>
         }
       />
@@ -94,14 +94,14 @@ function Matches() {
           value={bot}
           options={options}
           loading={bots.isFetching}
-          notFoundContent="没有机器人"
+          notFoundContent="暂无机器人"
           onSearch={setName}
           onChange={(v: string) => {
             setPicked(v);
             setName("");
           }}
         />
-        <SearchInput value={text} onChange={setText} placeholder="搜索员工姓名或账号" width={200} />
+        <SearchInput value={text} onChange={setText} placeholder="搜索员工姓名、账号" width={200} />
         <CountFilter<Show>
           value={show}
           onChange={setShow}
@@ -119,23 +119,13 @@ function Matches() {
         error={matches.error ?? bots.error}
         onRetry={() => void (bots.error ? bots.refetch() : matches.refetch())}
         pagination={paging.pagination(matches.data?.total)}
-        empty={!bot ? "暂无机器人，添加后才能匹配账号" : q || show !== "all" ? "没有符合条件的员工" : "暂无员工"}
+        empty={!bot ? "暂无机器人" : q || show !== "all" ? "没有符合条件的员工" : "暂无员工"}
         columns={[
-          { title: "员工", dataIndex: "name" },
-          { title: "部门", dataIndex: "dept", render: (v) => v ?? "—" },
-          { title: "手机号", dataIndex: "phone", width: 130, render: (v) => v ?? "—" },
-          {
-            title: "匹配状态",
-            minWidth: 200,
-            render: (_, m) => (
-              <>
-                {STATE[m.state]}
-                {m.reason && <div className="ms-muted ms-xs">{m.reason}</div>}
-              </>
-            ),
-          },
-          { title: "处理建议", dataIndex: "advice", minWidth: 200, render: (v) => v ?? "—" },
-          { title: "匹配时间", dataIndex: "checked_at", width: 170, render: when },
+          { title: "员工", minWidth: 160, render: (_, m) => <NameCell name={m.name} sub={m.dept} /> },
+          { title: "手机号", width: 140, render: (_, m) => m.phone ?? "—" },
+          { title: "匹配状态", width: 130, render: (_, m) => STATE[m.state] },
+          { title: "未匹配原因", minWidth: 260, render: (_, m) => [m.reason, m.advice].filter(Boolean).join("，") || "—" },
+          { title: "匹配时间", width: 180, dataIndex: "checked_at", render: when },
           {
             title: "操作",
             width: 110,
@@ -157,7 +147,7 @@ function Matches() {
           },
         ]}
       />
-    </div>
+    </>
   );
 }
 

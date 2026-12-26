@@ -1,4 +1,11 @@
-import type { paths as DataPlatform } from "@atlas/api-types/dataplatform";
-import { opsOf } from "@atlas/ops-ui";
+import type { paths } from "@atlas/api-types/dataplatform";
+import { NO_WRITE, opsOf, useAccess } from "@atlas/ops-ui";
 
-export const pipelineOps = (system: string) => opsOf<DataPlatform>(system);
+export const SYSTEM = "dataplatform";
+export const pipeline = opsOf<paths>(SYSTEM);
+
+export function useCan() {
+  const acc = useAccess();
+  const write = acc.write(acc.moduleOf(SYSTEM));
+  return { write, hint: write ? undefined : NO_WRITE };
+}

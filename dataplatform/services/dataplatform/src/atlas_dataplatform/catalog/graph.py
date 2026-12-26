@@ -63,7 +63,7 @@ class TaskGraph:
             ready = [u for u, ups in left.items() if not ups]
             if not ready:
                 codes = sorted(self.tasks[u].code for u in left)
-                raise CatalogProblem(f"任务绕成了圈：{codes}")
+                raise CatalogProblem(f"任务存在循环依赖：{codes}")
             for u in ready:
                 del left[u]
             for ups in left.values():

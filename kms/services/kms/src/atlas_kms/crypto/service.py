@@ -28,7 +28,7 @@ class CryptoFailure(Exception):
         self.state = state
 
 
-_DECRYPT_FAILED = "解不开：密文不对（被改过、截断了，或不是 KMS 的密文）"
+_DECRYPT_FAILED = "解密失败：密文格式错误、不完整或已被修改"
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ class CryptoService:
             raise CryptoFailure(
                 "VERSION_UNUSABLE",
                 f"version_{v.state}",
-                f"{key.code} 的 v{v.version} {_STATE_TEXT[v.state]}，不能再用",
+                f"{key.code} 的 v{v.version} {_STATE_TEXT[v.state]}，不能使用",
                 version=v.version,
                 state=v.state,
             )
@@ -91,7 +91,7 @@ class CryptoService:
             raise CryptoFailure(
                 "TOO_LARGE",
                 "too_large",
-                f"明文超过 {self.max_plaintext // 1024} KB：改用数据密钥（seal / open）",
+                f"明文超过 {self.max_plaintext // 1024} KB，请使用数据密钥（seal / open）",
             )
         return await self._seal(key, plaintext)
 

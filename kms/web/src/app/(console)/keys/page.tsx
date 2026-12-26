@@ -1,123 +1,82 @@
 "use client";
 
-import { DataTable, Icon, ListToolbar, PageHead, SearchInput } from "@atlas/ui";
+import { DataTable, Icon, ListToolbar, LOCAL_PAGING, NameCell, PageHead, RowActions, SearchInput } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Tag } from "antd";
+import { Alert, Button, Select, Tag } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-import { CallerChip, Sq, TipButton } from "@/components/common";
-import { NewKeyDrawer } from "@/components/NewKeyDrawer";
+import { Callers, Tags } from "@/components/common";
+import { KeyForm } from "@/components/KeyForm";
+import { RootDrawer } from "@/components/RootDrawer";
+import { SettingsDrawer } from "@/components/SettingsDrawer";
+import { useKeyActions } from "@/components/useKeyActions";
 import { api } from "@/lib/api";
-import { date, daysUntil, fmtN } from "@/lib/format";
+import { date } from "@/lib/format";
 import { guard, levelOf, useMe } from "@/lib/session";
 import type { KeySummary } from "@/lib/types";
+
+type Panel = "new" | "root" | "settings" | KeySummary;
 
 export default function KeysPage() {
   const router = useRouter();
   const { data: me } = useMe();
-  const [q, setQ] = useState("");
-  const [creating, setCreating] = useState(false);
+  const actions = useKeyActions();
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<KeySummary["status"]>();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const close = () => setPanel(null);
+
   const list = useQuery({ queryKey: ["keys"], queryFn: () => api.get("/keys"), refetchInterval: 60_000 });
   const keys = list.data?.items ?? [];
-
-  const shown = useMemo(() => {
-    const k = q.trim().toLowerCase();
-    if (!k) return keys;
-    return keys.filter(
-      (x) => x.code.includes(k) || x.purpose.toLowerCase().includes(k) || Object.keys(x.callers).some((c) => c.includes(k)),
-    );
-  }, [keys, q]);
-
-  const decrypt = keys.reduce((n, k) => n + k.last24h.decrypt, 0);
-  const bad = keys.reduce((n, k) => n + k.last24h.denied + k.last24h.failed, 0);
-  const versions = keys.reduce((n, k) => n + k.live_versions, 0);
-  const pending = keys.flatMap((k) => k.pending_destroy.map((p) => ({ k, ...p })));
-  const g = guard(levelOf(me), "WRITE", "「全部密钥」");
+  const kw = search.trim().toLowerCase();
+  const shown = keys.filter((k) => (!status || k.status === status) && `${k.code} ${k.purpose} ${Object.keys(k.callers).join(" ")}`.toLowerCase().includes(kw));
+  const pending = keys.flatMap((k) => k.pending_destroy.map((p) => ({ k, ...p }))).sort((a, b) => a.destroy_after.localeCompare(b.destroy_after));
+  const next = pending[0];
+  const create = guard(levelOf(me), "WRITE");
 
   return (
     <>
       <PageHead
         title="密钥"
-        sub="一个用途一把。应用按编码引用；每条密文开头也写着编码和版本，解密不用另传。调用方直接写在密钥上"
         extra={
-          <TipButton title={g.disabled ? g.title : undefined}>
-            <Button type="primary" icon={<Icon name="plus" size={14} />} disabled={g.disabled} onClick={() => setCreating(true)}>
+          <>
+            <Button type="primary" icon={<Icon name="plus" />} disabled={create.disabled} title={create.title} onClick={() => setPanel("new")}>
               新建密钥
             </Button>
-          </TipButton>
+            <RowActions
+              items={[
+                { key: "root", label: "根密钥", onClick: () => setPanel("root") },
+                { key: "settings", label: "参数设置", onClick: () => setPanel("settings") },
+              ]}
+            />
+          </>
         }
       />
-      <div className="kms-kpis">
-        <div className="kms-kpi">
-          <Sq icon="key" />
-          <div>
-            <div className="k">密钥</div>
-            <div className="v">
-              {keys.length}
-              <span className="u"> 把</span>
-            </div>
-            <div className="kms-xs kms-muted">{versions} 个可用的版本</div>
-          </div>
-        </div>
-        <div className="kms-kpi">
-          <Sq icon="plug" color="#8b5cf6" />
-          <div>
-            <div className="k">调用方</div>
-            <div className="v">
-              {list.data?.callers.length ?? 0}
-              <span className="u"> 个</span>
-            </div>
-            <div className="kms-xs kms-muted">写在各密钥上，按 X-Caller-App 认</div>
-          </div>
-        </div>
-        <div className="kms-kpi">
-          <Sq icon="unlock" color="#0ea5e9" />
-          <div>
-            <div className="k">近 24 小时解密</div>
-            <div className="v">
-              {fmtN(decrypt)}
-              <span className="u"> 次</span>
-            </div>
-            <div className="kms-xs kms-muted">应用侧缓存 5 分钟后的次数</div>
-          </div>
-        </div>
-        <div
-          className="kms-kpi"
-          data-click={me?.can_audit ? "1" : undefined}
-          onClick={() => me?.can_audit && router.push("/audit?outcome=bad")}
-        >
-          <Sq icon="ban" color="#ef4444" />
-          <div>
-            <div className="k">近 24 小时被拒 / 失败</div>
-            <div className="v" style={{ color: bad ? "var(--danger)" : undefined }}>
-              {bad}
-              <span className="u"> 次</span>
-            </div>
-            <div className="kms-xs kms-muted">{me?.can_audit ? "点开看审计" : "看审计要 kms:audit"}</div>
-          </div>
-        </div>
-      </div>
-      {pending.map(({ k, version, destroy_after }) => (
+      {next && (
         <Alert
-          key={`${k.id}-${version}`}
           type="warning"
           showIcon
-          style={{ marginBottom: 8 }}
-          message={
-            <>
-              <b>{k.code}</b> 的 v{version} 待销毁，{date(destroy_after)} 到期（还有 {daysUntil(destroy_after)} 天）。到期后用 v{version}{" "}
-              加密、没换新的数据永远解不开。
-              <Link href={`/keys/${k.id}`} style={{ marginLeft: 6 }}>
-                去看看 →
-              </Link>
-            </>
-          }
+          style={{ marginBottom: 12 }}
+          message={`「${next.k.code}」的版本 v${next.version} 将于 ${date(next.destroy_after)} 销毁${pending.length > 1 ? `，共 ${pending.length} 个版本待销毁` : ""}`}
+          action={<Link href={`/keys/${next.k.id}`}>查看</Link>}
         />
-      ))}
+      )}
       <ListToolbar>
-        <SearchInput placeholder="搜编码、用途或调用方" value={q} onChange={setQ} />
+        <SearchInput placeholder="搜索密钥编码、用途、应用" value={search} onChange={setSearch} />
+        <Select
+          allowClear
+          aria-label="状态"
+          placeholder="全部状态"
+          style={{ width: 130 }}
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "enabled", label: "启用" },
+            { value: "disabled", label: "停用" },
+          ]}
+        />
       </ListToolbar>
       <DataTable<KeySummary>
         rowKey="id"
@@ -125,72 +84,50 @@ export default function KeysPage() {
         error={list.error}
         onRetry={() => void list.refetch()}
         dataSource={shown}
+        pagination={LOCAL_PAGING}
         onOpen={(k) => router.push(`/keys/${k.id}`)}
-        empty={keys.length ? "没有匹配的密钥" : "还没有密钥"}
+        empty={kw || status ? "没有符合条件的密钥" : "暂无密钥"}
         columns={[
-          {
-            title: "密钥",
-            render: (_, k) => (
-              <div className="kms-row">
-                <Sq icon="key" size={30} />
-                <div>
-                  <b className="kms-mono" style={{ fontSize: 13.5 }}>
-                    {k.code}
-                  </b>
-                  <div className="kms-sm kms-muted">{k.purpose || "（没写用途说明）"}</div>
-                </div>
-              </div>
-            ),
-          },
-          {
-            title: "主版本",
-            render: (_, k) => (
-              <span className="kms-nw">
-                <b>v{k.primary_version}</b> <span className="kms-xs kms-muted">· {date(k.primary_created_at)}</span>
-              </span>
-            ),
-          },
-          { title: "下次轮换", render: (_, k) => <span className="kms-nw">{date(k.next_rotation)}</span> },
-          {
-            title: "调用方",
-            render: (_, k) =>
-              Object.keys(k.callers).length ? (
-                Object.keys(k.callers).map((c) => <CallerChip key={c} code={c} />)
-              ) : (
-                <span className="kms-muted kms-sm">还没有</span>
-              ),
-          },
-          {
-            title: "近 24 小时",
-            render: (_, k) => (
-              <div className="kms-sm kms-nw">
-                {k.last24h.decrypt || k.last24h.encrypt ? (
-                  `解密 ${fmtN(k.last24h.decrypt)} · 加密 ${fmtN(k.last24h.encrypt)}`
-                ) : (
-                  <span className="kms-muted">还没有调用</span>
-                )}
-                {k.last24h.denied > 0 && <div className="kms-xs" style={{ color: "var(--danger)" }}>被拒 {k.last24h.denied}</div>}
-                {k.last24h.failed > 0 && <div className="kms-xs" style={{ color: "#b45309" }}>解不开 {k.last24h.failed}</div>}
-              </div>
-            ),
-          },
+          { title: "密钥", minWidth: 220, render: (_, k) => <NameCell name={k.code} sub={k.purpose} /> },
+          { title: "授权应用", minWidth: 220, render: (_, k) => <Callers codes={Object.keys(k.callers)} /> },
+          { title: "主版本", width: 90, render: (_, k) => `v${k.primary_version}` },
           {
             title: "状态",
+            width: 170,
             render: (_, k) => (
-              <span className="kms-nw">
-                {k.status === "enabled" ? <Tag color="success">启用</Tag> : <Tag color="error">已停用</Tag>}
+              <Tags>
+                {k.status === "enabled" ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>}
                 {k.pending_destroy.length > 0 && <Tag color="error">有版本待销毁</Tag>}
-              </span>
+              </Tags>
             ),
+          },
+          { title: "下次轮换", width: 130, render: (_, k) => date(k.next_rotation) },
+          {
+            title: "操作",
+            width: 110,
+            render: (_, k) => {
+              const write = guard(levelOf(me, k.id), "WRITE");
+              const owner = guard(levelOf(me, k.id), "OWNER");
+              const enabled = k.status === "enabled";
+              return (
+                <RowActions
+                  items={[
+                    enabled
+                      ? { key: "rotate", label: "轮换", primary: true, disabled: write.disabled, hint: write.title, onClick: () => actions.rotate(k) }
+                      : { key: "enable", label: "启用", primary: true, disabled: owner.disabled, hint: owner.title, onClick: () => void actions.enable(k) },
+                    { key: "edit", label: "编辑", disabled: write.disabled, hint: write.title, onClick: () => setPanel(k) },
+                    enabled && { key: "disable", label: "停用", danger: true, disabled: owner.disabled, hint: owner.title, onClick: () => actions.disable(k) },
+                  ]}
+                />
+              );
+            },
           },
         ]}
       />
-      <NewKeyDrawer
-        open={creating}
-        onClose={() => setCreating(false)}
-        existing={keys.map((k) => k.code)}
-        rotationDays={list.data?.rotation_days ?? me?.rotation_days ?? 365}
-      />
+      {panel === "root" && <RootDrawer onClose={close} />}
+      {panel === "settings" && <SettingsDrawer onClose={close} />}
+      {panel === "new" && <KeyForm initial={null} callers={list.data?.callers ?? []} onClose={close} />}
+      {panel && typeof panel === "object" && <KeyForm initial={panel} callers={[]} onClose={close} />}
     </>
   );
 }

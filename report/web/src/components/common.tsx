@@ -40,8 +40,8 @@ const FAILURE_TITLE: Record<string, string> = {
   METRIC_DELETED: "指标已删除",
   METRIC_BROKEN: "指标无法计算",
   DATASET_DELETED: "数据集已删除",
-  CONNECTION_DELETED: "分析库已删除",
-  CONNECTION_REVOKED: "分析库已停用",
+  CONNECTION_DELETED: "数据源已删除",
+  CONNECTION_REVOKED: "数据源已停用",
   TIMEOUT: "查询超时",
   UNREACHABLE: "数据源连接失败",
   BUSY: "排队中",
@@ -54,7 +54,7 @@ export function FailureView({ failure, small }: { failure: Failure; small?: bool
     <div className="rp-msg" role="status">
       <span className="rp-row" style={{ gap: 6 }}>
         {busy ? <span className="rp-spin" /> : <Icon name={FAILURE_ICON[failure.code] ?? "alert"} size={15} />}
-        <b>{FAILURE_TITLE[failure.code] ?? "取不到数"}</b>
+        <b>{FAILURE_TITLE[failure.code] ?? "加载失败"}</b>
       </span>
       {!small && <span className="s">{failure.message}</span>}
     </div>

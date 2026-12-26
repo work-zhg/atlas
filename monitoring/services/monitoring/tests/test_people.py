@@ -84,7 +84,7 @@ async def test_slow_result_is_asked_again_not_sent_again(
     await firing(world, route(channel.channel_uuid, repeat="once"))
     row = await _run(world)
     assert (row.status, row.attempts) == (MessageStatus.WAITING, 0)
-    assert "还在发" in row.error
+    assert "发送中" in row.error
     world.clock.forward(minutes=1)
     row = await _run(world)
     assert (row.status, row.error) == (MessageStatus.SENT, None)
@@ -96,7 +96,7 @@ async def test_message_service_down_is_tried_again(world: World, sender: Channel
     world.message.down = True
     await firing(world, route(channel.channel_uuid, repeat="once"))
     row = await _run(world)
-    assert (row.status, row.error) == (MessageStatus.WAITING, "消息服务暂时连不上")
+    assert (row.status, row.error) == (MessageStatus.WAITING, "消息服务连接失败")
     world.message.down = False
     world.clock.forward(minutes=1)
     assert (await _run(world)).status == MessageStatus.SENT
@@ -107,17 +107,17 @@ async def test_what_a_person_channel_needs(world: World) -> None:
         return ChannelIn("值班", ChannelKind.PERSON, platform=platform, people=list(people))
 
     create = world.m.channels.create
-    with pytest.raises(Conflict, match="还没有机器人"):
+    with pytest.raises(Conflict, match="未添加机器人"):
         await create(data(LI))
     await world.m.messengers.put("dingtalk", SECRET)
-    with pytest.raises(Invalid, match="用哪个渠道"):
+    with pytest.raises(Invalid, match="通知方式"):
         await create(data(LI, platform=None))
-    with pytest.raises(Invalid, match="要通知的人"):
+    with pytest.raises(Invalid, match="接收人"):
         await create(data())
     with pytest.raises(Invalid, match="已停用"):
         await create(data(LI, GONE))
     world.m.settings.message_url = ""
-    with pytest.raises(Conflict, match="没有接入消息服务"):
+    with pytest.raises(Conflict, match="未接入消息服务"):
         await create(data(LI))
 
 

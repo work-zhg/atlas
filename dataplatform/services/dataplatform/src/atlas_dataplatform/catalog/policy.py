@@ -64,10 +64,10 @@ class SchemaChange:
     def describe(self) -> str:
         parts = []
         if self.missing:
-            parts.append(f"少了列 {', '.join(self.missing)}")
-        parts += [f"列 {name} 从 {old} 变成 {new}，放不下" for name, old, new in self.misfit]
+            parts.append(f"缺少列 {', '.join(self.missing)}")
+        parts += [f"列 {name} 由 {old} 变更为 {new}，类型不兼容" for name, old, new in self.misfit]
         if self.added:
-            parts.append(f"多了列 {', '.join(c.name for c in self.added)}")
+            parts.append(f"新增列 {', '.join(c.name for c in self.added)}")
         return "；".join(parts)
 
 

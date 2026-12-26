@@ -86,7 +86,7 @@ export function ValueView({ type, value, short = false }: { type: ValueType | nu
 export function ChangePreview({ type, before, after }: { type: ValueType; before: ConfigValue; after: ConfigValue }) {
   const { token } = theme.useToken();
   const mono = useMono();
-  if (sameValue(before, after)) return <Muted>（没有变化）</Muted>;
+  if (sameValue(before, after)) return <Muted>无变化</Muted>;
 
   const line = (sign: string, color: string | undefined, text: ReactNode, key: string | number) => (
     <div key={key} style={{ ...mono, fontSize: 12, color, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>

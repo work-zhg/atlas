@@ -85,7 +85,7 @@ class MessengerService:
 
     def _require(self) -> None:
         if not self.open:
-            raise Conflict("MESSAGE_CLOSED", "没有接入消息服务（系统参数 message.base_url）")
+            raise Conflict("MESSAGE_CLOSED", "未接入消息服务（系统参数 message.base_url）")
 
     async def views(self) -> list[MessengerView]:
         if not self.open:
@@ -114,7 +114,7 @@ class MessengerService:
                 async with self._sessions() as s, s.begin():
                     s.add(Messenger(channel=channel, bot_uuid=bot))
             except IntegrityError as exc:
-                raise Conflict("MESSENGER_EXISTS", "刚有人添加了这个渠道的机器人") from exc
+                raise Conflict("MESSENGER_EXISTS", "该平台的机器人已存在") from exc
         new = {"id": str(bot), "channel": channel, "name": "监控告警", **body}
         await self._call("POST", "/bots", new)
 
@@ -123,10 +123,10 @@ class MessengerService:
             row = await s.scalar(select(Messenger).where(Messenger.channel == channel))
             used = [*await s.scalars(select(Channel.name).where(Channel.platform == channel))]
         if row is None:
-            raise NotFound("MESSENGER_NOT_FOUND", "这个渠道还没有机器人")
+            raise NotFound("MESSENGER_NOT_FOUND", "该平台未添加机器人")
         if used:
             names = "、".join(used[:5])
-            raise Conflict("MESSENGER_IN_USE", f"还有通知渠道用着它：{names}", channels=used)
+            raise Conflict("MESSENGER_IN_USE", f"正在被通知渠道使用：{names}", channels=used)
         try:
             await self._call("DELETE", f"/bots/{row.bot_uuid}")
         except _Rejected as exc:
@@ -140,7 +140,7 @@ class MessengerService:
         async with self._sessions() as s:
             bot = await s.scalar(select(Messenger.bot_uuid).where(Messenger.channel == channel))
         if bot is None:
-            raise Conflict("MESSENGER_NOT_FOUND", "这个渠道还没有机器人，请先添加")
+            raise Conflict("MESSENGER_NOT_FOUND", "该平台未添加机器人，请先添加")
         return bot
 
     async def notify(self, channel: str, key: str, uids: Sequence[str], message: Message) -> None:
@@ -195,7 +195,7 @@ class MessengerService:
             r = await self._http.request(method, url, json=body, headers=headers)
         except httpx.HTTPError as exc:
             logger.warning("消息服务不可达：%s %s：%s", method, path, type(exc).__name__)
-            raise Unavailable("MESSAGE_UNAVAILABLE", "消息服务暂时连不上") from exc
+            raise Unavailable("MESSAGE_UNAVAILABLE", "消息服务连接失败") from exc
         if r.status_code >= 400:
             said = ErrorBody.read(r).message
             if r.status_code >= 500:

@@ -28,28 +28,6 @@ export function useTenants(query: Query, opts: { refetchInterval?: number; enabl
   });
 }
 
-export function useTenantsInProgress() {
-  return useQuery({
-    queryKey: [...ROOT, "in-progress"],
-    queryFn: () => api.get("/tenants/in-progress"),
-    refetchInterval: 10_000,
-  });
-}
-
-export function useTenantsById(ids: string[]) {
-  const wanted = [...new Set(ids)].sort();
-  return useQuery({
-    queryKey: [...ROOT, "by-id", wanted],
-    queryFn: async () => {
-      const { data } = await api.get("/tenants", { ids: wanted, limit: 200 });
-      return new Map(data.map((t) => [t.id, t]));
-    },
-    enabled: wanted.length > 0,
-    placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  });
-}
-
 export async function allActiveTenantIds(): Promise<string[]> {
   const ids: string[] = [];
   for (let page = 1; ; page++) {

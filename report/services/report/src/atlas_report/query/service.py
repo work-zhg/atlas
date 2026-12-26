@@ -160,7 +160,7 @@ class QueryService:
     async def _readable(self, caller: Caller, dataset_uuid: UUID) -> DatasetDef:
         defn = await self.datasets.definition(dataset_uuid)
         if defn is None:
-            raise QueryFailure(FailureCode.DATASET_DELETED, "用到的数据集已被删除")
+            raise QueryFailure(FailureCode.DATASET_DELETED, "数据集已被删除")
         try:
             await self.access.can_read(caller, defn.ref())
         except NoDataPermission as exc:
@@ -170,11 +170,11 @@ class QueryService:
     async def connection(self, defn: DatasetDef) -> Connection:
         conn = await self.connections.repo.get(defn.conn_uuid)
         if conn is None:
-            raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的分析库已被删除")
+            raise QueryFailure(FailureCode.CONNECTION_DELETED, "数据集所属的数据源已被删除")
         if conn.revoked:
             raise QueryFailure(
                 FailureCode.CONNECTION_REVOKED,
-                f"平台停用了分析库「{conn.name}」，取不到数了",
+                f"数据源「{conn.name}」已被平台停用",
                 connection=conn.name,
             )
         return conn
@@ -283,9 +283,7 @@ class QueryService:
         try:
             rows, truncated = await plan.fetch()
         except Busy as exc:
-            raise QueryFailure(
-                FailureCode.BUSY, "排队中：这个分析库同时在查的数量满了，前面的查完就轮到这张图"
-            ) from exc
+            raise QueryFailure(FailureCode.BUSY, "查询排队中，请稍候") from exc
         except DbError as exc:
             raise await self._translate(conn, defn, exc) from exc
         logger.debug("取数 %s 行，%.0f ms", len(rows), (time.monotonic() - started) * 1000)
@@ -300,9 +298,9 @@ class QueryService:
 
     async def _translate(self, conn: Any, defn: DatasetDef, exc: DbError) -> QueryFailure:
         if exc.kind in (DbErrorKind.TIMEOUT, DbErrorKind.TOO_LARGE):
-            return QueryFailure(FailureCode.TIMEOUT, "数据太多，加个筛选再试")
+            return QueryFailure(FailureCode.TIMEOUT, "数据量过大，请添加筛选条件后重试")
         if exc.kind is DbErrorKind.BAD_QUERY:
-            return QueryFailure(FailureCode.METRIC_BROKEN, f"指标算不出来：{exc.message[:300]}")
+            return QueryFailure(FailureCode.METRIC_BROKEN, f"指标计算失败：{exc.message[:300]}")
         if exc.kind in (DbErrorKind.MISSING_COLUMN, DbErrorKind.MISSING_TABLE):
             diff = None
             try:
@@ -310,10 +308,8 @@ class QueryService:
             except Exception:
                 logger.warning("取数报字段不存在后核对表结构失败", exc_info=True)
             missing = list(diff.missing) if diff else ([exc.column] if exc.column else [])
-            names = "、".join(f"『{defn.label(c)}』" for c in missing) or "用到的字段"
-            return QueryFailure(
-                FailureCode.FIELD_CHANGED, f"字段已变：{names}在分析库里找不到了", fields=missing
-            )
+            names = "、".join(f"『{defn.label(c)}』" for c in missing) or "使用的字段"
+            return QueryFailure(FailureCode.FIELD_CHANGED, f"{names}已不存在", fields=missing)
         if exc.kind in (DbErrorKind.UNREACHABLE, DbErrorKind.AUTH_FAILED, DbErrorKind.NO_DATABASE):
             status = (
                 ConnStatus.AUTH_FAILED
@@ -323,14 +319,14 @@ class QueryService:
             try:
                 await self.connections.mark_failure(conn, status, exc.message)
             except Exception:
-                logger.warning("记录分析库连不上失败", exc_info=True)
+                logger.warning("记录数据源连不上失败", exc_info=True)
             return QueryFailure(
                 FailureCode.UNREACHABLE,
-                f"数据暂时取不到：分析库「{conn.name}」连不上",
+                f"数据源「{conn.name}」连接失败",
                 connection=conn.name,
             )
         logger.warning("取数失败（%s）：%s", defn.name, exc.message)
-        return QueryFailure(FailureCode.FAILED, "取数失败，请稍后再试", reason=exc.message[:300])
+        return QueryFailure(FailureCode.FAILED, "查询失败，请稍后重试", reason=exc.message[:300])
 
     async def trial(
         self,
@@ -356,7 +352,7 @@ class QueryService:
         if lost:
             return TrialError(
                 ok=False,
-                error=f"{'、'.join(defn.label(c) for c in lost)} 在分析库里找不到了",
+                error=f"{'、'.join(defn.label(c) for c in lost)} 已不存在",
                 pos=0,
             )
         if by:
@@ -417,7 +413,7 @@ class QueryService:
         w = dialect.writer()
         cols = [code for code in defn.fields if code not in defn.missing]
         if not cols:
-            raise QueryFailure(FailureCode.FIELD_CHANGED, "字段都在分析库里找不到了")
+            raise QueryFailure(FailureCode.FIELD_CHANGED, "使用的字段均已不存在")
         order = f" ORDER BY {w.quote(defn.time_field)} DESC" if defn.time_field in cols else ""
         sql = (
             f"SELECT {', '.join(w.quote(c) for c in cols)} "

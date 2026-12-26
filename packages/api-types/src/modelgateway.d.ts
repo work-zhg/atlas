@@ -3375,7 +3375,7 @@ export interface components {
             created_at: string;
             updated_by: string;
         };
-        /** @description 登记模型、加线路时要的：通用参数有哪些、有哪些写法可选。 */
+        /** @description 登记模型、加线路时要的：通用参数有哪些、有哪些参数映射可选。 */
         ParamCatalogOut: {
             generic: components["schemas"]["GenericKeyOut"][];
             styles: components["schemas"]["StyleOut"][];
@@ -3398,7 +3398,7 @@ export interface components {
         /**
          * @description 模型登记的一个参数（shared/params.py 的 ParamSpec）。
          *
-         *     通用参数只填 key 和要收窄的范围、默认值；定制参数（custom=true）还要填类型、写到上游请求的
+         *     通用参数只填 key 和要收窄的范围、默认值；自定义参数（custom=true）还要填类型、写到上游请求的
          *     字段（field），可以限定只用于哪些账号的线路。
          */
         ParamSpecIO: {
@@ -3417,7 +3417,7 @@ export interface components {
         /**
          * @description 模型登记的一个参数（shared/params.py 的 ParamSpec）。
          *
-         *     通用参数只填 key 和要收窄的范围、默认值；定制参数（custom=true）还要填类型、写到上游请求的
+         *     通用参数只填 key 和要收窄的范围、默认值；自定义参数（custom=true）还要填类型、写到上游请求的
          *     字段（field），可以限定只用于哪些账号的线路。
          */
         ParamSpecIOInput: {

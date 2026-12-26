@@ -102,7 +102,7 @@ class _Parser:
 
     def run(self) -> Node:
         if not self._tokens:
-            raise ExpressionError("请填写触发条件")
+            raise ExpressionError("请输入触发条件")
         node = self._any()
         left = self._peek()
         if left == "=":
@@ -112,7 +112,7 @@ class _Parser:
         if left:
             raise ExpressionError(f"「{left}」前缺少运算符，或无法识别")
         if not isinstance(node, Compare | Logic):
-            raise ExpressionError("缺少比较，例如 > 8000")
+            raise ExpressionError("缺少比较运算，例如 > 8000")
         return node
 
     def _peek(self) -> str:
@@ -142,7 +142,7 @@ class _Parser:
         if self._peek() in _COMPARE:
             raise ExpressionError("不支持连续比较，请用 and 连接")
         if not any(columns_of(node)):
-            raise ExpressionError("每个比较里至少要用到一个指标")
+            raise ExpressionError("每个比较至少包含一个数值字段")
         return node
 
     def _sum(self) -> Node:
@@ -170,7 +170,7 @@ class _Parser:
             return Number(float(token))
         if _NAME.match(token):
             if token not in self._columns:
-                raise ExpressionError(f"未找到指标「{token}」，请先在指标配置中添加")
+                raise ExpressionError(f"数值字段「{token}」不存在，请先添加")
             return Column(token)
         if token == "=":
             raise ExpressionError("判断相等请使用 ==")
@@ -181,7 +181,7 @@ class _Parser:
     def _bracket(self) -> Node:
         self._depth += 1
         if self._depth > MAX_DEPTH:
-            raise ExpressionError("括号套得太多了")
+            raise ExpressionError("括号嵌套过多")
         node = self._any()
         if self._take() != ")":
             raise ExpressionError("缺少右括号")
@@ -191,11 +191,11 @@ class _Parser:
 
 def _condition(node: Node) -> Node:
     if not isinstance(node, Compare | Logic):
-        raise ExpressionError("and、or 两侧都要是完整的条件，例如 a > 1 and b > 2")
+        raise ExpressionError("and、or 两侧须为完整条件，例如 a > 1 and b > 2")
     return node
 
 
 def _amount(node: Node) -> Node:
     if isinstance(node, Compare | Logic):
-        raise ExpressionError("比较的结果不能再参与计算或比较，多个条件请用 and 或 or 连接")
+        raise ExpressionError("比较结果不能参与计算，多个条件请用 and 或 or 连接")
     return node

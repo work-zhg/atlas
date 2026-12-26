@@ -58,14 +58,14 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 |---|---|---|---|
 | 用户中心 | `usercenter/` · `atlas_usercenter` | 8030，前端 3100 | 用户、组织、租户与权限的唯一数据源，也是统一登录的地方；各应用经开放接口 `/open/v1` 取授权。见 [usercenter/README.md](usercenter/README.md) |
 | AI TeamFlow | `teamflow/` · `atlas_teamflow` | 8040，前端 3200 | 让智能体作为团队成员参与研发流程。见 [teamflow/README.md](teamflow/README.md) |
-| 运营中心 | `opscenter/` · `atlas_opscenter` | 8100，前端 3300 | 平台方用，只管跨系统的事：开通和关闭企业、自助注册、接入的系统、运营审计。每个系统自己的运营页面在各产品的 `ops-web/`，从「接入的系统」进 |
+| 运营中心 | `opscenter/` · `atlas_opscenter` | 8100，前端 3300 | 平台方用：开通和关闭企业、自助注册、开通模板，各系统的参数、任务和操作审计。模型市场、技能市场这类只属于一个系统的页面，代码在各产品的 `ops-web/`，也在它的菜单里 |
 | 密钥管理 | `kms/` · `atlas_kms` | 8110，前端 3400 | 替各应用加密、解密要取回原文的机密（模型供应商的 Key、智能体的凭据） |
 | 代码仓库 | `coderepo/` · `atlas_coderepo` | 8120，前端 3500 | 统一管理各代码托管实例上的账号、SSH 公钥和项目角色 |
-| 报表平台 | `report/` · `atlas_report` | 8130，前端 3600 | 接企业的分析库，做数据集、图表和看板 |
+| 报表平台 | `report/` · `atlas_report` | 8130，前端 3600 | 接企业的数据源，做数据集、图表和看板 |
 | 消息服务 | `message/` · `atlas_message` | 8170，前端 3700 | 别的系统经它建机器人、收发消息，不用各自接钉钉；员工在它的页面上验证自己的渠道账号 |
-| 数据平台 | `dataplatform/` · `atlas_dataplatform` | 8140 | 每天把业务数据搬进分析库、加工成主题表，按企业分开后登记到报表平台；页面是 `dataplatform/ops-web/`，端口 3320 |
-| 监控告警 | `monitoring/` · `atlas_monitoring` | 8150 | 配「查什么数、多少算超、通知谁」，规则下发给 Prometheus，按路由发通知；页面是 `monitoring/ops-web/`，端口 3322 |
-| 日志查询 | `logquery/` · `atlas_logquery` | 8160 | 贴一个编号就搜出这次请求在各服务里的日志；页面是 `logquery/ops-web/`，端口 3323 |
+| 数据平台 | `dataplatform/` · `atlas_dataplatform` | 8140 | 每天把业务数据搬进分析库、加工成主题表，按企业分开后登记到报表平台；页面在运营中心「数据平台」里，代码是 `dataplatform/ops-web/`，端口 3320 |
+| 监控告警 | `monitoring/` · `atlas_monitoring` | 8150 | 配告警规则和通知渠道，规则下发给 Prometheus，按通知策略发送；页面是 `monitoring/ops-web/`，端口 3322 |
+| 日志查询 | `logquery/` · `atlas_logquery` | 8160 | 按请求 ID 查一次请求在各服务里的日志；页面在监控告警的「日志」菜单里，代码是 `logquery/ops-web/`，端口 3323 |
 
 ### 公共库
 
@@ -80,8 +80,8 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | `atlas_objectstore`、`atlas_kube`、`atlas_netguard`、`atlas_lifecycle`、`atlas_dataexport` | `…/` | 对象存储、K8s 接口、出站地址守卫、服务起停、给数据平台的导出视图 |
 | `@atlas/site` | `packages/` | 每个站点的 Next 配置、地址里的编号；线上是静态文件，由一个 Nginx 发 |
 | `@atlas/web-core`、`@atlas/ui` | `packages/` | 前端请求和登录（所有前端和手机 App 共用）；页面骨架、表格、报错、图标 |
-| `@atlas/ops-ui` | `packages/` | 各运营应用共用的外壳、登录和模块权限、系统参数 / 任务 / 份额页 |
-| `@atlas/chat-ui`、`@atlas/shell-ui` | `packages/` | 对话组件；顶栏的应用切换 |
+| `@atlas/ops-ui` | `packages/` | 运营页面共用的菜单、外壳、登录和模块权限、系统参数 / 系统任务页 |
+| `@atlas/chat-ui`、`@atlas/shell-ui` | `packages/` | 对话组件；应用外壳（顶栏、菜单、切换应用） |
 | `@atlas/appconfig-ui`、`@atlas/jobs-ui`、`@atlas/mcp-forms-ui`、`@atlas/model-params-ui` | `packages/` | 嵌进各应用的管理界面和表单 |
 
 ---
@@ -180,13 +180,13 @@ agent-platform/            Agent 平台（Atlas）
 ├── pod/                   跑在沙箱和会话 Pod 里的：bridge、browserd
 ├── device/connector/      装在用户电脑上的连接器
 ├── web/                   控制台
-├── ops-web/               各服务的运营应用，一个服务一个
+├── ops-web/               有自己运营页面的服务：atlas、skill、modelgateway、memory
 ├── mobile/                手机 App（Expo，依赖单独安装）
 ├── bench/                 评测（atlas_bench）
 ├── doc/                   设计文档与原型（design/、prototype/、principles/）
 └── tests/                 Agent 服务、engine、bridge 的测试
 usercenter/  teamflow/  opscenter/  kms/  coderepo/  report/  message/  dataplatform/  monitoring/  logquery/
-                           其他产品：services/<名>（后端）、web/（前端；数据平台、监控告警、日志查询没有）、ops-web/（给平台运营人员的页面）
+                           其他产品：services/<名>（后端）、web/（前端；数据平台、监控告警、日志查询没有）、ops-web/（给平台运营人员的页面，有的才有）
 infra-platform/
 ├── gateway/               API 网关：路由表、Lua、配置生成器
 ├── accounts/              部署时跑的一次性任务：给每个服务建库、建账号、换口令

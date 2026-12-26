@@ -72,8 +72,8 @@ async def test_each_person_has_their_own_reason(world: World) -> None:
     assert found.pop(UID) == ("sent", None)
     assert {s for s, _ in found.values()} == {"failed"}
     assert "停用" in (found[gone][1] or "")
-    assert "没有填手机号" in (found[blank][1] or "")
-    assert "没有用这个手机号的员工" in (found[stranger][1] or "")
+    assert "未填写手机号" in (found[blank][1] or "")
+    assert "未找到该手机号对应的员工" in (found[stranger][1] or "")
     assert "找不到这个人" in (found[left][1] or "")
     assert left not in {m["uid"] for m in world.rows("msg_match")}, "下次重新找"
 
@@ -169,4 +169,4 @@ async def test_deleted_bot_ends_what_was_waiting(world: World) -> None:
     assert r.status_code == 204
     await world.due("msg_send")
     await world.settle()
-    assert (await _people(world))[UID] == ("failed", "机器人已经删除")
+    assert (await _people(world))[UID] == ("failed", "机器人已删除")

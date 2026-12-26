@@ -12,14 +12,13 @@ import { useEffect, useRef, useState } from "react";
 import { AccessTab, FieldsTab, MetricsTab, PreviewTab, UsageTab } from "@/components/DatasetTabs";
 import { api } from "@/lib/api";
 import { relTime } from "@/lib/format";
-import { useDashboards, useDataset, useMe, useUsage } from "@/lib/hooks";
+import { useDashboards, useDataset, useMe } from "@/lib/hooks";
 import type { DashboardBrief, Dataset } from "@/lib/types";
 
 export default function DatasetPage() {
   const { id } = usePathParams("/datasets/[id]");
   const { data: me } = useMe();
   const { data: ds, error, isLoading } = useDataset(id);
-  const { data: usage } = useUsage(id);
   const qc = useQueryClient();
   const router = useRouter();
   const { message, modal } = App.useApp();
@@ -72,14 +71,9 @@ export default function DatasetPage() {
     });
 
   return (
-    <div className="rp-page">
+    <>
       <PageHead
         back="/datasets"
-        icon={
-          <span className="rp-logo" style={{ width: 40, height: 40, background: "var(--primary-soft)", color: "var(--primary)" }}>
-            <Icon name="table" size={20} />
-          </span>
-        }
         title={ds.name}
         tags={
           <>
@@ -90,7 +84,7 @@ export default function DatasetPage() {
             {ds.drifted && (
               <span className="rp-pill" data-tone="warn">
                 <Icon name="warn" size={11} />
-                字段已变
+                字段变更
               </span>
             )}
             {!ds.readable && (
@@ -134,18 +128,18 @@ export default function DatasetPage() {
         <div className="rp-banner" role="alert">
           <Icon name="warn" size={16} style={{ marginTop: 2 }} />
           <div className="rp-grow">
-            <b>表结构有变化</b>
+            <b>数据表结构已变更</b>
             {missing.length > 0 && (
               <>
                 ：{missing.map((c) => ds.fields.find((f) => f.code === c)?.label ?? c).join("、")} 已不存在
-                {affected.length > 0 && <>，影响 {affected.length} 个指标</>}
+                {affected.length > 0 && <>，影响指标：{affected.map((m) => m.name).join("、")}</>}
               </>
             )}
             {added.length > 0 && <>{missing.length > 0 ? "；" : "："}新增 {added.join("、")}</>}
           </div>
           {manager && tab !== "fields" && (
             <Button size="small" onClick={() => setTab("fields")}>
-              去处理
+              查看
             </Button>
           )}
         </div>
@@ -155,15 +149,15 @@ export default function DatasetPage() {
         onChange={setTab}
         items={[
           { key: "fields", label: "字段", children: <FieldsTab ds={ds} manager={manager} onChange={apply} /> },
-          { key: "metrics", label: `指标 · ${ds.metrics.length}`, children: <MetricsTab ds={ds} manager={manager} onChange={apply} /> },
+          { key: "metrics", label: "指标", children: <MetricsTab ds={ds} manager={manager} onChange={apply} /> },
           { key: "preview", label: "数据预览", children: tab === "preview" ? <PreviewTab ds={ds} /> : null },
-          { key: "access", label: "权限", children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
-          { key: "usage", label: usage ? `使用情况 · ${usage.total}` : "使用情况", children: <UsageTab ds={ds} /> },
+          { key: "access", label: "可见范围", children: <AccessTab ds={ds} manager={manager} onChange={apply} /> },
+          { key: "usage", label: "使用情况", children: <UsageTab ds={ds} /> },
         ]}
       />
       <UseItModal open={using} dataset={ds} onClose={() => setUsing(false)} />
       <EditInfoModal open={editing} ds={ds} onClose={() => setEditing(false)} onChange={apply} />
-    </div>
+    </>
   );
 }
 
@@ -190,7 +184,7 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
         <Spin />
       ) : options.length === 0 && !typed ? (
         <Empty description="没有可编辑的看板">
-          <Link href="/dashboards">去新建看板</Link>
+          <Link href="/dashboards">新建看板</Link>
         </Empty>
       ) : (
         <>
@@ -206,7 +200,7 @@ function UseItModal({ open, dataset, onClose }: { open: boolean; dataset: Datase
             filterOption={false}
             onSearch={setTyped}
             loading={isFetching}
-            notFoundContent="没有匹配的看板"
+            notFoundContent="没有符合条件的看板"
             options={options.map((d) => ({ value: d.dashboard_uuid, label: `${d.name}${d.status === "draft" ? "（草稿）" : ""}` }))}
           />
         </>

@@ -1,319 +1,85 @@
 "use client";
 
-import { CountFilter, DataTable, ErrorBox, Icon, ListToolbar, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Form, Input, InputNumber, Modal, Tag, Tooltip } from "antd";
+import { day, NO_WRITE, type Tenant, TENANT_MODULE, type TenantState, useAccess, useTenants } from "@atlas/ops-ui";
+import { DataTable, Icon, ListToolbar, NameCell, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { Button, Select } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { api, capacityOps, CopyAll, OBSERVER_TIP, OnceBox, type Quota, QuotaEditor, quotasBody, type Tenant, TENANT_MODULE, type TenantState, uc, useAccess, useSystems, useTenants, withCapability } from "@atlas/ops-ui";
-
-import { Expiry, Seats, TenantIcon, TenantTags } from "@/components/tenant";
-import { SOURCE_LABEL } from "@/lib/format";
-import type { OpenResult } from "@/lib/types";
-import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
+import { Backfill } from "@/components/Backfill";
+import { OpenTenant } from "@/components/OpenTenant";
+import { Expiry, seats, TenantTags } from "@/components/tenant";
 import { useTenantActions } from "@/components/tenantActions";
+import { SOURCE_LABEL } from "@/lib/format";
+
+const STATES: { value: Exclude<TenantState, "all">; label: string }[] = [
+  { value: "active", label: "正常" },
+  { value: "expiring", label: "即将到期" },
+  { value: "suspended", label: "已停用" },
+  { value: "closed", label: "已关闭" },
+];
 
 export default function TenantsPage() {
   const router = useRouter();
   const acc = useAccess();
   const admin = acc.write(TENANT_MODULE);
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState<TenantState>("all");
+  const [creating, setCreating] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
+  const [state, setState] = useState<TenantState>("all");
   const [typed, setTyped] = useState("");
   const kw = useDebounced(typed.trim(), 300);
-  const { page, pagination } = usePaging(`${filter} ${kw}`);
-  const q = useTenants({ q: kw, state: filter, page }, { refetchInterval: 10_000 });
+  const { page, pagination } = usePaging(`${state} ${kw}`);
+  const q = useTenants({ q: kw, state, page }, { refetchInterval: 10_000 });
   const actions = useTenantActions(admin, acc.owner(TENANT_MODULE));
-
-  const n = (f: TenantState) => q.data?.counts[f];
+  const hint = admin ? undefined : NO_WRITE;
 
   return (
     <>
       <PageHead
-        title="租户"
-        sub="每个企业一个租户：账号、数据、份额彼此隔开。运营中心只看得到元数据和数字，看不到企业的业务内容"
+        title="企业列表"
         extra={
-          <Tooltip title={admin ? undefined : OBSERVER_TIP}>
-            <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} onClick={() => setOpen(true)}>
-              开通租户
+          <>
+            <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} title={hint} onClick={() => setCreating(true)}>
+              开通企业
             </Button>
-          </Tooltip>
+            <RowActions items={[{ key: "backfill", label: "补建系统数据", disabled: !admin, hint, onClick: () => setBackfilling(true) }]} />
+          </>
         }
       />
       <ListToolbar>
-        <SearchInput placeholder="搜索名称或企业代码" value={typed} onChange={setTyped} />
-        <CountFilter<TenantState>
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "all", label: "全部", count: n("all") },
-            { value: "active", label: "正常", count: n("active") },
-            { value: "expiring", label: "到期", count: n("expiring") },
-            { value: "suspended", label: "已停用", count: n("suspended") },
-            { value: "closed", label: "已关闭", count: n("closed") },
-          ]}
+        <SearchInput placeholder="搜索企业名称、企业代码" value={typed} onChange={setTyped} />
+        <Select
+          allowClear
+          aria-label="状态"
+          placeholder="全部状态"
+          style={{ width: 130 }}
+          value={state === "all" ? undefined : state}
+          options={STATES}
+          onChange={(v?: TenantState) => setState(v ?? "all")}
         />
       </ListToolbar>
       <DataTable<Tenant>
-        error={q.error}
-        onRetry={() => void q.refetch()}
         rowKey="id"
         loading={q.isLoading}
+        error={q.error}
+        onRetry={() => void q.refetch()}
         dataSource={q.data?.data}
         pagination={pagination(q.data?.total)}
         onOpen={(t) => router.push(`/tenants/${t.id}`)}
-        empty="没有符合条件的租户"
+        empty={kw || state !== "all" ? "没有符合条件的企业" : "暂无企业"}
         columns={[
-          {
-            title: "租户",
-            render: (_, t) => (
-              <div className="ops-row" style={{ gap: 10 }}>
-                <TenantIcon tenant={t} />
-                <div>
-                  <b className="ops-nw">{t.name}</b>
-                  <div className="ops-sub ops-mono">{t.code}</div>
-                </div>
-              </div>
-            ),
-          },
-          {
-            title: "状态",
-            render: (_, t) => (
-              <div className="ops-row" style={{ gap: 4, flexWrap: "wrap" }}>
-                <TenantTags tenant={t} />
-              </div>
-            ),
-          },
-          {
-            title: "来源",
-            render: (_, t) =>
-              t.source === "SIGNUP" ? <Tag color="purple">自助注册</Tag> : <span className="ops-muted ops-nw">{t.source ? SOURCE_LABEL[t.source] : "—"}</span>,
-          },
-          { title: "人数 / 名额", render: (_, t) => <Seats tenant={t} /> },
-          { title: "到期", render: (_, t) => <Expiry tenant={t} /> },
-          { title: "开通时间", render: (_, t) => <span className="ops-muted ops-nw">{t.created_at.slice(0, 10)}</span> },
-          {
-            title: "",
-            width: 48,
-            align: "right",
-            render: (_, t) =>
-              t.status !== "closed" && (
-                <RowActions items={actions.items(t)} />
-              ),
-          },
+          { title: "企业", minWidth: 200, render: (_, t) => <NameCell name={t.name} sub={t.code} mono /> },
+          { title: "状态", width: 160, render: (_, t) => <TenantTags tenant={t} /> },
+          { title: "来源", width: 110, render: (_, t) => (t.source ? SOURCE_LABEL[t.source] : "—") },
+          { title: "人数 / 上限", width: 120, align: "right", render: (_, t) => seats(t) },
+          { title: "到期日期", width: 190, render: (_, t) => <Expiry tenant={t} /> },
+          { title: "开通日期", width: 120, render: (_, t) => day(t.created_at) },
+          { title: "操作", width: 100, render: (_, t) => <RowActions items={actions.items(t)} /> },
         ]}
       />
-      {open && <OpenTenant onClose={() => setOpen(false)} onOpened={(id) => router.push(`/tenants/${id}`)} />}
+      {creating && <OpenTenant onClose={() => setCreating(false)} onOpened={(id) => router.push(`/tenants/${id}`)} />}
+      {backfilling && <Backfill onClose={() => setBackfilling(false)} />}
       {actions.element}
     </>
-  );
-}
-
-interface OpenForm {
-  code: string;
-  name: string;
-  admin_account: string;
-  admin_name: string;
-  admin_email: string;
-  max_users?: number | null;
-  expires_on?: string;
-  apps: string[];
-}
-
-function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id: string) => void }) {
-  const qc = useQueryClient();
-  const [form] = Form.useForm<OpenForm>();
-  const { data: systems } = useSystems();
-  const capacity = withCapability(systems, "capacity");
-  const apps = useQuery({ queryKey: ["apps"], queryFn: () => uc.get("/apps") });
-  const defaults = useQuery({
-    queryKey: ["quota-defaults", capacity.map((s) => s.code)],
-    enabled: capacity.length > 0,
-    queryFn: async () =>
-      Object.fromEntries(await Promise.all(capacity.map(async (s) => [s.code, (await capacityOps(s.code).get("/quotas")).default] as const))),
-  });
-  const [custom, setCustom] = useState<Record<string, Quota>>({});
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<OpenResult | null>(null);
-  const setupItems = useSetupItems();
-  const [setup, setSetup] = useState<SetupSelection>({});
-  const optional = (apps.data ?? []).filter((a) => !a.is_builtin && a.code && a.status === "active");
-  const builtin = (apps.data ?? []).filter((a) => a.is_builtin);
-
-  async function submit(v: OpenForm) {
-    setBusy(true);
-    setError(null);
-    try {
-      const out = await api.post("/tenants", {
-        code: v.code,
-        name: v.name,
-        admin: { account: v.admin_account, name: v.admin_name, email: v.admin_email },
-        max_users: v.max_users || null,
-        expires_at: v.expires_on ? new Date(`${v.expires_on}T23:59:59`).toISOString() : null,
-        apps: v.apps ?? [],
-        quotas: quotasBody(custom),
-        setup,
-      });
-      setResult(out);
-      await qc.invalidateQueries({ queryKey: ["tenants"] });
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (result) {
-    const ucHome = (apps.data ?? []).find((a) => a.code === "usercenter")?.home_url ?? "/uc-ui";
-    const rows: [string, string][] = result.tenant
-      ? [
-          ["登录地址", `${window.location.origin}${ucHome.replace(/\/+$/, "")}/login`],
-          ["企业代码", result.tenant.code],
-          ["管理员账号", result.admin?.account ?? ""],
-          ...(result.temp_password ? ([["临时密码", result.temp_password]] as [string, string][]) : []),
-        ]
-      : [];
-    const done = () => (result.tenant ? onOpened(result.tenant.id) : onClose());
-    return (
-      <Modal
-        open
-        title={result.tenant ? "租户已开通" : "开通没完成"}
-        maskClosable={false}
-        onCancel={done}
-        footer={
-          result.tenant ? (
-            <>
-              <CopyAll rows={rows} />
-              <Button type="primary" onClick={done}>
-                我已交给企业管理员
-              </Button>
-            </>
-          ) : (
-            <Button onClick={onClose}>关闭</Button>
-          )
-        }
-      >
-        {result.tenant ? (
-          <>
-            <div className="ops-row" style={{ alignItems: "flex-start", gap: 8, marginBottom: 12, color: "var(--primary-text)" }}>
-              <Icon name="checkCircle" style={{ marginTop: 3 }} />
-              <span>用户中心已建好租户和首个管理员；各系统的创建和初始化在后台接着做，进度和每一项的结果在租户的「操作记录」里</span>
-            </div>
-            <OnceBox rows={rows} warn="临时密码只显示这一次，关掉就再也看不到。交给企业管理员，他第一次登录要改成自己的密码" />
-          </>
-        ) : (
-          <ErrorBox error={new Error(result.message ?? "用户中心没有建好租户，后台在重试")} />
-        )}
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal
-      open
-      title="开通租户"
-      width={720}
-      onCancel={onClose}
-      onOk={() => form.submit()}
-      okText="开通"
-      confirmLoading={busy}
-      maskClosable={false}
-      footer={(origin) => (
-        <div className="ops-row">
-          <span className="ops-sub ops-grow" style={{ textAlign: "left" }}>
-            开通依次在各系统里做；某一步失败会自动重试，不用重新开
-          </span>
-          {origin}
-        </div>
-      )}
-    >
-      <ErrorBox error={error} />
-      <Form<OpenForm> form={form} layout="vertical" requiredMark={false} initialValues={{ apps: [] }} onFinish={submit}>
-        <div className="ops-section">企业</div>
-        <div className="ops-cols-2">
-          <Form.Item
-            name="code"
-            label="企业代码"
-            extra="登录时输入；小写字母开头，2–32 位，建好不能改"
-            rules={[{ required: true, pattern: /^[a-z][a-z0-9-]{1,31}$/, message: "小写字母开头，小写字母、数字与 -" }]}
-          >
-            <Input placeholder="如 beichen" />
-          </Form.Item>
-          <Form.Item name="name" label="名称" rules={[{ required: true, message: "请输入名称" }]}>
-            <Input />
-          </Form.Item>
-        </div>
-        <div className="ops-section">
-          首个企业管理员<span className="ops-sub">开通后由他在用户中心建人、授权</span>
-        </div>
-        <div className="ops-cols-3">
-          <Form.Item name="admin_account" label="账号" rules={[{ required: true, message: "请输入账号" }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="admin_name" label="姓名" rules={[{ required: true, message: "请输入姓名" }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="admin_email" label="邮箱" rules={[{ required: true, type: "email", message: "请输入邮箱" }]}>
-            <Input />
-          </Form.Item>
-        </div>
-        <div className="ops-section">名额与到期</div>
-        <div className="ops-cols-2">
-          <Form.Item name="max_users" label="人员名额" extra="不填 = 不限">
-            <InputNumber min={1} style={{ width: "100%" }} placeholder="不限" />
-          </Form.Item>
-          <Form.Item name="expires_on" label="到期日" extra="不填 = 不到期；到期后这个企业的人登录不了、没有权限">
-            <Input type="date" />
-          </Form.Item>
-        </div>
-        <div className="ops-section">
-          开通的应用
-          <span className="ops-sub">
-            {builtin.length ? `${builtin.map((a) => a.name).join("、")}是产品自带的，所有企业都能用；` : ""}谁能用由企业管理员定
-          </span>
-        </div>
-        {optional.length ? (
-          <Form.Item name="apps">
-            <Checkbox.Group style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-              {optional.map((a) => (
-                <Checkbox key={a.code} value={a.code}>
-                  {a.icon ?? ""} {a.name}
-                </Checkbox>
-              ))}
-            </Checkbox.Group>
-          </Form.Item>
-        ) : (
-          <div className="ops-sub" style={{ marginBottom: 16 }}>
-            还没有接入别的应用
-          </div>
-        )}
-        <div className="ops-section">份额</div>
-        {capacity.map((s) => (
-          <QuotaEditor
-            key={s.code}
-            system={s}
-            defaults={defaults.data?.[s.code]}
-            value={custom[s.code]}
-            onChange={(q) =>
-              setCustom((c) => {
-                const next = { ...c };
-                if (q) next[s.code] = q;
-                else delete next[s.code];
-                return next;
-              })
-            }
-          />
-        ))}
-        <div className="ops-section" style={{ marginTop: 12 }}>
-          初始化<span className="ops-sub">新企业在各系统里准备好的东西；做不了的（比如没有可用的模型）跳过，不卡住开通</span>
-        </div>
-        <ErrorBox error={setupItems.error} />
-        {setupItems.data && (
-          <SetupSwitches items={setupItems.data.items} unavailable={setupItems.data.unavailable} value={setup} onChange={setSetup} />
-        )}
-      </Form>
-    </Modal>
   );
 }

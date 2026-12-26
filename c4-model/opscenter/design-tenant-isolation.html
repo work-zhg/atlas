@@ -72,9 +72,9 @@
       <tr><td>租户上下文</td><td>「这一次读写是替哪个租户做的」，放在协程的上下文里（contextvar）：一处设定，同一个请求或 run 里开的数据库会话、发的下游请求都看得到。</td><td>张三在网页上发消息：这个请求的上下文是星河科技；这条消息的 run 在后台跑时，上下文也是星河科技。</td></tr>
       <tr><td>自动过滤</td><td>数据访问层给每个涉及租户表的查询自动加「租户 = 当前上下文」，给新行自动填租户。业务代码不写租户条件。</td><td><code>SELECT … FROM agent</code> 实际执行的是 <code>… WHERE tenant_uuid = 星河科技</code>。</td></tr>
       <tr><td>系统范围</td><td>显式声明「这一次不过滤」，是唯一能跨租户的口子。只有两种用途：巡检取待办、运营接口。</td><td>兜底任务找出所有该续跑的 run 和它们的租户，再一条条进入各自的租户去跑。</td></tr>
-      <tr><td>运营中心</td><td>管平台本身的独立系统：开通、停用、关闭租户，运行环境，容量，系统参数，系统任务。运营人员是系统租户里的人，按模块授权（见运营中心设计）。</td><td>运营人员小周用系统租户的账号统一登录，在 Atlas 模块里给星河科技把份额从 20 调到 40。</td></tr>
-      <tr><td>运营接口</td><td>各业务系统专门开给运营中心的一组接口：挂在 <code>/ops/v1</code>，网关不转发，每个请求验运营中心的签名。地址和各系统要实现的类由运营接口库（中间件）统一定好。里面没有读租户内容的功能。</td><td>知识库的 <code>PUT /ops/v1/tenants/{id}</code>：开通时为新租户记下存储份额。</td></tr>
-      <tr><td>份额</td><td>一个租户最多同时占多少共用设施：同时运行的 run、同时存在的沙箱、存储。运营中心定，租户管理员在份额内再定每人上限。</td><td>星河科技同时最多 20 个 run，张三最多 3 个。</td></tr>
+      <tr><td>运营中心</td><td>管平台本身的独立系统：开通、停用、关闭租户，运行环境，容量，系统参数，系统任务。运营人员是系统租户里的人，按模块授权（见运营中心设计）。</td><td>运营人员小周用系统租户的账号统一登录，在 Atlas 模块里给星河科技把配额从 20 调到 40。</td></tr>
+      <tr><td>运营接口</td><td>各业务系统专门开给运营中心的一组接口：挂在 <code>/ops/v1</code>，网关不转发，每个请求验运营中心的签名。地址和各系统要实现的类由运营接口库（中间件）统一定好。里面没有读租户内容的功能。</td><td>知识库的 <code>PUT /ops/v1/tenants/{id}</code>：开通时为新租户记下存储配额。</td></tr>
+      <tr><td>配额</td><td>一个租户最多同时占多少共用设施：同时运行的 run、同时存在的沙箱、存储。运营中心定，租户管理员在配额内再定每人上限。</td><td>星河科技同时最多 20 个 run，张三最多 3 个。</td></tr>
     </tbody>
   </table>
 
@@ -156,7 +156,7 @@
     <text class="t-name" x="130" y="344">运营中心的调用</text>
     <rect class="cell" x="270" y="310" width="590" height="56"/>
     <text class="t-lab" x="286" y="334">不属于任何租户：只碰系统级的东西（模板、参数），</text>
-    <text class="t-lab" x="286" y="354">或者写明目标租户、只碰它的名字、状态、份额、用量</text>
+    <text class="t-lab" x="286" y="354">或者写明目标租户、只碰它的名字、状态、配额、用量</text>
     <rect class="band-b" x="900" y="310" width="320" height="56" rx="6"/>
     <text class="t-head" x="1060" y="334" text-anchor="middle" style="fill:#d9480f">系统范围（OPS）</text>
     <text class="t-sub" x="1060" y="354">只碰元数据</text>
@@ -175,7 +175,7 @@
     <rect class="node" x="300" y="70" width="340" height="40" rx="4"/>
     <text class="t-lab" x="316" y="95">租户与应用目录（只有用户中心）</text>
     <rect class="node" x="300" y="120" width="340" height="40" rx="4"/>
-    <text class="t-lab" x="316" y="145">容量：份额 · 用量（Atlas、知识库）</text>
+    <text class="t-lab" x="316" y="145">容量：配额 · 用量（Atlas、知识库）</text>
     <rect class="node" x="300" y="170" width="340" height="40" rx="4"/>
     <text class="t-lab" x="316" y="195">系统设置：系统参数 · 系统任务（每个系统）</text>
     <rect class="node" x="300" y="220" width="340" height="40" rx="4"/>
@@ -209,7 +209,7 @@
   <ul>
     <li><b>看不到是结构保证的，不是权限挡的。</b>契约里根本没有读租户内容的方法，就算运营人员的账号被盗、运营中心有漏洞，也只能做这几类事。</li>
     <li><b>运营权限不进业务系统。</b>运营人员是系统租户里的人，但业务系统里没有平台级的操作码，也没有「是不是系统租户」的判断：系统租户在那里就是个普通租户。能不能进运营中心、能运营哪些模块，只在用户中心授（见<a href="design-opscenter.html" target="_blank" rel="noopener">运营中心设计</a>）。原来的平台管理接口（沙箱模板、配置项、定时任务、租户管理、应用接入）都移成运营接口。</li>
-    <li><b>数据留在用它的系统里。</b>租户名单在用户中心，份额、沙箱模板、系统参数在 Atlas 等各自的系统里；运营中心只存运营审计和租户操作的进度。</li>
+    <li><b>数据留在用它的系统里。</b>租户名单在用户中心，配额、沙箱模板、系统参数在 Atlas 等各自的系统里；运营中心只存运营审计和租户操作的进度。</li>
     <li><b>业务系统不知道租户状态。</b>契约里没有停用、恢复：停用只在用户中心挡住，这个租户的人登录不了，各系统取角色权限、数据权限时一律拿到无权限。业务系统只管权限，不存、不问租户状态；到期也一样，由用户中心算作停用。</li>
   </ul>
 
@@ -222,7 +222,7 @@
     <path class="e" d="M170 78 H188" marker-end="url(#a)"/>
     <rect class="node" x="190" y="50" width="150" height="56" rx="4"/>
     <text class="t-name" x="265" y="74">② Atlas</text>
-    <text class="t-sub" x="265" y="94">创建（记份额）✓</text>
+    <text class="t-sub" x="265" y="94">创建（记配额）✓</text>
     <path class="e" d="M340 78 H358" marker-end="url(#a)"/>
     <rect class="node-hot" x="360" y="50" width="150" height="56" rx="4"/>
     <text class="t-name" x="435" y="74">③ 知识库</text>
@@ -249,25 +249,25 @@
     <g class="badge"><circle cx="190" cy="50" r="10"/><text x="190" y="54">2</text></g>
   </svg>
   <ol class="steps">
-    <li><span class="n">1</span>顺序固定：开通先在用户中心建租户，再按登记逐个调各系统的创建，让它们为这个租户准备自己要用的配置（份额、默认模型、通用助手等）；关闭反过来，各系统先删完自己的数据，最后才删用户中心里的租户。停用、恢复只是用户中心挡住或放开。同一个租户同一时间只能有一个进行中的操作，关闭只能对已停用的租户做。</li>
+    <li><span class="n">1</span>顺序固定：开通先在用户中心建租户，再按登记逐个调各系统的创建，让它们为这个租户准备自己要用的配置（配额、默认模型、通用助手等）；关闭反过来，各系统先删完自己的数据，最后才删用户中心里的租户。停用、恢复只是用户中心挡住或放开。同一个租户同一时间只能有一个进行中的操作，关闭只能对已停用的租户做。</li>
     <li><span class="n">2</span>业务系统怎么接入，由运营接口库（中间件）定好：创建、删除两个接口地址，和一个要实现的类 TenantLifecycle。新接入的系统只写「新租户要准备什么」「删租户时数据库之外还要删什么、表按什么顺序删」，登记到运营中心后，运营中心给已有租户补建一次。</li>
     <li><span class="n">3</span>失败不放弃：按退避一直重试，界面上标出卡住的步骤，修好后可以立即重做。各系统的创建、删除都能重做（再建一次结果一样，删除每次删剩下的），超时后重做不会出错。删除是分批的：对方说「还有剩」，这一步就马上再做一次。</li>
   </ol>
 
-  <h2>原理 5　份额：运营中心管总量，按租户分</h2>
-  <p>共用设施分三层管。准入点在 Atlas 自己：认领 run、登记新沙箱时，在同一个事务里先锁住这个租户的份额行，再数用量、再判，所以精确不超：</p>
-  <svg width="1240" viewBox="0 0 1240 230" role="img" aria-label="份额三层">
+  <h2>原理 5　配额：运营中心管总量，按租户分</h2>
+  <p>共用设施分三层管。准入点在 Atlas 自己：认领 run、登记新沙箱时，在同一个事务里先锁住这个租户的配额行，再数用量、再判，所以精确不超：</p>
+  <svg width="1240" viewBox="0 0 1240 230" role="img" aria-label="配额三层">
     <rect class="band-a" x="20" y="20" width="760" height="50" rx="6"/>
     <text class="t-head" x="36" y="50">总容量：部署的执行能力（各实例的并发槽位之和）、集群资源</text>
     <rect class="node" x="20" y="90" width="500" height="50" rx="4"/>
-    <text class="t-name" x="270" y="120">租户份额：星河科技同时 20 个 run（运营中心定）</text>
+    <text class="t-name" x="270" y="120">租户配额：星河科技同时 20 个 run（运营中心定）</text>
     <rect class="node" x="20" y="160" width="300" height="50" rx="4"/>
     <text class="t-name" x="170" y="190">每人上限：张三 3 个（租户管理员定）</text>
-    <text class="t-lab" x="810" y="50">份额加起来可以超过总容量；总量满了大家按先来后到排队</text>
+    <text class="t-lab" x="810" y="50">配额加起来可以超过总容量；总量满了大家按先来后到排队</text>
     <text class="t-lab" x="550" y="112">星河科技满了：只有星河科技的 run 排队，</text>
     <text class="t-lab" x="550" y="132">别的租户照常；沙箱提示已满、上传拒绝</text>
-    <text class="t-lab" x="350" y="182">张三满了：张三的下一个 run 排队；高于份额时按份额算</text>
-    <text class="t-key" x="350" y="202">模型用量不设份额：模型走租户自己的供应商账号</text>
+    <text class="t-lab" x="350" y="182">张三满了：张三的下一个 run 排队；高于配额时按配额算</text>
+    <text class="t-key" x="350" y="202">模型用量不设配额：模型走租户自己的供应商账号</text>
   </svg>
 
   <h2>设计决策</h2>
@@ -278,11 +278,11 @@
       <tr><td>系统范围必须给原因，只有「巡检取待办」「运营接口」两种</td><td>系统范围就是不过滤，是唯一跨租户的口子；收成两个有名字的用途，评审时一眼看出哪里在跨租户。</td><td><a href="../infra-platform/code-tenancy.html" target="_blank" rel="noopener">租户隔离库</a></td></tr>
       <tr><td>没有平台租户；平台的事归独立的运营中心；运营人员是系统租户里的人，按模块授权</td><td>系统租户只在用户中心和运营中心被认出来，在业务系统里就是普通租户，各系统不用写特殊判断；运营人员和其他系统一样统一登录，不用另一套账号。</td><td><a href="design-opscenter.html" target="_blank" rel="noopener">运营中心设计</a>、<a href="code-access.html" target="_blank" rel="noopener">权限与审计</a></td></tr>
       <tr><td>运营中心只经运营接口做事，契约里没有读租户内容的方法；每个系统一把运营密钥，请求签名</td><td>看不到靠结构保证；运营接口能跨租户、能删数据，内部服务之间凭请求头互信那一套不够用。签名防重放，一把密钥泄露只影响一个系统。</td><td><a href="code-gateway.html" target="_blank" rel="noopener">系统接入</a>、<a href="../infra-platform/code-opsapi.html" target="_blank" rel="noopener">运营接口库</a></td></tr>
-      <tr><td>数据留在用它的系统里，运营中心只存审计和操作进度</td><td>执行规则的是各业务系统自己（派发 run 查份额、建沙箱读模板）；存两份就要对账。</td><td><a href="container.html" target="_blank" rel="noopener">运营中心容器图</a></td></tr>
+      <tr><td>数据留在用它的系统里，运营中心只存审计和操作进度</td><td>执行规则的是各业务系统自己（派发 run 查配额、建沙箱读模板）；存两份就要对账。</td><td><a href="container.html" target="_blank" rel="noopener">运营中心容器图</a></td></tr>
       <tr><td>租户操作拆成步骤、存进度、后台推进；失败一直重试，不放弃</td><td>关闭要删的数据可能很多、任何一步都可能超时；半开通、半删除的租户比失败更糟，修好对方后自动接着做。</td><td><a href="code-tenants.html" target="_blank" rel="noopener">租户</a></td></tr>
       <tr><td>业务系统不知道租户状态，只认角色权限和数据权限；停用、恢复只改用户中心</td><td>租户归用户中心管。各系统存一份就要同步，停用还得逐个系统通知，哪个没通知到就不一致；停用、到期、删除后用户中心对这个租户的人返回无权限，一处生效。代价是在跑的后台工作不会被立即叫停，它们再取权限时失败。</td><td><a href="code-tenants.html" target="_blank" rel="noopener">租户</a></td></tr>
       <tr><td>租户接入由运营接口库规定：两个接口地址、一个要实现的类（创建、删除）</td><td>新接入一个存租户数据的系统，要做什么一目了然；地址、签名、租户上下文、分批删行都在库里，各系统不会各写一套。创建、删除都能重做，不用按幂等键去重。</td><td><a href="../infra-platform/code-opsapi.html" target="_blank" rel="noopener">运营接口库</a>、<a href="code-gateway.html" target="_blank" rel="noopener">系统接入</a></td></tr>
-      <tr><td>份额存在 Atlas；run 和沙箱在认领的事务里锁租户行，精确不超；满了 run 排队</td><td>先数再建在并发时是软上限；锁一行让同一租户的认领串行，不同租户互不影响。run 已经提交，排队等空位最符合预期。</td><td><a href="../agent/code-capacity.html" target="_blank" rel="noopener">容量</a></td></tr>
+      <tr><td>配额存在 Atlas；run 和沙箱在认领的事务里锁租户行，精确不超；满了 run 排队</td><td>先数再建在并发时是软上限；锁一行让同一租户的认领串行，不同租户互不影响。run 已经提交，排队等空位最符合预期。</td><td><a href="../agent/code-capacity.html" target="_blank" rel="noopener">容量</a></td></tr>
       <tr><td>运行期参数分系统参数和租户设置；租户由调用方显式传入</td><td>影响所有租户的归运营中心，只影响一个租户的归租户管理员；租户设置没改过就跟着运营中心定的系统值走。</td><td><a href="../infra-platform/code-appconfig.html" target="_blank" rel="noopener">应用配置库</a>、<a href="../agent/code-tenant-settings.html" target="_blank" rel="noopener">租户设置</a></td></tr>
       <tr><td>模型属于租户：系统功能的模型按租户绑定，能力表按供应商模型名查、随版本发布</td><td>没有平台提供的模型；租户可以随便给模型起名，按租户起的名字查能力迟早查错。</td><td><a href="../agent/code-model-access.html" target="_blank" rel="noopener">模型接入</a></td></tr>
     </tbody>
@@ -297,7 +297,7 @@
       <tr><td><a href="system-context.html" target="_blank" rel="noopener">运营中心 · 系统上下文</a></td><td>运营人员用运营中心；运营中心连用户中心、Agent 平台和五个同级服务，每条线写了能做什么。</td></tr>
       <tr><td><a href="container.html" target="_blank" rel="noopener">运营中心 · 容器</a></td><td>运营控制台、运营服务、运营库；所有对外调用都是运营接口（签名）。</td></tr>
       <tr><td><a href="component-server.html" target="_blank" rel="noopener">运营服务 · 组件</a></td><td>五个组件：权限与审计、租户、应用目录、系统模块、系统接入；只有系统接入调各系统的运营接口。</td></tr>
-      <tr><td><a href="../agent/system-context.html" target="_blank" rel="noopener">Agent 平台 · 系统上下文</a>、<a href="../agent/container.html" target="_blank" rel="noopener">容器</a></td><td>多了运营中心：经 Agent 服务的运营接口管运行环境、份额、租户的挂起和删除。</td></tr>
+      <tr><td><a href="../agent/system-context.html" target="_blank" rel="noopener">Agent 平台 · 系统上下文</a>、<a href="../agent/container.html" target="_blank" rel="noopener">容器</a></td><td>多了运营中心：经 Agent 服务的运营接口管运行环境、配额、租户的挂起和删除。</td></tr>
     </tbody>
   </table>
   <h3>时序图</h3>
@@ -305,7 +305,7 @@
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="../agent/dynamic/dynamic-tenant-context.html" target="_blank" rel="noopener">一次请求和一个 run 怎么带上租户</a></td><td>原理 1、2 的完整交互：网关写租户、用户中心核对（第 4 步）、自动过滤（第 8 步）、run 按会话的租户进入（第 10 步）、调知识库带上租户（第 12 步）。</td></tr>
-      <tr><td><a href="../agent/dynamic/dynamic-tenant-quota.html" target="_blank" rel="noopener">run 按租户份额排队</a></td><td>原理 5：认领事务里锁份额行、数在跑的 run；满了排队并推「排队中」；空出位置后兜底任务接走。</td></tr>
+      <tr><td><a href="../agent/dynamic/dynamic-tenant-quota.html" target="_blank" rel="noopener">run 按租户配额排队</a></td><td>原理 5：认领事务里锁配额行、数在跑的 run；满了排队并推「排队中」；空出位置后兜底任务接走。</td></tr>
       <tr><td><a href="dynamic/dynamic-operator-access.html" target="_blank" rel="noopener">运营人员登录并运营一个模块</a></td><td>统一登录、授权快照、各模块级别、按模块判权限，再经运营接口改 MCP 网关的参数。</td></tr>
       <tr><td><a href="dynamic/dynamic-tenant-open.html" target="_blank" rel="noopener">开通租户</a></td><td>第一步在接口里同步跑、临时密码只出现一次；之后按登记逐个调各系统的创建，知识库超时后退避再建一次。</td></tr>
       <tr><td><a href="dynamic/dynamic-tenant-suspend.html" target="_blank" rel="noopener">停用租户</a></td><td>只有一步：用户中心挡住；之后这个租户的人取权限一律无权限，业务系统不收通知。</td></tr>
@@ -322,7 +322,7 @@
       <tr><td><a href="code-tenants.html" target="_blank" rel="noopener">运营中心 · 租户</a></td><td>原理 4 的实现：TenantOperation 和步骤、顺序规则、后台推进与退避、给新系统补建；两张表。</td></tr>
       <tr><td><a href="code-gateway.html" target="_blank" rel="noopener">运营中心 · 系统接入</a></td><td>原理 3 的契约：五组接口（租户生命周期只有创建、删除）、系统登记与能力、签名、OperatorStamp、两类错误。</td></tr>
       <tr><td><a href="code-access.html" target="_blank" rel="noopener">运营中心 · 权限与审计</a></td><td>运营人员怎么解析、按模块判权限、同步自己的应用目录、只追加的运营审计；一张表。</td></tr>
-      <tr><td><a href="../agent/code-capacity.html" target="_blank" rel="noopener">Atlas · 容量</a></td><td>原理 5 的实现：租户份额、每人上限、三个准入点、用量怎么数；两张表。</td></tr>
+      <tr><td><a href="../agent/code-capacity.html" target="_blank" rel="noopener">Atlas · 容量</a></td><td>原理 5 的实现：租户配额、每人上限、三个准入点、用量怎么数；两张表。</td></tr>
       <tr><td><a href="../agent/code-ops.html" target="_blank" rel="noopener">Atlas · 运营接口</a></td><td>Atlas 挂起、恢复时 run、沙箱、设备怎么处理；删除外部资源的顺序；容量和沙箱模板两组契约的实现。</td></tr>
       <tr><td><a href="../agent/code-tenant-settings.html" target="_blank" rel="noopener">Atlas · 租户设置</a></td><td>原来的平台管理：租户指令、默认智能体、每人上限，改要租户级操作码 settings:manage。</td></tr>
       <tr><td><a href="../agent/code-model-access.html" target="_blank" rel="noopener">Atlas · 模型接入</a></td><td>系统功能的模型按租户绑定；能力表按供应商模型名查。</td></tr>

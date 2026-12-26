@@ -98,7 +98,7 @@ export default function EditDashboardPage() {
 
   if (isLoading || (board && !draft)) return <Spin style={{ display: "block", marginTop: 120 }} />;
   if (error || !board || !draft || !view) return <Result status="404" title="看板不存在" subTitle={errorText(error)} />;
-  if (!board.editable) return <Result status="403" title="没有编辑权限" />;
+  if (!board.editable) return <Result status="403" title="无编辑权限" />;
 
   const save = async (): Promise<Dashboard | null> => {
     setSaving(true);
@@ -139,7 +139,7 @@ export default function EditDashboardPage() {
       return asDashboard(saved);
     } catch (e) {
       if (e instanceof ApiError && e.code === "VERSION_CONFLICT") {
-        message.error("这个看板刚被别人改过：刷新后再改（你这次的改动没存上）");
+        message.error("看板已被其他人修改，请刷新后重试");
       } else message.error(errorText(e));
       return null;
     } finally {
@@ -279,9 +279,9 @@ export default function EditDashboardPage() {
                   trigger={["click"]}
                   menu={{
                     items: [
-                      { key: "time:month", label: "时间（按月的数据）" },
-                      { key: "time:day", label: "时间（按日的数据）" },
-                      ...(hasLive ? [{ key: "time:minute", label: "时间（到分钟，指标库的数据）" }] : []),
+                      { key: "time:month", label: "时间（按月）" },
+                      { key: "time:day", label: "时间（按日）" },
+                      ...(hasLive ? [{ key: "time:minute", label: "时间（按分钟）" }] : []),
                       ...(allFields.length ? [{ type: "divider" as const }] : []),
                       ...allFields.map((f) => ({ key: `dimension:${f.code}`, label: `${f.label}（${f.code}）` })),
                     ],
@@ -317,7 +317,7 @@ export default function EditDashboardPage() {
                     <span
                       className="rp-drag"
                       draggable
-                      title="拖动换位置"
+                      title="拖动调整位置"
                       onDragStart={(e) => {
                         setDragId(c.chart_uuid);
                         e.dataTransfer.effectAllowed = "move";
@@ -335,7 +335,7 @@ export default function EditDashboardPage() {
                       <Tooltip title="编辑图表">
                         <Button size="small" type="text" icon={<Icon name="pencil" size={13} />} onClick={() => void goEditor(c.chart_uuid)} />
                       </Tooltip>
-                      <Tooltip title="从看板删掉">
+                      <Tooltip title="移除">
                         <Button
                           size="small"
                           type="text"
@@ -364,7 +364,7 @@ export default function EditDashboardPage() {
                       setOverId(null);
                     }}
                   />
-                  <span className="rp-resize" title="拖动调宽度和高度" onPointerDown={(e) => startResize(e, c)} style={{ zIndex: 2 }} />
+                  <span className="rp-resize" title="拖动调整大小" onPointerDown={(e) => startResize(e, c)} style={{ zIndex: 2 }} />
                 </ChartCard>
               ))}
               <button
@@ -374,7 +374,7 @@ export default function EditDashboardPage() {
                 onClick={() => void goEditor("new")}
               >
                 <Icon name="plus" size={18} />
-                <div>加一张图</div>
+                <div>添加图表</div>
               </button>
             </div>
           </div>
@@ -569,7 +569,7 @@ function FilterProps({
             <span className="k">粒度</span>
             <Seg
               value={grain}
-              options={[["month", "按月"], ["day", "按日"], ["minute", "到分钟"]]}
+              options={[["month", "按月"], ["day", "按日"], ["minute", "按分钟"]]}
               onChange={(v) => setProps({ grain: v, default: DEFAULT_RANGE[v], presets: undefined })}
             />
             <span className="k">常用范围</span>
@@ -594,7 +594,7 @@ function FilterProps({
               size="small"
               mode="multiple"
               allowClear
-              placeholder="全部取值"
+              placeholder="全部"
               value={p.options ?? []}
               onChange={(v) => setProps({ options: v.length ? v : undefined })}
               options={options.map((v) => ({ value: v, label: v }))}

@@ -188,7 +188,7 @@ class CapacityOut(TypedDict):
 
 @router.get("/capacity")
 async def capacity(_p: PrincipalDep, s: SessionDep, rt: RuntimeDep) -> CapacityOut:
-    """本租户知识库文件的存储份额和用量（只有数字；租户设置页展示）。quota_bytes null = 不限。"""
+    """本租户知识库文件的存储配额和用量（只有数字；租户设置页展示）。quota_bytes null = 不限。"""
     u = await rt.storage_capacity.usage(s)
     return {"quota_bytes": u.quota_bytes, "used_bytes": u.used_bytes, "is_default": u.is_default}
 

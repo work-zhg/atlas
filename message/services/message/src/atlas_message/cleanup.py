@@ -51,7 +51,7 @@ class CleanupJob(Job):
                     "不知道到没到",
                     update(Send)
                     .where(Send.status == SendStatus.SENDING.value, Send.next_try_at < now)
-                    .values(status=SendStatus.UNKNOWN.value, error="发到一半时进程停了"),
+                    .values(status=SendStatus.UNKNOWN.value, error="发送过程中服务中断"),
                 )
                 await run(
                     "没验证过期",

@@ -1,75 +1,31 @@
 "use client";
 
-import { DataTable, errorText, Icon, PageHead, RowActions } from "@atlas/ui";
+import { day, NO_WRITE, useAccess } from "@atlas/ops-ui";
+import { DataTable, ErrorBox, FormDrawer, Icon, NameCell, PageHead, RowActions } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Empty, Form, Input, Modal, Switch, Tag, Tooltip } from "antd";
+import { App, Button, Form, Input, Select, Switch, Tag } from "antd";
 import { useState } from "react";
 
-import { dateTime, OBSERVER_TIP, useAccess, useSystems, withCapability } from "@atlas/ops-ui";
-
-import { memoryOps } from "@/lib/api";
+import { memory, SYSTEM } from "@/lib/api";
 import type { MemoryScope } from "@/lib/types";
 
+const KEY = ["scopes"];
+
 export default function ScopesPage() {
-  const { data: systems } = useSystems();
-  const memory = withCapability(systems, "memory_scopes")[0];
-  if (systems && !memory)
-    return (
-      <>
-        <PageHead title="记忆作用域" />
-        <Empty description="没有登记记忆服务" />
-      </>
-    );
-  return memory ? <Scopes code={memory.code} /> : null;
-}
-
-function Scopes({ code }: { code: string }) {
-  const ops = memoryOps(code);
-  const qc = useQueryClient();
-  const { message } = App.useApp();
   const acc = useAccess();
-  const admin = acc.write(acc.moduleOf(code));
-  const key = ["scopes", code];
-  const q = useQuery({ queryKey: key, queryFn: () => ops.get("/scopes") });
+  const admin = acc.write(acc.moduleOf(SYSTEM));
+  const hint = admin ? undefined : NO_WRITE;
+  const q = useQuery({ queryKey: KEY, queryFn: () => memory.get("/scopes") });
   const [edit, setEdit] = useState<MemoryScope | "new" | null>(null);
-  const [form] = Form.useForm();
-
-  async function submit(v: { code: string; description?: string; key_fields?: string; check_permission?: boolean; data_code?: string }) {
-    try {
-      if (edit === "new") {
-        await ops.post("/scopes", {
-          code: v.code,
-          description: v.description ?? "",
-          key_fields: (v.key_fields ?? "").split(/[,，\s]+/).filter(Boolean),
-          check_permission: !!v.check_permission,
-          data_code: v.data_code || null,
-        });
-      } else if (edit) {
-        await ops.patch(`/scopes/${edit.code}`, {
-          description: v.description,
-          check_permission: v.check_permission,
-          data_code: v.data_code || null,
-        });
-      }
-      message.success("已保存");
-      setEdit(null);
-      await qc.invalidateQueries({ queryKey: key });
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  }
 
   return (
     <>
       <PageHead
         title="记忆作用域"
-        sub="记忆按作用域分开存：一个作用域由哪几个字段确定一份记忆，读写时要不要按数据权限校验。产品自带的定义，所有企业共用"
         extra={
-          <Tooltip title={admin ? undefined : OBSERVER_TIP}>
-            <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} onClick={() => setEdit("new")}>
-              新建作用域
-            </Button>
-          </Tooltip>
+          <Button type="primary" icon={<Icon name="plus" />} disabled={!admin} title={hint} onClick={() => setEdit("new")}>
+            新建作用域
+          </Button>
         }
       />
       <DataTable<MemoryScope>
@@ -77,67 +33,101 @@ function Scopes({ code }: { code: string }) {
         onRetry={() => void q.refetch()}
         rowKey="code"
         loading={q.isLoading}
-        dataSource={q.data?.data ?? []}
+        dataSource={q.data?.data}
+        empty="暂无作用域"
+        onOpen={setEdit}
         columns={[
-          { title: "编码", dataIndex: "code", render: (v: string) => <b className="ops-mono">{v}</b> },
-          { title: "说明", dataIndex: "description", render: (v: string) => v || <span className="ops-muted">—</span> },
+          { title: "作用域", minWidth: 220, render: (_, s) => <NameCell name={s.description || s.code} sub={s.description ? s.code : undefined} mono /> },
           {
-            title: "关联主键",
-            dataIndex: "key_fields",
-            render: (v: string[]) => (
-              <span className="ops-row" style={{ gap: 4, flexWrap: "wrap" }}>
-                {v.map((f, i) => (
-                  <span key={f} className="ops-row" style={{ gap: 4 }}>
-                    {i > 0 && <span className="ops-muted">+</span>}
-                    <Tag className="ops-mono">{f}</Tag>
-                  </span>
+            title: "隔离维度",
+            minWidth: 180,
+            render: (_, s) => (
+              <span className="ops-tags">
+                {s.key_fields.map((f) => (
+                  <Tag key={f} className="ops-mono">
+                    {f}
+                  </Tag>
                 ))}
               </span>
             ),
           },
+          { title: "数据权限校验", width: 220, render: (_, s) => (s.check_permission ? s.data_code || "已开启" : "未开启") },
+          { title: "更新日期", width: 130, render: (_, s) => day(s.updated_at) },
           {
-            title: "数据权限",
-            render: (_, s) => (s.check_permission ? <Tag color="processing">校验 · {s.data_code}</Tag> : <Tag>不校验</Tag>),
-          },
-          { title: "更新时间", dataIndex: "updated_at", render: (v: string) => <span className="ops-muted">{dateTime(v)}</span> },
-          {
-            title: "",
-            align: "right",
-            render: (_, s) => (
-              <RowActions items={[{ key: "edit", label: "编辑", primary: true, disabled: !admin, hint: admin ? undefined : OBSERVER_TIP, onClick: () => setEdit(s) }]} />
-            ),
+            title: "操作",
+            width: 80,
+            render: (_, s) => <RowActions items={[{ key: "edit", label: admin ? "编辑" : "查看", primary: true, onClick: () => setEdit(s) }]} />,
           },
         ]}
       />
-      {edit && (
-        <Modal open title={edit === "new" ? "新建作用域" : `编辑 ${edit.code}`} okText="保存" onCancel={() => setEdit(null)} onOk={() => form.submit()}>
-          <Form
-            form={form}
-            layout="vertical"
-            requiredMark={false}
-            initialValues={edit === "new" ? { check_permission: false } : { ...edit, key_fields: edit.key_fields.join(", ") }}
-            onFinish={submit}
-          >
-            <div className="ops-cols-2">
-              <Form.Item name="code" label="编码" rules={[{ required: true, message: "请输入编码" }]}>
-                <Input className="ops-mono" disabled={edit !== "new"} placeholder="如 user_project" />
-              </Form.Item>
-              <Form.Item name="description" label="说明">
-                <Input />
-              </Form.Item>
-            </div>
-            <Form.Item name="key_fields" label="关联主键（有序，逗号分隔）" extra="由哪几个字段确定一份记忆；建好后不能改" rules={[{ required: true, message: "请填写关联主键" }]}>
-              <Input className="ops-mono" disabled={edit !== "new"} placeholder="uid, project" />
-            </Form.Item>
-            <Form.Item name="check_permission" label="读写时校验数据权限" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item name="data_code" label="数据编码" extra="不填按编码生成（user_project → MemoryUserProject）；要在「应用目录 › 记忆服务」里录入">
-              <Input className="ops-mono" />
-            </Form.Item>
-          </Form>
-        </Modal>
-      )}
+      {edit && <ScopeDrawer scope={edit === "new" ? null : edit} admin={admin} onClose={() => setEdit(null)} />}
     </>
+  );
+}
+
+interface ScopeForm {
+  code: string;
+  description?: string;
+  key_fields: string[];
+  check_permission: boolean;
+  data_code?: string | null;
+}
+
+function ScopeDrawer({ scope, admin, onClose }: { scope: MemoryScope | null; admin: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const [form] = Form.useForm<ScopeForm>();
+  const checking = Form.useWatch("check_permission", form) ?? scope?.check_permission;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(v: ScopeForm) {
+    const body = { description: v.description ?? "", check_permission: v.check_permission, data_code: v.data_code || null };
+    setBusy(true);
+    try {
+      if (scope) await memory.patch(`/scopes/${scope.code}`, body);
+      else await memory.post("/scopes", { ...body, code: v.code, key_fields: v.key_fields });
+      await qc.invalidateQueries({ queryKey: KEY });
+      message.success("已保存");
+      onClose();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <FormDrawer
+      title={scope ? "编辑作用域" : "新建作用域"}
+      busy={busy}
+      disabled={!admin}
+      hint={admin ? undefined : NO_WRITE}
+      onClose={onClose}
+      onSubmit={() => form.submit()}
+    >
+      <ErrorBox error={error} />
+      <Form form={form} layout="vertical" disabled={!admin} initialValues={scope ?? { check_permission: false, key_fields: [] }} onFinish={(v) => void submit(v)}>
+        <div className="ops-cols-2">
+          <Form.Item name="description" label="名称">
+            <Input />
+          </Form.Item>
+          <Form.Item name="code" label="编码" rules={[{ required: true, message: "请输入编码" }]}>
+            <Input className="ops-mono" disabled={!admin || !!scope} placeholder="例如：user_project" />
+          </Form.Item>
+        </div>
+        <Form.Item name="key_fields" label="隔离维度" tooltip="创建后不可修改" rules={[{ required: true, message: "请输入隔离维度" }]}>
+          <Select mode="tags" open={false} suffixIcon={null} disabled={!admin || !!scope} tokenSeparators={[",", "，", " "]} placeholder="例如：uid，输入后按回车添加" />
+        </Form.Item>
+        <Form.Item name="check_permission" label="校验数据权限" valuePropName="checked">
+          <Switch />
+        </Form.Item>
+        {checking && (
+          <Form.Item name="data_code" label="数据编码" tooltip="留空时按作用域编码自动生成">
+            <Input className="ops-mono" placeholder="自动生成" />
+          </Form.Item>
+        )}
+      </Form>
+    </FormDrawer>
   );
 }

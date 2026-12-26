@@ -58,6 +58,7 @@ class _Batch:
 class Told:
     delivery: Delivery
     status: MessageStatus
+    error: str | None
 
 
 class FailureBoard(Collector):
@@ -72,7 +73,7 @@ class FailureBoard(Collector):
 
     def collect(self) -> Iterable[Metric]:
         family = GaugeMetricFamily(
-            "notify_consecutive_failures", "一个通知渠道连着几次没发出去", labels=["channel"]
+            "notify_consecutive_failures", "通知渠道连续发送失败次数", labels=["channel"]
         )
         for name, count in self._failures.items():
             family.add_metric([name], count)
@@ -361,13 +362,13 @@ class NotifyService:
     async def told(self, alert_uuids: Sequence[UUID]) -> dict[UUID, list[Told]]:
         async with self._sessions() as s:
             rows = await s.execute(
-                select(Delivery, Outgoing.status)
+                select(Delivery, Outgoing.status, Outgoing.error)
                 .outerjoin(Outgoing, Outgoing.message_uuid == Delivery.message_uuid)
                 .where(Delivery.alert_uuid.in_(alert_uuids))
                 .order_by(Delivery.id)
             )
             found: dict[UUID, list[Told]] = {}
-            for delivery, status in rows:
-                one = Told(delivery, MessageStatus(status or MessageStatus.SENT))
+            for delivery, status, error in rows:
+                one = Told(delivery, MessageStatus(status or MessageStatus.SENT), error)
                 found.setdefault(delivery.alert_uuid, []).append(one)
             return found

@@ -15,7 +15,7 @@
 # 日志的格式：json 一件事一行，给采集器收；text 给人看；auto 输出到终端用 text，否则用 json
 # log_format: "auto"
 
-# 元数据库：分析库连接、数据集、看板。分析库里的业务数据不复制进来
+# 元数据库：数据源连接、数据集、看板。数据源里的业务数据不复制进来
 # 【必填】
 database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_report"
 
@@ -28,7 +28,7 @@ redis_url: "redis://localhost:6380/0"
 
 # cors_origins: []
 
-# 平台自己的网段（集群 Pod / Service 网段、节点地址）：分析库地址落在里面一律拒绝。
+# 平台自己的网段（集群 Pod / Service 网段、节点地址）：数据源地址落在里面一律拒绝。
 # 部署时注入（deploy/local/apply.sh 从集群探测），不在代码里猜常见网段；
 # 系统参数 conn.allowed_networks 可开例外。★ 防 SSRF 的安全边界，所以是部署配置
 # platform_networks: []
@@ -49,6 +49,6 @@ redis_url: "redis://localhost:6380/0"
 # 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
 # ops_api_key:
 
-# 平台里能给企业登记分析库连接的系统，每个一把签名密钥（JSON：{"dataplatform": "…"}）。
+# 平台里能给企业登记数据源连接的系统，每个一把签名密钥（JSON：{"dataplatform": "…"}）。
 # 这把密钥只能登记和撤销自己名下的连接（api/provided.py），进不了别的运营接口。空 = 没启用
 # provider_keys: {}

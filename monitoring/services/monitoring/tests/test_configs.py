@@ -67,7 +67,7 @@ def test_routes() -> None:
 def test_what_changed() -> None:
     old = definition()
     assert changes(None, old) == "新建"
-    assert changes(old, old) == "没有改动"
+    assert changes(old, old) == "无变更"
     new = definition(
         every_minutes=15,
         rules=[
@@ -76,7 +76,7 @@ def test_what_changed() -> None:
         ],
     )
     said = changes(old, new)
-    for part in ("5 分钟 → 15 分钟", "→ model_cost > 9000", "持续 0 分钟 → 3 分钟", "新增规则"):
+    for part in ("5 分钟 → 15 分钟", "→ model_cost > 9000", "持续 0 分钟 → 3 分钟", "新增条件"):
         assert part in said
 
 
@@ -121,7 +121,7 @@ async def test_preview_shows_who_would_get_what(world: World) -> None:
 async def test_preview_works_before_everything_is_filled_in(world: World) -> None:
     found = await world.m.configs.preview(definition(dimensions=[], rules=[], values=[]), [])
     assert [c.name for c in found.result.columns] == world.analytics.names
-    assert "这些列还没说明" in found.problems[-1].message
+    assert "未设置为分组字段或数值字段" in found.problems[-1].message
 
 
 async def test_preview_of_promql(world: World) -> None:

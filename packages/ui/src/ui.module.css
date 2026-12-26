@@ -122,6 +122,23 @@
   text-align: center;
 }
 
+.name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nameSub {
+  color: var(--fg-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
 .actions {
   display: inline-flex;
   align-items: center;

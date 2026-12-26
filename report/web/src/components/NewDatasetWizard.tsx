@@ -147,19 +147,19 @@ export function NewDatasetWizard({
   return (
     <Modal title="新建数据集" open={open} onCancel={onClose} width={760} footer={foot} destroyOnHidden>
       {!prom && (
-        <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "名称和权限" }]} style={{ marginBottom: 16 }} />
+        <Steps size="small" current={step} items={[{ title: "选择表" }, { title: "字段和指标" }, { title: "基本信息" }]} style={{ marginBottom: 16 }} />
       )}
       {step === 0 &&
         (isLoadingError ? (
           <ErrorBox error={connsError} onRetry={() => void refetchConns()} />
         ) : conns.length === 0 ? (
-          <Empty description="还没有分析库" />
+          <Empty description="暂无数据源" />
         ) : (
           <>
             <div className="rp-row" style={{ marginBottom: prom ? 16 : 10 }}>
               <Select
                 style={{ width: 260 }}
-                aria-label="分析库"
+                aria-label="数据源"
                 value={conn}
                 onChange={(v) => {
                   setConn(v);
@@ -192,7 +192,7 @@ export function NewDatasetWizard({
                         </span>
                         <div className="rp-xs rp-muted">
                           {t.rows != null && <>约 {t.rows.toLocaleString()} 行</>}
-                          {t.datasets.length > 0 && <> · 已建：{t.datasets.join("、")}</>}
+                          {t.datasets.length > 0 && <> · 已建数据集：{t.datasets.join("、")}</>}
                         </div>
                       </div>
                     </div>
@@ -242,16 +242,15 @@ export function NewDatasetWizard({
             />
           )}
           {cols && !hasTime && (
-            <Alert style={{ marginTop: 10 }} type="warning" showIcon message="没有日期字段，时间筛选不会生效" />
+            <Alert style={{ marginTop: 10 }} type="warning" showIcon message="没有日期字段，看板的时间筛选不生效" />
           )}
           {cols && hasTime && (
             <div className="rp-row" style={{ marginTop: 12 }}>
-              <span className="rp-sm">这张表是</span>
+              <span className="rp-sm">时间粒度</span>
               <Radio.Group value={grain} onChange={(e) => setGrain(e.target.value)}>
-                <Radio value="month">按月的</Radio>
-                <Radio value="day">按日的</Radio>
+                <Radio value="month">按月</Radio>
+                <Radio value="day">按日</Radio>
               </Radio.Group>
-              {needGrain && <span className="rp-xs rp-muted">从表名看不出来，选一个再下一步：选错了图表会按错的粒度汇总</span>}
             </div>
           )}
         </>
@@ -262,7 +261,7 @@ export function NewDatasetWizard({
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
           <span className="rp-sm" style={{ paddingTop: 5 }}>描述</span>
           <Input.TextArea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="可选" maxLength={1000} />
-          <span className="rp-sm" style={{ paddingTop: 5 }}>权限</span>
+          <span className="rp-sm" style={{ paddingTop: 5 }}>可见范围</span>
           <VisibilityChoice value={vis} onChange={setVis} />
         </div>
       )}

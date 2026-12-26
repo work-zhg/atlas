@@ -40,7 +40,7 @@ class StatementRunner:
     async def _look(self, work: Work, label: str) -> LoadState:
         status = await self._warehouse.status(label)
         await work.progress.saw(
-            status.scanned, rows_written=status.rows, waiting_for="分析库在算这条语句"
+            status.scanned, rows_written=status.rows, waiting_for="等待分析库执行"
         )
         return status.state
 
@@ -77,7 +77,7 @@ class TransformExecutor:
         try:
             select = self._catalog.render(code, work.lease.biz_date)
         except KeyError:
-            raise TaskFailure(FailureKind.CONFIG, f"这一版执行器里没有 {code} 的加工定义") from None
+            raise TaskFailure(FailureKind.CONFIG, f"当前版本缺少 {code} 的加工定义") from None
         label = f"run_{work.lease.tag}"
         await self._queue.note(work.lease, external_ref=label)
         await self._runner.run(

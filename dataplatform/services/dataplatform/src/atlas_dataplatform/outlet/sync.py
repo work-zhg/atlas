@@ -16,7 +16,7 @@ SWEEP_AFTER = timedelta(days=1)
 
 class OutletSync(Job):
     type = "dataplatform.outlets"
-    description = "开通到一半的企业接着做、给每个企业补新视图、关闭的企业隔天再清一遍"
+    description = "继续未完成的企业开通、补建视图、清理已关闭的企业"
 
     def __init__(self, outlets: OutletService, clock: Callable[[], datetime] = utcnow) -> None:
         self._outlets = outlets

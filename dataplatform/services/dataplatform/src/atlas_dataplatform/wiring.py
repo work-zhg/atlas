@@ -40,7 +40,7 @@ WAREHOUSE_EVERY_S = 300
 
 class WarehouseSettingsJob(Job):
     type = "dataplatform.warehouse-settings"
-    description = "把资源组（报表、加工各分多少算力）和语句黑名单对一遍"
+    description = "同步资源组和语句黑名单配置"
 
     def __init__(self, groups: ResourceGroups, settings: PlatformSettings) -> None:
         self._groups = groups

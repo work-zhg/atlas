@@ -291,7 +291,7 @@ class DingTalkAdapter:
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             return SendResult(SendOutcome.RETRY, reason="连不上钉钉")
         except httpx.HTTPError as exc:
-            return SendResult(SendOutcome.UNKNOWN, reason=f"钉钉没有答复（{type(exc).__name__}）")
+            return SendResult(SendOutcome.UNKNOWN, reason=f"钉钉无响应（{type(exc).__name__}）")
         if r.status_code == 401:
             self._tokens.pop(credential["client_id"], None)
             return SendResult(SendOutcome.RETRY, reason="钉钉的访问令牌过期了")

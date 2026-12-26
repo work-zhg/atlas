@@ -140,11 +140,11 @@ class SignupPlan:
             raise Invalid("VALIDATION_FAILED", "开通的应用要是应用编码的列表", field="apps")
         quotas = raw.get("quotas") or {}
         if not isinstance(quotas, dict) or not all(isinstance(q, dict) for q in quotas.values()):
-            raise Invalid("VALIDATION_FAILED", "份额要按系统编码给", field="quotas")
+            raise Invalid("VALIDATION_FAILED", "配额必须按系统编码设置", field="quotas")
         for q in quotas.values():
             for k, v in q.items():
                 if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
-                    raise Invalid("VALIDATION_FAILED", f"份额 {k} 要是非负整数或不填", field=k)
+                    raise Invalid("VALIDATION_FAILED", f"配额 {k} 必须为非负整数或留空", field=k)
         return cls(
             apps=tuple(dict.fromkeys(a.strip() for a in apps if a.strip())),
             max_users=_opt_int(raw.get("max_users", d.max_users), "max_users", low=1, high=100_000),
@@ -445,7 +445,7 @@ class SignupService:
     ) -> SignupSettingsOut:
         row = await self._row(lock=True)
         if row.version != version:
-            raise Conflict("VERSION_CONFLICT", "注册设置已经被别人改过，刷新后再改")
+            raise Conflict("VERSION_CONFLICT", "注册设置已被他人修改，请刷新后重试")
         diff: dict[str, Any] = {}
         if "enabled" in changes and bool(changes["enabled"]) != row.enabled:
             row.enabled = bool(changes["enabled"])
@@ -500,7 +500,7 @@ class SignupService:
         for code in plan.quotas:
             entry = registry.get(code)
             if entry is None or not entry.has(Capability.CAPACITY):
-                raise Invalid("VALIDATION_FAILED", f"系统 {code} 没有份额", field="quotas")
+                raise Invalid("VALIDATION_FAILED", f"系统 {code} 不支持配额", field="quotas")
         if not plan.apps:
             return
         stamp = stamp_of(by.operator_uuid, by.name)

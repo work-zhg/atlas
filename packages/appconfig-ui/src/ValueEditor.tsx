@@ -64,7 +64,7 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
     try {
       parsed = JSON.parse(draft.json);
     } catch {
-      return fail("不是合法的 JSON");
+      return fail("JSON 格式不正确");
     }
     const error = checkValue(type, parsed);
     return error ? fail(error) : { ok: true, value: parsed as ConfigValue };
@@ -76,7 +76,7 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
       const out: Scalar[] = [];
       draft.rows.forEach((r, i) => {
         const c = parseScalar(type.element, r.text);
-        if (r.text === "") rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项是空的：不要就删掉，确实要空字符串请切到 JSON 编辑` });
+        if (r.text === "") rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项为空，请填写或删除` });
         else if (c.ok) out.push(c.value);
         else rowErrors.set(r.id, { field: "value", message: `第 ${i + 1} 项：${c.error}` });
       });
@@ -89,7 +89,7 @@ export function readDraft(type: ValueType, draft: Draft): ReadResult {
       for (const r of draft.rows) {
         const c = parseScalar(type.element, r.text);
         if (r.key === "") rowErrors.set(r.id, { field: "key", message: "键不能为空" });
-        else if (seen.has(r.key)) rowErrors.set(r.id, { field: "key", message: `键 ${r.key} 重复了` });
+        else if (seen.has(r.key)) rowErrors.set(r.id, { field: "key", message: `键 ${r.key} 重复` });
         else if (!c.ok) rowErrors.set(r.id, { field: "value", message: `${r.key}：${c.error}` });
         else out[r.key] = c.value;
         seen.add(r.key);
@@ -212,7 +212,7 @@ export function ValueEditor({
       return;
     }
     if (!result.ok) {
-      setSwitchError("先改正 JSON 里的错误再切换");
+      setSwitchError("请先修正 JSON 格式");
       return;
     }
     setSwitchError(null);
@@ -275,13 +275,13 @@ export function ValueEditor({
                   </Button>
                 </>
               )}
-              <Button danger title="删除这一项" onClick={() => remove(r.id)}>
+              <Button danger title="删除" onClick={() => remove(r.id)}>
                 ✕
               </Button>
             </Flex>
           ))}
           <Button size="small" onClick={() => setRows([...draft.rows, newRow("", blank(element))])}>
-            ＋ 加一项
+            ＋ 添加一项
           </Button>
         </>
       )}

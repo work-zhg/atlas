@@ -123,7 +123,7 @@ class WorkspaceService:
             )
             if not admission.allowed:
                 raise UploadTooLarge(
-                    f"本租户的工作空间存储份额 {_mb(admission.limit or 0)} 已用 "
+                    f"本企业的工作空间存储配额 {_mb(admission.limit or 0)} 已用 "
                     f"{_mb(admission.used)}，放不下这个文件",
                     used=admission.used,
                     quota=admission.limit,

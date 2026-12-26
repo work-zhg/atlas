@@ -532,7 +532,7 @@ function topbar(r) {
 function sider(r) {
   const it = (h, icn, t, on, badge = '') => `<a class="snav ${on ? 'on' : ''}" ${h ? `href="${h}"` : 'data-act="toast" data-msg="原型只画了模型市场相关的页面"'} title="${t}">${ic(icn)}<span>${t}</span>${badge}</a>`;
   if (S.scene === 'ops') {
-    if (r.a === 'open' || r.a === 'tenant') return `<aside class="sider"><div class="sider-top">${it('#/ops/tenant', 'building', '租户', r.a === 'tenant')}${it('#/ops/open', 'sliders', '开通时的默认', r.a === 'open')}${it('', 'gauge', '份额与容量', false)}</div></aside>`;
+    if (r.a === 'open' || r.a === 'tenant') return `<aside class="sider"><div class="sider-top">${it('#/ops/tenant', 'building', '租户', r.a === 'tenant')}${it('#/ops/open', 'sliders', '开通时的默认', r.a === 'open')}${it('', 'gauge', '配额与容量', false)}</div></aside>`;
     return `<aside class="sider"><div class="sider-top">
       ${it('', 'server', '接入的系统', false)}
       <div class="sgroup">运行资源</div>
@@ -746,7 +746,7 @@ function opsTenantPage() {
   return `<div class="page">
     <div class="crumb"><a data-act="toast" data-msg="原型只画了租户详情里和模型市场有关的一页">租户</a>${ic('right')}<span>${t.name}</span></div>
     <div class="page-head" style="margin-top:8px">${av(t.name, '#10b981', 40)}<div class="grow"><div class="row"><h1>${t.name}</h1><span class="tag success">正常</span></div><div class="page-sub">企业代码 <span class="mono">${t.code}</span></div></div></div>
-    <div class="tabs">${['概况', '应用', '份额与用量', '模型市场', '操作记录'].map((x) => `<a class="${x === '模型市场' ? 'on' : ''}" ${x === '模型市场' ? '' : 'data-act="toast" data-msg="原型只画了「模型市场」这一页"'}>${x}</a>`).join('')}</div>
+    <div class="tabs">${['概况', '应用', '配额与用量', '模型市场', '操作记录'].map((x) => `<a class="${x === '模型市场' ? 'on' : ''}" ${x === '模型市场' ? '' : 'data-act="toast" data-msg="原型只画了「模型市场」这一页"'}>${x}</a>`).join('')}</div>
     <div class="sm muted" style="margin-bottom:12px">这个企业从模型市场添加的模型。企业自己登记的模型在企业里管，运营中心看不到</div>
     <table class="table"><thead><tr><th>模型</th><th>怎么添加的</th><th>在本企业</th><th>上限</th><th></th></tr></thead><tbody>
     ${t.models.map((x, i) => { const m = mk(x.id); return `<tr><td><div class="row" style="gap:10px">${mav(m, 28)}<div><b>${esc(m.disp)}</b><div class="xs muted mono">${m.name}</div></div></div></td><td class="sm">${x.how}</td>

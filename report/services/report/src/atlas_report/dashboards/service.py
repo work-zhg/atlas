@@ -83,7 +83,7 @@ class DashboardService:
     async def get(self, caller: Caller, dashboard_uuid: UUID) -> Dashboard:
         d = await self.repo.get(dashboard_uuid)
         if d is None or not d.visible_to(caller):
-            raise NotFound("DASHBOARD_NOT_FOUND", "看板不存在、已被删除，或者还是别人的草稿")
+            raise NotFound("DASHBOARD_NOT_FOUND", "看板不存在或已被删除")
         return d
 
     async def starred(self, caller: Caller, dashboard_uuid: UUID) -> bool:
@@ -93,7 +93,7 @@ class DashboardService:
         self, caller: Caller, name: str, *, group: str | None = None, description: str | None = None
     ) -> Dashboard:
         if not name.strip():
-            raise Invalid("NAME_REQUIRED", "看板要有名字")
+            raise Invalid("NAME_REQUIRED", "请输入看板名称")
         d = Dashboard(
             dashboard_uuid=uuid7(),
             name=name.strip(),
@@ -114,14 +114,14 @@ class DashboardService:
     ) -> Dashboard:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         if not doc.name.strip():
-            raise Invalid("NAME_REQUIRED", "看板要有名字")
+            raise Invalid("NAME_REQUIRED", "请输入看板名称")
         existing = {c.chart_uuid: c for c in d.charts}
         await self._check_datasets(caller, [c for c in doc.charts if _changed(c, existing)])
         charts: list[Chart] = []
         for i, c in enumerate(doc.charts):
             chart = existing.get(c.chart_uuid) if c.chart_uuid else None
             if c.chart_uuid and chart is None:
-                raise NotFound("CHART_NOT_FOUND", "有一张图已被删除，请刷新后再改")
+                raise NotFound("CHART_NOT_FOUND", "图表已被删除，请刷新后重试")
             charts.append(self._fill(chart or self._new_chart(d), c, i))
         d.charts = charts
         keep = {str(c.chart_uuid) for c in charts}
@@ -143,7 +143,7 @@ class DashboardService:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         chart = d.chart(doc.chart_uuid) if doc.chart_uuid else None
         if doc.chart_uuid and chart is None:
-            raise NotFound("CHART_NOT_FOUND", "这张图已被删除")
+            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
         if chart is None or _changed(doc, {chart.chart_uuid: chart}):
             await self._check_datasets(caller, [doc])
         if chart is None:
@@ -163,7 +163,7 @@ class DashboardService:
         d = await self._editable(caller, dashboard_uuid, expected_version)
         chart = d.chart(chart_uuid)
         if chart is None:
-            raise NotFound("CHART_NOT_FOUND", "这张图已被删除")
+            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
         d.charts.remove(chart)
         for f in d.filters:
             if str(chart_uuid) in (f.links or {}):
@@ -186,7 +186,7 @@ class DashboardService:
         d = await self.get(caller, dashboard_uuid)
         _own(d)
         if not d.editable_by(caller):
-            raise Forbidden("DASHBOARD_FORBIDDEN", "只有看板的主人和报表管理员能删")
+            raise Forbidden("DASHBOARD_FORBIDDEN", "仅看板负责人和报表管理员可以删除")
         await self.repo.delete(d)
 
     async def copy(
@@ -239,7 +239,7 @@ class DashboardService:
         src = await self.get(caller, dashboard_uuid)
         chart = src.chart(chart_uuid)
         if chart is None:
-            raise NotFound("CHART_NOT_FOUND", "这张图已被删除")
+            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
         target = await self._editable(caller, target_uuid, expected_version)
         new = _clone_chart(chart, target.dashboard_uuid)
         new.position = max((c.position for c in target.charts), default=-1) + 1
@@ -266,7 +266,7 @@ class DashboardService:
         d = await self.get(caller, dashboard_uuid)
         chart = d.chart(chart_uuid)
         if chart is None:
-            raise NotFound("CHART_NOT_FOUND", "这张图已被删除")
+            raise NotFound("CHART_NOT_FOUND", "图表已被删除")
         q = StructuredQuery.model_validate(chart.query)
         return await self._bind(d.filters, q, str(chart_uuid), values, now, chart.view, chart.title)
 
@@ -360,11 +360,9 @@ class DashboardService:
         d = await self.get(caller, dashboard_uuid)
         _own(d)
         if not d.editable_by(caller):
-            raise Forbidden(
-                "DASHBOARD_FORBIDDEN", "只有看板的主人和报表管理员能改；可以复制一份再改"
-            )
+            raise Forbidden("DASHBOARD_FORBIDDEN", "仅看板负责人和报表管理员可以编辑")
         if d.row_version != expected_version:
-            raise Conflict("VERSION_CONFLICT", "这个看板刚被别人改过，请刷新后再改")
+            raise Conflict("VERSION_CONFLICT", "看板已被其他人修改，请刷新后重试")
         return d
 
     async def _check_datasets(self, caller: Caller, charts: list[ChartDoc]) -> None:
@@ -374,7 +372,7 @@ class DashboardService:
         for u in uuids:
             defn = defs.get(u)
             if defn is None:
-                raise NotFound("DATASET_NOT_FOUND", "图用到的数据集不存在或已被删除")
+                raise NotFound("DATASET_NOT_FOUND", "图表使用的数据集不存在或已被删除")
             await self.access.can_read(caller, defn.ref())
 
     def _new_chart(self, d: Dashboard) -> Chart:
@@ -397,9 +395,9 @@ class DashboardService:
         d: Dashboard, f: BoardFilter | None, doc: FilterDoc, position: int, charts: set[str]
     ) -> BoardFilter:
         if not doc.title.strip():
-            raise Invalid("FILTER_TITLE_REQUIRED", "筛选器要有标题")
+            raise Invalid("FILTER_TITLE_REQUIRED", "请输入筛选器标题")
         if doc.kind == "dimension" and not doc.field_code:
-            raise Invalid("FILTER_FIELD_REQUIRED", f"维度筛选器「{doc.title}」要选一个字段")
+            raise Invalid("FILTER_FIELD_REQUIRED", f"请为筛选器「{doc.title}」选择字段")
         f = f or BoardFilter(filter_uuid=uuid7(), dashboard_uuid=d.dashboard_uuid)
         f.kind = doc.kind
         f.title = doc.title.strip()
@@ -412,7 +410,7 @@ class DashboardService:
 
 def _own(d: Dashboard) -> None:
     if d.preset is not None:
-        raise Forbidden("PRESET_READONLY", f"「{d.name}」是系统预置的，不能改；可以复制一份再改")
+        raise Forbidden("PRESET_READONLY", f"「{d.name}」为系统预置看板，不能修改")
 
 
 def _usage(row: ChartOn) -> ChartUsage:

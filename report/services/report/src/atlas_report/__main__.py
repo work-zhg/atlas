@@ -40,7 +40,9 @@ def serve() -> Any:
 
 
 def _presets_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--prometheus", required=True, help="平台指标库的地址，如 http://主机:9090")
+    p.add_argument(
+        "--prometheus", required=True, help="平台 Prometheus 的地址，例如 http://主机:9090"
+    )
 
 
 @service.command("presets", help="把系统预置的看板装进平台企业", args=_presets_args)
@@ -54,15 +56,13 @@ def presets(args: argparse.Namespace) -> int:
         try:
             tenant = await rp.uc.system_tenant()
             if tenant is None:
-                logger.warning(
-                    "还没给平台企业开通报表平台，预置看板没有装：在运营中心开通以后再跑一次"
-                )
+                logger.warning("平台企业未开通报表平台，未安装预置看板；请在运营中心开通后重新执行")
                 return 0
             TenantScope.bind(tenant)
             async with rp.sessions() as session:
                 changed = await rp.presets(session, tenant).install(args.prometheus, BOARDS)
                 await session.commit()
-            logger.info("预置看板装好了，改动：%s", "、".join(changed) or "没有")
+            logger.info("预置看板安装完成，变更：%s", "、".join(changed) or "无")
             return 0
         finally:
             await rp.aclose()

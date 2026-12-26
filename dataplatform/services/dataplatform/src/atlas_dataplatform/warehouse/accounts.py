@@ -64,13 +64,13 @@ class AccountStore:
         if row is None:
             raise WarehouseError(
                 WarehouseErrorKind.AUTH,
-                "分析库还没有初始化：先跑 python -m atlas_dataplatform bootstrap",
+                "分析库未初始化，请先执行 python -m atlas_dataplatform bootstrap",
             )
         try:
             password = (await self._kms.decrypt(row.password_kms)).get_secret_value()
         except KmsError as exc:
             raise WarehouseError(
-                WarehouseErrorKind.UNREACHABLE, "分析库账号的密码暂时解不开（密钥管理不可用）"
+                WarehouseErrorKind.UNREACHABLE, "分析库账号的密码解密失败（密钥管理不可用）"
             ) from exc
         return WarehouseAccount(row.account, password)
 

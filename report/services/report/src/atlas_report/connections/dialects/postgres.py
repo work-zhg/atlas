@@ -224,17 +224,17 @@ def _translate(exc: BaseException) -> DbError:
         exc,
         asyncpg.InvalidPasswordError | asyncpg.InvalidAuthorizationSpecificationError,
     ):
-        return DbError(DbErrorKind.AUTH_FAILED, "账号或密码不对")
+        return DbError(DbErrorKind.AUTH_FAILED, "账号或密码错误")
     if isinstance(exc, asyncpg.InvalidCatalogNameError):
-        return DbError(DbErrorKind.NO_DATABASE, f"库不存在：{msg}")
+        return DbError(DbErrorKind.NO_DATABASE, f"数据库不存在：{msg}")
     if isinstance(exc, asyncpg.QueryCanceledError):
-        return DbError(DbErrorKind.TIMEOUT, "查询超时，库停下了这次查询")
+        return DbError(DbErrorKind.TIMEOUT, "查询超时，已被数据库终止")
     if isinstance(exc, asyncpg.UndefinedColumnError):
         m = _UNDEFINED_COLUMN.search(msg)
         col = m.group(1).split(".")[-1] if m else None
         return DbError(DbErrorKind.MISSING_COLUMN, f"字段不存在：{msg}", column=col)
     if isinstance(exc, asyncpg.UndefinedTableError):
-        return DbError(DbErrorKind.MISSING_TABLE, f"表不存在：{msg}")
+        return DbError(DbErrorKind.MISSING_TABLE, f"数据表不存在：{msg}")
     if isinstance(
         exc,
         OSError
@@ -244,7 +244,7 @@ def _translate(exc: BaseException) -> DbError:
         | asyncpg.ConnectionDoesNotExistError
         | asyncpg.TooManyConnectionsError,
     ):
-        return DbError(DbErrorKind.UNREACHABLE, f"连不上：{msg}")
+        return DbError(DbErrorKind.UNREACHABLE, f"连接失败：{msg}")
     if isinstance(exc, asyncpg.PostgresError):
         return DbError(DbErrorKind.FAILED, f"查询失败：{msg}")
-    return DbError(DbErrorKind.UNREACHABLE, f"连不上：{msg}")
+    return DbError(DbErrorKind.UNREACHABLE, f"连接失败：{msg}")

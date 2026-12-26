@@ -12,8 +12,8 @@ export type ThinkingAbility = ThinkingSupport;
 
 export const THINKING_LABEL: Record<ThinkingAbility, string> = {
   none: "不支持",
-  optional: "可开可关",
-  always_on: "一直开着",
+  optional: "可开关",
+  always_on: "始终开启",
 };
 export const THINKING_OPTIONS = (Object.keys(THINKING_LABEL) as ThinkingAbility[]).map((value) => ({
   value,

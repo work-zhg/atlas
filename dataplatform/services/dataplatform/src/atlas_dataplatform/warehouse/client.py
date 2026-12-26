@@ -34,7 +34,7 @@ def translate(exc: BaseException) -> WarehouseError:
     if code in _AUTH_CODES:
         return WarehouseError(WarehouseErrorKind.AUTH, message, code)
     if code in _LOST_CODES or not isinstance(exc, pymysql.err.MySQLError):
-        return WarehouseError(WarehouseErrorKind.UNREACHABLE, f"分析库连不上：{message}", code)
+        return WarehouseError(WarehouseErrorKind.UNREACHABLE, f"分析库连接失败：{message}", code)
     return WarehouseError(WarehouseErrorKind.REJECTED, message, code)
 
 

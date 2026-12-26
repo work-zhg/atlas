@@ -57,8 +57,8 @@ class DeadlineWatch:
             late.append(topic.code)
             await self._alerts.add(
                 AlertKind.LATE,
-                f"「{topic.title}」{biz_date} 的数据过了 {topic.deadline:%H:%M} 还没发布，"
-                f"还差：{', '.join(t.title for t, _ in missing)}",
+                f"「{topic.title}」{biz_date} 的数据超过截止时间 {topic.deadline:%H:%M} 仍未发布，"
+                f"未完成：{', '.join(t.title for t, _ in missing)}",
                 dedupe_key=f"{topic.code}:{biz_date}",
                 biz_date=biz_date,
             )

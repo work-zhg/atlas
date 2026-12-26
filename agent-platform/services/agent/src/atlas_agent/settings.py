@@ -44,7 +44,7 @@ class Settings(ServiceSettings):
     redis_pool_timeout_s: float = 10.0
 
     #: 运营接口（/ops/v1，c4-model/agent/code-ops.html）的签名密钥，和运营中心里登记 Atlas 时的
-    #: 一致。空 = 运营接口没启用（一律 403）：租户份额、沙箱模板、系统参数都改不了
+    #: 一致。空 = 运营接口没启用（一律 403）：租户配额、沙箱模板、系统参数都改不了
     ops_api_key: SecretStr | None = None
 
     #: 进程角色：api 只接请求与 SSE（并发上限为 0，它接到的 run 由别的实例的兜底任务接走）；

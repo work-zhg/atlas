@@ -66,5 +66,5 @@ class StarRocksDialect(MySqlProtocolDialect):
             column = m[1].split(".")[-1].strip("`")
             return DbError(DbErrorKind.MISSING_COLUMN, f"字段不存在：{msg}", column=column)
         if _LOST_DATABASE.search(msg):
-            return DbError(DbErrorKind.NO_DATABASE, f"库不存在：{msg}")
+            return DbError(DbErrorKind.NO_DATABASE, f"数据库不存在：{msg}")
         return super().translate(exc)

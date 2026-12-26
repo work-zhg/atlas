@@ -428,9 +428,9 @@ async def usage(
         seen = u.status == Status.PUBLISHED.value or u.owner_uid == c.operator_uid
         return {
             "chart_uuid": str(u.chart_uuid),
-            "title": u.title if seen else "（草稿里的图）",
+            "title": u.title if seen else "（草稿）",
             "dashboard_uuid": str(u.dashboard_uuid) if seen else None,
-            "dashboard_name": u.dashboard_name if seen else "别人的草稿",
+            "dashboard_name": u.dashboard_name if seen else "他人的草稿",
             "owner_name": owners.get(u.owner_uid, u.owner_uid),
             "status": Status(u.status),
         }
@@ -442,8 +442,6 @@ async def usage(
 async def delete(dataset_uuid: UUID, c: ManagerDep, rp: ReportDep, session: SessionDep) -> Response:
     used = await rp.dashboards(session).charts_on(dataset_uuid)
     if used:
-        raise Conflict(
-            "DATASET_IN_USE", f"还有 {used} 张图在用这个数据集，先删掉或换掉这些图", charts=used
-        )
+        raise Conflict("DATASET_IN_USE", f"数据集正被 {used} 个图表使用，无法删除", charts=used)
     await rp.datasets(session).delete(c, dataset_uuid)
     return Response(status_code=204)

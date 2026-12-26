@@ -76,7 +76,7 @@ async def test_tampered_fails_copied_decrypts(env: Env) -> None:
         r = await env.decrypt("llm", bad)
         assert r.status_code == 400, bad
         assert r.json()["code"] == "DECRYPT_FAILED"
-        assert "被改过" in r.json()["message"]
+        assert "解密失败" in r.json()["message"]
     reasons = [e.reason for e in await _events() if e.outcome == "failed"]
     assert set(reasons) <= {"tag_mismatch", "version_not_found", "malformed"} and len(reasons) == 5
 

@@ -275,7 +275,7 @@ def test_style_without_a_template_reports_instead_of_guessing() -> None:
     plan = _plan({"thinking": "off"}, caps)
     rendered = plan.fragment(Format.OPENAI)
     assert rendered.fragment == {}
-    assert any("没有思考的写法" in n for n in rendered.notes)
+    assert any("的思考，" in n for n in rendered.notes)
 
 
 def test_custom_param_goes_to_its_field_only_on_its_accounts() -> None:

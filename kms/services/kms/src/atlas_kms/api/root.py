@@ -57,7 +57,7 @@ class RewrapRootOut(TypedDict):
 async def rewrap_root(
     request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> RewrapRootOut:
-    p.require(Level.OWNER, what="换根")
+    p.require(Level.OWNER, what="更换根密钥")
     vault = kms.vault(session)
     total = 0
     for _ in range(_MAX_BATCHES):

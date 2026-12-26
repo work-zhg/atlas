@@ -85,12 +85,12 @@ class LogSearch:
 
     def _checked(self, f: LogFilter) -> LogFilter:
         if f.start.tzinfo is None or f.end.tzinfo is None:
-            raise Invalid("TIME_RANGE", "时间要带时区")
+            raise Invalid("TIME_RANGE", "时间必须包含时区")
         if f.start >= f.end:
-            raise Invalid("TIME_RANGE", "开始时间要早于结束时间")
+            raise Invalid("TIME_RANGE", "开始时间必须早于结束时间")
         hours = self._settings.query_max_hours
         if f.end - f.start > timedelta(hours=hours):
-            raise Invalid("TIME_RANGE", f"一次最多查 {hours} 小时，请缩短时间范围")
+            raise Invalid("TIME_RANGE", f"时间范围不能超过 {hours} 小时")
         return f
 
 

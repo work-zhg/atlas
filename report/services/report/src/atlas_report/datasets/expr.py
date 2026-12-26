@@ -19,7 +19,7 @@ __all__ = [
     "suggest_type",
 ]
 
-AGG_FNS = {"SUM": "求和", "AVG": "平均", "COUNT": "计数", "MIN": "取最小", "MAX": "取最大"}
+AGG_FNS = {"SUM": "求和", "AVG": "求平均", "COUNT": "计数", "MIN": "求最小值", "MAX": "求最大值"}
 
 
 class FieldLike(Protocol):
@@ -115,7 +115,7 @@ def _lex(src: str) -> list[_Tok]:
                 j += 1
             text = src[i:j]
             if not _NUM.fullmatch(text):
-                raise ExprError(f"数字「{text}」写得不对", i)
+                raise ExprError(f"数字「{text}」格式错误", i)
             toks.append(_Tok("num", i, text, float(text)))
             i = j
             continue
@@ -129,7 +129,7 @@ def _lex(src: str) -> list[_Tok]:
         if ch in "[【":
             j = next((k for k in range(i + 1, n) if src[k] in "]】"), -1)
             if j < 0:
-                raise ExprError("字段少了右方括号「]」", i)
+                raise ExprError("字段缺少右方括号「]」", i)
             toks.append(_Tok("fld", i, src[i + 1 : j].strip()))
             i = j + 1
             continue
@@ -145,7 +145,7 @@ def _lex(src: str) -> list[_Tok]:
             toks.append(_Tok(op, i, ch))
             i += 1
             continue
-        raise ExprError(f"不认识「{ch}」：只能写 [字段]、数字、函数、+ − × ÷ 和括号", i)
+        raise ExprError(f"不支持的字符「{ch}」，仅支持 [字段]、数字、函数、+ − × ÷ 和括号", i)
     toks.append(_Tok("end", n))
     return toks
 
@@ -159,48 +159,46 @@ class ExprRules:
     def field(self, x: _Tok) -> FieldLike:
         f = self.by_code.get(x.v) or self.by_label.get(x.v)
         if f is None:
-            raise ExprError(f"数据集里没有字段「{x.v}」", x.pos)
+            raise ExprError(f"数据集中没有字段「{x.v}」", x.pos)
         return f
 
     def inside_function(self, x: _Tok, in_agg: str | None) -> None:
         f = self.by_code.get(x.v) or self.by_label.get(x.v)
         if f is None:
             msg = (
-                f"数据集里没有字段「{x.v}」"
+                f"数据集中没有字段「{x.v}」"
                 if x.t == "fld"
-                else f"不认识「{x.v}」：不是函数，也不是这个数据集的字段"
+                else f"「{x.v}」不是函数，也不是该数据集的字段"
             )
             raise ExprError(msg, x.pos)
         if not in_agg:
             example = f"COUNT(DISTINCT [{f.label}])" if f.kind != "number" else f"SUM([{f.label}])"
-            raise ExprError(
-                f"[{f.label}] 要放进函数里，比如 {example}：指标是一组行聚合出来的一个数", x.pos
-            )
+            raise ExprError(f"[{f.label}] 需要使用聚合函数，例如 {example}", x.pos)
 
     def function(self, x: _Tok, in_agg: str | None) -> None:
         fn = x.v.upper()
         if fn not in AGG_FNS:
-            raise ExprError(f"不支持函数「{x.v}」，能用：{'、'.join(AGG_FNS)}", x.pos)
+            raise ExprError(f"不支持函数「{x.v}」，可用：{'、'.join(AGG_FNS)}", x.pos)
         if in_agg:
-            raise ExprError(f"函数里不能再套函数（{in_agg}(…) 里出现了 {fn}）", x.pos)
+            raise ExprError(f"函数不能嵌套（{in_agg}(…) 中使用了 {fn}）", x.pos)
 
     def aggregated(self, count: int) -> None:
         if not count:
-            raise ExprError("至少要有一个函数，比如 SUM([销售额])", 0)
+            raise ExprError("至少需要一个聚合函数，例如 SUM([销售额])", 0)
 
     def empty(self, fn: str, pos: int) -> ExprError:
         first = next((f.label for f in self.fields if f.kind == "number"), "字段")
-        return ExprError(f"{fn}( ) 里要写字段，比如 {fn}([{first}])", pos)
+        return ExprError(f"{fn}( ) 中缺少字段，例如 {fn}([{first}])", pos)
 
     def check(self, fn: str, arg: Node, pos: int) -> list[str]:
         if fn != "COUNT":
             self.numeric(arg, fn, pos)
         if fn not in ("AVG", "SUM") or not _has_div(arg):
             return []
-        verb = "平均" if fn == "AVG" else "相加"
+        verb = "求平均" if fn == "AVG" else "求和"
         return [
-            f"{fn}( … / … ) 会先算出每一行的比率再{verb}，卖得多的行和卖得少的行一样重。"
-            "比率一般写成 SUM([分子]) / SUM([分母])。"
+            f"{fn}( … / … ) 会先逐行计算比率再{verb}，各行权重相同。"
+            "比率建议写为 SUM([分子]) / SUM([分母])。"
         ]
 
     def numeric(self, node: Node | None, fn: str, pos: int) -> None:
@@ -210,9 +208,7 @@ class ExprRules:
             f = self.by_code[node.code]
             if f.kind != "number":
                 hint = (
-                    f"；要数有几个不同的值，用 COUNT(DISTINCT [{f.label}])"
-                    if f.kind == "dimension"
-                    else ""
+                    f"；去重计数请使用 COUNT(DISTINCT [{f.label}])" if f.kind == "dimension" else ""
                 )
                 raise ExprError(f"[{f.label}] 不是数值，不能{AGG_FNS[fn]}{hint}", pos)
         elif isinstance(node, Bin):
@@ -238,7 +234,7 @@ class _Parser:
     def take(self, t: str | None = None) -> _Tok:
         x = self.peek()
         if t and x.t != t:
-            msg = "少了右括号「)」" if t == ")" else f"这里应该是「{t}」"
+            msg = "缺少右括号「)」" if t == ")" else f"此处应为「{t}」"
             raise ExprError(msg, x.pos)
         self.k += 1
         return x
@@ -253,7 +249,7 @@ class _Parser:
         ast = self.expr()
         x = self.peek()
         if x.t != "end":
-            raise ExprError(f"「{x.v}」前面少了运算符（+ − × ÷）", x.pos)
+            raise ExprError(f"「{x.v}」前缺少运算符（+ − × ÷）", x.pos)
         self.rules.aggregated(self.n_agg)
         return ast
 
@@ -292,13 +288,13 @@ class _Parser:
         if x.t in ("id", "fld"):
             upper = x.v.upper()
             if x.t == "id" and upper == "DISTINCT":
-                raise ExprError("DISTINCT 只能写在 COUNT( ) 里", x.pos)
+                raise ExprError("DISTINCT 只能用于 COUNT( )", x.pos)
             if x.t == "id" and upper in AGG_FNS:
-                raise ExprError(f"{upper} 后面要跟括号，比如 {upper}([字段])", x.pos)
+                raise ExprError(f"{upper} 后缺少括号，例如 {upper}([字段])", x.pos)
             self.rules.inside_function(x, self.in_agg)
             self.take()
             return self.col(x)
-        raise ExprError("表达式没写完" if x.t == "end" else f"这里不该是「{x.v}」", x.pos)
+        raise ExprError("表达式不完整" if x.t == "end" else f"此处不能使用「{x.v}」", x.pos)
 
     def agg(self, x: _Tok) -> Node:
         fn = x.v.upper()
@@ -314,7 +310,7 @@ class _Parser:
             self.take()
             t = self.peek()
             if t.t not in ("id", "fld"):
-                raise ExprError("DISTINCT 后面要写字段", t.pos)
+                raise ExprError("DISTINCT 后缺少字段", t.pos)
             self.take()
             c = self.col(t)
             self.take(")")
@@ -391,7 +387,7 @@ class MetricExpr:
     @classmethod
     def parse(cls, text: str | None, fields: Sequence[FieldLike]) -> MetricExpr:
         if not text or not str(text).strip():
-            raise ExprError("还没写表达式", 0)
+            raise ExprError("请输入表达式", 0)
         p = _Parser(str(text), fields)
         ast = p.parse()
         return cls(ast=ast, cols=tuple(p.cols), warnings=tuple(p.warns))

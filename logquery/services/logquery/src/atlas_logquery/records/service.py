@@ -56,7 +56,7 @@ class QueryRecords:
 
 class RecordCleanup(Job):
     type = "logquery.cleanup"
-    description = "删掉太久以前的查询记录"
+    description = "清理过期的查询记录"
 
     def __init__(
         self,

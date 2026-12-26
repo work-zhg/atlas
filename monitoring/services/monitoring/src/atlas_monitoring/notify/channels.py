@@ -72,13 +72,13 @@ class ChannelService:
         row = Channel(name="", kind=data.kind.value)
         await self._fill(row, data)
         if data.kind is ChannelKind.BOT and not row.url_kms:
-            raise Invalid("CHANNEL_INVALID", "请填写群机器人的地址")
+            raise Invalid("CHANNEL_INVALID", "请输入机器人地址")
         return await self._store(row)
 
     async def update(self, channel_uuid: UUID, data: ChannelIn) -> Channel:
         row = await self._changeable(channel_uuid)
         if row.kind != data.kind.value:
-            raise Invalid("CHANNEL_INVALID", "渠道的类型不能改，请新建一个")
+            raise Invalid("CHANNEL_INVALID", "渠道类型不支持修改，请新建渠道")
         await self._fill(row, data)
         return await self._store(row)
 
@@ -86,7 +86,7 @@ class ChannelService:
         row = await self._changeable(channel_uuid)
         if used := await self._configs.using_channel(channel_uuid):
             names = "、".join(used[:5])
-            raise Conflict("CHANNEL_IN_USE", f"还有告警配置用着它：{names}", configs=used)
+            raise Conflict("CHANNEL_IN_USE", f"正在被告警规则使用：{names}", configs=used)
         async with self._sessions() as s, s.begin():
             await s.delete(row)
 
@@ -109,13 +109,13 @@ class ChannelService:
     async def _changeable(self, channel_uuid: UUID) -> Channel:
         row = await self._get(channel_uuid)
         if row.fixed:
-            raise Conflict("CHANNEL_FIXED", f"「{row.name}」由部署配置，不能在页面上改")
+            raise Conflict("CHANNEL_FIXED", f"「{row.name}」由部署配置，不支持修改")
         return row
 
     async def _fill(self, row: Channel, data: ChannelIn) -> None:
         name = data.name.strip()
         if not name:
-            raise Invalid("CHANNEL_INVALID", "请填写名称")
+            raise Invalid("CHANNEL_INVALID", "请输入名称")
         row.name = name
         if data.kind is ChannelKind.MAIL:
             row.addresses = _addresses(data.addresses)
@@ -126,7 +126,7 @@ class ChannelService:
             found = bot_format_of(url)
             if found is None:
                 raise Invalid(
-                    "CHANNEL_INVALID", "地址不对：只支持飞书、钉钉、企业微信的群机器人，https 开头"
+                    "CHANNEL_INVALID", "地址错误：仅支持飞书、钉钉、企业微信群机器人的 https 地址"
                 )
             try:
                 row.url_kms = await self._kms.encrypt(self._kms_key, url)
@@ -137,17 +137,17 @@ class ChannelService:
     async def _fill_people(self, row: Channel, data: ChannelIn) -> None:
         platform = data.platform or row.platform or ""
         if not platform:
-            raise Invalid("CHANNEL_INVALID", "请选择用哪个渠道通知")
+            raise Invalid("CHANNEL_INVALID", "请选择通知方式")
         uids = list(dict.fromkeys(data.people))
         if not uids:
-            raise Invalid("CHANNEL_INVALID", "请选择要通知的人")
+            raise Invalid("CHANNEL_INVALID", "请选择接收人")
         if len(uids) > MAX_PEOPLE:
-            raise Invalid("CHANNEL_INVALID", f"最多 {MAX_PEOPLE} 个人，再多请用群机器人")
+            raise Invalid("CHANNEL_INVALID", f"最多 {MAX_PEOPLE} 人，超出请使用群机器人")
         await self._messengers.ready(platform)
         found = await self._messengers.people(uids)
         held = {p["uid"]: p["name"] for p in row.people or ()}
         if gone := [held.get(u, u) for u in uids if u not in found]:
-            raise Invalid("CHANNEL_INVALID", f"不在用户中心里，或已停用：{'、'.join(gone[:3])}")
+            raise Invalid("CHANNEL_INVALID", f"用户不存在或已停用：{'、'.join(gone[:3])}")
         row.platform = platform
         row.people = [{"uid": u, "name": found[u].name} for u in uids]
 
@@ -156,15 +156,15 @@ class ChannelService:
             async with self._sessions() as s, s.begin():
                 return await s.merge(row)
         except IntegrityError as exc:
-            raise Conflict("NAME_TAKEN", f"已经有叫「{row.name}」的通知渠道") from exc
+            raise Conflict("NAME_TAKEN", f"通知渠道「{row.name}」已存在") from exc
 
 
 def _addresses(given: list[str]) -> list[str]:
     found = list(dict.fromkeys(a.strip() for a in given if a.strip()))
     if not found:
-        raise Invalid("CHANNEL_INVALID", "请填写收件地址")
+        raise Invalid("CHANNEL_INVALID", "请输入收件地址")
     if len(found) > MAX_ADDRESSES:
-        raise Invalid("CHANNEL_INVALID", f"最多 {MAX_ADDRESSES} 个地址，再多请用邮件组")
+        raise Invalid("CHANNEL_INVALID", f"最多 {MAX_ADDRESSES} 个地址，超出请使用邮件组")
     if wrong := [a for a in found if not _ADDRESS.match(a)]:
-        raise Invalid("CHANNEL_INVALID", f"不是邮箱地址：{'、'.join(wrong[:3])}")
+        raise Invalid("CHANNEL_INVALID", f"邮箱地址格式错误：{'、'.join(wrong[:3])}")
     return found

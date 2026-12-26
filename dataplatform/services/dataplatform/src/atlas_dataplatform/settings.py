@@ -56,14 +56,14 @@ class PlatformSettings(ServiceSettings):
         "http://127.0.0.1:8130",
         name="report.base_url",
         restart=True,
-        description="报表平台的地址：企业开通时把发布库的只读连接登记过去",
+        description="报表平台的地址，企业开通时登记发布库的只读连接",
     )
 
     warehouse_host: str = param(
         "127.0.0.1",
         name="warehouse.host",
         restart=True,
-        description="StarRocks 入口节点的地址；也是登记给报表平台的地址",
+        description="StarRocks FE 节点地址，也用于登记到报表平台",
     )
     warehouse_port: int = param(
         9030, name="warehouse.query_port", restart=True, description="查询端口（MySQL 协议）"
@@ -75,73 +75,73 @@ class PlatformSettings(ServiceSettings):
         0,
         name="warehouse.report_cores",
         ge=0,
-        description="每个计算节点给报表留几个专用的核：加工再重也占不走，报表闲着时借给加工。"
-        "要比计算节点的核数少至少一个（8 核的机器可以留 4 个）；0 = 不专用，按权重分",
+        description="每个计算节点为报表预留的 CPU 核数，空闲时可供加工任务使用。"
+        "必须小于计算节点的核数；0 表示不预留，按权重分配",
     )
     pipeline_cpu_percent: int = param(
         25,
         name="warehouse.pipeline_cpu_percent",
         ge=1,
         le=100,
-        description="没有专用的核时，加工的算力权重是报表的百分之几：两边都忙时按它分"
-        "（25 = 报表 4 份、加工 1 份），一边闲着时另一边可以全用",
+        description="未预留核时，加工任务相对报表的 CPU 权重（%）"
+        "，例如 25 表示报表与加工为 4:1；空闲资源可互相使用",
     )
     report_query_mem_mb: int = param(
         1024,
         name="warehouse.report_query_mem_mb",
         ge=64,
-        description="一条报表查询在一个计算节点上最多用多少内存（MB），超了只停这一条",
+        description="单条报表查询在单个计算节点的内存上限（MB），超出后终止该查询",
     )
     report_query_cpu_s: int = param(
         100,
         name="warehouse.report_query_cpu_s",
         ge=1,
-        description="一条报表查询最多用多少 CPU 时间（秒），超了只停这一条",
+        description="单条报表查询的 CPU 时间上限（秒），超出后终止该查询",
     )
     reader_connections: int = param(
         20,
         name="outlet.max_connections",
         ge=1,
-        description="每个企业的只读账号同时最多几个连接",
+        description="每个企业只读账号的最大连接数",
     )
 
     timezone: Annotated[str, AfterValidator(_known_timezone)] = param(
         "Asia/Shanghai",
         name="schedule.timezone",
         restart=True,
-        description="「哪一天」按哪个时区算（IANA 时区名），要和报表平台的一致",
+        description="业务日期使用的时区（IANA 时区名），需与报表平台一致",
     )
     open_at: Annotated[str, AfterValidator(_clock)] = param(
         "02:00",
         name="schedule.open_at",
         restart=True,
-        description="每天几点开前一天的批次（时:分）。不要早于 01:00：跨零点的调用要等它写完",
+        description="每日批次的创建时间（时:分），不能早于 01:00",
     )
     tick_every_s: float = param(
         5.0,
         name="schedule.tick_s",
         restart=True,
         gt=0,
-        description="多久看一次有没有该开的批次、等齐了的任务（秒）",
+        description="调度检查间隔（秒）",
     )
 
     worker_slots: int = param(
-        4, name="worker.slots", restart=True, ge=1, description="一个执行器同时带几条任务"
+        4, name="worker.slots", restart=True, ge=1, description="单个执行器的并发任务数"
     )
     stall_after_s: int = param(
         1800,
         name="worker.stall_after_s",
         ge=60,
-        description="一条任务多久没有新写入的行就判为卡住、停掉重来（秒）。行数还在涨就不停它",
+        description="任务无新增写入的最长时间（秒），超过后判定为卡住并重试",
     )
     sync_image: str = param(
         "atlas-seatunnel:2.3.13", name="sync.image", description="同步 Pod 的镜像（SeaTunnel）"
     )
     sync_namespace: str = param(
-        "atlas-sync", name="sync.namespace", restart=True, description="同步 Pod 起在哪个命名空间"
+        "atlas-sync", name="sync.namespace", restart=True, description="同步 Pod 所在的命名空间"
     )
     sync_memory_mb: int = param(
-        1024, name="sync.memory_mb", ge=512, description="一个同步 Pod 的内存上限（MB）"
+        1024, name="sync.memory_mb", ge=512, description="单个同步 Pod 的内存上限（MB）"
     )
 
 

@@ -69,7 +69,7 @@
     <thead><tr><th style="width: 13%">词</th><th style="width: 47%">意思</th><th>例子</th></tr></thead>
     <tbody>
       <tr><td>注册人</td><td>还没有企业、在统一登录页自助注册的来访者。注册成功后就是这个企业的首个管理员。</td><td>张三注册了「星河科技」，企业代码 xinghe，账号 zhangsan。</td></tr>
-      <tr><td>注册方案</td><td>运营人员在运营中心定好的「新企业标准配置」：开通哪些应用、是否全员可用、人员名额、有效期、各系统的份额、初始化开关（要不要默认模型、技能、通用助手……）。全平台一份，注册人改不了。</td><td>开通 Atlas、TeamFlow（全员）；最多 5 人；30 天；Atlas 沙箱 2 个、同时运行 2 个、存储 2 GB。</td></tr>
+      <tr><td>注册方案</td><td>运营人员在运营中心定好的「新企业标准配置」：开通哪些应用、是否全员可用、人员名额、有效期、各系统的配额、初始化开关（要不要默认模型、技能、通用助手……）。全平台一份，注册人改不了。</td><td>开通 Atlas、TeamFlow（全员）；最多 5 人；30 天；Atlas 沙箱 2 个、同时运行 2 个、存储 2 GB。</td></tr>
       <tr><td>开通操作</td><td>运营中心已有的流程：把开通一个企业拆成按系统的步骤（用户中心建企业 → 各系统创建），一步步做，失败的后台重试。</td><td>星河科技的开通：用户中心建 → Atlas 创建 → 知识库创建 → 技能创建 …</td></tr>
       <tr><td>发起人</td><td>开通操作上记的「谁发起的」：运营人员，或自助注册。</td><td>星河科技的开通发起人是「自助注册」，没有运营人员。</td></tr>
       <tr><td>租户管理员角色</td><td>每个应用在应用目录里登记的一个内置角色，开通企业或应用时授给首个管理员。由运营人员在应用目录里标出。</td><td>Atlas 的「Atlas 管理员」：能登记模型、改企业设置、建智能体。</td></tr>
@@ -83,7 +83,7 @@
     <rect class="node" x="20" y="30" width="270" height="86" rx="4"/>
     <text class="t-name" x="155" y="62">运营人员小周</text>
     <text class="t-sub" x="155" y="86">运营控制台：企业、管理员、应用、</text>
-    <text class="t-sub" x="155" y="104">名额、到期、份额都自己填</text>
+    <text class="t-sub" x="155" y="104">名额、到期、配额都自己填</text>
     <rect class="node-hot" x="20" y="180" width="270" height="86" rx="4"/>
     <text class="t-name" x="155" y="212" style="fill:#d9480f">来访者张三</text>
     <text class="t-sub" x="155" y="236">注册页：只填企业名、企业代码、</text>
@@ -91,7 +91,7 @@
     <path class="e-hot" d="M290 223 H338" marker-end="url(#h)"/>
     <rect class="band-b" x="340" y="180" width="230" height="86" rx="6"/>
     <text class="t-head" x="356" y="208" style="fill:#d9480f">＋ 注册方案</text>
-    <text class="t-lab" x="356" y="232">应用、名额、有效期、份额</text>
+    <text class="t-lab" x="356" y="232">应用、名额、有效期、配额</text>
     <text class="t-lab" x="356" y="252">一律取自方案（运营人员定）</text>
     <path class="e" d="M290 73 H500 Q620 73 620 113" marker-end="url(#a)"/>
     <path class="e-hot" d="M570 223 Q620 223 620 187" marker-end="url(#h)"/>
@@ -102,9 +102,9 @@
     <rect class="band-a" x="820" y="30" width="400" height="240" rx="6"/>
     <text class="t-head" x="840" y="58">租户领域：同一套开通操作</text>
     <text class="t-lab" x="840" y="90">① 用户中心建企业、根部门、首个管理员，开通应用</text>
-    <text class="t-lab" x="840" y="116">② 知识库创建（记存储份额）</text>
+    <text class="t-lab" x="840" y="116">② 知识库创建（记存储配额）</text>
     <text class="t-lab" x="840" y="142">③ 技能、MCP 网关、模型平台创建（加默认模型）</text>
-    <text class="t-lab" x="840" y="168">④ Atlas 创建（记份额，装技能，建通用助手）</text>
+    <text class="t-lab" x="840" y="168">④ Atlas 创建（记配额，装技能，建通用助手）</text>
     <text class="t-lab" x="840" y="194">⑤ 记忆、TeamFlow 等其余系统创建</text>
     <text class="t-key" x="840" y="228">第一步当场做，其余后台做；失败的步骤退避重试</text>
     <text class="t-key" x="840" y="250">业务系统分不出是谁发起的，也不需要分</text>
@@ -114,7 +114,7 @@
   </svg>
   <ol class="steps">
     <li><span class="n">1</span>注册页属于统一登录（和登录页同一套页面），调的是运营中心「自助注册」组件的一组接口。这是运营中心唯一不用登录的一组：网关把 <code>/opscenter/api/v1/signup/</code> 登记成 public，不验 JWT、照样清掉身份头；运营中心其余接口照旧要系统租户的人登录。</li>
-    <li><span class="n">2</span>浏览器只给五样：企业名、企业代码、姓名、账号、密码。开通哪些应用、份额多少、多久到期一律取自注册方案，浏览器传上来的一概不认。所以有人绕开页面直接调接口，最多也只能开出一个标准试用企业。</li>
+    <li><span class="n">2</span>浏览器只给五样：企业名、企业代码、姓名、账号、密码。开通哪些应用、配额多少、多久到期一律取自注册方案，浏览器传上来的一概不认。所以有人绕开页面直接调接口，最多也只能开出一个标准试用企业。</li>
     <li><span class="n">3</span>为什么不放用户中心：用户中心只会建企业和人，开通还要调各系统；放进用户中心，要么再写一套开通，要么用户中心反过来调运营中心，和「运营中心调用户中心」成环。放在运营中心，业务系统一行不改，两条路开出来的企业一模一样。</li>
   </ol>
 
@@ -226,7 +226,7 @@
     <text class="t-lab" x="900" y="192">开通之后：控制损失</text>
   </svg>
   <ol class="steps">
-    <li><span class="n">1</span>没有身份，换着 IP 就能绕过限频，所以「每天封顶」才是开出来总量的真正上限：最坏情况下一天多出 50 个试用企业，每个企业的份额又被注册方案限住，总容量不会被注册吃光。</li>
+    <li><span class="n">1</span>没有身份，换着 IP 就能绕过限频，所以「每天封顶」才是开出来总量的真正上限：最坏情况下一天多出 50 个试用企业，每个企业的配额又被注册方案限住，总容量不会被注册吃光。</li>
     <li><span class="n">2</span>限频计数放在运营库的计数表里，按时间窗 upsert 一行，并且在开通之前单独提交：开通被用户中心拒绝时整个请求回滚，计数不跟着丢，反复撞重名代码照样会被限住。运营中心没有 Redis，注册量也小，这样就够。</li>
     <li><span class="n">3</span>企业代码在本地先查格式和保留名单（系统租户的代码、platform、admin、api 和各应用的名字等），再问用户中心有没有被占用。这个查询会暴露「某个代码已被占用」，所以也限频；光知道企业代码登录不了。</li>
   </ol>
@@ -281,7 +281,7 @@
     <thead><tr><th style="width: 28%">设计</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="../../agent-platform/doc/design/tenant-signup-design.html" target="_blank" rel="noopener">自助注册方案设计</a></td><td>页面草图、注册方案的内容、出错时注册人看到什么。</td></tr>
-      <tr><td><a href="design-tenant-isolation.html" target="_blank" rel="noopener">多租户隔离设计</a></td><td>开通操作怎么拆步骤、业务系统为什么不知道租户状态、份额怎么分。</td></tr>
+      <tr><td><a href="design-tenant-isolation.html" target="_blank" rel="noopener">多租户隔离设计</a></td><td>开通操作怎么拆步骤、业务系统为什么不知道租户状态、配额怎么分。</td></tr>
       <tr><td><a href="design-opscenter.html" target="_blank" rel="noopener">运营中心设计</a></td><td>运营人员怎么登录、按模块授权；注册设置归租户模块。</td></tr>
       <tr><td><a href="../apigateway/design-api-gateway.html" target="_blank" rel="noopener">API 网关设计</a></td><td>public 路由不验 JWT、照样清身份头；运营中心只有注册这一个子路径是 public。</td></tr>
     </tbody>

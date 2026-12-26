@@ -1,14 +1,14 @@
 # 运营中心（opscenter）
 
-平台方用的后台里跨系统的那部分：开通、停用、关闭企业，自助注册，看新企业初始化到哪一步，接入了哪些系统，审计。某个系统自己
-的系统参数、任务、市场在它自己的运营应用里（`/<编码>-ops-ui`），运营中心只负责登录、判权限、替它转发。
+平台方用的后台：开通、停用、关闭企业，自助注册，开通模板，各系统的系统参数和系统任务，操作审计。只属于一个系统的页面（模型市场、
+技能市场、数据任务……）由那个系统自己做（`/<编码>-ops-ui`），也在运营中心的菜单里；运营服务负责登录、判权限、替它们转发。
 设计和 C4 图见 `c4-model/opscenter/design-opscenter.html`。
 
 | 部分 | 位置 |
 |---|---|
 | 服务 `atlas_opscenter` | `opscenter/services/opscenter/` |
 | 页面 opscenter-ui | `opscenter/web/` |
-| 各系统的运营应用 | `<产品>/ops-web/`，共用的底子是 `packages/ops-ui/` |
+| 各系统自己的运营页面 | `<产品>/ops-web/`；菜单和共用的底子在 `packages/ops-ui/` |
 | 有哪些系统、各有什么能力 | `src/atlas_opscenter/systems.py` |
 | 部署 | `deploy/services/opscenter.yaml`；全部页面在 `deploy/images.yaml` 的 `sites` |
 
@@ -21,7 +21,7 @@ make up                      # PostgreSQL
 make ops-migrate
 make ops-serve               # http://localhost:8100
 make ops-web-dev             # 运营中心的页面
-make ops-ui-dev SYS=report   # 某个系统的运营应用，SYS 是系统编码
+make ops-ui-dev SYS=skill    # 某个系统自己的运营页面，SYS 是系统编码
 ```
 
 登录要用户中心，而且人要在系统租户里。系统租户只有一个：用户中心的 `bootstrap-system` 新建，`move-system` 换成已有的企业，见 [用户中心](../../../usercenter/services/usercenter/README.md)。
@@ -43,7 +43,7 @@ make ops-ui-dev SYS=report   # 某个系统的运营应用，SYS 是系统编码
 |---|---|
 | 登录后说「还没有开通运营中心」 | 这个人不在系统租户里，或应用目录还没同步进用户中心：跑一次 `sync-catalog` |
 | 开通企业停在某一步 | 企业详情里的步骤：哪个系统、什么原因。修好以后会自动重试，等不及就点「立即重做」；做完的步骤不会再做一遍 |
-| `UPSTREAM_UNAVAILABLE` | 「接入的系统」里那个系统的地址、状态 |
+| `UPSTREAM_UNAVAILABLE` | 系统参数 `systems` 里那个系统的地址，以及它有没有在跑 |
 | `UPSTREAM_REJECTED` | 对方不同意：多半是签名密钥两边不一样，或两台机器的时间差太多 |
 | `MODULE_FORBIDDEN` | 这个人没有那个模块的权限，由系统租户的管理员在用户中心里授 |
 | 操作一直「进行中」 | 执行它的实例没了，定时任务 `opscenter.operation_sweep` 会接着做 |

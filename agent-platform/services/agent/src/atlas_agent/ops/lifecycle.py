@@ -160,7 +160,7 @@ class AtlasTenantLifecycle(TenantLifecycle):
         try:
             q = QuotaIn.model_validate({k: params.get(k) for k in _QUOTA_FIELDS})
         except ValidationError as exc:
-            raise Rejected(f"份额参数不对：{exc.errors()[0]['msg']}") from exc
+            raise Rejected(f"配额参数错误：{exc.errors()[0]['msg']}") from exc
         async with self._sessions() as session:
             await self._capacity.set_quota(
                 session,

@@ -56,7 +56,7 @@ function PlotView({ view, result, height }: { view: ChartViewSpec; result: Query
     let alive = true;
     loadPlots().then(
       (l) => alive && setLib(l),
-      () => alive && setFailed("图表库加载失败，刷新页面再试"),
+      () => alive && setFailed("图表加载失败，请刷新页面"),
     );
     return () => {
       alive = false;
@@ -65,7 +65,7 @@ function PlotView({ view, result, height }: { view: ChartViewSpec; result: Query
   if (failed || !config) {
     return (
       <div className="rp-msg" style={{ height }}>
-        <b>{failed ?? "这种图要的字段还没放齐"}</b>
+        <b>{failed ?? "图表未配置完整"}</b>
       </div>
     );
   }
@@ -77,7 +77,7 @@ function PlotView({ view, result, height }: { view: ChartViewSpec; result: Query
     );
   }
   const Comp = lib[view.type];
-  if (!Comp) return <div className="rp-msg">图表库里没有 {view.type}</div>;
+  if (!Comp) return <div className="rp-msg">不支持的图表类型：{view.type}</div>;
   return (
     <Boundary key={JSON.stringify(view)}>
       <Plot Comp={Comp} props={{ ...config, autoFit: true, height, animate: false }} />
@@ -98,14 +98,14 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 
   render() {
-    return this.state.failed ? <div className="rp-msg">这张图画不出来，换一种形式试试</div> : this.props.children;
+    return this.state.failed ? <div className="rp-msg">图表无法显示，请更换图表类型</div> : this.props.children;
   }
 }
 
 function KpiView({ view, result, spark }: { view: ChartViewSpec; result: QueryResult; spark: QueryResult | null }) {
   const col = result.columns.find((c) => c.kind === "metric");
   const idx = col ? result.columns.indexOf(col) : -1;
-  if (!col || idx < 0) return <div className="rp-msg">还没放指标</div>;
+  if (!col || idx < 0) return <div className="rp-msg">未选择指标</div>;
   const look = metricLook(view.metric_props, col.metric, col.label, col.data_type);
   const value = result.rows[0]?.[idx];
   const prev = result.compare_rows?.[0]?.[idx];

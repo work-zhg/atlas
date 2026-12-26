@@ -37,7 +37,7 @@ class PromExpr:
     @classmethod
     def parse(cls, text: str | None, rollup: Rollup) -> PromExpr:
         if not text or not text.strip():
-            raise ExprError("还没写 PromQL", 0)
+            raise ExprError("请输入 PromQL", 0)
         return cls(text.strip(), rollup)
 
     def text(self) -> str:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from datetime import timedelta
+from collections import Counter
 from typing import Annotated, TypedDict
 from uuid import UUID
 
@@ -9,16 +9,23 @@ from atlas_base import iso
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ..configs import Config, ConfigState, ConfigVersion, Definition, Level, Value, condition_text
+from ..configs import (
+    Config,
+    ConfigState,
+    ConfigVersion,
+    Definition,
+    Level,
+    Rule,
+    Value,
+    condition_text,
+)
 from ..metrics import Cell, Metric, Row, Source
 from ..release import Release, ReleaseAction, ReleaseStatus
 from ..rules import ExpressionError, ValueName, parse, to_text
 from ..wiring import Monitoring
 from .deps import PREFIX, Limit, Offset, Operator, Search, verified
 
-__all__ = ["ConfigureRoutes"]
-
-WEEK = timedelta(days=7)
+__all__ = ["ConfigureRoutes", "condition_of"]
 
 
 class PreviewIn(BaseModel):
@@ -74,7 +81,7 @@ class ConfigRow(TypedDict):
     rules: list[str]
     channels: list[str]
     firing: int
-    week: int
+    updated_at: str
     collect: CollectOut | None
     release: ReleaseOut | None
 
@@ -165,7 +172,6 @@ class BaseRuleOut(TypedDict):
     query: str
     hold_seconds: int
     firing: bool
-    week: int
 
 
 class BaseRulesOut(TypedDict):
@@ -203,8 +209,7 @@ class ConfigureRoutes:
         live = await m.configs.live(uuids)
         metrics = await m.metrics.of(uuids)
         releases = await m.releases.latest(uuids)
-        weekly, _ = await m.alerts.counts(m.clock() - WEEK)
-        firing = {g.config_uuid: len(g.alerts) for g in await m.alerts.groups()}
+        firing = Counter(a.config_uuid for a in await m.alerts.current())
         names = {c.channel_uuid: c.name for c in await m.channels.all()}
         data: list[ConfigRow] = []
         for config in configs:
@@ -222,10 +227,10 @@ class ConfigureRoutes:
                     "source": definition.source,
                     "dimensions": [d.title for d in definition.dimensions],
                     "values": [v.title for v in definition.values],
-                    "rules": _conditions(definition),
+                    "rules": [condition_of(definition, r) for r in definition.rules],
                     "channels": [*dict.fromkeys(c for c in channels if c)],
-                    "firing": firing.get(uuid, 0),
-                    "week": weekly.get(uuid, 0),
+                    "firing": firing[uuid],
+                    "updated_at": iso(config.updated_at),
                     "collect": _collect(metrics.get(uuid)),
                     "release": _release_or_none(releases.get(uuid)),
                 }
@@ -262,8 +267,7 @@ class ConfigureRoutes:
         return {"data": [_version(v) for v in rows], "total": total}
 
     async def base_rules(self) -> BaseRulesOut:
-        """平台自己坏没坏的那些：在代码仓库里、随部署更新，这里问 Prometheus 正在算哪几条。"""
-        _, weekly = await self._m.alerts.counts(self._m.clock() - WEEK)
+        """系统告警规则：在代码仓库里、随部署更新，这里问 Prometheus 正在算哪几条。"""
         data: list[BaseRuleOut] = []
         for group in await self._m.prometheus.rule_groups():
             for rule in group.rules:
@@ -278,7 +282,6 @@ class ConfigureRoutes:
                         "query": rule["query"],
                         "hold_seconds": int(rule.get("duration", 0)),
                         "firing": rule.get("state") == "firing",
-                        "week": weekly.get(rule["name"], 0),
                     }
                 )
         return {"data": data, "total": len(data)}
@@ -362,14 +365,11 @@ def _printable(row: Row) -> dict[str, Cell]:
     }
 
 
-def _conditions(definition: Definition) -> list[str]:
-    out = []
-    for rule in definition.rules:
-        try:
-            out.append(condition_text(definition, rule))
-        except ExpressionError:
-            out.append(rule.expression or "（还没填）")
-    return out
+def condition_of(definition: Definition, rule: Rule) -> str:
+    try:
+        return condition_text(definition, rule)
+    except ExpressionError:
+        return rule.expression or "未设置"
 
 
 def _collect(metric: Metric | None) -> CollectOut | None:

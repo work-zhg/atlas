@@ -1,82 +1,46 @@
 "use client";
 
-import { colorOf, Icon } from "@atlas/ui";
-import { SquareIcon, type Tenant } from "@atlas/ops-ui";
+import { day, type Tenant } from "@atlas/ops-ui";
 import { Tag } from "antd";
 
 import { KIND_LABEL } from "@/lib/format";
 
-export function TenantIcon({ tenant, size = 32 }: { tenant: Pick<Tenant, "code" | "status">; size?: number }) {
-  return <SquareIcon icon="building" color={tenant.status === "closed" ? "#94a3b8" : colorOf(tenant.code)} size={size} />;
+const REPLACES_STATUS = new Set(["OPEN", "SUSPEND", "RESUME", "CLOSE"]);
+
+function StatusTag({ tenant: t }: { tenant: Tenant }) {
+  if (t.status === "suspended") return <Tag color="warning">已停用</Tag>;
+  if (t.status === "closed") return <Tag>已关闭</Tag>;
+  return t.usable ? <Tag color="success">正常</Tag> : <Tag color="error">已到期</Tag>;
 }
 
 export function TenantTags({ tenant }: { tenant: Tenant }) {
   const op = tenant.operation;
   return (
-    <>
-      {tenant.status === "active" && (tenant.usable ? <Tag color="success">正常</Tag> : <Tag color="error">已到期</Tag>)}
-      {tenant.status === "suspended" && <Tag color="warning">已停用</Tag>}
-      {tenant.status === "closed" && <Tag>已关闭</Tag>}
+    <span className="ops-tags">
+      {!(op && REPLACES_STATUS.has(op.kind)) && <StatusTag tenant={tenant} />}
       {op && (
-        <Tag color={op.stuck ? "error" : "processing"} icon={<Icon name={op.stuck ? "alert" : "refresh"} size={12} style={{ marginRight: 4, verticalAlign: -2 }} />}>
+        <Tag color={op.stuck ? "error" : "processing"}>
           {KIND_LABEL[op.kind]}
-          {op.stuck ? "：有步骤失败" : "中"}
+          {op.stuck ? "失败" : "中"} {op.done}/{op.total}
         </Tag>
       )}
-    </>
-  );
-}
-
-export function daysLeft(iso: string | null): number | null {
-  if (!iso) return null;
-  return Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000);
-}
-
-export function Expiry({ tenant }: { tenant: Tenant }) {
-  if (tenant.status === "closed") return <span className="ops-muted">—</span>;
-  if (!tenant.expires_at) return <span className="ops-muted">不到期</span>;
-  const day = tenant.expires_at.slice(0, 10);
-  const d = daysLeft(tenant.expires_at)!;
-  if (tenant.status !== "active") return <span className="ops-muted ops-nw">{day}</span>;
-  if (d < 0)
-    return (
-      <span style={{ color: "var(--danger)" }}>
-        <span className="ops-nw">{day}</span>
-        <div className="ops-sub ops-nw" style={{ color: "var(--danger)" }}>
-          已过期 {-d} 天
-        </div>
-      </span>
-    );
-  if (d <= 30)
-    return (
-      <span>
-        <span className="ops-nw">{day}</span>
-        <div className="ops-sub ops-nw" style={{ color: "#b45309" }}>
-          还有 {d} 天
-        </div>
-      </span>
-    );
-  return <span className="ops-nw">{day}</span>;
-}
-
-export function Seats({ tenant }: { tenant: Tenant }) {
-  if (tenant.status === "closed") return <span className="ops-muted">—</span>;
-  const users = tenant.users ?? 0;
-  if (!tenant.max_users)
-    return (
-      <span className="ops-nw">
-        {users} 人 <span className="ops-sub">· 不限</span>
-      </span>
-    );
-  const p = Math.min(100, Math.round((users * 100) / tenant.max_users));
-  return (
-    <span className="ops-meter">
-      <span className="bar">
-        <i data-warn={p >= 90} style={{ width: `${p}%` }} />
-      </span>
-      <span className="ops-nw">
-        {users} / {tenant.max_users}
-      </span>
     </span>
   );
 }
+
+const DAY_MS = 86_400_000;
+const SOON_DAYS = 30;
+
+export function Expiry({ tenant: t }: { tenant: Tenant }) {
+  if (t.status === "closed") return <>—</>;
+  if (!t.expires_at) return <>长期有效</>;
+  const left = Math.floor((new Date(t.expires_at).getTime() - Date.now()) / DAY_MS);
+  return (
+    <span className="ops-tags">
+      <span className="ops-nw">{day(t.expires_at)}</span>
+      {t.status === "active" && left >= 0 && left <= SOON_DAYS && <Tag color="warning">剩余 {left} 天</Tag>}
+    </span>
+  );
+}
+
+export const seats = (t: Tenant) => (t.status === "closed" ? "—" : `${t.users ?? 0} / ${t.max_users ?? "不限"}`);

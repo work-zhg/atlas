@@ -7,7 +7,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `AppConfigPanel.tsx` | 面板：按前缀分组的列表、过滤（全部 / 已修改 / 默认值）、搜索；打开编辑、历史抽屉 |
+| `AppConfigPanel.tsx` | 面板：列表、搜索、「仅显示已修改」；点一行编辑，「…」里看修改记录；`lead` 放在搜索框左边（运营中心放「系统」下拉） |
 | `EditDrawer.tsx` | 编辑抽屉：按类型编辑、修改前后对比、修改说明、恢复默认、版本冲突处理 |
 | `HistoryDrawer.tsx` | 修改历史与回滚（确认弹窗里显示当前 → 回滚后的差异） |
 | `ValueEditor.tsx` | 按类型的编辑器与草稿（整数、小数、开关、文本、列表、映射；列表和映射可切 JSON） |
@@ -29,7 +29,7 @@ import { AppConfigPanel } from "@atlas/appconfig-ui";
 
 - 宿主要有 antd 5 与 @tanstack/react-query 5（`QueryClientProvider`）；提示与确认弹窗用组件自己的 holder，不要求宿主套 `<App>`。
 - 样式只用 antd 主题变量，跟着宿主的主题走；页面标题、导航由宿主画。
-- Atlas：`agent-platform/web/src/app/configs/page.tsx`（看和改都要 `config:manage`）。
+- 现在的宿主：运营中心「系统 → 系统参数」（`packages/ops-ui/src/pages/system.tsx`，先选系统）、Atlas 设置里的参数页（`agent-platform/web/src/app/settings/configs/page.tsx`）、KMS 的「参数设置」抽屉（`kms/web/src/components/SettingsDrawer.tsx`）。
 
 ## 约定
 

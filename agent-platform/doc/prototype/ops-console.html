@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>运营界面改版原型</title>
+<style>
+/* 设计 token、表格、按钮与智能平台（packages/ui）一致 */
+:root {
+  --bg: #f6f7f9; --surface: #fff; --side: #fbfbfd; --hover: #f2f4f8;
+  --ink: #0f172a; --ink-2: #475569; --ink-3: #64748b; --ink-4: #94a3b8;
+  --line: #e6e8ee; --line-2: #eef0f4; --ctl: #d5d9e2;
+  --primary: #4f46e5; --primary-2: #6366f1; --weak: #eef0ff; --primary-ink: #4338ca;
+  --success: #16a34a; --success-w: #e7f6ec; --warning: #b45309; --warning-w: #fef3e2; --danger: #dc2626; --danger-w: #fdeaea; --info: #0369a1; --info-w: #e6f6fe;
+  --shadow: 0 20px 48px rgba(16,24,40,.16); --shadow-m: 0 6px 18px rgba(16,24,40,.08), 0 2px 6px rgba(16,24,40,.05);
+  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.55 var(--font); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration: none; cursor: pointer; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, .input:focus-visible { outline: 2px solid var(--primary-2); outline-offset: 1px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 20px; font-weight: 650; } h2 { font-size: 16px; font-weight: 650; } h3 { font-size: 14px; font-weight: 650; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.f { fill: currentColor; stroke: none; }
+.mu { color: var(--ink-3); } .fa { color: var(--ink-4); } .sm { font-size: 12.5px; } .nw { white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 8px; } .sp { flex: 1; } .grow { flex: 1; min-width: 0; }
+
+.top { height: 52px; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px 0 14px; gap: 20px; position: relative; z-index: 20; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; color: var(--ink); white-space: nowrap; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #6366f1, #0ea5e9); color: #fff; display: grid; place-items: center; flex: none; }
+.pnav { display: flex; gap: 2px; height: 100%; }
+.pnav a { display: flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink-2); font-weight: 550; position: relative; white-space: nowrap; }
+.pnav a:hover { background: var(--hover); color: var(--ink); }
+.pnav a.on { color: var(--primary-ink); }
+.pnav a.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--primary); border-radius: 2px; }
+.tr { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.ava { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--primary); color: #fff; font-size: 12.5px; font-weight: 650; display: grid; place-items: center; }
+.body { display: flex; height: calc(100vh - 52px); }
+.sider { width: 208px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; transition: width .18s; overflow: hidden; }
+.sider nav { padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.sider a { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); font-weight: 550; white-space: nowrap; }
+.sider a:hover { background: var(--hover); color: var(--ink); }
+.sider a.on { background: var(--weak); color: var(--primary-ink); }
+.sider .fold { border-top: 1px solid var(--line); margin: 0; border-radius: 0; height: 44px; padding: 0 22px; font-weight: 400; }
+.sider.min { width: 60px; } .sider.min span { display: none; }
+.main { flex: 1; min-width: 0; overflow-y: auto; }
+.page { padding: 24px 32px 72px; max-width: 1280px; margin: 0 auto; }
+.ph { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 16px; }
+.ph .back { margin-left: -8px; }
+
+.btn { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ctl); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 550; white-space: nowrap; color: var(--ink); }
+.btn:hover { border-color: var(--primary-2); color: var(--primary); }
+.btn.p { background: var(--primary); border-color: var(--primary); color: #fff; } .btn.p:hover { background: var(--primary-2); }
+.btn.d { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn[disabled], .ib[disabled], .lk[disabled] { opacity: .45; cursor: not-allowed; pointer-events: auto; }
+.btn[disabled]:hover { border-color: var(--ctl); color: inherit; } .btn.p[disabled]:hover { color: #fff; background: var(--primary); }
+.ib { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; display: inline-grid; place-items: center; color: var(--ink-3); flex: none; }
+.ib:hover { background: var(--hover); color: var(--ink); }
+.ib.bd { border: 1px solid var(--ctl); background: var(--surface); }
+.lk { border: 0; background: transparent; padding: 3px 7px; border-radius: 6px; color: var(--ink); font-weight: 500; }
+.lk:hover { background: var(--hover); } .lk.pri { color: var(--primary); }
+.input { height: 32px; border: 1px solid var(--ctl); border-radius: 8px; padding: 0 11px; background: var(--surface); width: 100%; }
+.input::placeholder { color: var(--ink-4); }
+.input:focus { outline: none; border-color: var(--primary-2); box-shadow: 0 0 0 3px var(--weak); }
+.input[disabled] { background: var(--hover); color: var(--ink-3); }
+textarea.input { height: auto; padding: 8px 11px; resize: vertical; }
+select.input { padding-right: 4px; }
+.search { position: relative; width: 240px; } .search svg { position: absolute; left: 10px; top: 8px; color: var(--ink-4); } .search .input { padding-left: 32px; }
+.bar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.bar select.input { width: auto; min-width: 132px; }
+.seg { display: inline-flex; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 8px; color: var(--ink-2); }
+.seg button:hover { background: var(--hover); } .seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16,24,40,.12); }
+
+.tw { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tw .sc { overflow-x: auto; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+th { text-align: left; font-weight: 600; font-size: 13px; color: var(--ink-3); background: var(--side); padding: 11px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 11px 16px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tr.ck { cursor: pointer; } tr.ck:hover td { background: #f9fafc; }
+td.ac, th.ac { text-align: right; white-space: nowrap; width: 1%; }
+td.ac > * { vertical-align: middle; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.pg { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 10px 14px; border-top: 1px solid var(--line-2); font-size: 13px; color: var(--ink-3); }
+.pg button { min-width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; } .pg button:hover { background: var(--hover); } .pg button.on { background: var(--weak); color: var(--primary-ink); font-weight: 600; }
+.nm b { font-weight: 600; } .nm div { color: var(--ink-3); font-size: 12.5px; }
+.empty { text-align: center; padding: 52px 20px; color: var(--ink-3); } .empty svg { width: 28px; height: 28px; color: var(--ink-4); margin-bottom: 8px; } .empty .btn { margin-top: 12px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 550; background: var(--line-2); color: var(--ink-2); white-space: nowrap; }
+.tag.g { background: var(--success-w); color: #15803d; } .tag.y { background: var(--warning-w); color: var(--warning); } .tag.r { background: var(--danger-w); color: #b91c1c; } .tag.b { background: var(--weak); color: var(--primary-ink); }
+.tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.al { display: flex; gap: 8px; align-items: center; padding: 9px 14px; border-radius: 8px; font-size: 13.5px; margin-bottom: 14px; }
+.al.y { background: var(--warning-w); color: #92400e; } .al.r { background: var(--danger-w); color: #b91c1c; } .al a { font-weight: 600; margin-left: 4px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.card + .card { margin-top: 14px; }
+.ch { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line-2); min-height: 50px; } .cb { padding: 16px 18px; }
+.kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px 16px; margin: 0; } .kv dt { color: var(--ink-3); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+.tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 16px; } .tabs a { padding: 9px 0; color: var(--ink-3); font-weight: 550; position: relative; } .tabs a.on { color: var(--primary-ink); } .tabs a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--primary); }
+
+.fm { display: flex; flex-direction: column; gap: 16px; } .f2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .f3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.fi label { display: block; font-weight: 550; margin-bottom: 6px; } .fi .he { color: var(--ink-3); font-size: 12.5px; margin-top: 5px; }
+.fi.req label::after { content: " *"; color: var(--danger); }
+.st { font-weight: 650; padding-bottom: 8px; border-bottom: 1px solid var(--line-2); }
+details.adv { border: 1px solid var(--line); border-radius: 10px; } details.adv summary { padding: 10px 14px; cursor: pointer; font-weight: 550; list-style: none; display: flex; align-items: center; gap: 8px; } details.adv summary::before { content: "›"; color: var(--ink-3); display: inline-block; transition: transform .15s; } details.adv[open] summary::before { transform: rotate(90deg); } details.adv > div { padding: 4px 14px 16px; }
+.cks { display: flex; flex-wrap: wrap; gap: 8px 18px; } .cks label { font-weight: 400; display: inline-flex; align-items: center; gap: 7px; margin: 0; } input[type=checkbox], input[type=radio] { accent-color: var(--primary); width: 15px; height: 15px; margin: 0; }
+.sw { width: 36px; height: 20px; border-radius: 10px; border: 0; background: #c5cad6; position: relative; flex: none; padding: 0; } .sw::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left .15s; } .sw.on { background: var(--primary); } .sw.on::after { left: 18px; } .sw[disabled] { opacity: .5; cursor: not-allowed; }
+.sel { display: flex; flex-wrap: wrap; gap: 4px; min-height: 32px; padding: 4px 6px; border: 1px solid var(--ctl); border-radius: 8px; background: var(--surface); } .sel .tag { gap: 5px; } .sel input { border: 0; outline: 0; flex: 1; min-width: 90px; background: transparent; }
+pre.code, textarea.code { font-family: var(--mono); font-size: 12.5px; line-height: 1.65; background: var(--side); } pre.code { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+
+.mask { position: fixed; inset: 0; background: rgba(15,23,42,.36); z-index: 70; } .mask.c { display: grid; place-items: center; }
+.dw { position: fixed; top: 0; right: 0; bottom: 0; width: 640px; max-width: 94vw; background: var(--surface); z-index: 71; box-shadow: var(--shadow); display: flex; flex-direction: column; } .dw.w { width: 880px; }
+.oh { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--line); } .ob { flex: 1; overflow-y: auto; padding: 18px 20px; } .of { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.md { background: var(--surface); border-radius: 12px; width: 460px; max-width: 94vw; max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow); } .md .oh, .md .of { border: 0; }
+.pop { position: fixed; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; z-index: 90; min-width: 150px; } .pop button, .pop > a { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 11px; border: 0; background: transparent; border-radius: 7px; color: var(--ink); text-align: left; } .pop button:hover, .pop > a:hover { background: var(--hover); } .pop .red { color: var(--danger); } .pop button[disabled] { opacity: .45; cursor: not-allowed; } .pop hr { border: 0; border-top: 1px solid var(--line-2); margin: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(3, 92px); gap: 2px; } .tiles a { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: 10px; font-size: 12.5px; color: var(--ink-2); } .tiles a:hover { background: var(--hover); } .tiles a.on { background: var(--weak); color: var(--primary-ink); font-weight: 600; } .tiles .logo { width: 34px; height: 34px; border-radius: 10px; }
+.toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--surface); padding: 9px 16px; border-radius: 8px; z-index: 100; box-shadow: var(--shadow); display: flex; gap: 8px; align-items: center; } .toast svg { color: var(--success); }
+
+.steps { list-style: none; margin: 0; padding: 0; } .steps li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line-2); } .steps li:last-child { border: 0; }
+.vol { display: flex; align-items: flex-end; gap: 2px; height: 56px; padding: 0 2px; border-bottom: 1px solid var(--line); } .vol i { flex: 1; background: #c7cbf6; border-radius: 3px 3px 0 0; min-height: 1px; } .vol i.e { background: #f0a5a5; } .vol i:hover { background: var(--primary); }
+.voll { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); padding: 4px 2px 0; }
+.lg td { font-family: var(--mono); font-size: 12.5px; padding: 7px 16px; vertical-align: top; } .lg td.msg { word-break: break-all; white-space: normal; }
+
+.dash { max-width: 1440px; } .gr { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; margin-bottom: 14px; } .viz { position: relative; padding: 4px 18px 16px; } .viz svg { display: block; width: 100%; overflow: visible; } .viz text { font-size: 11.5px; fill: var(--ink-3); font-family: var(--font); }
+.tt { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-m); padding: 6px 10px; font-size: 12.5px; white-space: nowrap; z-index: 5; display: none; }
+.hb { display: grid; grid-template-columns: 104px 1fr 56px; align-items: center; gap: 10px; height: 34px; font-size: 13px; border-radius: 6px; padding: 0 6px; } .hb:hover { background: var(--hover); } .hb i { display: block; height: 12px; background: var(--primary); border-radius: 0 4px 4px 0; } .hb b { text-align: right; font-weight: 550; font-variant-numeric: tabular-nums; }
+
+/* 评审工具条：不是产品界面 */
+.rv { position: fixed; right: 16px; bottom: 14px; z-index: 65; display: flex; align-items: center; gap: 2px; background: #fffbeb; border: 1px solid #f3e3a6; border-radius: 10px; padding: 4px 6px 4px 10px; font-size: 12.5px; color: #78350f; box-shadow: var(--shadow-m); }
+.rv select { border: 0; background: transparent; color: #78350f; font-size: 12.5px; padding: 3px; } .rv button { border: 0; background: transparent; color: #78350f; padding: 4px 8px; border-radius: 6px; font-weight: 600; } .rv button:hover { background: #fef3c7; }
+.nt { position: fixed; right: 16px; bottom: 58px; width: 360px; max-height: 66vh; overflow: auto; z-index: 65; background: #fffdf3; border: 1px solid #f3e3a6; border-radius: 12px; padding: 14px 16px; font-size: 13px; box-shadow: var(--shadow-m); color: #57534e; } .nt h3 { color: #92400e; margin: 10px 0 4px; } .nt h3:first-child { margin-top: 0; } .nt ul { margin: 0; padding-left: 18px; } .nt li { margin: 3px 0; }
+.gd { max-width: 1120px; margin: 0 auto; padding: 32px 32px 90px; } .gd h2 { margin: 30px 0 10px; } .gd td { vertical-align: top; } .gd p { color: var(--ink-2); }
+@media (max-width: 900px) { .gr, .f2, .f3 { grid-template-columns: 1fr; } .page { padding: 16px; } .pnav a svg { display: none; } .pnav a { padding: 0 9px; } .pnav { overflow-x: auto; } .sider { width: 60px; } .sider span { display: none; } }
+.al.b { background: #f5f7fb; color: #475569; border-color: #e5e9f2; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', check: '<circle cx="12" cy="12" r="9"/><path d="m8.500 12 2.500 2.500 4.500-5"/>',
+  waffle: '<circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>',
+  building: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h.01M15 7h.01M9 11h.01M15 11h.01M10 21v-5h4v5"/>', userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>', template: '<rect x="3" y="3" width="18" height="6" rx="1.500"/><rect x="3" y="13" width="8" height="8" rx="1.500"/><rect x="15" y="13" width="6" height="8" rx="1.500"/>',
+  zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>', spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2"/>', box: '<path d="m12 2 9 5v10l-9 5-9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>', memory: '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M7 8h.01M7 14h.01M17 8h.01M17 14h.01"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.700 4 3 9 3s9-1.300 9-3V5M3 12c0 1.700 4 3 9 3s9-1.300 9-3"/>', sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="1.500"/><rect x="3" y="14" width="7" height="7" rx="1.500"/><rect x="14" y="14" width="7" height="7" rx="1.500"/>', timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.300 21a1.900 1.900 0 0 0 3.400 0"/>', gauge: '<path d="M4 19a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/>', send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>', scroll: '<path d="M4 6h16M4 12h16M4 18h10"/>', key: '<circle cx="7.500" cy="15.500" r="4.500"/><path d="m10.700 12.300 9.800-9.800M17 6l3 3M14 9l2 2"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>', table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>', refresh: '<path d="M21 12a9 9 0 1 1-3-6.700L21 8"/><path d="M21 3v5h-5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.500 3h5L16 13h5"/>', download: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>', chat: '<path d="M4 5h16v11H9l-5 4z"/>', git: '<circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="9" r="2.500"/><path d="M6 8.500v7M18 11.500c0 4-6 3-10 5"/>', flow: '<rect x="3" y="4" width="7" height="6" rx="1.500"/><rect x="14" y="14" width="7" height="6" rx="1.500"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/>', star: '<path d="m12 3 2.700 5.600 6.100.9-4.400 4.300 1 6.100L12 17l-5.400 2.900 1-6.100L3.200 9.500l6.100-.9z"/>',
+};
+const FILL = new Set(['more', 'waffle']);
+const ic = (n) => `<svg class="i ${FILL.has(n) ? 'f' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* 状态：review = 评审工具条选的数据情形；其余是页面自己的 */
+const R = { data: 'normal', note: false };
+const S = { q: '', f: {}, page: 1, sys: 'Atlas', fold: false, tab: {}, over: null };
+const ro = () => R.data === 'readonly';
+
+/* 组件 */
+const tag = (t, c = '') => `<span class="tag ${c}">${esc(t)}</span>`;
+const tags = (a, c = '') => `<div class="tags">${a.map((t) => tag(t, c)).join('')}</div>`;
+const btn = (label, o = {}) => { const off = o.off || (o.w && ro()); return `<button class="btn ${o.k || ''}" ${off ? `disabled title="${o.off || '无编辑权限'}"` : `data-do="${esc(o.do || '')}"`}>${o.i ? ic(o.i) : ''}${esc(label)}</button>`; };
+const ib = (i, label, act, cls = '') => `<button class="ib ${cls}" aria-label="${label}" title="${label}" data-do="${esc(act)}">${ic(i)}</button>`;
+const nm = (a, b, mono) => `<div class="nm"><b>${esc(a)}</b>${b ? `<div class="${mono ? 'mono' : ''}">${esc(b)}</div>` : ''}</div>`;
+/* 行操作：最多两个文字按钮，其余进「…」，危险操作只在「…」里 */
+const acts = (main, more) => main.map((a) => `<button class="lk pri" ${a.w && ro() ? 'disabled title="无编辑权限"' : `data-do="${esc(a.do)}"`}>${esc(a.t)}</button>`).join('') + (more?.length ? `<button class="ib" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(more))}">${ic('more')}</button>` : '');
+const moreBtn = (items) => `<button class="ib bd" aria-label="更多操作" data-do="${esc('menu|' + JSON.stringify(items))}">${ic('more')}</button>`;
+const head = (t, extra = '', o = {}) => `<div class="ph">${o.back ? `<button class="ib back" aria-label="返回" data-do="go|${o.back}">${ic('left')}</button>` : ''}<h1>${esc(t)}</h1>${o.tag || ''}<span class="sp"></span>${extra}</div>`;
+/* 系统参数、系统任务存在各系统自己的库里，一次只查一个系统 */
+const sysPick = () => { S.f.sys ||= S.sys; return `<select class="input" data-f="sys" aria-label="系统" style="min-width:168px">${SYS.map((v) => `<option ${S.f.sys === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`; };
+const bar = (o) => `<div class="bar">${o.sys ? sysPick() : ''}${o.q ? `<div class="search">${ic('search')}<input class="input" data-q placeholder="${o.q}" value="${esc(S.q)}" aria-label="${o.q}"></div>` : ''}${o.seg ? seg(o.seg.k, o.seg.o) : ''}${(o.sel || []).map((s) => `<select class="input" data-f="${s.k}" aria-label="${s.t}"><option value="">${s.t}</option>${s.o.map((v) => `<option ${S.f[s.k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`).join('')}${o.more || ''}<span class="sp"></span>${o.extra || ''}</div>`;
+const seg = (k, opts) => `<div class="seg">${opts.map((v, i) => `<button class="${(S.f[k] || (i ? null : v)) === v || (!i && !S.f[k]) ? 'on' : ''}" data-seg="${k}" data-v="${i ? esc(v) : ''}">${esc(v)}</button>`).join('')}</div>`;
+let DRAW = null;
+/* 表格：搜索、筛选、分页、空、出错都在这一处 */
+function table(o) {
+  const draw = () => {
+    if (R.data === 'error') return `<div class="tw"><div class="empty">${ic('alert')}<div>加载失败，请重试</div>${btn('重试', { do: 'ok|已重新加载' })}</div></div>`;
+    let rows = R.data === 'empty' ? [] : o.rows;
+    if (R.data === 'big') rows = Array.from({ length: 10 }, (_, k) => rows.map((r) => (k ? { ...r, _n: k } : r))).flat();
+    const has = S.q || Object.entries(S.f).some(([k, v]) => v && k !== 'sys'), q = S.q.trim().toLowerCase();
+    rows = rows.filter((r) => (!q || JSON.stringify(r).toLowerCase().includes(q)) && Object.entries(S.f).every(([k, v]) => !v || !(k in r) || r[k] === v));
+    const size = o.size || 10, pages = Math.max(1, Math.ceil(rows.length / size)), pg = Math.min(S.page, pages), cut = rows.slice((pg - 1) * size, pg * size);
+    if (!rows.length) return `<div class="tw"><div class="empty">${ic('inbox')}<div>${has ? '没有符合条件的结果' : o.empty}</div>${!has && o.first ? o.first : ''}</div></div>`;
+    return `<div class="tw"><div class="sc"><table class="${o.cls || ''}"><thead><tr>${o.cols.map((c) => `<th class="${c.c || ''}" ${c.w ? `style="width:${c.w}px"` : ''}>${c.t}</th>`).join('')}</tr></thead><tbody>${cut.map((r) => `<tr class="${o.on ? 'ck' : ''}" ${o.on ? `data-do="${esc(o.on(r))}"` : ''}>${o.cols.map((c) => `<td class="${c.c || ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${rows.length > size ? `<div class="pg">共 ${rows.length} 条 <button data-pg="${pg - 1}" aria-label="上一页">‹</button>${Array.from({ length: Math.min(pages, 6) }, (_, i) => `<button class="${i + 1 === pg ? 'on' : ''}" data-pg="${i + 1}">${i + 1}</button>`).join('')}<button data-pg="${Math.min(pages, pg + 1)}" aria-label="下一页">›</button></div>` : ''}</div>`;
+  };
+  if (!o.inner) DRAW = draw;
+  return o.inner ? draw() : `<div id="tbl">${draw()}</div>`;
+}
+/* 表单 */
+const fi = (label, ctl, o = {}) => `<div class="fi ${o.req ? 'req' : ''}"><label>${label}</label>${ctl}${o.he ? `<div class="he">${o.he}</div>` : ''}</div>`;
+const inp = (v = '', ph = '', o = {}) => `<input class="input ${o.mono ? 'mono' : ''}" value="${esc(v)}" placeholder="${esc(ph)}" type="${o.type || 'text'}" ${o.dis ? 'disabled' : ''}>`;
+const pick = (opts, v) => `<select class="input">${opts.map((x) => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+const multi = (a, ph = '') => `<div class="sel">${a.map((t) => `<span class="tag">${esc(t)} ×</span>`).join('')}<input placeholder="${esc(ph)}" aria-label="${esc(ph)}"></div>`;
+const cks = (a, on = a) => `<div class="cks">${a.map((t) => `<label><input type="checkbox" ${on.includes(t) ? 'checked' : ''}>${esc(t)}</label>`).join('')}</div>`;
+const sw = (on, act) => `<button class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" ${ro() ? 'disabled title="无编辑权限"' : `data-do="${act || 'sw'}"`}></button>`;
+const adv = (t, body) => `<details class="adv"><summary>${t}</summary><div class="fm">${body}</div></details>`;
+const kv = (a) => `<dl class="kv">${a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const drawer = (t, b, f, w) => `<div class="mask" data-do="close"></div><aside class="dw ${w || ''}" role="dialog" aria-label="${esc(t)}"><div class="oh"><h2>${esc(t)}</h2><span class="sp"></span>${ib('x', '关闭', 'close')}</div><div class="ob">${b}</div>${f === null ? '' : `<div class="of">${f || btn('取消', { do: 'close' }) + btn('保存', { k: 'p', do: 'ok|已保存', w: 1 })}</div>`}</aside>`;
+const modal = (t, b, f) => `<div class="mask c"><div class="md" role="dialog" aria-label="${esc(t)}"><div class="oh"><h2>${esc(t)}</h2><span class="sp"></span>${ib('x', '关闭', 'close')}</div><div class="ob" style="padding-top:4px">${b}</div><div class="of">${f}</div></div></div>`;
+const confirmBox = (t, b, okText, msg, danger) => modal(t, `<p class="mu">${b}</p>`, btn('取消', { do: 'close' }) + btn(okText, { k: danger ? 'd' : 'p', do: 'ok|' + msg }));
+const ask = (t, item, okText, msg, body, red = 1) => ({ t, red, do: `open|confirm|${JSON.stringify([item, body, okText, msg, red])}`, w: 1 });
+/* 示例数据：企业、人名、编号都是虚构的 */
+const TENANTS = [
+  { id: 't1', name: '北辰制造', code: 'beichen', status: '正常', used: 128, max: 200, exp: '2027-06-30', at: '2026-09-12', from: '运营开通', admin: '林溪' },
+  { id: 't2', name: '云帆物流', code: 'yunfan', status: '正常', used: 46, max: 50, exp: '2026-12-31', at: '2026-10-08', from: '运营开通', admin: '周远' },
+  { id: 't3', name: '青禾教育', code: 'qinghe', status: '开通中', used: 1, max: 100, exp: '2027-12-26', at: '2026-12-26', from: '运营开通', admin: '许言', step: '7/11' },
+  { id: 't4', name: '启明医疗', code: 'qiming', status: '正常', used: 12, max: 20, exp: '2027-01-09', at: '2026-12-10', from: '自助注册', admin: '沈安' },
+  { id: 't5', name: '远山能源', code: 'yuanshan', status: '开通失败', used: 1, max: 80, exp: '—', at: '2026-12-25', from: '运营开通', admin: '顾然', step: '9/11' },
+  { id: 't6', name: '拾光传媒', code: 'shiguang', status: '已停用', used: 33, max: 50, exp: '2026-12-01', at: '2026-08-20', from: '自助注册', admin: '宋词' },
+];
+const TS = { 正常: 'g', 开通中: 'b', 开通失败: 'r', 已停用: '', 已关闭: '' };
+const SIGNUPS = [
+  { at: '2026-12-25 16:42', name: '启明医疗', code: 'qiming', who: '沈安', ip: '203.0.113.18', status: '已开通', id: 't4' },
+  { at: '2026-12-24 10:05', name: '晨星设计', code: 'chenxing', who: '白露', ip: '198.51.100.7', status: '已开通', id: 't4' },
+  { at: '2026-12-24 09:58', name: '晨星设计', code: 'admin', who: '白露', ip: '198.51.100.7', status: '已拒绝', why: '企业代码为保留字' },
+];
+const MODELS = [
+  { name: 'Qwen4 35B', id: 'qwen4-35b', kind: '对话', sup: '自部署', price: '2.00 / 6.00', conn: '正常', status: '已上架' },
+  { name: 'DeepSeek V4', id: 'deepseek-v4', kind: '对话', sup: 'DeepSeek', price: '1.00 / 4.00', conn: '正常', status: '已上架' },
+  { name: 'Claude Sonnet 5.6', id: 'claude-sonnet-5-6', kind: '对话', sup: 'Anthropic', price: '21.00 / 105.00', conn: '异常', status: '已上架' },
+  { name: 'Qwen4 Embedding 4B', id: 'qwen4-embedding-4b', kind: '向量', sup: '自部署', price: '0.50 / —', conn: '正常', status: '已上架' },
+  { name: 'Qwen4 Reranker 4B', id: 'qwen4-reranker-4b', kind: '重排', sup: '自部署', price: '0.50 / —', conn: '正常', status: '已下架' },
+];
+const SKILLS = [
+  { name: '文档处理', id: 'office-docs', ver: 'v7', by: '林溪', at: '2026-12-22 14:10', status: '已上架' },
+  { name: '数据分析', id: 'data-analysis', ver: 'v4', by: '林溪', at: '2026-12-18 09:32', status: '已上架' },
+  { name: '网页浏览', id: 'browser', ver: 'v12', by: '周远', at: '2026-12-15 20:01', status: '已上架' },
+  { name: '演示文稿', id: 'slides', ver: 'v3', by: '周远', at: '2026-11-30 11:47', status: '已下架' },
+];
+const SANDBOX = [
+  { name: '标准沙箱', id: 'standard', ver: 'v8', draft: '', at: '2026-12-20 17:30', by: '周远' },
+  { name: '浏览器沙箱', id: 'browser', ver: 'v5', draft: 'v6 待发布', at: '2026-12-21 10:12', by: '周远' },
+  { name: 'CLI 沙箱', id: 'cli', ver: 'v11', draft: '', at: '2026-12-19 08:44', by: '林溪' },
+];
+const SCOPES = [
+  { name: '用户', id: 'user', dims: ['用户'], perm: '否', at: '2026-11-02' },
+  { name: '用户与项目', id: 'user_project', dims: ['用户', '项目'], perm: '是', at: '2026-12-01' },
+];
+const APPS = [
+  { name: 'Atlas', id: 'atlas', kind: '内置', url: '/atlas-ui/', status: '启用', at: '2026-08-01' },
+  { name: 'AI TeamFlow', id: 'teamflow', kind: '内置', url: '/teamflow-ui/', status: '启用', at: '2026-11-28' },
+  { name: '代码仓库', id: 'coderepo', kind: '内置', url: '/coderepo-ui/', status: '启用', at: '2026-12-02' },
+  { name: '客户工单', id: 'ticket', kind: '外部', url: 'https://ticket.example.com', status: '启用', at: '2026-12-16' },
+];
+const BATCHES = [
+  { day: '2026-12-25', src: '每日同步', status: '失败', at: '12-26 02:00', cost: '42 分钟', done: '23/27', why: 'dwd_model_call：行数较前 7 日均值下降 81%' },
+  { day: '2026-11-20', src: '补数', status: '运行中', at: '12-26 09:14', cost: '3 分钟', done: '5/18' },
+  { day: '2026-12-24', src: '每日同步', status: '成功', at: '12-25 02:00', cost: '51 分钟', done: '27/27' },
+  { day: '2026-12-23', src: '每日同步', status: '成功', at: '12-24 02:00', cost: '49 分钟', done: '27/27' },
+  { day: '2026-12-22', src: '每日同步', status: '成功', at: '12-23 02:00', cost: '50 分钟', done: '27/27' },
+];
+const ST = { 成功: 'g', 失败: 'r', 运行中: 'b', 正常: 'g', 异常: 'r', 已上架: 'g', 已下架: '', 启用: 'g', 停用: '', 已停用: '', 已开通: 'g', 已拒绝: 'r', 拒绝: 'r', 进行中: 'b' };
+const st = (s) => tag(s, ST[s] || '');
+const PARAMS = [
+  { sys: 'Atlas', name: '单用户并发对话上限', key: 'run.max_per_user', doc: '同一用户同时运行的对话数，超过后排队。', v: '5', d: '3', mod: 1, at: '2026-12-20 陈默' },
+  { sys: 'Atlas', name: '默认智能体', key: 'agent.default', doc: '首页默认使用的智能体。', v: '通用助手', d: '通用助手' },
+  { sys: 'Atlas', name: '会话标题生成模型', key: 'title.model', doc: '生成会话标题使用的模型。', v: 'qwen4-35b', d: '（跟随会话模型）', mod: 1, at: '2026-12-19 林溪' },
+  { sys: 'Atlas', name: '上传文件大小上限', key: 'upload.max_mb', doc: '单个文件的大小上限。', v: '50 MB', d: '50 MB' },
+  { sys: 'Atlas', name: '沙箱启动等待时间', key: 'sandbox.start_seconds', doc: '沙箱启动超过该时间视为失败。', v: '90 秒', d: '90 秒', boot: 1 },
+  { sys: 'Atlas', name: '沙箱空闲回收时间', key: 'sandbox.idle_minutes', doc: '沙箱无操作超过该时间后回收，文件保留。', v: '30 分钟', d: '30 分钟' },
+  { sys: '知识库', name: '默认向量模型', key: 'embedding.default_model', doc: '新建知识库默认使用的向量模型。', v: 'qwen4-embedding-4b', d: 'bge-m3', mod: 1, at: '2026-12-17 林溪' },
+  { sys: '知识库', name: '单文件大小上限', key: 'upload.max_mb', doc: '单个文件的大小上限。', v: '100 MB', d: '100 MB' },
+  { sys: '模型平台', name: '首字超时时间', key: 'gateway.first_content_timeout', v: '120 秒', d: '60 秒', mod: 1, at: '2026-12-11 陈默' },
+  { sys: 'AI TeamFlow', name: '节点最大重试次数', key: 'node.max_retry', v: '3', d: '3' },
+  { sys: '日志查询', name: '单次查询最大时间跨度', key: 'query.max_hours', v: '24 小时', d: '24 小时' },
+  { sys: '监控告警', name: 'SQL 指标执行超时', key: 'sql.timeout_seconds', v: '10 秒', d: '10 秒' },
+];
+const JOBS = [
+  { sys: 'Atlas', name: '回收空闲沙箱', cyc: '每 30 秒', last: '10:21:30', cost: '0.2 秒', status: '正常' },
+  { sys: 'Atlas', name: '接管中断的运行', cyc: '每 5 秒', last: '10:21:42', cost: '0.1 秒', status: '正常' },
+  { sys: '模型平台', name: '上游连接检测', cyc: '每 5 分钟', last: '10:20:00', cost: '4.1 秒', status: '异常', why: 'claude-sonnet-5-6：401 Unauthorized' },
+  { sys: '数据平台', name: '业务库连接检测', cyc: '每 5 分钟', last: '10:20:00', cost: '0.8 秒', status: '正常' },
+  { sys: '报表平台', name: '数据集结构核对', cyc: '每天 04:00', last: '04:00:00', cost: '12 秒', status: '正常' },
+];
+/* 其余系统的示例：没列出来的给一条通用的，保证每个系统都能选 */
+const sysRows = (list, make) => [...list, ...SYS.filter((x) => !list.some((r) => r.sys === x)).map(make)];
+const ALERTS = [
+  { rule: '企业模型费用超限', kind: '业务告警', obj: '云帆物流 / qwen4-35b', val: '8,412 元', cond: '> 8,000 元', at: '12-26 09:40', dur: '42 分钟', status: '触发中', to: '平台运维群、陈默' },
+  { rule: '后台任务连续失败', kind: '系统告警', obj: 'modelgateway / 上游连接检测', val: '6 次', cond: '≥ 3 次', at: '12-26 09:15', dur: '1 小时 7 分', status: '触发中', to: '平台运维群' },
+  { rule: '磁盘使用率过高', kind: '系统告警', obj: 'node-1', val: '81%', cond: '> 80%', at: '12-26 03:12', dur: '7 小时', status: '已静默', to: '平台运维群', until: '12-26 18:00' },
+  { rule: '接口响应变慢', kind: '系统告警', obj: 'knowledge', val: '1.2 秒', cond: 'P95 > 3 秒', at: '12-25 21:03', dur: '14 分钟', status: '已恢复', to: '平台运维群' },
+  { rule: '企业模型费用超限', kind: '业务告警', obj: '北辰制造 / deepseek-v4', val: '7,120 元', cond: '> 8,000 元', at: '12-24 18:20', dur: '3 小时', status: '已恢复', to: '平台运维群、陈默' },
+];
+const AS = { 触发中: 'r', 已静默: '', 已恢复: 'g' };
+const RULES = [
+  { name: '企业模型费用超限', kind: '业务告警', cond: ['model_cost > 8000，持续 5 分钟'], to: ['平台运维群', '陈默'], status: '启用', now: 1, at: '2026-12-24' },
+  { name: '沙箱创建失败率', kind: '业务告警', cond: ['fail_rate > 5%，持续 10 分钟', 'fail_rate > 20%'], to: ['平台运维群'], status: '启用', now: 0, at: '2026-12-25', draft: 1 },
+  { name: '知识库入库积压', kind: '业务告警', cond: ['pending > 500，持续 15 分钟'], to: ['平台运维群'], status: '执行异常', now: 0, at: '2026-12-25', why: '查询超时（10 秒）' },
+  { name: '后台任务连续失败', kind: '系统告警', cond: ['连续失败 ≥ 3 次'], to: ['平台运维群'], status: '启用', now: 1, at: '2026-12-23' },
+  { name: '磁盘使用率过高', kind: '系统告警', cond: ['使用率 > 80%，持续 10 分钟'], to: ['平台运维群'], status: '启用', now: 1, at: '2026-12-23' },
+];
+const CHANNELS = [
+  { name: '平台运维群', type: '钉钉群机器人', to: '平台运维群', last: '12-26 09:40', status: '正常', def: 1 },
+  { name: '值班邮箱', type: '邮件', to: 'oncall@example.com', last: '12-25 21:03', status: '正常' },
+  { name: '数据组', type: '钉钉群机器人', to: '数据组', last: '12-24 07:05', status: '异常', why: '凭据失效' },
+];
+const LOGS = [
+  ['10:21:43.120', 'error', 'modelgateway', 'upstream request failed model=claude-sonnet-5-6 status=401 cost_ms=312', '7f3a91c2'],
+  ['10:21:43.098', 'info', 'agent', 'run segment started thread=9c1e… agent=通用助手', '7f3a91c2'],
+  ['10:21:42.871', 'warning', 'knowledge', 'search slow cost_ms=1840 libraries=60', '51be07aa'],
+  ['10:21:42.310', 'info', 'usercenter', 'token issued tenant=beichen', '0ac4d7e9'],
+  ['10:21:41.904', 'error', 'modelgateway', 'upstream request failed model=claude-sonnet-5-6 status=401 cost_ms=298', 'e20b5c11'],
+  ['10:21:41.552', 'info', 'mcpgateway', 'tool call ok server=serpapi tool=google_search cost_ms=921', '51be07aa'],
+].map(([t, level, svc, msg, req]) => ({ t, level, svc, msg, req }));
+const LV = { error: ['错误', 'r'], warning: ['警告', 'y'], info: ['信息', ''] };
+const KEYS = [
+  { id: 'model-secret', use: '模型供应商 API Key', ver: 'v4', next: '2027-02-11', apps: ['模型平台'], status: '启用' },
+  { id: 'mcp-credential', use: 'MCP 服务凭据', ver: 'v2', next: '2027-01-20', apps: ['MCP 网关', 'Atlas'], status: '启用', kill: 'v1 将于 12-29 销毁' },
+  { id: 'report-conn', use: '报表数据源密码', ver: 'v1', next: '2027-03-02', apps: ['报表平台', '数据平台'], status: '启用' },
+  { id: 'legacy-token', use: '历史令牌', ver: 'v3', next: '—', apps: ['代码仓库'], status: '停用' },
+];
+const VERS = [
+  { v: 'v4', status: '主版本', at: '2026-11-13', last: '2026-12-26 10:20' },
+  { v: 'v3', status: '可解密', at: '2026-08-15', last: '2026-12-26 09:58' },
+  { v: 'v2', status: '已停用', at: '2026-05-17', last: '2026-11-02 14:20' },
+  { v: 'v1', status: '待销毁', at: '2026-02-16', last: '2026-08-20 11:06', due: '2026-12-29' },
+];
+const VS = { 主版本: 'b', 可解密: 'g', 已停用: '', 待销毁: 'r' };
+const BOARDS = [
+  { id: 'kms-audit', name: '密钥审计', grp: '审计', sys: 1, by: '系统', at: '2026-12-26' },
+  { id: 'ops-audit', name: '运营审计', grp: '审计', sys: 1, by: '系统', at: '2026-12-26' },
+  { id: 'log-audit', name: '日志查询审计', grp: '审计', sys: 1, by: '系统', at: '2026-12-26' },
+  { id: 'tenant-usage', name: '企业资源用量', grp: '用量', sys: 1, by: '系统', at: '2026-12-26' },
+  { id: 'model-usage', name: '模型用量与费用', grp: '用量', by: '陈默', at: '2026-12-24' },
+  { id: 'host', name: '主机与容器', grp: '监控', sys: 1, by: '系统', at: '2026-12-25' },
+];
+const DATASETS = [
+  { name: '密钥操作记录', src: '密钥管理', tbl: 'export_audit_event', vis: '私有', at: '2026-12-26' },
+  { name: '运营操作记录', src: '运营中心', tbl: 'export_audit_entry', vis: '私有', at: '2026-12-26' },
+  { name: '模型调用明细', src: '数据平台', tbl: 'dwd_model_call', vis: '公开', at: '2026-12-24' },
+  { name: '容器资源', src: '平台监控', tbl: 'PromQL', vis: '公开', at: '2026-12-25' },
+];
+const SOURCES = [
+  { name: '数据平台', type: 'StarRocks', from: '平台提供', status: '正常', at: '2026-12-23' },
+  { name: '密钥管理', type: 'PostgreSQL', from: '平台提供', status: '正常', at: '2026-12-26' },
+  { name: '平台监控', type: 'Prometheus', from: '平台提供', status: '正常', at: '2026-12-25' },
+  { name: '销售数据库', type: 'MySQL', from: '自建', status: '异常', at: '2026-12-10' },
+];
+const BOTS = [
+  { id: 'b1', name: '通用助手', ch: '钉钉', app: 'Atlas', status: '正常', by: '林溪', made: '2026-12-25 15:10', last: '2026-12-26 10:18', sent: '2026-12-26 10:19（已发送）' },
+  { id: 'b2', name: '告警助手', ch: '钉钉', app: '监控告警', status: '正常', by: '陈默', made: '2026-12-25 16:02', last: '2026-12-25 16:30', sent: '2026-12-26 09:40（已发送）' },
+  { id: 'b3', name: '人事问答', ch: '企业微信', app: 'Atlas', status: '凭据失效', by: '周远', made: '2026-12-20 11:24', last: '2026-12-24 18:03', sent: '2026-12-24 18:03（发送失败：凭据失效）' },
+];
+const BS = { 正常: 'g', 未连接: 'y', 凭据失效: 'r', 已停用: '' };
+const MS = { 已投递: 'g', 已发送: 'g', 部分未送达: 'y', 未匹配账号: 'y', 发送失败: 'r', 未投递: '' };
+const MSGS = [
+  { title: '对话消息', dir: '接收', who: '林溪', bot: '通用助手', ch: '钉钉', app: 'Atlas', status: '已投递', at: '2026-12-26 10:18', priv: 1 },
+  { title: '企业模型费用超限', dir: '发送', who: '陈默 等 3 人', bot: '告警助手', ch: '钉钉', app: '监控告警', status: '部分未送达', at: '2026-12-26 09:40', people: [['陈默', '已发送'], ['周远', '已发送'], ['沈安', '发送失败：未匹配账号']], text: '云帆物流 / qwen4-35b 当前 8,412 元，触发条件 > 8,000 元' },
+  { title: '审批提醒：执行命令', dir: '发送', who: '周远', bot: '通用助手', ch: '钉钉', app: 'Atlas', status: '已发送', at: '2026-12-26 09:22', people: [['周远', '已发送']], text: '智能体「通用助手」请求执行命令，等待审批' },
+  { title: '入职材料提醒', dir: '发送', who: '许言', bot: '人事问答', ch: '企业微信', app: 'Atlas', status: '发送失败', at: '2026-12-24 18:03', people: [['许言', '发送失败：凭据失效']], text: '请在 12 月 31 日前提交入职材料' },
+  { title: '对话消息', dir: '接收', who: '未知用户', bot: '通用助手', ch: '钉钉', app: 'Atlas', status: '未投递', at: '2026-12-24 11:47', priv: 1 },
+];
+const MATCHES = [
+  { name: '林溪', dept: '产品部', phone: '138****2041', st: '已匹配', at: '2026-12-25 15:12' },
+  { name: '周远', dept: '研发部', phone: '139****7730', st: '已匹配', at: '2026-12-25 15:12' },
+  { name: '沈安', dept: '市场部', phone: '—', st: '未匹配', why: '未填写手机号，请在用户中心补充', at: '2026-12-25 15:12' },
+  { name: '许言', dept: '人事部', phone: '137****5518', st: '未匹配', why: '钉钉中没有该手机号，请核对', at: '2026-12-25 15:13' },
+];
+const MINE = [{ ch: '钉钉', acc: '陈默', at: '2026-12-25 16:05' }, { ch: '企业微信', acc: '—', at: '—' }];
+/* 导航：一级在顶部，二级在左侧；只有一个二级项时不显示左侧 */
+const NAV = {
+  ops: { name: '运营中心', icon: 'building', menus: [
+    { t: '企业', i: 'building', items: [['tenants', '企业列表', 'building'], ['signup', '自助注册', 'userPlus'], ['template', '开通模板', 'template']] },
+    { t: '智能平台', i: 'zap', items: [['models', '模型市场', 'layers'], ['skills', '技能市场', 'spark'], ['sandbox', '沙箱模板', 'box'], ['scopes', '记忆作用域', 'memory']] },
+    { t: '数据平台', i: 'database', items: [['pipeline', '数据任务', 'database']] },
+    { t: '系统', i: 'sliders', items: [['apps', '应用管理', 'grid'], ['params', '系统参数', 'sliders'], ['jobs', '系统任务', 'timer']] },
+  ] },
+  mon: { name: '监控告警', icon: 'bell', menus: [
+    { t: '告警', i: 'bell', items: [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['channels', '通知渠道', 'send']] },
+    { t: '日志', i: 'scroll', items: [['logs', '日志查询', 'scroll']] },
+  ] },
+  kms: { name: '密钥管理', icon: 'key', menus: [{ t: '密钥', i: 'key', items: [['keys', '密钥', 'key']] }] },
+  report: { name: '报表平台', icon: 'chart', menus: [
+    { t: '看板', i: 'chart', items: [['boards', '看板', 'chart']] },
+    { t: '数据', i: 'table', items: [['datasets', '数据集', 'table'], ['sources', '数据源', 'database']] },
+  ] },
+  msg: { name: '消息服务', icon: 'chat', menus: [
+    { t: '消息管理', i: 'chat', items: [['bots', '机器人', 'send'], ['records', '消息记录', 'chat'], ['matches', '账号匹配', 'userPlus']] },
+    { t: '我的渠道账号', i: 'user', items: [['mine', '我的渠道账号', 'user']] },
+  ] },
+};
+const HOME = { ops: 'tenants', mon: 'alerts', kms: 'keys', report: 'boards', msg: 'bots' };
+const OTHER = [['Atlas', 'zap'], ['用户中心', 'user'], ['AI TeamFlow', 'flow'], ['代码仓库', 'git']];
+const reportLink = (id, label = '审计报表', arg = '') => btn(label, { i: 'chart', do: `go|#/report/boards/${id}${arg ? '/' + arg : ''}` });
+const find = (list, id) => list.find((x) => x.id === id) || list[0];
+const field = (t, k, o = {}) => ({ t, r: (r) => `<span class="${o.m ? 'mono' : ''} ${o.g ? 'mu' : ''} nw">${esc(r[k])}</span>`, ...o });
+
+const PAGES = {
+  /* ---------------- 运营中心 ---------------- */
+  'ops/tenants': (id) => id ? tenant(find(TENANTS, id)) : head('企业列表', btn('开通企业', { k: 'p', i: 'plus', do: 'open|openTenant', w: 1 }) + moreBtn([{ t: '补建系统数据', do: 'open|backfill', w: 1 }]))
+    + bar({ q: '搜索企业名称、企业代码', sel: [{ k: 'status', t: '全部状态', o: Object.keys(TS) }, { k: 'from', t: '全部来源', o: ['运营开通', '自助注册'] }] })
+    + table({ rows: TENANTS, empty: '暂无企业', first: btn('开通企业', { k: 'p', do: 'open|openTenant', w: 1 }), on: (r) => 'go|#/ops/tenants/' + r.id, cols: [
+      { t: '企业', r: (r) => nm(r.name, r.code, 1) },
+      { t: '状态', r: (r) => tag(r.status + (r.step ? ' ' + r.step : ''), TS[r.status]) },
+      { t: '人数 / 上限', c: 'n', r: (r) => `${r.used} / ${r.max}` },
+      field('到期日期', 'exp'), field('开通日期', 'at', { g: 1 }),
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|editTenant|' + r.id, w: 1 }], tenantMenu(r)) },
+    ] }),
+  'ops/signup': () => head('自助注册', `<label class="row nw">开放注册 ${sw(true)}</label>` + btn('注册设置', { i: 'sliders', do: 'open|signupSettings' }))
+    + bar({ q: '搜索企业、来源 IP', sel: [{ k: 'status', t: '全部结果', o: ['已开通', '已拒绝'] }] })
+    + table({ rows: SIGNUPS, empty: '暂无注册记录', cols: [field('注册时间', 'at', { g: 1 }), { t: '企业', r: (r) => nm(r.name, r.code, 1) }, field('注册人', 'who'), field('来源 IP', 'ip', { m: 1 }), { t: '结果', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${r.why}</span>` : ''}` }, { t: '操作', c: 'ac', r: (r) => r.status === '已开通' ? acts([{ t: '查看企业', do: 'go|#/ops/tenants/' + r.id }]) : '' }] }),
+  'ops/template': () => head('开通模板') + table({ rows: [
+    { k: 'tplModels', name: '默认模型', v: ['Qwen4 35B', 'Qwen4 Embedding 4B'], at: '2026-12-20 陈默' },
+    { k: 'tplSkills', name: '默认技能', v: ['文档处理', '数据分析', '网页浏览'], at: '2026-12-18 林溪' },
+    { k: 'tplMcp', name: '默认 MCP 服务', v: ['网页搜索'], at: '2026-12-02 林溪' },
+    { k: 'tplAgent', name: '默认智能体', v: ['通用助手'], at: '2026-12-02 林溪' },
+    { k: 'tplQuota', name: '默认配额', v: ['并发对话 10', '沙箱 5', '工作空间 20 GB', '知识库 50 GB'], at: '2026-12-24 陈默' },
+  ], empty: '暂无配置', on: (r) => 'open|' + r.k, cols: [{ t: '配置项', w: 200, r: (r) => `<b>${r.name}</b>` }, { t: '当前配置', r: (r) => tags(r.v) }, field('更新', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|' + r.k, w: 1 }]) }] }),
+
+  'ops/models': () => head('模型市场', btn('参数映射', { i: 'sliders', do: 'open|paramMap' }) + btn('上架模型', { k: 'p', i: 'plus', do: 'open|model', w: 1 }))
+    + bar({ q: '搜索模型名称、模型 ID', sel: [{ k: 'kind', t: '全部类型', o: ['对话', '向量', '重排'] }, { k: 'sup', t: '全部供应商', o: [...new Set(MODELS.map((m) => m.sup))] }, { k: 'status', t: '全部状态', o: ['已上架', '已下架'] }] })
+    + table({ rows: MODELS, empty: '暂无模型', first: btn('上架模型', { k: 'p', do: 'open|model', w: 1 }), on: (r) => 'open|modelView|' + r.id, cols: [
+      { t: '模型', r: (r) => nm(r.name, r.id, 1) }, field('类型', 'kind'), field('供应商', 'sup'), { t: '输入 / 输出价格（元 / 百万 token）', c: 'n', r: (r) => r.price }, { t: '连接', r: (r) => st(r.conn) }, { t: '状态', r: (r) => st(r.status) },
+      { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|model|' + r.id, w: 1 }, { t: '测试', do: 'ok|连接正常，耗时 312 毫秒' }], [{ t: '添加到企业', do: 'open|offer|' + r.id, w: 1 }, { t: '更换 API Key', do: 'open|rekey|' + r.id, w: 1 }, r.status === '已上架' ? ask('下架', r.name, '下架', '已下架', '下架后，企业不能再使用该模型。', 1) : { t: '上架', do: 'ok|已上架', w: 1 }]) },
+    ] }),
+  'ops/skills': () => head('技能市场', btn('发布技能', { k: 'p', i: 'plus', do: 'open|skill', w: 1 }))
+    + bar({ q: '搜索技能', sel: [{ k: 'status', t: '全部状态', o: ['已上架', '已下架'] }] })
+    + table({ rows: SKILLS, empty: '暂无技能', first: btn('发布技能', { k: 'p', do: 'open|skill', w: 1 }), on: (r) => 'open|skillView|' + r.id, cols: [{ t: '技能', r: (r) => nm(r.name, r.id, 1) }, field('最新版本', 'ver'), field('发布人', 'by'), field('发布时间', 'at', { g: 1 }), { t: '状态', r: (r) => st(r.status) }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '发布新版本', do: 'open|skill|' + r.id, w: 1 }], [{ t: '版本记录', do: 'open|skillView|' + r.id }, ask('下架', r.name, '下架', '已下架', '下架后，企业不能再安装该技能，已安装的不受影响。')]) }] }),
+  'ops/sandbox': () => head('沙箱模板', btn('新建模板', { k: 'p', i: 'plus', do: 'open|sandbox', w: 1 }))
+    + table({ rows: SANDBOX, empty: '暂无模板', on: (r) => 'open|sandbox|' + r.id, cols: [{ t: '模板', r: (r) => nm(r.name, r.id, 1) }, { t: '线上版本', r: (r) => `${r.ver} ${r.draft ? tag(r.draft, 'y') : ''}` }, field('发布人', 'by'), field('发布时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|sandbox|' + r.id, w: 1 }, ...(r.draft ? [{ t: '发布', do: 'open|confirm|' + JSON.stringify([r.name, '发布后，新建的沙箱使用 v6。', '发布', '已发布 v6', 0]), w: 1 }] : [])], [{ t: '版本记录', do: 'open|versions|' + r.name }]) }] }),
+  'ops/scopes': () => head('记忆作用域', btn('新建作用域', { k: 'p', i: 'plus', do: 'open|scope', w: 1 }))
+    + table({ rows: SCOPES, empty: '暂无作用域', on: (r) => 'open|scope|' + r.id, cols: [{ t: '作用域', r: (r) => nm(r.name, r.id, 1) }, { t: '隔离维度', r: (r) => tags(r.dims) }, field('校验数据权限', 'perm'), field('更新日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|scope|' + r.id, w: 1 }]) }] }),
+
+  'ops/pipeline': () => head('数据任务', btn('数据表', { i: 'table', do: 'open|tables' }) + btn('补数', { k: 'p', i: 'refresh', do: 'open|backfillData', w: 1 }))
+    + (R.data === 'normal' ? `<div class="al r">${ic('alert')}<span><b>模型用量与费用</b>：2026-12-25 的数据未按时发布（截止时间 07:00）</span><a data-do="open|batch|0">查看</a></div>` : '')
+    + bar({ sel: [{ k: 'src', t: '全部类型', o: ['每日同步', '补数'] }, { k: 'status', t: '全部状态', o: ['运行中', '成功', '失败'] }] })
+    + table({ rows: BATCHES.map((b, i) => ({ ...b, i })), empty: '暂无数据任务', on: (r) => 'open|batch|' + r.i, cols: [field('业务日期', 'day'), field('类型', 'src'), { t: '状态', r: (r) => st(r.status) }, field('进度', 'done', { c: 'n' }), field('开始时间', 'at', { g: 1 }), field('耗时', 'cost', { c: 'n' }), { t: '操作', c: 'ac', r: (r) => r.status === '失败' ? acts([{ t: '重试', do: 'ok|已重新执行', w: 1 }]) : r.status === '运行中' ? acts([{ t: '停止', do: 'open|confirm|' + JSON.stringify([`${r.day} 补数`, '已完成的步骤会保留，未开始的日期不再执行。', '停止', '已停止', 1]), w: 1 }]) : '' }] }),
+
+  'ops/apps': (id) => id ? appDetail(find(APPS, id)) : head('应用管理', btn('接入应用', { k: 'p', i: 'plus', do: 'open|app', w: 1 }))
+    + bar({ q: '搜索应用名称、编码', sel: [{ k: 'kind', t: '全部类型', o: ['内置', '外部'] }] })
+    + table({ rows: APPS, empty: '暂无应用', on: (r) => 'go|#/ops/apps/' + r.id, cols: [{ t: '应用', r: (r) => nm(r.name, r.id, 1) }, field('类型', 'kind'), field('入口地址', 'url', { m: 1 }), { t: '状态', r: (r) => st(r.status) }, field('接入日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|app|' + r.id, w: 1 }], r.kind === '外部' ? [{ t: '重置 App Secret', do: 'open|secret', w: 1 }, ask('停用', r.name, '停用', '已停用', '停用后，所有企业都不能访问该应用。')] : null) }] }),
+  'ops/params': () => head('系统参数')
+    + bar({ sys: 1, q: '搜索参数名称、参数键', more: `<label class="row"><input type="checkbox" data-mod ${S.f.mod ? 'checked' : ''}>仅显示已修改</label>` })
+    + table({ rows: sysRows(PARAMS, (x) => ({ sys: x, name: '请求超时时间', key: 'http.timeout_seconds', v: '30 秒', d: '30 秒' })), empty: '暂无参数', on: (r) => 'open|param|' + r.key, cols: [{ t: '参数', r: (r) => nm(r.name, r.key, 1) }, { t: '当前值', r: (r) => `<span class="mono">${esc(r.v)}</span> ${r.mod ? tag('已修改', 'b') : ''} ${r.boot ? tag('重启后生效', 'y') : ''}` }, field('默认值', 'd', { m: 1, g: 1 }), { t: '最近修改', r: (r) => `<span class="mu nw">${r.at || '—'}</span>` }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|param|' + r.key, w: 1 }], [{ t: '修改记录', do: 'open|versions|' + r.name }, ...(r.mod ? [{ t: '恢复默认值', do: 'open|confirm|' + JSON.stringify([r.name, `恢复为 ${r.d}。`, '恢复', '已恢复默认值', 0]), w: 1 }] : [])]) }] }),
+  'ops/jobs': () => head('系统任务')
+    + bar({ sys: 1, q: '搜索任务', sel: [{ k: 'status', t: '全部状态', o: ['正常', '异常'] }] })
+    + table({ rows: sysRows(JOBS, (x) => ({ sys: x, name: '清理过期数据', cyc: '每天 03:00', last: '03:00:00', cost: '1.4 秒', status: '正常' })), empty: '暂无任务', on: (r) => 'open|job|' + r.name, cols: [{ t: '任务', r: (r) => `<b>${r.name}</b>` }, field('执行周期', 'cyc'), field('最近执行', 'last', { g: 1 }), field('耗时', 'cost', { c: 'n' }), { t: '状态', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${esc(r.why)}</span>` : ''}` }] }),
+
+  /* ---------------- 监控告警 ---------------- */
+  'mon/alerts': () => head('告警列表')
+    + bar({ q: '搜索告警、对象', seg: { k: 'grp', o: ['未恢复', '已恢复'] }, sel: [{ k: 'kind', t: '全部类型', o: ['业务告警', '系统告警'] }] })
+    + table({ rows: ALERTS.map((a, i) => ({ ...a, i, grp: a.status === '已恢复' ? '已恢复' : '未恢复' })).filter((a) => S.f.grp || a.grp === '未恢复'), empty: '暂无告警', on: (r) => 'open|alert|' + r.i, cols: [{ t: '告警', r: (r) => nm(r.rule, r.obj) }, field('类型', 'kind'), { t: '当前值', r: (r) => `<b>${esc(r.val)}</b> <span class="mu sm">${esc(r.cond)}</span>` }, { t: '状态', r: (r) => tag(r.status, AS[r.status]) }, field('触发时间', 'at', { g: 1 }), field('持续时间', 'dur'), { t: '操作', c: 'ac', r: (r) => r.status === '已恢复' ? '' : acts([r.status === '已静默' ? { t: '取消静默', do: 'ok|已取消静默', w: 1 } : { t: '静默', do: 'open|silence|' + r.i, w: 1 }, { t: '日志', do: 'go|#/mon/logs' }]) }] }),
+  'mon/rules': (id) => id ? ruleEdit(id === 'new' ? null : RULES[id]) : head('告警规则', btn('新建规则', { k: 'p', i: 'plus', do: 'go|#/mon/rules/new', w: 1 }))
+    + bar({ q: '搜索规则', sel: [{ k: 'kind', t: '全部类型', o: ['业务告警', '系统告警'] }, { k: 'status', t: '全部状态', o: ['启用', '停用', '执行异常'] }] })
+    + table({ rows: RULES.map((r, i) => ({ ...r, i })), empty: '暂无规则', first: btn('新建规则', { k: 'p', do: 'go|#/mon/rules/new', w: 1 }), on: (r) => 'go|#/mon/rules/' + r.i, cols: [
+      { t: '规则', r: (r) => nm(r.name, r.kind) }, { t: '触发条件', r: (r) => r.cond.map((c) => `<div>${esc(c)}</div>`).join('') }, { t: '通知对象', r: (r) => tags(r.to) },
+      { t: '状态', r: (r) => `<div class="tags">${tag(r.status, r.status === '执行异常' ? 'r' : 'g')}${r.draft ? tag('有未发布的修改', 'y') : ''}${r.now ? tag('触发中', 'r') : ''}</div>${r.why ? `<div class="mu sm">${r.why}</div>` : ''}` }, field('更新日期', 'at', { g: 1 }),
+      { t: '操作', c: 'ac', r: (r) => r.kind === '系统告警' ? acts([{ t: '查看', do: 'go|#/mon/rules/' + r.i }]) : acts([{ t: '编辑', do: 'go|#/mon/rules/' + r.i, w: 1 }], [{ t: '版本记录', do: 'open|versions|' + r.name }, { t: '复制', do: 'go|#/mon/rules/new', w: 1 }, { t: '停用', do: 'ok|已停用', w: 1 }, ask('删除', r.name, '删除', '已删除', '删除后不能恢复。')]) }] }),
+  'mon/channels': () => head('通知渠道', btn('机器人', { i: 'chat', do: 'open|bots' }) + btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel', w: 1 }))
+    + table({ rows: CHANNELS, empty: '暂无通知渠道', first: btn('新建渠道', { k: 'p', do: 'open|channel', w: 1 }), on: (r) => 'open|channel|' + r.name, cols: [{ t: '渠道', r: (r) => `<b>${r.name}</b> ${r.def ? tag('默认') : ''}` }, field('类型', 'type'), field('接收对象', 'to'), field('最近发送', 'last', { g: 1 }), { t: '状态', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${r.why}</span>` : ''}` }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|channel|' + r.name, w: 1 }, { t: '发送测试', do: 'ok|测试消息已发送', w: 1 }], r.def ? null : [ask('删除', r.name, '删除', '已删除', '使用该渠道的规则将不再发送通知。')]) }] }),
+  'mon/logs': () => head('日志查询')
+    + `<div class="bar"><div class="search" style="flex:1;min-width:260px">${ic('search')}<input class="input" data-q placeholder="请求 ID 或关键词" aria-label="请求 ID 或关键词" value="${esc(S.q)}"></div><select class="input" data-f="svc" aria-label="服务"><option value="">全部服务</option>${[...new Set(LOGS.map((l) => l.svc))].map((s) => `<option ${S.f.svc === s ? 'selected' : ''}>${s}</option>`).join('')}</select><select class="input" data-f="level" aria-label="级别"><option value="">全部级别</option>${Object.entries(LV).map(([k, v]) => `<option value="${k}" ${S.f.level === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select><select class="input" aria-label="时间范围"><option>最近 15 分钟</option><option>最近 1 小时</option><option>最近 24 小时</option><option>自定义时间</option></select>${btn('查询', { k: 'p', do: 'ok|已更新' })}</div>`
+    + (R.data === 'normal' || R.data === 'big' || R.data === 'readonly' ? `<div class="card" style="padding:12px 16px 8px;margin-bottom:14px"><div class="vol">${Array.from({ length: 60 }, (_, i) => { const h = 18 + ((i * 37) % 29) + (i > 46 && i < 52 ? 42 : 0); return `<i class="${i > 46 && i < 52 ? 'e' : ''}" style="height:${h}%" title="10:${String(6 + Math.floor(i / 4)).padStart(2, '0')}　${h * 3} 条"></i>`; }).join('')}</div><div class="voll"><span>10:06</span><span>10:11</span><span>10:16</span><span>10:21</span></div></div>` : '')
+    + table({ rows: LOGS.map((l, i) => ({ ...l, i })), cls: 'lg', empty: '该时间范围内没有日志', on: (r) => 'open|log|' + r.i, cols: [{ t: '时间', w: 130, r: (r) => r.t }, { t: '级别', w: 80, r: (r) => tag(LV[r.level][0], LV[r.level][1]) }, { t: '服务', w: 130, r: (r) => r.svc }, { t: '内容', c: 'msg', r: (r) => esc(r.msg) }] }),
+
+  /* ---------------- 密钥管理 ---------------- */
+  'kms/keys': (id) => id ? keyDetail(find(KEYS, id)) : head('密钥', reportLink('kms-audit') + btn('新建密钥', { k: 'p', i: 'plus', do: 'open|key', w: 1 }) + moreBtn([{ t: '根密钥', do: 'open|root' }, { t: '参数设置', do: 'open|kmsSettings' }]))
+    + bar({ q: '搜索密钥编码、用途、应用', sel: [{ k: 'status', t: '全部状态', o: ['启用', '停用'] }] })
+    + table({ rows: KEYS, empty: '暂无密钥', first: btn('新建密钥', { k: 'p', do: 'open|key', w: 1 }), on: (r) => 'go|#/kms/keys/' + r.id, cols: [{ t: '密钥', r: (r) => `<div class="nm"><b class="mono" style="font-size:13.5px">${r.id}</b><div>${r.use}</div></div>` }, field('主版本', 'ver'), field('下次轮换', 'next', { g: 1 }), { t: '授权应用', r: (r) => tags(r.apps) }, { t: '状态', r: (r) => `<div class="tags">${st(r.status)}${r.kill ? tag(r.kill, 'r') : ''}</div>` }, { t: '操作', c: 'ac', r: (r) => acts([r.status === '启用' ? rotate(r) : { t: '启用', do: 'ok|已启用', w: 1 }], [{ t: '编辑', do: 'open|key|' + r.id, w: 1 }, r.status === '启用' ? ask('停用', r.id, '停用', '已停用', `停用后，${r.apps.join('、')}不能再加密、解密。`) : { t: '审计报表', do: 'go|#/report/boards/kms-audit/' + r.id }]) }] }),
+
+  /* ---------------- 报表平台 ---------------- */
+  'report/boards': (id, arg) => id ? board(find(BOARDS, id), arg) : head('看板', btn('新建看板', { k: 'p', i: 'plus', do: 'ok|进入看板编辑', w: 1 }))
+    + bar({ q: '搜索看板', sel: [{ k: 'grp', t: '全部分组', o: ['审计', '用量', '监控'] }] })
+    + table({ rows: BOARDS, empty: '暂无看板', on: (r) => 'go|#/report/boards/' + r.id, cols: [{ t: '看板', r: (r) => `<b>${r.name}</b> ${r.sys ? tag('系统预置') : ''}` }, field('分组', 'grp'), field('负责人', 'by'), field('更新日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '收藏', do: 'ok|已收藏' }], r.sys ? [{ t: '复制', do: 'ok|已复制' }] : [{ t: '编辑', do: 'ok|进入看板编辑', w: 1 }, { t: '复制', do: 'ok|已复制' }, ask('删除', r.name, '删除', '已删除', '删除后不能恢复。')]) }] }),
+  'report/datasets': () => head('数据集', btn('新建数据集', { k: 'p', i: 'plus', do: 'ok|选择数据源', w: 1 })) + bar({ q: '搜索数据集、表名', sel: [{ k: 'src', t: '全部数据源', o: [...new Set(DATASETS.map((d) => d.src))] }, { k: 'vis', t: '全部可见范围', o: ['公开', '私有'] }] })
+    + table({ rows: DATASETS, empty: '暂无数据集', on: () => 'ok|打开数据集', cols: [{ t: '数据集', r: (r) => nm(r.name, r.tbl, 1) }, field('数据源', 'src'), { t: '可见范围', r: (r) => tag(r.vis, r.vis === '公开' ? 'g' : '') }, field('更新日期', 'at', { g: 1 })] }),
+  'report/sources': () => head('数据源', btn('新建数据源', { k: 'p', i: 'plus', do: 'ok|填写连接信息', w: 1 })) + table({ rows: SOURCES, empty: '暂无数据源', on: () => 'ok|打开数据源', cols: [{ t: '数据源', r: (r) => `<b>${r.name}</b>` }, field('类型', 'type'), field('来源', 'from'), { t: '状态', r: (r) => st(r.status) }, field('更新日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '测试连接', do: 'ok|连接正常' }], r.from === '自建' ? [{ t: '编辑', do: 'ok|编辑', w: 1 }, ask('删除', r.name, '删除', '已删除', '使用该数据源的数据集将不可用。')] : null) }] }),
+
+  /* ---------------- 消息服务 ---------------- */
+  'msg/bots': (id) => id ? botDetail(find(BOTS, id)) : head('机器人') + bar({ q: '搜索机器人名称', sel: [{ k: 'app', t: '全部应用', o: ['Atlas', '监控告警'] }, { k: 'ch', t: '全部渠道', o: ['钉钉', '企业微信'] }] })
+    + table({ rows: BOTS, empty: '暂无机器人，可在智能体编辑页或监控告警的通知渠道中添加', on: (r) => 'go|#/msg/bots/' + r.id, cols: [{ t: '机器人', r: (r) => nm(r.name, r.ch) }, field('所属应用', 'app'), { t: '状态', r: (r) => tag(r.status, BS[r.status]) }, field('创建人', 'by'), field('最近收到消息', 'last', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '消息记录', do: 'go|#/msg/records' }], [{ t: '账号匹配', do: 'go|#/msg/matches' }, { t: '更换凭据', do: 'open|botKey', w: 1 }, botSwitch(r)]) }] }),
+  'msg/records': () => head('消息记录') + bar({ q: '搜索用户、标题、机器人', seg: { k: 'dir', o: ['全部', '接收', '发送'] }, sel: [{ k: 'status', t: '全部状态', o: Object.keys(MS) }] })
+    + table({ rows: MSGS.map((m, i) => ({ ...m, i })), empty: '暂无消息记录', on: (r) => 'open|msg|' + r.i, cols: [{ t: '消息', r: (r) => `<b>${r.title}</b>` }, field('方向', 'dir'), field('用户 / 群', 'who'), { t: '机器人', r: (r) => nm(r.bot, r.ch) }, field('所属应用', 'app'), { t: '状态', r: (r) => tag(r.status, MS[r.status]) }, field('时间', 'at', { g: 1 })] }),
+  'msg/matches': () => head('账号匹配', btn('批量匹配本页', { k: 'p', do: 'ok|匹配完成', w: 1 })) + bar({ q: '搜索员工姓名、账号', seg: { k: 'st', o: ['全部', '已匹配', '未匹配'] }, sel: [{ k: 'bot', t: '全部机器人', o: BOTS.map((b) => b.name) }] })
+    + table({ rows: MATCHES, empty: '暂无员工', cols: [{ t: '员工', r: (r) => nm(r.name, r.dept) }, field('手机号', 'phone'), { t: '匹配状态', r: (r) => tag(r.st, r.st === '已匹配' ? 'g' : 'y') }, { t: '未匹配原因', r: (r) => `<span class="mu">${r.why || '—'}</span>` }, field('匹配时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: () => acts([{ t: '重新匹配', do: 'ok|匹配完成', w: 1 }]) }] }),
+  'msg/mine': () => head('我的渠道账号') + table({ rows: MINE, empty: '暂无可用渠道', cols: [{ t: '渠道', r: (r) => `<b>${r.ch}</b>` }, field('账号', 'acc'), { t: '状态', r: (r) => tag(r.acc === '—' ? '未验证' : '已验证', r.acc === '—' ? '' : 'g') }, field('验证时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => (r.acc === '—' ? acts([{ t: '验证', do: 'open|verify|' + r.ch }]) : acts([], [ask('解除绑定', r.ch, '解除绑定', '已解除绑定', '解除后，该账号发来的消息需重新验证身份。')])) }] }),
+};
+const SYS = ['Atlas', '知识库', '技能', 'MCP 网关', '模型平台', '记忆服务', 'AI TeamFlow', '代码仓库', '报表平台', '消息服务', '数据平台', '设备网关', '用户中心', '监控告警', '日志查询', '运营中心'];
+const rotate = (r) => ({ t: '轮换', w: 1, do: 'open|confirm|' + JSON.stringify([r.id, '生成新的主版本，历史数据仍可解密。', '轮换', '已生成新版本', 0]) });
+const tenantMenu = (r) => [{ t: '延长有效期', do: 'open|editTenant|' + r.id, w: 1 }, { t: '重置管理员密码', do: 'open|secret', w: 1 }, r.status === '已停用' ? { t: '恢复', do: 'ok|正在恢复', w: 1 } : ask('停用', r.name, '停用', '正在停用', '停用后，该企业的全部用户不能登录。'), ask('关闭企业', r.name, '关闭企业', '正在关闭', '关闭后，企业的全部数据会被删除，不能恢复。')];
+
+function tabs(key, list) { const cur = S.tab[key] || list[0][0]; return `<div class="tabs">${list.map(([k, t]) => `<a class="${k === cur ? 'on' : ''}" data-tab="${key}" data-v="${k}">${t}</a>`).join('')}</div>` + list.find(([k]) => k === cur)[2](); }
+
+function tenant(t) {
+  const quota = [['Atlas', '并发对话', 4, 10, 0], ['Atlas', '沙箱', 3, 20, 1], ['Atlas', '工作空间', '6.2 GB', '20 GB', 0], ['知识库', '存储空间', '18 GB', '50 GB', 0]].map(([sys, res, u, m, c]) => ({ sys, res, u, m, c }));
+  const ops = [{ op: '开通企业', by: '陈默', at: t.at + ' 14:20', status: t.status === '开通失败' ? '失败' : t.status === '开通中' ? '进行中' : '成功', id: t.id }, ...(t.status === '已停用' ? [{ op: '停用企业', by: '系统', at: '2026-12-02 00:00', status: '成功', id: t.id }] : [])];
+  return head(t.name, reportLink('tenant-usage', '用量报表', t.name) + btn('编辑', { do: 'open|editTenant|' + t.id, w: 1 }) + moreBtn(tenantMenu(t)), { back: '#/ops/tenants', tag: tag(t.status, TS[t.status]) })
+    + (t.status === '开通失败' ? `<div class="al r">${ic('alert')}<span>开通失败：报表平台未响应</span><a data-do="ok|正在重试">重试</a><a data-do="open|progress|${t.id}">查看进度</a></div>` : '')
+    + tabs('tenant', [
+      ['base', '基本信息', () => `<div class="card"><div class="cb">${kv([['企业代码', `<span class="mono">${t.code}</span>`], ['企业 ID', '<span class="mono">6f1c0e52-0000-4000-8000-00000000a1b2</span>'], ['来源', t.from], ['管理员', t.admin], ['人数 / 上限', `${t.used} / ${t.max}`], ['开通日期', t.at], ['到期日期', t.exp]])}</div></div>`],
+      ['apps', '应用', () => table({ rows: APPS, empty: '暂无应用', cols: [{ t: '应用', r: (r) => nm(r.name, r.id, 1) }, field('类型', 'kind'), { t: '启用', c: 'ac', r: (r) => r.kind === '内置' ? tag('默认启用') : sw(t.id === 't1') }] })],
+      ['quota', '配额', () => table({ rows: quota, empty: '暂无配额', cols: [field('系统', 'sys'), field('资源', 'res'), field('已使用', 'u', { c: 'n' }), field('上限', 'm', { c: 'n' }), { t: '配置方式', r: (r) => r.c ? tag('自定义', 'b') : tag('默认') }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '调整', do: `open|quota|${r.res}`, w: 1 }], r.c ? [{ t: '恢复默认', do: 'ok|已恢复默认配额', w: 1 }] : null) }] })],
+      ['models', '模型', () => bar({ q: '搜索模型', extra: btn('添加模型', { i: 'plus', do: 'open|addModel', w: 1 }) }) + table({ rows: MODELS.slice(0, 3).map((m, i) => ({ ...m, on: i < 2, lim: i ? '每分钟 20 次，并发 2' : '每分钟 60 次，并发 8' })), empty: '暂无模型', cols: [{ t: '模型', r: (r) => nm(r.name, r.id, 1) }, field('类型', 'kind'), field('调用限制', 'lim'), { t: '启用', r: (r) => sw(r.on) }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '调整限制', do: 'open|quota|调用限制', w: 1 }], [ask('移除', r.name, '移除', '已移除', '移除后，该企业不能再使用此模型。')]) }] })],
+      ['ops', '操作记录', () => table({ rows: ops, empty: '暂无记录', on: (r) => 'open|progress|' + r.id, cols: [field('操作', 'op'), field('操作人', 'by'), field('时间', 'at', { g: 1 }), { t: '结果', r: (r) => st(r.status) }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '详情', do: 'open|progress|' + r.id }]) }] })],
+    ]);
+}
+function appDetail(a) {
+  const rows = { ops: [['chat:use', '使用对话'], ['agent:create', '创建智能体'], ['kb:create', '创建知识库']], menus: [['ai', '智能平台'], ['kb', '知识库'], ['skills', '技能']], data: [['Agent', '智能体'], ['KnowledgeBase', '知识库']], roles: [['admin', '企业管理员'], ['member', '普通成员']] };
+  const list = (k, what) => () => bar({ q: `搜索${what}`, extra: a.kind === '外部' ? btn(`新建${what}`, { i: 'plus', do: `open|simple|${what}`, w: 1 }) : '' }) + table({ rows: rows[k].map(([c, n]) => ({ c, n })), empty: `暂无${what}`, cols: [{ t: '名称', r: (r) => `<b>${r.n}</b>` }, field('编码', 'c', { m: 1 }), ...(a.kind === '外部' ? [{ t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: `open|simple|${what}`, w: 1 }], [ask('删除', r.n, '删除', '已删除', '删除后，已授权的用户会失去对应权限。')]) }] : [])] });
+  return head(a.name, a.kind === '外部' ? btn('编辑', { do: 'open|app|' + a.id, w: 1 }) + moreBtn([{ t: '重置 App Secret', do: 'open|secret', w: 1 }, ask('停用', a.name, '停用', '已停用', '停用后，所有企业都不能访问该应用。')]) : '', { back: '#/ops/apps', tag: tag(a.kind) })
+    + tabs('app', [['base', '基本信息', () => `<div class="card"><div class="cb">${kv([['应用编码', `<span class="mono">${a.id}</span>`], ['状态', st(a.status)], ['入口地址', `<span class="mono">${a.url}</span>`], ['App Key', '<span class="mono">demo_app_7c1f</span>'], ['App Secret', '<span class="mono">••••••••9a2e</span>'], ['接入日期', a.at]])}</div></div>`], ['ops', '操作码', list('ops', '操作码')], ['menus', '菜单', list('menus', '菜单')], ['data', '数据编码', list('data', '数据编码')], ['roles', '内置角色', list('roles', '角色')]]);
+}
+function ruleEdit(r) {
+  const sys = r?.kind === '系统告警';
+  return head(r ? r.name : '新建规则', sys ? tag('系统告警') : btn('试运行', { i: 'refresh', do: 'open|tryRun' }) + btn('保存草稿', { do: 'ok|草稿已保存', w: 1 }) + btn('发布', { k: 'p', do: 'ok|已发布', w: 1 }) + (r ? moreBtn([{ t: '版本记录', do: 'open|versions|' + r.name }, { t: '停用', do: 'ok|已停用', w: 1 }]) : ''), { back: '#/mon/rules' })
+    + `<div class="card"><div class="ch"><h2>数据查询</h2></div><div class="cb fm">${fi('规则名称', inp(r?.name || '', '例如：企业模型费用超限', { dis: sys }), { req: 1 })}<div class="f2">${fi('数据来源', pick(['业务数据（SQL）', '系统指标（PromQL）'], sys ? '系统指标（PromQL）' : ''))}${fi('执行周期', pick(['每 5 分钟', '每 10 分钟', '每 30 分钟', '每小时']))}</div>${fi('查询语句', `<textarea class="input code" rows="5" ${sys ? 'disabled' : ''}>${r ? (sys ? 'job_consecutive_failures >= 3' : 'SELECT tenant_name, model, SUM(cost) AS model_cost\nFROM dwd_model_call\nWHERE biz_date >= DATE_TRUNC(\'month\', CURRENT_DATE)\nGROUP BY tenant_name, model') : ''}</textarea>`, { req: 1 })}<div class="f2">${fi('分组字段', multi(r ? ['tenant_name', 'model'] : [], '选择字段'))}${fi('数值字段', multi(r ? ['model_cost（元）'] : [], '选择字段'), { req: 1 })}</div></div></div>`
+    + `<div class="card"><div class="ch"><h2>触发条件</h2><span class="sp"></span>${btn('添加条件', { i: 'plus', do: 'ok|已添加一条', w: 1 })}</div><div class="cb fm"><div class="f3">${fi('条件名称', inp(r ? '费用超限' : ''), { req: 1 })}${fi('表达式', inp(r ? (sys ? '>= 3' : 'model_cost > 8000') : '', 'model_cost > 8000', { mono: 1 }), { req: 1 })}${fi('持续时间', pick(['0 分钟', '5 分钟', '10 分钟', '15 分钟'], '5 分钟'))}</div></div></div>`
+    + `<div class="card"><div class="ch"><h2>通知策略</h2><span class="sp"></span>${btn('添加接收对象', { i: 'plus', do: 'ok|已添加一条', w: 1 })}</div>${table({ inner: 1, rows: [{ to: '平台运维群', lv: '警告', rep: '每 4 小时', cond: '全部' }, { to: '陈默', lv: '严重', rep: '每 1 小时', cond: 'tenant_name = 北辰制造' }].filter(() => r), empty: '暂无接收对象', cols: [field('接收对象', 'to'), { t: '级别', r: (x) => tag(x.lv, x.lv === '严重' ? 'r' : 'y') }, field('匹配条件', 'cond'), field('重复通知', 'rep'), { t: '操作', c: 'ac', r: () => acts([{ t: '编辑', do: 'open|notify', w: 1 }], [{ t: '移除', do: 'ok|已移除', red: 1, w: 1 }]) }] })}</div>`;
+}
+function keyDetail(k) {
+  return head(k.id, reportLink('kms-audit', '审计报表', k.id) + btn('接入示例', { do: 'open|sample|' + k.id }) + btn('轮换', { k: 'p', i: 'refresh', do: rotate(k).do, w: 1 }) + moreBtn([{ t: '编辑', do: 'open|key|' + k.id, w: 1 }, ask('停用', k.id, '停用', '已停用', `停用后，${k.apps.join('、')}不能再加密、解密。`)]), { back: '#/kms/keys', tag: st(k.status) })
+    + tabs('key', [
+      ['ver', '版本', () => table({ rows: VERS, empty: '暂无版本', cols: [{ t: '版本', r: (r) => `<b class="mono">${r.v}</b>` }, { t: '状态', r: (r) => `${tag(r.status, VS[r.status])} ${r.due ? `<span class="mu sm">${r.due} 销毁</span>` : ''}` }, field('创建日期', 'at', { g: 1 }), field('最近解密时间', 'last'), { t: '操作', c: 'ac', r: (r) => ({ 主版本: () => '', 可解密: () => acts([{ t: '停用', do: 'open|disableVer|' + r.v, w: 1 }]), 已停用: () => acts([{ t: '启用', do: 'ok|已启用', w: 1 }], [{ t: '计划销毁', red: 1, do: 'open|destroy|' + r.v, w: 1 }]), 待销毁: () => acts([{ t: '取消销毁', do: 'ok|已取消销毁', w: 1 }]) })[r.status]() }] })],
+      ['app', '授权应用', () => bar({ q: '搜索应用', extra: btn('添加授权', { i: 'plus', do: 'open|grant', w: 1 }) }) + table({ rows: k.apps.map((a) => ({ a, p: '加密、解密', at: '2026-11-29' })), empty: '暂无授权应用', cols: [{ t: '应用', r: (r) => `<b>${r.a}</b>` }, field('权限', 'p'), field('授权日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|grant', w: 1 }], [ask('取消授权', r.a, '取消授权', '已取消授权', '取消后，该应用立即不能使用此密钥。')]) }] })],
+      ['base', '基本信息', () => `<div class="card"><div class="cb">${kv([['密钥编码', `<span class="mono">${k.id}</span>`], ['用途', k.use], ['主版本', k.ver], ['自动轮换', '每 90 天'], ['下次轮换', k.next], ['算法', 'AES-256-GCM'], ['创建人', '陈默']])}</div></div>`],
+    ]);
+}
+const botSwitch = (b) => b.status === '已停用' ? { t: '启用', do: 'ok|已启用', w: 1 } : ask('停用', b.name, '停用', '已停用', '停用后，该机器人不再收发消息，可重新启用。');
+function botDetail(b) {
+  return head(b.name, btn('账号匹配', { do: 'go|#/msg/matches' }) + btn('消息记录', { do: 'go|#/msg/records' }) + btn('发送测试消息', { k: 'p', do: 'ok|已发送测试消息', w: 1, off: b.status === '正常' ? '' : '机器人当前不可用' }) + moreBtn([{ t: '更换凭据', do: 'open|botKey', w: 1 }, botSwitch(b)]), { back: '#/msg/bots', tag: tag(b.status, BS[b.status]) })
+    + (b.status === '凭据失效' ? `<div class="al r">${ic('alert')}<span>凭据已失效，机器人无法收发消息</span><a data-do="open|botKey">更换凭据</a></div>` : '')
+    + `<div class="card" style="padding:18px 20px">${kv([['所属应用', b.app], ['渠道', b.ch], ['创建人', b.by], ['创建时间', b.made], ['最近收到消息', b.last], ['最近发送消息', b.sent]])}</div>`;
+}
+/* 抽屉、弹窗 */
+const save = (t, msg) => btn('取消', { do: 'close' }) + btn(t, { k: 'p', do: 'ok|' + msg, w: 1 });
+const OV = {
+  confirm: (j) => { const [item, body, ok, msg, red] = JSON.parse(j); return confirmBox(`${ok}「${item}」`, body, ok, msg, red); },
+  secret: () => modal('新凭据', `${kv([['App Secret', '<span class="mono">demo_sec_41d8c0b7e2f94a6d</span>']])}<div class="al y" style="margin:14px 0 0">${ic('alert')}<span>关闭后无法再次查看</span></div>`, btn('复制', { i: 'copy', do: 'toast|已复制' }) + btn('完成', { k: 'p', do: 'close' })),
+  openTenant: () => drawer('开通企业', `<div class="fm"><div class="f2">${fi('企业名称', inp('', '例如：北辰制造'), { req: 1 })}${fi('企业代码', inp('', '小写字母、数字，例如 beichen', { mono: 1 }), { req: 1 })}</div><div class="st">管理员</div><div class="f3">${fi('姓名', inp(), { req: 1 })}${fi('账号', inp(), { req: 1 })}${fi('邮箱', inp('', '', { type: 'email' }), { req: 1 })}</div><div class="st">有效期与人数</div><div class="f2">${fi('到期日期', inp('2027-12-31', '', { type: 'date' }))}${fi('人数上限', inp('50', '不限'))}</div>${adv('应用、配额与初始化内容', fi('应用', cks(['客户工单'], [])) + `<div class="f3">${fi('并发对话', inp('10'))}${fi('沙箱', inp('5'))}${fi('存储空间（GB）', inp('50'))}</div>` + fi('初始化内容', cks(['默认模型', '默认技能', '默认 MCP 服务', '默认智能体'])))}</div>`, btn('取消', { do: 'close' }) + btn('开通', { k: 'p', do: 'open|opened', w: 1 })),
+  opened: () => modal('企业已开通', `${kv([['登录地址', '<span class="mono">https://atlas.example.com/uc-ui/login</span>'], ['企业代码', '<span class="mono">chenxing</span>'], ['管理员账号', '<span class="mono">bailu</span>'], ['临时密码', '<span class="mono">demo-8Kq2-Vx71</span>']])}<div class="al y" style="margin:14px 0 0">${ic('alert')}<span>关闭后无法再次查看临时密码</span></div>`, btn('复制全部', { i: 'copy', do: 'toast|已复制' }) + btn('完成', { k: 'p', do: 'close' })),
+  editTenant: (id) => { const t = find(TENANTS, id); return drawer('编辑企业', `<div class="fm">${fi('企业名称', inp(t.name), { req: 1 })}${fi('企业代码', inp(t.code, '', { dis: 1, mono: 1 }))}<div class="f2">${fi('到期日期', inp(t.exp === '—' ? '' : t.exp, '', { type: 'date' }))}${fi('人数上限', inp(t.max, '不限'))}</div></div>`, save('保存', '已保存')); },
+  backfill: () => drawer('补建系统数据', `<div class="fm">${fi('系统', pick(SYS.slice(0, 11), '消息服务'), { req: 1 })}${fi('范围', pick(['全部未创建的企业（4 个）', '指定企业']))}</div>`, save('开始补建', '正在补建')),
+  signupSettings: () => drawer('注册设置', `<div class="fm"><div class="f2">${fi('试用期（天）', inp('30', '不限'))}${fi('人数上限', inp('20', '不限'))}</div>${fi('应用', multi(['Atlas', 'AI TeamFlow', '代码仓库'], '选择应用'))}${fi('服务条款链接', inp('', 'https://'))}<div class="st">防滥用</div><div class="f3">${fi('每日注册上限', inp('50'), { req: 1 })}${fi('单 IP 每小时注册', inp('5'), { req: 1 })}${fi('单 IP 每分钟查询', inp('20'), { req: 1 })}</div>${fi('保留的企业代码', multi(['admin', 'system', 'platform'], '输入后回车'))}</div>`),
+  progress: (id) => { const t = find(TENANTS, id), bad = t.status === '开通失败', run = t.status === '开通中'; const names = ['用户中心', '模型平台', '技能', 'MCP 网关', 'Atlas', '知识库', '记忆服务', 'AI TeamFlow', '代码仓库', '报表平台', '消息服务']; const cut = bad ? 9 : run ? 7 : 11; return drawer('开通企业', `<ul class="steps">${names.map((n, i) => `<li><span class="grow">${n}${bad && i === 9 ? '<div class="mu sm">连接超时，已重试 3 次</div>' : ''}</span>${i < cut ? tag('成功', 'g') : bad && i === 9 ? tag('失败', 'r') : run && i === cut ? tag('进行中', 'b') : tag('等待中')}</li>`).join('')}</ul>`, btn('关闭', { do: 'close' }) + (bad ? btn('重试', { k: 'p', do: 'ok|正在重试', w: 1 }) : '')); },
+  quota: (res) => modal(`调整${res}`, `<div class="fm">${fi('上限', inp(res === '调用限制' ? '20' : '10'), { req: 1 })}${res === '调用限制' ? fi('并发请求数', inp('2')) : ''}</div>`, save('保存', '已保存')),
+  addModel: () => modal('添加模型', `<div class="fm">${fi('模型', multi([], '搜索模型市场'), { req: 1 })}</div>`, save('添加', '已添加')),
+
+  tplModels: () => drawer('默认模型', fi('模型', multi(['Qwen4 35B', 'Qwen4 Embedding 4B'], '搜索模型市场')), save('保存', '已保存，对新开通的企业生效')),
+  tplSkills: () => drawer('默认技能', fi('技能', multi(['文档处理', '数据分析', '网页浏览'], '搜索技能市场')), save('保存', '已保存，对新开通的企业生效')),
+  tplMcp: () => drawer('默认 MCP 服务', table({ inner: 1, rows: [{ n: '网页搜索', id: 'serpapi', k: 'MCP 服务' }], empty: '暂无服务', cols: [{ t: '服务', r: (r) => nm(r.n, r.id, 1) }, field('接入方式', 'k'), { t: '操作', c: 'ac', r: () => acts([{ t: '编辑', do: 'toast|编辑服务', w: 1 }], [{ t: '移除', red: 1, do: 'ok|已移除', w: 1 }]) }] }) + `<div style="margin-top:12px">${btn('添加服务', { i: 'plus', do: 'toast|添加服务', w: 1 })}</div>`),
+  tplAgent: () => drawer('默认智能体', `<div class="fm"><div class="f2">${fi('名称', inp('通用助手'), { req: 1 })}${fi('描述', inp('回答问题、处理文件、搜索网页'))}</div>${fi('提示词', '<textarea class="input" rows="6">你是一名通用助手，回答准确、简洁。</textarea>', { req: 1 })}${fi('技能', multi(['文档处理', '数据分析'], '选择默认技能'))}${fi('工具', cks(['Shell', '文件', '知识库', '浏览器', '记忆']))}${adv('更多设置', fi('审批模式', pick(['自动审批', '手动审批', '先规划'])) + fi('模型优先级', multi(['Qwen4 35B'], '选择模型')) + fi('推荐问题', multi(['整理本周的工作周报'], '输入后回车')))}</div>`, btn('恢复默认', { do: 'ok|已恢复默认', w: 1 }) + save('保存', '已保存，对新开通的企业生效')),
+  tplQuota: () => drawer('默认配额', `<div class="fm"><div class="st">Atlas</div><div class="f3">${fi('并发对话', inp('10'), { req: 1 })}${fi('沙箱', inp('5'), { req: 1 })}${fi('工作空间（GB）', inp('20'), { req: 1 })}</div><div class="st">知识库</div><div class="f3">${fi('存储空间（GB）', inp('50'), { req: 1 })}</div></div>`, save('保存', '已保存，对新开通的企业生效')),
+
+  model: (id) => { const m = id && find(MODELS, id); return drawer(m ? '编辑模型' : '上架模型', `<div class="fm"><div class="st">上游</div><div class="f2">${fi('供应商', pick(['自部署', 'DeepSeek', 'Anthropic', 'OpenAI', 'MiniMax'], m?.sup), { req: 1 })}${fi('上游模型', inp(m?.id || '', '例如：qwen4-35b', { mono: 1 }), { req: 1 })}</div>${fi('接口地址', inp(m ? 'https://llm.example.com/v1' : '', 'https://', { mono: 1 }), { req: 1 })}${fi('API Key', `<div class="row"><input class="input" type="password" placeholder="${m ? '••••••••3f7a' : ''}">${btn('测试连接', { do: 'toast|连接正常，耗时 312 毫秒' })}</div>`, { req: !m })}<div class="st">展示信息</div><div class="f2">${fi('显示名称', inp(m?.name || ''), { req: 1 })}${fi('模型 ID', inp(m?.id || '', '', { mono: 1, dis: !!m }), { req: 1 })}</div><div class="f2">${fi('类型', pick(['对话', '向量', '重排'], m?.kind))}${fi('上下文长度', inp('131072'))}</div>${fi('能力', cks(['工具调用', '图片理解', '深度思考'], ['工具调用']))}${adv('价格', `<div class="f3">${fi('输入（元 / 百万 token）', inp('2.00'))}${fi('输出', inp('6.00'))}${fi('缓存命中', inp('0.20'))}</div>`)}${adv('调用限制', `<div class="f2">${fi('单企业每分钟请求数', inp('20', '不限'))}${fi('单企业并发请求数', inp('2', '不限'))}</div>`)}${adv('参数与网络', `<div class="f2">${fi('参数映射', pick(['供应商默认', 'Qwen vLLM', 'DeepSeek']))}${fi('网络出口', pick(['直连', '代理']))}</div>` + fi('支持的参数', multi(['temperature', 'top_p', 'thinking'], '选择参数')) + `<div class="f2">${fi('历史思考内容', pick(['移除', '保留']))}${fi('最大输出长度', inp('32768'))}</div>`)}</div>`, save(m ? '保存' : '上架', m ? '已保存' : '已上架')); },
+  modelView: (id) => { const m = find(MODELS, id); return drawer(m.name, `<div class="fm">${m.conn === '异常' ? `<div class="al r" style="margin:0">${ic('alert')}<span>连接异常：401 Unauthorized</span><a data-do="open|rekey|${m.id}">更换 API Key</a></div>` : ''}${kv([['模型 ID', `<span class="mono">${m.id}</span>`], ['类型', m.kind], ['供应商', m.sup], ['接口地址', '<span class="mono">https://llm.example.com/v1</span>'], ['API Key', '<span class="mono">••••••••3f7a</span>'], ['价格', m.price + ' 元 / 百万 token'], ['上下文长度', '131,072'], ['能力', tags(['工具调用', '深度思考'])], ['调用限制', '每分钟 20 次，并发 2'], ['参数映射', '供应商默认']])}</div>`, btn('添加到企业', { do: 'open|offer|' + id, w: 1 }) + btn('测试连接', { do: 'toast|连接正常，耗时 312 毫秒' }) + btn('编辑', { k: 'p', do: 'open|model|' + id, w: 1 })); },
+  offer: (id) => modal(`添加「${find(MODELS, id).name}」到企业`, `<div class="fm">${fi('企业', multi(['北辰制造'], '搜索企业'), { req: 1 })}${cks(['全部企业（5 个）'], [])}</div>`, save('添加', '已添加')),
+  rekey: () => modal('更换 API Key', fi('API Key', '<input class="input" type="password">', { req: 1 }), save('更换', '已更换')),
+  paramMap: () => drawer('参数映射', table({ inner: 1, rows: [{ n: 'Qwen vLLM', id: 'qwen-vllm', b: 'OpenAI 兼容', in: 1 }, { n: 'DeepSeek', id: 'deepseek', b: 'OpenAI 兼容', in: 1 }, { n: '自部署推理', id: 'custom-1', b: 'Qwen vLLM' }], empty: '暂无映射', cols: [{ t: '映射方案', r: (r) => nm(r.n, r.id, 1) }, field('继承自', 'b'), { t: '来源', r: (r) => tag(r.in ? '内置' : '自定义', r.in ? '' : 'b') }, { t: '操作', c: 'ac', r: (r) => acts([{ t: r.in ? '查看' : '编辑', do: 'toast|编辑映射' }], r.in ? null : [ask('删除', r.n, '删除', '已删除', '使用该方案的模型将改用供应商默认。')]) }] }), btn('关闭', { do: 'close' }) + btn('新建映射', { k: 'p', i: 'plus', do: 'toast|新建映射', w: 1 }), 'w'),
+  skill: (id) => drawer(id ? '发布新版本' : '发布技能', `<div class="fm">${fi('技能包', `<div class="empty" style="border:1px dashed var(--ctl);border-radius:10px;padding:26px">${ic('inbox')}<div>点击或拖拽 ZIP 文件到此处</div></div>`, { req: 1 })}${fi('更新说明', '<textarea class="input" rows="3"></textarea>')}</div>`, save('发布', '已发布')),
+  skillView: (id) => { const s = find(SKILLS, id); return drawer(s.name, table({ inner: 1, rows: [{ v: s.ver, at: s.at, by: s.by, st: '已上架' }, { v: 'v2', at: '2026-11-02 10:20', by: '林溪', st: '已下架' }], empty: '暂无版本', cols: [field('版本', 'v'), field('发布人', 'by'), field('发布时间', 'at', { g: 1 }), { t: '状态', r: (r) => st(r.st) }, { t: '操作', c: 'ac', r: () => acts([{ t: '下载', do: 'toast|开始下载' }]) }] }), btn('关闭', { do: 'close' })); },
+  sandbox: (id) => { const s = id && find(SANDBOX, id); return drawer(s ? `编辑模板` : '新建模板', `<div class="fm"><div class="f2">${fi('名称', inp(s?.name || ''), { req: 1 })}${fi('编码', inp(s?.id || '', '', { mono: 1, dis: !!s }), { req: 1 })}</div>${fi('模板内容（YAML）', `<textarea class="input code" rows="16">image: registry.example.com/sandbox:2026.12\nresources:\n  cpu: "2"\n  memory: 4Gi\nworkdir: /data</textarea>`, { req: 1 })}</div>`, btn('取消', { do: 'close' }) + btn('保存草稿', { do: 'ok|草稿已保存', w: 1 }) + btn('保存并发布', { k: 'p', do: 'ok|已发布', w: 1 })); },
+  scope: (id) => { const s = id && find(SCOPES, id); return drawer(s ? '编辑作用域' : '新建作用域', `<div class="fm"><div class="f2">${fi('名称', inp(s?.name || ''), { req: 1 })}${fi('编码', inp(s?.id || '', '', { mono: 1, dis: !!s }), { req: 1 })}</div>${s ? fi('隔离维度', tags(s.dims)) : fi('隔离维度', multi([], '选择维度'), { req: 1, he: '创建后不可修改' })}${cks(['校验数据权限'], s?.perm === '是' ? ['校验数据权限'] : [])}</div>`); },
+
+  tables: () => drawer('数据表', table({ inner: 1, rows: [{ n: '模型调用明细', c: 'dwd_model_call', l: '明细', d: '2026-12-24' }, { n: '企业日用量', c: 'dws_tenant_day', l: '汇总', d: '2026-12-24' }, { n: '人员', c: 'dim_user', l: '维度', d: '2026-12-25' }, { n: '智能体', c: 'dim_agent', l: '维度', d: '2026-12-25' }], empty: '暂无数据表', cols: [{ t: '数据表', r: (r) => nm(r.n, r.c, 1) }, field('分层', 'l'), field('数据日期', 'd')] }), btn('关闭', { do: 'close' }), 'w'),
+  backfillData: () => drawer('补数', `<div class="fm">${fi('主题', pick(['模型用量与费用', '公共维度']), { req: 1 })}<div class="f2">${fi('开始日期', inp('2026-11-20', '', { type: 'date' }), { req: 1 })}${fi('结束日期', inp('2026-11-20', '', { type: 'date' }), { req: 1 })}</div>${adv('指定数据表', fi('数据表', multi([], '全部数据表')))}${fi('原因', inp())}</div>`, save('开始补数', '已提交')),
+  batch: (i) => { const b = BATCHES[i]; const n = b.status === '失败'; return drawer(`${b.src} ${b.day}`, `${n ? `<div class="al r">${ic('alert')}<span>${b.why}</span></div>` : ''}${table({ inner: 1, rows: [{ n: 'ods_model_call', a: '采集', s: '成功', r: '18,204', t: '3 分 12 秒' }, { n: 'ods_api_key', a: '采集', s: '成功', r: '412', t: '8 秒' }, { n: 'dwd_model_call', a: '加工', s: n ? '失败' : b.status === '运行中' ? '运行中' : '成功', r: n ? '3,411' : '18,204', t: '41 秒' }, { n: 'dws_tenant_day', a: '加工', s: n || b.status === '运行中' ? '等待中' : '成功', r: '—', t: '—' }], empty: '暂无步骤', cols: [field('步骤', 'n', { m: 1 }), field('类型', 'a'), { t: '状态', r: (r) => st(r.s) }, field('行数', 'r', { c: 'n' }), field('耗时', 't', { c: 'n' }), { t: '操作', c: 'ac', r: (r) => r.s === '失败' ? acts([{ t: '重试', do: 'ok|已重新执行', w: 1 }], [{ t: '跳过校验并发布', do: 'open|confirm|' + JSON.stringify(['dwd_model_call', '数据将按当前行数发布。', '发布', '已发布', 0]), w: 1 }]) : '' }] })}`, btn('关闭', { do: 'close' }) + (n ? btn('重试', { k: 'p', do: 'ok|已重新执行', w: 1 }) : ''), 'w'); },
+  app: (id) => { const a = id && find(APPS, id); return drawer(a ? '编辑应用' : '接入应用', `<div class="fm"><div class="f2">${fi('应用名称', inp(a?.name || ''), { req: 1 })}${fi('应用编码', inp(a?.id || '', '', { mono: 1, dis: !!a }), { req: 1 })}</div>${fi('入口地址', inp(a?.url || '', 'https://', { mono: 1 }), { req: 1 })}${fi('描述', '<textarea class="input" rows="2"></textarea>')}</div>`, a ? '' : btn('取消', { do: 'close' }) + btn('创建', { k: 'p', do: 'open|secret', w: 1 })); },
+  simple: (what) => modal(what, `<div class="fm">${fi('名称', inp(), { req: 1 })}${fi('编码', inp('', '', { mono: 1 }), { req: 1 })}</div>`, save('保存', '已保存')),
+  param: (key) => { const p = PARAMS.find((x) => x.key === key && x.sys === (S.f.sys || S.sys)) || { sys: S.f.sys, name: '请求超时时间', key, v: '30 秒', d: '30 秒' }; return drawer('编辑参数', `<div class="fm">${kv([['参数', p.name], ['参数键', `<span class="mono">${p.key}</span>`], ['说明', p.doc || '超过该时间未返回时，请求失败。'], ['系统', p.sys], ['默认值', `<span class="mono">${p.d}</span>`]])}${fi('当前值', inp(p.v), { req: 1 })}${fi('修改原因', inp())}</div>`); },
+  versions: (n) => drawer('修改记录', table({ inner: 1, rows: [{ v: 'v3', by: '陈默', at: '2026-12-20 10:12', c: '3 → 5' }, { v: 'v2', by: '林溪', at: '2026-12-11 16:40', c: '2 → 3' }], empty: '暂无记录', cols: [field('版本', 'v'), field('变更', 'c', { m: 1 }), field('操作人', 'by'), field('时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: () => acts([{ t: '回滚', do: 'open|confirm|' + JSON.stringify([n, '回滚到所选版本。', '回滚', '已回滚', 0]), w: 1 }]) }] }), btn('关闭', { do: 'close' })),
+  job: (n) => { const j = JOBS.find((x) => x.name === n) || { name: n, last: '03:00:00', cost: '1.4 秒', status: '正常' }; return drawer(j.name, `${j.why ? `<div class="al r">${ic('alert')}<span class="mono">${esc(j.why)}</span></div>` : ''}${table({ inner: 1, rows: [{ i: 'pod-7c9f4', l: j.last, c: j.cost, s: j.status }, { i: 'pod-2b81d', l: j.last, c: j.cost, s: '正常' }], empty: '暂无实例', cols: [field('实例', 'i', { m: 1 }), field('最近执行', 'l', { g: 1 }), field('耗时', 'c', { c: 'n' }), { t: '状态', r: (r) => st(r.s) }] })}`, btn('关闭', { do: 'close' })); },
+
+  alert: (i) => { const a = ALERTS[i]; return drawer(a.rule, `<div class="fm">${kv([['对象', a.obj], ['状态', tag(a.status, AS[a.status]) + (a.until ? ` <span class="mu sm">至 ${a.until}</span>` : '')], ['当前值', a.val], ['触发条件', esc(a.cond)], ['触发时间', a.at], ['持续时间', a.dur], ['通知对象', a.to]])}<div class="st">通知记录</div>${table({ inner: 1, rows: [{ t: a.at, to: '平台运维群', s: '成功' }, { t: a.at, to: '陈默', s: '失败', w: '凭据失效' }], empty: '暂无通知', cols: [field('时间', 't', { g: 1 }), field('接收对象', 'to'), { t: '结果', r: (r) => `${st(r.s)} ${r.w ? `<span class="mu sm">${r.w}</span>` : ''}` }] })}</div>`, btn('查看规则', { do: 'go|#/mon/rules/0' }) + btn('查看日志', { do: 'go|#/mon/logs' }) + (a.status === '触发中' ? btn('静默', { k: 'p', do: 'open|silence|' + i, w: 1 }) : '')); },
+  silence: (i) => modal('静默告警', `<div class="fm">${fi('告警', `<div>${ALERTS[i].rule}<div class="mu sm">${esc(ALERTS[i].obj)}</div></div>`)}${fi('时长', pick(['1 小时', '4 小时', '8 小时', '24 小时', '7 天']))}${fi('原因', inp())}</div>`, save('静默', '已静默')),
+  tryRun: () => drawer('试运行', `<div class="fm">${table({ inner: 1, rows: [{ a: '云帆物流', b: 'qwen4-35b', v: '8,412', h: 1 }, { a: '北辰制造', b: 'deepseek-v4', v: '6,930' }, { a: '启明医疗', b: 'qwen4-35b', v: '120' }], empty: '查询无结果', cols: [field('tenant_name', 'a'), field('model', 'b', { m: 1 }), field('model_cost', 'v', { c: 'n' }), { t: '结果', r: (r) => r.h ? tag('触发', 'r') : tag('未触发') }] })}<div class="st">通知预览</div><div class="card" style="background:var(--side)"><div class="cb"><b>企业模型费用超限</b><div class="mu">对象：云帆物流 / qwen4-35b</div><div class="mu">当前值：8,412 元（条件：> 8,000 元）</div></div></div></div>`, btn('关闭', { do: 'close' })),
+  notify: () => modal('接收对象', `<div class="fm">${fi('接收对象', multi(['平台运维群'], '选择渠道或人员'), { req: 1 })}<div class="f2">${fi('级别', pick(['警告', '严重']))}${fi('重复通知', pick(['不重复', '每 1 小时', '每 4 小时'], '每 4 小时'))}</div>${fi('匹配条件', inp('', '全部'))}</div>`, save('保存', '已保存')),
+  channel: (n) => { const c = n && CHANNELS.find((x) => x.name === n); return drawer(c ? '编辑渠道' : '新建渠道', `<div class="fm">${fi('名称', inp(c?.name || ''), { req: 1 })}${fi('类型', pick(['钉钉群机器人', '企业微信群机器人', '邮件', 'Webhook'], c?.type), { req: 1 })}${c?.type === '邮件' ? fi('收件人', multi([c.to], '输入后回车'), { req: 1 }) : fi('Webhook 地址', `<input class="input" type="password" placeholder="${c ? '••••••••' : 'https://'}">`, { req: !c }) + fi('加签密钥', `<input class="input" type="password" placeholder="${c ? '••••••••' : ''}">`)}</div>`, btn('发送测试', { do: 'toast|测试消息已发送', w: 1 }) + save('保存', '已保存')); },
+  bots: () => drawer('机器人', table({ inner: 1, rows: [{ n: '告警助手', p: '钉钉', s: '启用', w: '4 人' }], empty: '暂无机器人', cols: [{ t: '机器人', r: (r) => `<b>${r.n}</b>` }, field('平台', 'p'), field('已绑定', 'w'), { t: '状态', r: (r) => st(r.s) }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '更换凭据', do: 'toast|更换凭据', w: 1 }], [ask('删除', r.n, '删除', '已删除', '删除后，已绑定的人员不再收到通知。')]) }] }), btn('关闭', { do: 'close' }) + btn('添加机器人', { k: 'p', i: 'plus', do: 'toast|添加机器人', w: 1 })),
+  log: (i) => { const l = LOGS[i]; return drawer('日志详情', `<div class="fm">${kv([['时间', `<span class="mono">2026-12-26 ${l.t}</span>`], ['级别', tag(LV[l.level][0], LV[l.level][1])], ['服务', l.svc], ['请求 ID', `<span class="mono">${l.req}</span>`]])}<pre class="code" style="white-space:pre-wrap">${esc(l.msg)}</pre></div>`, btn('查看同一请求', { do: `req|${l.req}` }) + btn('复制', { i: 'copy', do: 'toast|已复制' })); },
+
+  key: (id) => { const k = id && find(KEYS, id); return drawer(k ? '编辑密钥' : '新建密钥', `<div class="fm">${fi('密钥编码', inp(k?.id || '', '例如：model-secret', { mono: 1, dis: !!k }), { req: 1 })}${fi('用途', inp(k?.use || ''), { req: 1 })}${k ? '' : fi('授权应用', multi([], '选择应用'), { req: 1 })}${fi('自动轮换', pick(['每 90 天', '每 180 天', '每 365 天', '关闭']))}</div>`, save(k ? '保存' : '创建', k ? '已保存' : '已创建')); },
+  root: () => drawer('根密钥', `<div class="fm">${table({ inner: 1, rows: [{ r: 'r2', s: '当前使用', n: 9 }, { r: 'r1', s: '待移除', n: 3 }], empty: '暂无根密钥', cols: [{ t: '根密钥', r: (r) => `<b class="mono">${r.r}</b>` }, { t: '状态', r: (r) => tag(r.s, r.n === 9 ? 'b' : 'y') }, { t: '加密的密钥版本', c: 'n', r: (r) => r.n }] })}<div class="al y" style="margin:0">${ic('alert')}<span>3 个密钥版本仍由 r1 加密</span></div></div>`, btn('关闭', { do: 'close' }) + btn('使用当前根密钥重新加密', { k: 'p', do: 'ok|已开始重新加密', w: 1 })),
+  kmsSettings: () => drawer('参数设置', `<div class="fm">${fi('默认轮换周期（天）', inp('90'), { req: 1 })}${fi('应用侧缓存时间（分钟）', inp('5'), { req: 1 })}${fi('审计记录保留时间（天）', inp('180'), { req: 1 })}${fi('销毁等待期（天）', inp('7'), { req: 1, he: '7–30 天' })}</div>`),
+  grant: () => modal('授权应用', `<div class="fm">${fi('应用', pick(SYS), { req: 1 })}${fi('权限', cks(['加密', '解密']), { req: 1 })}</div>`, save('保存', '已保存')),
+  disableVer: (v) => modal(`停用版本 ${v}`, `<div class="al y" style="margin:0 0 12px">${ic('alert')}<span>该版本最近解密时间为 2026-12-26 09:58，仍有数据在使用</span></div><p class="mu">停用后，使用该版本加密的数据不能解密，可重新启用。</p>`, btn('取消', { do: 'close' }) + btn('停用', { k: 'd', do: 'ok|已停用' })),
+  destroy: (v) => modal(`计划销毁 ${v}`, `<div class="fm"><p class="mu">销毁后，使用该版本加密的数据永久不能解密。</p>${fi('销毁日期', inp('2027-01-25', '', { type: 'date' }), { req: 1 })}${fi('输入版本号确认', inp('', v, { mono: 1 }), { req: 1 })}</div>`, btn('取消', { do: 'close' }) + btn('计划销毁', { k: 'd', do: 'ok|已计划销毁' })),
+  sample: (id) => drawer('接入示例', `<pre class="code">from atlas_kms_client import Kms\n\nkms = Kms.from_settings(settings)\ntoken = await kms.encrypt("${esc(id)}", secret)\nsecret = await kms.decrypt("${esc(id)}", token)</pre>`, btn('复制', { i: 'copy', do: 'toast|已复制' })),
+  msg: (i) => { const m = MSGS[i], bad = ['发送失败', '部分未送达'].includes(m.status); return drawer('消息详情', `<div class="fm">${kv([['状态', tag(m.status, MS[m.status])], ['方向', m.dir], [m.dir === '接收' ? '发送人' : '接收人', m.who], ['机器人', m.bot], ['所属应用', m.app], ['渠道', m.ch], ['时间', m.at]])}<div class="st">处理过程</div><ul class="steps">${(m.dir === '接收' ? [`接收自${m.ch}`, '已存储并去重', m.status === '未投递' ? '未投递：发送人不是企业内部的员工' : `已投递至 ${m.app}`] : [`${m.app} 提交发送请求`, '已存储并去重', bad ? m.status : '已发送']).map((t, k) => `<li class="${k === 2 && (bad || m.status === '未投递') ? 'bad' : 'ok'}"><span>${t}</span></li>`).join('')}</ul>${m.people ? `<div class="st">接收人</div>${table({ inner: 1, rows: m.people.map(([a, b]) => ({ a, b })), empty: '暂无接收人', cols: [field('姓名', 'a'), field('结果', 'b')] })}` : ''}<div class="st">消息内容</div>${m.priv ? `<div class="al b" style="margin:0">${ic('alert')}<span>聊天内容涉及用户隐私，不可查看</span></div>` : `<div class="card" style="padding:12px 14px"><b>${m.title}</b><div class="mu">${m.text}</div></div>`}</div>`, bad ? btn('查看账号匹配', { do: 'go|#/msg/matches' }) + btn('重新发送', { k: 'p', do: 'ok|已重新提交发送', w: 1 }) : null); },
+  botKey: () => modal('更换凭据', `<div class="fm">${fi('Client ID', inp('', '', { mono: 1 }), { req: 1 })}${fi('Client Secret', '<input class="input" type="password">', { req: 1 })}</div>`, save('保存', '已更换')),
+  verify: (ch) => modal(`验证${ch}账号`, `<div class="fm"><p class="mu">在${ch}中向任一机器人发送验证码</p><div class="card mono" style="padding:16px;text-align:center;font-size:22px;letter-spacing:4px">482 913</div></div>`, btn('复制', { i: 'copy', do: 'toast|已复制' }) + btn('完成', { k: 'p', do: 'close' })),
+  event: (j) => { const e = JSON.parse(j); return drawer('记录详情', kv(e), btn('关闭', { do: 'close' })); },
+};
+/* 报表看板：三张审计看板和用量看板共用一个画法 */
+const AUD = {
+  'kms-audit': { dims: [['密钥', KEYS.map((k) => k.id)], ['应用', ['模型平台', 'MCP 网关', 'Atlas', '报表平台', '代码仓库']], ['操作', ['加密', '解密', '轮换', '停用版本', '授权']], ['结果', ['成功', '拒绝', '失败']]], q: '请求 ID、操作人', line: ['每日解密次数', [212, 198, 240, 263, 251, 180, 172, 239, 270, 262, 288, 240, 231, 254]], rank: ['拒绝与失败次数（按应用）', [['代码仓库', 11], ['Atlas', 4], ['MCP 网关', 2], ['报表平台', 1]]],
+    cols: ['时间', '操作', '密钥', '应用', '操作人', '企业', '结果', '请求 ID'],
+    rows: [['12-26 10:20:14', '解密', 'model-secret v4', '模型平台', '—', '北辰制造', '成功', '7f3a91c2'], ['12-26 10:19:52', '解密', 'legacy-token v3', '代码仓库', '—', '云帆物流', '拒绝', '0ac4d7e9'], ['12-26 10:02:40', '授权', 'mcp-credential', '—', '陈默', '—', '成功', '51be07aa'], ['12-26 09:58:07', '解密', 'model-secret v3', '模型平台', '—', '启明医疗', '成功', 'e20b5c11'], ['12-26 09:30:00', '轮换', 'report-conn v1', '—', '系统', '—', '成功', 'c93d1f04']] },
+  'ops-audit': { dims: [['系统', SYS], ['操作人', ['陈默', '林溪', '周远']], ['企业', TENANTS.map((t) => t.name)], ['结果', ['成功', '失败']]], q: '操作、请求 ID', line: ['每日操作次数', [6, 9, 4, 12, 15, 2, 1, 8, 11, 14, 9, 7, 13, 10]], rank: ['操作次数（按操作人）', [['陈默', 58], ['林溪', 41], ['周远', 22]]],
+    cols: ['时间', '操作', '对象', '系统', '操作人', '结果', '请求 ID'],
+    rows: [['12-26 09:14:02', '补数', '模型用量与费用 2026-11-20', '数据平台', '陈默', '成功', '3bd0e7a1'], ['12-26 08:40:19', '开通企业', '青禾教育', '运营中心', '陈默', '成功', 'a81f55c0'], ['12-25 14:21:07', '开通企业', '远山能源', '运营中心', '林溪', '失败', '6e02b9d4'], ['12-24 17:03:55', '修改参数', 'run.max_per_user', 'Atlas', '陈默', '成功', '90c7a3be']] },
+  'log-audit': { dims: [['操作人', ['陈默', '周远']], ['服务', ['modelgateway', 'agent', 'knowledge']]], q: '关键词、请求 ID', line: ['每日查询次数', [12, 18, 9, 22, 31, 4, 3, 17, 20, 26, 14, 19, 25, 11]], rank: ['查询次数（按操作人）', [['陈默', 132], ['周远', 99]]],
+    cols: ['时间', '操作人', '查询内容', '服务', '查询范围', '结果行数'],
+    rows: [['12-26 10:21:44', '陈默', '7f3a91c2', '全部', '最近 15 分钟', '6'], ['12-26 03:25:10', '周远', 'disk pressure', '全部', '最近 1 小时', '41'], ['12-25 21:10:33', '周远', 'search slow', 'knowledge', '最近 1 小时', '218']] },
+  'tenant-usage': { dims: [['企业', TENANTS.map((t) => t.name)], ['系统', ['Atlas', '知识库']]], line: ['每日对话次数', [812, 940, 761, 1104, 1302, 420, 366, 1027, 1190, 1384, 1221, 1066, 1345, 1148]], rank: ['存储用量（GB，按企业）', [['北辰制造', 24], ['云帆物流', 15], ['启明医疗', 6], ['拾光传媒', 3]]],
+    cols: ['企业', '系统', '资源', '已使用', '上限'], rows: [['北辰制造', 'Atlas', '工作空间', '6.2 GB', '20 GB'], ['北辰制造', '知识库', '存储空间', '18 GB', '50 GB'], ['云帆物流', '知识库', '存储空间', '12 GB', '50 GB']] },
+};
+AUD['model-usage'] = { ...AUD['tenant-usage'], line: ['每日模型费用（元）', [820, 910, 760, 1040, 1180, 420, 380, 990, 1120, 1260, 1090, 1010, 1240, 1150]], rank: ['费用（元，按企业）', [['云帆物流', 8412], ['北辰制造', 7120], ['启明医疗', 1204]]], cols: ['企业', '模型', '调用次数', '费用'], rows: [['云帆物流', 'qwen4-35b', '21,408', '8,412'], ['北辰制造', 'deepseek-v4', '18,220', '7,120']] };
+AUD.host = { ...AUD['tenant-usage'], dims: [['节点', ['node-1', 'node-2']]], line: ['内存使用率（%）', [61, 63, 60, 66, 68, 64, 62, 67, 70, 72, 69, 68, 71, 70]], rank: ['内存使用（GB，按服务）', [['agent', 6], ['knowledge', 4], ['modelgateway', 2]]], cols: ['节点', 'CPU', '内存', '磁盘'], rows: [['node-1', '42%', '70%', '81%'], ['node-2', '31%', '58%', '44%']] };
+
+function lineChart(vals) {
+  const W = 760, H = 210, L = 44, B = 24, T = 10, max = Math.max(...vals), mag = 10 ** Math.floor(Math.log10(max)), top = Math.ceil(max / mag * 2) / 2 * mag;
+  const x = (i) => L + i * (W - L - 14) / (vals.length - 1), y = (v) => T + (H - T - B) * (1 - v / top);
+  const day = (i) => `12-${String(13 + i).padStart(2, '0')}`;
+  return `<div class="viz" data-line='${JSON.stringify(vals)}'><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="折线图">${[0, .5, 1].map((p) => `<line x1="${L}" x2="${W - 14}" y1="${y(top * p)}" y2="${y(top * p)}" stroke="${p ? '#eef0f4' : '#d5d9e2'}"/><text x="${L - 8}" y="${y(top * p) + 4}" text-anchor="end">${(top * p).toLocaleString()}</text>`).join('')}${vals.map((_, i) => i % 3 ? '' : `<text x="${x(i)}" y="${H - 5}" text-anchor="middle">${day(i)}</text>`).join('')}<path d="M${vals.map((v, i) => `${x(i)},${y(v)}`).join('L')}" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round"/><line class="ch-x" y1="${T}" y2="${H - B}" stroke="#94a3b8" style="display:none"/><circle class="ch-d" r="4.500" fill="#4f46e5" stroke="#fff" stroke-width="2" style="display:none"/>${vals.map((v, i) => `<rect data-i="${i}" data-x="${x(i)}" data-y="${y(v)}" data-t="${day(i)}　<b>${v.toLocaleString()}</b>" x="${x(i) - 26}" y="0" width="52" height="${H}" fill="transparent"/>`).join('')}</svg><div class="tt"></div></div>`;
+}
+function board(b, arg) {
+  const a = AUD[b.id], res = a.cols.indexOf('结果');
+  const rows = a.rows.map((r) => Object.fromEntries([...r.map((v, i) => ['c' + i, v]), ['all', r.join(' ')]]));
+  const max = Math.max(...a.rank[1].map((r) => r[1]));
+  const none = R.data === 'empty' || R.data === 'error';
+  return head(b.name, btn('导出', { i: 'download', do: 'toast|开始导出' }) + (b.sys ? '' : btn('编辑', { k: 'p', do: 'toast|进入看板编辑', w: 1 })), { back: '#/report/boards' })
+    + `<div class="bar"><select class="input" aria-label="时间"><option>近 14 天</option><option>今天</option><option>近 7 天</option><option>近 30 天</option><option>自定义时间</option></select>${a.dims.map(([t, o]) => `<select class="input" data-b aria-label="${t}"><option value="">全部${t}</option>${o.map((v) => `<option ${v === arg ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`).join('')}${a.q ? `<div class="search">${ic('search')}<input class="input" data-q placeholder="${a.q}" aria-label="${a.q}" value="${esc(S.q)}"></div>` : ''}</div>`
+    + (none ? '' : `<div class="gr"><div class="card"><div class="ch" style="border:0"><h3>${a.line[0]}</h3></div>${lineChart(a.line[1])}</div><div class="card" style="margin:0"><div class="ch" style="border:0"><h3>${a.rank[0]}</h3></div><div style="padding:0 12px 14px">${a.rank[1].map(([n, v]) => `<div class="hb" title="${esc(n)}：${v.toLocaleString()}"><span>${esc(n)}</span><i style="width:${v / max * 100}%"></i><b>${v.toLocaleString()}</b></div>`).join('')}</div></div></div>`)
+    + table({ rows, empty: '该条件下没有数据', on: (r) => 'open|event|' + JSON.stringify(a.cols.map((c, i) => [c, esc(r['c' + i])])), cols: a.cols.map((c, i) => ({ t: c, c: /行数|已使用|上限|次数|费用/.test(c) ? 'n' : '', r: (r) => i === res ? st(r['c' + i]) : `<span class="nw ${/ID|时间/.test(c) ? 'mono' : ''}">${esc(r['c' + i])}</span>` })) });
+}
+/* ---------------- 方案说明（评审用，不是产品界面） ---------------- */
+const gt = (h, rows) => `<div class="tw"><div class="sc"><table><thead><tr>${h.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+const go = (r, t) => `<a href="#/${r}">${t}</a>`;
+function guide() {
+  return `<div class="gd"><h1>运营界面改版：方案说明</h1>
+  <p style="margin-top:8px">18 个运营入口、56 个菜单页，收成 5 个产品、23 个菜单页。从这里可以进每个页面；产品页面右下角的黄色工具条能切换「空、加载失败、只读、10 倍数据」四种情形和看这一页的设计理由，它不是产品界面。</p>
+  <h2>菜单对照</h2>
+  ${gt(['产品', '一级菜单', '二级菜单', '合并了原来的哪些页面'], [
+    ['运营中心', '企业', go('ops/tenants', '企业列表'), '租户；左侧「进行中的操作」；模型平台「企业添加的模型」（进企业详情「模型」）；Atlas、知识库的「份额与容量」（进企业详情「配额」）；接入的系统里的「给现有租户补建」（进右上角「…」）'],
+    ['', '', go('ops/signup', '自助注册'), '自助注册。注册记录是主体，设置进抽屉'],
+    ['', '', go('ops/template', '开通模板'), '运营中心「新租户初始化」、Atlas「新企业初始化」、模型市场「开通时默认添加」、「默认份额」'],
+    ['', '智能平台', go('ops/models', '模型市场'), '模型市场；「参数写法」改成右上角按钮 + 抽屉'],
+    ['', '', `${go('ops/skills', '技能市场')}、${go('ops/sandbox', '沙箱模板')}、${go('ops/scopes', '记忆作用域')}`, '技能运营、Atlas 运营、记忆服务运营三个应用'],
+    ['', '数据平台', go('ops/pipeline', '数据任务'), '批次、补数据（合成一张表）；「表与业务库」改成抽屉；「告警」并进监控告警'],
+    ['', '系统', go('ops/apps', '应用管理'), '用户中心运营「应用目录」'],
+    ['', '', `${go('ops/params', '系统参数')}、${go('ops/jobs', '系统任务')}`, '16 个系统参数页、9 个系统任务页，合成两页，页内选系统。只有这两页的 7 个运营应用（知识库、TeamFlow、代码仓库、报表、消息、MCP 网关、设备网关）取消'],
+    ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}`, '告警三个页签里的「通知记录」进告警详情；通知机器人改成按钮 + 抽屉'],
+    ['', '日志', go('mon/logs', '日志查询'), '日志查询应用并进来，打开就有最近 15 分钟的结果'],
+    ['密钥管理', '密钥', go('kms/keys', '密钥'), '根密钥、系统参数改成右上角「…」+ 抽屉；审计、用量改成报表'],
+    ['报表平台', '看板、数据', `${go('report/boards', '看板')}、${go('report/datasets', '数据集')}、${go('report/sources', '数据源')}`, '「分析库」改叫数据源（已经能接 Prometheus）；新增四张系统预置看板'],
+    ['消息服务', '消息管理', `${go('msg/bots', '机器人')}、${go('msg/records', '消息记录')}、${go('msg/matches', '账号匹配')}`, '页面不变，按统一的外壳、列表页、文案规则改'],
+    ['', '我的渠道账号', go('msg/mine', '我的渠道账号'), '所有员工可见；没有管理权限的人只有这一页'],
+  ])}
+  <h2>分两期</h2>
+  ${gt(['', '第一期', '第二期'], [
+    ['范围', '全部界面的菜单、列表页、抽屉、文案，去掉页面上的统计', '四张系统预置看板：密钥审计、运营审计、日志查询审计、企业资源用量'],
+    ['审计页', '保留：密钥管理「审计」、运营中心「系统 → 操作审计」、日志查询右上角「查询记录」', '换成看板，页面上的入口改成「审计报表」按钮'],
+    ['原型里的对应', '除「审计报表」「用量报表」按钮以外的全部内容', '「审计报表」「用量报表」按钮和它们打开的看板'],
+  ])}
+  <h2>统计和审计的去向</h2>
+  ${gt(['原来的位置', '处理'], [
+    ['密钥列表的四个统计卡、「近 24 小时」列；密钥详情的「用量」「审计」页签；审计页', `删除，看 ${go('report/boards/kms-audit', '密钥审计')} 看板。密钥页的「审计报表」按钮带着当前密钥打开`],
+    ['运营中心「运营审计」', `删除，看 ${go('report/boards/ops-audit', '运营审计')} 看板`],
+    ['日志查询「查询记录」', `删除，看 ${go('report/boards/log-audit', '日志查询审计')} 看板`],
+    ['份额与容量的用量卡、企业概况的用量条', `删除，看 ${go('report/boards/tenant-usage', '企业资源用量')} 看板，企业详情有入口`],
+    ['告警配置的「近 7 天 N 次」、应用卡片的「操作码 N / 菜单 N / 角色 N」、数据集的字段数、指标数', '删除，不影响任何操作'],
+    ['保留三处', '配额的「已使用 / 上限」（调整配额要对照）、密钥版本的「最近解密时间」（停用前要判断还有没有数据在用）、日志的时间分布条（用来选时间段）'],
+  ])}
+  <h2>审计数据怎么进报表平台</h2>
+  <p>密钥管理、运营中心、日志查询各开放一个只读视图，部署时登记成报表平台的「平台提供」数据源，看板直接查，写入后马上能查到。不走数据平台：它每天凌晨同步前一天的数据，查「刚才为什么被拒绝」等不了一天。三个审计数据集都是私有，只给有对应审计权限的人看，和现在审计页的范围一样。</p>
+  <h2>要补的后端能力</h2>
+  ${gt(['系统', '能力', '现状'], [
+    ['报表平台', '明细表：一行一条记录，服务端分页，时间显示到秒', '表格都是汇总，最多取 1,000 行，业务库的时间最细到天'],
+    ['', '文本筛选：按请求 ID、操作人查；时间筛选到分钟', '看板筛选只有时间和下拉两种，业务库只能按天筛'],
+    ['', '业务库数据集的预置看板，按编码打开、带筛选条件', '预置看板只支持 Prometheus'],
+    ['数据平台', '新主题「企业资源用量」：每天记一次各企业的对话次数、存储', '没有这份历史，只有各系统的当前值'],
+    ['', '「未按时发布、失败、行数异常」作为系统告警发到监控告警', '数据平台自己记一张告警表'],
+    ['各系统', '系统参数登记时加一个短名称', '只有参数键和一段说明，列表里放不下'],
+  ])}
+  <h2>统一规则</h2>
+  ${gt(['规则', '做法'], [
+    ['外壳', '和智能平台相同：顶部产品名 + 一级菜单，右侧应用切换 + 头像；左侧二级菜单可收起，只有一项时不显示。去掉「平台」标签、域名、「N 个模块」和产品名旁的下拉。密钥管理、消息服务各自写的一份外壳也换成它'],
+    ['列表页', '标题 → 搜索和筛选 → 表格，三段。主按钮一个，在右上角；不常用的放按钮（抽屉）或「…」'],
+    ['标题下面', '不放说明文字。字段旁只留格式要求，如「创建后不可修改」'],
+    ['新建、编辑', '统一用右侧抽屉，必填项在前，其余收进折叠区。只有一两个字段的用弹窗'],
+    ['提醒', '只在有异常、要人处理时出现，带处理入口'],
+    ['危险操作', '只在「…」里，确认框写清后果'],
+    ['没有权限', '按钮置灰，悬停显示「无编辑权限」；没有查看权限的菜单不显示'],
+  ])}
+  <h2>文案对照</h2>
+  ${gt(['原文', '改为'], [
+    ['租户 / 企业（混用）', '企业'], ['份额、名额', '配额、人数上限'], ['新租户初始化、新企业初始化', '开通模板'], ['补数据、在补、补完了、停掉', '补数、运行中、成功、停止'], ['数据到、最晚几点、晚了、停住了，等人处理', '数据日期、截止时间、未按时发布、失败'],
+    ['参数写法', '参数映射'], ['能看图、能调工具', '图片理解、工具调用'], ['关联主键', '隔离维度'],
+    ['查什么数、多少算超、通知谁', '数据查询、触发条件、通知策略'], ['加维度、加值', '分组字段、数值字段'], ['发到哪、连着 N 次没发出去', '接收对象、异常'], ['最近的数、通知过', '当前值、通知记录'],
+    ['查日志、谁、查了什么、没查成', '日志查询、操作人、查询内容、失败'], ['被拒、解不开', '拒绝、失败'], ['从哪来、文件里的根密钥、重新包材料', '根密钥、使用当前根密钥重新加密'], ['只显示这一次，关掉就再也看不到', '关闭后无法再次查看'], ['分析库', '数据源'],
+  ])}</div>`;
+}
+
+/* 每页的设计理由 */
+const NOTES = {
+  'ops/tenants': ['常用操作是找企业、改到期和人数、处理开通失败，都在一屏里；开通进度直接写在状态上，不再单独占左侧', '开通只要填名称、代码、管理员、有效期；应用、配额、初始化内容有默认值，收进折叠区', '配额和模型是「这家企业的」，放进详情，不用去别的应用里再选一次企业'],
+  'ops/signup': ['每天看的是谁注册了，设置很少改，所以记录是主体，设置进抽屉；开关留在页面上，出现滥用时能马上关'],
+  'ops/template': ['新企业开通时带什么，以前分在四个地方，其中一页只能看不能改。现在一行一项，点开就改', '只影响以后开通的企业。保存后提示这一句，不常驻页面'],
+  'ops/models': ['上架表单先填供应商和 API Key 并测试连接；价格、限流、参数有默认值，折叠', '「开通时默认添加」移到开通模板'],
+  'ops/skills': ['操作列直接能发布新版本；版本和下架收起'],
+  'ops/sandbox': ['有草稿时操作列才出现「发布」'],
+  'ops/scopes': ['很少新建，页面保持最简单'],
+  'ops/pipeline': ['来这里只有两件事：今天的数据好了没有、失败了重试。正常时没有任何提醒', '补数和每日同步是同一种任务，放一张表，用类型筛选'],
+  'ops/apps': ['应用会越来越多，从卡片改成表格；去掉各类计数'],
+  'ops/params': ['参数存在各系统自己的库里，所以先选系统；记住上次选的。下拉可搜索，系统再多也放得下', '每个系统的查看、修改权限不变，下拉里只有自己有权限的系统'],
+  'ops/jobs': ['异常的直接写出原因；连续失败会自动产生告警，不用逐个系统翻'],
+  'mon/alerts': ['默认只显示未恢复的；一行一个对象，去掉卡片套表格', '级别按接收人配置（12-24 已定），所以列表里没有级别列'],
+  'mon/rules': ['编辑页三段，和 Grafana、阿里云的叫法一致', '系统告警随部署发布，只能查看'],
+  'mon/channels': ['机器人只有接入时用一次，放按钮里'],
+  'mon/logs': ['打开就查最近 15 分钟，不用先点「查询」', '时间分布条是选时间段用的，不算统计，保留'],
+  'kms/keys': ['常用的是新建、轮换、授权。根密钥几年换一次，放「…」；有异常时列表顶部才出现提醒', '更换根密钥的步骤写进 README，页面只给「重新加密」这一个操作', '接入代码放「接入示例」按钮里'],
+  'report/boards': ['系统预置看板随版本更新，不能改，可以复制', '审计看板：上面看趋势和异常集中在哪，下面查单条记录'],
+  'report/datasets': ['去掉字段数、指标数'], 'report/sources': ['平台提供的数据源自动登记，只能测试连接'],
+  'msg/bots': ['机器人在用它的地方添加（智能体编辑页、监控告警的通知渠道），这里只管停用、换凭据、排查'],
+  'msg/records': ['来这里是查「为什么没收到」，所以失败的能直接重新发送，或跳到账号匹配', '聊天内容不显示，只有通知类消息能看正文'],
+  'msg/matches': ['原因后面直接写怎么处理'],
+  'msg/mine': ['员工自己用的页面，只有验证和解除绑定两个操作'],
+};
+
+/* ---------------- 路由和渲染 ---------------- */
+const parse = () => { const [p, m, id, arg] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); return NAV[p] ? { p, m: m || HOME[p], id, arg } : { p: 'guide' }; };
+let LAST = '';
+function render() {
+  const r = parse(); DRAW = null;
+  const key = r.p + '/' + r.m + '/' + (r.id || '');
+  if (key !== LAST) { S.q = ''; S.f = {}; S.page = 1; LAST = key; }
+  if (r.p === 'guide') { document.title = '方案说明'; document.getElementById('app').innerHTML = guide(); return; }
+  const n = NAV[r.p], menu = n.menus.find((x) => x.items.some((i) => i[0] === r.m)) || n.menus[0];
+  const body = PAGES[`${r.p}/${r.m}`](r.id, r.arg);
+  document.title = n.name;
+  document.getElementById('app').innerHTML = `<header class="top"><a class="brand" href="#/${r.p}/${HOME[r.p]}"><span class="logo">${ic(n.icon)}</span>${n.name}</a><nav class="pnav" aria-label="一级菜单">${n.menus.map((x) => `<a href="#/${r.p}/${x.items[0][0]}" class="${x === menu ? 'on' : ''}">${ic(x.i)}${x.t}</a>`).join('')}</nav><div class="tr">${ib('waffle', '切换应用', 'apps')}<button class="ava" aria-label="账号" data-do="me">默</button></div></header>
+  <div class="body">${menu.items.length > 1 ? `<aside class="sider ${S.fold ? 'min' : ''}"><nav aria-label="二级菜单">${menu.items.map(([k, t, i]) => `<a href="#/${r.p}/${k}" class="${k === r.m ? 'on' : ''}" title="${t}">${ic(i)}<span>${t}</span></a>`).join('')}</nav><a class="fold" data-do="fold">${ic(S.fold ? 'right' : 'left')}<span>收起</span></a></aside>` : ''}<main class="main"><div class="page ${r.p === 'report' && r.id ? 'dash' : ''}">${body}</div></main></div>
+  <div class="rv" aria-label="评审工具"><span>评审</span><select data-review aria-label="数据情形">${[['normal', '正常数据'], ['big', '10 倍数据'], ['empty', '空'], ['error', '加载失败'], ['readonly', '只读权限']].map(([k, t]) => `<option value="${k}" ${R.data === k ? 'selected' : ''}>${t}</option>`).join('')}</select><button data-do="note">本页说明</button><button data-do="go|#/guide">方案说明</button></div>
+  ${R.note ? `<div class="nt"><h3>本页说明</h3><ul>${(NOTES[`${r.p}/${r.m}`] || []).map((x) => `<li>${x}</li>`).join('')}</ul></div>` : ''}`;
+}
+const layer = document.createElement('div'), popL = document.createElement('div'), toastL = document.createElement('div');
+document.body.append(layer, popL, toastL);
+const toast = (t) => { toastL.innerHTML = `<div class="toast" role="status">${ic('check')}${esc(t)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => { toastL.innerHTML = ''; }, 1800); };
+const pop = (el, html) => { const b = el.getBoundingClientRect(); popL.innerHTML = `<div class="pop" role="menu">${html}</div>`; const p = popL.firstChild; p.style.top = Math.min(b.bottom + 4, innerHeight - p.offsetHeight - 8) + 'px'; p.style.left = Math.max(8, Math.min(b.right - p.offsetWidth, innerWidth - p.offsetWidth - 8)) + 'px'; };
+const split = (s) => { const i = s.indexOf('|'); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; };
+function run(spec, el) {
+  const [k, a] = split(spec);
+  if (k !== 'menu' && k !== 'apps' && k !== 'me') popL.innerHTML = '';
+  if (k === 'go') { layer.innerHTML = ''; location.hash = a; }
+  else if (k === 'open') { const [n, arg] = split(a); layer.innerHTML = OV[n](arg); layer.querySelector('.ob input:not([disabled]), .ob textarea')?.focus({ preventScroll: true }); }
+  else if (k === 'close') layer.innerHTML = '';
+  else if (k === 'ok') { layer.innerHTML = ''; toast(a); }
+  else if (k === 'toast') toast(a);
+  else if (k === 'sw') { el.classList.toggle('on'); el.setAttribute('aria-checked', el.classList.contains('on')); toast(el.classList.contains('on') ? '已启用' : '已停用'); }
+  else if (k === 'fold') { S.fold = !S.fold; render(); }
+  else if (k === 'note') { R.note = !R.note; render(); }
+  else if (k === 'req') { layer.innerHTML = ''; S.q = a; render(); }
+  else if (k === 'menu') pop(el, JSON.parse(a).map((m) => `${m.red ? '<hr>' : ''}<button class="${m.red ? 'red' : ''}" ${m.w && ro() ? 'disabled title="无编辑权限"' : `data-do="${esc(m.do)}"`}>${esc(m.t)}</button>`).join(''));
+  else if (k === 'apps') { const cur = parse().p; pop(el, `<div class="tiles">${Object.entries(NAV).map(([id, n]) => `<a href="#/${id}/${HOME[id]}" class="${id === cur ? 'on' : ''}"><span class="logo">${ic(n.icon)}</span>${n.name}</a>`).join('')}${OTHER.map(([t, i]) => `<a data-do="toast|打开${t}"><span class="logo">${ic(i)}</span>${t}</a>`).join('')}</div>`); }
+  else if (k === 'me') pop(el, `<button disabled>陈默</button><hr><button data-do="toast|打开个人中心">${ic('user')}个人中心</button><button data-do="toast|已退出">${ic('logout')}退出登录</button>`);
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-do],[data-tab],[data-seg],[data-pg],a[href]');
+  const inner = e.target.closest('button, input, select, a');
+  if (!el || (el.tagName === 'TR' && inner && inner !== el)) { if (!e.target.closest('.pop')) popL.innerHTML = ''; return; }
+  if (el.dataset.do !== undefined) return el.dataset.do && run(el.dataset.do, el);
+  popL.innerHTML = '';
+  if (el.dataset.tab) { S.tab[el.dataset.tab] = el.dataset.v; S.q = ''; render(); }
+  else if (el.dataset.seg) { S.f[el.dataset.seg] = el.dataset.v; S.page = 1; render(); }
+  else if (el.dataset.pg) { S.page = Math.max(1, +el.dataset.pg); redraw(); }
+});
+const redraw = () => { const t = document.getElementById('tbl'); if (t && DRAW) t.innerHTML = DRAW(); };
+document.addEventListener('input', (e) => { if (e.target.dataset.q !== undefined) { S.q = e.target.value; S.page = 1; redraw(); } });
+document.addEventListener('change', (e) => {
+  const d = e.target.dataset;
+  if (d.f) { S.f[d.f] = e.target.value; if (d.f === 'sys' && document.querySelector('[data-f=sys]').options[0].value) S.sys = e.target.value; S.page = 1; redraw(); }
+  if (d.mod !== undefined) { S.f.mod = e.target.checked ? 1 : ''; S.page = 1; redraw(); }
+  if (d.review !== undefined) { R.data = e.target.value; S.page = 1; render(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (popL.innerHTML) popL.innerHTML = ''; else layer.innerHTML = ''; } });
+document.addEventListener('mouseover', (e) => {
+  const v = e.target.closest('.viz'); document.querySelectorAll('.viz').forEach((x) => { if (x !== v || e.target.dataset.i === undefined) { x.querySelector('.tt').style.display = 'none'; x.querySelectorAll('.ch-x,.ch-d').forEach((q) => { q.style.display = 'none'; }); } });
+  if (!v || e.target.dataset.i === undefined) return;
+  const d = e.target.dataset, svg = v.querySelector('svg'), k = svg.clientWidth / 760, t = v.querySelector('.tt'), l = v.querySelector('.ch-x'), c = v.querySelector('.ch-d');
+  l.setAttribute('x1', d.x); l.setAttribute('x2', d.x); c.setAttribute('cx', d.x); c.setAttribute('cy', d.y); l.style.display = c.style.display = t.style.display = 'block';
+  t.innerHTML = d.t; t.style.left = Math.min(d.x * k + 28, v.clientWidth - 110) + 'px'; t.style.top = Math.max(0, d.y * k - 34) + 'px';
+});
+addEventListener('hashchange', () => { layer.innerHTML = popL.innerHTML = ''; render(); });
+render();
+</script>
+</body>
+</html>

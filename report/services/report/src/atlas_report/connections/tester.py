@@ -92,7 +92,7 @@ class ConnectionTester:
         if seen.tables is not None:
             message += f" · {seen.tables} 张表"
         if seen.writable:
-            message += "。这个账号能写数据，建议换只读账号"
+            message += "。账号有写权限，建议使用只读账号"
         return TestReport(
             True,
             version=seen.version,

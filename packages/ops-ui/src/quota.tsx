@@ -3,7 +3,7 @@
 import { InputNumber, Modal, Segmented, Space } from "antd";
 import { useState } from "react";
 
-import { QUOTA_LABEL, quotaFields, quotaText, SystemIcon } from "./common";
+import { NO_WRITE, QUOTA_LABEL, quotaFields, quotaText } from "./common";
 import { GB } from "./format";
 import type { Quota, SystemInfo } from "./types";
 
@@ -18,13 +18,13 @@ export const quotasBody = eachSystem(quotaBody);
 export function QuotaModal({
   title,
   quota,
-  hint,
+  readOnly = false,
   onSave,
   onClose,
 }: {
   title: string;
   quota: Quota;
-  hint: string;
+  readOnly?: boolean;
   onSave: (body: Quota) => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -43,14 +43,23 @@ export function QuotaModal({
   }
 
   return (
-    <Modal open title={title} okText="保存" confirmLoading={busy} onCancel={onClose} onOk={() => void save()}>
+    <Modal
+      open
+      title={title}
+      okText="保存"
+      okButtonProps={{ disabled: readOnly, title: readOnly ? NO_WRITE : undefined }}
+      confirmLoading={busy}
+      onCancel={onClose}
+      onOk={() => void save()}
+    >
       <Space direction="vertical" style={{ width: "100%" }}>
         {quotaFields(value).map((k) => (
           <div key={k} className="ops-row">
             <span style={{ width: 130 }}>{QUOTA_LABEL[k]}</span>
             <InputNumber
               min={0}
-              placeholder="不限"
+              placeholder="留空为不限"
+              disabled={readOnly}
               value={value[k]}
               addonAfter={k === "storage_bytes" ? "GB" : undefined}
               onChange={(n) => setValue({ ...value, [k]: n })}
@@ -58,7 +67,6 @@ export function QuotaModal({
             />
           </div>
         ))}
-        <span className="ops-sub">{hint}</span>
       </Space>
     </Modal>
   );
@@ -78,15 +86,14 @@ export function QuotaEditor({
   const fields = quotaFields(defaults ?? {});
   return (
     <div className="ops-quota-row">
-      <SystemIcon code={system.code} size={24} />
       <b style={{ width: 72 }}>{system.name}</b>
       <Segmented
         size="small"
         value={value ? "own" : "default"}
         onChange={(v) => onChange(v === "default" ? undefined : Object.fromEntries(fields.map((f) => [f, null])))}
         options={[
-          { value: "default", label: "用默认" },
-          { value: "own", label: "单独定" },
+          { value: "default", label: "默认" },
+          { value: "own", label: "自定义" },
         ]}
       />
       {value ? (

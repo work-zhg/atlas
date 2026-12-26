@@ -101,19 +101,19 @@ class RuntimeKeys:
                 "capacity.default_running_runs",
                 int,
                 default=0,
-                description="没单独定份额的租户：同时运行的 run（0 = 不限）",
+                description="未单独设置配额的企业：最大并发运行数（0 表示不限）",
             ),
             default_sandboxes=ConfigKey(
                 "capacity.default_sandboxes",
                 int,
                 default=0,
-                description="没单独定份额的租户：同时存在的沙箱和会话 Pod（0 = 不限）",
+                description="未单独设置配额的企业：最大沙箱和会话 Pod 数（0 表示不限）",
             ),
             default_storage_mb=ConfigKey(
                 "capacity.default_storage_mb",
                 int,
                 default=0,
-                description="没单独定份额的租户：工作空间存储（MB，0 = 不限）",
+                description="未单独设置配额的企业：工作空间存储上限（MB，0 表示不限）",
             ),
             device_preview_max_mb=ConfigKey(
                 "device.preview_max_mb",

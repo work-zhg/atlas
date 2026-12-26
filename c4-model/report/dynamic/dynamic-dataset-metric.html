@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：报表平台 - 建数据集并定一个指标",
-  "description": "报表管理员李娜从「经营分析库」的 dws_sales_m 建数据集「销售月汇总」（按库里的类型和注释预填；默认私有，所以登记到用户中心），再新建指标「毛利率 = SUM([毛利]) / SUM([销售额])」，按大区试算后保存。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
+  "description": "报表管理员李娜从「经营数据源」的 dws_sales_m 建数据集「销售月汇总」（按库里的类型和注释预填；默认私有，所以登记到用户中心），再新建指标「毛利率 = SUM([毛利]) / SUM([销售额])」，按大区试算后保存。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
   "boundaries": [
     {
       "id": "rp",
@@ -103,7 +103,7 @@
     {
       "id": "conns",
       "kind": "component",
-      "name": "分析库",
+      "name": "数据源",
       "technology": "asyncpg / aiomysql + atlas_kmsclient",
       "in": "srv"
     },
@@ -124,16 +124,16 @@
     {
       "id": "dw",
       "kind": "system",
-      "name": "经营分析库（PostgreSQL）",
+      "name": "经营数据源（PostgreSQL）",
       "color": "#6d4c41",
-      "tag": "分析库"
+      "tag": "数据源"
     }
   ],
   "messages": [
     {
       "from": "admin",
       "to": "web",
-      "description": "分析库「经营分析库」› dws_sales_m › 建数据集",
+      "description": "数据源「经营数据源」› dws_sales_m › 建数据集",
       "technology": "HTTPS（经 API 网关）"
     },
     {
@@ -142,21 +142,21 @@
       "description": "POST /report/v1/datasets",
       "technology": "JSON/HTTPS（经 API 网关）",
       "details": {
-        "note": "管理接口先判报表管理员（同添加分析库），图上略去。",
-        "example": "{ \"conn\": \"<经营分析库 conn_uuid>\", \"table\": \"dws_sales_m\" }"
+        "note": "管理接口先判报表管理员（同添加数据源），图上略去。",
+        "example": "{ \"conn\": \"<经营数据源 conn_uuid>\", \"table\": \"dws_sales_m\" }"
       }
     },
     {
       "from": "adminapi",
       "to": "datasets",
-      "description": "create(经营分析库, dws_sales_m, 李娜)"
+      "description": "create(经营数据源, dws_sales_m, 李娜)"
     },
     {
       "from": "datasets",
       "to": "conns",
-      "description": "describe(经营分析库, dws_sales_m)",
+      "description": "describe(经营数据源, dws_sales_m)",
       "details": {
-        "note": "和删除分析库互斥：读连接时对连接行加共享锁，这期间分析库删不掉。"
+        "note": "和删除数据源互斥：读连接时对连接行加共享锁，这期间数据源删不掉。"
       }
     },
     {
@@ -245,7 +245,7 @@
     {
       "from": "query",
       "to": "conns",
-      "description": "run(经营分析库, sql, params, max_rows=1001)",
+      "description": "run(经营数据源, sql, params, max_rows=1001)",
       "details": {
         "note": "只读执行的细节（槽位、只读事务、超时）同 dynamic-query.html 第 10–15 步。试算结果不进缓存。",
         "example": "SELECT region AS d0,\n       SUM(gross_profit) / NULLIF(SUM(amount), 0) AS m0\nFROM publish.dws_sales_m\nWHERE stat_month >= $1 AND stat_month < $2   -- 数据集默认时间范围\nGROUP BY 1 ORDER BY 1 LIMIT 1001"

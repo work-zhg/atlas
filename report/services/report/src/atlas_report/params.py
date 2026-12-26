@@ -11,36 +11,32 @@ from .settings import ReportSettings
 
 __all__ = ["CONFIG_KEYS", "ParamSource", "Params"]
 
-ROW_LIMIT = ConfigKey(
-    "query.row_limit", int, default=5000, description="一张图最多取多少行（多取一行判断是否超了）"
-)
+ROW_LIMIT = ConfigKey("query.row_limit", int, default=5000, description="单个图表的最大查询行数")
 DEFAULT_TIMEOUT_S = ConfigKey(
     "query.default_timeout_s",
     int,
     default=30,
-    description="分析库查询超时（秒）：新分析库的默认值，也是上限",
+    description="数据源查询超时（秒），新建数据源的默认值和上限",
 )
 DEFAULT_CONCURRENCY = ConfigKey(
     "query.default_concurrency",
     int,
     default=8,
-    description="每个分析库同时查询数：新分析库的默认值，也是上限",
+    description="单个数据源的并发查询数，新建数据源的默认值和上限",
 )
-CACHE_TTL_S = ConfigKey(
-    "query.cache_ttl_s", int, default=300, description="取数结果在缓存里留多久（秒）"
-)
+CACHE_TTL_S = ConfigKey("query.cache_ttl_s", int, default=300, description="查询结果缓存时间（秒）")
 SLOT_WAIT_S = ConfigKey(
     "query.slot_wait_s",
     int,
     default=3,
-    description="分析库同时查询满了时等多久（秒），还等不到就回「排队中」",
+    description="并发查询已满时的最长等待时间（秒），超过后显示「排队中」",
 )
 DENIED_NETWORKS = ConfigKey(
     "conn.denied_networks",
     list[str],
     default=list(LOCAL_NETWORKS),
     description=(
-        "分析库地址还不能落在这些网段（默认是本机、链路本地）。集群 Pod / Service 网段和节点地址"
+        "数据源地址还不能落在这些网段（默认是本机、链路本地）。集群 Pod / Service 网段和节点地址"
         "由部署注入、一律拒绝，不用写在这里；同一 VPC 里的其他平台主机、宿主机的网桥这类加在这里"
     ),
 )
@@ -49,14 +45,14 @@ ALLOWED_NETWORKS: ConfigKey[list[str]] = ConfigKey(
     list[str],
     default=[],
     description=(
-        "例外：落在拒绝的网段里、但可以作为分析库的地址（如集群里专门放的演示库，写到 /32）"
+        "例外：落在拒绝的网段里、但可以作为数据源的地址（如集群里专门放的演示库，写到 /32）"
     ),
 )
 SCHEMA_DUE_MINUTES = ConfigKey(
     "schema_check.due_minutes",
     int,
     default=60,
-    description="每个数据集多久和分析库核对一次表结构（分钟）",
+    description="数据集表结构的检查间隔（分钟）",
 )
 
 _SOURCE_KEYS = [

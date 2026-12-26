@@ -1,7 +1,7 @@
 # 系统参数的初始值
 
 各服务的系统参数（代码里用 `atlas_appconfig.param()` 声明）**不从环境变量读**，值在各服务的应用配置里，
-运营在运营应用「系统参数」改。这里每个文件是一个服务部署时的初始值：`{key: 值}`。
+由运营人员在运营中心「系统 → 系统参数」改。这里每个文件是一个服务部署时的初始值：`{key: 值}`。
 
 - 部署命令把 `<服务>.json` 建成 ConfigMap `atlas-params-<服务>`（换掉 `__PUBLIC_ORIGIN__` 这类占位；指向没装的服务的不写）。
 - 服务的 initContainer 跑 `python -m <包> params seed /etc/atlas/params.json`：**只写库里还没覆盖的**，

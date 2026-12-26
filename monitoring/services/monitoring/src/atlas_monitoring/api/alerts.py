@@ -8,14 +8,14 @@ from atlas_base import iso
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, StringConstraints
 
-from ..alerts import Alert, AlertGroup, AlertKind
+from ..alerts import Alert, AlertKind
 from ..configs import Definition, Level
 from ..configs.message import object_name
 from ..errors import NotFound
 from ..notify import MessageStatus, Outgoing, Told
 from ..rules.text import amount
 from ..wiring import Monitoring
-from .configs import _conditions
+from .configs import condition_of
 from .deps import PREFIX, Limit, Offset, Operator, Search, verified
 
 __all__ = ["AlertRoutes"]
@@ -38,16 +38,24 @@ class SilenceOut(TypedDict):
 
 
 class ToldOut(TypedDict):
+    message_uuid: UUID | None
     channel: str
     level: Level
     at: str
     status: MessageStatus
+    error: str | None
 
 
-class AlertObject(TypedDict):
+class AlertOut(TypedDict):
     alert_uuid: UUID
+    kind: AlertKind
     name: str
+    object: str
+    config_uuid: UUID | None
     rule: str
+    condition: str
+    summary: str
+    service: str
     values: list[str]
     started_at: str
     ended_at: str | None
@@ -55,31 +63,8 @@ class AlertObject(TypedDict):
     told: list[ToldOut]
 
 
-class AlertGroupOut(TypedDict):
-    kind: AlertKind
-    name: str
-    config_uuid: UUID | None
-    summary: str
-    level: str
-    service: str
-    conditions: list[str]
-    started_at: str
-    objects: list[AlertObject]
-
-
 class AlertsOut(TypedDict):
-    data: list[AlertGroupOut]
-    total: int
-
-
-class PastAlert(AlertObject):
-    kind: AlertKind
-    title: str
-    config_uuid: UUID | None
-
-
-class PastAlertsOut(TypedDict):
-    data: list[PastAlert]
+    data: list[AlertOut]
     total: int
 
 
@@ -116,15 +101,9 @@ class AlertRoutes:
         add("/alerts/silence", self.silence, methods=["POST"], status_code=204)
 
     async def current(self) -> AlertsOut:
-        """在响的不分页：每个对象至少占一条时间序列，总数有上限。"""
-        m = self._m
-        groups = await m.alerts.groups()
-        shown = await self._shown([a for g in groups for a in g.alerts])
-        live = await m.configs.live([g.config_uuid for g in groups if g.config_uuid])
-        data = [
-            _group(g, live.get(g.config_uuid) if g.config_uuid else None, shown) for g in groups
-        ]
-        return {"data": data, "total": len(data)}
+        """未恢复的不分页：每个对象至少占一条时间序列，总数有上限。"""
+        rows = await self._m.alerts.current()
+        return {"data": await self._shown(rows), "total": len(rows)}
 
     async def history(
         self,
@@ -132,7 +111,7 @@ class AlertRoutes:
         days: Annotated[int, Query(ge=1, le=180)] = 7,
         limit: Limit = 20,
         offset: Offset = 0,
-    ) -> PastAlertsOut:
+    ) -> AlertsOut:
         m = self._m
         rows, total = await m.alerts.history(
             search=search.strip(),
@@ -140,17 +119,7 @@ class AlertRoutes:
             offset=offset,
             limit=limit,
         )
-        shown = await self._shown(rows)
-        data: list[PastAlert] = [
-            {
-                **shown[a.alert_uuid],
-                "kind": AlertKind(a.kind),
-                "title": a.name,
-                "config_uuid": a.config_uuid,
-            }
-            for a in rows
-        ]
-        return {"data": data, "total": total}
+        return {"data": await self._shown(rows), "total": total}
 
     async def silence(self, body: SilenceIn, who: Operator) -> None:
         await self._m.alerts.silence(
@@ -174,36 +143,37 @@ class AlertRoutes:
 
     async def retry(self, message_uuid: UUID) -> None:
         if not await self._m.notify.retry(message_uuid):
-            raise NotFound("NOT_FOUND", "没有这条通知，或者它不是「发送失败」")
+            raise NotFound("NOT_FOUND", "通知不存在，或不是发送失败状态")
 
-    async def _shown(self, alerts: list[Alert]) -> dict[UUID, AlertObject]:
+    async def _shown(self, alerts: list[Alert]) -> list[AlertOut]:
         m = self._m
         told = await m.notify.told([a.alert_uuid for a in alerts])
         channels = {c.channel_uuid: c.name for c in await m.channels.all()}
         live = await m.configs.live({a.config_uuid for a in alerts if a.config_uuid})
         now = m.clock()
-        return {
-            a.alert_uuid: _object(
+        return [
+            _alert(
                 a,
                 live.get(a.config_uuid) if a.config_uuid else None,
                 [_told(d, channels) for d in told.get(a.alert_uuid, [])],
                 now,
             )
             for a in alerts
-        }
+        ]
 
 
 _PLUMBING = frozenset({"alertname", "severity", "cause", "job", "origin", "prometheus"})
 
 
-def _object(
+def _alert(
     alert: Alert, definition: Definition | None, told: list[ToldOut], now: datetime
-) -> AlertObject:
-    values, rule = [], ""
+) -> AlertOut:
+    values, rule, condition = [], "", ""
     if definition is not None:
         name = object_name(definition, alert.labels)
         found = definition.rule(alert.rule_id or "")
-        rule = found.name if found else ""
+        if found:
+            rule, condition = found.name, condition_of(definition, found)
         values = [
             f"{v.title} {amount(number, v.unit)}"
             for v in definition.values
@@ -221,8 +191,14 @@ def _object(
         }
     return {
         "alert_uuid": alert.alert_uuid,
-        "name": name,
+        "kind": AlertKind(alert.kind),
+        "name": alert.name,
+        "object": name,
+        "config_uuid": alert.config_uuid,
         "rule": rule,
+        "condition": condition,
+        "summary": alert.summary,
+        "service": alert.labels.get("service", ""),
         "values": values,
         "started_at": iso(alert.started_at),
         "ended_at": iso(alert.ended_at) if alert.ended_at else None,
@@ -231,31 +207,15 @@ def _object(
     }
 
 
-def _group(
-    group: AlertGroup, definition: Definition | None, shown: dict[UUID, AlertObject]
-) -> AlertGroupOut:
-    first = group.alerts[0]
-    base = group.kind is AlertKind.BASE
-    return {
-        "kind": group.kind,
-        "name": group.name,
-        "config_uuid": group.config_uuid,
-        "summary": first.summary,
-        "level": first.labels.get("severity", "") if base else "",
-        "service": first.labels.get("service", ""),
-        "conditions": _conditions(definition) if definition else [],
-        "started_at": iso(min(a.started_at for a in group.alerts)),
-        "objects": [shown[a.alert_uuid] for a in group.alerts],
-    }
-
-
 def _told(told: Told, channels: dict[UUID, str]) -> ToldOut:
     row = told.delivery
     return {
-        "channel": channels.get(row.channel_uuid, "已删除的渠道"),
+        "message_uuid": row.message_uuid,
+        "channel": channels.get(row.channel_uuid, "渠道已删除"),
         "level": Level(row.level),
         "at": iso(row.last_at),
         "status": told.status,
+        "error": told.error,
     }
 
 

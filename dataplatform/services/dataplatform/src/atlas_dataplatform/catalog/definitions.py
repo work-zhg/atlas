@@ -67,7 +67,7 @@ class Topics:
 def _column(line: str) -> Column:
     parts = [p.strip() for p in line.split("|")]
     if len(parts) != 3:
-        raise ValueError(f"列要写成「名字 | 类型 | 说明」：{line}")
+        raise ValueError(f"列格式应为「名称 | 类型 | 说明」：{line}")
     title, unit = split_comment(parts[2])
     return Column(parts[0], parts[1].replace(" ", ""), title, unit)
 
@@ -79,7 +79,7 @@ def _total(column: str, rule: dict[str, str]) -> TotalRule:
 def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
     m = _FILE.match(text)
     if m is None:
-        raise ValueError(f"{code}：开头要有一段块注释，写表的说明")
+        raise ValueError(f"{code}：文件开头缺少表说明注释")
     head: dict[str, Any] = yaml.safe_load(m["head"]) or {}
     known = {
         "title", "description", "layer", "publish", "whole_table_by", "primary_key", "columns",
@@ -87,7 +87,7 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
     }  # fmt: skip
     unknown = set(head) - known
     if unknown:
-        raise ValueError(f"{code}：不认识的说明 {sorted(unknown)}")
+        raise ValueError(f"{code}：不支持的说明项 {sorted(unknown)}")
     columns = tuple(_column(c) for c in head["columns"])
     names = [c.name for c in columns]
     key = tuple(head["primary_key"])
@@ -96,7 +96,7 @@ def parse(code: str, text: str, *, topic: str | None) -> TransformFile:
     whole = head.get("whole_table_by")
     date_column = whole or "biz_date"
     if date_column not in names:
-        raise ValueError(f"{code}：没有分块用的列 {date_column}")
+        raise ValueError(f"{code}：缺少分区列 {date_column}")
     return TransformFile(
         code=code,
         layer=Layer(head["layer"]),
@@ -136,5 +136,5 @@ def _unique(codes: Iterable[str]) -> None:
     seen: set[str] = set()
     for code in codes:
         if code in seen:
-            raise ValueError(f"两个加工文件产出同一张表：{code}")
+            raise ValueError(f"多个加工文件产出同一张表：{code}")
         seen.add(code)

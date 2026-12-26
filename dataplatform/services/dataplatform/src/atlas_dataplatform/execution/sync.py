@@ -83,7 +83,7 @@ class SyncExecutor:
     async def fill(self, work: Work) -> Filled:
         mode = work.task.read_mode
         if mode is ReadMode.MERGE:
-            raise TaskFailure(FailureKind.CONFIG, "还不支持「按更新时间合并」这种读法")
+            raise TaskFailure(FailureKind.CONFIG, "暂不支持按更新时间合并")
         borrowed = self._borrowing(work)
         if borrowed is not None:
             have = pick_snapshot(
@@ -96,7 +96,7 @@ class SyncExecutor:
         if change.blocked:
             raise TaskFailure(
                 FailureKind.CONFIG,
-                f"{source.code} 的 {work.task.export_view} 变了：{change.describe()}",
+                f"{source.code} 的 {work.task.export_view} 结构变更：{change.describe()}",
             )
         before = await self._count(work, source)
         name = f"dp-sync-{work.lease.run_uuid.hex}-a{work.lease.attempt_no}"
@@ -186,15 +186,16 @@ class SyncExecutor:
             if status.phase is PodPhase.FAILED:
                 log = await self._pods.tail(name, (*secrets, source.password))
                 await self._drop(name)
-                raise TaskFailure(FailureKind.TRANSIENT, f"同步 Pod 失败了：\n{log}")
+                raise TaskFailure(FailureKind.TRANSIENT, f"同步 Pod 运行失败：\n{log}")
             if status.phase is PodPhase.GONE:
-                raise TaskFailure(FailureKind.TRANSIENT, "同步 Pod 被删掉了")
+                raise TaskFailure(FailureKind.TRANSIENT, "同步 Pod 已被删除")
             rows = await self._warehouse.rows(work.staging.slice)
             try:
                 await work.progress.saw(
                     rows,
                     rows_written=rows,
-                    waiting_for=f"同步 Pod 写了 {rows} 行（{status.reason or status.phase.value}）",
+                    waiting_for=f"同步 Pod 已写入 {rows} 行"
+                    f"（{status.reason or status.phase.value}）",
                 )
             except TaskFailure:
                 await self._drop(name)

@@ -62,10 +62,10 @@ def test_cells() -> None:
 @pytest.mark.parametrize(
     ("names", "rows", "said"),
     [
-        (["tenant", "cost"], [("甲", 1)], "没有这些列：model"),
+        (["tenant", "cost"], [("甲", 1)], "缺少字段：model"),
         (["tenant", "model", "cost", "calls"], [("甲", "A", 1, 2)], "calls"),
         (["tenant", "model", "cost"], [("甲", "A", "多")], "不是数字"),
-        (["tenant", "model", "cost"], [("甲", "A", 1), ("甲", "A", 2)], "「甲 / A」有好几行"),
+        (["tenant", "model", "cost"], [("甲", "A", 1), ("甲", "A", 2)], "「甲 / A」返回多行"),
     ],
 )
 def test_shape_must_match(names: list[str], rows: list[Any], said: str) -> None:

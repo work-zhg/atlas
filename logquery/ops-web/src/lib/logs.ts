@@ -1,26 +1,14 @@
 import type { Level } from "@atlas/api-types/logquery";
-import { useSystems, withCapability } from "@atlas/ops-ui";
 import { PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 
-import { logOps } from "./api";
+import { logquery } from "./api";
 
 export type { Level, LogLineOut as LogLine, QueryRecordOut as QueryRecord, VolumeSlot } from "@atlas/api-types/logquery";
 
-type Api = ReturnType<typeof logOps>;
-
-function useLogQuery<T>(key: unknown[], fetch: (api: Api) => Promise<T>, enabled = true, staleTime = 0) {
-  const { data: systems } = useSystems();
-  const system = withCapability(systems, "log_query")[0];
-  return useQuery({
-    queryKey: ["logs", ...key],
-    queryFn: () => fetch(logOps(system!.code)),
-    enabled: !!system && enabled,
-    placeholderData: keepPreviousData,
-    retry: false,
-    staleTime,
-  });
+function useLogQuery<T>(key: unknown[], queryFn: () => Promise<T>, staleTime = 0) {
+  return useQuery({ queryKey: ["logs", ...key], queryFn, placeholderData: keepPreviousData, retry: false, staleTime });
 }
 
 export interface Filter {
@@ -32,7 +20,7 @@ export interface Filter {
   to: string;
 }
 
-export const DEFAULT_LAST = 60;
+export const DEFAULT_LAST = 15;
 
 const REQUEST_ID = /^[0-9a-f]{32}$|^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isRequestId = (q: string) => REQUEST_ID.test(q.trim());
@@ -46,13 +34,15 @@ export function toQuery(f: Filter, now: number) {
 }
 type Query = ReturnType<typeof toQuery>;
 
-export const useLogs = (query: Query | null) => useLogQuery(["search", query], (api) => api.get("/logs/search", query!), !!query, Infinity);
-export const useVolume = (query: Query | null) => useLogQuery(["volume", query], (api) => api.get("/logs/volume", query!), !!query, Infinity);
-export const useServices = () => useLogQuery(["services"], (api) => api.get("/logs/services"), true, 300_000);
-export const useRecords = (page: number) => useLogQuery(["records", page], (api) => api.get("/logs/records", { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }));
+export const useLogs = (query: Query) => useLogQuery(["search", query], () => logquery.get("/logs/search", query), Infinity);
+export const useVolume = (query: Query) => useLogQuery(["volume", query], () => logquery.get("/logs/volume", query), Infinity);
+export const useServices = () => useLogQuery(["services"], () => logquery.get("/logs/services"), 300_000);
+export const useRecords = (page: number) => useLogQuery(["records", page], () => logquery.get("/logs/records", { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }));
 
 export const LEVEL: Record<Level, { label: string; color: string; tag: string }> = {
   error: { label: "错误", color: "var(--danger)", tag: "error" },
   warning: { label: "警告", color: "var(--warning)", tag: "warning" },
   info: { label: "信息", color: "var(--line-2)", tag: "default" },
 };
+
+export const levelOf = (level: string) => LEVEL[level as Level] ?? { label: level, color: "var(--line-2)", tag: "default" };

@@ -73,5 +73,5 @@ class AlertmanagerClient:
             return response.json() if response.content else None
         except (httpx.HTTPError, ValueError) as exc:
             raise Unavailable(
-                "ALERTMANAGER_UNREACHABLE", f"Alertmanager 连不上（{type(exc).__name__}）"
+                "ALERTMANAGER_UNREACHABLE", f"Alertmanager 连接失败（{type(exc).__name__}）"
             ) from exc

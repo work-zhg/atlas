@@ -146,7 +146,7 @@ class FilterBinding:
             target = links.get(chart_key) if chart_key is not None else None
             if chart_key is not None and chart_key in links and target is None:
                 out.skipped.append(
-                    {"filter": fid, "title": f.title, "reason": "这张图没有关联这个筛选器"}
+                    {"filter": fid, "title": f.title, "reason": "图表未关联该筛选器"}
                 )
                 continue
             if f.kind == FilterKind.TIME.value:
@@ -163,7 +163,7 @@ class FilterBinding:
                         {
                             "filter": fid,
                             "title": f.title,
-                            "reason": f"数据是按{text}更新的，粒度对不上",
+                            "reason": f"数据粒度为{text}，与筛选器不一致",
                         }
                     )
                     continue
@@ -182,7 +182,7 @@ class FilterBinding:
             fd = defn.fields.get(code or "")
             if fd is None or fd.kind == FieldKind.NUMBER.value:
                 out.skipped.append(
-                    {"filter": fid, "title": f.title, "reason": f"数据集没有「{f.title}」这个字段"}
+                    {"filter": fid, "title": f.title, "reason": f"数据集没有「{f.title}」字段"}
                 )
                 continue
             picked = (

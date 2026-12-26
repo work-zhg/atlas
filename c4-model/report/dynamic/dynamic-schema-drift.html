@@ -35,8 +35,8 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：报表平台 - 分析库的表结构变了",
-  "description": "12-06 有人在经营分析库里改了 dws_sales_m：删了 discount_amt、加了 coupon_amt。① 定时核对发现并标出来；② 用到它的图不出图、显示「字段已变」，不碰库；③ 报表管理员看过影响面后删掉这个字段（连同指标），图表的主人再改图。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
+  "title": "动态图：报表平台 - 数据源的表结构变了",
+  "description": "12-06 有人在经营数据源里改了 dws_sales_m：删了 discount_amt、加了 coupon_amt。① 定时核对发现并标出来；② 用到它的图不出图、显示「字段已变」，不碰库；③ 报表管理员看过影响面后删掉这个字段（连同指标），图表的主人再改图。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
   "boundaries": [
     {
       "id": "rp",
@@ -110,7 +110,7 @@
     {
       "id": "conns",
       "kind": "component",
-      "name": "分析库",
+      "name": "数据源",
       "technology": "asyncpg / aiomysql + atlas_kmsclient",
       "in": "srv"
     },
@@ -125,9 +125,9 @@
     {
       "id": "dw",
       "kind": "system",
-      "name": "经营分析库（PostgreSQL）",
+      "name": "经营数据源（PostgreSQL）",
       "color": "#6d4c41",
-      "tag": "分析库"
+      "tag": "数据源"
     }
   ],
   "messages": [
@@ -145,14 +145,14 @@
       "description": "抢一小时没核对过的数据集",
       "technology": "SQL",
       "details": {
-        "note": "先把核对时间推后、提交，再逐个去分析库核对，不在事务里等外部的库；别的副本同时抢会跳过被锁的行。任务跨企业抢活，用系统作用域查，核对每个数据集时再进入它所属的企业。",
+        "note": "先把核对时间推后、提交，再逐个去数据源核对，不在事务里等外部的库；别的副本同时抢会跳过被锁的行。任务跨企业抢活，用系统作用域查，核对每个数据集时再进入它所属的企业。",
         "example": "UPDATE rp_dataset SET schema_checked_at = now()\nWHERE id IN (\n  SELECT id FROM rp_dataset\n  WHERE schema_checked_at < now() - interval '1 hour'\n  ORDER BY schema_checked_at\n  LIMIT 50 FOR UPDATE SKIP LOCKED)\nRETURNING dataset_uuid, tenant_uuid;"
       }
     },
     {
       "from": "datasets",
       "to": "conns",
-      "description": "describe(经营分析库, dws_sales_m)"
+      "description": "describe(经营数据源, dws_sales_m)"
     },
     {
       "from": "conns",
@@ -222,7 +222,7 @@
     {
       "from": "queryapi",
       "to": "web",
-      "description": "图上「字段已变：『折扣金额』在分析库里找不到了」",
+      "description": "图上「字段已变：『折扣金额』在数据源里找不到了」",
       "technology": "JSON/HTTPS"
     },
     {

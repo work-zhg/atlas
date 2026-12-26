@@ -46,7 +46,7 @@ class BotService:
             stmt = stmt.where(Bot.owner_system == system)
         bot = await self._session.scalar(stmt.with_for_update() if lock else stmt)
         if bot is None:
-            raise NotFound("BOT_NOT_FOUND", "没有这个机器人")
+            raise NotFound("BOT_NOT_FOUND", "机器人不存在")
         return bot
 
     async def many(self, system: str, bot_uuids: Collection[UUID]) -> list[Bot]:
@@ -107,7 +107,7 @@ class BotService:
                 self._session.add(bot)
         except IntegrityError as exc:
             raise Conflict(
-                "BOT_EXISTS", f"这个{adapter.spec.name}机器人已经添加过；一个机器人只能用在一处"
+                "BOT_EXISTS", f"该{adapter.spec.name}机器人已被添加，一个机器人只能添加一次"
             ) from exc
         self._notices.after_commit(self._session, BOTS_CHANGED)
         return bot
@@ -120,7 +120,7 @@ class BotService:
         credential = await self._verified(adapter, fields)
         if adapter.external_id(credential) != bot.external_id:
             raise Invalid(
-                "CREDENTIAL_OTHER_BOT", "这是另一个机器人的凭据。要换机器人，请删除后重新添加"
+                "CREDENTIAL_OTHER_BOT", "凭据属于另一个机器人，如需更换机器人，请删除后重新添加"
             )
         bot.credential_kms = await self._vault.seal(credential)
         if bot.status == BotStatus.INVALID:
@@ -137,7 +137,7 @@ class BotService:
             return
         credential = await self._vault.open(bot)
         if credential is None:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上")
+            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时无法访问，请稍后重试")
         await self._verified(self._channels.get(bot.channel), credential)
         await self._move(bot, BotStatus.READY, None)
 
@@ -169,7 +169,7 @@ class BotService:
         for f in adapter.spec.fields:
             value = str(fields.get(f.code) or "").strip()
             if not value:
-                raise Invalid("CREDENTIAL_FIELD_REQUIRED", f"要填 {f.label}", field=f.code)
+                raise Invalid("CREDENTIAL_FIELD_REQUIRED", f"请填写 {f.label}", field=f.code)
             credential[f.code] = value
         try:
             await adapter.verify(credential)
@@ -178,7 +178,7 @@ class BotService:
         except ChannelUnavailable as exc:
             raise Unavailable(
                 "CHANNEL_UNAVAILABLE",
-                f"{adapter.spec.name}暂时连不上，请稍后再试",
+                f"{adapter.spec.name}暂时无法访问，请稍后重试",
                 public=True,
             ) from exc
         return credential

@@ -46,19 +46,19 @@ class StyleService:
     async def get(self, code: str) -> GwParamStyle:
         row = await self.session.scalar(select(GwParamStyle).where(GwParamStyle.code == code))
         if row is None:
-            raise NotFound(f"没有叫 {code} 的参数写法")
+            raise NotFound(f"参数映射 {code} 不存在")
         return row
 
     async def check_exists(self, code: str) -> None:
         if code not in await self.codes():
-            raise Invalid(f"没有叫 {code} 的参数写法")
+            raise Invalid(f"参数映射 {code} 不存在")
 
     async def create(self, code: str, data: StyleInput, *, actor: str) -> GwParamStyle:
         code = code.strip()
         if not STYLE_CODE_PATTERN.match(code):
-            raise Invalid("写法编码只能用小写字母、数字、- 和 _，以字母开头，最长 64 个字符")
+            raise Invalid("映射编码只能包含小写字母、数字、- 和 _，以字母开头，最长 64 个字符")
         if code in await self.codes():
-            raise Conflict(f"已经有叫 {code} 的参数写法了")
+            raise Conflict(f"参数映射 {code} 已存在")
         row = GwParamStyle(code=code, created_by=actor, updated_by=actor)
         await self._apply(row, data)
         self.session.add(row)
@@ -76,7 +76,7 @@ class StyleService:
     async def delete(self, code: str, *, actor: str) -> None:
         row = await self.get(code)
         if row.builtin:
-            raise Conflict("产品自带的写法不能删，可以改")
+            raise Conflict("内置映射不能删除，可以编辑")
         with TenantScope.system(SystemReason.OPS):
             routes = await self.session.scalar(
                 select(func.count()).select_from(GwRoute).where(GwRoute.param_style == code)
@@ -86,20 +86,20 @@ class StyleService:
         )
         if routes or markets:
             raise Conflict(
-                f"还有 {routes or 0} 条线路、{markets or 0} 个市场模型用着这个写法，先改掉"
+                f"{routes or 0} 条线路、{markets or 0} 个市场模型正在使用该映射，无法删除"
             )
         bases = await self.session.scalar(
             select(func.count()).select_from(GwParamStyle).where(GwParamStyle.base == code)
         )
         if bases:
-            raise Conflict("还有别的写法以它为基础，先改掉")
+            raise Conflict("该映射正在被其他映射继承，无法删除")
         await self.session.delete(row)
         _changed(self.session, actor, "param_style.delete", code)
 
     async def _apply(self, row: GwParamStyle, data: StyleInput) -> None:
         name = data.name.strip()
         if not name:
-            raise Invalid("写法要有名字")
+            raise Invalid("请填写映射名称")
         base = (data.base or "").strip() or None
         templates = data.templates or {}
         style = ParamStyle(row.code, name, data.description, base, templates)
@@ -113,5 +113,5 @@ class StyleService:
 
 
 def _changed(session: AsyncSession, actor: str, action: str, code: str) -> None:
-    logger.info("参数写法：%s %s（%s）", action, code, actor)
+    logger.info("参数映射：%s %s（%s）", action, code, actor)
     ConfigNotifier.mark(session, tenant_changed=True)

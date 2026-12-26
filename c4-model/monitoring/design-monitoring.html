@@ -33,7 +33,7 @@
 <svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
 <h1>监控告警设计：判断的归判断，配置的归配置，日志另外放</h1>
 <p class="lead">一句话：<b>可观测性平台收指标、收日志、判断超没超；监控告警平台让人配「查什么数、多少算超、通知谁」；日志查询只管搜日志。三个系统各跑各的，坏一个，另外两个照用。</b></p>
-<p>这一页是 C4 图的总入口，讲三个系统怎么配合。规则、数字、分期见 <a href="../../agent-platform/doc/design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>，页面见原型 <a href="../../agent-platform/doc/prototype/monitoring.html" target="_blank" rel="noopener">监控告警</a>、<a href="../../agent-platform/doc/prototype/logs.html" target="_blank" rel="noopener">日志查询</a>。<b>监控告警平台、日志查询的代码已经写完，还没部署；可观测性平台、实时同步还没有实现。</b></p>
+<p>这一页是 C4 图的总入口，讲三个系统怎么配合。规则、数字、分期见 <a href="../../agent-platform/doc/design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>，页面见原型 <a href="../../agent-platform/doc/prototype/ops-console.html#/mon/alerts" target="_blank" rel="noopener">监控告警</a>、<a href="../../agent-platform/doc/prototype/ops-console.html#/mon/logs" target="_blank" rel="noopener">日志查询</a>。<b>监控告警平台、日志查询的代码已经写完，还没部署；可观测性平台、实时同步还没有实现。</b></p>
 
 <h2>原理 1　基础告警走近路，业务告警多走一站</h2>
 <p>平台自己坏没坏，是基础告警；费用、积压这类业务上的数，是业务告警。监控告警平台自己也要用数据库和用户中心，要是基础告警也经过它，数据库一坏，「数据库坏了」这一条就发不出来。所以基础告警由 Alertmanager 直接发到群里，只抄一份给监控告警平台，留着以后翻。</p>

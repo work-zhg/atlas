@@ -120,23 +120,23 @@ async def test_alertmanager_hook(ops: Ops, world: World) -> None:
         assert r.status_code == 204
     await world.m.alerts.settle()
     await world.notify()
-    (group,) = (await ops("GET", "/alerts"))["data"]
-    (one,) = group["objects"]
-    assert (one["name"], one["rule"]) == ("企业甲 / 模型 A", "费用偏高")
+    (one,) = (await ops("GET", "/alerts"))["data"]
+    assert (one["object"], one["rule"]) == ("企业甲 / 模型 A", "费用偏高")
+    assert "模型费用 > 8,000 元" in one["condition"]
     assert one["values"] == ["模型费用 8,030 元", "调用次数 51,200 次"]
     assert [(t["channel"], t["status"]) for t in one["told"]] == [("财务群", "sent")]
 
     uuids = {"alert_uuids": [one["alert_uuid"]]}
     await ops("POST", "/alerts/silence", {**uuids, "hours": 4, "reason": "在看"}, status=204)
-    (group,) = (await ops("GET", "/alerts"))["data"]
-    assert group["objects"][0]["silence"]["by"] == "小李"
+    (one,) = (await ops("GET", "/alerts"))["data"]
+    assert one["silence"]["by"] == "小李"
     await ops("POST", "/alerts/unsilence", uuids, status=204)
     (message,) = (await ops("GET", "/messages?status=sent"))["data"]
     await ops("POST", f"/messages/{message['message_uuid']}/retry", status=404)
     await ops("POST", f"/configs/{config}/disable")
     await world.m.alerts.settle()
     (gone,) = (await ops("GET", "/alerts/history?days=7"))["data"]
-    assert (gone["title"], gone["ended_at"] is not None) == ("企业本月模型费用偏高", True)
+    assert (gone["name"], gone["ended_at"] is not None) == ("企业本月模型费用偏高", True)
 
 
 async def test_base_alert_is_named_by_its_labels(ops: Ops, world: World) -> None:
@@ -145,9 +145,9 @@ async def test_base_alert_is_named_by_its_labels(ops: Ops, world: World) -> None
         {**labels, "alertname": "容器反复重启", "severity": "critical", "cause": "usercenter"}
     ]
     await world.sync()
-    (group,) = (await ops("GET", "/alerts"))["data"]
-    assert (group["level"], group["service"]) == ("critical", "report")
-    assert group["objects"][0]["name"] == "report / atlas-system"
+    (one,) = (await ops("GET", "/alerts"))["data"]
+    assert (one["kind"], one["name"], one["service"]) == ("base", "容器反复重启", "report")
+    assert one["object"] == "report / atlas-system"
 
 
 async def test_base_rules(ops: Ops, world: World) -> None:
@@ -167,7 +167,7 @@ async def test_base_rules(ops: Ops, world: World) -> None:
     assert (rule["name"], rule["hold_seconds"], rule["firing"]) == ("服务没起来", 120, True)
     world.prometheus.down = True
     down = await ops("GET", "/base-rules", status=503)
-    assert "Prometheus 连不上" in down["message"]
+    assert "Prometheus 连接失败" in down["message"]
 
 
 async def test_channel_test_says_why_it_failed(ops: Ops, world: World) -> None:

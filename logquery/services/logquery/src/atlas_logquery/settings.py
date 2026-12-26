@@ -28,16 +28,16 @@ class LogQuerySettings(ServiceSettings):
         description="日志库 VictoriaLogs 的地址（只在集群内；它没有登录，只让本服务连）",
     )
     query_timeout_s: int = param(
-        15, name="query.timeout_s", ge=1, le=120, description="一次查询最多跑几秒，超过就停"
+        15, name="query.timeout_s", ge=1, le=120, description="单次查询的超时时间（秒）"
     )
     query_max_hours: int = param(
-        168, name="query.max_hours", ge=1, description="一次最多查多长时间（小时）"
+        168, name="query.max_hours", ge=1, description="单次查询的最大时间范围（小时）"
     )
     query_max_rows: int = param(
-        500, name="query.max_rows", ge=50, le=5000, description="一次最多返回多少行"
+        500, name="query.max_rows", ge=50, le=5000, description="单次查询返回的最大行数"
     )
     record_keep_days: int = param(
-        180, name="records.keep_days", ge=30, description="查询记录（谁查了什么）留多少天"
+        180, name="records.keep_days", ge=30, description="查询记录的保留天数"
     )
 
 

@@ -28,7 +28,7 @@ def _require_b64(v: str) -> str:
     try:
         base64.b64decode(v, validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise ValueError("plaintext 要 base64") from exc
+        raise ValueError("plaintext 必须是 base64") from exc
     return v
 
 
@@ -173,7 +173,7 @@ async def _handle[T](
                     raise CryptoFailure(
                         "DECRYPT_FAILED",
                         "malformed",
-                        "解不开：密文不对（被改过、截断了，或不是 KMS 的密文）",
+                        "解密失败：密文格式错误、不完整或已被修改",
                     )
                 access.authorize(caller, key.key_uuid if key else None, item.code, op, granted)
                 assert key is not None
@@ -242,7 +242,7 @@ async def _commit(session: AsyncSession) -> None:
         await session.commit()
     except Exception as exc:
         await session.rollback()
-        raise Unavailable("AUDIT_FAILED", "审计写不进去，这次请求不做") from exc
+        raise Unavailable("AUDIT_FAILED", "审计写入失败，请求未执行") from exc
 
 
 def _parse(text: str) -> Ciphertext | None:

@@ -15,7 +15,7 @@ __all__ = ["RecountJob", "ScheduleTick"]
 
 class ScheduleTick(Job):
     type = "dataplatform.schedule"
-    description = "开每日批次、放行上游齐了的任务、补数据往前走、盯最晚完成时间"
+    description = "创建每日批次、调度就绪任务、推进补数、检查截止时间"
 
     def __init__(
         self,
@@ -43,7 +43,7 @@ class ScheduleTick(Job):
 
 class RecountJob(Job):
     type = "dataplatform.recount"
-    description = "隔天再数一遍前一天的行数，后来又多了就连下游重跑"
+    description = "复核前一天的数据行数，变化时重跑任务及下游"
 
     def __init__(self, schedule: ScheduleService) -> None:
         self._schedule = schedule

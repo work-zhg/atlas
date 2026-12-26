@@ -53,22 +53,3 @@
   -webkit-line-clamp: 3;
   overflow: hidden;
 }
-
-.fields {
-  display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
-  gap: 6px 14px;
-  margin: 0;
-  font-size: 12.5px;
-}
-
-.fields dt {
-  color: var(--fg-3);
-}
-
-.fields dd {
-  margin: 0;
-  font-family: var(--mono);
-  white-space: pre-wrap;
-  word-break: break-word;
-}

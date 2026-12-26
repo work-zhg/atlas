@@ -41,7 +41,7 @@ class PrometheusClient:
     async def instant(self, query: str) -> list[Sample]:
         data = await self._get("query", {"query": query, "timeout": f"{self._timeout:g}s"})
         if data["resultType"] != "vector":
-            raise Invalid("PROMQL_REFUSED", "要返回一组时间序列，不能是单个数字、一段区间或文字")
+            raise Invalid("PROMQL_REFUSED", "查询须返回瞬时向量（instant vector）")
         return [Sample(_labels(r["metric"]), float(r["value"][1])) for r in data["result"]]
 
     async def matrix(
@@ -71,12 +71,12 @@ class PrometheusClient:
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             reason = type(exc).__name__
-            raise Unavailable("PROMETHEUS_UNREACHABLE", f"Prometheus 连不上（{reason}）") from exc
+            raise Unavailable("PROMETHEUS_UNREACHABLE", f"Prometheus 连接失败（{reason}）") from exc
         if body.get("status") != "success":
             message = str(body.get("error") or f"HTTP {response.status_code}")
             if response.status_code in (400, 422):
-                raise Invalid("PROMQL_REFUSED", f"Prometheus 不接受：{message}")
-            raise Unavailable("PROMETHEUS_UNREACHABLE", f"Prometheus 出错：{message}")
+                raise Invalid("PROMQL_REFUSED", f"PromQL 错误：{message}")
+            raise Unavailable("PROMETHEUS_UNREACHABLE", f"Prometheus 异常：{message}")
         data: dict[str, Any] = body["data"]
         return data
 

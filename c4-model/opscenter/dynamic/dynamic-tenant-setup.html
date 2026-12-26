@@ -176,7 +176,7 @@
     {
       "from": "gateway",
       "to": "agent",
-      "description": "Atlas 创建（份额 + 四个初始化项的开关 + 基本信息）",
+      "description": "Atlas 创建（配额 + 四个初始化项的开关 + 基本信息）",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
         "example": "{\n  \"params\": {\n    \"running_runs\": 5,\n    \"sandboxes\": 5\n  },\n  \"setup\": {\n    \"skills\": true,\n    \"mcp_services\": true,\n    \"general_agent\": true,\n    \"service_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\",\n    \"apps\": [\n      \"atlas\"\n    ]\n  }\n}",

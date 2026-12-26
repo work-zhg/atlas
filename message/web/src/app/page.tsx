@@ -1,12 +1,13 @@
 "use client";
 
 import type { AccountOut, CodeOut } from "@atlas/api-types/message";
-import { copyText, EmptyState, ErrorBox, errorText, PageHead } from "@atlas/ui";
+import { copyText, DataTable, errorText, NameCell, PageHead, RowActions } from "@atlas/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Modal, Spin } from "antd";
+import { App, Button, Modal, Tag } from "antd";
 import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
+import { when } from "@/lib/format";
 import { useMyAccounts } from "@/lib/hooks";
 
 export default function AccountsPage() {
@@ -25,14 +26,14 @@ export default function AccountsPage() {
   useEffect(() => {
     if (!verifying || !target?.linked) return;
     setVerifying(null);
-    message.success("验证通过");
+    message.success("验证成功");
   }, [verifying, target, message]);
 
   const unlink = (a: AccountOut) =>
     modal.confirm({
-      title: `解除${a.channel_name}账号？`,
-      content: "解除后，机器人不再处理这个账号发来的消息，直到重新验证。",
-      okText: "解除",
+      title: `解除绑定${a.channel_name}账号？`,
+      content: "解除后需重新验证，才能继续与机器人对话。",
+      okText: "解除绑定",
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
@@ -45,57 +46,55 @@ export default function AccountsPage() {
     });
 
   return (
-    <div className="ms-page">
-      <PageHead title="我的渠道账号" sub="验证后，可以在对应的渠道里和机器人对话" />
-      <ErrorBox error={accounts.error} onRetry={() => void accounts.refetch()} />
-      {accounts.isLoading && <Spin />}
-      {accounts.data?.length === 0 && <EmptyState>还没有接入渠道</EmptyState>}
-      {accounts.data?.map((a) => (
-        <div key={a.channel} className="ms-account">
-          <div>
-            <b>{a.channel_name}</b>
-            <div className="ms-muted">
-              {a.linked
-                ? `已验证：${a.display_name || "—"} · ${a.verified_at ? new Date(a.verified_at).toLocaleString("zh-CN") : ""}`
-                : "未验证"}
-            </div>
-          </div>
-          {a.linked ? (
-            <Button danger onClick={() => unlink(a)}>
-              解除
-            </Button>
-          ) : (
-            <Button
-              type="primary"
-              loading={begin.isPending && begin.variables === a.channel}
-              onClick={() => begin.mutate(a.channel)}
-            >
-              获取验证码
-            </Button>
-          )}
-        </div>
-      ))}
-      <Modal
-        open={verifying !== null}
-        title={`验证${target?.channel_name ?? ""}账号`}
-        footer={null}
-        onCancel={() => setVerifying(null)}
-      >
-        <p>在{target?.channel_name}里找到机器人，单独把验证码发给它：</p>
-        <div className="ms-code">{verifying?.code}</div>
-        <p style={{ textAlign: "center" }}>
+    <>
+      <PageHead title="我的渠道账号" />
+      <DataTable<AccountOut>
+        rowKey="channel"
+        dataSource={accounts.data}
+        loading={accounts.isLoading}
+        error={accounts.error}
+        onRetry={() => void accounts.refetch()}
+        empty="暂无可用渠道"
+        columns={[
+          { title: "渠道", minWidth: 160, render: (_, a) => <NameCell name={a.channel_name} /> },
+          { title: "账号", minWidth: 160, render: (_, a) => (a.linked && a.display_name) || "—" },
+          { title: "状态", width: 120, render: (_, a) => (a.linked ? <Tag color="success">已验证</Tag> : <Tag>未验证</Tag>) },
+          { title: "验证时间", width: 200, render: (_, a) => when(a.verified_at) },
+          {
+            title: "操作",
+            width: 110,
+            render: (_, a) => (
+              <RowActions
+                items={[
+                  a.linked
+                    ? { key: "unlink", label: "解除绑定", danger: true, onClick: () => unlink(a) }
+                    : {
+                        key: "verify",
+                        label: "验证",
+                        primary: true,
+                        loading: begin.isPending && begin.variables === a.channel,
+                        onClick: () => begin.mutate(a.channel),
+                      },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
+      <Modal open={verifying !== null} width={420} title={`验证${target?.channel_name ?? ""}账号`} footer={null} onCancel={() => setVerifying(null)}>
+        <div className="ms-verify">
+          在{target?.channel_name}中将验证码发送给机器人
+          <div className="ms-code">{verifying?.code}</div>
           <Button
             onClick={async () => {
               if (verifying && (await copyText(verifying.code))) message.success("已复制");
             }}
           >
-            复制
+            复制验证码
           </Button>
-        </p>
-        <p className="ms-muted ms-xs">
-          {Math.round((verifying?.expires_in ?? 0) / 60)} 分钟内有效，只能用一次。请不要发给其他人。
-        </p>
+          <span className="ms-sub">{Math.round((verifying?.expires_in ?? 0) / 60)} 分钟内有效</span>
+        </div>
       </Modal>
-    </div>
+    </>
   );
 }

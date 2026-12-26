@@ -190,7 +190,7 @@ class ModelRegistry:
                 raise Invalid("权重至少是 1，优先级不能是负数")
             style = r.param_style.strip() or default_style(account.provider)
             if style not in styles:
-                raise Invalid(f"线路「{account.name} · {upstream}」的参数写法 {style} 不存在")
+                raise Invalid(f"线路「{account.name} · {upstream}」的参数映射 {style} 不存在")
             planned.append((r, upstream, style))
         await self.session.execute(delete(GwRoute).where(GwRoute.model_uuid == row.uuid))
         for r, upstream, style in planned:
@@ -233,6 +233,6 @@ def check_caps(caps: ModelCaps, *, accounts: set[str] | None = None) -> None:
         for p in caps.params:
             stray = [a for a in p.accounts if a not in accounts]
             if stray:
-                problems.append(f"定制参数 {p.key} 选了这个模型线路上没有的账号")
+                problems.append(f"自定义参数 {p.key} 选了这个模型线路上没有的账号")
     if problems:
         raise Invalid("；".join(problems))

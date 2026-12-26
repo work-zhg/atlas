@@ -52,7 +52,7 @@ class ReleaseService:
         config = await self._configs.get(config_uuid)
         draft = config.draft_definition
         if draft is None:
-            raise Conflict("CONFIG_STATE", "没有要发布的修改")
+            raise Conflict("CONFIG_STATE", "没有待发布的修改")
         await self._ready(config_uuid, draft, channels)
         live = (await self._configs.live([config_uuid])).get(config_uuid)
         return await self._apply(
@@ -64,7 +64,7 @@ class ReleaseService:
     ) -> Release:
         config = await self._configs.get(config_uuid)
         if config.live_version == version and config.state == ConfigState.ON.value:
-            raise Conflict("CONFIG_STATE", f"现在用的就是第 {version} 版")
+            raise Conflict("CONFIG_STATE", f"当前已是第 {version} 版")
         old = (await self._configs.version(config_uuid, version)).read()
         await self._ready(config_uuid, old, channels)
         summary = f"回滚到第 {version} 版"
@@ -74,14 +74,14 @@ class ReleaseService:
         config = await self._configs.get(config_uuid)
         live = (await self._configs.live([config_uuid])).get(config_uuid)
         if config.state != ConfigState.OFF.value or live is None:
-            raise Conflict("CONFIG_STATE", "停用着的才能启用")
+            raise Conflict("CONFIG_STATE", "只能启用已停用的规则")
         await self._ready(config_uuid, live, channels)
         return await self._apply(config, ReleaseAction.ENABLE, who, live)
 
     async def disable(self, config_uuid: UUID, who: str) -> Release:
         config = await self._configs.get(config_uuid)
         if config.state != ConfigState.ON.value:
-            raise Conflict("CONFIG_STATE", "启用着的才能停用")
+            raise Conflict("CONFIG_STATE", "只能停用已启用的规则")
         return await self._apply(config, ReleaseAction.DISABLE, who, None)
 
     async def _ready(
@@ -129,7 +129,7 @@ class ReleaseService:
                 )
         except IntegrityError as exc:
             await self._drop(release.release_uuid)
-            raise Conflict("NAME_TAKEN", "那一版的名称现在被别的告警配置用着") from exc
+            raise Conflict("NAME_TAKEN", "该版本的规则名称已被其他规则使用") from exc
         except BaseException:
             await self._drop(release.release_uuid)
             raise
@@ -157,9 +157,7 @@ class ReleaseService:
             async with self._sessions() as s, s.begin():
                 s.add(release)
         except IntegrityError as exc:
-            raise Conflict(
-                "RELEASE_BUSY", "上一次发布还在等 Prometheus 换上新规则，一两分钟后再试"
-            ) from exc
+            raise Conflict("RELEASE_BUSY", "上一次发布尚未生效，请稍后再试") from exc
         return release
 
     async def _drop(self, release_uuid: UUID) -> None:
@@ -185,7 +183,7 @@ class ReleaseService:
             select(Config).where(Config.config_uuid == config_uuid).with_for_update()
         )
         if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", "告警配置不存在")
+            raise NotFound("CONFIG_NOT_FOUND", "告警规则不存在")
         row.updated_by = who
         if definition is None:
             row.state = ConfigState.OFF.value
@@ -318,7 +316,7 @@ class ReleaseService:
         async with self._sessions() as s:
             row = await s.scalar(select(Release).where(Release.release_uuid == release_uuid))
         if row is None:
-            raise NotFound("CONFIG_NOT_FOUND", "这次发布不存在")
+            raise NotFound("CONFIG_NOT_FOUND", "发布记录不存在")
         return row
 
     async def latest(self, config_uuids: Collection[UUID]) -> dict[UUID, Release]:

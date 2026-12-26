@@ -192,21 +192,21 @@ class MySqlProtocolDialect(Dialect):
         code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
         msg = str(exc.args[1]) if len(exc.args) > 1 else str(exc) or exc.__class__.__name__
         if code in (1044, 1045):
-            return DbError(DbErrorKind.AUTH_FAILED, "账号或密码不对")
+            return DbError(DbErrorKind.AUTH_FAILED, "账号或密码错误")
         if code == 1049:
-            return DbError(DbErrorKind.NO_DATABASE, f"库不存在：{msg}")
+            return DbError(DbErrorKind.NO_DATABASE, f"数据库不存在：{msg}")
         m = _UNKNOWN_COLUMN.search(msg)
         if code == 1054 or m:
             col = m.group(1).split(".")[-1] if m else None
             return DbError(DbErrorKind.MISSING_COLUMN, f"字段不存在：{msg}", column=col)
         if code == 1146 or re.search(r"Unknown table|does not exist", msg, re.IGNORECASE):
-            return DbError(DbErrorKind.MISSING_TABLE, f"表不存在：{msg}")
+            return DbError(DbErrorKind.MISSING_TABLE, f"数据表不存在：{msg}")
         if "timeout" in msg.lower() and code not in (2003, 2005, 2013):
-            return DbError(DbErrorKind.TIMEOUT, "查询超时，库停下了这次查询")
+            return DbError(DbErrorKind.TIMEOUT, "查询超时，已被数据库终止")
         if code in (2003, 2005, 2006, 2013) or isinstance(
             exc, OSError | TimeoutError | asyncio.TimeoutError
         ):
-            return DbError(DbErrorKind.UNREACHABLE, f"连不上：{msg}")
+            return DbError(DbErrorKind.UNREACHABLE, f"连接失败：{msg}")
         if isinstance(exc, pymysql.err.MySQLError):
             return DbError(DbErrorKind.FAILED, f"查询失败：{msg}")
-        return DbError(DbErrorKind.UNREACHABLE, f"连不上：{msg}")
+        return DbError(DbErrorKind.UNREACHABLE, f"连接失败：{msg}")

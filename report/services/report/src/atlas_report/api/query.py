@@ -100,7 +100,7 @@ async def run_query(
     try:
         if body.query is None:
             if body.dashboard is None or body.chart is None:
-                raise QueryFailure(FailureCode.BAD_QUERY, "要给看板和图，或者一份取数定义")
+                raise QueryFailure(FailureCode.BAD_QUERY, "缺少查询条件")
             bound, defn = await dashboards.bind_saved(
                 c, body.dashboard, body.chart, body.filters, now
             )
@@ -115,7 +115,7 @@ async def run_query(
         query = bound.query
         if body.variant == "spark":
             if defn is None:
-                raise QueryFailure(FailureCode.DATASET_DELETED, "用到的数据集已被删除")
+                raise QueryFailure(FailureCode.DATASET_DELETED, "数据集已被删除")
             spark = service.spark(query, defn)
             if spark is None:
                 return {"ok": True, "result": None, "skipped": skipped}

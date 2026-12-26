@@ -44,7 +44,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 本租户知识库文件的存储份额和用量（只有数字；租户设置页展示）。quota_bytes null = 不限。 */
+        /** @description 本租户知识库文件的存储配额和用量（只有数字；租户设置页展示）。quota_bytes null = 不限。 */
         get: {
             parameters: {
                 query?: never;
@@ -2224,7 +2224,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description 默认份额是系统参数 capacity.default_storage_mb：经应用配置库改（有版本和修订历史）。 */
+        /** @description 默认配额是系统参数 capacity.default_storage_mb：经应用配置库改（有版本和修订历史）。 */
         put: {
             parameters: {
                 query?: never;

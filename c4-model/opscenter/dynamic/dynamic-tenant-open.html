@@ -117,7 +117,7 @@
     {
       "from": "operator",
       "to": "console",
-      "description": "填企业代码、名字、首个管理员、名额、到期、应用，以及各系统的创建参数（份额等），提交"
+      "description": "填企业代码、名字、首个管理员、名额、到期、应用，以及各系统的创建参数（配额等），提交"
     },
     {
       "from": "console",
@@ -260,7 +260,7 @@
           ]
         ],
         "example": "{\"running_runs\": 20, \"sandboxes\": 30, \"storage_bytes\": 214748364800}",
-        "note": "运营接口库验签名，进入这个租户，调 Atlas 实现的 TenantLifecycle.create：记下这个租户的份额。能重做：再建一次结果一样。"
+        "note": "运营接口库验签名，进入这个租户，调 Atlas 实现的 TenantLifecycle.create：记下这个租户的配额。能重做：再建一次结果一样。"
       }
     },
     {
@@ -283,7 +283,7 @@
           ]
         ],
         "example": "{\"storage_bytes\": 107374182400}",
-        "note": "KnowledgeTenantLifecycle.create：记下知识库的存储份额；没填就什么都不建，用默认份额。见 ../../knowledge/code-ops.html"
+        "note": "KnowledgeTenantLifecycle.create：记下知识库的存储配额；没填就什么都不建，用默认配额。见 ../../knowledge/code-ops.html"
       }
     },
     {
@@ -301,7 +301,7 @@
       "description": "到时间了，再建一次",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "note": "创建能重做：上次其实建好了，这次就是把份额写成同样的值；知识库不按幂等键去重，也不用记。"
+        "note": "创建能重做：上次其实建好了，这次就是把配额写成同样的值；知识库不按幂等键去重，也不用记。"
       }
     },
     {

@@ -76,7 +76,7 @@ class AccountService:
 
     async def unlink(self, uid: str, channel: str) -> None:
         if not await self._unlink(uid, channel):
-            raise NotFound("ACCOUNT_NOT_LINKED", "这个渠道还没有验证过")
+            raise NotFound("ACCOUNT_NOT_LINKED", "该渠道账号尚未验证")
 
     async def _unlink(self, uid: str, channel: str) -> bool:
         done = await self._session.execute(

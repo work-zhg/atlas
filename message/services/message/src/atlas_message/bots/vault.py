@@ -21,7 +21,7 @@ class CredentialVault:
         try:
             return await self._kms.encrypt(self._key, json.dumps(dict(credential)))
         except KmsError as exc:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上") from exc
+            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时无法访问，请稍后重试") from exc
 
     async def open_many(self, ciphertexts: Iterable[str]) -> dict[str, Credential]:
         found = await self._kms.decrypt_many(ciphertexts)

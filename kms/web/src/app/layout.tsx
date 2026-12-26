@@ -6,7 +6,7 @@ import { Providers } from "@/lib/providers";
 import "@atlas/ui/src/theme/tokens.css";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "密钥管理", description: "平台统一的钥匙柜：密钥、调用方、审计、根密钥" };
+export const metadata: Metadata = { title: "密钥管理", description: "密钥的创建、授权、轮换和审计" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

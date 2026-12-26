@@ -37,7 +37,7 @@ _ALIVE_RESTARTS = f"{_RESTARTS} > 0\nor {_RESTARTS} and on (namespace, pod, cont
 CONTAINERS = PresetDataset(
     code="containers",
     name="容器资源",
-    description="平台每个容器的内存、CPU 和重启次数，30 秒采集一次，保留 15 天",
+    description="容器的内存、CPU 和重启次数，每 30 秒采集一次，保留 15 天",
     labels={
         "service": "服务",
         "namespace": "命名空间",
@@ -51,7 +51,7 @@ CONTAINERS = PresetDataset(
             DataType.PERCENT,
             Rollup.MAX,
             _by_service(f"{_USED} / on (namespace, pod, container) ({_LIMIT})"),
-            "进程占着的内存 ÷ 内存上限；有几个副本时看最高的那个",
+            "进程内存 ÷ 内存上限；多副本取最大值",
         ),
         PresetMetric(
             "memory_used",
@@ -59,7 +59,7 @@ CONTAINERS = PresetDataset(
             DataType.BYTES,
             Rollup.SUM,
             _by_service(_USED),
-            "进程占着的内存，不含读文件的缓存；几个副本相加",
+            "进程内存，不含文件缓存；多副本求和",
         ),
         PresetMetric(
             "memory_limit",
@@ -67,7 +67,7 @@ CONTAINERS = PresetDataset(
             DataType.BYTES,
             Rollup.SUM,
             _by_service(_LIMIT),
-            "用到上限容器会被重启；几个副本相加",
+            "达到上限后容器会重启；多副本求和",
         ),
         PresetMetric(
             "cpu_used",
@@ -78,7 +78,7 @@ CONTAINERS = PresetDataset(
                 "sum by (namespace, pod, container)"
                 f" (rate(container_cpu_usage_seconds_total{{{_OURS}}}[2m]))"
             ),
-            "用了几个核，2 分钟平均；几个副本相加",
+            "使用的 CPU 核数，2 分钟平均；多副本求和",
         ),
         PresetMetric(
             "restarts",
@@ -93,7 +93,7 @@ CONTAINERS = PresetDataset(
 RESTARTS = PresetDataset(
     code="restarts",
     name="容器重启",
-    description="近 24 小时重启过的容器，和上一次为什么退出",
+    description="近 24 小时内重启过的容器及退出原因",
     labels={
         "service": "服务",
         "namespace": "命名空间",
@@ -118,8 +118,8 @@ RESTARTS = PresetDataset(
 HOSTS = PresetDataset(
     code="hosts",
     name="主机资源",
-    description="每台机器的内存、CPU 和系统盘，30 秒采集一次，保留 15 天",
-    labels={"node": "机器"},
+    description="主机的内存、CPU 和系统盘，每 30 秒采集一次，保留 15 天",
+    labels={"node": "主机"},
     metrics=(
         PresetMetric(
             "memory_ratio",
@@ -127,7 +127,7 @@ HOSTS = PresetDataset(
             DataType.PERCENT,
             Rollup.MAX,
             "max by (node) (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)",
-            "有几台机器时看最高的那台",
+            "多台主机取最大值",
         ),
         PresetMetric(
             "cpu_ratio",
@@ -135,7 +135,7 @@ HOSTS = PresetDataset(
             DataType.PERCENT,
             Rollup.MAX,
             '1 - avg by (node) (rate(node_cpu_seconds_total{mode="idle"}[2m]))',
-            "全部核的平均，2 分钟平均；有几台机器时看最高的那台",
+            "全部核的 2 分钟平均值；多台主机取最大值",
         ),
         PresetMetric(
             "disk_ratio",
@@ -144,18 +144,18 @@ HOSTS = PresetDataset(
             Rollup.MAX,
             'max by (node) (1 - node_filesystem_avail_bytes{job="node", mountpoint="/"}'
             ' / node_filesystem_size_bytes{job="node", mountpoint="/"})',
-            "系统盘；到 85% K8s 会删镜像、停容器",
+            "系统盘；达到 85% 时 K8s 会清理镜像并驱逐容器",
         ),
     ),
 )
 
-_MEMORY = RefLine(MEMORY_LINE, "告警线 90%")
-_DISK = RefLine(DISK_LINE, "告警线 75%")
+_MEMORY = RefLine(MEMORY_LINE, "告警阈值 90%")
+_DISK = RefLine(DISK_LINE, "告警阈值 75%")
 
 HOST_CONTAINER = PresetBoard(
     code="host-container",
     name="主机与容器",
-    description="平台的机器和容器用了多少资源、离上限多远、有没有重启",
+    description="主机与容器的资源使用和重启情况",
     group="平台监控",
     datasets=(CONTAINERS, RESTARTS, HOSTS),
     filters=(

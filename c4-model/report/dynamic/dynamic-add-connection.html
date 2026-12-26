@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>动态图：报表平台 - 企业添加一个分析库</title>
+<title>动态图：报表平台 - 企业添加一个数据源</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,7 +35,7 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：报表平台 - 企业添加一个分析库",
+  "title": "动态图：报表平台 - 企业添加一个数据源",
   "description": "报表管理员李娜添加生产部的 Doris「生产数仓」：先测试连接（地址检查 → 连上 → 版本、表、账号能不能写），通过后保存；保存时服务端再测一次，密码交 KMS 加密后只存密文。平台提供的连接不走这里，见 dynamic-provided-connection.html。参与者见 component-server.html；整体设计见 design-report.html，方案见 report-design.html",
   "boundaries": [
     {
@@ -82,7 +82,7 @@
     {
       "id": "conns",
       "kind": "component",
-      "name": "分析库",
+      "name": "数据源",
       "technology": "asyncpg / aiomysql + atlas_kmsclient",
       "in": "srv"
     },
@@ -105,14 +105,14 @@
       "kind": "system",
       "name": "生产数仓（Doris）",
       "color": "#6d4c41",
-      "tag": "分析库"
+      "tag": "数据源"
     }
   ],
   "messages": [
     {
       "from": "admin",
       "to": "web",
-      "description": "分析库 › 添加 › Apache Doris；填好后点「测试连接」",
+      "description": "数据源 › 添加 › Apache Doris；填好后点「测试连接」",
       "technology": "HTTPS（经 API 网关）"
     },
     {
@@ -142,7 +142,7 @@
       "to": "conns",
       "description": "AddressGuard：doris-fe.beichen.example → 203.0.113.20，不在平台网段",
       "details": {
-        "note": "解析出的每个 IP 都要检查；拒绝的网段来自系统参数。填 report.default.svc.cluster.local 会解析到 Service 网段，测试直接失败，不开例外：「这是平台自己的网络，不能作为分析库」。通过的 IP 交给下一步直接连，不再解析。",
+        "note": "解析出的每个 IP 都要检查；拒绝的网段来自系统参数。填 report.default.svc.cluster.local 会解析到 Service 网段，测试直接失败，不开例外：「这是平台自己的网络，不能作为数据源」。通过的 IP 交给下一步直接连，不再解析。",
         "items": [
           [
             "集群 Pod / Service 网段",

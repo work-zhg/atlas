@@ -1,92 +1,143 @@
 "use client";
 
-import { ErrorBox, Icon } from "@atlas/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button } from "antd";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { DataTable, errorText, Icon, ListToolbar, LOCAL_PAGING, RowActions, SearchInput } from "@atlas/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { Alert, App, Button, Form, Input, Modal, Select } from "antd";
+import { useState } from "react";
 
 import { api } from "@/lib/api";
-import { ACTION_TEXT, ago, dateTime } from "@/lib/format";
+import { dateTime, OP_OPTIONS } from "@/lib/format";
 import { guard } from "@/lib/session";
-import type { KeyDetail, Level } from "@/lib/types";
+import type { KeyDetail, Level, Op } from "@/lib/types";
 
-import { CallersMatrix, cleanMatrix, sameMatrix, type Matrix } from "../CallersMatrix";
+import { OpTags } from "../common";
+import { callerRule } from "../KeyForm";
 
-export function CallersTab({ k, level, canAudit }: { k: KeyDetail; level: Level; canAudit: boolean }) {
-  const [edit, setEdit] = useState<Matrix>(k.callers);
-  useEffect(() => setEdit(k.callers), [k.callers]);
+interface Grant {
+  code: string;
+  ops: Op[];
+}
+
+export function CallersTab({ k, level }: { k: KeyDetail; level: Level }) {
   const qc = useQueryClient();
-  const { message } = App.useApp();
+  const { modal, message } = App.useApp();
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<{ grant: Grant; fresh: boolean } | null>(null);
   const g = guard(level, "WRITE");
-  const dirty = !sameMatrix(edit, k.callers);
   const lastCall = new Map(k.caller_stats.map((c) => [c.caller, c.last_call]));
+  const rows = Object.entries(k.callers).map(([code, ops]): Grant => ({ code, ops }));
+  const add = (code: string) => setEditing({ grant: { code, ops: ["encrypt", "decrypt"] }, fresh: true });
 
-  const save = useMutation({
-    mutationFn: () => api.put(`/keys/${k.id}/callers`, { callers: cleanMatrix(edit) }),
-    onSuccess: (d) => {
-      qc.setQueryData(["key", k.id], d);
+  const save = async (callers: KeyDetail["callers"], done: string) => {
+    try {
+      qc.setQueryData(["key", k.id], await api.put(`/keys/${k.id}/callers`, { callers }));
       void qc.invalidateQueries({ queryKey: ["keys"] });
-      message.success("调用方已保存，每一条改动都记了审计");
-    },
-  });
+      message.success(done);
+      return true;
+    } catch (e) {
+      message.error(errorText(e));
+      return false;
+    }
+  };
+
+  const revoke = ({ code }: Grant) =>
+    modal.confirm({
+      title: `取消「${code}」的授权？`,
+      content: "取消后，该应用立即不能使用此密钥。",
+      okText: "取消授权",
+      cancelText: "关闭",
+      okButtonProps: { danger: true },
+      onOk: () => save(Object.fromEntries(Object.entries(k.callers).filter(([c]) => c !== code)), "已取消授权"),
+    });
 
   return (
     <>
-      {k.denied_callers.map((u) => (
+      {k.denied_callers.map((d) => (
         <Alert
-          key={u.caller}
-          type="error"
+          key={d.caller}
+          type="warning"
           showIcon
-          style={{ marginBottom: 10 }}
-          message={
-            <>
-              近 24 小时 <b className="kms-mono">{u.caller}</b> 想{ACTION_TEXT[u.action ?? ""] ?? "调用"}这把密钥，被拒 {u.count} 次（最近{" "}
-              {dateTime(u.last)}）：它不在调用方里。是该接入的应用就在下面加上；不是的话查一下是谁。
-              {canAudit && (
-                <Link href={`/audit?key=${encodeURIComponent(k.code)}&caller=${encodeURIComponent(u.caller)}`} style={{ marginLeft: 6 }}>
-                  看审计 →
-                </Link>
-              )}
-            </>
+          style={{ marginBottom: 12 }}
+          message={`应用「${d.caller}」未授权，请求被拒绝（${dateTime(d.last)}）`}
+          action={
+            <Button size="small" disabled={g.disabled} title={g.title} onClick={() => add(d.caller)}>
+              授权
+            </Button>
           }
         />
       ))}
-      <ErrorBox error={save.error} />
-      <div className="kms-label">谁能对 {k.code} 做什么</div>
-      <CallersMatrix
-        value={edit}
-        onChange={setEdit}
-        disabled={g.disabled}
-        extraColumn={{
-          title: "最近一次调用",
-          render: (c) =>
-            !(c in k.callers) ? (
-              <span className="kms-xs" style={{ color: "var(--primary-text)" }}>
-                新加的
-              </span>
-            ) : lastCall.get(c) ? (
-              <span className="kms-sm">{ago(lastCall.get(c))}</span>
-            ) : (
-              <span className="kms-sm kms-muted">还没有调用</span>
+      <ListToolbar
+        extra={
+          <Button icon={<Icon name="plus" size={14} />} disabled={g.disabled} title={g.title} onClick={() => add("")}>
+            添加授权
+          </Button>
+        }
+      >
+        <SearchInput value={search} onChange={setSearch} placeholder="搜索应用" />
+      </ListToolbar>
+      <DataTable<Grant>
+        rowKey="code"
+        dataSource={rows.filter((r) => r.code.includes(search.trim().toLowerCase()))}
+        pagination={LOCAL_PAGING}
+        empty={search.trim() ? "没有符合条件的应用" : "暂无授权应用"}
+        columns={[
+          { title: "应用", minWidth: 200, render: (_, r) => <b>{r.code}</b> },
+          { title: "权限", minWidth: 240, render: (_, r) => <OpTags ops={r.ops} /> },
+          { title: "最近调用", width: 190, render: (_, r) => dateTime(lastCall.get(r.code)) },
+          {
+            title: "操作",
+            width: 110,
+            render: (_, r) => (
+              <RowActions
+                items={[
+                  { key: "edit", label: "编辑", primary: true, disabled: g.disabled, hint: g.title, onClick: () => setEditing({ grant: r, fresh: false }) },
+                  { key: "revoke", label: "取消授权", danger: true, disabled: g.disabled, hint: g.title, onClick: () => revoke(r) },
+                ]}
+              />
             ),
-        }}
+          },
+        ]}
       />
-      {dirty && (
-        <div className="kms-savebar">
-          <Icon name="info" size={14} />
-          <span className="kms-sm kms-grow">去掉、取消勾选立刻生效（KMS 每次查库）；应用缓存里已经解出来的明文，最多还能用 5 分钟</span>
-          <Button size="small" onClick={() => setEdit(k.callers)}>
-            放弃
-          </Button>
-          <Button size="small" type="primary" loading={save.isPending} onClick={() => save.mutate()}>
-            保存
-          </Button>
-        </div>
+      {editing && (
+        <GrantModal
+          {...editing}
+          taken={Object.keys(k.callers)}
+          onClose={() => setEditing(null)}
+          onSave={(v) => save({ ...k.callers, [v.code.trim()]: v.ops }, editing.fresh ? "已授权" : "已保存")}
+        />
       )}
-      <p className="kms-sm kms-muted" style={{ margin: "12px 0 0" }}>
-        调用方不用另外登记：编码就是应用出站写的 X-Caller-App（默认是它的应用编码），写在这里就能用，不在这里的一律拒。只勾真正要用的：只写不读的一方不勾解密；做换新的后台任务勾「换新」就够。gateway（人经 API 网关来的请求）是保留编码，不能加。
-      </p>
     </>
+  );
+}
+
+function GrantModal({ grant, fresh, taken, onSave, onClose }: { grant: Grant; fresh: boolean; taken: string[]; onSave: (v: Grant) => Promise<boolean>; onClose: () => void }) {
+  const [form] = Form.useForm<Grant>();
+  const [busy, setBusy] = useState(false);
+  const submit = async (v: Grant) => {
+    setBusy(true);
+    const ok = await onSave(v);
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Modal open title={fresh ? "添加授权" : "编辑授权"} okText="保存" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose}>
+      <Form form={form} layout="vertical" initialValues={grant} onFinish={(v) => void submit(v)}>
+        <Form.Item
+          name="code"
+          label="应用编码"
+          required
+          rules={
+            fresh
+              ? [callerRule, { validator: (_, code: string) => (taken.includes((code ?? "").trim()) ? Promise.reject(new Error("该应用已授权")) : Promise.resolve()) }]
+              : []
+          }
+        >
+          <Input disabled={!fresh} placeholder="例如：teamflow" />
+        </Form.Item>
+        <Form.Item name="ops" label="权限" rules={[{ required: true, message: "请选择权限" }]}>
+          <Select mode="multiple" options={OP_OPTIONS} />
+        </Form.Item>
+      </Form>
+    </Modal>
   );
 }

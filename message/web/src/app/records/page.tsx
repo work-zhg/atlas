@@ -1,7 +1,7 @@
 "use client";
 
 import type { RecordOut } from "@atlas/api-types/message";
-import { CountFilter, DataTable, ListToolbar, LoadMore, PageHead, SearchInput, useDebounced } from "@atlas/ui";
+import { CountFilter, DataTable, ListToolbar, LoadMore, NameCell, PageHead, SearchInput, useDebounced } from "@atlas/ui";
 import { Select, Tag } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -34,10 +34,10 @@ function Records() {
   const filtered = !!(q || status || bot || from.system || from.channel || direction !== "all");
 
   return (
-    <div className="ms-page ms-wide">
-      <PageHead title="消息记录" sub="查询消息的收发状态与失败原因" />
+    <>
+      <PageHead title="消息记录" />
       <ListToolbar>
-        <SearchInput value={text} onChange={setText} placeholder="搜索用户、标题或机器人" width={220} />
+        <SearchInput value={text} onChange={setText} placeholder="搜索用户、标题、机器人" width={220} />
         <CountFilter<Direction>
           value={direction}
           onChange={(v) => {
@@ -77,19 +77,18 @@ function Records() {
         onOpen={(r) => setShown({ direction: r.direction, id: r.id })}
         empty={filtered ? "没有符合条件的消息" : "暂无消息记录"}
         columns={[
-          { title: "时间", dataIndex: "at", width: 170, render: when },
-          { title: "方向", dataIndex: "direction", width: 70, render: (v: string) => (v === "in" ? "接收" : "发送") },
-          { title: "消息内容", dataIndex: "title", minWidth: 200 },
-          { title: "用户 / 群", width: 130, render: (_, r) => (r.people > 1 ? `${r.who} 等 ${r.people} 人` : r.who) },
-          { title: "机器人", width: 140, render: (_, r) => r.bot_name ?? <span className="ms-muted">已删除的机器人</span> },
-          { title: "渠道", dataIndex: "channel_name", width: 90, render: (v) => v ?? "—" },
-          { title: "所属系统", dataIndex: "system_name", width: 120, render: (v) => v ?? "—" },
+          { title: "消息", minWidth: 220, dataIndex: "title" },
+          { title: "方向", width: 80, render: (_, r) => (r.direction === "in" ? "接收" : "发送") },
+          { title: "用户 / 群", width: 150, render: (_, r) => (r.people > 1 ? `${r.who} 等 ${r.people} 人` : r.who) },
+          { title: "机器人", width: 170, render: (_, r) => <NameCell name={r.bot_name ?? "已删除"} sub={r.channel_name} /> },
+          { title: "所属应用", width: 130, render: (_, r) => r.system_name ?? "—" },
           { title: "状态", width: 120, render: (_, r) => <RecordStatus record={r} /> },
+          { title: "时间", width: 180, dataIndex: "at", render: when },
         ]}
       />
       <LoadMore query={records} />
       <RecordDrawer at={shown} onClose={() => setShown(null)} />
-    </div>
+    </>
   );
 }
 

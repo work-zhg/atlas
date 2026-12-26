@@ -1,8 +1,4 @@
-export function dateTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("zh-CN", { hour12: false });
-}
+export { date as day, dateTime } from "@atlas/ui";
 
 export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "不限";

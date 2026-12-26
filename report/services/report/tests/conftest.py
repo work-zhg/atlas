@@ -234,7 +234,7 @@ class Env:
 
     async def add_dw(self, person: Person | None = None, **over: Any) -> dict[str, Any]:
         body = {
-            "name": "经营分析库",
+            "name": "经营数据源",
             "kind": "postgresql",
             "host": "dw.test",
             "port": 5432,

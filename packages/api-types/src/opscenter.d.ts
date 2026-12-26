@@ -184,42 +184,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tenants/in-progress": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description 有进行中操作的租户（左侧列表）。 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BusyTenantOut"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/tenants/{tenant_id}": {
         parameters: {
             query?: never;
@@ -1248,21 +1212,6 @@ export interface components {
             started: number;
             skipped: string[];
         };
-        BusyTenantOut: {
-            id: string;
-            code: string;
-            name: string;
-            status: components["schemas"]["TenantStatus"];
-            usable: boolean;
-            max_users: number | null;
-            expires_at: string | null;
-            is_system: boolean;
-            created_at: string;
-            version: number;
-            admin_id: string | null;
-            users?: number;
-            operation: components["schemas"]["OperationBrief"];
-        };
         /** @enum {string} */
         Capability: "user_center" | "lifecycle" | "capacity" | "settings" | "jobs" | "runtime_env" | "skill_market" | "model_market" | "memory_scopes" | "data_pipeline" | "alerting" | "log_query";
         /**
@@ -1368,6 +1317,8 @@ export interface components {
             id: string;
             kind: components["schemas"]["OperationKind"];
             stuck: boolean;
+            done: number;
+            total: number;
         };
         /** @enum {string} */
         OperationKind: "OPEN" | "SUSPEND" | "RESUME" | "CLOSE" | "BACKFILL" | "SETUP";
@@ -1623,7 +1574,6 @@ export type AdminIn = components['schemas']['AdminIn'];
 export type AdminInfo = components['schemas']['AdminInfo'];
 export type AuditEntryOut = components['schemas']['AuditEntryOut'];
 export type BackfillOut = components['schemas']['BackfillOut'];
-export type BusyTenantOut = components['schemas']['BusyTenantOut'];
 export type Capability = components['schemas']['Capability'];
 export type Category = components['schemas']['Category'];
 export type CategoryOut = components['schemas']['CategoryOut'];

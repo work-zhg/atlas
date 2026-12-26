@@ -349,10 +349,8 @@ class OperationBrief(TypedDict):
     id: str
     kind: OperationKind
     stuck: bool
-
-
-class BusyTenantOut(TenantInfo):
-    operation: OperationBrief
+    done: int
+    total: int
 
 
 class TenantDetailOut(TenantInfo):
@@ -399,7 +397,7 @@ class TenantOps:
             return await asked
         except CallFailed as exc:
             if exc.status == 404:
-                raise NotFound("TENANT_NOT_FOUND", "租户不存在") from exc
+                raise NotFound("TENANT_NOT_FOUND", "企业不存在") from exc
             if exc.retryable:
                 raise Upstream("UPSTREAM_UNAVAILABLE", exc.message) from exc
             raise OpsError("UPSTREAM_REJECTED", exc.message) from exc
@@ -417,16 +415,6 @@ class TenantOps:
             "total": page["total"],
             "counts": page["counts"],
         }
-
-    async def in_progress(self, who: Who) -> list[BusyTenantOut]:
-        briefs = await self._briefs()
-        if not briefs:
-            return []
-        page = await self._ask(
-            self._directory(who).search({"ids": [str(u) for u in briefs], "limit": len(briefs)})
-        )
-        found = {UUID(t["id"]): t for t in page["data"]}
-        return [{**found[u], "operation": op} for u, op in briefs.items() if u in found]
 
     async def get(self, tenant_uuid: UUID, who: Who) -> TenantInfo:
         return await self._ask(self._directory(who).tenant(tenant_uuid))
@@ -456,18 +444,18 @@ class TenantOps:
     ) -> list[TenantOperation]:
         return await self.repo.running(tenant_uuids, limit=limit)
 
-    async def _briefs(
-        self, tenant_uuids: Sequence[UUID] | None = None
-    ) -> dict[UUID, OperationBrief]:
+    async def _briefs(self, tenant_uuids: Sequence[UUID]) -> dict[UUID, OperationBrief]:
         ops = await self._running(tenant_uuids)
         if not ops:
             return {}
-        stuck = await self.repo.stuck([o.operation_uuid for o in ops])
+        progress = await self.repo.progress([o.operation_uuid for o in ops])
         return {
             o.tenant_uuid: {
                 "id": str(o.operation_uuid),
                 "kind": o.kind,
-                "stuck": o.operation_uuid in stuck,
+                "stuck": progress[o.operation_uuid].stuck,
+                "done": progress[o.operation_uuid].done,
+                "total": progress[o.operation_uuid].total,
             }
             for o in ops
         }
@@ -549,18 +537,18 @@ class TenantOps:
         for code in out:
             entry = self.registry.get(code)
             if entry is None or not entry.has(Capability.LIFECYCLE):
-                raise Invalid("VALIDATION_FAILED", f"系统 {code} 不接租户", field="params")
+                raise Invalid("VALIDATION_FAILED", f"系统 {code} 无需创建企业数据", field="params")
         for code, quota in req.quotas.items():
             entry = self.registry.get(code)
             if entry is None or not entry.has(Capability.CAPACITY):
-                raise Invalid("VALIDATION_FAILED", f"系统 {code} 没有份额", field="quotas")
+                raise Invalid("VALIDATION_FAILED", f"系统 {code} 不支持配额", field="quotas")
             out.setdefault(code, {}).update(quota)
         return out
 
     async def setup(self, tenant_uuid: UUID, raw: Any, by: Who) -> OperationOut:
         t = await self.get(tenant_uuid, by)
         if t["is_system"]:
-            raise Conflict("SYSTEM_TENANT", "系统租户不做初始化：它不经开通")
+            raise Conflict("SYSTEM_TENANT", "平台企业不支持初始化")
         selection = await SetupCatalog(self.client).check(parse_selection(raw), complete=False)
         selection = {k: v for k, v in selection.items() if any(v.values())}
         if not selection:
@@ -581,7 +569,7 @@ class TenantOps:
     async def resume(self, tenant_uuid: UUID, by: Who) -> OperationOut:
         t = await self.get(tenant_uuid, by)
         if t["status"] == "active" and not await self._was_suspended(tenant_uuid):
-            raise Conflict("TENANT_ACTIVE", "这个租户没有停用")
+            raise Conflict("TENANT_ACTIVE", "企业未停用")
         op, steps = await self._start(tenant_uuid, t["code"], "RESUME", by, {}, None)
         return operation_view(op, steps)
 
@@ -589,16 +577,16 @@ class TenantOps:
         t = await self.get(tenant_uuid, by)
         _guard_system(t, "关闭")
         if t["status"] != "suspended":
-            raise Conflict("TENANT_NOT_SUSPENDED", "只能关闭已停用的租户：先停用")
+            raise Conflict("TENANT_NOT_SUSPENDED", "请先停用企业，再关闭")
         if (confirm_code or "").strip().lower() != t["code"]:
-            raise Invalid("CONFIRM_MISMATCH", "企业代码输得不对", field="confirm_code")
+            raise Invalid("CONFIRM_MISMATCH", "企业代码不一致", field="confirm_code")
         op, steps = await self._start(tenant_uuid, t["code"], "CLOSE", by, {}, None)
         return operation_view(op, steps)
 
     async def backfill(self, system: str, by: Who) -> BackfillOut:
         entry = self.registry.get(system)
         if entry is None or not entry.has(Capability.LIFECYCLE):
-            raise Invalid("VALIDATION_FAILED", f"系统 {system} 不接租户", field="system")
+            raise Invalid("VALIDATION_FAILED", f"系统 {system} 无需创建企业数据", field="system")
         tenants = await self._ask(self._directory(by).tenants())
         wanted = {UUID(t["id"]): t["code"] for t in tenants if t["status"] != "closed"}
         started = await self._start_many(wanted, "BACKFILL", by, {"system": system}, None)
@@ -736,9 +724,7 @@ class TenantOps:
 
     async def reissue_admin_password(self, tenant_uuid: UUID, by: Who) -> TenantAdminPassword:
         if (await self._sources([tenant_uuid])).get(tenant_uuid) == Initiator.SIGNUP:
-            raise Conflict(
-                "SIGNUP_TENANT", "自助注册的企业不补发临时密码：首个管理员的密码是他自己设的"
-            )
+            raise Conflict("SIGNUP_TENANT", "自助注册的企业由管理员自行设置密码，不支持重置")
         out = await self._ask(self._directory(by).reissue_admin_password(tenant_uuid))
         AuditLog.record(
             self.session,
@@ -753,12 +739,12 @@ class TenantOps:
 
 
 def _running() -> Conflict:
-    return Conflict("OPERATION_RUNNING", "这个租户还有进行中的操作，等它做完再来")
+    return Conflict("OPERATION_RUNNING", "该企业有进行中的操作，请稍后再试")
 
 
 def _guard_system(t: TenantInfo, what: str) -> None:
     if t["is_system"]:
-        raise Conflict("SYSTEM_TENANT", f"系统租户不能{what}：运营人员靠它登录运营中心")
+        raise Conflict("SYSTEM_TENANT", f"平台企业不能{what}")
 
 
 def _audit_detail(params: dict[str, Any], reason: str | None) -> dict[str, Any] | None:

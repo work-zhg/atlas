@@ -54,7 +54,7 @@ class OutletService:
 
     async def open(self, tenant_uuid: UUID, *, wait: bool = True) -> bool:
         if await self.closed.get(tenant_uuid) is not None:
-            raise Conflict("TENANT_CLOSED", "这个企业已经关闭，不能再开通")
+            raise Conflict("TENANT_CLOSED", "企业已关闭，无法开通")
         with TenantScope.enter(tenant_uuid):
             async with self._sessions() as lock, lock.begin():
                 if not await OutletRepository(lock).lock(tenant_uuid, wait=wait):
@@ -143,7 +143,7 @@ class OutletService:
     async def purge(self, tenant_uuid: UUID, *, tables: int) -> tuple[list[str], bool]:
         record = await self.closed.get(tenant_uuid)
         if record is None:
-            raise Conflict("TENANT_NOT_CLOSED", "先关闭，再清数据")
+            raise Conflict("TENANT_NOT_CLOSED", "请先关闭企业再清除数据")
         if record.purged_at is not None:
             return [], False
         return await self._purge_from(tenant_uuid, record.purge_cursor, tables)

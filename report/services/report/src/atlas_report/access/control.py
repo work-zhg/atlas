@@ -15,10 +15,10 @@ __all__ = ["AccessControl", "NoDataPermission"]
 
 class NoDataPermission(Forbidden):
     def __init__(self, dataset_name: str, ask: list[str]) -> None:
-        who = f"，可以找 {'、'.join(ask[:3])} 申请" if ask else "，请在用户中心申请这个数据集的权限"
+        who = f"，请联系 {'、'.join(ask[:3])} 授权" if ask else "，请联系管理员授权"
         super().__init__(
             "NO_DATA_PERMISSION",
-            f"没有数据集「{dataset_name}」的查看权限{who}",
+            f"无数据集「{dataset_name}」的查看权限{who}",
             dataset=dataset_name,
             ask=ask,
         )
@@ -39,9 +39,7 @@ class AccessControl:
             raise Unauthorized("NOT_LOGGED_IN", "请先登录")
         snap = await self._snapshot(auth_uid, tenant)
         if not snap.can_access:
-            raise Forbidden(
-                "APP_FORBIDDEN", "你还没有使用「报表平台」的权限：请管理员在用户中心给你开通"
-            )
+            raise Forbidden("APP_FORBIDDEN", "无「报表平台」访问权限，请联系管理员授权")
         return Caller(
             tenant_uuid=tenant,
             auth_uid=auth_uid,
@@ -68,7 +66,7 @@ class AccessControl:
         if not caller.manager:
             raise Forbidden(
                 "MANAGER_ONLY",
-                f"{what or '这个操作'}只有报表管理员能做",
+                f"{what or '该操作'}需要报表管理员权限",
             )
 
     async def can_read(self, caller: Caller, ref: DatasetRef) -> None:

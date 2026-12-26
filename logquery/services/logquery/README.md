@@ -8,7 +8,7 @@
 | 部分 | 位置 |
 |---|---|
 | 服务 `atlas_logquery` | `logquery/services/logquery/` |
-| 页面 | 日志查询 `/logquery-ops-ui`：`logquery/ops-web/` |
+| 页面 | 监控告警「日志 → 日志查询」（`/logquery-ops-ui`）：`logquery/ops-web/` |
 | 部署 | `deploy/services/logquery.yaml`，页面在 `deploy/images.yaml` 的 `sites`；`.env` 写 `ATLAS_ALERTING=on` 才装 |
 
 日志在日志库 VictoriaLogs 里，本服务的库只记谁查了什么。日志库和采集器在 `deploy/local/70-observability.yaml`，由
@@ -29,7 +29,7 @@ uv run python -m atlas_logquery serve         # http://localhost:8160
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/logquery.yaml`，照 `config/logquery.example.yaml` 写；集群里 `deploy/local/config/logquery.yaml` |
-| 系统参数 | 本机 `python -m atlas_logquery params list` 看有哪些；部署后在 `/logquery-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/logquery.json` |
+| 系统参数 | 本机 `python -m atlas_logquery params list` 看有哪些；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/logquery.json` |
 | 机密 | 只有数据库账号和运营接口的签名密钥：`deploy/services/logquery.yaml` 的 `secrets` |
 
 ## 出事先看哪里
@@ -58,7 +58,7 @@ uv run python -m atlas_logquery serve         # http://localhost:8160
 
 `/ops/v1/logs/{search,volume,services,records}`，都是 `GET`，要运营中心签名，不经 API 网关。另有 `/ops/v1/configs`、`/jobs`。
 
-查日志不改任何东西，在运营中心里「只读」就能查；日志里有所有企业的事，所以**每查一次记一笔**，在「查询记录」里看。先记再查，
+查日志不改任何东西，在运营中心里「只读」就能查；日志里有所有企业的事，所以**每查一次记一笔**，点右上角的「查询记录」看。先记再查，
 查不成也留得下。
 
 ## 登记

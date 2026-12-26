@@ -69,7 +69,7 @@ modelgw-gateway: ; uv run python -m atlas_modelgateway gateway
 ops-migrate:   ; uv run python -m atlas_opscenter migrate
 ops-serve:     ; uv run python -m atlas_opscenter serve
 ops-web-dev:   ; pnpm --filter atlas-opscenter-web dev
-# 某个系统的运营应用：make ops-ui-dev SYS=knowledge（端口见它的 package.json，接口也走 :8100）
+# 某个系统自己的运营页面：make ops-ui-dev SYS=skill（端口见它的 package.json，接口也走 :8100）
 ops-ui-dev:    ; pnpm --filter atlas-$(SYS)-ops-web dev
 # 用户中心（设计见 c4-model/usercenter/）。库是同一 PG 上的 atlas_usercenter（make up 会建）。
 #   首次：make uc-migrate && make uc-bootstrap ACCOUNT=admin NAME=管理员 EMAIL=admin@example.com COMPANY=星海科技

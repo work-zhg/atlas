@@ -311,4 +311,4 @@ async def test_export_workbook(env: Env) -> None:
         "渠道",
         "销售额",
     )
-    assert "没有数据集「人力成本」的查看权限" in next(wb["人力成本"].iter_rows(values_only=True))[0]
+    assert "无数据集「人力成本」的查看权限" in next(wb["人力成本"].iter_rows(values_only=True))[0]

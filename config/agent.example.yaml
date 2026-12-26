@@ -112,7 +112,7 @@ redis_url: "redis://localhost:6380/0"
 # redis_password:
 
 # 运营接口（/ops/v1，c4-model/agent/code-ops.html）的签名密钥，和运营中心里登记 Atlas 时的
-# 一致。空 = 运营接口没启用（一律 403）：租户份额、沙箱模板、系统参数都改不了
+# 一致。空 = 运营接口没启用（一律 403）：租户配额、沙箱模板、系统参数都改不了
 # ops_api_key:
 
 # 沙箱服务（OpenSandbox 的 lifecycle server）的访问密钥

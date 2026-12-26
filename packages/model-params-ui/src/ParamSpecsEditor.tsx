@@ -14,11 +14,11 @@ export interface ParamSpecsEditorProps {
 }
 
 const TYPE_OPTIONS: { value: ParamType; label: string }[] = [
-  { value: "bool", label: "开关" },
-  { value: "enum", label: "选项" },
+  { value: "bool", label: "布尔值" },
+  { value: "enum", label: "枚举" },
   { value: "int", label: "整数" },
   { value: "float", label: "小数" },
-  { value: "string", label: "文字" },
+  { value: "string", label: "字符串" },
 ];
 
 const CUSTOM_KEY = /^[a-z][a-z0-9_]{0,63}$/;
@@ -49,7 +49,7 @@ function DefaultInput({
         size="small"
         allowClear
         disabled={disabled}
-        placeholder="不补"
+        placeholder="无"
         style={{ width: 110 }}
         value={value === undefined || value === null ? undefined : String(value)}
         onChange={(v: string | undefined) => onChange(v === undefined ? null : v === "true")}
@@ -66,7 +66,7 @@ function DefaultInput({
         size="small"
         allowClear
         disabled={disabled}
-        placeholder="不补"
+        placeholder="无"
         style={{ width: 130 }}
         value={(value as string | null | undefined) ?? undefined}
         onChange={(v: string | undefined) => onChange(v ?? null)}
@@ -79,7 +79,7 @@ function DefaultInput({
       <InputNumber
         size="small"
         disabled={disabled}
-        placeholder="不补"
+        placeholder="无"
         style={{ width: 110 }}
         precision={type === "int" ? 0 : undefined}
         value={typeof value === "number" ? value : null}
@@ -91,7 +91,7 @@ function DefaultInput({
     <Input
       size="small"
       disabled={disabled}
-      placeholder="不补"
+      placeholder="无"
       style={{ width: 130 }}
       value={(value as string | null | undefined) ?? ""}
       onChange={(e) => onChange(e.target.value || null)}
@@ -147,7 +147,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
             title: "可选值 / 范围",
             render: (_, g) => {
               const spec = byKey.get(g.key);
-              if (!spec) return <Typography.Text type="secondary">没登记，不传</Typography.Text>;
+              if (!spec) return <Typography.Text type="secondary">不支持</Typography.Text>;
               if (g.type === "enum") {
                 return (
                   <Select
@@ -210,10 +210,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
         ]}
       />
 
-      <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 500 }}>定制参数</div>
-      <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-        厂商私有的能力（如通义的联网搜索 enable_search）：按登记的字段原样写进上游请求。
-      </Typography.Paragraph>
+      <div style={{ marginTop: 12, marginBottom: 8, fontWeight: 500 }}>自定义参数</div>
       {custom.map((p, i) => {
         const type = p.type ?? "bool";
         const choices = (p.choices ?? []) as Scalar[];
@@ -226,7 +223,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
               disabled={disabled}
               status={keyBad ? "error" : undefined}
               style={{ width: 140 }}
-              placeholder="key，如 enable_search"
+              placeholder="参数名，例如：enable_search"
               value={p.key}
               onChange={(e) => setCustom(i, { key: e.target.value.trim() })}
             />
@@ -234,7 +231,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
               size="small"
               disabled={disabled}
               style={{ width: 110 }}
-              placeholder="显示名"
+              placeholder="显示名称"
               value={p.label ?? ""}
               onChange={(e) => setCustom(i, { label: e.target.value })}
             />
@@ -251,7 +248,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
               disabled={disabled}
               status={fieldBad ? "error" : undefined}
               style={{ width: 170 }}
-              placeholder="写到上游的字段"
+              placeholder="上游字段名"
               value={p.field ?? ""}
               onChange={(e) => setCustom(i, { field: e.target.value.trim() })}
             />
@@ -261,7 +258,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
                 mode="tags"
                 disabled={disabled}
                 style={{ minWidth: 160 }}
-                placeholder="可选值（回车加一个）"
+                placeholder="可选值，输入后按回车添加"
                 value={choices.map(String)}
                 onChange={(cs: string[]) => setCustom(i, { choices: cs })}
               />
@@ -315,7 +312,7 @@ export function ParamSpecsEditor({ value = [], onChange, generic, accountOptions
         disabled={disabled}
         onClick={() => emit([...value, { key: "", custom: true, type: "bool", field: "" }])}
       >
-        加一个定制参数
+        添加自定义参数
       </Button>
     </div>
   );

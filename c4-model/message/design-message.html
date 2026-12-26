@@ -33,7 +33,7 @@
 <svg width="0" height="0" style="position:absolute"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#555"/></marker></defs></svg>
 <h1>消息服务设计：上层只管说什么，渠道的事都在这里</h1>
 <p class="lead">一句话：<b>各系统用同一套接口创建机器人、发消息、收消息；渠道怎么连、怎么发、限多少，只有消息服务知道。它像公司的收发室：登记、寄出、送达，不拆信，也不替人回信。</b></p>
-<p>这一页是 C4 图的总入口。规矩、分期、验收见 <a href="../../agent-platform/doc/design/message-channel-design.html" target="_blank" rel="noopener">消息渠道方案设计</a>，页面见 <a href="../../agent-platform/doc/prototype/message.html" target="_blank" rel="noopener">消息服务原型</a>。<b>已经实现的是钉钉：智能体在里面对话、主动提醒，监控告警按人发通知</b>；还没做的列在下面，图上标「还没有实现」。图和代码由 <code>make c4</code> 核对。</p>
+<p>这一页是 C4 图的总入口。规矩、分期、验收见 <a href="../../agent-platform/doc/design/message-channel-design.html" target="_blank" rel="noopener">消息渠道方案设计</a>，页面见 <a href="../../agent-platform/doc/prototype/ops-console.html#/msg/bots" target="_blank" rel="noopener">消息服务原型</a>。<b>已经实现的是钉钉：智能体在里面对话、主动提醒，监控告警按人发通知</b>；还没做的列在下面，图上标「还没有实现」。图和代码由 <code>make c4</code> 核对。</p>
 
 <h2>原理 1　一份代码，两种进程</h2>
 <p>和渠道之间的连接一直开着，断一下就可能丢消息；网页接口却经常改、经常重启。所以拆成两种进程：接口进程只把事情存下来，连接进程守着连接，做收、投递、发这些慢活。</p>

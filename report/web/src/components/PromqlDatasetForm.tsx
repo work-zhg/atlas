@@ -28,13 +28,13 @@ export function PromqlDatasetForm({ conn, value, onChange }: { conn: string; val
     <>
       <div style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: 12, alignItems: "start", marginBottom: 12 }}>
         <span className="rp-sm" style={{ paddingTop: 5 }}>名称</span>
-        <Input value={value.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} placeholder="如 容器资源" />
+        <Input value={value.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} placeholder="例如：容器资源" />
         <span className="rp-sm" style={{ paddingTop: 5 }}>描述</span>
         <Input value={value.description} maxLength={1000} onChange={(e) => set({ description: e.target.value })} placeholder="可选" />
-        <span className="rp-sm" style={{ paddingTop: 5 }}>权限</span>
+        <span className="rp-sm" style={{ paddingTop: 5 }}>可见范围</span>
         <VisibilityChoice value={value.visibility} onChange={(v) => set({ visibility: v })} />
       </div>
-      <div className="rp-sm" style={{ fontWeight: 600, margin: "16px 0 10px" }}>第一个指标</div>
+      <div className="rp-sm" style={{ fontWeight: 600, margin: "16px 0 10px" }}>指标</div>
       <PromqlFields value={value.metric} onChange={(metric) => set({ metric })} />
       <div style={{ margin: "10px 0 0 92px" }}>
         <PromqlCheck conn={conn} expr={value.metric.expr} />
@@ -52,16 +52,16 @@ function PromqlCheck({ conn, expr }: { conn: string; expr: string }) {
     retry: false,
     staleTime: 60_000,
   });
-  if (!settled) return <Hint>PromQL 结果里的标签会成为数据集的字段</Hint>;
+  if (!settled) return null;
   if (isFetching) return <Spin size="small" />;
   if (error) return <Hint tone="warn">{errorText(error)}</Hint>;
   if (!data) return null;
-  if (!data.series) return <Hint tone="warn">现在查不到数据：可以先建，但这时还不知道有哪些标签，查得到以后重新保存指标就会加上</Hint>;
+  if (!data.series) return <Hint tone="warn">查询结果为空，暂时无法识别标签；有数据后重新保存指标即可</Hint>;
   return (
     <Hint tone="ok">
-      查到 {data.series} 条线，
+      查询成功，返回 {data.series} 条序列，
       {data.labels.length === 0 ? (
-        "没有标签"
+        "无标签"
       ) : (
         <>
           标签：

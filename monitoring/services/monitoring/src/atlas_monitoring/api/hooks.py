@@ -35,7 +35,7 @@ class AlertHook:
         scheme, _, given = authorization.partition(" ")
         right = secrets.compare_digest(given.encode(), self._token.encode())
         if not self._token or scheme.lower() != "bearer" or not right:
-            raise HTTPException(401, "令牌不对")
+            raise HTTPException(401, "令牌错误")
         await self._alerts.receive(
             [
                 Incoming(

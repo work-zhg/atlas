@@ -35,5 +35,5 @@ class SystemClient:
         try:
             r = await self._http.post(url, json=body, headers=headers, timeout=self._timeout_s())
         except httpx.HTTPError as exc:
-            return f"没有答复（{type(exc).__name__}）"
+            return f"请求无响应（{type(exc).__name__}）"
         return None if r.is_success else f"返回 {r.status_code}"

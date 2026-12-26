@@ -175,7 +175,7 @@ async def test_bad_metric_is_refused(
     )
     assert (r.status_code, r.json()["code"]) == (422, code)
     if prom.error:
-        assert r.json()["message"] == "PromQL 不对：1:5: parse error: unclosed left parenthesis"
+        assert r.json()["message"] == "PromQL 错误：1:5: parse error: unclosed left parenthesis"
 
 
 async def test_scalar_result_is_refused(env: Env, prom: FakePrometheus) -> None:
@@ -382,7 +382,7 @@ async def test_values_preview_and_trial(env: Env, prom: FakePrometheus) -> None:
     assert "avg by (service)" in prom.asked[-1].promql
     prom.error = (400, "bad_data", "1:1: parse error")
     r = await env.http.post("/v1/query/trial", json=trial, headers=headers)
-    assert (r.json()["ok"], r.json()["error"]) == (False, "指标算不出来：1:1: parse error")
+    assert (r.json()["ok"], r.json()["error"]) == (False, "指标计算失败：1:1: parse error")
 
 
 async def test_board_time_filter(env: Env, prom: FakePrometheus) -> None:

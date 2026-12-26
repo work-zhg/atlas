@@ -1,16 +1,18 @@
 "use client";
 
-import { ErrorBox, errorText, Icon, type RowAction } from "@atlas/ui";
+import { api, day, NO_OWNER, NO_WRITE, OnceBox, type Tenant } from "@atlas/ops-ui";
+import { ErrorBox, errorText, FormDrawer, type RowAction } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Form, Input, InputNumber, Modal } from "antd";
+import { App, Button, Form, Input, InputNumber, Modal } from "antd";
 import { useState } from "react";
 
-import { api, OBSERVER_TIP, OnceBox, OWNER_TIP, type Tenant } from "@atlas/ops-ui";
+const NO_SYSTEM = "平台企业不支持此操作";
+const BUSY = "有进行中的操作";
 
 export function useTenantActions(admin: boolean, owner: boolean) {
   const qc = useQueryClient();
-  const { message } = App.useApp();
-  const [edit, setEdit] = useState<Tenant | null>(null);
+  const { message, modal } = App.useApp();
+  const [editing, setEditing] = useState<Tenant | null>(null);
   const [suspending, setSuspending] = useState<Tenant | null>(null);
   const [closing, setClosing] = useState<Tenant | null>(null);
   const [secret, setSecret] = useState<{ tenant: Tenant; temp: string } | null>(null);
@@ -30,81 +32,78 @@ export function useTenantActions(admin: boolean, owner: boolean) {
     }
   }
 
-  async function reissue(t: Tenant) {
-    try {
-      const out = await api.post(`/tenants/${t.id}/admin-password`);
-      setSecret({ tenant: t, temp: out.temp_password });
-    } catch (e) {
-      message.error(errorText(e));
-    }
-  }
-
-  const resume = (t: Tenant) => run(t, () => api.post(`/tenants/${t.id}/resume`), "已发起恢复：放开用户中心的入口");
+  const reissue = (t: Tenant) =>
+    modal.confirm({
+      title: `重置「${t.name}」的管理员密码？`,
+      content: "原临时密码立即失效。管理员已登录过的企业不能重置。",
+      okText: "重置",
+      onOk: async () => {
+        try {
+          const out = await api.post(`/tenants/${t.id}/admin-password`);
+          setSecret({ tenant: t, temp: out.temp_password });
+        } catch (e) {
+          message.error(errorText(e));
+        }
+      },
+    });
 
   function items(t: Tenant): (RowAction | false)[] {
     if (t.status === "closed") return [];
     const busy = !!t.operation;
-    const sys = !!t.is_system;
-    const hint = admin ? undefined : OBSERVER_TIP;
+    const block = (allowed: boolean, tip: string, notSystem = false) =>
+      !allowed ? tip : notSystem && t.is_system ? NO_SYSTEM : busy ? BUSY : undefined;
+    const write = block(admin, NO_WRITE);
+    const stop = block(admin, NO_WRITE, true);
+    const close = block(owner, NO_OWNER, true);
     return [
-      { key: "edit", icon: <Icon name="pencil" size={14} />, label: "编辑名称、名额、到期", disabled: !admin, hint, onClick: () => setEdit(t) },
+      { key: "edit", label: "编辑", primary: true, disabled: !admin, hint: admin ? undefined : NO_WRITE, onClick: () => setEditing(t) },
       t.status === "active" &&
-        t.source !== "SIGNUP" && {
-          key: "reissue",
-          icon: <Icon name="key" size={14} />,
-          label: "补发首个管理员的临时密码",
-          disabled: !owner,
-          hint: owner ? undefined : OWNER_TIP,
-          onClick: () => void reissue(t),
-        },
-      t.status !== "active" && { key: "resume", icon: <Icon name="play" size={14} />, label: "恢复", disabled: !admin || busy, hint, onClick: () => void resume(t) },
-      t.status === "active" && {
-        key: "suspend",
-        icon: <Icon name="pause" size={14} />,
-        label: "停用",
-        danger: true,
-        disabled: !admin || busy || sys,
-        hint: sys ? "系统租户不能停用" : hint,
-        onClick: () => setSuspending(t),
-      },
+        t.source !== "SIGNUP" && { key: "reissue", label: "重置管理员密码", disabled: !owner, hint: owner ? undefined : NO_OWNER, onClick: () => reissue(t) },
       t.status === "suspended" && {
-        key: "close",
-        icon: <Icon name="trash" size={14} />,
-        label: "关闭并删除数据",
-        danger: true,
-        disabled: !owner || busy || sys,
-        hint: owner ? undefined : OWNER_TIP,
-        onClick: () => setClosing(t),
+        key: "resume",
+        label: "恢复",
+        disabled: !!write,
+        hint: write,
+        onClick: () => void run(t, () => api.post(`/tenants/${t.id}/resume`), "正在恢复"),
       },
+      t.status === "active" && { key: "suspend", label: "停用", danger: true, disabled: !!stop, hint: stop, onClick: () => setSuspending(t) },
+      t.status === "suspended" && { key: "close", label: "关闭企业", danger: true, disabled: !!close, hint: close, onClick: () => setClosing(t) },
     ];
   }
 
   const element = (
     <>
-      {edit && <EditTenant tenant={edit} onClose={() => setEdit(null)} onSaved={() => refresh(edit)} />}
+      {editing && <EditTenant tenant={editing} onClose={() => setEditing(null)} onSaved={() => refresh(editing)} />}
       {suspending && (
-        <SuspendTenant
-          tenant={suspending}
+        <ConfirmText
+          title={`停用「${suspending.name}」？`}
+          content="停用后，该企业的全部用户不能登录，数据保留。"
+          label="停用原因"
+          okText="停用"
           onClose={() => setSuspending(null)}
-          onOk={(reason) => run(suspending, () => api.post(`/tenants/${suspending.id}/suspend`, { reason: reason || null }), "已发起停用")}
+          onOk={(reason) => run(suspending, () => api.post(`/tenants/${suspending.id}/suspend`, { reason: reason || null }), "正在停用")}
         />
       )}
       {closing && (
-        <CloseTenant
-          tenant={closing}
+        <ConfirmText
+          title={`关闭「${closing.name}」？`}
+          content="关闭后，企业的全部数据会被删除，不能恢复，企业代码不能再次使用。"
+          label={`输入企业代码 ${closing.code} 确认`}
+          expect={closing.code}
+          okText="关闭企业"
           onClose={() => setClosing(null)}
-          onOk={(code) => run(closing, () => api.post(`/tenants/${closing.id}/close`, { confirm_code: code }), "已发起关闭")}
+          onOk={(code) => run(closing, () => api.post(`/tenants/${closing.id}/close`, { confirm_code: code }), "正在关闭")}
         />
       )}
       {secret && (
         <Modal
           open
-          title="补发临时密码"
+          title="管理员密码已重置"
           maskClosable={false}
           onCancel={() => setSecret(null)}
           footer={
             <Button type="primary" onClick={() => setSecret(null)}>
-              我已交给企业管理员
+              完成
             </Button>
           }
         >
@@ -113,96 +112,70 @@ export function useTenantActions(admin: boolean, owner: boolean) {
               ["企业代码", secret.tenant.code],
               ["临时密码", secret.temp],
             ]}
-            warn="旧的临时密码已作废。新的只显示这一次；首个管理员还没登录过时才能补发"
           />
         </Modal>
       )}
     </>
   );
 
-  return {
-    items,
-    resume,
-    reissue,
-    edit: setEdit,
-    suspend: setSuspending,
-    close: setClosing,
-    element,
-    admin,
-    owner,
-    tip: admin ? undefined : OBSERVER_TIP,
-    ownerTip: owner ? undefined : OWNER_TIP,
-  };
+  return { items, element };
 }
 
-function SuspendTenant({ tenant, onClose, onOk }: { tenant: Tenant; onClose: () => void; onOk: (reason: string) => Promise<boolean> }) {
-  const [reason, setReason] = useState("");
+function ConfirmText({
+  title,
+  content,
+  label,
+  expect,
+  okText,
+  onClose,
+  onOk,
+}: {
+  title: string;
+  content: string;
+  label: string;
+  expect?: string;
+  okText: string;
+  onClose: () => void;
+  onOk: (text: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   return (
     <Modal
       open
-      title={`停用 ${tenant.name}`}
-      okText="停用"
-      okButtonProps={{ danger: true }}
+      title={title}
+      okText={okText}
+      okButtonProps={{ danger: true, disabled: expect !== undefined && text.trim() !== expect }}
       confirmLoading={busy}
       onCancel={onClose}
       onOk={async () => {
         setBusy(true);
-        if (await onOk(reason)) onClose();
+        if (await onOk(text.trim())) onClose();
         setBusy(false);
       }}
     >
-      <Alert
-        type="warning"
-        showIcon
-        style={{ marginBottom: 14 }}
-        message="挡住用户中心的入口：这个企业的人登录不了，各系统按权限一律拒绝。已经在跑的对话、入库会跑完；数据都留着，恢复后接着用"
-      />
-      <div className="ops-sub" style={{ marginBottom: 6 }}>
-        原因（会记进运营审计和操作记录）
-      </div>
-      <Input.TextArea rows={2} placeholder="如：合同到期未续" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <p>{content}</p>
+      <Form layout="vertical">
+        <Form.Item label={label}>
+          <Input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} />
+        </Form.Item>
+      </Form>
     </Modal>
   );
 }
 
-function CloseTenant({ tenant, onClose, onOk }: { tenant: Tenant; onClose: () => void; onOk: (code: string) => Promise<boolean> }) {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <Modal
-      open
-      title={`关闭 ${tenant.name}`}
-      okText="关闭并删除数据"
-      okButtonProps={{ danger: true, disabled: code !== tenant.code }}
-      confirmLoading={busy}
-      onCancel={onClose}
-      onOk={async () => {
-        setBusy(true);
-        if (await onOk(code)) onClose();
-        setBusy(false);
-      }}
-    >
-      <Alert
-        type="error"
-        showIcon
-        style={{ marginBottom: 14 }}
-        message="各系统会删除这个企业的全部数据（会话、文件、知识库、技能、模型、MCP、记忆……），最后删除用户中心里的租户。删了找不回来，企业代码也不能再用"
-      />
-      <div className="ops-sub" style={{ marginBottom: 6 }}>
-        输入企业代码 <b className="ops-mono">{tenant.code}</b> 确认
-      </div>
-      <Input placeholder={tenant.code} value={code} onChange={(e) => setCode(e.target.value.trim())} />
-    </Modal>
-  );
+interface EditForm {
+  name: string;
+  max_users?: number | null;
+  expires_on?: string;
 }
 
 function EditTenant({ tenant, onClose, onSaved }: { tenant: Tenant; onClose: () => void; onSaved: () => Promise<unknown> }) {
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<EditForm>();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(v: { name: string; max_users?: number | null; expires_on?: string }) {
+  async function submit(v: EditForm) {
     setBusy(true);
     try {
       await api.patch(`/tenants/${tenant.id}`, {
@@ -220,31 +193,27 @@ function EditTenant({ tenant, onClose, onSaved }: { tenant: Tenant; onClose: () 
   }
 
   return (
-    <Modal open title={`编辑 ${tenant.name}`} onCancel={onClose} onOk={() => form.submit()} okText="保存" confirmLoading={busy}>
+    <FormDrawer title="编辑企业" width={480} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
       <ErrorBox error={error} />
-      <Form
+      <Form<EditForm>
         form={form}
         layout="vertical"
-        requiredMark={false}
-        initialValues={{
-          name: tenant.name,
-          max_users: tenant.max_users,
-          expires_on: tenant.expires_at ? tenant.expires_at.slice(0, 10) : undefined,
-        }}
-        onFinish={submit}
+        initialValues={{ name: tenant.name, max_users: tenant.max_users, expires_on: tenant.expires_at ? day(tenant.expires_at) : undefined }}
+        onFinish={(v) => void submit(v)}
       >
-        <Form.Item name="name" label="名称" rules={[{ required: true, message: "请输入名称" }]}>
+        <Form.Item label="企业代码">
+          <span className="ops-mono">{tenant.code}</span>
+        </Form.Item>
+        <Form.Item name="name" label="企业名称" rules={[{ required: true, whitespace: true, message: "请输入企业名称" }]}>
           <Input />
         </Form.Item>
-        <div className="ops-cols-2">
-          <Form.Item name="max_users" label="人员名额" extra="不填 = 不限；少于现有人数时不能再加人">
-            <InputNumber min={1} style={{ width: "100%" }} placeholder="不限" />
-          </Form.Item>
-          <Form.Item name="expires_on" label="到期日" extra="不填 = 不到期；到期后这个企业的人登录不了、没有权限，续期后立即恢复">
-            <Input type="date" />
-          </Form.Item>
-        </div>
+        <Form.Item name="max_users" label="人数上限">
+          <InputNumber min={1} style={{ width: "100%" }} placeholder="留空为不限" />
+        </Form.Item>
+        <Form.Item name="expires_on" label="到期日期" extra="留空为长期有效">
+          <Input type="date" />
+        </Form.Item>
       </Form>
-    </Modal>
+    </FormDrawer>
   );
 }

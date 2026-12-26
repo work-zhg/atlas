@@ -211,7 +211,7 @@ async def test_list_counts_charts_without_loading_them(env: Env) -> None:
     assert mine["total"] == 1 and mine["items"][0]["dashboard_name"] == "李娜的看板"
     other = (await env.http.get(used, headers=env.as_(env.wang))).json()
     assert other["items"][0]["dashboard_uuid"] is None
-    assert other["items"][0]["dashboard_name"] == "别人的草稿"
+    assert other["items"][0]["dashboard_name"] == "他人的草稿"
     assert (await env.http.get(used, params={"page": 2}, headers=env.as_(env.lina))).json() == {
         "items": [],
         "total": 1,

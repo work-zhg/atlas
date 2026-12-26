@@ -114,7 +114,7 @@ export function ChartCard({
             <Tooltip
               title={
                 <>
-                  不受这些筛选影响：
+                  未应用以下筛选：
                   {out.skipped.map((s) => (
                     <div key={s.filter}>
                       {s.title}：{s.reason}
@@ -123,13 +123,13 @@ export function ChartCard({
                 </>
               }
             >
-              <span className="rp-skip" aria-label="有筛选不影响这张图">
+              <span className="rp-skip" aria-label="有筛选未应用">
                 <Icon name="filter" size={13} />
               </span>
             </Tooltip>
           )}
           {main.isRefetchError && (
-            <Tooltip title={`刷新失败，这是 ${clock(new Date(main.dataUpdatedAt).toISOString())} 的数据`}>
+            <Tooltip title={`刷新失败，当前显示 ${clock(new Date(main.dataUpdatedAt).toISOString())} 的数据`}>
               <span className="rp-skip rp-bad" aria-label="刷新失败">
                 <Icon name="warn" size={13} />
               </span>
@@ -173,7 +173,7 @@ function Body({
     if (error) {
       return (
         <div className="rp-msg" style={{ height: h }}>
-          <b>取数失败</b>
+          <b>加载失败</b>
           <span className="s">{fetchErrorText(error)}</span>
           <a onClick={onRetry}>重试</a>
         </div>
@@ -198,5 +198,5 @@ function Body({
 
 function fetchErrorText(error: unknown): ReactNode {
   if (error instanceof ApiError) return errorText(error);
-  return "连不上报表服务，请检查网络后重试";
+  return "网络连接失败，请重试";
 }

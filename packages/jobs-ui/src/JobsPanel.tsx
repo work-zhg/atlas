@@ -1,118 +1,92 @@
 "use client";
 
-import { DataTable, errorText, ListToolbar, RowActions, SearchInput } from "@atlas/ui";
-import { Alert, Button, type TableColumnType, Typography } from "antd";
-import { useMemo, useState } from "react";
+import { DataTable, ListToolbar, NameCell, SearchInput } from "@atlas/ui";
+import { Select } from "antd";
+import { type ReactNode, useMemo, useState } from "react";
 
-import { byJob, type JobRow, REFRESH_MS, useJobs } from "./api";
+import { byJob, type JobRow, useJobs } from "./api";
 import { JobDetailDrawer } from "./JobDetailDrawer";
-import { JobName, JobSummary, useMono } from "./JobStatus";
-import { schedule, upcoming, useNow } from "./format";
+import { isFailing, JobStatus, latestRun } from "./JobStatus";
+import { clock, duration, schedule } from "./format";
 
 export interface JobsPanelProps {
   endpoint: string;
+  lead?: ReactNode;
 }
 
-export function JobsPanel({ endpoint }: JobsPanelProps) {
+type State = "ok" | "failing";
+
+export function JobsPanel({ endpoint, lead }: JobsPanelProps) {
   const q = useJobs(endpoint);
-  const now = useNow();
-  const mono = useMono();
   const [keyword, setKeyword] = useState("");
+  const [state, setState] = useState<State>();
   const [detail, setDetail] = useState<{ type: string; open: boolean } | null>(null);
 
   const jobs = useMemo(() => (q.data ? byJob(q.data) : []), [q.data]);
   const rows = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    return kw ? jobs.filter((j) => `${j.type}\n${j.description}`.toLowerCase().includes(kw)) : jobs;
-  }, [jobs, keyword]);
-
-  const columns: TableColumnType<JobRow>[] = [
-    {
-      title: "名称",
-      width: "32%",
-      render: (_, j) => (
-        <div>
-          <JobName job={j} />
-          {j.description && (
-            <div style={{ ...mono, fontSize: 12 }}>
-              <Typography.Text type="secondary">{j.type}</Typography.Text>
-            </div>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: "触发规则",
-      width: "22%",
-      render: (_, j) => {
-        const next = j.replicas.map((r) => r.job.next_fire_at).filter((t) => t !== null);
-        return (
-          <div>
-            {schedule(j)}
-            {next.length > 0 && (
-              <div style={{ fontSize: 12 }}>
-                <Typography.Text type="secondary">
-                  下一轮 {upcoming(next.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)), now)}
-                </Typography.Text>
-              </div>
-            )}
-          </div>
-        );
-      },
-    },
-    { title: "运行份数", width: "12%", render: (_, j) => `${j.replicas.length} 个实例` },
-    { title: "状态", width: "18%", render: (_, j) => <JobSummary replicas={j.replicas} now={now} /> },
-    {
-      title: "操作",
-      width: 80,
-      render: (_, j) => (
-        <RowActions
-          items={[{ key: "detail", label: "详情", primary: true, onClick: () => setDetail({ type: j.type, open: true }) }]}
-        />
-      ),
-    },
-  ];
+    return jobs.filter((j) => {
+      const failing = j.replicas.some((r) => isFailing(r.job));
+      return (!state || failing === (state === "failing")) && (!kw || `${j.type}\n${j.description}`.toLowerCase().includes(kw));
+    });
+  }, [jobs, keyword, state]);
 
   return (
-    <div>
-      <div style={{ marginBottom: 12 }}>
-        <ListToolbar
-          extra={
-            <>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                每 {REFRESH_MS / 1000} 秒自动刷新
-              </Typography.Text>
-              <Button loading={q.isFetching} onClick={() => void q.refetch()}>
-                刷新
-              </Button>
-            </>
-          }
-        >
-          <SearchInput placeholder="搜索名称或类型" value={keyword} onChange={setKeyword} />
-        </ListToolbar>
-      </div>
-
-      {q.error ? (
-        <Alert type="error" showIcon message="读取定时任务失败" description={errorText(q.error)} />
-      ) : (
-        <DataTable<JobRow>
-          rowKey="type"
-          loading={q.isLoading}
-          dataSource={rows}
-          columns={columns}
-          empty={jobs.length === 0 ? "没有定时任务" : "没有符合条件的任务"}
-          onOpen={(j) => setDetail({ type: j.type, open: true })}
+    <>
+      <ListToolbar>
+        {lead}
+        <SearchInput placeholder="搜索任务" value={keyword} onChange={setKeyword} />
+        <Select<State>
+          allowClear
+          aria-label="状态"
+          placeholder="全部状态"
+          style={{ width: 120 }}
+          value={state}
+          onChange={setState}
+          options={[
+            { value: "ok", label: "正常" },
+            { value: "failing", label: "异常" },
+          ]}
         />
-      )}
-
+      </ListToolbar>
+      <DataTable<JobRow>
+        rowKey="type"
+        loading={q.isLoading}
+        error={q.error}
+        onRetry={() => void q.refetch()}
+        dataSource={rows}
+        empty={jobs.length === 0 ? "暂无任务" : "没有符合条件的任务"}
+        onOpen={(j) => setDetail({ type: j.type, open: true })}
+        columns={[
+          { title: "任务", minWidth: 240, render: (_, j) => <NameCell name={j.description || j.type} sub={j.description && j.type} mono /> },
+          { title: "执行周期", width: 170, render: (_, j) => schedule(j) },
+          {
+            title: "最近执行",
+            width: 160,
+            render: (_, j) => {
+              const last = latestRun(j.replicas);
+              return last ? clock(last.last_finished_at!) : "—";
+            },
+          },
+          {
+            title: "耗时",
+            width: 110,
+            align: "right",
+            render: (_, j) => {
+              const cost = latestRun(j.replicas)?.last_duration_s;
+              return cost == null ? "—" : duration(cost);
+            },
+          },
+          { title: "状态", width: 110, render: (_, j) => <JobStatus jobs={j.replicas.map((r) => r.job)} /> },
+        ]}
+      />
       {detail && (
         <JobDetailDrawer
           row={jobs.find((j) => j.type === detail.type)}
           open={detail.open}
-          now={now}
           onClose={() => setDetail((d) => d && { ...d, open: false })}
         />
       )}
-    </div>
+    </>
   );
 }

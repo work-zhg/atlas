@@ -26,7 +26,7 @@ uv run python -m atlas_knowledge worker     # 另开一个终端：不起它，�
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/knowledge.yaml`，照 `config/knowledge.example.yaml` 写；集群里 `deploy/local/config/knowledge.yaml` |
-| 系统参数（用哪个向量模型、重排模型，检索超时，一批入库多少） | 本机 `python -m atlas_knowledge params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/knowledge-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/knowledge.json` |
+| 系统参数（用哪个向量模型、重排模型，检索超时，一批入库多少） | 本机 `python -m atlas_knowledge params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/knowledge.json` |
 | 机密 | 数据库、Redis、对象存储的账号，向量库的口令：`deploy/services/knowledge.yaml` 的 `secrets` |
 
 入库进程多读一份 `deploy/local/config/knowledge-worker.yaml`，盖在 `knowledge.yaml` 上面。
@@ -51,7 +51,7 @@ uv run python -m atlas_knowledge worker     # 另开一个终端：不起它，�
 | 知识库、文档、分段、索引版本 | `/v1/datasets…`、`/v1/documents…`、`/v1/index-versions…` | 控制台，经 API 网关 |
 | 知识集 | `/v1/knowledge-sets…` | 控制台 |
 | 检索 | `/v1/retrieve`、`/v1/hit-testing…` | Agent 服务、MCP 网关；检索测试页 |
-| 运营 | `/ops/v1/…` | 知识库运营：开通删除企业、用量份额、系统参数、系统任务 |
+| 运营 | `/ops/v1/…` | 知识库运营：开通删除企业、用量配额、系统参数、系统任务 |
 
 请求头都要有 `X-Uid`、`X-Tenant-Id`。
 

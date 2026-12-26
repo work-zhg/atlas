@@ -46,10 +46,10 @@ class AdminPrincipal:
 
     def require(self, need: Level, key_uuid: UUID | None = None, *, what: str = "") -> None:
         if self.level(key_uuid) < need:
-            scope = "「全部密钥」" if key_uuid is None else "这把密钥"
+            scope = "「全部密钥」" if key_uuid is None else "该密钥"
             raise Forbidden(
                 "KEY_LEVEL_FORBIDDEN",
-                f"{what or '这个操作'}要{scope}的「{need.text}」权限",
+                f"{what or '该操作'}需要{scope}的「{need.text}」权限",
                 need=need.name,
                 scope="all" if key_uuid is None else "key",
             )
@@ -57,7 +57,7 @@ class AdminPrincipal:
     def require_audit(self) -> None:
         if not self.can_audit:
             raise Forbidden(
-                "PERMISSION_DENIED", f"看审计要操作码 {self.audit_op}", missing=[self.audit_op]
+                "PERMISSION_DENIED", f"查看审计需要操作码 {self.audit_op}", missing=[self.audit_op]
             )
 
 
@@ -71,9 +71,7 @@ def _error(fault: UserCenterFault) -> Exception:
 
 
 def _not_admin() -> Forbidden:
-    return Forbidden(
-        "NOT_KMS_ADMIN", "你还没有开通密钥管理（只有系统租户里有「密钥」权限的人能用）"
-    )
+    return Forbidden("NOT_KMS_ADMIN", "无密钥管理权限，请联系管理员授权")
 
 
 class UserCenterGateway:
@@ -125,9 +123,7 @@ class UserCenterGateway:
         except Unavailable:
             raise
         except KmsError as exc:
-            raise KmsError(
-                "UC_REGISTER_FAILED", f"在用户中心登记这把密钥失败：{exc.message}"
-            ) from exc
+            raise KmsError("UC_REGISTER_FAILED", f"在用户中心登记密钥失败：{exc.message}") from exc
 
 
 class AuthzCache:
@@ -151,9 +147,7 @@ class AuthzCache:
             return hit[1]
         p = await self.uc.snapshot(uid, tid, self.audit_op)
         if not p.is_admin:
-            raise Forbidden(
-                "NOT_KMS_ADMIN", "你还没有「密钥」权限：请系统租户的管理员在用户中心给你授权"
-            )
+            raise Forbidden("NOT_KMS_ADMIN", "无密钥管理权限，请联系管理员授权")
         if len(self._cache) > 5000:
             self._cache.clear()
         self._cache[(uid, tid)] = (time.monotonic() + self.ttl, p)

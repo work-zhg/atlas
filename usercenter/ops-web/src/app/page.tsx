@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+"use client";
+
+import { OpsHome } from "@atlas/ops-ui";
 
 export default function Home() {
-  redirect("/apps");
+  return <OpsHome site="usercenter" />;
 }

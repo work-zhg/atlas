@@ -1,4 +1,4 @@
-import type { paths as LogQuery } from "@atlas/api-types/logquery";
+import type { paths } from "@atlas/api-types/logquery";
 import { opsOf } from "@atlas/ops-ui";
 
-export const logOps = (system: string) => opsOf<LogQuery>(system);
+export const logquery = opsOf<paths>("logquery");

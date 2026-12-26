@@ -1,6 +1,7 @@
 "use client";
 
-import { DataTable, ListToolbar, PAGE_SIZE, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import type { BotRowOut } from "@atlas/api-types/message";
+import { DataTable, ListToolbar, NameCell, PAGE_SIZE, PageHead, RowActions, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -16,17 +17,17 @@ function Bots() {
   const q = useDebounced(text, 300).trim();
   const paging = usePaging(JSON.stringify([q, from]));
   const bots = useBots(paging.page, PAGE_SIZE, { ...from, q: q || undefined });
-  const { enable, disable } = useSwitchBot();
+  const switching = useSwitchBot();
   const filtered = !!q || !!from.system || !!from.channel;
 
   return (
-    <div className="ms-page">
-      <PageHead title="机器人" sub="统一管理各接入系统创建的机器人，创建和删除在所属系统中操作" />
+    <>
+      <PageHead title="机器人" />
       <ListToolbar>
         <SearchInput value={text} onChange={setText} placeholder="搜索机器人名称" />
         <SourceFilters {...from} onChange={setFrom} />
       </ListToolbar>
-      <DataTable
+      <DataTable<BotRowOut>
         rowKey="id"
         dataSource={bots.data?.items}
         loading={bots.isLoading}
@@ -34,39 +35,38 @@ function Bots() {
         onRetry={() => void bots.refetch()}
         onOpen={(b) => router.push(`/bots/${b.id}`)}
         pagination={paging.pagination(bots.data?.total)}
-        empty={filtered ? "没有符合条件的机器人" : "暂无机器人，请在接入系统中创建，例如智能体的编辑页"}
+        empty={filtered ? "没有符合条件的机器人" : "暂无机器人，可在智能体编辑页或监控告警的通知渠道中添加"}
         columns={[
-          { title: "机器人名称", dataIndex: "name", render: (v: string) => <b>{v}</b> },
-          { title: "所属系统", dataIndex: "system_name", width: 130 },
-          { title: "渠道", dataIndex: "channel_name", width: 100 },
+          { title: "机器人", minWidth: 180, render: (_, b) => <NameCell name={b.name} sub={b.channel_name} /> },
+          { title: "所属应用", width: 140, dataIndex: "system_name" },
           {
             title: "状态",
             width: 200,
             render: (_, b) => (
               <>
                 <BotStatus bot={b} />
-                {b.reason && <div className="ms-muted ms-xs">{b.reason}</div>}
+                {b.reason && <div className="ms-sub">{b.reason}</div>}
               </>
             ),
           },
-          { title: "创建人", dataIndex: "created_by", width: 110 },
-          { title: "最近收到消息", dataIndex: "last_in_at", width: 180, render: when },
+          { title: "创建人", width: 120, dataIndex: "created_by" },
+          { title: "最近收到消息", width: 180, dataIndex: "last_in_at", render: when },
           {
             title: "操作",
-            width: 80,
+            width: 120,
             render: (_, b) => (
               <RowActions
                 items={[
-                  b.status === "ready"
-                    ? { key: "disable", label: "停用", danger: true, onClick: () => disable(b) }
-                    : { key: "enable", label: "启用", onClick: () => void enable(b) },
+                  { key: "records", label: "消息记录", primary: true, onClick: () => router.push(`/records?bot=${b.id}`) },
+                  { key: "matches", label: "账号匹配", onClick: () => router.push(`/matches?bot=${b.id}`) },
+                  switching.item(b),
                 ]}
               />
             ),
           },
         ]}
       />
-    </div>
+    </>
   );
 }
 

@@ -137,7 +137,7 @@ async def quotas(
 
 @CapacityOps.put("/quotas/default", response_model=QuotaOut)
 async def set_default(body: QuotaIn, op: Operator, request: Request) -> QuotaOut:
-    """默认份额是三个系统参数：经应用配置库改（有版本和修订历史）。"""
+    """默认配额是三个系统参数：经应用配置库改（有版本和修订历史）。"""
     config = request.app.state.runtime_config
     keys = config.keys
     values = (

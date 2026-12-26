@@ -68,9 +68,9 @@ async def test_metric_expression_rules(env: Env) -> None:
     assert r.status_code == 422
     assert "[大区] 不是数值，不能求和" in r.json()["message"]
     r = await put("[毛利] / [销售额]")
-    assert "要放进函数里" in r.json()["message"]
+    assert "需要使用聚合函数" in r.json()["message"]
     r = await put("SUM(AVG([毛利]))")
-    assert "函数里不能再套函数" in r.json()["message"]
+    assert "函数不能嵌套" in r.json()["message"]
     r = await put("SUM([毛利]) / SUM([销售额])")
     assert r.status_code == 201, r.text
     m = next(x for x in r.json()["metrics"] if x["name"] == "毛利率")

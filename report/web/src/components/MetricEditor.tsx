@@ -14,13 +14,13 @@ import { FieldType } from "./common";
 import { Seg } from "./StyleControls";
 import { TrialGroups } from "./TrialGroups";
 
-const FN_HELP: { fn: string; text: string; sample: (n: string, d: string) => string }[] = [
-  { fn: "SUM", text: "把这一组里所有行的值加起来", sample: (n) => `SUM([${n}])` },
-  { fn: "AVG", text: "这一组所有行的平均值", sample: (n) => `AVG([${n}])` },
-  { fn: "COUNT", text: "这一组有多少行；COUNT([字段]) 只数有值的行", sample: () => "COUNT(*)" },
-  { fn: "COUNT DISTINCT", text: "这个字段有几个不同的值", sample: (_, d) => `COUNT(DISTINCT [${d}])` },
-  { fn: "MAX", text: "这一组里最大的值", sample: (n) => `MAX([${n}])` },
-  { fn: "MIN", text: "这一组里最小的值", sample: (n) => `MIN([${n}])` },
+const FN_HELP: { fn: string; text?: string; sample: (n: string, d: string) => string }[] = [
+  { fn: "SUM", sample: (n) => `SUM([${n}])` },
+  { fn: "AVG", sample: (n) => `AVG([${n}])` },
+  { fn: "COUNT", text: "COUNT([字段]) 仅统计非空值", sample: () => "COUNT(*)" },
+  { fn: "COUNT DISTINCT", sample: (_, d) => `COUNT(DISTINCT [${d}])` },
+  { fn: "MAX", sample: (n) => `MAX([${n}])` },
+  { fn: "MIN", sample: (n) => `MIN([${n}])` },
 ];
 
 function wordBefore(src: string, cursor: number): string {
@@ -148,7 +148,7 @@ export function MetricEditor({
 
   const save = async () => {
     if (!name.trim()) {
-      message.warning("要填指标名称");
+      message.warning("请输入指标名称");
       return;
     }
     setSaving(true);
@@ -157,7 +157,7 @@ export function MetricEditor({
       const out = metric
         ? await api.put(`/datasets/${ds.dataset_uuid}/metrics/${metric.metric_uuid}`, body)
         : await api.post(`/datasets/${ds.dataset_uuid}/metrics`, body);
-      message.success(metric ? "指标已保存：用到它的图下次取数就按新口径算" : "指标已建好");
+      message.success("已保存");
       onSaved(out);
       onClose();
     } catch (e) {
@@ -176,7 +176,7 @@ export function MetricEditor({
 
   return (
     <Modal
-      title={metric ? `改指标：${metric.name}` : "新建指标"}
+      title={metric ? "编辑指标" : "新建指标"}
       open={open}
       onCancel={onClose}
       width={1120}
@@ -193,7 +193,7 @@ export function MetricEditor({
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr 1.4fr", gap: 16, marginBottom: 14 }}>
         <label>
           <div className="rp-sm" style={{ marginBottom: 4 }}>名称</div>
-          <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="如 毛利率" />
+          <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="例如：毛利率" />
         </label>
         <div>
           <div className="rp-sm" style={{ marginBottom: 4 }}>数据类型</div>
@@ -216,7 +216,7 @@ export function MetricEditor({
       <div className="rp-expr">
         <div className="rp-expr-col">
           <div className="rp-sm" style={{ fontWeight: 600, marginBottom: 6 }}>字段</div>
-          <Input size="small" allowClear placeholder="搜字段" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 6 }} />
+          <Input size="small" allowClear placeholder="搜索字段" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 6 }} />
           {(["number", "other"] as const).map((g) => {
             const list = shown.filter((f) => (g === "number" ? f.kind === "number" : f.kind !== "number"));
             if (!list.length) return null;
@@ -238,7 +238,7 @@ export function MetricEditor({
         <div style={{ minWidth: 0 }}>
           <div className="rp-sm rp-row" style={{ marginBottom: 6, gap: 6 }}>
             <b>表达式</b>
-            <Tooltip title="字段写成 [显示名]，如 SUM([销售额]) / SUM([订单数])；输入时会提示函数和字段">
+            <Tooltip title="字段格式为 [显示名]，例如 SUM([销售额]) / SUM([订单数])">
               <span className="rp-muted" style={{ display: "inline-flex", cursor: "help" }}>
                 <Icon name="info" size={14} />
               </span>
@@ -331,7 +331,7 @@ export function MetricEditor({
           {warnings.map((w) => (
             <div key={w} className="rp-xs rp-warn-text" style={{ marginTop: 4 }}>
               <span className="rp-pill" data-tone="warn" style={{ fontSize: 11 }}>
-                提醒
+                注意
               </span>{" "}
               {w}
             </div>
@@ -365,7 +365,7 @@ export function MetricEditor({
                 <span className="rp-sm">
                   <b className="rp-mono" style={{ color: "#7c3aed" }}>{h.fn}</b> {AGG_FNS[h.fn] ?? "去重计数"}
                 </span>
-                <span className="rp-xs rp-muted">{h.text}</span>
+                {h.text && <span className="rp-xs rp-muted">{h.text}</span>}
               </button>
             </Tooltip>
           ))}

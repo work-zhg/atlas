@@ -2607,7 +2607,7 @@ export interface components {
             /** @description 全部实例，含回应这个请求的 */
             instances: components["schemas"]["InstanceOut"][];
         };
-        /** @description 一种分析库；enabled=False 是还没支持的，界面上灰着。 */
+        /** @description 一种数据源；enabled=False 是还没支持的，界面上灰着。 */
         KindOut: {
             kind: string;
             name: string;

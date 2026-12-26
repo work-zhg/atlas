@@ -40,7 +40,7 @@ class Category(StrEnum):
 
 
 _CATEGORY_LABELS = {
-    Category.TENANT: "租户",
+    Category.TENANT: "企业",
     Category.SIGNUP: "自助注册",
     Category.SYSTEM: "系统与应用目录",
     Category.ACCOUNT: "运营账号（以前的）",
@@ -61,15 +61,15 @@ class Action:
 
 
 ACTIONS: Mapping[str, Action] = {
-    "tenant.open": Action("开通租户", Category.TENANT, Outcome.RUNNING),
-    "tenant.suspend": Action("停用租户", Category.TENANT, Outcome.RUNNING),
-    "tenant.resume": Action("恢复租户", Category.TENANT, Outcome.RUNNING),
-    "tenant.close": Action("关闭租户", Category.TENANT, Outcome.RUNNING),
-    "tenant.setup": Action("做初始化", Category.TENANT, Outcome.RUNNING),
-    "tenant.backfill": Action("给新接入的系统补建", Category.TENANT, Outcome.RUNNING),
-    "tenant.update": Action("修改租户", Category.TENANT),
-    "tenant.retry": Action("立即重做失败的步骤", Category.TENANT),
-    "tenant.reissue_admin_password": Action("补发首个管理员的临时密码", Category.TENANT),
+    "tenant.open": Action("开通企业", Category.TENANT, Outcome.RUNNING),
+    "tenant.suspend": Action("停用企业", Category.TENANT, Outcome.RUNNING),
+    "tenant.resume": Action("恢复企业", Category.TENANT, Outcome.RUNNING),
+    "tenant.close": Action("关闭企业", Category.TENANT, Outcome.RUNNING),
+    "tenant.setup": Action("初始化企业", Category.TENANT, Outcome.RUNNING),
+    "tenant.backfill": Action("补建系统数据", Category.TENANT, Outcome.RUNNING),
+    "tenant.update": Action("编辑企业", Category.TENANT),
+    "tenant.retry": Action("重试失败的步骤", Category.TENANT),
+    "tenant.reissue_admin_password": Action("重置管理员密码", Category.TENANT),
     "signup.settings": Action("修改自助注册设置", Category.SIGNUP),
     "system.post": Action("提交", Category.SYSTEM),
     "system.put": Action("修改", Category.SYSTEM),
@@ -78,7 +78,7 @@ ACTIONS: Mapping[str, Action] = {
     "login.ok": Action("登录", Category.ACCOUNT),
     "login.failed": Action("登录失败", Category.ACCOUNT, Outcome.FAILED),
     "login.locked": Action("登录失败，账号已锁定", Category.ACCOUNT, Outcome.FAILED),
-    "operator.create": Action("开运营账号", Category.ACCOUNT),
+    "operator.create": Action("创建运营账号", Category.ACCOUNT),
     "operator.update": Action("修改运营账号", Category.ACCOUNT),
     "operator.enable": Action("启用运营账号", Category.ACCOUNT),
     "operator.disable": Action("停用运营账号", Category.ACCOUNT),

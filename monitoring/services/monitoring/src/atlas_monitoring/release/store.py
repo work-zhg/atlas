@@ -42,15 +42,15 @@ class Promtool:
                     stderr=asyncio.subprocess.STDOUT,
                 )
             except OSError as exc:
-                raise Unavailable("PROMTOOL_MISSING", "没有 promtool，规则没法检查") from exc
+                raise Unavailable("PROMTOOL_MISSING", "缺少 promtool，无法检查规则") from exc
             try:
                 output, _ = await asyncio.wait_for(process.communicate(), CHECK_TIMEOUT_S)
             except TimeoutError as exc:
                 process.kill()
-                raise Unavailable("PROMTOOL_MISSING", "promtool 一直没有检查完") from exc
+                raise Unavailable("PROMTOOL_MISSING", "promtool 检查超时") from exc
         if process.returncode:
             said = output.decode(errors="replace").replace(str(path), "规则文件").strip()
-            raise Invalid("RULES_REFUSED", f"规则检查没通过：{said[:500]}")
+            raise Invalid("RULES_REFUSED", f"规则检查未通过：{said[:500]}")
 
 
 class ConfigMapStore:
@@ -65,7 +65,7 @@ class ConfigMapStore:
                 self._api = KubeApi.in_cluster()
             await self._api.merge_patch(self._path, {"data": {self._file: text}})
         except KubeError as exc:
-            raise Unavailable("RULES_UNWRITABLE", f"规则文件写不进 K8s：{exc}") from exc
+            raise Unavailable("RULES_UNWRITABLE", f"规则文件写入 K8s 失败：{exc}") from exc
 
     async def aclose(self) -> None:
         if self._api is not None:

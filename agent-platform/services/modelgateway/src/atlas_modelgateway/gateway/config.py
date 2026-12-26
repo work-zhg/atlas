@@ -281,7 +281,7 @@ class ConfigSnapshot:
             if code not in resolved:
                 resolved[code] = resolve_style(code, styles)
                 if resolved[code] is None:
-                    logger.error("参数写法 %s 不存在：用它的线路这次不传参数", code)
+                    logger.error("参数映射 %s 不存在，使用它的线路本次不传参数", code)
             return resolved[code]
 
         by_model: dict[UUID, list[Route]] = {}

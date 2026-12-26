@@ -151,7 +151,7 @@ class SyncPods:
                 await self._kube.call("GET", f"pods/{name}/log", tailLines=str(_LOG_LINES))
             ).text
         except KubeError as exc:
-            return f"（日志读不到：{exc}）"
+            return f"（读取日志失败：{exc}）"
         for secret in secrets:
             text = text.replace(secret, "***")
         return text

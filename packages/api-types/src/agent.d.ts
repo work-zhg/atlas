@@ -5948,7 +5948,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description 默认份额是三个系统参数：经应用配置库改（有版本和修订历史）。 */
+        /** @description 默认配额是三个系统参数：经应用配置库改（有版本和修订历史）。 */
         put: {
             parameters: {
                 query?: never;

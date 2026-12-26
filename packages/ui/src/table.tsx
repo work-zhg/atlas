@@ -77,7 +77,7 @@ export function DataTable<T extends AnyObject>({
   return (
     <>
       <div className={styles.stale} role="alert">
-        刷新失败，下面是之前取到的：{errorText(error)}
+        刷新失败，当前显示的是上次的数据：{errorText(error)}
         {onRetry && <a onClick={onRetry}>重试</a>}
       </div>
       {body}
@@ -96,12 +96,24 @@ function Blank({ children }: { children: ReactNode }) {
 function Failed({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
     <div className={styles.empty} role="alert">
-      <div>没有取到数据：{errorText(error)}</div>
+      <div>加载失败：{errorText(error)}</div>
       {onRetry && (
         <Button size="small" style={{ marginTop: 10 }} onClick={onRetry}>
           重试
         </Button>
       )}
+    </div>
+  );
+}
+
+export function NameCell({ name, sub, mono, tags }: { name: ReactNode; sub?: ReactNode; mono?: boolean; tags?: ReactNode }) {
+  return (
+    <div>
+      <div className={styles.name}>
+        <b>{name}</b>
+        {tags}
+      </div>
+      {sub && <div className={mono ? `${styles.nameSub} ${styles.mono}` : styles.nameSub}>{sub}</div>}
     </div>
   );
 }

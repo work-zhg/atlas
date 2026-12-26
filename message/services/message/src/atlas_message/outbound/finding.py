@@ -80,13 +80,13 @@ class PeopleFinder:
         # 逐个：渠道的接口一次只能查一个手机号；找到以后存下来，不会每次都查
         for uid in rest:
             if uid not in phones:
-                found.missing[uid] = Missing(Miss.GONE, "用户中心里没有这个人，或者已经停用")
+                found.missing[uid] = Missing(Miss.GONE, "员工不存在或已停用")
             elif uid in verified:
                 new[uid] = verified[uid]
             elif not (phone := phones[uid]):
-                found.missing[uid] = Missing(Miss.NO_PHONE, "用户中心里没有填手机号")
+                found.missing[uid] = Missing(Miss.NO_PHONE, "未填写手机号")
             elif down is not None or time.monotonic() > until:
-                self._later(found, [uid], stale, down or "要找的人多，还没找完")
+                self._later(found, [uid], stale, down or "正在匹配，请稍后查看")
             else:
                 try:
                     peer = await adapter.find(credential, phone)
@@ -98,7 +98,7 @@ class PeopleFinder:
                 else:
                     if peer is None:
                         found.missing[uid] = Missing(
-                            Miss.NOT_FOUND, f"{name}里没有用这个手机号的员工"
+                            Miss.NOT_FOUND, f"{name}中未找到该手机号对应的员工"
                         )
                     else:
                         new[uid] = peer

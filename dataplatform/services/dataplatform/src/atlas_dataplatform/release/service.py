@@ -70,7 +70,7 @@ class ReleaseService:
 
     async def publish(self, staging: Staging, report: CheckReport) -> None:
         if report.blocked:
-            raise ValueError("检查没过，不能换上去")
+            raise ValueError("数据校验未通过，不能发布")
         await self.swap(staging)
 
     async def swap(self, staging: Staging) -> None:

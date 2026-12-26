@@ -239,7 +239,7 @@ async def test_the_tenant_quota_holds_across_people_even_concurrently(
         assert len(made) == 2 and len(refused) == 2, results
         assert "本租户" in str(refused[0])
         owner = next(b for b, r in zip(bizs, results, strict=True) if isinstance(r, SandboxRef))
-        assert await prov.ensure(owner, "req") in made, "复用已有的不判份额"
+        assert await prov.ensure(owner, "req") in made, "复用已有的不判配额"
     finally:
         async with get_sessionmaker()() as session:
             await session.execute(delete(TenantCapacityRow))

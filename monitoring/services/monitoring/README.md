@@ -1,6 +1,6 @@
 # 监控告警（monitoring）
 
-在页面上配「查什么数、多少算超、超了通知谁」，不用发版。规则由 Prometheus 算，本服务负责查数、下发规则、发通知。只有
+在页面上配告警规则（查什么数、超过多少告警、通知谁），不用发版。规则由 Prometheus 算，本服务负责查数、下发规则、发通知。只有
 平台方用，企业看不到它。
 
 方案见 `agent-platform/doc/design/observability-design.html` 第 5、6 节，C4 图见 `c4-model/monitoring/design-monitoring.html`。
@@ -34,9 +34,9 @@ ConfigMap，本机一般没有，看测试就行。
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口、promtool 在哪） | 本机 `config/monitoring.yaml`，照 `config/monitoring.example.yaml` 写；集群里 `deploy/local/config/monitoring.yaml` |
-| 系统参数 | 本机 `python -m atlas_monitoring params list` 看有哪些；部署后在 `/monitoring-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/monitoring.json` |
+| 系统参数 | 本机 `python -m atlas_monitoring params list` 看有哪些；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/monitoring.json` |
 | 机密 | `deploy/services/monitoring.yaml` 的 `secrets`，由 `secrets.sh` 建：运维群机器人的地址 `ATLAS_OPS_BOT_URL`、分析库只读账号 `ATLAS_ALERT_SQL_USER` / `ATLAS_ALERT_SQL_PASSWORD`、邮件口令 `ATLAS_SMTP_PASSWORD` 写在 `.env`；转告警的令牌自动生成 |
-| 告警配置、通知渠道 | 页面上改，存在自己的库里 |
+| 告警规则、通知渠道 | 页面上改，存在自己的库里 |
 
 ## 出事先看哪里
 
@@ -44,9 +44,9 @@ ConfigMap，本机一般没有，看测试就行。
 
 | 现象 | 先看 |
 |---|---|
-| 该响的没响 | 「告警配置」里那一条：最近一次查询成没成、数据到几点；再点「试运行」看现在的数超没超 |
+| 该响的没响 | 「告警规则」里那一条：最近一次查询有没有成功、数据到几点；再点「试运行」看当前值有没有超过阈值 |
 | 响了没收到消息 | 「通知记录」：没有这一条，就是没对上路由、被静默，或只在白天通知；有但失败，看原因 |
-| 基础告警只在页面上有，群里没有 | `.env` 配没配 `ATLAS_OPS_BOT_URL`；配了就看 `kubectl -n atlas-observability logs deploy/atlas-alertmanager` 里的 `Notify failed` |
+| 系统告警（代码里叫基础告警）只在页面上有，群里没有 | `.env` 配没配 `ATLAS_OPS_BOT_URL`；配了就看 `kubectl -n atlas-observability logs deploy/atlas-alertmanager` 里的 `Notify failed` |
 | 发布以后又变回草稿 | 列表上写了原因。多半是 Prometheus 3 分钟没换上新规则：它的 Pod 起没起来、ConfigMap 有没有挂上 |
 | 提示「上一次发布还在等……」 | 同时只许一次发布，最多等 3 分钟自己结束 |
 | 提示「promtool 检查没通过」 | 什么都没改。提示里是 promtool 的原话 |
@@ -81,7 +81,7 @@ ConfigMap，本机一般没有，看测试就行。
 
 | 路径 | 内容 |
 |---|---|
-| `/ops/v1/monitoring/configs…` | 告警配置：草稿、发布、回滚、停用、启用、每一版 |
+| `/ops/v1/monitoring/configs…` | 告警规则：草稿、发布、回滚、停用、启用、每一版 |
 | `/ops/v1/monitoring/preview`、`check` | 试运行；边写边检查条件 |
 | `/ops/v1/monitoring/alerts…` | 正在触发的、历史、静默 |
 | `/ops/v1/monitoring/messages…` | 通知记录、重发 |
@@ -100,7 +100,7 @@ ConfigMap，本机一般没有，看测试就行。
 通知渠道有三种：群机器人、邮件、个人。个人的经消息服务，用钉钉的应用机器人一对一发。要先做这几件事：
 
 1. 系统参数 `message.base_url` 填消息服务的地址；消息服务的 `systems` 里有 `monitoring`（`deploy/local/config/message.yaml` 已写）。
-2. 用户中心运营「应用目录」里录入应用 `monitoring`，并开给平台自己的企业（系统租户）：选人、发通知都以它的身份。
+2. 运营中心「系统 → 应用管理」里录入应用 `monitoring`，并开给平台自己的企业（系统租户）：选人、发通知都以它的身份。
    应用 `message` 也要开给它。
 3. 在钉钉开放平台建一个企业内部应用，除了发消息的权限，再开通「根据手机号姓名获取成员信息的接口访问权限」。
 4. 「通知渠道」页下面的「通知机器人」里填它的凭据，再新建「个人」渠道，选人，点「发送测试」。

@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-
 import type { InstanceJobOut } from "./api";
 
 export function seconds(s: number): string {
@@ -25,26 +23,4 @@ export function clock(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   const hms = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   return d.toDateString() === new Date().toDateString() ? hms : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hms}`;
-}
-
-export function relative(iso: string, now: number): string {
-  const diff = (new Date(iso).getTime() - now) / 1000;
-  const abs = Math.abs(diff);
-  const text =
-    abs < 1 ? "" : abs < 60 ? `${Math.round(abs)} 秒` : abs < 3600 ? `${Math.round(abs / 60)} 分钟` : `${Math.round(abs / 3600)} 小时`;
-  if (!text) return diff > 0 ? "马上" : "刚刚";
-  return diff > 0 ? `约 ${text}后` : `${text}前`;
-}
-
-export function upcoming(iso: string, now: number): string {
-  return new Date(iso).getTime() - now < 1000 ? "马上" : relative(iso, now);
-}
-
-export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
 }

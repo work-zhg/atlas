@@ -47,7 +47,7 @@ class StatusIn(BaseModel):
 async def _load(kms: KmsDep, session: SessionDep, key_uuid: UUID) -> Key:
     key = await kms.keys(session).by_uuid(key_uuid)
     if key is None:
-        raise NotFound("KEY_NOT_FOUND", "没有这把密钥")
+        raise NotFound("KEY_NOT_FOUND", "密钥不存在")
     return key
 
 
@@ -119,10 +119,10 @@ async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
 async def create_key(
     body: KeyCreate, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, what="建密钥")
+    p.require(Level.WRITE, what="新建密钥")
     callers = {c: ops for c, ops in body.callers.items() if ops}
     if not callers:
-        raise Invalid("NO_CALLERS", "至少写一个调用方：不在密钥上的调用方来加解密，一律 403")
+        raise Invalid("NO_CALLERS", "请至少授权一个应用")
     now = utcnow()
     key = await kms.lifecycle(session).create(body.code, body.purpose, p.uid, now)
     added, _ = await GrantService(session).replace(key.key_uuid, callers, p.uid)
@@ -142,7 +142,7 @@ async def create_key(
 
 @router.get("/{key_uuid}")
 async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep) -> KeyDetailOut:
-    p.require(Level.READ, key_uuid, what="看这把密钥")
+    p.require(Level.READ, key_uuid, what="查看密钥")
     return await _detail(kms, session, p, await _load(kms, session, key_uuid))
 
 
@@ -150,7 +150,7 @@ async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep)
 async def patch_key(
     key_uuid: UUID, body: KeyPatch, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, key_uuid, what="改用途说明")
+    p.require(Level.WRITE, key_uuid, what="编辑密钥")
     old = (await _load(kms, session, key_uuid)).purpose
     key = await kms.lifecycle(session).set_purpose(key_uuid, body.purpose)
     AuditLog(session).record(
@@ -191,10 +191,10 @@ async def _set_status(
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(Level.OWNER, key_uuid, what="停用、恢复整把密钥")
+    p.require(Level.OWNER, key_uuid, what="启用、停用密钥")
     current = await _load(kms, session, key_uuid)
     if not enabled and body.confirm.strip() != current.code:
-        raise Invalid("CONFIRM_MISMATCH", "输入的编码和这把密钥对不上")
+        raise Invalid("CONFIRM_MISMATCH", "输入的编码与密钥编码不一致")
     key = await kms.lifecycle(session).set_key_status(key_uuid, enabled)
     AuditLog(session).record(
         admin_meta(request, kms, p),
@@ -229,7 +229,7 @@ async def put_callers(
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, key_uuid, what="改调用方")
+    p.require(Level.WRITE, key_uuid, what="修改授权应用")
     key = await _load(kms, session, key_uuid)
     added, removed = await GrantService(session).replace(key.key_uuid, body.callers, p.uid)
     audit = AuditLog(session)
@@ -265,7 +265,7 @@ async def _version_op(
     *,
     days: int | None = None,
 ) -> KeyDetailOut:
-    p.require(need, key_uuid, what="这个版本操作")
+    p.require(need, key_uuid, what="版本操作")
     now = utcnow()
     life = kms.lifecycle(session)
     if action is AuditAction.VERSION_DISABLE:
@@ -323,7 +323,7 @@ async def schedule_destroy(
     p.require(Level.OWNER, key_uuid, what="计划销毁")
     key = await _load(kms, session, key_uuid)
     if body.confirm.strip() != key.code:
-        raise Invalid("CONFIRM_MISMATCH", "输入的编码和这把密钥对不上")
+        raise Invalid("CONFIRM_MISMATCH", "输入的编码与密钥编码不一致")
     return await _version_op(
         key_uuid,
         n,
@@ -359,7 +359,7 @@ async def usage(
     session: SessionDep,
     days: int = Query(14, ge=1, le=90),
 ) -> UsageOut:
-    p.require(Level.READ, key_uuid, what="看用量")
+    p.require(Level.READ, key_uuid, what="查看用量")
     key = await _load(kms, session, key_uuid)
     audit = AuditLog(session)
     now = utcnow()

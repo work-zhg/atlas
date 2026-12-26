@@ -83,8 +83,7 @@ async def test_unrouted_goes_to_the_fixed_channel(world: World) -> None:
 
 async def test_silenced_ones_wait(world: World) -> None:
     await firing(world, route(await world.channel()))
-    (group,) = await world.m.alerts.groups()
-    uuids = [a.alert_uuid for a in group.alerts]
+    uuids = [a.alert_uuid for a in await world.m.alerts.current()]
     await world.m.alerts.silence(uuids, hours=2, reason="知道了", who="小李")
     assert await world.notify() == []
     world.clock.forward(hours=2)
@@ -125,9 +124,9 @@ async def test_failed_messages_are_tried_again(world: World) -> None:
     await world.notify()
     ((row,), _) = await world.m.notify.messages(search="", status=[], offset=0, limit=10)
     assert (row.status, row.attempts, row.error) == (MessageStatus.WAITING, 1, "连不上")
-    ((alert,),) = [g.alerts for g in await world.m.alerts.groups()]
+    (alert,) = await world.m.alerts.current()
     (told,) = (await world.m.notify.told([alert.alert_uuid]))[alert.alert_uuid]
-    assert told.status == MessageStatus.WAITING, "存下了，但还没发出去"
+    assert (told.status, told.error) == (MessageStatus.WAITING, "连不上"), "存下了，但还没发出去"
     channels = {c.name: c for c in await world.m.channels.all()}
     assert (channels["财务群"].failures, channels["财务群"].last_error) == (1, "连不上")
     for _ in range(20):

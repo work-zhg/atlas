@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>报表平台 — 原型</title>
-<!-- 报表平台第一期原型：数据集（分析库的一张表 + 字段语义 + 指标 + 权限）→ 图表（结构化查询 + 展示）→ 看板（布局 + 筛选器）。
+<!-- 报表平台第一期原型：数据集（数据源的一张表 + 字段语义 + 指标 + 权限）→ 图表（结构化查询 + 展示）→ 看板（布局 + 筛选器）。
      只读、不加工：抽取清洗在数据平台。右上角头像切换演示身份（李娜：报表管理员；王磊：普通成员）。数据在内存里，刷新复原。 -->
 <style>
 /* 视觉与用户中心、TeamFlow、模型平台原型一致（同一套浅色设计 token） */
@@ -635,7 +635,7 @@ pre.code.json { white-space: pre; font-size: 12px; background: #1e293b; }
 .mexpr .xn { color: #c2410c; }
 .mexpr { font-family: var(--font); font-size: 13px; }
 
-/* ===== 12-12 第四轮：分析库（按类型添加）、数据集列表搜索分页 ===== */
+/* ===== 12-12 第四轮：数据源（按类型添加）、数据集列表搜索分页 ===== */
 .lbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .dbb { display: inline-grid; place-items: center; min-width: 40px; height: 28px; padding: 0 7px; border-radius: 7px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; flex: none; color: #fff; }
@@ -661,6 +661,7 @@ pre.code.json { white-space: pre; font-size: 12px; background: #1e293b; }
 </style>
 </head>
 <body>
+<div style="position:relative;z-index:9999;padding:8px 16px;background:#fff7e6;border-bottom:1px solid #ffd591;color:#874d00;font:13px/1.6 -apple-system,'PingFang SC',sans-serif">列表页、菜单和叫法以 <a href="ops-console.html#/report/boards" style="color:#874d00;text-decoration:underline">运营界面原型 · 报表平台</a> 为准；看板编辑、图表编辑、指标表达式的交互仍看这里。</div>
 <div id="app"></div>
 <script>
 const ICONS = {
@@ -731,8 +732,8 @@ Object.assign(ICONS, {
 
 /* =====================================================================
  * 报表平台原型 · 演示数据（内存态，刷新复原）。「现在」= 2026-12-09 周三 15:30
- * 分析库里的表是谁建、谁写的，报表平台不知道；它只读。下面用伪随机生成表里的数据，
- * 原型里的「查询」在浏览器里按结构化查询聚合这些行，模拟分析库返回的结果。
+ * 数据源里的表是谁建、谁写的，报表平台不知道；它只读。下面用伪随机生成表里的数据，
+ * 原型里的「查询」在浏览器里按结构化查询聚合这些行，模拟数据源返回的结果。
  * ===================================================================== */
 Object.assign(ICONS, {
   board: '<rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/>',
@@ -828,7 +829,7 @@ const dWeekday = (i) => { const d = new Date(DAY0); d.setDate(d.getDate() + i); 
 const REGIONS = { 华东: ['上海', '江苏', '浙江'], 华南: ['广东', '福建'], 华北: ['北京', '天津'], 华中: ['湖北', '湖南'], 西南: ['四川', '重庆'], 西北: ['陕西', '甘肃'] };
 const REGION_W = { 华东: 1.6, 华南: 1.3, 华北: 1.05, 华中: 0.8, 西南: 0.72, 西北: 0.38 };
 const PROV_W = { 上海: 0.9, 江苏: 1.15, 浙江: 0.95, 广东: 1.2, 福建: 0.8, 北京: 1.1, 天津: 0.9, 湖北: 1.1, 湖南: 0.9, 四川: 1.2, 重庆: 0.8, 陕西: 1.2, 甘肃: 0.8 };
-const CHANNELS = { 直销: [0.36, 1.06], 经销: [0.30, 1.04], 电商: [0.22, 1.34], 门店: [0.12, 0.9] }; // [份额, 2026 相对 2025]
+const CHANNELS = { 直销: [0.36, 1.06], 经销: [0.30, 1.04], 电商: [0.22, 1.34], 门店: [0.12, 0.9] }; // [配额, 2026 相对 2025]
 const PLINES = { 工业泵: [18000, 0.32, 0.8], 阀门: [6500, 0.28, 1.2], 电机: [9800, 0.24, 1.0], 传感器: [2400, 0.41, 1.3], 配件: [800, 0.46, 1.6] }; // [客单价, 毛利率, 订单权重]
 const SEASON = [0.78, 0.58, 0.95, 1.0, 1.04, 1.1, 0.98, 0.96, 1.08, 1.05, 1.16, 1.32];
 
@@ -882,7 +883,7 @@ for (const m of MONTHS) for (const [dp, [hc, avg]] of Object.entries(DEPTS)) {
 }
 
 /* =====================================================================
- * 分析库 = 企业自己添加的数据库连接，按类型添加（PostgreSQL、Doris……）。报表平台不知道数据从哪来、谁写的。
+ * 数据源 = 企业自己添加的数据库连接，按类型添加（PostgreSQL、Doris……）。报表平台不知道数据从哪来、谁写的。
  * 密码经密钥管理加密保存，界面上不回显；只读：只发查询（PostgreSQL 还放在只读事务里）。
  * dws_sales_m：12-06 表被改过——删了 discount_amt、加了 coupon_amt（演示「字段已变」）
  * ===================================================================== */
@@ -895,7 +896,7 @@ const DB_TYPES = [
 ];
 const dbType = (t) => DB_TYPES.find((x) => x.t === t) || { t, n: t };
 const CONNS = [
-  { id: 'c1', name: '经营分析库', type: 'pg', host: 'analytics-pg.beichen.example', port: 5432, db: 'beichen', schema: 'publish', user: 'report_ro', ssl: 'require', version: 'PostgreSQL 16.4', readonly: true, timeout: 30, conc: 8, owner: 'lina', created: '2026-11-02', checked: '2026-12-09 15:28', desc: '经营类宽表、汇总表' },
+  { id: 'c1', name: '经营数据源', type: 'pg', host: 'analytics-pg.beichen.example', port: 5432, db: 'beichen', schema: 'publish', user: 'report_ro', ssl: 'require', version: 'PostgreSQL 16.4', readonly: true, timeout: 30, conc: 8, owner: 'lina', created: '2026-11-02', checked: '2026-12-09 15:28', desc: '经营类宽表、汇总表' },
   { id: 'c2', name: '生产数仓', type: 'doris', host: 'doris-fe.beichen.example', port: 9030, db: 'mfg_dw', user: 'bi_reader', version: 'Doris 3.0.6', readonly: true, timeout: 30, conc: 8, owner: 'zhang', created: '2026-11-15', checked: '2026-12-09 15:28', desc: '生产部的 Doris，按日汇总' },
 ];
 const connById = (id) => CONNS.find((c) => c.id === id);
@@ -1095,7 +1096,7 @@ const chartsOfDs = (dsId) => Object.values(CHARTS).filter((c) => c.ds === dsId);
 
 /* =====================================================================
  * 查询：结构化查询 → 生成 SQL（只读事务、行数上限、按查询共用缓存）
- * 原型里在浏览器聚合演示数据，代替分析库执行；SQL 只用来给人看。
+ * 原型里在浏览器聚合演示数据，代替数据源执行；SQL 只用来给人看。
  * ===================================================================== */
 const ROW_LIMIT_MAX = 5000;
 const fmtN = (n, d = 0) => Number(n).toLocaleString('zh-CN', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1285,7 +1286,7 @@ function accRow(n, a, r) {
 }
 function aggFinal(n, a) { switch (n.fn) { case 'SUM': return a.n ? a.s : null; case 'AVG': return a.n ? a.s / a.n : null; case 'MIN': return a.n ? a.min : null; case 'MAX': return a.n ? a.max : null; case 'COUNTD': return a.set.size; default: return a.n; } }
 function evalAgg(n, vals) { if (!n) return null; if (n.t === 'num') return n.v; if (n.t === 'agg') return vals.get(n); if (n.t === 'neg') { const v = evalAgg(n.e, vals); return v == null ? null : -v; } return arith(n.op, evalAgg(n.l, vals), evalAgg(n.r, vals)); }
-/** 数据集里在分析库找不到的字段（库里的表被改了） */
+/** 数据集里在数据源找不到的字段（库里的表被改了） */
 function missingCols(ds) { const t = tbl(ds.table); return ds.fields.filter((f) => !t.cols.some((c) => c[0] === f.c)).map((f) => f.c); }
 function newCols(ds) { const t = tbl(ds.table); return t.cols.filter((c) => !ds.fields.some((f) => f.c === c[0]) && !(ds.ignored || []).includes(c[0])); }
 /** 图表用到的字段 */
@@ -1384,7 +1385,7 @@ function execQuery(ds, q, ctx, opt) {
   return { rows: out, total, truncated, limit };
 }
 
-/* ---------- 生成的 SQL：按数据集所属分析库的类型出方言（PostgreSQL / Doris）；只给人看，原型不执行 ---------- */
+/* ---------- 生成的 SQL：按数据集所属数据源的类型出方言（PostgreSQL / Doris）；只给人看，原型不执行 ---------- */
 function sqlOf(ds, q, ctx) {
   const t = tbl(ds.table); const cn = connById(ds.conn) || {}; const doris = cn.type === 'doris';
   const params = []; const lit = (v) => { params.push(`'${String(v).replace(/'/g, "''")}'`); return doris ? '?' : `$${params.length}`; };
@@ -1397,7 +1398,7 @@ function sqlOf(ds, q, ctx) {
     ...q.metrics.map((id, i) => [`${mExpr(id)} AS m${i}`, metricOf(ds, id).label]),
   ];
   const w = (sel.reduce((a, x) => Math.max(a, x[0].length), 0) + 2);
-  const lines = [`-- 分析库「${cn.name}」（${dbType(cn.type).n}${doris ? '，MySQL 协议' : ''}）· 账号 ${cn.user} · ${doris ? '只发查询（Doris 没有只读事务，靠只读账号）' : '只读事务'} · 超时 ${cn.timeout || 30} 秒`, 'SELECT'];
+  const lines = [`-- 数据源「${cn.name}」（${dbType(cn.type).n}${doris ? '，MySQL 协议' : ''}）· 账号 ${cn.user} · ${doris ? '只发查询（Doris 没有只读事务，靠只读账号）' : '只读事务'} · 超时 ${cn.timeout || 30} 秒`, 'SELECT'];
   sel.forEach(([x, c], i) => lines.push(`  ${(x + (i < sel.length - 1 ? ',' : '')).padEnd(w)}-- ${c}`));
   lines.push(`FROM ${!doris && cn.schema ? `${cn.schema}.` : ''}${t.name}`);
   const day = ds.timeGrain === 'day'; const D = doris ? '' : 'DATE ';
@@ -1747,7 +1748,7 @@ const S = {
   zoom: 1, pnotes: false,
   edTab: 'data', mtab: 'data', dsTab: 'fields', dq: '', openTbl: { dws_sales_m: true },
   sim: 'ok',        // 演示：取数情况（ok / timeout / queue / down），概要设计 §8「取不到数时」
-  conn: null, tq: '', dsq: '', dsConn: '', dsVis: '', dsPage: 1, dspq: '',   // 分析库页选中的库、搜表；数据集列表的搜索、筛选、页码；编辑器里搜数据集
+  conn: null, tq: '', dsq: '', dsConn: '', dsVis: '', dsPage: 1, dspq: '',   // 数据源页选中的库、搜表；数据集列表的搜索、筛选、页码；编辑器里搜数据集
 };
 DASHBOARDS.forEach((d) => d.filters.forEach((f) => { f.def = JSON.parse(JSON.stringify(f.val)); }));
 const me = () => USERS[S.user];
@@ -1868,18 +1869,18 @@ function cardHtml(c, d, x, ei) {
     ${editing ? `<span class="szb">${x.w} / 12 栏 × 高 ${x.h}</span><span class="rz" data-rz="${ei}" title="拖动调大小"></span>` : ''}</div>`;
 }
 
-/** 图表区出不了图时的说明（没权限 / 字段已变 / 指标被删 / 超时 / 排队 / 分析库连不上） */
+/** 图表区出不了图时的说明（没权限 / 字段已变 / 指标被删 / 超时 / 排队 / 数据源连不上） */
 function errHtml(res, ds, c, small) {
   if (res.err === 'forbidden') return `<div class="viz-msg lock">${ic('lock')}<span>没有数据集<b>「${esc(ds.name)}」</b>的查看权限</span>${small ? '' : `<span class="xs">谁能看由用户中心的数据权限决定，可以找负责人 ${PEOPLE[ds.owner]} 申请</span>`}</div>`;
   if (res.err === 'drift') {
     const names = res.missing.map((m) => `「${fieldOf(ds, m)?.label || m}」`).join('');
-    return `<div class="viz-msg drift">${ic('warn')}<span><b>字段已变</b>：${esc(names)}在分析库里找不到了</span>${small ? '' : isAdmin() ? `<a class="btn sm" href="#/ds/${ds.id}">去数据集处理</a>` : '<span class="xs">已通知数据集负责人</span>'}</div>`;
+    return `<div class="viz-msg drift">${ic('warn')}<span><b>字段已变</b>：${esc(names)}在数据源里找不到了</span>${small ? '' : isAdmin() ? `<a class="btn sm" href="#/ds/${ds.id}">去数据集处理</a>` : '<span class="xs">已通知数据集负责人</span>'}</div>`;
   }
   if (res.err === 'lost') return `<div class="viz-msg drift">${ic('warn')}<span><b>用到的指标或字段已从数据集删除</b></span>${small ? '' : '<span class="xs">编辑这张图，换一个指标</span>'}</div>`;
   if (res.err === 'empty') return `<div class="viz-msg">${ic('sliders')}<span>还没选字段</span></div>`;
   if (res.err === 'timeout') return `<div class="viz-msg">${ic('clock')}<span><b>数据太多，加个筛选再试</b></span>${small ? '' : '<span class="xs">一次查询最多 30 秒，超了就停；缩小时间范围或加个维度筛选</span>'}</div>`;
   if (res.err === 'queue') return `<div class="viz-msg"><span class="spin"></span><span><b>排队中</b></span>${small ? '' : '<span class="xs">企业里同时在查的数量满了，前面的查完就轮到这张图</span>'}</div>`;
-  if (res.err === 'down') return `<div class="viz-msg">${ic('warn')}<span><b>数据暂时取不到</b></span>${small ? '' : `<span class="xs">分析库「${esc((connById(ds.conn) || {}).name || '')}」连不上，稍后点「刷新」再试；看板其他部分照常能用</span>`}</div>`;
+  if (res.err === 'down') return `<div class="viz-msg">${ic('warn')}<span><b>数据暂时取不到</b></span>${small ? '' : `<span class="xs">数据源「${esc((connById(ds.conn) || {}).name || '')}」连不上，稍后点「刷新」再试；看板其他部分照常能用</span>`}</div>`;
   return '';
 }
 
@@ -2081,9 +2082,9 @@ function dsDetailPage(ds) {
   const t = tbl(ds.table);
   const affectedM = ds.metrics.filter((m) => metricCols(ds, m.id).some((c) => miss.includes(c)));
   const affectedC = chartsOfDs(ds.id).filter((c) => chartCols(ds, c.q).some((x) => miss.includes(x)));
-  const banner = miss.length ? `<div class="banner warn" style="margin-bottom:14px">${ic('warn')}<div><b>分析库里的表变了</b>（${t.changed} 发现的）：${miss.map((c) => `「${esc(fieldOf(ds, c).label)}」<code>${c}</code>`).join('')}找不到了，影响 ${affectedM.length} 个指标、${affectedC.length} 张图表。${add.length ? `另外新增了 ${add.map((c) => `<code>${c[0]}</code>`).join('')}。` : ''}
+  const banner = miss.length ? `<div class="banner warn" style="margin-bottom:14px">${ic('warn')}<div><b>数据源里的表变了</b>（${t.changed} 发现的）：${miss.map((c) => `「${esc(fieldOf(ds, c).label)}」<code>${c}</code>`).join('')}找不到了，影响 ${affectedM.length} 个指标、${affectedC.length} 张图表。${add.length ? `另外新增了 ${add.map((c) => `<code>${c[0]}</code>`).join('')}。` : ''}
       <div style="margin-top:6px">${adm ? '在下面「字段」里处理：恢复不了就删掉这个字段（连同用到它的指标），受影响的图表会一直显示「字段已变」，由图表的主人改掉。' : '报表管理员会处理。'}</div></div></div>`
-    : add.length ? `<div class="banner info" style="margin-bottom:14px">${ic('info')}<div>分析库的表里有 ${add.length} 个新字段还没加进数据集：${add.map((c) => `<code>${c[0]}</code> ${esc(c[2])}`).join('、')}${adm ? '。在「字段」里加入或忽略。' : ''}</div></div>` : '';
+    : add.length ? `<div class="banner info" style="margin-bottom:14px">${ic('info')}<div>数据源的表里有 ${add.length} 个新字段还没加进数据集：${add.map((c) => `<code>${c[0]}</code> ${esc(c[2])}`).join('、')}${adm ? '。在「字段」里加入或忽略。' : ''}</div></div>` : '';
   const tabs = [['fields', '字段'], ['metrics', '指标'], ['preview', '数据预览'], ['perm', '谁能看'], ['usage', `使用情况 · ${chartsOfDs(ds.id).length}`]];
   let body = '';
   if (S.dsTab === 'fields') {
@@ -2106,7 +2107,7 @@ function dsDetailPage(ds) {
         <div class="mexpr">${xHighlight(exprShow(ds, m.expr), ds, -1).trim()}</div>${m.desc ? `<div class="xs muted">${esc(m.desc)}</div>` : ''}</div>`; }).join('')}</div>`;
   } else if (S.dsTab === 'preview') {
     const cols = t.cols.map((c) => c[0]);
-    body = read ? `<div class="help" style="margin-bottom:8px">分析库里的前 20 行（只读）。列名用数据集的显示名，数据集里没有的列标灰。</div>
+    body = read ? `<div class="help" style="margin-bottom:8px">数据源里的前 20 行（只读）。列名用数据集的显示名，数据集里没有的列标灰。</div>
       <div class="vt-wrap" style="max-height:520px"><table class="vt"><thead><tr>${cols.map((c) => { const f = fieldOf(ds, c); return `<th class="${f ? '' : 'faint'}">${esc(f ? f.label : c)}</th>`; }).join('')}</tr></thead><tbody>
       ${(t.data || []).slice(0, 20).map((r) => `<tr>${cols.map((c) => { let v = r[c]; if (c === ds.timeField) v = ds.timeGrain === 'day' ? dFull(v) : `${mLabel(v)}-01`; return `<td class="${typeof v === 'number' ? 'num' : ''}">${esc(typeof v === 'number' ? fmtN(v, Number.isInteger(v) ? 0 : 3) : v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
       : `<div class="card"><div class="empty"><div class="ill">${ic('lock')}</div><h3>你没有这个数据集的查看权限</h3><p class="sm">能看到字段和指标的定义，看不到数据。谁能看由用户中心的数据权限决定，找负责人 ${PEOPLE[ds.owner]} 申请。</p></div></div>`;
@@ -2128,7 +2129,7 @@ function dsDetailPage(ds) {
     <div class="crumb"><a href="#/ds">数据集</a> ${ic('right')} ${esc(ds.name)}</div>
     <div class="dsh"><span class="dsic ${ds.vis === 'private' ? 'priv' : ''}">${ic(ds.vis === 'private' ? 'lock' : 'dataset')}</span>
       <div class="grow"><h1 class="row">${esc(ds.name)} ${visTag(ds)} ${dsStatus(ds)}</h1><div class="page-sub">${esc(ds.desc)}</div>
-        <div class="xs muted" style="margin-top:6px">来源：分析库 ${isAdmin() ? `<a data-act="goConn" data-id="${ds.conn}">${esc(connById(ds.conn).name)}</a>` : esc(connById(ds.conn).name)}（${dbType(connById(ds.conn).type).n}）· 表 <code>${ds.table}</code> · 负责人 ${PEOPLE[ds.owner]} · 更新于 ${ds.updated}</div></div>
+        <div class="xs muted" style="margin-top:6px">来源：数据源 ${isAdmin() ? `<a data-act="goConn" data-id="${ds.conn}">${esc(connById(ds.conn).name)}</a>` : esc(connById(ds.conn).name)}（${dbType(connById(ds.conn).type).n}）· 表 <code>${ds.table}</code> · 负责人 ${PEOPLE[ds.owner]} · 更新于 ${ds.updated}</div></div>
       ${read ? `<a class="btn" href="#/chart/new/_/${ds.id}">${ic('plus')}用它出图</a>` : ''}
       ${adm ? `<button class="ibtn" data-act="toast" data-msg="原型：删除前检查有没有图表在用，有就不让删">${ic('more')}</button>` : ''}</div>
     ${banner}
@@ -2140,7 +2141,7 @@ function siderDs(r) {
   const it = (h, icn, t, on) => `<a class="snav ${on ? 'on' : ''}" href="${h}">${ic(icn)}<span>${t}</span></a>`;
   return `<aside class="sider"><div class="sider-top">
       ${it('#/ds', 'dataset', '数据集', r.p === 'ds')}
-      ${isAdmin() ? it('#/tables', 'db', '分析库', r.p === 'tables') : ''}
+      ${isAdmin() ? it('#/tables', 'db', '数据源', r.p === 'tables') : ''}
     </div></aside>`;
 }
 const dbBadge = (t, sm) => `<span class="dbb ${t} ${sm ? 'sm' : ''}">${({ pg: 'PG', doris: 'Doris', starrocks: 'SR', mysql: 'My', clickhouse: 'CH' })[t] || t}</span>`;
@@ -2151,14 +2152,14 @@ function dsListPage() {
   const pages = Math.max(1, Math.ceil(list.length / DS_PAGE)); const pg = Math.min(S.dsPage || 1, pages);
   const rows = list.slice((pg - 1) * DS_PAGE, pg * DS_PAGE);
   return `<div class="page">
-    <div class="page-head"><div class="grow"><h1>数据集</h1><div class="page-sub">数据集 = 分析库里的一张表 + 字段的显示名 + 指标口径 + 谁能看。图表只能从数据集取数，不写 SQL、不跨表关联。</div></div>
+    <div class="page-head"><div class="grow"><h1>数据集</h1><div class="page-sub">数据集 = 数据源里的一张表 + 字段的显示名 + 指标口径 + 谁能看。图表只能从数据集取数，不写 SQL、不跨表关联。</div></div>
       ${isAdmin() ? `<button class="btn primary" data-act="newDs">${ic('plus')}新建数据集</button>` : ''}</div>
     <div class="lbar">
       <div class="search" style="width:300px">${ic('search')}<input class="input sm" data-bind="dsq" placeholder="搜名称、表名、说明" value="${esc(S.dsq || '')}"></div>
-      <select class="select sm" style="width:190px" data-act="dsFilter" data-k="dsConn"><option value="">全部分析库</option>${CONNS.map((c) => `<option value="${c.id}" ${fc === c.id ? 'selected' : ''}>${esc(c.name)}（${dbType(c.type).n}）</option>`).join('')}</select>
+      <select class="select sm" style="width:190px" data-act="dsFilter" data-k="dsConn"><option value="">全部数据源</option>${CONNS.map((c) => `<option value="${c.id}" ${fc === c.id ? 'selected' : ''}>${esc(c.name)}（${dbType(c.type).n}）</option>`).join('')}</select>
       <select class="select sm" style="width:140px" data-act="dsFilter" data-k="dsVis"><option value="">谁能看：全部</option><option value="public" ${fv === 'public' ? 'selected' : ''}>公开</option><option value="private" ${fv === 'private' ? 'selected' : ''}>私有</option><option value="mine" ${fv === 'mine' ? 'selected' : ''}>我负责的</option></select>
       <span class="sp"></span><span class="xs muted">共 ${list.length} 个</span></div>
-    <table class="table"><thead><tr><th>名称</th><th>分析库</th><th>来源表</th><th>字段 / 指标</th><th>谁能看</th><th>负责人</th><th>图表</th><th>状态</th><th>更新于</th></tr></thead><tbody>
+    <table class="table"><thead><tr><th>名称</th><th>数据源</th><th>来源表</th><th>字段 / 指标</th><th>谁能看</th><th>负责人</th><th>图表</th><th>状态</th><th>更新于</th></tr></thead><tbody>
     ${rows.map((d) => { const cn = connById(d.conn); return `<tr class="click" data-go="#/ds/${d.id}"><td><div class="row"><span class="dsic ${d.vis === 'private' ? 'priv' : ''}" style="width:32px;height:32px;border-radius:9px">${ic(d.vis === 'private' ? 'lock' : 'dataset')}</span><div><b>${esc(d.name)}</b><div class="xs muted ellipsis" style="max-width:260px">${esc(d.desc)}</div></div></div></td>
       <td><span class="row" style="gap:6px;white-space:nowrap">${dbBadge(cn.type, true)}${esc(cn.name)}</span></td><td class="mono">${esc(d.table)}</td><td>${d.fields.filter((f) => !f.hidden).length} / ${d.metrics.filter((m) => !m.hidden).length}</td>
       <td>${visTag(d)}${canRead(d) ? '' : '<div class="xs muted" style="margin-top:3px">你没有权限</div>'}</td><td>${PEOPLE[d.owner]}</td><td>${chartsOfDs(d.id).length}</td><td>${dsStatus(d)}</td><td class="xs muted">${d.updated}</td></tr>`; }).join('')}
@@ -2168,17 +2169,17 @@ function dsListPage() {
 }
 
 /* =====================================================================
- * 分析库（报表管理员）：企业自己添加的数据库连接，按类型添加；下面看选中的那个库里的表
+ * 数据源（报表管理员）：企业自己添加的数据库连接，按类型添加；下面看选中的那个库里的表
  * ===================================================================== */
 function connStatus() {
   if (S.sim === 'down') return '<span class="ddot bad"></span><span class="sm" style="color:var(--danger)">连不上</span>';
   return '<span class="ddot on"></span><span class="sm" style="color:var(--success)">连接正常</span>';
 }
 function tablesPage() {
-  if (!isAdmin()) return `<div class="page"><div class="card"><div class="empty"><div class="ill">${ic('lock')}</div><h3>只有报表管理员能看分析库</h3></div></div></div>`;
-  const head = `<div class="page-head"><div class="grow"><h1>分析库</h1><div class="page-sub">图表从这里的库取数。按类型添加（PostgreSQL、Doris……）；报表平台只读：只发查询，不建表、不改数据。</div></div>
-      <button class="btn primary" data-act="connModal">${ic('plus')}添加分析库</button></div>`;
-  if (!CONNS.length) return `<div class="page">${head}<div class="card"><div class="empty"><div class="ill">${ic('db')}</div><h3>还没有分析库</h3><p class="sm">先添加一个分析库，再从它的表建数据集、出图</p><button class="btn primary" style="margin-top:14px" data-act="connModal">${ic('plus')}添加分析库</button></div></div></div>`;
+  if (!isAdmin()) return `<div class="page"><div class="card"><div class="empty"><div class="ill">${ic('lock')}</div><h3>只有报表管理员能看数据源</h3></div></div></div>`;
+  const head = `<div class="page-head"><div class="grow"><h1>数据源</h1><div class="page-sub">图表从这里的库取数。按类型添加（PostgreSQL、Doris……）；报表平台只读：只发查询，不建表、不改数据。</div></div>
+      <button class="btn primary" data-act="connModal">${ic('plus')}添加数据源</button></div>`;
+  if (!CONNS.length) return `<div class="page">${head}<div class="card"><div class="empty"><div class="ill">${ic('db')}</div><h3>还没有数据源</h3><p class="sm">先添加一个数据源，再从它的表建数据集、出图</p><button class="btn primary" style="margin-top:14px" data-act="connModal">${ic('plus')}添加数据源</button></div></div></div>`;
   const cur = connById(S.conn) || CONNS[0];
   const cards = CONNS.map((cn) => { const tbs = TABLES.filter((t) => t.conn === cn.id); const dss = DATASETS.filter((d) => d.conn === cn.id);
     return `<div class="conn ${cn.id === cur.id ? 'on' : ''}" data-act="pickConn" data-id="${cn.id}">
@@ -2206,9 +2207,9 @@ function tablesPage() {
     </tbody></table></div>`;
 }
 
-/* ---------- 添加 / 编辑分析库：先选类型，再填连接信息；测试通过才能保存 ---------- */
+/* ---------- 添加 / 编辑数据源：先选类型，再填连接信息；测试通过才能保存 ---------- */
 function connModalHtml(m) {
-  if (m.step === 1) return shell('添加分析库', `<div class="help" style="margin:0 0 12px">选数据库的类型。报表平台按类型生成查询的写法。</div>
+  if (m.step === 1) return shell('添加数据源', `<div class="help" style="margin:0 0 12px">选数据库的类型。报表平台按类型生成查询的写法。</div>
     <div class="dbtypes">${DB_TYPES.map((t) => `<div class="dbt ${t.on ? '' : 'dis'} ${m.dbtype === t.t ? 'on' : ''}" ${t.on ? `data-act="mset" data-k="type" data-v="${t.t}"` : ''}>${dbBadge(t.t)}<div><b>${t.n}</b><div class="xs muted">${t.d}</div></div></div>`).join('')}</div>`,
     `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="connStep" data-d="1" ${m.dbtype ? '' : 'disabled'}>下一步</button>`, 'wide');
   const T = dbType(m.dbtype); const doris = m.dbtype === 'doris';
@@ -2216,9 +2217,9 @@ function connModalHtml(m) {
   const t = m.test;
   const res = !t ? '' : t.ok ? `<div class="banner ${t.warn ? 'warn' : 'info'}" style="margin-top:12px">${ic(t.warn ? 'warn' : 'check')}<div><b>连上了</b> · ${esc(t.version)} · 能读 ${t.tables} 张表${t.warn ? `<div style="margin-top:4px">${esc(t.warn)}</div>` : ' · 账号是只读的'}</div></div>`
     : `<div class="banner err" style="margin-top:12px">${ic('alert')}<div><b>${esc(t.title)}</b><div style="margin-top:2px">${esc(t.msg)}</div></div></div>`;
-  return shell(m.edit ? `编辑分析库「${esc(connById(m.edit).name)}」` : `添加分析库 · ${T.n}`, `
+  return shell(m.edit ? `编辑数据源「${esc(connById(m.edit).name)}」` : `添加数据源 · ${T.n}`, `
     <div class="row" style="gap:10px;margin-bottom:6px">${dbBadge(m.dbtype)}<span class="sm muted">${esc(T.d)}</span>${m.edit ? '' : '<span class="sp"></span><a class="sm" data-act="connStep" data-d="-1">换类型</a>'}</div>
-    ${f('name', '名称', '比如：经营分析库')}
+    ${f('name', '名称', '比如：经营数据源')}
     ${f('host', doris ? 'FE 地址' : '主机', doris ? 'doris-fe.example.com' : 'pg.example.com')}
     ${f('port', doris ? '查询端口' : '端口', String(T.port), 'style="width:120px"')}
     ${f('db', '数据库', doris ? '比如：mfg_dw' : '比如：analytics')}
@@ -2802,7 +2803,7 @@ function modal() {
   if (m.type === 'dropField') {
     const ds = dsById(m.ds); const f = fieldOf(ds, m.c);
     const ms = ds.metrics.filter((x) => metricCols(ds, x.id).includes(m.c)); const cs = chartsOfDs(ds.id).filter((c) => chartCols(ds, c.q).includes(m.c));
-    return shell(`删掉字段「${esc(f.label)}」`, `<p>分析库里已经没有 <code>${m.c}</code>。删掉后：</p><ul style="margin:8px 0;padding-left:20px;line-height:1.9">
+    return shell(`删掉字段「${esc(f.label)}」`, `<p>数据源里已经没有 <code>${m.c}</code>。删掉后：</p><ul style="margin:8px 0;padding-left:20px;line-height:1.9">
       <li>指标 ${ms.map((x) => `「${esc(x.label)}」`).join('') || '—'}一起删掉</li>
       <li>${cs.length} 张图表会显示「用到的指标已删除」，由图表的主人改：${cs.map((c) => `「${esc(c.title)}」（${esc(dashById(c.dash).name)} · ${PEOPLE[dashById(c.dash).owner]}）`).join('、')}</li></ul>
       <div class="help">如果只是库里改了名，先等它恢复，或请管理这个库的人改回来；报表平台不自动改图表。</div>`,
@@ -2810,15 +2811,15 @@ function modal() {
   }
   if (m.type === 'metric') return metricModalHtml(m);
   if (m.type === 'conn') return connModalHtml(m);
-  if (m.type === 'delConn') { const cn = connById(m.id); return shell(`删除分析库「${esc(cn.name)}」`, `<p>只删除报表平台里的这条连接和保存的密码，不动库里的数据。</p>`, `<button class="btn" data-act="closeModal">取消</button><button class="btn danger solid" data-act="doDelConn">删除</button>`); }
+  if (m.type === 'delConn') { const cn = connById(m.id); return shell(`删除数据源「${esc(cn.name)}」`, `<p>只删除报表平台里的这条连接和保存的密码，不动库里的数据。</p>`, `<button class="btn" data-act="closeModal">取消</button><button class="btn danger solid" data-act="doDelConn">删除</button>`); }
   if (m.type === 'newDs') {
     const steps = `<div class="wiz-steps">${[1, 2, 3].map((i) => `<span class="${m.step >= i ? 'on' : ''}"></span>`).join('')}</div>`;
     let body = '', foot = '';
     if (m.step === 1) {
-      if (!CONNS.length) return shell('新建数据集', steps + `<div class="empty" style="padding:24px 0"><div class="ill">${ic('db')}</div><h3>还没有分析库</h3><p class="sm">数据集是分析库里的一张表，先添加一个分析库</p></div>`, `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="goAddConn">${ic('plus')}添加分析库</button>`, 'wide');
+      if (!CONNS.length) return shell('新建数据集', steps + `<div class="empty" style="padding:24px 0"><div class="ill">${ic('db')}</div><h3>还没有数据源</h3><p class="sm">数据集是数据源里的一张表，先添加一个数据源</p></div>`, `<button class="btn" data-act="closeModal">取消</button><button class="btn primary" data-act="goAddConn">${ic('plus')}添加数据源</button>`, 'wide');
       const cn = connById(m.conn) || CONNS[0]; const tq = (m.tq || '').trim();
       const tbs = TABLES.filter((t) => t.conn === cn.id && (!tq || t.name.includes(tq) || t.comment.includes(tq)));
-      body = `<div class="help" style="margin:0 0 10px">先选分析库，再选一张表。一个数据集只对应一张表；需要几张表关联的，先在库里做成宽表。</div>
+      body = `<div class="help" style="margin:0 0 10px">先选数据源，再选一张表。一个数据集只对应一张表；需要几张表关联的，先在库里做成宽表。</div>
         <div class="row" style="gap:8px;margin-bottom:10px"><select class="select sm" style="width:240px" data-act="mset" data-k="conn">${CONNS.map((c) => `<option value="${c.id}" ${c.id === cn.id ? 'selected' : ''}>${esc(c.name)}（${dbType(c.type).n}）</option>`).join('')}</select>
           <div class="search grow">${ic('search')}<input class="input sm" data-bind="m.tq" placeholder="搜表名、注释" value="${esc(m.tq || '')}"></div></div>
         <div class="tpicks">` + tbs.map((t) => { const used = DATASETS.filter((x) => x.table === t.name); return `<div class="tpick ${m.table === t.name ? 'on' : ''}" data-act="mset" data-k="table" data-v="${t.name}">${ic('table')}<div class="grow"><b class="mono">${t.name}</b><span class="muted sm" style="margin-left:8px">${esc(t.comment)}</span><div class="xs muted" style="margin-top:2px">${t.cols.length} 个字段 · 约 ${fmtN(t.rows)} 行${used.length ? ` · 已有数据集：${used.map((x) => esc(x.name)).join('、')}` : ''}</div></div></div>`; }).join('') + (tbs.length ? '' : '<div class="muted sm" style="padding:16px">没有找到表</div>') + '</div>';
@@ -2874,7 +2875,7 @@ function notesPanel(r) {
     ]);
     const common = [
       ['查询与缓存', ['每张图一条查询；同一条查询 5 分钟内所有人共用结果（没有行级权限，所以能共用）', '「刷新」= 跳过缓存重查。不显示「数据更新时间」：报表平台不知道库里的数据什么时候更新']],
-      ['取不到数时', ['每张图各自说明原因，看板其他部分照常能用', '右下「模拟取数」切换：超时、排队（每个分析库同时查询数有上限）、分析库连不上；没权限、字段已变看「人力成本月报」「每月折扣金额」']],
+      ['取不到数时', ['每张图各自说明原因，看板其他部分照常能用', '右下「模拟取数」切换：超时、排队（每个数据源同时查询数有上限）、数据源连不上；没权限、字段已变看「人力成本月报」「每月折扣金额」']],
       ['卡片', ['和 Atlas 对话里的图表卡片是同一个组件：放大、查看数据、导出', '指标卡、表格不是图，但同样能查看数据和 SQL']],
       ['看别人的看板', ['没有编辑权时「编辑」换成「复制一份」，复制到自己名下再改']],
     ];
@@ -2886,7 +2887,7 @@ function notesPanel(r) {
     if (d.status === 'draft') return N(`看板 · ${esc(d.name)}（草稿）`, [['草稿', ['只有主人看得到，左侧列表里标「草稿」', '在「编辑」里打开「发布」，企业里所有人就能打开']], ...common]);
     return N(`看板 · ${esc(d.name)}`, common);
   }
-  if (r.p === 'tables') return N('分析库', [
+  if (r.p === 'tables') return N('数据源', [
     ['是什么', ['企业自己添加的数据库连接，按类型添加：PostgreSQL、Doris；StarRocks、MySQL、ClickHouse 后续', '报表平台不知道数据从哪来、谁写的；按类型生成查询的写法（看「生产日报」的 SQL 是 Doris 写法）']],
     ['添加', ['先选类型，再填地址、库、账号；测试连接通过才能保存', '密码经密钥管理加密保存，不回显；改了连接信息要重新测试']],
     ['挡住的风险', ['地址是平台自己的网络（集群服务、节点、本机、云平台内部地址）直接拒绝，比如填 *.svc.cluster.local 试试', '账号能写数据时提醒换只读账号；PostgreSQL 查询放在只读事务里，Doris 没有只读事务，只发查询', '每个库单独设查询超时、同时查询上限：连业务库时设小一点，最好连只读副本']],
@@ -2901,7 +2902,7 @@ function notesPanel(r) {
   ]);
   return N('数据集列表', [
     ['和图表的关系', ['图表只能从数据集取数；数据集是报表平台里唯一管权限、管口径的地方']],
-    ['数据集多了怎么找', ['左边菜单不再列全部数据集；在这里按名称、表名搜，按分析库、谁能看筛，分页', '图表编辑器里换数据集也是能搜的选择器，按分析库分组']],
+    ['数据集多了怎么找', ['左边菜单不再列全部数据集；在这里按名称、表名搜，按数据源、谁能看筛，分页', '图表编辑器里换数据集也是能搜的选择器，按数据源分组']],
     ['谁能看到列表', ['所有人都看得到有哪些数据集和它的定义（方便申请权限）；私有的没权限就看不到数据']],
     ['只有管理员能建', ['普通成员只能用现成的数据集出图']],
   ]);
@@ -2920,12 +2921,12 @@ function aboutPage() {
   const box = (x, y, w, h, cls, t, s) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" class="${cls}"/><text x="${x + w / 2}" y="${y + (s ? h / 2 - 3 : h / 2 + 5)}" class="t">${t}</text>${s ? `<text x="${x + w / 2}" y="${y + h / 2 + 15}" class="s">${s}</text>` : ''}`;
   return `<div class="page doc" style="max-width:1000px">
     <h1>报表平台 · 方案说明（原型配套）</h1>
-    <p class="muted" style="margin:6px 0 18px">报表平台只从企业添加的分析库里读数、出图，不知道数据是谁写进去的。方案正文见 <a href="../design/report-design.html">报表平台概要设计</a>。</p>
+    <p class="muted" style="margin:6px 0 18px">报表平台只从企业添加的数据源里读数、出图，不知道数据是谁写进去的。方案正文见 <a href="../design/report-design.html">报表平台概要设计</a>。</p>
     <h2>边界</h2>
     <svg class="diagram" viewBox="0 0 960 190">
       <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#94a3b8"/></marker></defs>
       ${box(6, 30, 230, 90, 'b-gray', '谁往库里写数据', '数据平台、数仓、业务系统……')}
-      ${box(300, 30, 300, 90, 'b-ok', '分析库（企业添加）', 'PostgreSQL · Doris · 以后更多类型')}
+      ${box(300, 30, 300, 90, 'b-ok', '数据源（企业添加）', 'PostgreSQL · Doris · 以后更多类型')}
       ${box(664, 30, 290, 90, 'b-pri', '报表平台', '数据集 · 图表 · 看板（只读）')}
       <path class="ln" d="M236 75H298" marker-end="url(#ah)"/><path class="ln" d="M664 75H602" marker-end="url(#ah)"/>
       <text x="633" y="66" class="s">只读</text>
@@ -2934,24 +2935,24 @@ function aboutPage() {
       <text x="809" y="148" class="lbl">按类型生成查询写法</text>
     </svg>
     <table class="table" style="margin-top:12px"><thead><tr><th></th><th>报表平台做</th><th>报表平台不做</th></tr></thead><tbody>
-      <tr><td>数据</td><td>连企业添加的分析库，只读取数</td><td>同步、导入文件、调接口、调度——谁往库里写数据，报表平台不知道也不管</td></tr>
+      <tr><td>数据</td><td>连企业添加的数据源，只读取数</td><td>同步、导入文件、调接口、调度——谁往库里写数据，报表平台不知道也不管</td></tr>
       <tr><td>加工</td><td>选维度、指标，平台生成聚合查询</td><td>写 SQL、跨表关联、清洗、宽表、汇总表、计算列（在库里做好）</td></tr>
       <tr><td>口径</td><td>数据集里的指标：名称 + 数据类型 + 函数 + 字段的表达式（SUM、AVG、COUNT…，可以相除）</td><td>带条件、跨表、清洗类的口径：在库里算成一列</td></tr>
-      <tr><td>权限</td><td>数据集公开 / 私有（用户中心数据权限）；分析库只有报表管理员能看、能改</td><td>行级权限（第一期不做）</td></tr>
+      <tr><td>权限</td><td>数据集公开 / 私有（用户中心数据权限）；数据源只有报表管理员能看、能改</td><td>行级权限（第一期不做）</td></tr>
     </tbody></table>
     <h2 style="margin-top:22px">五个对象</h2>
     <table class="table"><thead><tr><th>对象</th><th>是什么</th><th style="width:110px">谁建</th><th>权限</th></tr></thead><tbody>
-      <tr><td>分析库</td><td>企业添加的数据库连接（类型、地址、库、只读账号、取数限制）</td><td>报表管理员</td><td>只有报表管理员能看、能改；密码不回显</td></tr>
-      <tr><td>数据集</td><td>分析库的一张表 + 字段语义 + 指标；图表只能从数据集取数</td><td>报表管理员</td><td>公开 / 私有；私有的按用户中心数据编码 <code>report.dataset.*</code> 授权</td></tr>
+      <tr><td>数据源</td><td>企业添加的数据库连接（类型、地址、库、只读账号、取数限制）</td><td>报表管理员</td><td>只有报表管理员能看、能改；密码不回显</td></tr>
+      <tr><td>数据集</td><td>数据源的一张表 + 字段语义 + 指标；图表只能从数据集取数</td><td>报表管理员</td><td>公开 / 私有；私有的按用户中心数据编码 <code>report.dataset.*</code> 授权</td></tr>
       <tr><td>图表</td><td>结构化查询（数据集、维度、指标、筛选、排序、条数）+ 显示（类型、选项、指标在这张图里的显示名和格式）；归一个看板</td><td>看板的主人</td><td>不单独授权：按看的人的数据集权限出数</td></tr>
       <tr><td>看板</td><td>一组图表 + 一排筛选器 + 布局（12 栏、宽高）+ 样式（画布、卡片、标题）</td><td>任何成员</td><td>草稿只有主人看得到；发布后企业内可见；主人和报表管理员能改</td></tr>
       <tr><td>筛选器</td><td>看板上的一个维度或时间；默认按字段编码关联各图，可以逐张改字段或不关联；有单选 / 多选、可选项、默认值</td><td>看板的主人</td><td>—</td></tr>
     </tbody></table>
     <h2 style="margin-top:22px">取数</h2>
-    <ul><li>图表存的是结构化定义，查询时平台按数据集所属分析库的类型生成 SQL：PostgreSQL、Doris 各一套写法，加新类型就加一套。</li>
-      <li>用分析库里填的只读账号连；PostgreSQL 放在只读事务里，Doris 只发查询；筛选值作为参数传入；每个库自己的查询超时（默认 30 秒），最多 5000 行（多取一行判断是否超限，超了在图上提示）。</li>
-      <li>每个分析库同时在查的数量有上限（在分析库里设），超了排队，保护企业自己的库。</li>
-      <li>取不到数时图上说清原因：没有数据权限（找谁申请）、字段已变、这个范围里没有数据、数据太多（超时）、哪个分析库连不上。</li>
+    <ul><li>图表存的是结构化定义，查询时平台按数据集所属数据源的类型生成 SQL：PostgreSQL、Doris 各一套写法，加新类型就加一套。</li>
+      <li>用数据源里填的只读账号连；PostgreSQL 放在只读事务里，Doris 只发查询；筛选值作为参数传入；每个库自己的查询超时（默认 30 秒），最多 5000 行（多取一行判断是否超限，超了在图上提示）。</li>
+      <li>每个数据源同时在查的数量有上限（在数据源里设），超了排队，保护企业自己的库。</li>
+      <li>取不到数时图上说清原因：没有数据权限（找谁申请）、字段已变、这个范围里没有数据、数据太多（超时）、哪个数据源连不上。</li>
       <li>同一条查询（数据集 + 定义 + 筛选）5 分钟内所有人共用结果；因为没有行级权限，能看这个数据集的人看到的数一样。「刷新」跳过缓存。</li>
       <li>查询前按缓存的表结构核对字段；缺字段的图标「字段已变」，不自动改。</li></ul>
     <h2 style="margin-top:22px">分期</h2>
@@ -2966,10 +2967,10 @@ function aboutPage() {
       <tr><td>看板 · 编辑</td><td>属性面板（看板 / 卡片 / 筛选器）、拖标题换位置、拖右下角调大小、缩放画布、草稿 / 发布</td><td>§7.1、§7.2</td></tr>
       <tr><td>图表编辑器</td><td>四栏：数据集和字段（能拖）· 维度与数值（下拉框）· 预览 · 类型和属性（标题、卡片背景、图例、数值格式）</td><td>§6 图表</td></tr>
       <tr><td>数据集</td><td>字段三类、指标 = 名称 + 数据类型 + 表达式（三栏编辑器：字段、提示、函数说明、试算）、谁能看、字段已变与删字段</td><td>§4 数据集、§5 表结构变了</td></tr>
-      <tr><td>分析库</td><td>按类型添加（PostgreSQL、Doris）、测试连接（地址检查、只读检查）、表结构、取数限制</td><td>§2 分析库</td></tr>
-      <tr><td>数据集列表</td><td>搜索、按分析库和谁能看筛选、分页（菜单不再列全部数据集）</td><td>§4 数据集</td></tr>
+      <tr><td>数据源</td><td>按类型添加（PostgreSQL、Doris）、测试连接（地址检查、只读检查）、表结构、取数限制</td><td>§2 数据源</td></tr>
+      <tr><td>数据集列表</td><td>搜索、按数据源和谁能看筛选、分页（菜单不再列全部数据集）</td><td>§4 数据集</td></tr>
       <tr><td>切换身份</td><td>李娜（报表管理员 + 管理层）/ 王磊（普通成员）看同一个看板</td><td>§9 权限</td></tr>
-      <tr><td>模拟取数</td><td>超时、排队、分析库连不上</td><td>§8「取不到数时」</td></tr>
+      <tr><td>模拟取数</td><td>超时、排队、数据源连不上</td><td>§8「取不到数时」</td></tr>
     </tbody></table>
   </div>`;
 }
@@ -3154,7 +3155,7 @@ const ACT = {
   // 编辑器换数据集
   dsPickPop: (el) => { S.dspq = ''; popAt(el, 'dsPick'); },
   pickDsId: (el) => { const c = S.draft; S.pop = null; if (c.ds === el.dataset.id) return; c.ds = el.dataset.id; c.q = { dims: [], metrics: [], filters: [], sort: null, limit: 1000 }; c._pool = null; c.opt.mprops = {}; S.mprop = null; },
-  // 分析库
+  // 数据源
   pickConn: (el) => { S.conn = el.dataset.id; S.tq = ''; },
   goConn: (el) => { S.conn = el.dataset.id; go('#/tables'); return false; },
   goAddConn: () => { S.modal = null; go('#/tables'); setTimeout(() => { ACT.connModal(); render(); }, 80); return false; },

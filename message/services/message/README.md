@@ -10,7 +10,6 @@
 |---|---|
 | 服务 `atlas_message`（领域：access / accounts / bots / channels / inbound / delivery / outbound / links / ops；console 是管理员页面的查询；入口 api/） | `message/services/message/` |
 | 界面 message-ui（Next.js，basePath `/message-ui`）：我的渠道账号；管理员还有机器人、消息记录、账号匹配 | `message/web/` |
-| 运营应用 message-ops-ui：系统参数 | `message/ops-web/` |
 | 部署 | `deploy/services/message.yaml`、页面在 `deploy/images.yaml` 的 `sites`；网关 `infra-platform/gateway/routes.yaml` |
 
 一个镜像两个进程：`message` 答接口，`message-connector` 守长连接、处理收到的消息、投递、发送。改接口、重启接口不会断开和渠道的连接。
@@ -31,7 +30,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口、接入的系统 `systems`） | 本机 `config/message.yaml`，照 `config/message.example.yaml` 写；集群里 `deploy/local/config/message.yaml` |
-| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_message params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/message-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/message.json` |
+| 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_message params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/message.json` |
 | 机密 | 数据库、Redis 的账号，运营接口的密钥：`deploy/services/message.yaml`。机器人的凭据在所属系统的页面里填，交 KMS 加密存库 |
 
 ## 出事先看哪里
@@ -93,7 +92,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 ## 用户中心登记
 
-代码里只用到下面的编码，不往用户中心写应用目录。由运营人员在用户中心运营「应用目录」里录入，编码必须一致。
+代码里只用到下面的编码，不往用户中心写应用目录。由运营人员在运营中心「系统 → 应用管理」里录入，编码必须一致。
 
 | 应用编码 | 名称 | 入口地址 | 说明 |
 |---|---|---|---|
@@ -111,7 +110,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
   运营密钥是 Secret `atlas-ops-keys` 的 `message`（`secrets.sh` 建）。
 - KMS：密钥 `message.bot-credential`，调用方 `message`（加密、解密、换新），写在 `deploy/local/kms-keys.json`。
 
-## 系统参数（运营应用「系统参数」里改）
+## 系统参数（运营中心「系统 → 系统参数」里改）
 
 | 键 | 默认 | 说明 |
 |---|---|---|

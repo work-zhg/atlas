@@ -14,14 +14,14 @@ Resolver = Callable[[str], Awaitable[list[str]]]
 
 class UnsafeAddress(Exception):
     def __init__(self, host: str, ip: str) -> None:
-        super().__init__(f"{host} 解析到 {ip}：这是平台自己的网络，不能作为分析库")
+        super().__init__(f"{host} 解析到 {ip}，属于平台内部网络，不能作为数据源")
         self.host = host
         self.ip = ip
 
 
 class UnresolvableAddress(Exception):
     def __init__(self, host: str) -> None:
-        super().__init__(f"地址 {host} 解析不了")
+        super().__init__(f"地址 {host} 解析失败")
         self.host = host
 
 

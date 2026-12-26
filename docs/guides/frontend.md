@@ -8,13 +8,13 @@
 
 | 包 | 有什么 |
 |---|---|
-| [@atlas/ui](../../packages/ui/) | 主题、页头、工具栏、表格、卡片网格、分页、报错文字。**所有页面都用** |
+| [@atlas/ui](../../packages/ui/) | 主题、页头、工具栏、表格、卡片网格、分页、报错文字、日期和时间的显示（`date`、`dateTime`，不要自己截字符串，存的是 UTC）。**所有页面都用** |
 | [@atlas/site](../../packages/site/README.md) | 站点的 Next 配置、地址里的编号。**所有站点都用** |
 | [@atlas/web-core](../../packages/web-core/README.md) | 发请求、`ApiError`、登录续期、CSRF 头、数据级别比较、存成文件。**所有请求都经它** |
 | [@atlas/api-types](../../packages/api-types/README.md) | 各服务接口的类型，由后端生成，不手改 |
-| [@atlas/shell-ui](../../packages/shell-ui/README.md) | 顶栏：切换应用、头像、个人中心地址 |
+| [@atlas/shell-ui](../../packages/shell-ui/README.md) | 应用外壳 `ConsoleFrame`：顶栏一级菜单、左侧二级菜单、切换应用、头像。**除 Agent 平台、用户中心、TeamFlow 以外的应用都用它**，不自己画顶栏 |
 | [@atlas/chat-ui](../../packages/chat-ui/README.md) | 对话界面 |
-| [@atlas/ops-ui](../../packages/ops-ui/README.md) | 运营应用的外壳、登录和模块权限、系统参数 / 系统任务 / 份额三个通用页 |
+| [@atlas/ops-ui](../../packages/ops-ui/README.md) | 运营页面的菜单登记、外壳、登录和模块权限、系统参数和系统任务两个通用页 |
 | [@atlas/appconfig-ui](../../packages/appconfig-ui/README.md)、[@atlas/jobs-ui](../../packages/jobs-ui/README.md) | 系统参数面板、定时任务面板 |
 | [@atlas/model-params-ui](../../packages/model-params-ui/README.md)、[@atlas/mcp-forms-ui](../../packages/mcp-forms-ui/README.md) | 模型参数、MCP 服务的表单 |
 
@@ -25,19 +25,24 @@
 ```tsx
 const paging = usePaging(filterKey);          // 筛选一变就回到第一页
 const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
-<PageHead title="…" sub="这一页是做什么的" />
-<ListToolbar extra={<Button type="primary">新建</Button>}>…搜索、筛选…</ListToolbar>
+<PageHead title="…" extra={<Button type="primary">新建</Button>} />
+<ListToolbar>…搜索、筛选…</ListToolbar>
 <DataTable rowKey="…" dataSource={q.data?.items} loading={q.isLoading} error={q.error}
-  onRetry={() => void q.refetch()} pagination={paging.pagination(q.data?.total)} empty="还没有…，点「新建」加一个" />
+  onRetry={() => void q.refetch()} pagination={paging.pagination(q.data?.total)} empty="暂无…" />
 ```
 
 - 表格只用 `DataTable`，不直接用 antd 的 `Table`；搜索只用 `SearchInput`；应用里不放自己的主题。〔查〕
 - 放在卡片、抽屉、弹窗里的表格加 `inset`。
 - 会增长的列表用服务端分页。`LOCAL_PAGING` 只给本来就要一次取全的。
-- 工具栏左边先搜索、再筛选，右边放按钮；按状态筛选用 `CountFilter`。
+- 主按钮放在标题右边，一页一个；不常用的操作收进旁边的「…」，点开是抽屉。
+- 标题下面不写说明，页面上不写「这一页是做什么的」「为什么这样设计」。用户看不懂的字段，把解释放进 `Form.Item` 的 `tooltip`。
+- 不放统计卡、近 24 小时次数这类数字，统计和审计分析放报表平台。
+- 新建、编辑用右侧抽屉 `FormDrawer`；只有一两个字段的用弹窗。看详情也用抽屉，内容多到要分页签时才单独开一页。
+- 名称列放最前（`NameCell`，说明写在名称下面），时间列放在操作列前面。
+- 提示条只在出了问题时出现，并带上处理入口。没权限的按钮置灰，`title` 写需要什么权限。
 - 操作列用 `RowActions`：最多两个文字按钮，其余收进「…」，危险操作只放在「…」里。
 - 列宽：没写 `width` 的列最窄约四个字，写了的不会被压窄，放不下时表格自己左右滚动。名字、说明不设成不折行，否则一个长名字就把后面的列挤出屏幕。
-- 空状态说清楚为什么是空的、下一步做什么。
+- 空状态分两种：没有数据写「暂无…」，筛选没结果写「没有符合条件的…」。
 - **取数失败显示原因和重试，不能显示成「没有数据」「没有权限」**：服务一忙，用户会以为东西丢了。`DataTable` 传 `error`、`onRetry`；其他地方用 `ErrorBox`。判断用 `q.isLoadingError`（一次都没取到过），不要写成 `(q.data ?? []).length === 0` 就算空。
 
 ## 报错和确认
@@ -142,18 +147,24 @@ NEXT_PUBLIC_BASE_PATH=/report-ui pnpm --filter atlas-report-web dev
 | [deploy/images.yaml](../../deploy/images.yaml) | `sites` 加 `<产品>-web`：路径、页面前缀和接口地址。构建和部署都看这一处 |
 | [routes.yaml](../../infra-platform/gateway/routes.yaml) | `{name: <产品>-ui, kind: ui}` |
 
-## 运营应用
+## 运营页面
 
-给平台运营人员用的页面，**一个系统一个应用，归这个系统的团队**，和给企业用的页面分开。运营中心（[opscenter/web/](../../opscenter/web/)）只放跨系统的事：租户、自助注册、初始化总览、接入的系统、运营审计。
+给平台运营人员用的页面。看起来是两个应用：**运营中心**（企业、智能平台、数据平台、系统）和**监控告警**（告警、日志）；代码分在各产品自己的站点里，谁的接口谁的页面，用同一个外壳和同一份菜单。
 
-判断放哪：只调一个系统的运营接口，就放这个系统的应用；要编排几个系统，才放运营中心。
+判断放哪：
 
-- 位置：`<产品>/ops-web/`；Agent 平台的几个服务在 `agent-platform/ops-web/<系统编码>/`。
-- 编码用 [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 里登记的，站点名 `<编码>-ops-web`、页面 `/<编码>-ops-ui`，运营中心按这个规则跳过去。
-- 接口都经运营服务：应用的 `src/lib/api.ts` 里用 `opsOf<接口说明>("<编码>")` 起个名字（照[技能的](../../agent-platform/ops-web/skill/src/lib/api.ts)），路径和返回类型来自 `@atlas/api-types`。权限、签名、审计在那里做，页面不直连自己的后端；要新接口，先在运营服务的 `proxy_rule` 白名单里放行。
-- 跳到别的运营应用用原生 `<a href={opsUrl("<编码>", "/路径")}>`：它们是不同的站点，Next 的 `Link` 会加上自己的前缀。
+| 页面 | 放哪 |
+|---|---|
+| 只调一个系统的运营接口 | 这个系统的 `ops-web/`；Agent 平台的几个服务在 `agent-platform/ops-web/<系统编码>/` |
+| 要编排几个系统（开通、关闭企业），或者每个系统都一样（系统参数、系统任务） | 运营中心 [opscenter/web/](../../opscenter/web/) |
 
-新建一个：照[知识库的](../../agent-platform/ops-web/knowledge/)抄一份，改 `src/ops.ts`（编码、名称、菜单）和 `package.json` 里的开发端口，再按上表登记 workspace、镜像、网关。漏了哪处，`scripts/tests/test_ops_ui.py` 会指出来。
+- **菜单只在一处登记**：[nav.ts](../../packages/ops-ui/src/nav.ts)。加一页就加一行，写明属于哪个系统、谁能看。
+- 系统参数、系统任务不用自己做页面：在 [systems.py](../../opscenter/services/opscenter/src/atlas_opscenter/systems.py) 里给系统写上 `SETTINGS`、`JOBS`，运营中心的这两页就能选到它。
+- 编码用 `systems.py` 里登记的，站点名 `<编码>-ops-web`、页面 `/<编码>-ops-ui`。
+- 接口都经运营服务：站点的 `src/lib/api.ts` 里用 `opsOf<接口说明>("<编码>")` 起个名字（照[技能的](../../agent-platform/ops-web/skill/src/lib/api.ts)），路径和返回类型来自 `@atlas/api-types`。权限、签名、审计在那里做，页面不直连自己的后端；要新接口，先在运营服务的 `proxy_rule` 白名单里放行。
+- 跳到别的站点的页面用原生 `<a href={opsUrl("<编码>", "/路径")}>`：Next 的 `Link` 会加上自己站点的前缀。
+
+系统第一次有自己的运营页面时，照[技能的](../../agent-platform/ops-web/skill/)抄一份，改编码和 `package.json` 里的开发端口，再按上表登记 workspace、镜像、网关。漏了哪处，`scripts/tests/test_ops_ui.py` 会指出来。
 
 ## 提交前
 

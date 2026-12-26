@@ -214,7 +214,7 @@ class RecordService:
             rows = await self._incoming([Inbound.inbound_uuid == record_uuid], None, 1)
             if rows:
                 return await self._heard(rows[0])
-        raise NotFound("RECORD_NOT_FOUND", "没有这条消息记录")
+        raise NotFound("RECORD_NOT_FOUND", "消息记录不存在")
 
     @staticmethod
     def _covers(f: Filter, direction: Direction) -> bool:
@@ -381,7 +381,7 @@ class RecordService:
                 .order_by(Recipient.id)
             )
         )
-        steps = [Step(f"{r.system_name or '接入系统'} 提交发送请求", at=r.at), Step("已存储并去重")]
+        steps = [Step(f"{r.system_name or '接入应用'} 提交发送请求", at=r.at), Step("已存储并去重")]
         placed = [p for p in people if p.external_id is not None]
         missing = [p for p in people if p.external_id is None and p.error is not None]
         if placed:
@@ -417,9 +417,9 @@ class RecordService:
             select(Delivery).where(Delivery.inbound_uuid == r.record_uuid)
         )
         if m is None:
-            raise NotFound("RECORD_NOT_FOUND", "没有这条消息记录")
+            raise NotFound("RECORD_NOT_FOUND", "消息记录不存在")
         steps = [Step(f"接收自{r.channel_name or '渠道'}", at=m.sent_at), Step("已存储并去重")]
-        system = r.system_name or "所属系统"
+        system = r.system_name or "所属应用"
         match r.status:
             case RecordStatus.HELD:
                 steps.append(

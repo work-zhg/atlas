@@ -40,143 +40,8 @@ a {
   text-decoration: none;
 }
 
-.ms-app {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.ms-top {
-  height: var(--top-h);
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 0 16px 0 14px;
-  background: var(--bg-app);
-  border-bottom: 1px solid var(--line);
-  z-index: 20;
-}
-
-.ms-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--fg);
-  white-space: nowrap;
-}
-
-.ms-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #0ea5e9, #4f46e5);
-  color: #fff;
-  display: grid;
-  place-items: center;
-}
-
-.ms-menus {
-  display: flex;
-  gap: 2px;
-  height: 100%;
-}
-
-.ms-menu {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 14px;
-  color: var(--fg-2);
-  font-weight: 550;
-  position: relative;
-  white-space: nowrap;
-}
-
-.ms-menu:hover {
-  color: var(--fg);
-  background: var(--bg-2);
-}
-
-.ms-menu[aria-current="page"] {
-  color: var(--primary-text);
-}
-
-.ms-menu[aria-current="page"]::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -1px;
-  height: 2px;
-  background: var(--primary);
-  border-radius: 2px;
-}
-
-.ms-top-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.ms-me {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--fg-2);
-  padding: 4px 6px;
-  border-radius: var(--r-md);
-}
-
-.ms-me:hover {
-  background: var(--bg-2);
-}
-
-.ms-main {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.ms-page {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 24px;
-}
-
 .ms-muted {
   color: var(--fg-3);
-}
-
-.ms-xs {
-  font-size: 12px;
-}
-
-.ms-account {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 20px;
-  background: var(--bg-app);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-}
-
-.ms-account + .ms-account {
-  margin-top: 12px;
-}
-
-.ms-account > div {
-  flex: 1;
-  min-width: 0;
 }
 
 .ms-code {
@@ -186,30 +51,6 @@ a {
   letter-spacing: 0.24em;
   text-align: center;
   padding: 12px 0;
-}
-
-.ms-wide {
-  max-width: 1280px;
-}
-
-.ms-card + .ms-card {
-  margin-top: 16px;
-}
-
-.ms-line {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 0;
-}
-
-.ms-line + .ms-line {
-  border-top: 1px solid var(--line);
-}
-
-.ms-line > :first-child {
-  flex: 1;
-  min-width: 0;
 }
 
 .ms-h3 {
@@ -244,4 +85,17 @@ a {
   border-radius: var(--r-lg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.ms-sub {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.ms-verify {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 12px;
 }

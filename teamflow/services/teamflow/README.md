@@ -19,7 +19,7 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 | 要改的 | 在哪改 |
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/teamflow.yaml`，照 `config/teamflow.example.yaml` 写；集群里 `deploy/local/config/teamflow.yaml` |
-| 系统参数（用户中心、Agent 平台的地址，通知多久发一次） | 本机 `python -m atlas_teamflow params list` 看有哪些，`params seed -` 从标准输入写；部署后在 `/teamflow-ops-ui` 的「系统参数」改。初始值 `deploy/local/params/teamflow.json` |
+| 系统参数（用户中心、Agent 平台的地址，通知多久发一次） | 本机 `python -m atlas_teamflow params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/teamflow.json` |
 | 机密 | 数据库、Redis 的账号，运营接口的签名密钥：`deploy/services/teamflow.yaml` 的 `secrets` |
 
 ## 出事先看哪里
@@ -36,7 +36,7 @@ make tf-dev        # 后端 http://localhost:8040 和前端一起起
 
 ## 用户中心登记
 
-代码里只有判断用到的编码，不往用户中心登记。下面这些由运营人员在用户中心运营「应用目录」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
+代码里只有判断用到的编码，不往用户中心登记。下面这些由运营人员在运营中心「系统 → 应用管理」里录入；编码必须和这里一致，名称、角色怎么组合可以按需调整。
 
 **应用**
 

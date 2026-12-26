@@ -21,20 +21,12 @@ from ..rules import ExpressionError, holds
 from .alertmanager import AlertmanagerClient, Incoming
 from .model import Alert, AlertKind
 
-__all__ = ["AlertGroup", "AlertService"]
+__all__ = ["AlertService"]
 
 logger = logging.getLogger(__name__)
 
 BUSINESS_ORIGIN = "business"
 OPEN_BATCH = 500
-
-
-@dataclass(frozen=True)
-class AlertGroup:
-    kind: AlertKind
-    name: str
-    config_uuid: UUID | None
-    alerts: list[Alert]
 
 
 @dataclass(frozen=True)
@@ -163,7 +155,7 @@ class AlertService:
                 definition.source, definition.query, value_column=definition.values[0].column
             )
         except MonitoringError as exc:
-            logger.warning("「%s」这次没查到数：%s", definition.name, exc.message)
+            logger.warning("「%s」查询失败：%s", definition.name, exc.message)
             return None
         return {object_key(dimensions, r): r for r in result.rows}
 
@@ -226,22 +218,15 @@ class AlertService:
         if len(rows) != len(set(alert_uuids)):
             raise NotFound("ALERT_NOT_FOUND", "告警不存在")
         if any(r.ended_at for r in rows):
-            raise Conflict("ALERT_ENDED", "告警已经恢复，不用静默")
+            raise Conflict("ALERT_ENDED", "告警已恢复，无需静默")
         return rows
 
-    async def groups(self) -> list[AlertGroup]:
+    async def current(self) -> list[Alert]:
         async with self._sessions() as s:
             rows = await s.scalars(
                 select(Alert).where(_IS_OPEN).order_by(Alert.started_at.desc(), Alert.id.desc())
             )
-            found: dict[tuple[str, UUID | None, str], AlertGroup] = {}
-            for row in rows:
-                key = (row.kind, row.config_uuid, "" if row.config_uuid else row.name)
-                group = found.setdefault(
-                    key, AlertGroup(AlertKind(row.kind), row.name, row.config_uuid, [])
-                )
-                group.alerts.append(row)
-            return [*found.values()]
+            return [*rows]
 
     async def history(
         self, *, search: str, since: datetime, offset: int, limit: int
@@ -255,22 +240,6 @@ class AlertService:
                 stmt.order_by(Alert.started_at.desc(), Alert.id.desc()).offset(offset).limit(limit)
             )
             return [*rows], total or 0
-
-    async def counts(self, since: datetime) -> tuple[dict[UUID, int], dict[str, int]]:
-        async with self._sessions() as s:
-            rows = await s.execute(
-                select(Alert.config_uuid, Alert.name, func.count())
-                .where(Alert.started_at >= since)
-                .group_by(Alert.config_uuid, Alert.name)
-            )
-            configs: dict[UUID, int] = {}
-            names: dict[str, int] = {}
-            for config_uuid, name, count in rows:
-                if config_uuid is None:
-                    names[name] = count
-                else:
-                    configs[config_uuid] = configs.get(config_uuid, 0) + count
-            return configs, names
 
 
 _IS_OPEN = Alert.open_key.is_not(None)

@@ -22,10 +22,10 @@ __all__ = ["MatchBoard", "MatchFilter", "MatchPage", "MatchRow", "MatchState"]
 SEARCH_LIMIT = 200
 
 ADVICE = {
-    Miss.GONE: "确认员工在用户中心里是启用状态",
-    Miss.NO_PHONE: "在用户中心补充手机号后重新匹配",
-    Miss.NOT_FOUND: "确认员工已加入渠道里的企业，且手机号一致",
-    Miss.REFUSED: "按提示处理机器人的权限或凭据后重新匹配",
+    Miss.GONE: "请在用户中心确认员工状态",
+    Miss.NO_PHONE: "请在用户中心补充手机号后重新匹配",
+    Miss.NOT_FOUND: "请确认员工已加入渠道中的企业，且手机号一致",
+    Miss.REFUSED: "请检查机器人的权限或凭据后重新匹配",
 }
 
 
@@ -95,7 +95,7 @@ class MatchBoard:
             raise Conflict("BOT_NOT_READY", bot.reason or "机器人已停用")
         credential = await self._vault.open(bot)
         if credential is None:
-            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上")
+            raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时无法访问，请稍后重试")
         wanted = list(dict.fromkeys(uids))
         found = await self._finder.find(
             bot.bot_uuid, self._channels.get(bot.channel), credential, wanted, again=True

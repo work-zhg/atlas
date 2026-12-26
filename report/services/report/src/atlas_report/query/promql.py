@@ -191,7 +191,7 @@ def _window(ranges: Sequence[Condition], now: datetime) -> tuple[datetime, datet
     end = min([*highs, now])
     start = max(lows) if lows else end - DEFAULT_SPAN
     if start >= end:
-        raise QueryFailure(FailureCode.BAD_QUERY, "时间范围里还没有数据：开始时间要早于结束时间")
+        raise QueryFailure(FailureCode.BAD_QUERY, "开始时间必须早于结束时间")
     return start, end
 
 

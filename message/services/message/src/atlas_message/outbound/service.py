@@ -88,7 +88,7 @@ class OutboundService:
         chats = await self._chats(system, {m.chat_uuid for m in messages})
         for m in messages:
             if m.chat_uuid not in chats:
-                raise NotFound("CHAT_NOT_FOUND", "没有这个会话", chat_id=str(m.chat_uuid))
+                raise NotFound("CHAT_NOT_FOUND", "会话不存在", chat_id=str(m.chat_uuid))
         known = await self._known(system, [m.client_id for m in messages])
         # 逐个：两个请求同时交同一个编号时靠唯一约束分先后，撞上的那条单独退回；一批最多 100 条
         for m in messages:
@@ -115,7 +115,7 @@ class OutboundService:
         bots = {b.bot_uuid: b for b in await self._bots.many(system, {n.bot_uuid for n in notices})}
         for n in notices:
             if n.bot_uuid not in bots:
-                raise NotFound("BOT_NOT_FOUND", "没有这个机器人", bot_id=str(n.bot_uuid))
+                raise NotFound("BOT_NOT_FOUND", "机器人不存在", bot_id=str(n.bot_uuid))
         known = await self._known(system, [n.client_id for n in notices])
         # 逐个：两个请求同时交同一个编号时靠唯一约束分先后，撞上的那条单独退回；一批最多 20 条
         for n in notices:
@@ -168,9 +168,9 @@ class OutboundService:
         if any(s.status in (SendStatus.QUEUED, SendStatus.SENDING) for s in sends) or not (
             stuck or lost
         ):
-            raise Conflict("NOTHING_TO_RESEND", "这条消息没有要重发的")
+            raise Conflict("NOTHING_TO_RESEND", "没有需要重新发送的内容")
         if any(s.body is None for s in sends):
-            raise Conflict("CONTENT_CLEARED", "消息内容已过保留期，不能重发")
+            raise Conflict("CONTENT_CLEARED", "消息内容已过保留期，无法重新发送")
         if lost:
             await self._again(sends, lost)
         kept = set(
@@ -207,7 +207,7 @@ class OutboundService:
             )
         )
         if not unknown:
-            raise Conflict("NOTHING_TO_SETTLE", "这条消息的结果已经明确")
+            raise Conflict("NOTHING_TO_SETTLE", "发送结果已明确")
         for s in unknown:
             s.status, s.error = SendStatus.SENT.value, None
 
@@ -357,12 +357,12 @@ class OutboundService:
             return
         self._settle(send, result)
         if result.credential_bad and bot is not None:
-            await self._bots.mark_invalid(bot.bot_uuid, sealed, result.reason or "渠道不认凭据")
+            await self._bots.mark_invalid(bot.bot_uuid, sealed, result.reason or "凭据验证失败")
         self._notices.after_commit(self._session, WORK_READY)
 
     async def _send(self, bot: Bot | None, chat: Chat | None, title: str, text: str) -> SendResult:
         if chat is None:
-            return SendResult(SendOutcome.REJECTED, reason="机器人已经删除")
+            return SendResult(SendOutcome.REJECTED, reason="机器人已删除")
         opened = await self._open(bot)
         if isinstance(opened, SendResult):
             return opened
@@ -371,12 +371,12 @@ class OutboundService:
 
     async def _open(self, bot: Bot | None) -> tuple[Bot, Credential] | SendResult:
         if bot is None:
-            return SendResult(SendOutcome.REJECTED, reason="机器人已经删除")
+            return SendResult(SendOutcome.REJECTED, reason="机器人已删除")
         if not bot.usable:
-            return SendResult(SendOutcome.REJECTED, reason=bot.reason or "机器人停用了")
+            return SendResult(SendOutcome.REJECTED, reason=bot.reason or "机器人已停用")
         credential = await self._vault.open(bot)
         if credential is None:
-            return SendResult(SendOutcome.RETRY, reason="密钥管理服务暂时连不上")
+            return SendResult(SendOutcome.RETRY, reason="密钥管理服务暂时无法访问")
         return bot, credential
 
     async def _deliver_notice(self, send: Send) -> None:
@@ -414,7 +414,7 @@ class OutboundService:
                 await self._finish(send_uuid, result, bot, sealed)
                 return
         if not people:
-            result = SendResult(SendOutcome.REJECTED, reason="没有能发到的人")
+            result = SendResult(SendOutcome.REJECTED, reason="没有可送达的接收人")
             await self._finish(send_uuid, result, bot, sealed)
             return
         peers = {p.external_id: p for p in people if p.external_id is not None}

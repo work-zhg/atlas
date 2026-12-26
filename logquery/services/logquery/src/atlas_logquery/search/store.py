@@ -45,9 +45,9 @@ class LogStore:
             response = await self._http.post(f"/select/logsql/{path}", data=form)
         except httpx.HTTPError as exc:
             reason = type(exc).__name__
-            raise Unavailable("LOGS_UNREACHABLE", f"日志库连不上（{reason}）") from exc
+            raise Unavailable("LOGS_UNREACHABLE", f"日志库连接失败（{reason}）") from exc
         if response.is_server_error:
-            raise Unavailable("LOGS_UNREACHABLE", f"日志库出错：HTTP {response.status_code}")
+            raise Unavailable("LOGS_UNREACHABLE", f"日志库异常：HTTP {response.status_code}")
         if response.is_error:
-            raise Invalid("LOGS_REFUSED", f"日志库不接受这次查询：{response.text[:200]}")
+            raise Invalid("LOGS_REFUSED", f"查询执行失败：{response.text[:200]}")
         return response

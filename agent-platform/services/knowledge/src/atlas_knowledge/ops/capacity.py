@@ -80,8 +80,8 @@ class KnowledgeCapacity:
         u = await self.usage(session)
         if u.quota_bytes is not None and u.used_bytes + incoming > u.quota_bytes:
             raise StorageQuotaExceeded(
-                "本租户的知识库存储份额已满（租户份额）："
-                f"已用 {_mb(u.used_bytes)}，这次 {_mb(incoming)}，份额 {_mb(u.quota_bytes)}",
+                "本企业的知识库存储配额已满："
+                f"已用 {_mb(u.used_bytes)}，本次 {_mb(incoming)}，配额 {_mb(u.quota_bytes)}",
                 used_bytes=u.used_bytes,
                 quota_bytes=u.quota_bytes,
             )

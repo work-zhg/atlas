@@ -111,7 +111,7 @@ async def test_runs_over_the_quota_stay_queued_until_one_finishes(
 
     assert await worker.try_take(first)
     free = worker.admission.free
-    assert not await worker.try_take(second), "份额满了：不开跑"
+    assert not await worker.try_take(second), "配额满了：不开跑"
     assert worker.admission.free == free, "没开跑就把槽还回去"
     held = await _run(second)
     assert (held.status, held.owner, held.claimed_at) == ("queued", None, None), "回滚抢锁"
@@ -189,7 +189,7 @@ async def test_other_tenants_runs_do_not_count(capacity: CapacityService) -> Non
         await _set_quota(capacity, Quota(running_runs=1))
         assert (await _take(capacity, await _queued(), "a")).allowed
     await _set_quota(capacity, Quota(running_runs=1))
-    assert (await _take(capacity, await _queued(), "a")).allowed, "另一个租户在跑的不占本租户的份额"
+    assert (await _take(capacity, await _queued(), "a")).allowed, "另一个租户在跑的不占本租户的配额"
     refused = await _take(capacity, await _queued(), "a")
     assert not refused.allowed and refused.layer == "tenant" and refused.kind is ResourceKind.RUN
 
@@ -197,7 +197,7 @@ async def test_other_tenants_runs_do_not_count(capacity: CapacityService) -> Non
 async def test_quota_defaults_and_usage(capacity: CapacityService) -> None:
     async with get_sessionmaker()() as s:
         quota, is_default = await capacity.quota(s)
-    assert is_default and quota == Quota(), "系统默认份额是 0 = 不限"
+    assert is_default and quota == Quota(), "系统默认配额是 0 = 不限"
 
     await _set_quota(capacity, Quota(running_runs=3, sandboxes=2, storage_bytes=1024))
     assert (await _take(capacity, await _queued(), "a")).allowed
@@ -208,7 +208,7 @@ async def test_quota_defaults_and_usage(capacity: CapacityService) -> None:
 
     await _set_quota(capacity, None)
     async with get_sessionmaker()() as s:
-        assert await capacity.quota(s) == (Quota(), True), "回到默认份额"
+        assert await capacity.quota(s) == (Quota(), True), "回到默认配额"
 
 
 async def test_storage_sums_everyones_last_measured_usage(capacity: CapacityService) -> None:
@@ -223,7 +223,7 @@ async def test_storage_sums_everyones_last_measured_usage(capacity: CapacityServ
         allowed = await capacity.admit_storage(
             s, uuid4(), measure=measure, adding=10**9, limits=limits
         )
-    assert allowed.allowed and measured == [], "份额不限：不现算"
+    assert allowed.allowed and measured == [], "配额不限：不现算"
 
     await _set_quota(capacity, Quota(storage_bytes=100))
     other, me = uuid4(), uuid4()

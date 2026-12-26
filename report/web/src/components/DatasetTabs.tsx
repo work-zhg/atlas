@@ -94,7 +94,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
     },
     {
       title: "注释",
-      render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "已不存在" : comments[f.code] || ""}</span>,
+      render: (_, f) => <span className="rp-xs rp-muted">{f.missing ? "—" : comments[f.code] || ""}</span>,
     },
     {
       title: "排序依据",
@@ -141,7 +141,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
             width: 130,
             render: (_, f) =>
               f.missing ? (
-                <span className="rp-pill" data-tone="bad">找不到了</span>
+                <span className="rp-pill" data-tone="bad">已不存在</span>
               ) : editable && !promql ? (
                 <Select
                   size="small"
@@ -193,7 +193,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
                   </span>
                 );
               return (
-                <Tooltip title={f.hidden ? "已隐藏：出图时不可选" : "出图时可选"}>
+                <Tooltip title={f.hidden ? "已隐藏" : "图表中可选"}>
                   <Switch size="small" disabled={!editable} checked={!f.hidden} onChange={(v) => setField(f.code, { hidden: !v })} />
                 </Tooltip>
               );
@@ -203,13 +203,13 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
       />
       {draft.time_field == null && draft.fields.some((f) => f.kind === "time") && (
         <div className="rp-xs rp-muted" style={{ marginTop: 10 }}>
-          还没有选「时间筛选字段」，看板上的时间筛选对这个数据集不起作用
+          未设置时间筛选字段，看板的时间筛选不生效
         </div>
       )}
       {ds.schema.added.length > 0 && (
         <div className="rp-panel" style={{ marginTop: 14, padding: 12 }}>
           <div className="rp-sm" style={{ marginBottom: 8 }}>
-            <b>新增的列</b>
+            <b>新增字段</b>
           </div>
           {ds.schema.added.map((col) => {
             const c = ds.schema.snapshot.find((x) => x.name === col);
@@ -235,7 +235,7 @@ export function FieldsTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
       )}
       {editable && dirty && (
         <div className="rp-savebar">
-          <span className="rp-sm">字段有改动还没保存</span>
+          <span className="rp-sm">有未保存的修改</span>
           <span className="rp-grow" />
           <Button onClick={() => setDraft(draftOf(ds))}>放弃</Button>
           <Button type="primary" loading={saving} onClick={save}>
@@ -340,7 +340,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
       )}
       <DataTable<DatasetMetric>
         rowKey="metric_uuid"
-        empty={ds.source === "promql" ? "还没有指标" : "还没有指标。指标是写好口径的计算，比如销售额 = SUM(金额)"}
+        empty="暂无指标"
         dataSource={ds.metrics}
         columns={[
           {
@@ -361,13 +361,13 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
                 <span className="rp-mono rp-sm" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.display}</span>
                 {m.error && (
                   <div className="rp-xs rp-warn-text">
-                    <Icon name="warn" size={12} /> 算不出来：{m.error}
+                    <Icon name="warn" size={12} /> 计算失败：{m.error}
                   </div>
                 )}
                 {m.warnings.map((w) => (
                   <div key={w} className="rp-xs rp-muted">
                     <span className="rp-pill" data-tone="warn" style={{ fontSize: 11 }}>
-                      提醒
+                      注意
                     </span>{" "}
                     {w}
                   </div>
@@ -377,7 +377,7 @@ export function MetricsTab({ ds, manager, onChange }: { ds: Dataset; manager: bo
           },
           { title: "描述", render: (_, m) => <span className="rp-xs rp-muted">{m.description}</span> },
           {
-            title: "",
+            title: "操作",
             width: 120,
             render: (_, m) =>
               manager ? (
@@ -420,7 +420,7 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
         <FailureView
           failure={{
             code: "NO_PERMISSION",
-            message: `「${ds.name}」是私有数据集，你还没有查看权限，请在用户中心申请`,
+            message: `「${ds.name}」是私有数据集，请联系管理员授权`,
             details: {},
           }}
         />
@@ -488,7 +488,7 @@ export function AccessTab({ ds, manager, onChange }: { ds: Dataset; manager: boo
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message={`你没有查看权限${ds.owner_name ? `，可联系 ${ds.owner_name} 授权` : ""}`}
+          message={`无查看权限${ds.owner_name ? `，请联系 ${ds.owner_name} 授权` : ""}`}
         />
       )}
       <Radio.Group
@@ -525,7 +525,7 @@ export function UsageTab({ ds }: { ds: Dataset }) {
       loading={isLoading}
       error={error}
       onRetry={() => void refetch()}
-      empty="还没有图表用这个数据集"
+      empty="暂无图表使用该数据集"
       pagination={paging.pagination(data?.total)}
       dataSource={data?.items}
       columns={[
