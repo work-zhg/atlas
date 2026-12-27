@@ -91,6 +91,9 @@ const { id } = usePathParams("/dashboards/[id]"); // page.tsx、共享组件里�
 
 线上的根地址 `/` 是官网 [website/index.html](../../website/index.html)：一个自带样式和脚本的 HTML 文件，不用构建，随 `pages` 镜像一起发。站内链接写同源相对路径（`/atlas-ui`、`/uc-ui/signup`），不写域名。图片、样式要内联：网关只放行 `/`，同目录的别的文件外面取不到。
 
+- 背景是页面自己用 WebGL 画的一夜城市，滚动就是时间：每段的 `data-h` 是钟点，`data-you` 是顶栏时钟旁边那句话。没有显卡加速时只显示普通标题，系统设了「减少动态效果」时每段只画一张静止画面。改了画面，电脑、手机宽度都看一遍。
+- 大标题的字体（思源宋体 Black，OFL 许可）只嵌了用到的字。**标题里加了新的字，要重新截取字体**，否则那个字会变成别的字体：从 [google/fonts](https://github.com/google/fonts/tree/main/ofl/notoserifsc) 取 `NotoSerifSC[wght].ttf`，用 fonttools 固定到 900（`fonttools varLib.instancer <ttf> wght=900`），再 `pyftsubset <ttf> --text=<全部标题的字、数字、冒号、Atlas> --flavor=woff2`，转成 base64 换掉 `@font-face` 里的那段。
+
 ## 地址
 
 线上页面在子路径下（如 `/report-ui`），本机开发默认没有，所以下面几种写法本机正常、线上会丢前缀：原生 `<a href>`、`window.open`、`window.history.replaceState`。能用 Next 的 `Link`、`router` 就用；改了这类代码，带上前缀验一次：
