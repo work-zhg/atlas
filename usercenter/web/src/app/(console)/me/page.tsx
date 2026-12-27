@@ -58,7 +58,7 @@ export default function ProfilePage() {
         <div className="uc-sub">姓名、部门由管理员维护；有误请联系管理员。</div>
         <Divider />
         <Form layout="vertical" initialValues={{ email: me.user.email, phone: me.user.phone ?? "" }} onFinish={save}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <div className="uc-two">
             <Form.Item name="email" label="邮箱" rules={[{ required: true, type: "email", message: "邮箱格式不正确" }]}>
               <Input />
             </Form.Item>

@@ -1,11 +1,11 @@
 "use client";
 
-import { avatarText, Icon } from "@atlas/ui";
+import { avatarText, Icon, SiderButton, SiderMask, useSider } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dropdown, Popover } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { AppIcon } from "@/components/common";
 import { api, authApi } from "@/lib/api";
@@ -21,19 +21,12 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const router = useRouter();
   const qc = useQueryClient();
   const access = accessOf(me);
-  const [min, setMin] = useState(false);
-  useEffect(() => setMin(localStorage.getItem(MIN_KEY) === "1"), []);
+  const sider = useSider(MIN_KEY);
+  const { min } = sider;
 
   const platforms = visiblePlatforms(access);
   const current = itemOf(pathname)?.platform ?? platforms[0]!;
   const items = visibleItems(current, access);
-
-  function toggle() {
-    setMin((v) => {
-      localStorage.setItem(MIN_KEY, v ? "0" : "1");
-      return !v;
-    });
-  }
 
   async function logout() {
     await authApi.post("/auth/logout");
@@ -44,8 +37,10 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   return (
     <div className={styles.app}>
       <header className={styles.top}>
+        <SiderButton sider={sider} />
         <Link href={platformHome(platforms[0]!, access)} className={styles.brand}>
-          <span className={styles.logo}>A</span>用户中心
+          <span className={styles.logo}>A</span>
+          <span className={styles.brandName}>用户中心</span>
         </Link>
         <nav className={styles.platforms} aria-label="一级菜单">
           {platforms.map((p) => (
@@ -90,6 +85,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
       </header>
 
       <div className={styles.body}>
+        <SiderMask sider={sider} />
         <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${current.label}菜单`}>
           <div className={styles.siderTop}>
             {items.map((it) => (
@@ -101,7 +97,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           </div>
           <div className={styles.spacer} />
           <div className={styles.siderFoot}>
-            <button type="button" className={styles.item} onClick={toggle} title={min ? "展开菜单" : "收起菜单"}>
+            <button type="button" className={styles.item} onClick={sider.toggle} title={min ? "展开菜单" : "收起菜单"}>
               <Icon name={min ? "right" : "left"} />
               <span className={styles.label}>收起</span>
             </button>

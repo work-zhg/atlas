@@ -80,13 +80,14 @@ export default function OrgPage() {
 
   async function remove() {
     if (!detail.data) return;
+    const gone = detail.data;
     try {
-      const impact = await api.del(`/depts/${detail.data.id}`, { dry_run: true });
+      const impact = await api.del(`/depts/${gone.id}`, { dry_run: true });
       modal.confirm({
-        title: `删除部门 · ${detail.data.name}`,
+        title: `删除部门 · ${gone.name}`,
         content: (
           <div>
-            确定删除「{detail.data.path.join(" / ")}」？
+            确定删除「{gone.path.join(" / ")}」？
             {(impact.grants > 0 || impact.data_acls > 0) && (
               <Alert style={{ marginTop: 8 }} type="warning" message={`将撤销授予该部门的 ${impact.grants} 条角色授权、${impact.data_acls} 条数据授权`} />
             )}
@@ -95,9 +96,11 @@ export default function OrgPage() {
         okText: "删除",
         okButtonProps: { danger: true },
         onOk: async () => {
-          await api.del(`/depts/${detail.data!.id}`);
-          setSel(detail.data!.parent_id ?? undefined);
-          refresh();
+          await api.del(`/depts/${gone.id}`);
+          setSel(gone.parent_id ?? undefined);
+          qc.removeQueries({ queryKey: ["org", "dept", gone.id] });
+          qc.removeQueries({ queryKey: ["org", "members", gone.id] });
+          await qc.invalidateQueries({ queryKey: ["org"], predicate: ({ queryKey }) => queryKey[2] !== gone.id });
           message.success("已删除");
         },
       });
@@ -321,7 +324,7 @@ function DeptForm({
     try {
       if (!editing) {
         const r = await api.post("/depts", { parent_id: dept.id, name: v.name });
-        qc.invalidateQueries({ queryKey: ["org"] });
+        await qc.invalidateQueries({ queryKey: ["org"] });
         message.success(`已新建部门「${v.name}」`);
         onCreated(r.id);
         onClose();

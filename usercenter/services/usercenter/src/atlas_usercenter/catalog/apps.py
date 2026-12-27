@@ -35,6 +35,7 @@ from .codes import (
     op_code,
     op_text,
 )
+from .platform import PLATFORM_APPS
 
 __all__ = ["AppCatalog"]
 
@@ -110,6 +111,14 @@ class AppCatalog:
         if app.is_builtin:
             raise Conflict("BUILTIN_READONLY", "内置应用的配置、操作与菜单不能修改")
 
+    @staticmethod
+    def keep(app: App, what: str) -> None:
+        if app.code in PLATFORM_APPS:
+            raise Conflict(
+                "PLATFORM_APP_READONLY",
+                f"「{app.name}」是平台自带的应用，不能{what}：全部企业都在用它",
+            )
+
     async def _check_code(self, code: str | None, app_uuid: UUID | None = None) -> str | None:
         code = app_code(code)
         if code is None:
@@ -173,6 +182,7 @@ class AppCatalog:
         if "code" in data:
             code = await self._check_code(data["code"], app.uuid)
             if code != app.code:
+                self.keep(app, "改编码")
                 changes["code"] = [app.code, code]
                 app.code = code
         if "home_url" in data:
@@ -226,6 +236,8 @@ class AppCatalog:
         app = await self.get(uuid)
         if app.is_builtin:
             raise Conflict("BUILTIN_READONLY", "内置应用不能停用")
+        if not active:
+            self.keep(app, "停用")
         status = Status.ACTIVE if active else Status.DISABLED
         if app.status != status:
             app.status = status
@@ -244,6 +256,7 @@ class AppCatalog:
     async def rotate_secret(self, uuid: UUID) -> tuple[App, str]:
         app = await self.get(uuid)
         self.mutable(app)
+        self.keep(app, "重置密钥")
         secret = new_secret()
         app.secret_hash = hash_token(secret)
         app.secret_tail = secret[-4:]
@@ -333,6 +346,7 @@ class AppCatalog:
         op = await self._op(uuid)
         app = await self.get(op.app_uuid)
         self.mutable(app)
+        self.keep(app, "删操作码")
         roles = (await self.op_roles([op.uuid])).get(op.uuid, [])
         if not dry_run:
             await self.session.delete(op)
@@ -596,6 +610,7 @@ class AppCatalog:
 
     async def delete_data_type(self, uuid: UUID, in_use: int) -> None:
         dt = await self._data_type(uuid)
+        self.keep(await self.get(dt.app_uuid), "删数据编码")
         if in_use:
             raise Conflict(
                 "DATA_TYPE_IN_USE",

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { api } from "./api";
+import { api, BASE_PATH } from "./api";
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get("/auth/me"), staleTime: 60_000 });
@@ -24,6 +24,12 @@ export function nextTarget(): string | undefined {
 export function withNext(path: string): string {
   const next = nextTarget();
   return next ? `${path}?next=${encodeURIComponent(next)}` : path;
+}
+
+export function withHere(path: string): string {
+  const { pathname, search } = window.location;
+  const here = pathname.replace(/\/+$/, "") === BASE_PATH ? undefined : pathname + search;
+  return here ? `${path}?next=${encodeURIComponent(here)}` : path;
 }
 
 export function goNext(): boolean {

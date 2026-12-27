@@ -297,3 +297,31 @@ async def test_user_list_roles_positions_match_detail() -> None:
     assert by_id[a]["positions"] == ["组长"] and set(by_id[a]["uc_roles"]) >= {"用户管理员"}
     assert by_id[off]["uc_roles"] == []
     await c.close()
+
+
+async def test_platform_apps_cannot_be_broken() -> None:
+    ops = OpsClient()
+    made = await make_app("消息服务", "message")
+    app = made["app"]
+    assert app["is_platform"] is True and app["is_builtin"] is False
+    base = f"/ops/v1/apps/{app['id']}"
+    op = (
+        await ops.post(
+            f"{base}/operations", {"code": "bot:create", "name": "建机器人", "module": "机器人"}
+        )
+    ).json()
+    refused = [
+        await ops.post(f"{base}/disable"),
+        await ops.post(f"{base}/rotate-secret"),
+        await ops.patch(base, {"code": "message2", "version": app["version"]}),
+        await ops.delete(f"/ops/v1/operations/{op['id']}"),
+    ]
+    assert [(r.status_code, r.json()["code"]) for r in refused] == [
+        (409, "PLATFORM_APP_READONLY")
+    ] * 4
+    renamed = await ops.patch(base, {"name": "消息", "code": "message", "version": app["version"]})
+    assert renamed.status_code == 200, renamed.text
+    outside = (await make_app("合同系统", "contract"))["app"]
+    assert outside["is_platform"] is False
+    assert (await ops.post(f"/ops/v1/apps/{outside['id']}/disable")).status_code == 200
+    await ops.close()

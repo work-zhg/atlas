@@ -30,7 +30,7 @@ export default function AppPage() {
         title={app.name}
         tags={
           <>
-            <Tag>{app.is_builtin ? "内置" : "外部"}</Tag>
+            <Tag>{app.is_platform ? "内置" : "外部"}</Tag>
             {app.status === "disabled" && <Tag color="error">已停用</Tag>}
           </>
         }
@@ -39,9 +39,9 @@ export default function AppPage() {
       <Tabs
         items={[
           { key: "info", label: "基本信息", children: <Info app={app} /> },
-          { key: "ops", label: "操作码", children: <Operations appId={id} editable={editable} /> },
+          { key: "ops", label: "操作码", children: <Operations appId={id} editable={editable} removable={!app.is_platform} /> },
           { key: "menus", label: "菜单", children: <Menus appId={id} editable={editable} /> },
-          { key: "data", label: "数据编码", children: <DataTypes appId={id} editable={editable} /> },
+          { key: "data", label: "数据编码", children: <DataTypes appId={id} editable={editable} removable={!app.is_platform} /> },
           { key: "roles", label: "内置角色", children: <Roles app={app} admin={actions.admin} /> },
         ]}
       />

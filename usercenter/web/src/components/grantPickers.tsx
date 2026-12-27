@@ -25,7 +25,7 @@ export function RoleChecks({ value, onChange, disabled = [] }: { value: string[]
   if (!data?.length) return <Empty description="没有可选的角色" />;
   const toggle = (id: string, on: boolean) => onChange(on ? [...value, id] : value.filter((x) => x !== id));
   return (
-    <div style={{ maxHeight: 400, overflow: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="uc-roles">
       {data.map((g) => (
         <div key={g.app.id} style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
           <div className="uc-row" style={{ padding: "8px 12px", background: "var(--bg-side)", borderBottom: "1px solid var(--line)", fontWeight: 600 }}>

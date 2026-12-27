@@ -53,7 +53,7 @@ function RolesInner() {
           )
         }
       />
-      <div className="uc-split" style={{ gridTemplateColumns: "260px minmax(0, 1fr)" }}>
+      <div className="uc-split">
         <div className="uc-panel">
           <div className="uc-panel-head">
             <Select

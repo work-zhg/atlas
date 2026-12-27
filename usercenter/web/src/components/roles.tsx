@@ -191,7 +191,7 @@ export function RoleDetail({ app, roleId, onEdit, onDeleted }: { app: AppInfo; r
                         <b>{mod}</b> <span className="uc-sub">{list.filter((o) => opIds.includes(o.id)).length}/{list.length}</span>
                       </Checkbox>
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px", padding: "10px 12px" }}>
+                    <div className="uc-two" style={{ gap: "6px 12px", padding: "10px 12px" }}>
                       {list.map((o) => (
                         <Checkbox key={o.id} disabled={!editable} checked={opIds.includes(o.id)} onChange={(e) => setOpIds(e.target.checked ? [...opIds, o.id] : opIds.filter((x) => x !== o.id))}>
                           {o.name} <span className="uc-mono uc-muted">{o.code}</span>

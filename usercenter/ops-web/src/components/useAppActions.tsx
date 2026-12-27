@@ -44,12 +44,12 @@ export function useAppActions() {
   const hint = admin ? undefined : NO_WRITE;
   const keys = (a: AppInfo) => [["app", a.id], ["apps"]];
 
-  const items = (a: AppInfo): RowAction[] =>
+  const items = (a: AppInfo): (RowAction | false)[] =>
     a.is_builtin
       ? []
       : [
           { key: "edit", label: "编辑", primary: true, disabled: !admin, hint, onClick: () => setEditing(a) },
-          {
+          !a.is_platform && {
             key: "rotate",
             label: "重置 App Secret",
             disabled: !owner,
@@ -69,7 +69,7 @@ export function useAppActions() {
               }),
           },
           a.status === "active"
-            ? {
+            ? !a.is_platform && {
                 key: "disable",
                 label: "停用",
                 danger: true,
@@ -102,7 +102,7 @@ export function useAppActions() {
           <FieldsDrawer<AppCreate>
             title="编辑应用"
             initial={editing}
-            fields={appFields()}
+            fields={appFields(editing.is_platform)}
             onClose={() => setEditing(null)}
             onSubmit={(v) => act(() => uc.patch(`/apps/${editing.id}`, { ...v, version: editing.version }), "已保存", keys(editing))}
           />

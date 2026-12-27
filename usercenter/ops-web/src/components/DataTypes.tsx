@@ -12,7 +12,7 @@ import type { DataTypeInfo } from "@/lib/types";
 
 import { FieldsDrawer } from "./FieldsDrawer";
 
-export function DataTypes({ appId, editable }: { appId: string; editable: boolean }) {
+export function DataTypes({ appId, editable, removable }: { appId: string; editable: boolean; removable: boolean }) {
   const act = useAct();
   const { modal } = App.useApp();
   const key = ["app-data-types", appId];
@@ -53,8 +53,8 @@ export function DataTypes({ appId, editable }: { appId: string; editable: boolea
                     key: "remove",
                     label: "删除",
                     danger: true,
-                    disabled: d.data_count > 0,
-                    hint: d.data_count > 0 ? "已有企业数据使用该编码，不可删除" : undefined,
+                    disabled: !removable || d.data_count > 0,
+                    hint: !removable ? "平台自带的应用在用，不能删" : d.data_count > 0 ? "已有企业数据使用该编码，不可删除" : undefined,
                     onClick: () =>
                       modal.confirm({
                         title: `删除数据编码「${d.name}」？`,

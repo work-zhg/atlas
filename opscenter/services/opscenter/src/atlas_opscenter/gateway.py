@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -28,6 +29,8 @@ __all__ = [
     "proxy_rule",
     "stamp_of",
 ]
+
+logger = logging.getLogger(__name__)
 
 PREFIX = "/ops/v1"
 
@@ -198,7 +201,8 @@ class OpsClient:
         try:
             resp = await self._http.request(method, url, content=body, headers=headers)
         except httpx.HTTPError as exc:
-            raise CallFailed(system, f"连不上（{type(exc).__name__}）", retryable=True) from exc
+            logger.warning("%s 连不上：%s %s：%r", system, method, path, exc)
+            raise CallFailed(system, "连不上", retryable=True) from exc
         return OpsReply(resp.status_code, resp.content, resp.headers.get("content-type", ""))
 
     async def call(
@@ -218,7 +222,7 @@ class OpsClient:
         code, reason, details = _error(reply)
         raise CallFailed(
             system,
-            f"HTTP {reply.status}：{reason}" if reason else f"HTTP {reply.status}",
+            reason or f"没有说明原因（状态码 {reply.status}）",
             retryable=reply.status >= 500 or reply.status == 429,
             status=reply.status,
             code=code,

@@ -30,7 +30,7 @@ export function DataList() {
       <Card
         title="单条数据"
         extra={
-          <Space>
+          <Space wrap>
             <Select
               allowClear
               placeholder="全部数据类型"

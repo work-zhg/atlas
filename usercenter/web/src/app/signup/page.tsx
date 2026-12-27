@@ -164,8 +164,8 @@ export default function SignupPage() {
           </p>
         </div>
         <div className={styles.next}>
-          <b>进去后第一件事</b>
-          <div style={{ marginTop: 4 }}>登记一个模型，需要你自己准备一个模型的 API Key；然后就能一键建好通用助手</div>
+          <b>进去就能用</b>
+          <div style={{ marginTop: 4 }}>默认模型和「通用助手」会自动准备好，可以直接对话。以后想用自己的模型，到模型平台里登记</div>
         </div>
         {done.loggedIn ? (
           <>

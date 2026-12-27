@@ -225,7 +225,7 @@ async def test_roles_are_shared_or_owned_by_a_tenant() -> None:
 async def test_catalog_shows_numbers_not_tenant_content() -> None:
     ops = OpsClient()
     _tid, acme = await make_tenant(ops, "acme")
-    app_id = (await make_app("AI TeamFlow", "teamflow", tenants=("acme",)))["app"]["id"]
+    app_id = (await make_app("合同系统", "contract", tenants=("acme",)))["app"]["id"]
     op = (
         await ops.post(
             f"/ops/v1/apps/{app_id}/operations",
@@ -356,7 +356,14 @@ async def test_delete_tenant_removes_all_its_data() -> None:
     assert deleted["uc_user"] == 3
     assert deleted["uc_role"] == 1 and deleted["uc_data_acl"] == 1
     assert (await ops.delete(f"/ops/v1/tenants/{acme_id}")).json()["deleted"] == {}
-    assert (await ops.get(f"/ops/v1/tenants/{acme_id}")).status_code == 404
+    closed = (await ops.get(f"/ops/v1/tenants/{acme_id}")).json()
+    assert (closed["status"], closed["usable"], closed["admin_id"]) == ("closed", False, None)
+    found = (await ops.get("/ops/v1/tenants/search", params={"state": "closed"})).json()
+    assert [t["id"] for t in found["data"]] == [acme_id]
+    assert (await ops.get("/ops/v1/tenant-codes/acme")).json() == {"taken": True}
+    for path in ("block", "unblock"):
+        r = await ops.post(f"/ops/v1/tenants/{acme_id}/{path}")
+        assert r.status_code == 409 and r.json()["code"] == "TENANT_CLOSED"
 
     async with get_sessionmaker()() as session:
         with platform_scope(session):
@@ -367,7 +374,8 @@ async def test_delete_tenant_removes_all_its_data() -> None:
                         select(func.count()).select_from(cls).where(cls.tenant_uuid == acme_id)
                     )
                     assert n == 0, cls.__name__
-            assert await session.scalar(select(Tenant.uuid).where(Tenant.code == "acme")) is None
+            kept = await session.scalar(select(Tenant.status).where(Tenant.code == "acme"))
+            assert kept == "closed"
     assert len((await dflt.get("/api/v1/users")).json()["items"]) == dflt_users
     for c in (ops, dflt, acme):
         await c.close()

@@ -40,7 +40,7 @@ export default function DigitalPage() {
     <>
       <PageHead
         title="数字员工"
-        sub="每个智能体一个数字员工，由来源应用自动创建和维护。不能登录、不在组织架构里；权限只来自直接授给它的角色和岗位，授给部门的对它不生效。"
+        sub="由来源应用自动创建和维护：智能体平台给每个智能体建一个；MCP 网关给每个 Key 也建一个，只用来授权 MCP 服务，所以同一个智能体会有两行。数字员工不能登录、不在组织架构里；权限只来自直接授给它的角色和岗位，授给部门的对它不生效。"
       />
       <ListToolbar>
         <SearchInput placeholder="搜索名称、账号" value={typed} onChange={setTyped} />
@@ -52,6 +52,7 @@ export default function DigitalPage() {
         error={list.error}
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items ?? []}
+        empty={q || status !== "all" ? "没有符合条件的数字员工" : "还没有数字员工：在智能体平台新建智能体以后会自动出现"}
         onOpen={(u) => router.push(`/digital/${u.id}`)}
         pagination={pagination(list.data?.total)}
         columns={[
@@ -70,6 +71,7 @@ export default function DigitalPage() {
               ),
           },
           { title: "来源应用", render: (_, u) => u.source_app?.name ?? "—" },
+          { title: "说明", minWidth: 160, render: (_, u) => u.description || <span className="uc-muted">—</span> },
           { title: "岗位", minWidth: 120, render: (_, u) => u.positions?.join("、") || <span className="uc-muted">—</span> },
           { title: "状态", render: (_, u) => <StatusTag status={u.status} /> },
           {

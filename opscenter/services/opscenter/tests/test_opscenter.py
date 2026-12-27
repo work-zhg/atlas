@@ -349,7 +349,7 @@ async def test_close_only_a_suspended_tenant_and_delete_until_nothing_is_left(
     ]
     await _settle(world)
     assert [a for a, _ in world.alpha.calls].count("delete") == 3
-    assert (await c.get(f"/api/tenants/{tid}")).status_code == 404
+    assert (await c.get(f"/api/tenants/{tid}")).json()["tenant"]["status"] == "closed"
     async with get_sessionmaker()() as s:
         steps = list(await s.scalars(select(OperationStep).where(OperationStep.action == "DELETE")))
     alpha_step = next(st for st in steps if st.system == "alpha")

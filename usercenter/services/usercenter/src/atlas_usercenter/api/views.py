@@ -4,6 +4,7 @@ from typing import TypedDict
 
 from atlas_base import iso
 
+from ..catalog.platform import PLATFORM_APPS
 from ..common import person_status
 from ..db.models import App, Credential, DataType, LoginLog, Menu, Operation, Role, User
 from ..directory.people import UserBrief
@@ -93,6 +94,7 @@ class AppOut(TypedDict):
     secret_tail: str | None
     status: Status
     is_builtin: bool
+    is_platform: bool
     system_only: bool
     home_url: str | None
     tenant_admin_role_id: str | None
@@ -111,6 +113,7 @@ def app_view(a: App) -> AppOut:
         "secret_tail": a.secret_tail,
         "status": Status(a.status),
         "is_builtin": a.is_builtin,
+        "is_platform": a.is_builtin or a.code in PLATFORM_APPS,
         "system_only": a.system_only,
         "home_url": a.home_url,
         "tenant_admin_role_id": str(a.tenant_admin_role_uuid) if a.tenant_admin_role_uuid else None,

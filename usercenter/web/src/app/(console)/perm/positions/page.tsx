@@ -138,7 +138,7 @@ function PositionForm({ pos, onClose }: { pos: PositionRow | null; onClose: () =
   return (
     <Modal open title={pos ? `编辑岗位 · ${pos.name}` : "新建岗位"} onCancel={onClose} onOk={() => form.submit()} okText="保存" width={620}>
       <Form form={form} layout="vertical" onFinish={submit} initialValues={pos ? { name: pos.name, code: pos.code } : {}}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="uc-two">
           <Form.Item name="name" label="岗位名称" rules={[{ required: true }]}>
             <Input maxLength={32} />
           </Form.Item>

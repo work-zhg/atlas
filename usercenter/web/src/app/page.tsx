@@ -14,7 +14,7 @@ export default function Index() {
   const router = useRouter();
   const { data, error, refetch, isFetching } = useMe();
   useEffect(() => {
-    if (error instanceof ApiError && error.status === 401) router.replace("/login");
+    if (error instanceof ApiError && error.status === 401) router.replace(withNext("/login"));
     else if (data?.must_change_password) router.replace(withNext("/change-password"));
     else if (data) router.replace(landingPath(data));
   }, [data, error, router]);

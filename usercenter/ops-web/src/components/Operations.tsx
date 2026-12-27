@@ -12,7 +12,7 @@ import type { OpInfo } from "@/lib/types";
 
 import { FieldsDrawer } from "./FieldsDrawer";
 
-export function Operations({ appId, editable }: { appId: string; editable: boolean }) {
+export function Operations({ appId, editable, removable }: { appId: string; editable: boolean; removable: boolean }) {
   const act = useAct();
   const { message, modal } = App.useApp();
   const key = ["app-ops", appId];
@@ -85,7 +85,14 @@ export function Operations({ appId, editable }: { appId: string; editable: boole
               <RowActions
                 items={[
                   { key: "edit", label: "编辑", primary: true, onClick: () => setEdit(o) },
-                  { key: "remove", label: "删除", danger: true, onClick: () => void remove(o) },
+                  {
+                    key: "remove",
+                    label: "删除",
+                    danger: true,
+                    disabled: !removable,
+                    hint: removable ? undefined : "平台自带的应用在用，不能删",
+                    onClick: () => void remove(o),
+                  },
                 ]}
               />
             ),

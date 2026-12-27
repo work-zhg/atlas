@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import require_text
 from ..db.models import Tenant
-from ..errors import Invalid, NotFound
+from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope
 from ..states import TenantStatus
@@ -85,7 +85,9 @@ async def find_by_code(session: AsyncSession, code: str | None) -> Tenant | None
 
 
 async def sole_tenant(session: AsyncSession) -> Tenant | None:
-    rows = list(await session.scalars(select(Tenant).limit(2)))
+    rows = list(
+        await session.scalars(select(Tenant).where(Tenant.status != TenantStatus.CLOSED).limit(2))
+    )
     return rows[0] if len(rows) == 1 else None
 
 
@@ -119,6 +121,12 @@ class TenantDirectory:
     async def get(self, uuid: UUID) -> Tenant:
         with platform_scope(self.session):
             return await get_tenant(self.session, uuid)
+
+    async def editable(self, uuid: UUID) -> Tenant:
+        t = await self.get(uuid)
+        if t.status == TenantStatus.CLOSED:
+            raise Conflict("TENANT_CLOSED", "企业已关闭，不能再改")
+        return t
 
     async def all(self) -> list[Tenant]:
         with platform_scope(self.session):
@@ -177,7 +185,7 @@ class TenantDirectory:
             )
 
     async def update(self, uuid: UUID, data: dict[str, Any]) -> Tenant:
-        t = await self.get(uuid)
+        t = await self.editable(uuid)
         changes: dict[str, Any] = {}
         if "name" in data:
             name = require_text(data["name"], "name", "租户名称", 64)
@@ -201,12 +209,13 @@ class TenantDirectory:
         return t
 
     async def block(self, uuid: UUID) -> Tenant:
-        t = await self.get(uuid)
+        t = await self.editable(uuid)
         t.assert_not_system("停用")
         return await self._set_status(t, TenantStatus.SUSPENDED, "tenant.block")
 
     async def unblock(self, uuid: UUID) -> Tenant:
-        return await self._set_status(await self.get(uuid), TenantStatus.ACTIVE, "tenant.unblock")
+        t = await self.editable(uuid)
+        return await self._set_status(t, TenantStatus.ACTIVE, "tenant.unblock")
 
     async def _set_status(self, t: Tenant, status: TenantStatus, action: str) -> Tenant:
         if t.status != status:

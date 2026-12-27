@@ -317,7 +317,10 @@ class TenantDeletedOut(TypedDict):
 async def delete_tenant(
     tenant_id: UUID, session: SessionDep, settings: SettingsDep, actor: OpsDep
 ) -> TenantDeletedOut:
-    """删除租户和它的全部数据。只删已停用的；已经删了也返回成功（幂等）。"""
+    """删除租户的全部数据，租户本身标成已关闭：还查得到，企业代码不能再用。
+
+    只删已停用的；已经关闭了也返回成功（幂等）。
+    """
     deleted = await TenantProvisioning(session, actor, settings).purge(tenant_id)
     return {"deleted": deleted, "remaining": False}
 

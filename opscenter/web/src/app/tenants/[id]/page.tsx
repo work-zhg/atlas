@@ -63,6 +63,7 @@ export default function TenantPage() {
       : null,
   };
   const open = t.status !== "closed";
+  const closed = !open && ops.find((o) => o.kind === "CLOSE" && o.finished_at);
   const suspended = t.status === "suspended" && ops.find((o) => o.kind === "SUSPEND")?.reason;
   const hasModels = withCapability(systems, "model_market").some((s) => acc.read(s.module));
 
@@ -129,6 +130,7 @@ export default function TenantPage() {
                     { key: "seats", label: "人数 / 上限", children: seats(t) },
                     { key: "exp", label: "到期日期", children: <Expiry tenant={t} /> },
                     { key: "at", label: "开通时间", children: dateTime(t.created_at) },
+                    ...(closed ? [{ key: "closed", label: "关闭时间", children: dateTime(closed.finished_at) }] : []),
                     ...(suspended ? [{ key: "why", label: "停用原因", children: suspended }] : []),
                   ]}
                 />

@@ -4,8 +4,8 @@ from uc_testkit import Client, OpsClient, admin_client, make_app, make_dept, mak
 
 
 async def _app(c: Client) -> tuple[str, dict[str, str]]:
-    app_id = (await make_app("AI TeamFlow", "teamflow"))["app"]["id"]
-    return app_id, {"X-Caller-App": "teamflow"}
+    app_id = (await make_app("合同系统", "contract"))["app"]["id"]
+    return app_id, {"X-Caller-App": "contract"}
 
 
 async def test_open_api_identity_headers() -> None:
@@ -28,7 +28,7 @@ async def test_open_api_identity_headers() -> None:
     assert (await ops.post(f"/ops/v1/apps/{app_id}/disable")).status_code == 200
     assert (await c.http.get("/open/v1/depts/tree", headers=h)).status_code == 403
     assert (await ops.post(f"/ops/v1/apps/{app_id}/enable")).status_code == 200
-    r = await ops.post("/ops/v1/apps", {"name": "另一个", "code": "teamflow"})
+    r = await ops.post("/ops/v1/apps", {"name": "另一个", "code": "contract"})
     assert r.json()["code"] == "APP_CODE_EXISTS"
     r = await ops.post("/ops/v1/apps", {"name": "另一个", "code": "Bad Code"})
     assert r.json()["code"] == "APP_CODE_INVALID"

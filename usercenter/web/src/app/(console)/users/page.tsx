@@ -36,6 +36,7 @@ export default function UsersPage() {
   const q = useDebounced(typed.trim(), 300);
   const { page, pagination } = usePaging(`${status} ${dept} ${q}`);
   const [form, setForm] = useState<{ open: boolean; user?: Person | null }>({ open: false });
+  const filtered = !!q || !!dept || status !== "all";
   const actions = useUserActions();
   const list = useQuery({
     queryKey: ["users", status, dept, q, page],
@@ -90,6 +91,7 @@ export default function UsersPage() {
         error={list.error}
         onRetry={() => void list.refetch()}
         dataSource={list.data?.items ?? []}
+        empty={filtered ? "没有符合条件的人" : "还没有人：点「新建用户」添加第一个"}
         onOpen={(u) => router.push(`/users/${u.id}`)}
         pagination={pagination(list.data?.total)}
         columns={[

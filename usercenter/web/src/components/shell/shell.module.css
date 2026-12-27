@@ -239,3 +239,48 @@
   color: var(--primary-text);
   font-weight: 600;
 }
+
+@media (max-width: 760px) {
+  .top {
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .brandName {
+    display: none;
+  }
+
+  .platforms {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .platform {
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .topRight {
+    flex: none;
+    gap: 4px;
+  }
+
+  .body {
+    position: relative;
+  }
+
+  .sider {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 11;
+    width: min(var(--sider-w), 84vw);
+    box-shadow: 0 8px 28px rgba(16, 24, 40, 0.18);
+  }
+
+  .siderMin {
+    display: none;
+  }
+}

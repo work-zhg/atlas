@@ -142,7 +142,7 @@ export default function UserDetailPage() {
           <Empty style={{ padding: 24 }} description={digital ? "没有任何角色：数字员工只认直接授给它的角色和岗位" : "没有任何角色"} />
         )}
       </Card>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" }}>
+      <div className="uc-two" style={{ alignItems: "start" }}>
         <Card size="small" title={`生效的授权（${grants.length}）`}>
           {grants.length ? (
             grants.map((g) => (

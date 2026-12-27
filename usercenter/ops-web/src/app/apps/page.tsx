@@ -24,7 +24,7 @@ export default function AppsPage() {
   const [created, setCreated] = useState<AppSecretOut | null>(null);
   const kw = keyword.trim().toLowerCase();
   const rows = q.data?.filter(
-    (a) => (!kw || a.name.toLowerCase().includes(kw) || (a.code ?? "").includes(kw)) && (!kind || a.is_builtin === (kind === "builtin")),
+    (a) => (!kw || a.name.toLowerCase().includes(kw) || (a.code ?? "").includes(kw)) && (!kind || a.is_platform === (kind === "builtin")),
   );
 
   return (
@@ -78,7 +78,7 @@ export default function AppsPage() {
               </span>
             ),
           },
-          { title: "类型", width: 90, render: (_, a) => (a.is_builtin ? "内置" : "外部") },
+          { title: "类型", width: 90, render: (_, a) => (a.is_platform ? "内置" : "外部") },
           { title: "入口地址", minWidth: 200, render: (_, a) => <span className="ops-mono">{a.home_url ?? "—"}</span> },
           { title: "状态", width: 100, render: (_, a) => (a.status === "active" ? <Tag color="success">正常</Tag> : <Tag>已停用</Tag>) },
           { title: "接入日期", width: 130, render: (_, a) => day(a.created_at) },

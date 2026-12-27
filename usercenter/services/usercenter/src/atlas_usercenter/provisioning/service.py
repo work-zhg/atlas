@@ -85,6 +85,8 @@ class TenantProvisioning:
     async def _reopen(self, t: Tenant, code: str, spec: TenantSpec) -> Opened:
         if t.code != code:
             raise Conflict("TENANT_UUID_CONFLICT", "这个租户 uuid 已被别的企业代码使用")
+        if t.status == TenantStatus.CLOSED:
+            raise Conflict("TENANT_CLOSED", "企业已关闭，不能再改")
         await self._enable(t, await self.apps.find_by_codes(spec.apps))
         admin = await self.first_admin.of(t)
         if spec.admin.password or self.first_admin.activated(admin):
@@ -174,7 +176,7 @@ class TenantProvisioning:
         return t
 
     async def reissue_password(self, uuid: UUID) -> tuple[User, str]:
-        t = await self.tenants.get(uuid)
+        t = await self.tenants.editable(uuid)
         admin = await self.first_admin.of(t)
         if self.first_admin.activated(admin):
             raise Conflict(
@@ -183,7 +185,7 @@ class TenantProvisioning:
         return admin, await self.first_admin.reissue(t, admin)
 
     async def switch_app(self, uuid: UUID, app_uuid: UUID, enabled: bool) -> None:
-        t = await self.tenants.get(uuid)
+        t = await self.tenants.editable(uuid)
         app = await self.apps.find(app_uuid)
         if enabled:
             await self._enable(t, [app])
@@ -201,7 +203,7 @@ class TenantProvisioning:
     async def purge(self, uuid: UUID) -> dict[str, int]:
         with platform_scope(self.session):
             t = await self.session.scalar(select(Tenant).where(Tenant.uuid == uuid))
-            if t is None:
+            if t is None or t.status == TenantStatus.CLOSED:
                 return {}
             t.assert_not_system("删除")
             if t.status == TenantStatus.ACTIVE:
@@ -209,8 +211,8 @@ class TenantProvisioning:
             deleted: dict[str, int] = {}
             for purge in PURGES:
                 deleted |= await purge(self.session, t.uuid)
-            table = Tenant.table()
-            await self.session.execute(table.delete().where(table.c.uuid == t.uuid))
+            t.status, t.admin_uuid = TenantStatus.CLOSED, None
+            t.version += 1
             record(
                 self.session,
                 self.actor,
