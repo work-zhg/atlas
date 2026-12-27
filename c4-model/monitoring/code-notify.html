@@ -33,7 +33,7 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "通知",
   "package": "atlas_monitoring.notify",
-  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n只管业务告警。基础告警由 Alertmanager 直接发，不经过这里。\n\n收的人有三种：群机器人、邮箱、个人。群机器人和邮件直接发；个人交给消息服务，由它按手机号找到人、逐人给结果。",
+  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n只管业务告警。基础告警由 Alertmanager 直接发，不经过这里。\n\n收的人有三种：群机器人、邮箱、个人。群机器人和个人都从消息服务里选一个机器人，交给它发；发给个人的由它按手机号找到人、逐人给结果。邮件、运维群、以前直接填地址的渠道自己发。",
   "elements": [
     {
       "id": "job",
@@ -73,7 +73,7 @@
         ],
         [
           "+",
-          "通知机器人、找员工"
+          "能选的机器人、找员工"
         ]
       ]
     },
@@ -137,7 +137,7 @@
           "ensure_fixed()   # 运维群"
         ]
       ],
-      "responsibility": "登记渠道；群机器人的地址加密后才存，页面上只看得到最后几位。"
+      "responsibility": "登记渠道：选哪个机器人、发给谁。不填凭据和地址；老渠道的地址还是密文，选了机器人就清掉。"
     },
     {
       "id": "out",
@@ -211,7 +211,7 @@
         ],
         [
           "+",
-          "addresses · fixed · failures"
+          "bot_uuid · addresses · fixed · failures"
         ],
         [
           "+",
@@ -252,7 +252,7 @@
           "send(channel, message, key)"
         ]
       ],
-      "responsibility": "发到飞书、钉钉、企业微信的机器人，或者发邮件。只认这三家的 https 地址，防止拿它去访问内网。发给个人的交给消息服务，再问它逐人的结果；key 不变就不会重发。"
+      "responsibility": "发到飞书、钉钉、企业微信的机器人，或者发邮件。只认这三家的 https 地址，防止拿它去访问内网。选了机器人的交给消息服务，再问它结果；key 不变就不会重发。"
     },
     {
       "id": "al",
@@ -322,22 +322,30 @@
       "methods": [
         [
           "+",
-          "views() · put(channel, credential) · delete(channel)"
+          "open()"
         ],
         [
           "+",
-          "notify(channel, key, uids, message)"
+          "selectable(kind, q) · ready(bot, kind)"
         ],
         [
           "+",
-          "results(key) -> 逐人结果"
+          "views(bots) -> {机器人: 状态、名称}"
+        ],
+        [
+          "+",
+          "notify(bot, key, uids, message)"
+        ],
+        [
+          "+",
+          "result(key) -> 整条的、逐人的"
         ],
         [
           "+",
           "search(q) · people(uids)"
         ]
       ],
-      "responsibility": "和消息服务、用户中心打交道：管通知机器人、按人发、找员工。都以平台自己的企业的身份调。"
+      "responsibility": "和消息服务、用户中心打交道：列出能选的机器人、发通知、找员工。都以平台自己的企业的身份调。"
     },
     {
       "id": "msg",
@@ -352,7 +360,7 @@
       "methods": [
         [
           "+",
-          "机器人、按人发通知、查结果"
+          "能选的机器人、发通知、查结果"
         ]
       ]
     },
@@ -436,12 +444,12 @@
     {
       "from": "cs",
       "to": "kms",
-      "description": "解密地址"
+      "description": "解密老渠道的地址"
     },
     {
       "from": "cs",
       "to": "ms",
-      "description": "发给个人"
+      "description": "发到群、发给个人"
     },
     {
       "from": "ms",
@@ -480,10 +488,10 @@
       "description": "被配置用着的删不掉"
     },
     {
-      "name": "管通知机器人",
-      "entry": "MessengerService.put / delete",
+      "name": "选机器人",
+      "entry": "MessengerService.selectable",
       "callers": "管理接口（Owner）",
-      "description": "每个渠道一个；被通知渠道用着的删不掉"
+      "description": "只列归监控告警、状态正常的；机器人在消息服务创建"
     }
   ],
   "decisions": [
@@ -504,8 +512,8 @@
       "reason": "「隔多久再提醒」本来就要定时看一遍；只留这一条路，不会有「叫了但没存下」。"
     },
     {
-      "decision": "个人通知经消息服务，群机器人和邮件仍直接发",
-      "reason": "按手机号找人、分批、重试消息服务都有；群和邮件不依赖它，它停了照样发得出去。"
+      "decision": "群机器人和个人经消息服务，运维群和邮件仍直接发",
+      "reason": "凭据、签名、按手机号找人、重试消息服务都有，不各做一套；运维群不依赖它，它停了照样发得出去。"
     },
     {
       "decision": "还在发的过半分钟再问，不算没发出去",
@@ -676,13 +684,13 @@
           "name": "bot_format",
           "type": "text",
           "nullable": true,
-          "description": "群机器人是哪一家：feishu / dingtalk / wecom"
+          "description": "直接填地址的老渠道：是哪一家，feishu / dingtalk / wecom"
         },
         {
           "name": "url_kms",
           "type": "text",
           "nullable": true,
-          "description": "群机器人地址的 KMS 密文"
+          "description": "直接填地址的老渠道：地址的 KMS 密文"
         },
         {
           "name": "url_hint",
@@ -695,10 +703,16 @@
           "description": "收件地址"
         },
         {
+          "name": "bot_uuid",
+          "type": "uuid",
+          "nullable": true,
+          "description": "选用消息服务里的哪个机器人；邮件、运维群、直接填地址的老渠道为空"
+        },
+        {
           "name": "platform",
           "type": "text",
           "nullable": true,
-          "description": "个人：用哪个渠道，如 dingtalk"
+          "description": "不再使用，下一版删"
         },
         {
           "name": "people",
@@ -814,7 +828,7 @@
     },
     {
       "name": "mon_messenger",
-      "description": "监控告警在一个渠道里的机器人（Messenger）。",
+      "description": "不再使用（Messenger）：以前自己建的机器人，已搬到 mon_channel.bot_uuid，下一版删。",
       "at": [
         2.4,
         2.0

@@ -8,7 +8,7 @@ import httpx
 import pytest
 from atlas_jobs import NoParams
 from atlas_message.outbound.fitting import split_text
-from conftest import OTHER_TENANT, World
+from conftest import ADMIN, OTHER_TENANT, World
 
 
 async def _chat(world: World, **kw: Any) -> tuple[str, str]:
@@ -119,19 +119,19 @@ async def test_rejected_credential_stops_the_bot(world: World) -> None:
     assert world.rows("msg_bot")[0]["status"] == "invalid"
     [told] = world.system.bodies("bot_state")
     assert (told["bot_id"], told["status"]) == (bot, "invalid")
-    r = await world.http.put(
+    r = await world.http.post(
         f"/v1/bots/{bot}/credential",
-        headers=world.as_system(),
+        headers=world.as_person(ADMIN),
         json={"credential": {"client_id": "demo_app", "client_secret": "demo_changed"}},
     )
-    assert r.json()["status"] == "ready"
+    assert r.status_code == 204
     await _send(world, chat, "b")
     assert await _status(world, "b") == {"b": "sent"}
 
 
 async def test_deleted_bot_leaves_nothing_to_send_with(world: World) -> None:
     bot, chat = await _chat(world)
-    r = await world.http.delete(f"/v1/bots/{bot}", headers=world.as_system())
+    r = await world.http.delete(f"/v1/bots/{bot}", headers=world.as_person(ADMIN))
     assert r.status_code == 204
     assert await _send(world, chat, "a") == 404
 

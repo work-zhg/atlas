@@ -137,7 +137,8 @@ CATALOG = ErrorCatalog(
         "INVALID_SITE": (400, "网站填得不对"),
         "INVALID_SPEC": (400, "智能体的配置不对，见 message"),
         "INVALID_TEMPLATE": (422, "沙箱模板不对"),
-        "BOT_EXISTS": (409, "这个智能体在这个渠道里已经有机器人了"),
+        "BOT_TAKEN": (409, "机器人已被其他智能体使用"),
+        "BOT_UNAVAILABLE": (409, "机器人不存在、已停用或不属于这个渠道"),
         "MESSAGE_NOT_CONNECTED": (409, "没有接入消息服务"),
         "MESSAGE_REJECTED": (
             (400, 401, 403, 404, 409),

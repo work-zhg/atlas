@@ -21,7 +21,7 @@ from ..channels import (
     SendResult,
 )
 from ..db.queue import BACKOFF_S, retry_at
-from ..errors import Conflict, NotFound
+from ..errors import Conflict, Invalid, NotFound
 from ..inbound.model import Chat
 from ..notices import WORK_READY
 from .finding import Found, PeopleFinder
@@ -75,6 +75,8 @@ class PersonResult:
 @dataclass(frozen=True)
 class NoticeResult:
     client_id: str
+    status: SendStatus
+    reason: str | None
     people: list[PersonResult]
 
 
@@ -145,6 +147,12 @@ class OutboundService:
         for n in notices:
             if n.bot_uuid not in bots:
                 raise NotFound("BOT_NOT_FOUND", "机器人不存在", bot_id=str(n.bot_uuid))
+            if self._to_group(bots[n.bot_uuid]) == bool(n.uids):
+                raise Invalid(
+                    "NOTICE_TARGET_WRONG",
+                    "群机器人不能指定接收人" if n.uids else "请指定接收人",
+                    bot_id=str(n.bot_uuid),
+                )
         known = await self._known(system, [n.client_id for n in notices])
         # 逐个：两个请求同时交同一个编号时靠唯一约束分先后，撞上的那条单独退回；一批最多 20 条
         for n in notices:
@@ -158,10 +166,14 @@ class OutboundService:
                 continue
         self._notices.after_commit(self._session, WORK_READY)
 
+    def _to_group(self, bot: Bot) -> bool:
+        return self._channels.get(bot.channel).spec.kind == "group"
+
     async def test(self, bot: Bot, uid: str) -> UUID:
         if not bot.usable:
             raise Conflict("BOT_NOT_READY", bot.reason or "机器人已停用")
-        message = self._add_notice(OWN, bot, Notice(None, bot.bot_uuid, [uid], "测试消息", TEST))
+        to = [] if self._to_group(bot) else [uid]
+        message = self._add_notice(OWN, bot, Notice(None, bot.bot_uuid, to, "测试消息", TEST))
         await self._session.flush()
         self._notices.after_commit(self._session, WORK_READY)
         return message
@@ -207,7 +219,7 @@ class OutboundService:
                 select(Recipient.batch).where(Recipient.message_uuid == message_uuid)
             )
         )
-        empty = [s.id for s in stuck if s.batch is not None and s.batch not in kept]
+        empty = [s.id for s in stuck if kept and s.batch is not None and s.batch not in kept]
         now = utcnow()
         for s in stuck:
             if s.id not in empty:
@@ -253,6 +265,9 @@ class OutboundService:
         )
         spec = self._channels.get(bot.channel).spec
         pieces = _cut(n.text, spec.text_limit(), n.button)
+        if not n.uids:
+            self._session.add_all(_sends(message, bot.bot_uuid, 0, pieces))
+            return message
         uids = list(dict.fromkeys(n.uids))
         for batch, start in enumerate(range(0, len(uids), spec.notify_batch)):
             self._session.add_all(
@@ -335,30 +350,38 @@ class OutboundService:
         return list(worst.values())
 
     async def notice_results(self, system: str, client_ids: Collection[str]) -> list[NoticeResult]:
-        rows = await self._session.execute(
-            select(Outbound.client_id, Recipient)
-            .join(Recipient, Recipient.message_uuid == Outbound.message_uuid)
-            .where(Outbound.system == system, Outbound.client_id.in_(list(client_ids)))
-            .order_by(Recipient.id)
+        known = {
+            message: client_id
+            for message, client_id in await self._session.execute(
+                select(Outbound.message_uuid, Outbound.client_id).where(
+                    Outbound.system == system,
+                    Outbound.client_id.in_(list(client_ids)),
+                    Outbound.chat_uuid.is_(None),
+                )
+            )
+        }
+        if not known:
+            return []
+        people = await self._session.scalars(
+            select(Recipient).where(Recipient.message_uuid.in_(known)).order_by(Recipient.id)
         )
-        people = [(client_id, person) for client_id, person in rows]
-        sends = await self._session.scalars(
-            select(Send).where(Send.message_uuid.in_({p.message_uuid for _, p in people}))
-        )
+        sends = await self._session.scalars(select(Send).where(Send.message_uuid.in_(known)))
         worst: dict[tuple[UUID, int | None], Send] = {}
+        overall: dict[UUID, Send] = {}
         for send in sends:
             key = (send.message_uuid, send.batch)
-            held = worst.get(key)
-            if held is None or _bad(send) > _bad(held):
-                worst[key] = send
-        found: dict[str, NoticeResult] = {}
-        for client_id, person in people:
+            worst[key] = _worse(worst.get(key), send)
+            overall[send.message_uuid] = _worse(overall.get(send.message_uuid), send)
+        found = {
+            message: NoticeResult(known[message], SendStatus(send.status), send.error, [])
+            for message, send in overall.items()
+        }
+        for person in people:
             send = worst[(person.message_uuid, person.batch)]
-            failed = person.error is not None
-            found.setdefault(client_id, NoticeResult(client_id, [])).people.append(
+            found[person.message_uuid].people.append(
                 PersonResult(
                     person.uid,
-                    SendStatus.FAILED if failed else SendStatus(send.status),
+                    SendStatus.FAILED if person.error is not None else SendStatus(send.status),
                     person.error or send.error,
                 )
             )
@@ -474,6 +497,11 @@ class OutboundService:
             return
         usable, credential = opened
         adapter = self._channels.get(usable.channel)
+        content = Content(title or "", text, button, headed)
+        if self._to_group(usable):
+            result = await adapter.notify(credential, [], content)
+            await self._finish(send_uuid, result, bot, sealed)
+            return
         unknown = [p.uid for p in people if p.external_id is None]
         if unknown:
             found = await self._finder.find(usable.bot_uuid, adapter, credential, unknown)
@@ -489,9 +517,7 @@ class OutboundService:
             await self._finish(send_uuid, result, bot, sealed)
             return
         peers = {p.external_id: p for p in people if p.external_id is not None}
-        result = await adapter.notify(
-            credential, list(peers), Content(title or "", text, button, headed)
-        )
+        result = await adapter.notify(credential, list(peers), content)
         for peer, reason in result.missed.items():
             peers[peer].error = reason
         await self._finder.forget(usable.bot_uuid, [peers[p].uid for p in result.missed])
@@ -590,8 +616,10 @@ def _sends(message: UUID, bot_uuid: UUID, batch: int, pieces: Iterable[_Piece]) 
     ]
 
 
-def _bad(send: Send) -> int:
-    return _BADNESS[SendStatus(send.status)]
+def _worse(held: Send | None, send: Send) -> Send:
+    if held is None or _BADNESS[SendStatus(send.status)] > _BADNESS[SendStatus(held.status)]:
+        return send
+    return held
 
 
 _BADNESS = {

@@ -214,21 +214,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/bots": {
+    "/v1/bots/selectable": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        /**
+         * @description 调用的系统可以选用的机器人：在消息服务创建、归这个系统、状态正常。
+         *
+         *     kind：app 能和人对话、按人发通知；group 是群机器人，只能往所在的群发。
+         */
         get: {
             parameters: {
                 query?: {
+                    kind?: "app" | "group";
+                    channel?: string | null;
+                    q?: string;
                     page?: number;
                     size?: number;
-                    q?: string;
-                    system?: string | null;
-                    channel?: string | null;
                 };
                 header?: never;
                 path?: never;
@@ -242,36 +247,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["BotPageOut"];
+                        "application/json": components["schemas"]["SelectableOut"];
                     };
                 };
             };
         };
         put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BotIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["BotOut"];
-                    };
-                };
-            };
-        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -317,28 +299,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/bots/{bot_uuid}/credential": {
+    "/v1/bots": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put: {
+        get: {
             parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    bot_uuid: string;
+                query?: {
+                    page?: number;
+                    size?: number;
+                    q?: string;
+                    system?: string | null;
+                    channel?: string | null;
+                    kind?: components["schemas"]["ChannelKind"] | null;
                 };
+                header?: never;
+                path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CredentialIn"];
-                };
-            };
+            requestBody?: never;
             responses: {
                 /** @description Successful Response */
                 200: {
@@ -346,68 +328,28 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["BotOut"];
+                        "application/json": components["schemas"]["BotPageOut"];
                     };
                 };
             };
         };
-        /** @description 管理员更换凭据；所属系统自己换用 PUT。 */
+        put?: never;
+        /** @description 机器人只在这里创建。system 是收消息、能选用它的系统，创建后不能改。 */
         post: {
             parameters: {
                 query?: never;
                 header?: never;
-                path: {
-                    bot_uuid: string;
-                };
+                path?: never;
                 cookie?: never;
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["CredentialIn"];
+                    "application/json": components["schemas"]["BotIn"];
                 };
             };
             responses: {
                 /** @description Successful Response */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/bots/{bot_uuid}/options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** @description 渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。 */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    bot_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["OptionsIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -417,7 +359,6 @@ export interface paths {
                 };
             };
         };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -453,7 +394,33 @@ export interface paths {
                 };
             };
         };
-        put?: never;
+        /** @description 改名称和渠道的可选设置，例如钉钉的 AI 卡片模板；没给的设置清空。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BotEditIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BotOut"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete: {
             parameters: {
@@ -475,6 +442,45 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bots/{bot_uuid}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bot_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CredentialIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -795,6 +801,8 @@ export interface paths {
         put?: never;
         /**
          * @description 按人发通知：to 是用户中心的员工编号，不用先有会话，也不用对方验证过。
+         *
+         *     群机器人发到它所在的群，to 留空。
          *
          *     标题会显示在正文上面，正文里不用再写；button 是底部的链接按钮。
          *
@@ -1344,6 +1352,7 @@ export interface components {
             id: string;
             channel: string;
             channel_name: string;
+            kind: components["schemas"]["ChannelKind"];
             name: string;
             system: string;
             system_name: string;
@@ -1352,12 +1361,18 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
+            created_by: string;
+            channel_form: components["schemas"]["ChannelFormOut"];
             options: {
                 [key: string]: string;
             };
-            created_by: string;
-            fields: components["schemas"]["FieldOut"][];
             last_send: components["schemas"]["LastSendOut"] | null;
+        };
+        BotEditIn: {
+            options?: {
+                [key: string]: string;
+            };
+            name: string;
         };
         BotIdsIn: {
             ids: string[];
@@ -1366,17 +1381,18 @@ export interface components {
             options?: {
                 [key: string]: string;
             };
+            name: string;
             credential: {
                 [key: string]: string;
             };
-            id?: string | null;
+            system: string;
             channel: string;
-            name: string;
         };
         BotOut: {
             id: string;
             channel: string;
             channel_name: string;
+            kind: components["schemas"]["ChannelKind"];
             name: string;
             system: string;
             system_name: string;
@@ -1385,9 +1401,6 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
-            options: {
-                [key: string]: string;
-            };
         };
         BotPageOut: {
             items: components["schemas"]["BotRowOut"][];
@@ -1397,6 +1410,7 @@ export interface components {
             id: string;
             channel: string;
             channel_name: string;
+            kind: components["schemas"]["ChannelKind"];
             name: string;
             system: string;
             system_name: string;
@@ -1405,9 +1419,6 @@ export interface components {
             connected: boolean;
             last_in_at: string | null;
             created_at: string;
-            options: {
-                [key: string]: string;
-            };
             created_by: string;
         };
         /** @enum {string} */
@@ -1416,12 +1427,20 @@ export interface components {
             text: string;
             url: string;
         };
-        ChannelOut: {
+        ChannelFormOut: {
             code: string;
             name: string;
+            kind: components["schemas"]["ChannelKind"];
             fields: components["schemas"]["FieldOut"][];
             steps: string[];
             options: components["schemas"]["OptionOut"][];
+        };
+        /** @enum {string} */
+        ChannelKind: "app" | "group";
+        ChannelOut: {
+            code: string;
+            name: string;
+            kind: components["schemas"]["ChannelKind"];
         };
         ClientId: string;
         CodeOut: {
@@ -1466,6 +1485,7 @@ export interface components {
             code: string;
             label: string;
             secret: boolean;
+            required: boolean;
         };
         LastSendOut: {
             at: string;
@@ -1536,13 +1556,15 @@ export interface components {
             id: components["schemas"]["ClientId"];
             /** Format: uuid */
             bot_id: string;
-            to: string[];
+            to?: string[];
             title: string;
             text: string;
             button?: components["schemas"]["ButtonIn"] | null;
         };
         NoticeStatusOut: {
             id: string;
+            status: components["schemas"]["SendStatus"];
+            reason: string | null;
             people: components["schemas"]["PersonStatusOut"][];
         };
         NoticesIn: {
@@ -1553,14 +1575,9 @@ export interface components {
             label: string;
             hint: string;
         };
-        OptionsIn: {
-            options?: {
-                [key: string]: string;
-            };
-        };
         OptionsOut: {
             systems: components["schemas"]["NamedOut"][];
-            channels: components["schemas"]["NamedOut"][];
+            channels: components["schemas"]["ChannelFormOut"][];
         };
         PeopleIn: {
             uids: string[];
@@ -1618,6 +1635,10 @@ export interface components {
             to_version: number;
             expected_version: number;
         };
+        SelectableOut: {
+            items: components["schemas"]["BotOut"][];
+            total: number;
+        };
         /** @enum {string} */
         SendStatus: "queued" | "sending" | "sent" | "failed" | "unknown";
         SetIn: {
@@ -1672,6 +1693,7 @@ export interface components {
 export type AcceptedOut = components['schemas']['AcceptedOut'];
 export type AccountOut = components['schemas']['AccountOut'];
 export type BotDetailOut = components['schemas']['BotDetailOut'];
+export type BotEditIn = components['schemas']['BotEditIn'];
 export type BotIdsIn = components['schemas']['BotIdsIn'];
 export type BotIn = components['schemas']['BotIn'];
 export type BotOut = components['schemas']['BotOut'];
@@ -1679,6 +1701,8 @@ export type BotPageOut = components['schemas']['BotPageOut'];
 export type BotRowOut = components['schemas']['BotRowOut'];
 export type BotStatus = components['schemas']['BotStatus'];
 export type ButtonIn = components['schemas']['ButtonIn'];
+export type ChannelFormOut = components['schemas']['ChannelFormOut'];
+export type ChannelKind = components['schemas']['ChannelKind'];
 export type ChannelOut = components['schemas']['ChannelOut'];
 export type ClientId = components['schemas']['ClientId'];
 export type CodeOut = components['schemas']['CodeOut'];
@@ -1705,7 +1729,6 @@ export type NoticeIn = components['schemas']['NoticeIn'];
 export type NoticeStatusOut = components['schemas']['NoticeStatusOut'];
 export type NoticesIn = components['schemas']['NoticesIn'];
 export type OptionOut = components['schemas']['OptionOut'];
-export type OptionsIn = components['schemas']['OptionsIn'];
 export type OptionsOut = components['schemas']['OptionsOut'];
 export type PeopleIn = components['schemas']['PeopleIn'];
 export type PersonLineOut = components['schemas']['PersonLineOut'];
@@ -1715,6 +1738,7 @@ export type RecordOut = components['schemas']['RecordOut'];
 export type RecordPageOut = components['schemas']['RecordPageOut'];
 export type RecordStatus = components['schemas']['RecordStatus'];
 export type RollbackIn = components['schemas']['RollbackIn'];
+export type SelectableOut = components['schemas']['SelectableOut'];
 export type SendStatus = components['schemas']['SendStatus'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];

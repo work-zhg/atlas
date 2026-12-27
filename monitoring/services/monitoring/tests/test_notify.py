@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+import httpx
 import mock_pg
 import pytest
 from atlas_monitoring.errors import Conflict, Invalid
@@ -15,10 +16,9 @@ from atlas_monitoring.notify import (
     NotifyService,
     SendFailed,
 )
-from atlas_monitoring.notify.senders import bot_format_of
 from atlas_monitoring.ops import CleanupJob
 from fakes import World, definition, route
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 A = {"tenant_name": "企业甲", "model": "模型 A"}
 B = {"tenant_name": "企业乙", "model": "模型 A"}
@@ -165,33 +165,41 @@ async def test_restart_between_saving_and_sending(world: World) -> None:
     assert len(world.sender.sent) == 1
 
 
-@pytest.mark.parametrize(
-    ("url", "known"),
-    [
-        ("https://open.feishu.cn/open-apis/bot/v2/hook/demo_x", "feishu"),
-        ("https://oapi.dingtalk.com/robot/send?access_token=demo_x", "dingtalk"),
-        ("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo_x", "wecom"),
-        ("http://open.feishu.cn/x", None),
-        ("https://open.feishu.cn.evil.example/x", None),
-        ("https://user@open.feishu.cn/x", None),
-        ("https://open.feishu.cn:8443/x", None),
-        ("https://10.0.0.1/x", None),
-    ],
-)
-def test_only_known_bots(url: str, known: str | None) -> None:
-    assert bot_format_of(url) == known
-
-
-async def test_bot_address_is_kept_encrypted(world: World) -> None:
+async def _old_webhook(world: World) -> UUID:
+    channel = await world.channel("老群")
     url = "https://open.feishu.cn/open-apis/bot/v2/hook/demo_secret"
-    row = await world.m.channels.create(ChannelIn("群", ChannelKind.BOT, url))
-    assert "demo_secret" not in str(mock_pg.rows("mon_channel"))
-    assert row.url_hint == "…cret"
-    sender = ChannelSender(world.m.settings, world.m.kms, world.m.messengers)
-    assert await sender._url(row) == url
+    sealed = await world.m.kms.encrypt("monitoring.bot-url", url)
+    old = {"bot_uuid": None, "bot_format": "feishu", "url_kms": sealed, "url_hint": "…cret"}
+    async with world.m.sessions() as s, s.begin():
+        await s.execute(update(Channel).where(Channel.channel_uuid == channel).values(**old))
+    return channel
+
+
+async def test_saved_webhooks_still_work_until_a_bot_is_selected(world: World) -> None:
+    uuid = await _old_webhook(world)
+    asked: list[str] = []
+
+    def group(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(200, json={"code": 0})
+
+    sender = ChannelSender(
+        world.m.settings, world.m.kms, world.m.messengers, transport=httpx.MockTransport(group)
+    )
+    world.m.channels._sender = sender
+    row = await world.m.channels.update(uuid, ChannelIn("改名", ChannelKind.BOT))
+    assert (row.name, row.bot_uuid) == ("改名", None)
+    assert await world.m.channels.test(uuid, "小李") is None
+    assert len(asked) == 1 and "demo_secret" in asked[0]
+
+    bot = world.message.create("group")
+    row = await world.m.channels.update(uuid, ChannelIn("改名", ChannelKind.BOT, bot_uuid=bot))
+    assert (row.bot_uuid, row.url_kms, row.url_hint) == (bot, None, "")
+    assert await world.m.channels.test(uuid, "小李") is None
+    assert len(asked) == 1
+    [notice] = world.message.notices.values()
+    assert (notice["bot_id"], notice["to"]) == (str(bot), [])
     await sender.aclose()
-    renamed = await world.m.channels.update(row.channel_uuid, ChannelIn("改名", ChannelKind.BOT))
-    assert (renamed.name, renamed.url_kms) == ("改名", row.url_kms)
 
 
 async def test_channel_mistakes(world: World) -> None:
@@ -199,7 +207,6 @@ async def test_channel_mistakes(world: World) -> None:
     for wrong in (
         ChannelIn("", ChannelKind.MAIL, addresses=["a@b.cn"]),
         ChannelIn("群", ChannelKind.BOT),
-        ChannelIn("群", ChannelKind.BOT, "https://example.com"),
         ChannelIn("邮件", ChannelKind.MAIL),
         ChannelIn("邮件", ChannelKind.MAIL, addresses=["不是邮箱"]),
     ):

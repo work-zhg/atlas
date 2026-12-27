@@ -5,17 +5,16 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from atlas_base import uuid7
-from atlas_kmsclient import KmsClient, KmsError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from ..configs import ConfigService, Message
 from ..db.session import Sessions
-from ..errors import Conflict, Invalid, NotFound, Unavailable
+from ..errors import Conflict, Invalid, NotFound
 from .messenger import MessengerService
 from .model import Channel, ChannelKind
-from .senders import Sender, SendFailed, bot_format_of
+from .senders import Sender, SendFailed
 
 __all__ = ["OPS_CHANNEL", "ChannelIn", "ChannelService"]
 
@@ -29,9 +28,8 @@ _ADDRESS = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+\Z")
 class ChannelIn:
     name: str
     kind: ChannelKind
-    url: str | None = None
     addresses: list[str] = field(default_factory=list)
-    platform: str | None = None
+    bot_uuid: UUID | None = None
     people: list[str] = field(default_factory=list)
 
 
@@ -39,19 +37,14 @@ class ChannelService:
     def __init__(
         self,
         sessions: Sessions,
-        kms: KmsClient,
         sender: Sender,
         configs: ConfigService,
         messengers: MessengerService,
-        *,
-        kms_key: str,
     ) -> None:
         self._sessions = sessions
-        self._kms = kms
         self._sender = sender
         self._configs = configs
         self._messengers = messengers
-        self._kms_key = kms_key
 
     async def ensure_fixed(self) -> None:
         async with self._sessions() as s, s.begin():
@@ -71,8 +64,6 @@ class ChannelService:
     async def create(self, data: ChannelIn) -> Channel:
         row = Channel(name="", kind=data.kind.value)
         await self._fill(row, data)
-        if data.kind is ChannelKind.BOT and not row.url_kms:
-            raise Invalid("CHANNEL_INVALID", "请输入机器人地址")
         return await self._store(row)
 
     async def update(self, channel_uuid: UUID, data: ChannelIn) -> Channel:
@@ -121,34 +112,28 @@ class ChannelService:
             row.addresses = _addresses(data.addresses)
         elif data.kind is ChannelKind.PERSON:
             await self._fill_people(row, data)
-        elif data.url:
-            url = data.url.strip()
-            found = bot_format_of(url)
-            if found is None:
-                raise Invalid(
-                    "CHANNEL_INVALID", "地址错误：仅支持飞书、钉钉、企业微信群机器人的 https 地址"
-                )
-            try:
-                row.url_kms = await self._kms.encrypt(self._kms_key, url)
-            except KmsError as exc:
-                raise Unavailable("KMS_UNAVAILABLE", "密钥管理暂时不可用，请稍后再保存") from exc
-            row.bot_format, row.url_hint = found.value, f"…{url[-4:]}"
+        elif data.bot_uuid is not None or not row.url_kms:
+            await self._pick(row, data)
+            row.url_kms, row.bot_format, row.url_hint = None, None, ""
+
+    async def _pick(self, row: Channel, data: ChannelIn) -> None:
+        if data.bot_uuid is None:
+            raise Invalid("CHANNEL_INVALID", "请选择机器人")
+        if data.bot_uuid != row.bot_uuid:
+            await self._messengers.ready(data.bot_uuid, data.kind)
+        row.bot_uuid = data.bot_uuid
 
     async def _fill_people(self, row: Channel, data: ChannelIn) -> None:
-        platform = data.platform or row.platform or ""
-        if not platform:
-            raise Invalid("CHANNEL_INVALID", "请选择通知方式")
+        await self._pick(row, data)
         uids = list(dict.fromkeys(data.people))
         if not uids:
             raise Invalid("CHANNEL_INVALID", "请选择接收人")
         if len(uids) > MAX_PEOPLE:
             raise Invalid("CHANNEL_INVALID", f"最多 {MAX_PEOPLE} 人，超出请使用群机器人")
-        await self._messengers.ready(platform)
         found = await self._messengers.people(uids)
         held = {p["uid"]: p["name"] for p in row.people or ()}
         if gone := [held.get(u, u) for u in uids if u not in found]:
             raise Invalid("CHANNEL_INVALID", f"用户不存在或已停用：{'、'.join(gone[:3])}")
-        row.platform = platform
         row.people = [{"uid": u, "name": found[u].name} for u in uids]
 
     async def _store(self, row: Channel) -> Channel:

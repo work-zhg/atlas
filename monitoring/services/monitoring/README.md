@@ -61,7 +61,7 @@ ConfigMap，本机一般没有，看测试就行。
 | 2. 取数、按规则算、数「持续几分钟」 | Prometheus |
 | 3. 转给本服务 `/internal/alerts`；本服务每半分钟再主动问一遍，漏了的补上 | Alertmanager → `alerts/` |
 | 4. 按路由决定发给谁、隔多久再提醒，先存下来 | `notify/` |
-| 5. 发群机器人、邮件；发给个人的交给消息服务；没成的过一会儿再试 | `notify/` |
+| 5. 群机器人、个人的交给消息服务；邮件、运维群自己发；没成的过一会儿再试 | `notify/` |
 
 平台自己坏没坏的基础告警不走 4、5：由 Alertmanager 直接发，本服务停了也照样发得出去。
 
@@ -86,7 +86,7 @@ ConfigMap，本机一般没有，看测试就行。
 | `/ops/v1/monitoring/alerts…` | 正在触发的、历史、静默 |
 | `/ops/v1/monitoring/messages…` | 通知记录、重发 |
 | `/ops/v1/monitoring/channels…` | 通知渠道、发送测试 |
-| `/ops/v1/monitoring/messengers…` | 给个人发通知的机器人 |
+| `/ops/v1/monitoring/channels/bots` | 新建渠道时能选的机器人，来自消息服务 |
 | `/ops/v1/monitoring/people` | 选要通知的人 |
 | `/ops/v1/monitoring/base-rules` | 基础告警，只读 |
 | `/ops/v1/configs`、`/jobs` | 系统参数、系统任务 |
@@ -95,18 +95,21 @@ ConfigMap，本机一般没有，看测试就行。
 `/ops/v1` 都要运营中心签名。权限在运营中心按模块定：只读能看；读写能静默、重发通知；负责人能改配置、试运行、改渠道
 （一段 SQL 查得到所有企业的数）。
 
-## 发给个人
+## 群机器人和个人：经消息服务
 
-通知渠道有三种：群机器人、邮件、个人。个人的经消息服务，用钉钉的应用机器人一对一发。要先做这几件事：
+通知渠道有三种：群机器人、个人、邮件。前两种用消息服务里的机器人发，**机器人在消息服务创建，这里只选用**。要先做这几件事：
 
 1. 系统参数 `message.base_url` 填消息服务的地址；消息服务的 `systems` 里有 `monitoring`（`deploy/local/config/message.yaml` 已写）。
 2. 运营中心「系统 → 应用管理」里录入应用 `monitoring`，并开给平台自己的企业（系统租户）：选人、发通知都以它的身份。
    应用 `message` 也要开给它。
-3. 在钉钉开放平台建一个企业内部应用，除了发消息的权限，再开通「根据手机号姓名获取成员信息的接口访问权限」。
-4. 「通知渠道」页右上角的「机器人」里填它的凭据，再新建「个人」渠道，选人，点「发送测试」。
+3. 用平台企业的管理员账号打开消息服务的「消息管理 → 机器人」，点「创建机器人」，所属应用选「监控告警」：发到群选群机器人，发给个人选钉钉。
+   发给个人的，钉钉应用还要开通「根据手机号姓名获取成员信息的接口访问权限」。
+4. 「通知渠道」页新建渠道，选机器人（个人的再选人），点「发送测试」。
+
+以前直接填 Webhook 地址的渠道照常发，仍由本服务直接发；编辑时选了机器人就换过去。部署配置里的运维群不经消息服务，消息服务停了也能发。
 
 收件人用用户中心里的手机号去钉钉里找，两边要一致。没发到的人和原因在通知记录里；发到一部分的不再重发。
-消息服务停着时，只影响发给个人的，过一会儿再试；群机器人和邮件照发。**基础告警仍只发到群**，不发给个人。
+消息服务停着时，选了机器人的渠道发不出去，过一会儿再试；邮件、运维群、直接填地址的老渠道照发。**基础告警仍只发到群**，不发给个人。
 
 ## 登记
 
@@ -114,7 +117,7 @@ ConfigMap，本机一般没有，看测试就行。
 
 - 运营中心：系统 `monitoring`，能力 `settings`、`jobs`、`alerting`，模块数据编码 `OpsMonitoring`。**可选**系统：地址
   （系统参数 `systems.monitoring.base_url`）留空就当没部署。没有 `lifecycle`：这里没有一张表按企业分。
-- KMS：密钥 `monitoring.bot-url`，调用方 `monitoring`（`deploy/local/kms-keys.json`）。
+- KMS：密钥 `monitoring.bot-url`，调用方 `monitoring`（`deploy/local/kms-keys.json`）。只用来解密以前直接填的群机器人地址，新建的渠道不再存地址。
 - K8s：只能读、改 `atlas-business-rules` 这一个 ConfigMap，碰不到基础规则。
 - Alertmanager：标签 `origin="business"` 的转到 `http://atlas-monitoring.atlas-system.svc.cluster.local:8150/internal/alerts`，
   带 Secret `atlas-monitoring` 里的 `alert_token`；不要再发给别的接收人，否则会收到两遍。

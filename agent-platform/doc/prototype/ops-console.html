@@ -297,7 +297,8 @@ const RULES = [
 const CHANNELS = [
   { name: '平台运维群', type: '钉钉群机器人', to: '平台运维群', last: '12-26 09:40', status: '正常', def: 1 },
   { name: '值班邮箱', type: '邮件', to: 'oncall@example.com', last: '12-25 21:03', status: '正常' },
-  { name: '数据组', type: '钉钉群机器人', to: '数据组', last: '12-24 07:05', status: '异常', why: '凭据失效' },
+  { name: '数据组', type: '钉钉群机器人', bot: '数据组群（钉钉群机器人）', to: '数据组群', last: '12-24 07:05', status: '异常', why: '机器人已停用' },
+  { name: '值班人员', type: '钉钉个人', bot: '告警助手（钉钉）', to: '陈默、周远', last: '12-26 09:40', status: '正常' },
 ];
 const LOGS = [
   ['10:21:43.120', 'error', 'modelgateway', 'upstream request failed model=claude-sonnet-5-6 status=401 cost_ms=312', '7f3a91c2'],
@@ -345,6 +346,7 @@ const BOTS = [
   { id: 'b1', name: '通用助手', ch: '钉钉', app: 'Atlas', status: '正常', by: '林溪', made: '2026-12-25 15:10', last: '2026-12-26 10:18', sent: '2026-12-26 10:19（已发送）' },
   { id: 'b2', name: '告警助手', ch: '钉钉', app: '监控告警', status: '正常', by: '陈默', made: '2026-12-25 16:02', last: '2026-12-25 16:30', sent: '2026-12-26 09:40（已发送）' },
   { id: 'b3', name: '人事问答', ch: '企业微信', app: 'Atlas', status: '凭据失效', by: '周远', made: '2026-12-20 11:24', last: '2026-12-24 18:03', sent: '2026-12-24 18:03（发送失败：凭据失效）' },
+  { id: 'b4', name: '数据组群', grp: 1, ch: '钉钉群机器人', app: '监控告警', status: '已停用', by: '陈默', made: '2026-12-18 09:30', last: '—', sent: '2026-12-24 07:05（发送失败：机器人已停用）' },
 ];
 const BS = { 正常: 'g', 未连接: 'y', 凭据失效: 'r', 已停用: '' };
 const MS = { 已投递: 'g', 已发送: 'g', 部分未送达: 'y', 未匹配账号: 'y', 发送失败: 'r', 未投递: '' };
@@ -451,7 +453,7 @@ const PAGES = {
       { t: '规则', r: (r) => nm(r.name, r.kind) }, { t: '触发条件', r: (r) => r.cond.map((c) => `<div>${esc(c)}</div>`).join('') }, { t: '通知对象', r: (r) => tags(r.to) },
       { t: '状态', r: (r) => `<div class="tags">${tag(r.status, r.status === '执行异常' ? 'r' : 'g')}${r.draft ? tag('有未发布的修改', 'y') : ''}${r.now ? tag('触发中', 'r') : ''}</div>${r.why ? `<div class="mu sm">${r.why}</div>` : ''}` }, field('更新日期', 'at', { g: 1 }),
       { t: '操作', c: 'ac', r: (r) => r.kind === '系统告警' ? acts([{ t: '查看', do: 'go|#/mon/rules/' + r.i }]) : acts([{ t: '编辑', do: 'go|#/mon/rules/' + r.i, w: 1 }], [{ t: '版本记录', do: 'open|versions|' + r.name }, { t: '复制', do: 'go|#/mon/rules/new', w: 1 }, { t: '停用', do: 'ok|已停用', w: 1 }, ask('删除', r.name, '删除', '已删除', '删除后不能恢复。')]) }] }),
-  'mon/channels': () => head('通知渠道', btn('机器人', { i: 'chat', do: 'open|bots' }) + btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel', w: 1 }))
+  'mon/channels': () => head('通知渠道', btn('新建渠道', { k: 'p', i: 'plus', do: 'open|channel', w: 1 }))
     + table({ rows: CHANNELS, empty: '暂无通知渠道', first: btn('新建渠道', { k: 'p', do: 'open|channel', w: 1 }), on: (r) => 'open|channel|' + r.name, cols: [{ t: '渠道', r: (r) => `<b>${r.name}</b> ${r.def ? tag('默认') : ''}` }, field('类型', 'type'), field('接收对象', 'to'), field('最近发送', 'last', { g: 1 }), { t: '状态', r: (r) => `${st(r.status)} ${r.why ? `<span class="mu sm">${r.why}</span>` : ''}` }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|channel|' + r.name, w: 1 }, { t: '发送测试', do: 'ok|测试消息已发送', w: 1 }], r.def ? null : [ask('删除', r.name, '删除', '已删除', '使用该渠道的规则将不再发送通知。')]) }] }),
   'mon/logs': () => head('日志查询')
     + `<div class="bar"><div class="search" style="flex:1;min-width:260px">${ic('search')}<input class="input" data-q placeholder="请求 ID 或关键词" aria-label="请求 ID 或关键词" value="${esc(S.q)}"></div><select class="input" data-f="svc" aria-label="服务"><option value="">全部服务</option>${[...new Set(LOGS.map((l) => l.svc))].map((s) => `<option ${S.f.svc === s ? 'selected' : ''}>${s}</option>`).join('')}</select><select class="input" data-f="level" aria-label="级别"><option value="">全部级别</option>${Object.entries(LV).map(([k, v]) => `<option value="${k}" ${S.f.level === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select><select class="input" aria-label="时间范围"><option>最近 15 分钟</option><option>最近 1 小时</option><option>最近 24 小时</option><option>自定义时间</option></select>${btn('查询', { k: 'p', do: 'ok|已更新' })}</div>`
@@ -472,8 +474,8 @@ const PAGES = {
   'report/sources': () => head('数据源', btn('新建数据源', { k: 'p', i: 'plus', do: 'ok|填写连接信息', w: 1 })) + table({ rows: SOURCES, empty: '暂无数据源', on: () => 'ok|打开数据源', cols: [{ t: '数据源', r: (r) => `<b>${r.name}</b>` }, field('类型', 'type'), field('来源', 'from'), { t: '状态', r: (r) => st(r.status) }, field('更新日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '测试连接', do: 'ok|连接正常' }], r.from === '自建' ? [{ t: '编辑', do: 'ok|编辑', w: 1 }, ask('删除', r.name, '删除', '已删除', '使用该数据源的数据集将不可用。')] : null) }] }),
 
   /* ---------------- 消息服务 ---------------- */
-  'msg/bots': (id) => id ? botDetail(find(BOTS, id)) : head('机器人') + bar({ q: '搜索机器人名称', sel: [{ k: 'app', t: '全部应用', o: ['Atlas', '监控告警'] }, { k: 'ch', t: '全部渠道', o: ['钉钉', '企业微信'] }] })
-    + table({ rows: BOTS, empty: '暂无机器人，可在智能体编辑页或监控告警的通知渠道中添加', on: (r) => 'go|#/msg/bots/' + r.id, cols: [{ t: '机器人', r: (r) => nm(r.name, r.ch) }, field('所属应用', 'app'), { t: '状态', r: (r) => tag(r.status, BS[r.status]) }, field('创建人', 'by'), field('最近收到消息', 'last', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '消息记录', do: 'go|#/msg/records' }], [{ t: '账号匹配', do: 'go|#/msg/matches' }, { t: '更换凭据', do: 'open|botKey', w: 1 }, botSwitch(r)]) }] }),
+  'msg/bots': (id) => id ? botDetail(find(BOTS, id)) : head('机器人', btn('创建机器人', { k: 'p', i: 'plus', do: 'open|bot', w: 1 })) + bar({ q: '搜索机器人名称', sel: [{ k: 'app', t: '全部应用', o: ['Atlas', '监控告警'] }, { k: 'ch', t: '全部渠道', o: ['钉钉', ...GROUPS] }] })
+    + table({ rows: BOTS, empty: '暂无机器人，创建后可在所属应用中选用', on: (r) => 'go|#/msg/bots/' + r.id, cols: [{ t: '机器人', r: (r) => nm(r.name, r.ch) }, field('所属应用', 'app'), { t: '状态', r: (r) => tag(r.status, BS[r.status]) }, field('创建人', 'by'), field('最近收到消息', 'last', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '消息记录', do: 'go|#/msg/records' }], [r.grp ? null : { t: '账号匹配', do: 'go|#/msg/matches' }, botSwitch(r)].filter(Boolean)) }] }),
   'msg/records': () => head('消息记录') + bar({ q: '搜索用户、标题、机器人', seg: { k: 'dir', o: ['全部', '接收', '发送'] }, sel: [{ k: 'status', t: '全部状态', o: Object.keys(MS) }] })
     + table({ rows: MSGS.map((m, i) => ({ ...m, i })), empty: '暂无消息记录', on: (r) => 'open|msg|' + r.i, cols: [{ t: '消息', r: (r) => `<b>${r.title}</b>` }, field('方向', 'dir'), field('用户 / 群', 'who'), { t: '机器人', r: (r) => nm(r.bot, r.ch) }, field('所属应用', 'app'), { t: '状态', r: (r) => tag(r.status, MS[r.status]) }, field('时间', 'at', { g: 1 })] }),
   'msg/matches': () => head('账号匹配', btn('批量匹配本页', { k: 'p', do: 'ok|匹配完成', w: 1 })) + bar({ q: '搜索员工姓名、账号', seg: { k: 'st', o: ['全部', '已匹配', '未匹配'] }, sel: [{ k: 'bot', t: '全部机器人', o: BOTS.map((b) => b.name) }] })
@@ -520,11 +522,17 @@ function keyDetail(k) {
       ['base', '基本信息', () => `<div class="card"><div class="cb">${kv([['密钥编码', `<span class="mono">${k.id}</span>`], ['用途', k.use], ['主版本', k.ver], ['自动轮换', '每 90 天'], ['下次轮换', k.next], ['算法', 'AES-256-GCM'], ['创建人', '陈默']])}</div></div>`],
     ]);
 }
+const GROUPS = ['钉钉群机器人', '企业微信群机器人', '飞书群机器人'];
+let KIND = '', BOTCH = '';
+const STEPS = (ch) => GROUPS.includes(ch) ? ['在群设置里添加自定义机器人', ch.startsWith('企业') ? '复制 Webhook 地址，填到这里' : '开启加签，复制密钥和 Webhook 地址，填到这里'] : ['在钉钉开放平台创建企业内部应用，添加「机器人」能力，消息接收模式选「Stream 模式」', '开通发送消息、根据手机号获取成员信息两项权限', '发布应用，把 Client ID、Client Secret 填到这里'];
+const secretBox = '<input class="input" type="password">';
+const botFields = (ch) => GROUPS.includes(ch) ? fi('Webhook 地址', secretBox, { req: 1 }) + (ch.startsWith('企业') ? '' : fi('加签密钥（选填）', secretBox)) : fi('Client ID', inp('', '', { mono: 1 }), { req: 1 }) + fi('Client Secret', secretBox, { req: 1 });
+const botOpts = (ch) => ch === '钉钉' ? fi('AI 卡片模板 ID（选填）', inp('', '', { mono: 1 }), { he: '填写后，回答以 AI 卡片流式输出' }) : '';
 const botSwitch = (b) => b.status === '已停用' ? { t: '启用', do: 'ok|已启用', w: 1 } : ask('停用', b.name, '停用', '已停用', '停用后，该机器人不再收发消息，可重新启用。');
 function botDetail(b) {
-  return head(b.name, btn('账号匹配', { do: 'go|#/msg/matches' }) + btn('消息记录', { do: 'go|#/msg/records' }) + btn('发送测试消息', { k: 'p', do: 'ok|已发送测试消息', w: 1, off: b.status === '正常' ? '' : '机器人当前不可用' }) + moreBtn([{ t: '更换凭据', do: 'open|botKey', w: 1 }, botSwitch(b)]), { back: '#/msg/bots', tag: tag(b.status, BS[b.status]) })
-    + (b.status === '凭据失效' ? `<div class="al r">${ic('alert')}<span>凭据已失效，机器人无法收发消息</span><a data-do="open|botKey">更换凭据</a></div>` : '')
-    + `<div class="card" style="padding:18px 20px">${kv([['所属应用', b.app], ['渠道', b.ch], ['创建人', b.by], ['创建时间', b.made], ['最近收到消息', b.last], ['最近发送消息', b.sent]])}</div>`;
+  return head(b.name, (b.grp ? '' : btn('账号匹配', { do: 'go|#/msg/matches' })) + btn('消息记录', { do: 'go|#/msg/records' }) + btn('发送测试消息', { k: 'p', do: 'ok|已发送测试消息', w: 1, off: b.status === '正常' ? '' : '机器人当前不可用' }) + moreBtn([{ t: '编辑', do: 'open|botEdit|' + b.id, w: 1 }, { t: '更换凭据', do: 'open|botKey|' + b.id, w: 1 }, botSwitch(b), ask('删除', b.name, '删除', '已删除', `删除后不可恢复，「${b.app}」中使用该机器人的功能将无法收发消息。渠道中的应用不会同步删除。`)]), { back: '#/msg/bots', tag: tag(b.status, BS[b.status]) })
+    + (b.status === '凭据失效' ? `<div class="al r">${ic('alert')}<span>凭据已失效，机器人无法收发消息</span><a data-do="open|botKey|${b.id}">更换凭据</a></div>` : '')
+    + `<div class="card" style="padding:18px 20px">${kv([['所属应用', b.app], ['渠道', b.ch], ['创建人', b.by], ['创建时间', b.made], ...(b.grp ? [] : [['最近收到消息', b.last]]), ['最近发送消息', b.sent]])}</div>`;
 }
 /* 抽屉、弹窗 */
 const save = (t, msg) => btn('取消', { do: 'close' }) + btn(t, { k: 'p', do: 'ok|' + msg, w: 1 });
@@ -569,8 +577,7 @@ const OV = {
   silence: (i) => modal('静默告警', `<div class="fm">${fi('告警', `<div>${ALERTS[i].rule}<div class="mu sm">${esc(ALERTS[i].obj)}</div></div>`)}${fi('时长', pick(['1 小时', '4 小时', '8 小时', '24 小时', '7 天']))}${fi('原因', inp())}</div>`, save('静默', '已静默')),
   tryRun: () => drawer('试运行', `<div class="fm">${table({ inner: 1, rows: [{ a: '云帆物流', b: 'qwen4-35b', v: '8,412', h: 1 }, { a: '北辰制造', b: 'deepseek-v4', v: '6,930' }, { a: '启明医疗', b: 'qwen4-35b', v: '120' }], empty: '查询无结果', cols: [field('tenant_name', 'a'), field('model', 'b', { m: 1 }), field('model_cost', 'v', { c: 'n' }), { t: '结果', r: (r) => r.h ? tag('触发', 'r') : tag('未触发') }] })}<div class="st">通知预览</div><div class="card" style="background:var(--side)"><div class="cb"><b>企业模型费用超限</b><div class="mu">对象：云帆物流 / qwen4-35b</div><div class="mu">当前值：8,412 元（条件：> 8,000 元）</div></div></div></div>`, btn('关闭', { do: 'close' })),
   notify: () => modal('接收对象', `<div class="fm">${fi('接收对象', multi(['平台运维群'], '选择渠道或人员'), { req: 1 })}<div class="f2">${fi('级别', pick(['警告', '严重']))}${fi('重复通知', pick(['不重复', '每 1 小时', '每 4 小时'], '每 4 小时'))}</div>${fi('匹配条件', inp('', '全部'))}</div>`, save('保存', '已保存')),
-  channel: (n) => { const c = n && CHANNELS.find((x) => x.name === n); return drawer(c ? '编辑渠道' : '新建渠道', `<div class="fm">${fi('名称', inp(c?.name || ''), { req: 1 })}${fi('类型', pick(['钉钉群机器人', '企业微信群机器人', '邮件', 'Webhook'], c?.type), { req: 1 })}${c?.type === '邮件' ? fi('收件人', multi([c.to], '输入后回车'), { req: 1 }) : fi('Webhook 地址', `<input class="input" type="password" placeholder="${c ? '••••••••' : 'https://'}">`, { req: !c }) + fi('加签密钥', `<input class="input" type="password" placeholder="${c ? '••••••••' : ''}">`)}</div>`, btn('发送测试', { do: 'toast|测试消息已发送', w: 1 }) + save('保存', '已保存')); },
-  bots: () => drawer('机器人', table({ inner: 1, rows: [{ n: '告警助手', p: '钉钉', s: '启用', w: '4 人' }], empty: '暂无机器人', cols: [{ t: '机器人', r: (r) => `<b>${r.n}</b>` }, field('平台', 'p'), field('已绑定', 'w'), { t: '状态', r: (r) => st(r.s) }, { t: '操作', c: 'ac', r: (r) => acts([{ t: '更换凭据', do: 'toast|更换凭据', w: 1 }], [ask('删除', r.n, '删除', '已删除', '删除后，已绑定的人员不再收到通知。')]) }] }), btn('关闭', { do: 'close' }) + btn('添加机器人', { k: 'p', i: 'plus', do: 'toast|添加机器人', w: 1 })),
+  channel: (n) => { const c = n && CHANNELS.find((x) => x.name === n), T = ['群机器人', '邮件', '个人'], t = KIND || (c ? T.find((x) => c.type.includes(x)) : T[0]), of = BOTS.filter((b) => b.app === '监控告警' && !!b.grp === (t === '群机器人')).map((b) => `${b.name}（${b.ch}）`); return drawer(c ? '编辑渠道' : '新建渠道', `<div class="fm">${fi('名称', inp(c?.name || ''), { req: 1 })}${fi('类型', `<div class="seg">${T.map((x) => `<button class="${x === t ? 'on' : ''}" ${c ? 'disabled' : `data-do="kind|${x}"`}>${x}</button>`).join('')}</div>`, { req: 1 })}${t === '邮件' ? fi('收件人', multi(c ? [c.to] : [], '输入后回车'), { req: 1 }) : fi('机器人', pick(of, c?.bot), { req: 1, he: '机器人在消息服务创建，所属应用为监控告警' })}${t === '个人' ? fi('接收人', multi(c ? c.to.split('、') : [], '搜索姓名或账号'), { req: 1 }) : ''}</div>`, save('保存', '已保存')); },
   log: (i) => { const l = LOGS[i]; return drawer('日志详情', `<div class="fm">${kv([['时间', `<span class="mono">2026-12-26 ${l.t}</span>`], ['级别', tag(LV[l.level][0], LV[l.level][1])], ['服务', l.svc], ['请求 ID', `<span class="mono">${l.req}</span>`]])}<pre class="code" style="white-space:pre-wrap">${esc(l.msg)}</pre></div>`, btn('查看同一请求', { do: `req|${l.req}` }) + btn('复制', { i: 'copy', do: 'toast|已复制' })); },
 
   key: (id) => { const k = id && find(KEYS, id); return drawer(k ? '编辑密钥' : '新建密钥', `<div class="fm">${fi('密钥编码', inp(k?.id || '', '例如：model-secret', { mono: 1, dis: !!k }), { req: 1 })}${fi('用途', inp(k?.use || ''), { req: 1 })}${k ? '' : fi('授权应用', multi([], '选择应用'), { req: 1 })}${fi('自动轮换', pick(['每 90 天', '每 180 天', '每 365 天', '关闭']))}</div>`, save(k ? '保存' : '创建', k ? '已保存' : '已创建')); },
@@ -581,7 +588,9 @@ const OV = {
   destroy: (v) => modal(`计划销毁 ${v}`, `<div class="fm"><p class="mu">销毁后，使用该版本加密的数据永久不能解密。</p>${fi('销毁日期', inp('2027-01-25', '', { type: 'date' }), { req: 1 })}${fi('输入版本号确认', inp('', v, { mono: 1 }), { req: 1 })}</div>`, btn('取消', { do: 'close' }) + btn('计划销毁', { k: 'd', do: 'ok|已计划销毁' })),
   sample: (id) => drawer('接入示例', `<pre class="code">from atlas_kms_client import Kms\n\nkms = Kms.from_settings(settings)\ntoken = await kms.encrypt("${esc(id)}", secret)\nsecret = await kms.decrypt("${esc(id)}", token)</pre>`, btn('复制', { i: 'copy', do: 'toast|已复制' })),
   msg: (i) => { const m = MSGS[i], bad = ['发送失败', '部分未送达'].includes(m.status); return drawer('消息详情', `<div class="fm">${kv([['状态', tag(m.status, MS[m.status])], ['方向', m.dir], [m.dir === '接收' ? '发送人' : '接收人', m.who], ['机器人', m.bot], ['所属应用', m.app], ['渠道', m.ch], ['时间', m.at]])}<div class="st">处理过程</div><ul class="steps">${(m.dir === '接收' ? [`接收自${m.ch}`, '已存储并去重', m.status === '未投递' ? '未投递：发送人不是企业内部的员工' : `已投递至 ${m.app}`] : [`${m.app} 提交发送请求`, '已存储并去重', bad ? m.status : '已发送']).map((t, k) => `<li class="${k === 2 && (bad || m.status === '未投递') ? 'bad' : 'ok'}"><span>${t}</span></li>`).join('')}</ul>${m.people ? `<div class="st">接收人</div>${table({ inner: 1, rows: m.people.map(([a, b]) => ({ a, b })), empty: '暂无接收人', cols: [field('姓名', 'a'), field('结果', 'b')] })}` : ''}<div class="st">消息内容</div>${m.priv ? `<div class="al b" style="margin:0">${ic('alert')}<span>聊天内容涉及用户隐私，不可查看</span></div>` : `<div class="card" style="padding:12px 14px"><b>${m.title}</b><div class="mu">${m.text}</div></div>`}</div>`, bad ? btn('查看账号匹配', { do: 'go|#/msg/matches' }) + btn('重新发送', { k: 'p', do: 'ok|已重新提交发送', w: 1 }) : null); },
-  botKey: () => modal('更换凭据', `<div class="fm">${fi('Client ID', inp('', '', { mono: 1 }), { req: 1 })}${fi('Client Secret', '<input class="input" type="password">', { req: 1 })}</div>`, save('保存', '已更换')),
+  bot: () => { const ch = BOTCH || '钉钉'; return drawer('创建机器人', `<div class="fm">${fi('名称', inp('', '例如：日志助手'), { req: 1 })}${fi('所属应用', pick(['Atlas', '监控告警'], 'Atlas'), { req: 1, he: '机器人收到的消息投递至该应用，创建后不可修改' })}${fi('渠道', `<select class="input" data-botch aria-label="渠道">${['钉钉', ...GROUPS].map((x) => `<option ${x === ch ? 'selected' : ''}>${x}</option>`).join('')}</select>`, { req: 1 })}<ol class="mu" style="padding-left:20px;margin:0">${STEPS(ch).map((x) => `<li>${x}</li>`).join('')}</ol>${botFields(ch)}${botOpts(ch)}</div>`, save('创建', '已创建')); },
+  botEdit: (id) => { const b = find(BOTS, id); return drawer('编辑机器人', `<div class="fm">${fi('名称', inp(b.name), { req: 1 })}${botOpts(b.ch)}</div>`, save('保存', '已保存')); },
+  botKey: (id) => modal('更换凭据', `<div class="fm">${botFields(find(BOTS, id)?.ch || '钉钉')}</div>`, save('验证并保存', '凭据已更换')),
   verify: (ch) => modal(`验证${ch}账号`, `<div class="fm"><p class="mu">在${ch}中向任一机器人发送验证码</p><div class="card mono" style="padding:16px;text-align:center;font-size:22px;letter-spacing:4px">482 913</div></div>`, btn('复制', { i: 'copy', do: 'toast|已复制' }) + btn('完成', { k: 'p', do: 'close' })),
   event: (j) => { const e = JSON.parse(j); return drawer('记录详情', kv(e), btn('关闭', { do: 'close' })); },
 };
@@ -634,11 +643,11 @@ function guide() {
     ['', '数据平台', go('ops/pipeline', '数据任务'), '批次、补数据（合成一张表）；「表与业务库」改成抽屉；「告警」并进监控告警'],
     ['', '系统', go('ops/apps', '应用管理'), '用户中心运营「应用目录」'],
     ['', '', `${go('ops/params', '系统参数')}、${go('ops/jobs', '系统任务')}`, '16 个系统参数页、9 个系统任务页，合成两页，页内选系统。只有这两页的 7 个运营应用（知识库、TeamFlow、代码仓库、报表、消息、MCP 网关、设备网关）取消'],
-    ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}`, '告警三个页签里的「通知记录」进告警详情；通知机器人改成按钮 + 抽屉'],
+    ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}`, '告警三个页签里的「通知记录」进告警详情；机器人在消息服务创建，新建渠道时选择'],
     ['', '日志', go('mon/logs', '日志查询'), '日志查询应用并进来，打开就有最近 15 分钟的结果'],
     ['密钥管理', '密钥', go('kms/keys', '密钥'), '根密钥、系统参数改成右上角「…」+ 抽屉；审计、用量改成报表'],
     ['报表平台', '看板、数据', `${go('report/boards', '看板')}、${go('report/datasets', '数据集')}、${go('report/sources', '数据源')}`, '「分析库」改叫数据源（已经能接 Prometheus）；新增四张系统预置看板'],
-    ['消息服务', '消息管理', `${go('msg/bots', '机器人')}、${go('msg/records', '消息记录')}、${go('msg/matches', '账号匹配')}`, '页面不变，按统一的外壳、列表页、文案规则改'],
+    ['消息服务', '消息管理', `${go('msg/bots', '机器人')}、${go('msg/records', '消息记录')}、${go('msg/matches', '账号匹配')}`, '机器人统一在这里创建、编辑、删除，智能体和监控告警只选用'],
     ['', '我的渠道账号', go('msg/mine', '我的渠道账号'), '所有员工可见；没有管理权限的人只有这一页'],
   ])}
   <h2>分两期</h2>
@@ -701,12 +710,12 @@ const NOTES = {
   'ops/jobs': ['异常的直接写出原因；连续失败会自动产生告警，不用逐个系统翻'],
   'mon/alerts': ['默认只显示未恢复的；一行一个对象，去掉卡片套表格', '级别按接收人配置（12-24 已定），所以列表里没有级别列'],
   'mon/rules': ['编辑页三段，和 Grafana、阿里云的叫法一致', '系统告警随部署发布，只能查看'],
-  'mon/channels': ['机器人只有接入时用一次，放按钮里'],
+  'mon/channels': ['机器人在消息服务创建，这里新建渠道时只选择，不填凭据和 Webhook', '「群机器人」只列群机器人，「个人」只列能按人发消息的机器人；都只列所属应用是监控告警的', '已保存 Webhook 地址的老渠道照常发送，编辑时可以换成机器人'],
   'mon/logs': ['打开就查最近 15 分钟，不用先点「查询」', '时间分布条是选时间段用的，不算统计，保留'],
   'kms/keys': ['常用的是新建、轮换、授权。根密钥几年换一次，放「…」；有异常时列表顶部才出现提醒', '更换根密钥的步骤写进 README，页面只给「重新加密」这一个操作', '接入代码放「接入示例」按钮里'],
   'report/boards': ['系统预置看板随版本更新，不能改，可以复制', '审计看板：上面看趋势和异常集中在哪，下面查单条记录'],
   'report/datasets': ['去掉字段数、指标数'], 'report/sources': ['平台提供的数据源自动登记，只能测试连接'],
-  'msg/bots': ['机器人在用它的地方添加（智能体编辑页、监控告警的通知渠道），这里只管停用、换凭据、排查'],
+  'msg/bots': ['机器人只在这里创建、编辑、换凭据、删除；智能体编辑页和监控告警的通知渠道只能选用', '创建时指定所属应用：收到的消息投递给它，也只有它能选用；不记录用于哪个智能体、哪条告警', '更换凭据、编辑和删除放在详情页'],
   'msg/records': ['来这里是查「为什么没收到」，所以失败的能直接重新发送，或跳到账号匹配', '聊天内容不显示，只有通知类消息能看正文'],
   'msg/matches': ['原因后面直接写怎么处理'],
   'msg/mine': ['员工自己用的页面，只有验证和解除绑定两个操作'],
@@ -737,7 +746,8 @@ function run(spec, el) {
   const [k, a] = split(spec);
   if (k !== 'menu' && k !== 'apps' && k !== 'me') popL.innerHTML = '';
   if (k === 'go') { layer.innerHTML = ''; location.hash = a; }
-  else if (k === 'open') { const [n, arg] = split(a); layer.innerHTML = OV[n](arg); layer.querySelector('.ob input:not([disabled]), .ob textarea')?.focus({ preventScroll: true }); }
+  else if (k === 'kind') { KIND = a; layer.innerHTML = OV.channel(); }
+  else if (k === 'open') { KIND = BOTCH = ''; const [n, arg] = split(a); layer.innerHTML = OV[n](arg); layer.querySelector('.ob input:not([disabled]), .ob textarea')?.focus({ preventScroll: true }); }
   else if (k === 'close') layer.innerHTML = '';
   else if (k === 'ok') { layer.innerHTML = ''; toast(a); }
   else if (k === 'toast') toast(a);
@@ -765,6 +775,7 @@ document.addEventListener('change', (e) => {
   const d = e.target.dataset;
   if (d.f) { S.f[d.f] = e.target.value; if (d.f === 'sys' && document.querySelector('[data-f=sys]').options[0].value) S.sys = e.target.value; S.page = 1; redraw(); }
   if (d.mod !== undefined) { S.f.mod = e.target.checked ? 1 : ''; S.page = 1; redraw(); }
+  if (d.botch !== undefined) { BOTCH = e.target.value; layer.innerHTML = OV.bot(); }
   if (d.review !== undefined) { R.data = e.target.value; S.page = 1; render(); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (popL.innerHTML) popL.innerHTML = ''; else layer.innerHTML = ''; } });

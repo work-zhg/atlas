@@ -81,6 +81,9 @@ class Content:
     button: Button | None = None
     headed: bool = False
 
+    def headline(self, mark: str) -> str:
+        return f"{mark}{self.title}\n\n{self.text}" if self.headed else self.text
+
 
 class SendOutcome(StrEnum):
     SENT = "sent"

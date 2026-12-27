@@ -101,7 +101,7 @@ class Monitoring:
         store = store or ConfigMapStore(
             settings.rules_namespace, settings.rules_configmap, settings.rules_file
         )
-        messengers = messengers or MessengerService(sessions, settings)
+        messengers = messengers or MessengerService(settings)
         sender = sender or ChannelSender(settings, kms, messengers)
         metrics = MetricStore(sessions, clock)
         runner = QueryRunner(analytics, prometheus)
@@ -136,9 +136,7 @@ class Monitoring:
                 alertmanager=alertmanager,
                 clock=clock,
             ),
-            channels=ChannelService(
-                sessions, kms, sender, configs, messengers, kms_key=settings.kms_key
-            ),
+            channels=ChannelService(sessions, sender, configs, messengers),
             messengers=messengers,
             notify=NotifyService(
                 sessions, configs=configs, sender=sender, settings=settings, clock=clock

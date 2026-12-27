@@ -223,7 +223,7 @@ class _Step:
         o, c = self._o, self._c
         principal = await self._principal(uid)
         await AgentAccess(o._uc).require_use(principal, agent)
-        if c.thread_uuid is None or await self._stale(uid):
+        if c.thread_uuid is None or await self._stale(agent, uid):
             self._new_thread()
             thread = await ThreadService(
                 self._session, o._settings, uc=o._uc, memory=o._memory
@@ -252,17 +252,15 @@ class _Step:
         o = self._o
         return RunService(self._session, get_redis_component().events, o._settings, o._executor)
 
-    async def _stale(self, uid: UUID) -> bool:
+    async def _stale(self, agent: Agent, uid: UUID) -> bool:
         c = self._c
         idle = timedelta(hours=self._o._settings.bot_idle_hours)
         if c.last_at is not None and utcnow() - c.last_at > idle:
             return True
         if c.chat_kind == "single" and c.uid != uid:
             return True
-        status = await self._session.scalar(
-            select(Thread.status).where(Thread.thread_uuid == c.thread_uuid)
-        )
-        return status != "active"
+        thread = await fetch_one(self._session, Thread, Thread.thread_uuid == c.thread_uuid)
+        return thread is None or thread.status != "active" or thread.agent_uuid != agent.agent_uuid
 
     async def _principal(self, uid: UUID) -> Principal:
         tenant = str(TenantScope.require())

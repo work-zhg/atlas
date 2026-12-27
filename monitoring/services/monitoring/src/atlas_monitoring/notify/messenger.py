@@ -1,25 +1,22 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
-from atlas_base import uuid7
 from atlas_servicekit import ErrorBody, internal_client
 from atlas_ucclient import UserCenterClient, UserCenterFault, identity_headers
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from ..configs import Message, split_link
-from ..db.session import Sessions
-from ..errors import Conflict, MonitoringError, NotFound, Unavailable
+from ..errors import Conflict, MonitoringError, Unavailable
 from ..settings import MonitoringSettings
-from .model import Channel, Messenger
+from .model import ChannelKind
 
-__all__ = ["MessengerService", "MessengerView", "Person", "PersonResult"]
+__all__ = ["BotView", "MessengerService", "NoticeResult", "Person", "PersonResult"]
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +40,22 @@ class PersonResult:
 
 
 @dataclass(frozen=True)
-class MessengerView:
-    channel: dict[str, Any]
-    bot: dict[str, Any] | None
+class NoticeResult:
+    status: str
+    reason: str | None
+    people: list[PersonResult]
+
+
+@dataclass(frozen=True)
+class BotView:
+    uuid: UUID
+    status: str
+    name: str | None = None
+    channel_name: str | None = None
+    reason: str | None = None
+
+
+_KINDS = {ChannelKind.BOT: "group", ChannelKind.PERSON: "app"}
 
 
 class _Rejected(MonitoringError):
@@ -57,13 +67,11 @@ class _Rejected(MonitoringError):
 class MessengerService:
     def __init__(
         self,
-        sessions: Sessions,
         settings: MonitoringSettings,
         *,
         message_transport: httpx.AsyncBaseTransport | None = None,
         uc_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._sessions = sessions
         self._settings = settings
         self._http = internal_client("message", timeout=TIMEOUT_S, transport=message_transport)
         self._uc = UserCenterClient(
@@ -87,67 +95,35 @@ class MessengerService:
         if not self.open:
             raise Conflict("MESSAGE_CLOSED", "未接入消息服务（系统参数 message.base_url）")
 
-    async def views(self) -> list[MessengerView]:
-        if not self.open:
-            return []
-        async with self._sessions() as s:
-            mine = {m.channel: m.bot_uuid for m in await s.scalars(select(Messenger))}
-        channels = await self._call("GET", "/channels")
-        ids = [str(b) for b in mine.values()]
-        bots = await self._call("POST", "/bots/batch", {"ids": ids}) if ids else []
-        live = {b["id"]: b for b in bots}
-        return [MessengerView(c, live.get(str(mine.get(c["code"])))) for c in channels]
+    async def selectable(self, kind: ChannelKind, q: str) -> tuple[list[BotView], int]:
+        query = urlencode({"kind": _KINDS[kind], "q": q, "size": FOUND_MAX})
+        found = await self._call("GET", f"/bots/selectable?{query}")
+        return [_view(b) for b in found["items"]], int(found["total"])
 
-    async def put(self, channel: str, credential: Mapping[str, str]) -> None:
-        self._require()
-        body = {"credential": dict(credential)}
-        async with self._sessions() as s:
-            row = await s.scalar(select(Messenger).where(Messenger.channel == channel))
-        if row is not None:
-            bots = await self._call("POST", "/bots/batch", {"ids": [str(row.bot_uuid)]})
-            if bots:
-                await self._call("PUT", f"/bots/{row.bot_uuid}/credential", body)
-                return
-        bot = row.bot_uuid if row is not None else uuid7()
-        if row is None:
-            try:
-                async with self._sessions() as s, s.begin():
-                    s.add(Messenger(channel=channel, bot_uuid=bot))
-            except IntegrityError as exc:
-                raise Conflict("MESSENGER_EXISTS", "该平台的机器人已存在") from exc
-        new = {"id": str(bot), "channel": channel, "name": "监控告警", **body}
-        await self._call("POST", "/bots", new)
-
-    async def delete(self, channel: str) -> None:
-        async with self._sessions() as s:
-            row = await s.scalar(select(Messenger).where(Messenger.channel == channel))
-            used = [*await s.scalars(select(Channel.name).where(Channel.platform == channel))]
-        if row is None:
-            raise NotFound("MESSENGER_NOT_FOUND", "该平台未添加机器人")
-        if used:
-            names = "、".join(used[:5])
-            raise Conflict("MESSENGER_IN_USE", f"正在被通知渠道使用：{names}", channels=used)
+    async def views(self, bots: Collection[UUID]) -> dict[UUID, BotView]:
+        if not bots or not self.open:
+            return {}
         try:
-            await self._call("DELETE", f"/bots/{row.bot_uuid}")
-        except _Rejected as exc:
-            if exc.status_code != 404:
-                raise
-        async with self._sessions() as s, s.begin():
-            await s.delete(row)
+            found = await self._bots(bots)
+        except Unavailable:
+            return {}
+        return {b: found.get(b) or BotView(b, "deleted") for b in bots}
 
-    async def ready(self, channel: str) -> UUID:
+    async def ready(self, bot: UUID, kind: ChannelKind) -> None:
         self._require()
-        async with self._sessions() as s:
-            bot = await s.scalar(select(Messenger.bot_uuid).where(Messenger.channel == channel))
-        if bot is None:
-            raise Conflict("MESSENGER_NOT_FOUND", "该平台未添加机器人，请先添加")
-        return bot
+        found = await self._call("POST", "/bots/batch", {"ids": [str(bot)]})
+        if not found or found[0]["kind"] != _KINDS[kind] or found[0]["status"] != "ready":
+            raise Conflict("BOT_UNAVAILABLE", "机器人不可用，请重新选择")
 
-    async def notify(self, channel: str, key: str, uids: Sequence[str], message: Message) -> None:
+    async def _bots(self, bots: Collection[UUID]) -> dict[UUID, BotView]:
+        rows = await self._call("POST", "/bots/batch", {"ids": [str(b) for b in bots]})
+        return {v.uuid: v for v in map(_view, rows)}
+
+    async def notify(self, bot: UUID, key: str, uids: Sequence[str], message: Message) -> None:
         body, link = split_link(message.body)
         notice = {
             "id": key,
-            "bot_id": str(await self.ready(channel)),
+            "bot_id": str(bot),
             "to": list(uids),
             "title": message.title[:100],
             "text": body.replace("\n", "  \n")[:TEXT_MAX],
@@ -155,11 +131,13 @@ class MessengerService:
         }
         await self._call("POST", "/notices", {"notices": [notice]})
 
-    async def results(self, key: str) -> list[PersonResult]:
+    async def result(self, key: str) -> NoticeResult | None:
         found = await self._call("POST", "/notices/batch", {"ids": [key]})
-        return [
-            PersonResult(p["uid"], p["status"], p["reason"]) for n in found for p in n["people"]
-        ]
+        if not found:
+            return None
+        [n] = found
+        people = [PersonResult(p["uid"], p["status"], p["reason"]) for p in n["people"]]
+        return NoticeResult(n["status"], n["reason"], people)
 
     async def search(self, q: str) -> list[Person]:
         uc = await self._directory()
@@ -208,3 +186,7 @@ class MessengerService:
 
 def _uc_error(fault: UserCenterFault) -> MonitoringError:
     return Unavailable("UC_UNAVAILABLE", fault.message)
+
+
+def _view(bot: dict[str, Any]) -> BotView:
+    return BotView(UUID(bot["id"]), bot["status"], bot["name"], bot["channel_name"], bot["reason"])

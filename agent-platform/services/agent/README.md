@@ -44,7 +44,7 @@ make serve         # http://localhost:8000，改了代码自动重启
 |---|---|
 | 没有这一行 | 没到该提醒的时候：等待不满 `reminder.wait_s`、运行不满 `reminder.min_run_s`、自己点了停止、对话是别的应用或聊天软件里建的 |
 | `skipped` + `seen` / `handled` / `off` | 本人看过了 / 已经处理了 / 在「个性化 › 通知」里关了这一类 |
-| `skipped` + `no_bot` | 智能体和默认智能体都没有可用的机器人：到智能体编辑页添加，或检查凭据 |
+| `skipped` + `no_bot` | 智能体和默认智能体都没有可用的机器人：到智能体编辑页选择，或在消息服务里检查凭据 |
 | `skipped` + `refused` / `expired` | 消息服务不收 / 一天内都没连上消息服务 |
 | `pending`，`attempts` 一直涨 | 消息服务连不上，查 `message.url` |
 | `sent` | 已经交给消息服务，到它的「消息记录」页看有没有送到 |

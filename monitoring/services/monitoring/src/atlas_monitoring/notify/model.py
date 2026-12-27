@@ -54,6 +54,7 @@ class Channel(Timestamps, Base):
     url_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
     url_hint: Mapped[str] = mapped_column(Text, default="", nullable=False)
     addresses: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
+    bot_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     platform: Mapped[str | None] = mapped_column(Text, nullable=True)
     people: Mapped[list[dict[str, str]]] = mapped_column(JSONType, default=list, nullable=False)
     fixed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

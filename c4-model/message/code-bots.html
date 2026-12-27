@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：消息服务 - 机器人",
-  "description": "谁创建的、凭据、能不能用。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
+  "description": "归哪个系统、凭据、能不能用。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
   "component": "机器人",
   "package": "atlas_message.bots",
-  "overview": "一个机器人归一个接入系统。先去渠道验凭据，通过才保存；凭据交 KMS 加密，库里只有密文。它在上层对应什么（哪个智能体）由那个系统自己记。\n\n状态三种：可用、凭据失效、已停用。变了就告诉所属系统。",
+  "overview": "机器人只由管理员在消息服务创建，创建时指定归哪个接入系统，之后不能改；那个系统只能选用。先去渠道验凭据，通过才保存；凭据交 KMS 加密，库里只有密文。它在上层对应什么（哪个智能体）由那个系统自己记。\n\n状态三种：可用、凭据失效、已停用。变了就告诉所属系统。",
   "elements": [
     {
       "id": "svc",
@@ -45,11 +45,11 @@
       ],
       "stereotype": "应用服务",
       "source": "bots/service.py",
-      "responsibility": "创建、换凭据、停用、启用、删除。",
+      "responsibility": "创建、编辑、换凭据、停用、启用、删除；列出一个系统能选用的。",
       "methods": [
         [
           "+",
-          "get(bot_uuid, system, lock)"
+          "get(bot_uuid, lock)"
         ],
         [
           "+",
@@ -57,19 +57,23 @@
         ],
         [
           "+",
-          "page(page, size, q, system, channel)"
+          "page(page, size, q, system, channel, kind)"
         ],
         [
           "+",
-          "create(system, channel, name, fields, by, options, bot_uuid)"
+          "selectable(system, kind, channel, q, page, size)"
         ],
         [
           "+",
-          "replace_credential(bot_uuid, fields, system)"
+          "create(system, channel, name, fields, by, options)"
         ],
         [
           "+",
-          "set_options(bot_uuid, options, system)"
+          "replace_credential(bot_uuid, fields)"
+        ],
+        [
+          "+",
+          "edit(bot_uuid, name, options)"
         ],
         [
           "+",
@@ -85,7 +89,7 @@
         ],
         [
           "+",
-          "delete(bot_uuid, system)"
+          "delete(bot_uuid)"
         ]
       ]
     },
@@ -201,7 +205,11 @@
         ],
         [
           "+",
-          "specs()"
+          "specs(kind)"
+        ],
+        [
+          "+",
+          "codes(kind)"
         ],
         [
           "+",
@@ -246,14 +254,20 @@
     {
       "name": "创建",
       "entry": "BotService.create",
+      "callers": "管理员",
+      "description": "归哪个系统在这时定，那个系统之后只能选用"
+    },
+    {
+      "name": "选用",
+      "entry": "BotService.selectable",
       "callers": "接入系统",
-      "description": "编号可以由对方先定，断了重来不会建两个"
+      "description": "只列归它、状态正常的；它自己记选了哪个"
     },
     {
       "name": "换凭据",
       "entry": "BotService.replace_credential",
-      "callers": "接入系统",
-      "description": "必须还是同一个机器人"
+      "callers": "管理员",
+      "description": "应用机器人必须还是同一个；群机器人可以换地址"
     },
     {
       "name": "停用、启用",
@@ -270,7 +284,11 @@
   ],
   "decisions": [
     {
-      "decision": "同一个机器人全平台只能添加一次",
+      "decision": "机器人只在消息服务创建，接入系统只能选用",
+      "reason": "凭据、渠道权限、额度是整个企业的事，只有一个入口才管得住；也不用每个系统各做一套添加页面。"
+    },
+    {
+      "decision": "同一个机器人全平台只能创建一次",
       "reason": "两处都连，渠道会随机送给其中一处，看起来像丢消息。"
     },
     {
@@ -318,7 +336,7 @@
         {
           "name": "external_id",
           "type": "varchar(200)",
-          "description": "渠道里的编号，钉钉是 Client ID"
+          "description": "渠道里的编号：钉钉是 Client ID，群机器人是地址的摘要"
         },
         {
           "name": "status",
@@ -350,7 +368,7 @@
         {
           "name": "created_by",
           "type": "text",
-          "description": "谁添加的"
+          "description": "谁创建的"
         },
         {
           "name": "tenant_uuid",

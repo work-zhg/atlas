@@ -16,11 +16,16 @@ from .base import (
 )
 from .dingtalk import DingTalkAdapter
 from .registry import ChannelRegistry
-from .spec import ChannelSpec, CredentialField, OptionField
+from .spec import ChannelKind, ChannelSpec, CredentialField, OptionField
+from .webhook import DINGTALK_GROUP, FEISHU_GROUP, WECOM_GROUP, GroupWebhookAdapter
 
 __all__ = [
+    "DINGTALK_GROUP",
+    "FEISHU_GROUP",
+    "WECOM_GROUP",
     "Button",
     "ChannelAdapter",
+    "ChannelKind",
     "ChannelRegistry",
     "ChannelSpec",
     "ChannelUnavailable",
@@ -30,6 +35,7 @@ __all__ = [
     "CredentialField",
     "CredentialRejected",
     "DingTalkAdapter",
+    "GroupWebhookAdapter",
     "InboundContent",
     "LookupRefused",
     "OptionField",

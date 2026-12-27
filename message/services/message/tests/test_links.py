@@ -81,15 +81,15 @@ async def test_follows_disable_replace_and_delete(world: World) -> None:
     await world.http.post(f"/v1/bots/{bot}/enable", headers=admin)
     await keeper.sync()
     [before] = keeper._links
-    await world.http.put(
+    await world.http.post(
         f"/v1/bots/{bot}/credential",
-        headers=world.as_system(),
+        headers=world.as_person(ADMIN),
         json={"credential": {"client_id": "demo_app", "client_secret": "demo_secret"}},
     )
     await keeper.sync()
     [after] = keeper._links
     assert after != before
-    await world.http.delete(f"/v1/bots/{bot}", headers=world.as_system())
+    await world.http.delete(f"/v1/bots/{bot}", headers=world.as_person(ADMIN))
     await keeper.sync()
     assert not keeper._links
 

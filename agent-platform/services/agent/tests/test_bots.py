@@ -51,7 +51,6 @@ class FakeMessage:
     def __init__(self) -> None:
         self.bots: dict[str, dict[str, Any]] = {}
         self.sent: dict[str, str] = {}
-        self.refuse: tuple[int, str] | None = None
         self.gone = False
         self.streams = False
         self.live: dict[str, list[str]] = {}
@@ -64,36 +63,22 @@ class FakeMessage:
         path = request.url.path.removeprefix("/v1")
         match request.method, path:
             case "GET", "/channels":
-                fields = [{"code": "client_secret", "label": "Client Secret", "secret": True}]
-                ding = {"code": "dingtalk", "name": "钉钉", "fields": fields, "steps": ["建应用"]}
-                ding["options"] = [{"code": "card_template", "label": "模板", "hint": ""}]
-                return httpx.Response(200, json=[ding])
-            case "POST", "/bots":
-                if self.refuse:
-                    status, code = self.refuse
-                    return httpx.Response(status, json={"code": code, "message": "凭据不对"})
-                self.bots[body["id"]] = {
-                    "id": body["id"],
-                    "status": "ready",
-                    "connected": True,
-                    "options": body["options"],
-                }
-                return httpx.Response(201, json=self.bots[body["id"]])
+                group = {"code": "dingtalk_group", "name": "钉钉群机器人", "kind": "group"}
+                ding = {"code": "dingtalk", "name": "钉钉", "kind": "app"}
+                return httpx.Response(200, json=[ding, group])
+            case "GET", "/bots/selectable":
+                query = dict(request.url.params)
+                assert (query["kind"], query["channel"]) == ("app", "dingtalk")
+                found = [b for b in self.bots.values() if query["q"] in b["name"]]
+                return httpx.Response(200, json={"items": found, "total": len(found)})
             case "POST", "/bots/batch":
                 return httpx.Response(
                     200, json=[self.bots[i] for i in body["ids"] if i in self.bots]
                 )
-            case "DELETE", _:
-                found = self.bots.pop(path.removeprefix("/bots/"), None)
-                return httpx.Response(204 if found else 404, json=None if found else {"code": "X"})
             case "PUT", "/messages/live":
                 if self.streams:
                     self.live.setdefault(body["id"], []).append(body["text"])
                 return httpx.Response(200, json={"live": self.streams, "wait_s": 0.01})
-            case "PUT", _:
-                bot = self.bots[path.split("/")[2]]
-                bot["options"] = body["options"]
-                return httpx.Response(200, json=bot)
             case "POST", "/messages":
                 if self.gone:
                     return httpx.Response(404, json={"code": "CHAT_NOT_FOUND", "message": "没有"})
@@ -108,6 +93,12 @@ class FakeMessage:
                         self.closed[m["live"]] = m["text"]
                 return httpx.Response(202, json={"accepted": 1})
         raise AssertionError(f"没想到会调 {request.method} {path}")
+
+    def create(self, name: str = "报销助手") -> str:
+        bot = str(uuid4())
+        ready = {"status": "ready", "connected": True, "channel": "dingtalk"}
+        self.bots[bot] = {"id": bot, "name": name, **ready}
+        return bot
 
     @property
     def texts(self) -> list[str]:
@@ -142,15 +133,24 @@ class World:
         self.agent = r.json()["id"]
         r = await self.http.post(f"/v1/agents/{self.agent}/status", json={"status": "enabled"})
         assert r.status_code == 200, r.text
-        r = await self.add_bot()
-        assert r.status_code == 201, r.text
-        self.bot = next(iter(self.message.bots))
+        self.bot = self.message.create()
+        r = await self.select(self.bot)
+        assert r.status_code == 200, r.text
         return self
 
-    async def add_bot(self, **headers: str) -> httpx.Response:
-        return await self.http.post(
-            f"/v1/agents/{self.agent}/bots",
-            json={"channel": "dingtalk", "credential": {"client_secret": "demo_secret"}},
+    async def another(self) -> str:
+        spec = {"system_prompt": "p", "model": {"model": "claude-opus-5"}}
+        r = await self.http.post(
+            "/v1/agents", json={"slug": "other", "name": "差旅助手", "spec": spec}
+        )
+        agent = r.json()["id"]
+        await self.http.post(f"/v1/agents/{agent}/status", json={"status": "enabled"})
+        return agent
+
+    async def select(self, bot: str, agent: str = "", **headers: str) -> httpx.Response:
+        return await self.http.put(
+            f"/v1/agents/{agent or self.agent}/bots/dingtalk",
+            json={"bot_id": bot},
             headers=headers,
         )
 
@@ -226,31 +226,68 @@ def _says(*texts: str) -> list[list[AIMessageChunk]]:
     return [[AIMessageChunk(content=t)] for t in texts]
 
 
-async def test_owner_adds_and_removes(make: Callable[..., World]) -> None:
+async def test_owner_selects_changes_and_removes(make: Callable[..., World]) -> None:
     w = await make().setup()
     url = f"/v1/agents/{w.agent}/bots"
     view = (await w.http.get(url)).json()
     assert view["enabled"] and view["can_manage"]
     [ding] = view["channels"]
-    assert (ding["name"], ding["bot"]["status"], ding["bot"]["connected"]) == (
+    assert (ding["name"], ding["bot"]["name"], ding["bot"]["connected"]) == (
         "钉钉",
-        "ready",
+        "报销助手",
         True,
     )
-    again = await w.add_bot()
-    assert (again.status_code, again.json()["code"]) == (409, "BOT_EXISTS")
+    spare = w.message.create("备用")
+    r = await w.select(spare)
+    assert r.json()["channels"][0]["bot"]["id"] == spare
+    assert _count(AgentBot) == 1
     assert (await w.http.delete(f"{url}/dingtalk")).status_code == 204
-    assert (w.message.bots, _count(AgentBot)) == ({}, 0)
+    assert (await w.http.delete(f"{url}/dingtalk")).status_code == 404
+    assert (len(w.message.bots), _count(AgentBot)) == (2, 0), "机器人还在消息服务"
 
 
-async def test_refused_credential_leaves_nothing(make: Callable[..., World]) -> None:
+async def test_candidates_say_which_are_taken(make: Callable[..., World]) -> None:
     w = await make().setup()
+    spare, other = w.message.create("备用"), await w.another()
+    url = f"/v1/agents/{other}/bots/dingtalk/candidates"
+    found = (await w.http.get(url)).json()
+    assert {b["id"]: b["taken"] for b in found["items"]} == {w.bot: True, spare: False}
+    assert found["total"] == 2
+    mine = await w.http.get(f"/v1/agents/{w.agent}/bots/dingtalk/candidates")
+    assert not any(b["taken"] for b in mine.json()["items"])
+    found = (await w.http.get(url, params={"q": "备用"})).json()
+    assert [b["id"] for b in found["items"]] == [spare]
+    r = await w.select(w.bot, other)
+    assert (r.status_code, r.json()["code"]) == (409, "BOT_TAKEN")
+
+
+async def test_only_usable_bots_can_be_selected(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    stopped, group = w.message.create(), w.message.create()
+    w.message.bots[stopped]["status"] = "disabled"
+    w.message.bots[group]["channel"] = "dingtalk_group"
+    for bot in (stopped, group, str(uuid4())):
+        r = await w.select(bot)
+        assert (r.status_code, r.json()["code"]) == (409, "BOT_UNAVAILABLE")
+
+
+async def test_deleted_in_the_message_center_is_shown(make: Callable[..., World]) -> None:
+    w = await make().setup()
+    w.message.bots.clear()
+    [ding] = (await w.http.get(f"/v1/agents/{w.agent}/bots")).json()["channels"]
+    assert (ding["bot"]["status"], ding["bot"]["name"]) == ("missing", None)
+
+
+async def test_a_bot_given_to_another_agent_starts_over(make: Callable[..., World]) -> None:
+    w = await make(*_says("一", "二")).setup()
+    await w.hear("第一句")
+    await w.told("一")
+    other = await w.another()
     await w.http.delete(f"/v1/agents/{w.agent}/bots/dingtalk")
-    w.message.refuse = (422, "CREDENTIAL_REJECTED")
-    r = await w.add_bot()
-    assert (r.status_code, r.json()["message"]) == (400, "凭据不对")
-    assert r.json()["details"]["code"] == "CREDENTIAL_REJECTED"
-    assert _count(AgentBot) == 0
+    assert (await w.select(w.bot, other)).status_code == 200
+    await w.hear("第二句")
+    await w.told("二")
+    assert [str(t["agent_uuid"]) for t in mock_pg.rows(Thread)] == [w.agent, other]
 
 
 async def test_only_owner_can_change(make: Callable[..., World], fake_user_center: FakeUC) -> None:
@@ -261,7 +298,9 @@ async def test_only_owner_can_change(make: Callable[..., World], fake_user_cente
     assert (await w.http.get(f"/v1/agents/{w.agent}/bots", headers=who)).json()[
         "can_manage"
     ] is False
-    assert (await w.add_bot(**who)).status_code == 403
+    assert (await w.select(w.bot, **who)).status_code == 403
+    r = await w.http.get(f"/v1/agents/{w.agent}/bots/dingtalk/candidates", headers=who)
+    assert r.status_code == 403
     r = await w.http.delete(f"/v1/agents/{w.agent}/bots/dingtalk", headers=who)
     assert r.status_code == 403
 
@@ -381,15 +420,6 @@ async def test_stops_when_the_bot_is_gone(make: Callable[..., World]) -> None:
     [row] = mock_pg.rows(BotConversation)
     assert (row["next_at"], row["lease_until"]) == (None, None)
     assert all(r["handled_at"] for r in mock_pg.rows(BotInbox))
-
-
-async def test_options_are_kept_with_the_bot(make: Callable[..., World]) -> None:
-    w = await make().setup()
-    url = f"/v1/agents/{w.agent}/bots"
-    r = await w.http.put(f"{url}/dingtalk/options", json={"options": {"card_template": "t1"}})
-    [ding] = r.json()["channels"]
-    assert ding["bot"]["options"] == {"card_template": "t1"}
-    assert ding["options"][0]["code"] == "card_template"
 
 
 async def test_answer_is_written_into_a_card(make: Callable[..., World]) -> None:

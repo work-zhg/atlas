@@ -297,7 +297,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 /* =====================================================================
  * 消息服务原型：钉钉、企业微信两个渠道，按能力描述显示，以后可以继续加。
  * 界面文字和筛选的规则见 docs/guides/frontend.md「会变多的东西不写死」「界面文字」。
- * 它是底层服务：替上层系统建机器人、发消息、收消息，把各渠道的差异挡在里面；不认识智能体、项目、告警规则。
+ * 它是底层服务：管理机器人、发消息、收消息，把各渠道的差异挡在里面；不认识智能体、项目、告警规则。
  * 单文件、hash 路由、演示数据在内存里。#/agent、#/phone 不是消息服务的页面，用来演示两边怎么配合。
  * 通用样式、图标和监控告警平台原型同一套。
  * ===================================================================== */
@@ -436,22 +436,23 @@ const face = (x, c = '') => `<span class="dd ${c}" ${isGrp(x) ? 'style="backgrou
 const botHealth = (x) => x.off ? ['off', '已停用', ''] : x.id === 'log' && S.scene === 'cred' ? ['bad', '凭据失效', 'danger'] : ['', '正常', 'success'];
 const healthTag = (x) => { const h = botHealth(x); return `<span class="tag ${h[2]}"><span class="dot ${h[0]}"></span>${h[1]}</span>`; };
 function botList() {
-  if (!bots().length) return head('机器人', '统一管理各接入系统创建的机器人') + none('bot', '暂无机器人', '机器人由接入系统创建，例如在 Agent 平台为智能体添加机器人。创建后在此统一管理。');
+  const add = btn(`${ic('plus')}创建机器人`, 'newkit', 'primary');
+  if (!bots().length) return head('机器人', '创建和管理各系统使用的机器人', add) + none('bot', '暂无机器人', '创建后可在所属系统中选用，例如为智能体选择机器人。');
   const L = bots().filter((x) => (S.sys === 'all' || x.sys === S.sys) && (S.ch === 'all' || x.ch === S.ch) && x.name.includes(S.q));
-  return head('机器人', '统一管理各接入系统创建的机器人')
+  return head('机器人', '创建和管理各系统使用的机器人', add)
     + (S.scene === 'cred' ? `<div style="margin-bottom:14px">${box('danger', '「日志助手」凭据失效，自 14:20 起无法收发消息，已通知 Agent 平台。<a data-act="cred" data-id="log">更换凭据</a>后自动补发积压消息，其他机器人不受影响。')}</div>` : '')
     + `<div class="toolbar">${search('搜索机器人名称')}${pickSys()}${pickCh()}</div>`
     + `<div class="card tw"><table class="table flat"><thead><tr><th>机器人名称</th><th>所属系统</th><th>渠道</th><th>类型</th><th>状态</th><th>创建人</th><th>最近活动</th></tr></thead><tbody>${paged(L).map((x) => `<tr class="click" tabindex="0" data-act="go" data-h="#/bots/${x.id}"><td><span class="row">${face(x)}<b>${esc(x.name)}</b></span></td><td class="nw">${sysName(x.sys)}</td><td class="nw">${chTag(x.ch)}</td><td class="nw">${kindOf(x)}</td><td>${healthTag(x)}</td><td class="nw">${x.by.split(' · ')[0]}</td><td class="muted nw">${x.last || '—'}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty"><h3>暂无匹配结果</h3><p class="sm">请调整关键词或筛选条件</p></div></td></tr>'}</tbody></table>${pager(L.length)}</div>`;
 }
 function botPage(id) {
-  const x = botOf(id); if (!x) return head('机器人不存在', '可能已被所属系统删除', btn('返回列表', 'go', '', 'data-h="#/bots"'));
+  const x = botOf(id); if (!x) return head('机器人不存在', '可能已被删除', btn('返回列表', 'go', '', 'data-h="#/bots"'));
   const h = botHealth(x), d = `data-id="${x.id}"`, g = isGrp(x), y = sysName(x.sys), bad = h[0] === 'bad', c = ch(x.ch).name;
   const ck = (ok, t, s = '') => `<div class="setrow"><span class="tag ${ok ? 'success' : 'danger'}">${ok ? '正常' : '异常'}</span><div class="grow"><b>${t}</b>${s ? `<div class="sm muted">${s}</div>` : ''}</div>${ok ? '' : btn('更换凭据', 'cred', 'sm primary', d)}</div>`;
   return crumb('#/bots', '机器人', esc(x.name)) + `<div class="page-head">${face(x)}<div class="grow"><h1>${esc(x.name)}</h1><div class="sub">${healthTag(x)}</div></div>${x.off ? btn('启用', 'enable', 'primary', d) : btn(`${ic('send')}发送测试`, 'sendtest', '', d)}</div>
   <h2 style="margin:0 0 10px">基本信息</h2><div class="card pad"><dl class="kv"><dt>所属系统</dt><dd>${y}</dd><dt>渠道</dt><dd>${c}</dd><dt>类型</dt><dd>${kindOf(x)}（${g ? '仅支持向单个群发送' : '支持单聊收发'}）</dd>${!g && ch(x.ch).first ? '<dt>主动推送</dt><dd>员工需先向机器人发送过消息</dd>' : ''}<dt>创建方式</dt><dd>${x.how}</dd><dt>创建信息</dt><dd>${x.by}</dd></dl></div>
   <h2 style="margin:24px 0 10px">运行状态</h2><div class="card">${g ? ck(true, ch(x.ch).grp.join('与')) : ck(!bad, '凭据', bad ? `${c}返回：凭据无效` : '') + ck(!bad, '消息接收连接', bad ? '凭据更新后自动重连' : '') + ck(true, '消息发送权限')}</div>
   <h2 style="margin:24px 0 10px">设置</h2><div class="card">${g ? set(ch(x.ch).grp.join('与'), '已加密存储', btn('更换', 'cred', '', d)) + set('提醒人', '137****4408，由所属系统决定是否提醒') : set('凭据', `${ch(x.ch).fields.map((f) => f[0]).join('、')}，已加密存储`, btn('更换', 'cred', '', d)) + set('名称与头像', `在${ch(x.ch).admin}维护`, btn(`前往${c}`, 'toast', '', `data-m="（原型）打开${ch(x.ch).admin}"`))}
-  ${x.off ? '' : set('停用', `停止收发消息，并通知 ${y}`, btn('停用', 'stop', '', d))}${set('删除', `请在 ${y} 中操作`)}</div>`;
+  ${x.off ? '' : set('停用', `停止收发消息，并通知 ${y}`, btn('停用', 'stop', '', d))}${!g && ch(x.ch).opt ? set(ch(x.ch).opt[0], x.card ? '已设置，回答流式输出' : '未设置，回答整条发送', btn('设置', 'botopt', '', d)) : ''}${set('删除', `${y} 中使用该机器人的功能将无法收发消息`, btn('删除', 'ask', 'danger', d))}</div>`;
 }
 
 /* ---------- 消息记录 ---------- */
@@ -463,7 +464,7 @@ const sysOf = (r) => BOTS.find((x) => x.id === r.bot)?.sys || 'agent';
 const chOf = (r) => BOTS.find((x) => x.id === r.bot)?.ch || 'ding';
 const down = () => S.scene === 'down' ? `<div style="margin-bottom:14px">${box('danger', 'Agent 平台自 14:23 起未响应消息投递，已积压 6 条。服务恢复后按顺序自动补投。')}</div>` : '';
 function msgs() {
-  if (S.scene === 'none') return head('消息记录') + none('send', '暂无消息记录', '接入系统创建机器人后，收发的消息将记录在此。');
+  if (S.scene === 'none') return head('消息记录') + none('send', '暂无消息记录', '创建机器人后，收发的消息将记录在此。');
   const L = rows().filter((r) => (S.dir === 'all' || r.dir === S.dir) && (S.st === 'all' || r.st === S.st) && (S.sys === 'all' || sysOf(r) === S.sys) && (S.ch === 'all' || chOf(r) === S.ch) && (r.title + r.who.join('') + nameOf(r.bot)).includes(S.q));
   return head('消息记录', '查询消息的收发状态与失败原因，保留 180 天') + down() + `<div class="toolbar">${search('搜索用户、标题或机器人')}${seg('dir', [['all', '全部'], ['in', '接收'], ['out', '发送']])}${pickSys()}${pickCh()}${pick('st', '状态', Object.entries(ST).map(([k, v]) => [k, v[0]]))}</div>
   <div class="card tw"><table class="table flat"><thead><tr><th>时间</th><th>方向</th><th>消息内容</th><th>用户 / 群</th><th>机器人</th><th>渠道</th><th>所属系统</th><th>状态</th></tr></thead><tbody>${paged(L).map((r) => `<tr class="click" tabindex="0" data-act="open" data-id="${r.id}"><td class="nw muted">${r.at}</td><td class="nw">${r.dir === 'in' ? '接收' : '发送'}</td><td>${r.chat ? `<span class="muted">${r.title}</span>` : r.title}</td><td class="nw">${r.who.length > 2 ? `${r.who[0]} 等 ${r.who.length} 人` : r.who.join('、')}</td><td class="nw">${esc(nameOf(r.bot))}</td><td class="nw">${chTag(chOf(r))}</td><td class="nw">${sysName(sysOf(r))}</td><td>${tag(r.st)}</td></tr>`).join('') || `<tr><td colspan="8"><div class="empty"><h3>暂无匹配结果</h3><p class="sm">请调整关键词或筛选条件</p><div style="margin-top:12px">${btn('清除筛选', 'clear')}</div></div></td></tr>`}</tbody></table>${pager(L.length)}</div>`;
@@ -497,7 +498,7 @@ const usage = ([t, max, n]) => `<div><div class="row" style="align-items:baselin
 const quotaBox = () => S.scene === 'quota' ? `<div style="margin-bottom:14px">${box('warning', '钉钉单聊额度已使用 80% 以上，低优先级消息已暂停发送，其他渠道不受影响。额度将于 1 月 1 日重置。')}</div>` : '';
 function chanList() {
   const L = Object.entries(channels()).filter(([, c]) => c.name.includes(S.q));
-  return head('渠道', '管理可用的渠道，启用后各接入系统即可添加该渠道的机器人') + quotaBox() + `<div class="toolbar">${search('搜索渠道名称')}</div><div class="card tw"><table class="table flat"><thead><tr><th>渠道名称</th><th>机器人数</th><th>已匹配员工</th><th>本月用量</th><th>状态</th></tr></thead><tbody>${paged(L).map(([k, c]) => { const q = quotaOf(k)[0]; return `<tr class="click" tabindex="0" data-act="go" data-h="#/channels/${k}"><td>${chTag(k)}</td><td>${bots().filter((x) => x.ch === k).length}</td><td>${S.scene === 'none' ? 0 : matchN(k)} / 128</td><td>${q ? `${Math.round(q[2] / q[1] * 100)}%<span class="xs muted">（${q[0]}）</span>` : '<span class="muted">无月度额度</span>'}</td><td>${S.offCh.includes(k) ? '<span class="tag">已停用</span>' : '<span class="tag success">已启用</span>'}</td></tr>`; }).join('') || '<tr><td colspan="5"><div class="empty"><h3>暂无匹配结果</h3></div></td></tr>'}</tbody></table>${pager(L.length)}</div>`;
+  return head('渠道', '管理可用的渠道，启用后即可创建该渠道的机器人') + quotaBox() + `<div class="toolbar">${search('搜索渠道名称')}</div><div class="card tw"><table class="table flat"><thead><tr><th>渠道名称</th><th>机器人数</th><th>已匹配员工</th><th>本月用量</th><th>状态</th></tr></thead><tbody>${paged(L).map(([k, c]) => { const q = quotaOf(k)[0]; return `<tr class="click" tabindex="0" data-act="go" data-h="#/channels/${k}"><td>${chTag(k)}</td><td>${bots().filter((x) => x.ch === k).length}</td><td>${S.scene === 'none' ? 0 : matchN(k)} / 128</td><td>${q ? `${Math.round(q[2] / q[1] * 100)}%<span class="xs muted">（${q[0]}）</span>` : '<span class="muted">无月度额度</span>'}</td><td>${S.offCh.includes(k) ? '<span class="tag">已停用</span>' : '<span class="tag success">已启用</span>'}</td></tr>`; }).join('') || '<tr><td colspan="5"><div class="empty"><h3>暂无匹配结果</h3></div></td></tr>'}</tbody></table>${pager(L.length)}</div>`;
 }
 function chanPage(k) {
   const c = channels()[k]; if (!c) return head('渠道不存在', '', btn('返回列表', 'go', '', 'data-h="#/channels"'));
@@ -523,18 +524,15 @@ function appPage(k) {
 
 /* ---------- 接入指南：给上层系统的开发者看 ---------- */
 const API = {
-  create: ['创建机器人', '接入系统 → 消息服务', '可选渠道及其凭据字段由消息服务返回，新增渠道时接入系统无需改动。创建完成后，接入系统仅保存机器人 ID，凭据由消息服务托管。', `请求
+  create: ['选用机器人', '接入系统 → 消息服务', '机器人由管理员在消息服务创建，并指定所属系统。接入系统查询归自己的机器人供用户选择，仅保存机器人 ID；凭据由消息服务托管。', `请求
 {
-  "channel": "wecom",           // 取自渠道列表
-  "method": "scan",           // scan 扫码；credential 凭据；webhook 群机器人
-  "name": "市场助手"
+  "kind": "app",                // app 可对话、按人发送；group 群机器人
+  "channel": "wecom",           // 选填
+  "q": "日志"                   // 选填，按名称搜索
 }
 
 响应
-{ "bot_id": "bot_7f3a", "qr": "……", "expires_in": 600 }
-
-扫码完成后，通过「状态通知」返回结果
-{ "event": "bot.ready", "bot_id": "bot_7f3a" }`, '停用、启用、更换凭据、删除均使用机器人 ID，且仅限操作本系统创建的机器人。操作人的权限由接入系统校验。'],
+{ "items": [{ "id": "bot_7f3a", "name": "日志助手", "channel": "wecom" }], "total": 1 }`, '仅返回所属系统为本系统、状态正常的机器人。操作人的权限由接入系统校验。'],
   send: ['发送消息', '接入系统 → 消息服务', '指定可用的机器人、接收人和内容。提供多个渠道的机器人时，消息服务按员工的优先渠道选择其一，不重复发送。', `请求
 {
   "id": "wait-8812",           // 由接入系统生成，相同 ID 只发送一次
@@ -549,7 +547,7 @@ const API = {
 
 响应
 { "accepted": true }            // 已受理，发送结果支持批量查询`, '支持批量提交。群机器人无需指定接收人。'],
-  recv: ['接收消息', '消息服务 → 接入系统', '用户发送给机器人的消息，投递至创建该机器人的系统，由其根据机器人 ID 确定处理方。', `请求
+  recv: ['接收消息', '消息服务 → 接入系统', '用户发送给机器人的消息，投递至该机器人的所属系统，由其根据机器人 ID 确定处理方。', `请求
 {
   "id": "in-20931",             // 可能重复投递，请按 ID 去重
   "bot_id": "bot_7f3a",
@@ -562,37 +560,38 @@ const API = {
 响应（5 秒内）
 { "received": true }            // 异步处理，完成后调用「发送消息」回复`, '未响应时自动重试，同一会话按顺序投递。'],
   event: ['状态通知', '消息服务 → 接入系统', '机器人状态变化时通知所属系统，与接收消息使用同一地址。', `{ "event": "bot.ready",    "bot_id": "bot_7f3a" }
-{ "event": "bot.failed",   "bot_id": "bot_7f3a", "reason": "扫码用户缺少开发者权限" }
 { "event": "bot.invalid",  "bot_id": "bot_7f3a", "reason": "凭据失效" }
 { "event": "bot.disabled", "bot_id": "bot_7f3a", "reason": "管理员停用" }`, '机器人不可用后的替代方案由接入系统决定。'],
 };
 function connect() {
   const c = API[S.api], li = (l) => `<ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul>`;
-  return head('接入指南', '接入系统通过四类接口使用消息能力，无需对接具体渠道') + `<div class="flow"><div class="fb"><h3>接入系统</h3><div class="sm muted">业务逻辑</div>${li(['机器人与业务对象的对应关系', '操作人的权限校验', '发送时机、接收人与内容', '消息处理与回复'])}</div><div class="fa"><span>创建机器人、发送消息 →</span><span>← 接收消息、状态通知</span></div><div class="fb me"><h3>消息服务</h3><div class="sm muted">渠道能力，不包含业务概念</div>${li(['凭据托管、连接维护、签名', '渠道差异与渠道选择', '账号匹配与身份验证', '去重、重试、限速与额度', '消息记录'])}</div><div class="fa"><span>渠道接口 →</span><span>← 渠道推送</span></div><div class="fb"><h3>渠道</h3><div class="sm muted"></div>${li(Object.values(channels()).map((x) => x.name))}</div></div>
+  return head('接入指南', '接入系统通过四类接口使用消息能力，无需对接具体渠道') + `<div class="flow"><div class="fb"><h3>接入系统</h3><div class="sm muted">业务逻辑</div>${li(['机器人与业务对象的对应关系', '操作人的权限校验', '发送时机、接收人与内容', '消息处理与回复'])}</div><div class="fa"><span>选用机器人、发送消息 →</span><span>← 接收消息、状态通知</span></div><div class="fb me"><h3>消息服务</h3><div class="sm muted">渠道能力，不包含业务概念</div>${li(['凭据托管、连接维护、签名', '渠道差异与渠道选择', '账号匹配与身份验证', '去重、重试、限速与额度', '消息记录'])}</div><div class="fa"><span>渠道接口 →</span><span>← 渠道推送</span></div><div class="fb"><h3>渠道</h3><div class="sm muted"></div>${li(Object.values(channels()).map((x) => x.name))}</div></div>
   <div style="margin:24px 0 14px">${seg('api', Object.entries(API).map(([k, v]) => [k, v[0]]))}</div><div class="card"><div class="card-b"><div class="row"><h2>${c[0]}</h2><span class="tag">${c[1]}</span></div><p style="margin:8px 0 12px">${c[2]}</p><pre class="pre">${esc(c[3])}</pre><p class="help">${c[4]}</p></div></div>
-  <h2 style="margin:24px 0 10px">前端组件</h2><div class="card pad"><p>提供「添加机器人」通用组件，包含渠道选择、扫码、凭据接入和异常处理，可直接嵌入接入系统的页面。</p><div style="margin-top:10px">${btn('查看示例', 'go', '', 'data-h="#/agent"')}</div></div>`;
+  <h2 style="margin:24px 0 10px">前端组件</h2><div class="card pad"><p>机器人由接入系统在自己的页面中选用，示例见 Agent 平台的智能体编辑页。</p><div style="margin-top:10px">${btn('查看示例', 'go', '', 'data-h="#/agent"')}</div></div>`;
 }
 
-/* ---------- 共用组件：建机器人。放在上层系统的页面里 ---------- */
+/* ---------- 创建机器人 ---------- */
 /* 二维码只是样子，扫不出东西 */
 const QR = (() => { let s = 7, o = ''; const n = 25, f = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([a, b]) => x >= a - 1 && x <= a + 7 && y >= b - 1 && y <= b + 7); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { s = (s * 16807) % 2147483647; if (!f(x, y) && s % 2) o += `M${x} ${y}h1v1h-1z`; } const e = (x, y) => `<path d="M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5z" fill-rule="evenodd"/><path d="M${x + 2} ${y + 2}h3v3h-3z"/>`; return `<svg viewBox="-1 -1 27 27" width="180" height="180" role="img" aria-label="二维码示意"><path fill="#fff" d="M-1-1h27v27h-27z"/><path d="${o}"/>${e(0, 0)}${e(n - 7, 0)}${e(0, n - 7)}</svg>`; })();
-const freeCh = (a) => enabled().filter((k) => !botOf(a.bots[k]));
 function kit() {
-  const k = S.kit, a = AGENTS.find((x) => x.id === k.a), title = `添加机器人：${a.name}`, c = ch(k.ch);
+  const k = S.kit, title = '创建机器人', c = ch(k.ch);
   if (k.step === 'done') return [title, `${box('info', c.first ? `机器人已创建。员工需先在${c.name}中向其发送一条消息，才能接收通知。` : `机器人已创建，可在${c.name}中搜索名称使用。`)}<div class="card" style="margin-top:14px">${['凭据', '消息接收连接', '消息发送权限'].map((t) => `<div class="setrow" style="padding:10px 16px"><b class="grow">${t}</b><span class="tag success">正常</span></div>`).join('')}</div>`, btn('完成', 'close', 'primary')];
-  const chan = `<div class="form" style="margin-bottom:16px"><label><span class="label">渠道</span><select class="select" id="sel-kit" data-kitch aria-label="渠道">${freeCh(a).map((v) => `<option value="${v}" ${v === k.ch ? 'selected' : ''}>${ch(v).name}</option>`).join('')}</select></label><div><span class="label">接入方式</span><div class="seg">${[['scan', '扫码创建'], ['hand', '凭据接入']].map(([v, t]) => `<a tabindex="0" role="button" class="${k.way === v ? 'on' : ''}" data-act="kit" data-k="way" data-v="${v}">${t}</a>`).join('')}</div></div></div>`;
-  if (k.way === 'hand') return [title, `${chan}<details style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:600">查看${c.name}的创建步骤</summary>${guide(c.steps)}</details><div class="form">${c.fields.map(([n, v, sec]) => `<label><span class="label">${n}</span><input class="input mono" ${sec ? 'type="password"' : ''} value="${v}"></label>`).join('')}${c.opt ? `<label><span class="label">${c.opt[0]}（选填）</span><input class="input mono" id="opt-new"><span class="help">${c.opt[1]}</span></label>` : ''}${k.bad ? box('danger', `${c.fields.at(-1)[0]} 不正确，请在${c.where}重新复制。`) : ''}</div>`, `<span class="xs faint">原型：</span>${btn('凭据错误', 'kit', 'sm', 'data-k="bad" data-v="1"')}<span class="sp"></span>${btn('取消', 'close')}${btn('验证并添加', 'made', 'primary', 'data-v="凭据接入"')}`];
-  const q = { wait: [`使用${c.name}扫码`, guide([['扫描二维码', c.scan[0]], ['选择企业并设置名称', `建议使用「${a.name}」`], ['确认创建', '创建完成后本页自动更新']])], fail: ['创建失败', box('danger', c.scan[1])], expired: ['二维码已过期', '<p class="muted">请刷新后重新扫码。</p>'], down: ['扫码服务暂不可用', box('warning', `无法连接${c.name}，请稍后重试，或使用凭据接入。`)] }[k.qr];
+  const chan = `<div class="form" style="margin-bottom:16px"><label><span class="label">名称</span><input class="input" id="kit-name" value="${esc(k.name)}" placeholder="例如：日志助手"></label><label><span class="label">所属系统</span><select class="select" id="kit-sys" aria-label="所属系统">${Object.entries(systems()).map(([v, y]) => `<option value="${v}" ${v === k.sys ? 'selected' : ''}>${y.name}</option>`).join('')}</select><span class="help">收到的消息投递至该系统，创建后不可修改</span></label><label><span class="label">渠道</span><select class="select" id="sel-kit" data-kitch aria-label="渠道">${enabled().map((v) => `<option value="${v}" ${v === k.ch ? 'selected' : ''}>${ch(v).name}</option>`).join('')}</select></label><div><span class="label">接入方式</span><div class="seg">${[['scan', '扫码创建'], ['hand', '凭据接入']].map(([v, t]) => `<a tabindex="0" role="button" class="${k.way === v ? 'on' : ''}" data-act="kit" data-k="way" data-v="${v}">${t}</a>`).join('')}</div></div></div>`;
+  if (k.way === 'hand') return [title, `${chan}<details style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:600">查看${c.name}的创建步骤</summary>${guide(c.steps)}</details><div class="form">${c.fields.map(([n, v, sec]) => `<label><span class="label">${n}</span><input class="input mono" ${sec ? 'type="password"' : ''} value="${v}"></label>`).join('')}${c.opt ? `<label><span class="label">${c.opt[0]}（选填）</span><input class="input mono" id="opt-new"><span class="help">${c.opt[1]}</span></label>` : ''}${k.bad ? box('danger', `${c.fields.at(-1)[0]} 不正确，请在${c.where}重新复制。`) : ''}</div>`, `<span class="xs faint">原型：</span>${btn('凭据错误', 'kit', 'sm', 'data-k="bad" data-v="1"')}<span class="sp"></span>${btn('取消', 'close')}${btn('验证并创建', 'made', 'primary', 'data-v="凭据接入"')}`];
+  const q = { wait: [`使用${c.name}扫码`, guide([['扫描二维码', c.scan[0]], ['选择企业并设置名称', '与上方的名称保持一致'], ['确认创建', '创建完成后本页自动更新']])], fail: ['创建失败', box('danger', c.scan[1])], expired: ['二维码已过期', '<p class="muted">请刷新后重新扫码。</p>'], down: ['扫码服务暂不可用', box('warning', `无法连接${c.name}，请稍后重试，或使用凭据接入。`)] }[k.qr];
   return [title, `${chan}<div class="scan" style="gap:22px"><div class="qr ${k.qr === 'wait' ? '' : 'dim'}">${QR}${k.qr === 'wait' ? '' : `<div class="cover">${k.qr === 'down' ? btn('使用凭据接入', 'kit', 'primary', 'data-k="way" data-v="hand"') : btn('刷新二维码', 'kit', 'primary', 'data-k="qr" data-v="wait"')}</div>`}</div><div class="grow"><h2>${q[0]}</h2><div style="margin-top:8px">${q[1]}</div></div></div>`, `<span class="xs faint">原型：</span>${btn('扫码成功', 'made', 'sm', 'data-v="扫码创建"')}${btn('无权限', 'kit', 'sm', 'data-k="qr" data-v="fail"')}${btn('过期', 'kit', 'sm', 'data-k="qr" data-v="expired"')}${btn('不可用', 'kit', 'sm', 'data-k="qr" data-v="down"')}<span class="sp"></span>${btn('取消', 'close')}`];
 }
+const keepKit = () => { const n = document.getElementById('kit-name'), y = document.getElementById('kit-sys'); if (n) S.kit = { ...S.kit, name: n.value.trim(), sys: y.value }; };
 const guide = (l) => `<ol class="guide">${l.map(([t, d]) => `<li><div><b>${t}</b><span class="sm muted">${d}</span></div></li>`).join('')}</ol>`;
-/* 接入系统的页面：Agent 平台。一个智能体在每个渠道最多一个机器人；能不能添加、删除，看用户对它有没有 Owner 数据权限 */
+/* 接入系统的页面：Agent 平台。一个智能体在每个渠道最多一个机器人；能不能选择、移除，看用户对它有没有 Owner 数据权限 */
+const freeBots = () => { const used = new Set(AGENTS.flatMap((a) => Object.values(a.bots))); return bots().filter((x) => x.sys === 'agent' && !isGrp(x) && !x.off).map((x) => ({ ...x, taken: used.has(x.id) })); };
+const freeOf = (a) => freeBots().filter((x) => !botOf(a.bots[x.ch]));
 const agentBots = (a) => Object.values(a.bots).map(botOf).filter(Boolean);
 const botLine = (x, acts) => `<div class="botl">${chTag(x.ch)}<span class="grow">${esc(x.name)}</span>${healthTag(x)}${x.card ? '<span class="tag">流式输出</span>' : ''}${acts}</div>`;
 function agentPage() {
   const D = Object.values(AGENT_DEFAULT).map(botOf).filter(Boolean);
-  return head('智能体机器人', '为智能体添加机器人，员工可在聊天软件中与其对话并接收通知') + `<div class="card tw"><table class="table flat"><thead><tr><th>智能体</th><th>我的权限</th><th>机器人</th><th></th></tr></thead><tbody>${AGENTS.map((a) => { const L = agentBots(a), own = a.my === 'OWNER', free = freeCh(a), no = own ? '' : 'disabled title="需要该智能体的 Owner 权限"', add = !own ? no : free.length ? '' : 'disabled title="已启用的渠道均已添加"'; return `<tr><td><b>${a.name}</b><div class="xs muted">${a.desc}</div></td><td><span class="tag ${LEVEL[a.my][1]}">${LEVEL[a.my][0]}</span></td><td>${L.map((x) => botLine(x, btn('试用', 'try', 'sm', `data-v="${x.id}"`) + (ch(x.ch).opt ? btn('设置', 'botopt', 'sm', `data-id="${x.id}" ${no}`) : '') + btn('删除', 'ask', 'sm danger', `data-id="${x.id}" ${no}`))).join('') || `<span class="muted">${D.length ? '未添加，通知由默认机器人发送' : '未添加'}</span>`}</td><td class="acts">${btn('添加机器人', 'newkit', 'sm', `data-id="${a.id}" ${add}`)}</td></tr>`; }).join('')}</tbody></table></div>
-  <div class="row" style="margin:24px 0 10px"><h2 class="grow">默认机器人</h2></div><div class="card pad">${D.map((x) => botLine(x, '')).join('') || '<span class="muted">未设置</span>'}<p class="help">默认智能体「通用助手」的机器人，为未添加机器人的智能体发送通知。更换默认智能体请前往企业设置</p></div>`;
+  return head('智能体机器人', '为智能体选择机器人，员工可在聊天软件中与其对话并接收通知') + `<div class="card tw"><table class="table flat"><thead><tr><th>智能体</th><th>我的权限</th><th>机器人</th><th></th></tr></thead><tbody>${AGENTS.map((a) => { const L = agentBots(a), own = a.my === 'OWNER', no = own ? '' : 'disabled title="需要该智能体的 Owner 权限"', add = !own ? no : freeOf(a).length ? '' : 'disabled title="没有可选择的机器人，请在消息服务创建"'; return `<tr><td><b>${a.name}</b><div class="xs muted">${a.desc}</div></td><td><span class="tag ${LEVEL[a.my][1]}">${LEVEL[a.my][0]}</span></td><td>${L.map((x) => botLine(x, btn('试用', 'try', 'sm', `data-v="${x.id}"`) + btn('移除', 'unbind', 'sm danger', `data-id="${x.id}" ${no}`))).join('') || `<span class="muted">${D.length ? '未选择，通知由默认机器人发送' : '未选择'}</span>`}</td><td class="acts">${btn('选择机器人', 'choose', 'sm', `data-id="${a.id}" ${add}`)}</td></tr>`; }).join('')}</tbody></table></div>
+  <div class="row" style="margin:24px 0 10px"><h2 class="grow">默认机器人</h2></div><div class="card pad">${D.map((x) => botLine(x, '')).join('') || '<span class="muted">未设置</span>'}<p class="help">默认智能体「通用助手」的机器人，为未选择机器人的智能体发送通知。更换默认智能体请前往企业设置</p></div>`;
 }
 
 /* Agent 平台 › 个性化 › 通知 */
@@ -655,12 +654,14 @@ function route2(b, held) { /* 上层按机器人编号查自己的表 */
 function modal() {
   const x = botOf(S.bot), ag = AGENTS.find((a) => Object.values(a.bots).includes(S.bot)), M = {
     kit: () => kit(),
+    choose: () => { const a = AGENTS.find((g) => g.id === S.bot), L = freeOf(a); return [`选择机器人：${a.name}`, `<div class="form"><label><span class="label">机器人</span><select class="select" id="sel-bot" aria-label="机器人">${L.map((b) => `<option value="${b.id}" ${b.taken ? 'disabled' : ''}>${esc(b.name)}（${ch(b.ch).name}）${b.taken ? ' · 已被其他智能体使用' : ''}</option>`).join('')}</select><span class="help">机器人由管理员在消息服务创建，所属系统为 Agent 平台</span></label></div>`, btn('取消', 'close') + btn('保存', 'dochoose', 'primary')]; },
+    unbind: () => [`移除${ch(x.ch).name}机器人？`, `<p>移除后，员工无法在${ch(x.ch).name}中与「${ag.name}」对话。${agentBots(ag).length > 1 ? '其他渠道的机器人不受影响。' : '通知改由默认机器人发送。'}</p><p class="muted" style="margin-top:8px">机器人保留在消息服务，可供其他智能体选择。</p>`, btn('取消', 'close') + btn('移除', 'dounbind', 'danger solid')],
     quota: () => [`调整额度：${ch(S.bch).name}`, `<div class="form">${ch(S.bch).quota.map(([n, max]) => `<label><span class="label">${n}（次 / 月）</span><input class="input" value="${fmt(max)}"></label>`).join('')}<div class="help">请与${ch(S.bch).admin}显示的额度保持一致</div></div>`, btn('取消', 'close') + btn('保存', 'saved', 'primary')],
     choff: () => [`停用渠道「${ch(S.bch).name}」？`, `<p>停用后，该渠道的 ${bots().filter((b) => b.ch === S.bch).length} 个机器人停止收发消息，且不可再添加。</p><p class="muted" style="margin-top:8px">配置保留，可随时重新启用。</p>`, btn('取消', 'close') + btn('停用', 'dochoff', 'danger solid')],
     cred: () => [`更换凭据：${esc(x.name)}`, `<div class="form">${(isGrp(x) ? ch(x.ch).grp.map((n) => [n, '', true]) : ch(x.ch).fields).map(([n, , sec]) => `<label><span class="label">${n}</span><input class="input mono" ${sec ? 'type="password"' : ''} placeholder="在${isGrp(x) ? '群机器人设置' : ch(x.ch).where}中复制"></label>`).join('')}${box('plain', '保存前自动验证，验证失败时继续使用原凭据。')}</div>`, btn('取消', 'close') + btn('验证并保存', 'savecred', 'primary')],
     botopt: () => [`机器人设置：${ch(x.ch).name}`, `<div class="form"><label><span class="label">${ch(x.ch).opt[0]}（选填）</span><input class="input mono" id="opt-card" value="${x.card || ''}"><span class="help">${ch(x.ch).opt[1]}</span></label></div>`, btn('取消', 'close') + btn('保存', 'saveopt', 'primary')],
     stop: () => [`停用「${esc(x.name)}」？`, `<p>停用后该机器人停止收发消息，并通知 ${sysName(x.sys)}。</p><p class="muted" style="margin-top:8px">凭据保留，可随时重新启用。</p>`, btn('取消', 'close') + btn('停用', 'dostop', 'danger solid')],
-    delbot: () => [`删除「${esc(x.name)}」（${ch(x.ch).name}）？`, `<p>删除后，员工无法在${ch(x.ch).name}中与「${ag.name}」对话。${agentBots(ag).length > 1 ? '其他渠道的机器人不受影响。' : '通知改由默认机器人发送。'}</p><p class="muted" style="margin-top:8px">${ch(x.ch).name}中的应用不会同步删除，需在${ch(x.ch).admin}处理。</p>`, btn('取消', 'close') + btn('删除', 'dodel', 'danger solid')],
+    delbot: () => [`删除「${esc(x.name)}」（${ch(x.ch).name}）？`, `<p>删除后不可恢复，${sysName(x.sys)} 中使用该机器人的功能将无法收发消息。</p><p class="muted" style="margin-top:8px">${ch(x.ch).name}中的应用不会同步删除，需在${ch(x.ch).admin}处理。</p>`, btn('取消', 'close') + btn('删除', 'dodel', 'danger solid')],
     bind: () => [`身份验证：${ch(S.bch).name}`, `<div style="text-align:center;padding:10px 0"><p>在${ch(S.bch).name}中将以下验证码发送给任意机器人</p><div class="code6" style="margin:14px 0">482 917</div><p class="sm muted">10 分钟内有效，仅可使用一次，请勿泄露。</p></div>`, btn('取消', 'close') + btn('（原型）模拟已发送', 'dobind', 'primary')],
   }[S.modal]?.();
   return M ? `<div class="mask"><div class="modal" role="dialog" aria-label="${M[0]}"><div class="modal-h"><h2 class="grow">${M[0]}</h2><button class="ibtn" data-act="close" aria-label="关闭">${ic('x')}</button></div><div class="modal-b">${M[1]}</div><div class="modal-f" style="flex-wrap:wrap">${M[2]}</div></div></div>` : '';
@@ -668,13 +669,13 @@ function modal() {
 
 /* ---------- 设计说明（评审用） ---------- */
 const NOTES = {
-  bots: ['机器人', ['只记录所属系统，不记录用于哪个智能体、项目。', '同一个智能体在两个渠道各有一个机器人，是两条记录：凭据、连接、状态都各管各的。', '系统、渠道会不断增加，所以用下拉筛选，选项取自数据；接入新系统不用改页面。把下面「接入系统数量」切到 30 个可以验证。', '创建和删除在所属系统里做：只有它知道谁有权限、还有没有地方在用。']],
+  bots: ['机器人', ['只记录所属系统，不记录用于哪个智能体、项目。', '同一个智能体在两个渠道各有一个机器人，是两条记录：凭据、连接、状态都各管各的。', '系统、渠道会不断增加，所以用下拉筛选，选项取自数据；接入新系统不用改页面。把下面「接入系统数量」切到 30 个可以验证。', '创建、编辑、换凭据、删除都在这里做；各系统只能选用所属系统是自己的机器人。', '所属系统决定收到的消息投递给谁，创建后不能改。', '删除前不检查有没有地方在用，因为这里不知道；所属系统的页面会显示「已删除」，提示重新选择。', '「AI 卡片模板 ID」填了才流式输出，清空就改回整条发出。标准版钉钉每月调用次数有限，不建议开。']],
   msgs: ['消息记录', ['收发放在一张表，查一条消息到了哪一步。', '聊天正文对管理员不可见；通知标题可见，方便排查。', '方向、状态是固定的几个值；系统、渠道取自数据。']],
   staff: ['账号匹配', ['先选机器人再看员工：员工编号由机器人所在的企业分配，不同企业的编号不同，混用会发错人，所以匹配结果按机器人保存，不共用。', '钉钉按手机号匹配：发通知时自动进行，也可以在这里提前匹配。企业微信要员工发验证码。', '重新匹配一次处理一页：渠道的接口一次只能查一个手机号。', '尚未匹配不是异常，表示还没有给这个人发过通知。']],
   channels: ['渠道', ['每个渠道是一份能力描述：凭据字段、匹配方式、额度、频率。页面和表单按它显示，加渠道不改页面。', '把下面「渠道数量」切到 10 个可以验证，多出来的只是演示，不代表计划支持。', '管理员在这里决定启用哪些渠道，启用了才能添加机器人。', '额度各渠道分开算，所以从「接入系统」移到这里。']],
   apps: ['接入系统', ['只读，不在页面上添加：身份用用户中心已有的应用，允许哪些系统调用、消息投递到哪里写在部署配置里。', '用量按系统排行，不画按系统分色的图：系统多了颜色分不清。']],
   connect: ['接入指南', ['字段是示意，写代码时再定。', '发通知时把各渠道的机器人都给出来，由消息服务选一个：员工偏好、可不可达只有它知道。', '渠道列表和表单字段由接口返回，加渠道时接入系统不改代码。', '监控的 Alertmanager 用自己的模板拼出「发送消息」的格式，消息服务不用认它。']],
-  agent: ['Agent 平台：智能体机器人', ['这一页归 Agent 平台。', '对智能体有 Owner 数据权限的人才能添加、删除；不另设操作码，也不需要消息服务的权限。', '权限由 Agent 平台校验，消息服务只认调用的系统。', '一个智能体在每个渠道最多一个机器人，已添加的渠道不再出现在选项里。', '「设置」填 AI 卡片模板 ID，不用重填密钥；填了才流式输出，清空就改回整条发出。标准版钉钉每月调用次数有限，不建议开。', '钉钉扫码的人要有开发者权限；企业微信要由超级管理员创建，否则拿到的员工编号是加密的。', '两家的扫码接口都没有官方公开文档，动手前要实测；不行就只用凭据接入。']],
+  agent: ['Agent 平台：智能体机器人', ['这一页归 Agent 平台。', '机器人在消息服务创建，这里只选择。对智能体有 Owner 数据权限的人才能选择、移除；不另设操作码，也不需要消息服务的权限。', '一个机器人只能给一个智能体用：收到的消息按机器人找智能体。被用掉的仍显示，但不能选。', '一个智能体在每个渠道最多一个机器人，已选择的渠道不再出现在选项里。', '移除不删除机器人，可以再给别的智能体用；换了智能体以后从新对话开始。', '下面两条说的是消息服务里的创建：钉钉扫码的人要有开发者权限；企业微信要由超级管理员创建，否则拿到的员工编号是加密的。', '两家的扫码接口都没有官方公开文档，动手前要实测；不行就只用凭据接入。']],
   remind: ['Agent 平台：个性化 · 通知', ['这一页归 Agent 平台：有哪几类通知只有它知道，关掉的不会交给消息服务。', '只分两类：要人处理的、有了结果的。分得更细，员工不知道该关哪个。', '页面显示着这段对话时不发「运行结束」；待处理的过了 1 分钟没人处理才发，两个时长都是系统参数。']],
   phone: ['消息流转演示', ['每一步标明由谁处理：渠道和 Agent 平台从不直接交互。', '把「张三的优先渠道」切到企业微信，再触发三条通知：第一条走企业微信；第二条没有企业微信机器人，走钉钉；第三条因张三没跟默认机器人说过话，也走钉钉。', '把身份验证改成「未验证」再发一句，看消息服务怎么拦。', '批准、评审需要看清内容，所以聊天软件里只给链接。']],
   me: ['我的渠道账号', ['只管账号对应、身份验证和优先渠道。', '一条通知只发一个渠道，不会两边都响。', '通知类型归各系统：只有它们知道有哪几类。']],
@@ -713,8 +714,10 @@ const ACT = {
   clear: () => { S.st = S.sys = S.ch = S.dir = 'all'; S.q = ''; render(); }, open: (d) => { S.drawer = d.id; render(); }, nomatch: () => { S.mbot = rows().find((x) => x.id === S.drawer).bot; S.pf = 'no'; S.q = ''; S.keep = true; go('#/staff'); },
   mark: () => { MSGS.find((x) => x.id === S.drawer).st = 'sent'; S.drawer = null; toast('已标记为送达'); }, resend: () => { MSGS.find((x) => x.id === S.drawer).st = 'sent'; S.drawer = null; toast('已重新发送'); },
   /* 上层系统：建、删 */
-  newkit: (d) => { S.kit = { a: d.id, ch: freeCh(AGENTS.find((x) => x.id === d.id))[0], way: 'scan', qr: 'wait', step: 'make' }; open('kit'); }, kit: (d) => { S.kit[d.k] = d.v; if (d.k === 'way') { S.kit.bad = ''; S.kit.qr = 'wait'; } render(); },
-  made: (d) => { const a = AGENTS.find((x) => x.id === S.kit.a), id = 'n' + Date.now(); if (S.scene === 'none') { BOTS = []; AGENTS.forEach((x) => { x.bots = {}; }); S.scene = 'ok'; } BOTS = [...BOTS, { id, name: a.name, kind: 'app', ch: S.kit.ch, sys: 'agent', how: d.v, by: '张三 · 刚刚' }]; a.bots[S.kit.ch] = id; S.kit.step = 'done'; render(); },
+  choose: (d) => open('choose', d.id), dochoose: () => { const id = document.getElementById('sel-bot').value; AGENTS.find((a) => a.id === S.bot).bots[botOf(id).ch] = id; S.modal = null; toast('已保存'); },
+  unbind: (d) => open('unbind', d.id), dounbind: () => { AGENTS.forEach((a) => Object.keys(a.bots).forEach((k) => { if (a.bots[k] === S.bot) delete a.bots[k]; })); S.modal = null; toast('已移除'); },
+  newkit: () => { S.kit = { name: '', sys: 'agent', ch: enabled()[0], way: 'scan', qr: 'wait', step: 'make' }; open('kit'); }, kit: (d) => { keepKit(); S.kit[d.k] = d.v; if (d.k === 'way') { S.kit.bad = ''; S.kit.qr = 'wait'; } render(); },
+  made: (d) => { keepKit(); const id = 'n' + Date.now(); if (S.scene === 'none') { BOTS = []; AGENTS.forEach((x) => { x.bots = {}; }); S.scene = 'ok'; } BOTS = [...BOTS, { id, name: S.kit.name || '新机器人', kind: 'app', ch: S.kit.ch, sys: S.kit.sys, how: d.v, by: '张三 · 刚刚' }]; S.kit.step = 'done'; render(); },
   ask: (d) => open('delbot', d.id), dodel: () => { AGENTS.forEach((a) => Object.keys(a.bots).forEach((k) => { if (a.bots[k] === S.bot) delete a.bots[k]; })); BOTS = BOTS.filter((x) => x.id !== S.bot); S.modal = null; toast('已删除'); },
   try: (d) => { S.chat = d.v; S.ph = 'list'; S.trace = []; go('#/phone'); },
   bind: (d) => { S.bch = d.id; open('bind'); }, dobind: () => { S.bound[S.bch] = true; S.modal = null; toast('身份验证成功'); },
@@ -736,7 +739,7 @@ const ACT = {
 };
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) { e.stopPropagation(); ACT[el.dataset.act](el.dataset); } else if (S.menu) { S.menu = false; render(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.drawer || S.modal || S.menu)) { S.menu = false; ACT.close(); } else if (e.key === 'Enter' && e.target.id === 'say' && !e.isComposing) ACT.say(); else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[tabindex][data-act]')) { e.preventDefault(); e.target.click(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.page = 1; S.q = e.target.value; if (!e.isComposing) render(); } if (e.target.dataset.kitch != null) { S.kit = { ...S.kit, ch: e.target.value, qr: 'wait', bad: '' }; render(); } if (e.target.dataset.sel) { S.page = 1; S[e.target.dataset.sel] = e.target.value; render(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.page = 1; S.q = e.target.value; if (!e.isComposing) render(); } if (e.target.dataset.kitch != null) { keepKit(); S.kit = { ...S.kit, ch: e.target.value, qr: 'wait', bad: '' }; render(); } if (e.target.dataset.sel) { S.page = 1; S[e.target.dataset.sel] = e.target.value; render(); } });
 document.addEventListener('compositionend', (e) => { if (e.target.id === 'q') { S.q = e.target.value; render(); } });
 /* 换页面时清空筛选，从别的页面带着条件跳过来的除外 */
 let page = route().p;

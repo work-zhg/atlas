@@ -299,7 +299,7 @@
       "methods": [
         [
           "+",
-          "get(bot_uuid, system, lock)"
+          "get(bot_uuid, lock)"
         ],
         [
           "+",
@@ -307,15 +307,19 @@
         ],
         [
           "+",
-          "page(page, size, q, system, channel)"
+          "page(page, size, q, system, channel, kind)"
         ],
         [
           "+",
-          "create(system, channel, name, fields, by, bot_uuid)"
+          "selectable(system, kind, channel, q, page, size)"
         ],
         [
           "+",
-          "replace_credential(bot_uuid, fields, system)"
+          "create(system, channel, name, fields, by, options)"
+        ],
+        [
+          "+",
+          "replace_credential(bot_uuid, fields)"
         ],
         [
           "+",
@@ -331,7 +335,7 @@
         ],
         [
           "+",
-          "delete(bot_uuid, system)"
+          "delete(bot_uuid)"
         ]
       ]
     },
@@ -494,7 +498,7 @@
       "name": "管机器人",
       "entry": "BotService",
       "callers": "机器人接口",
-      "description": "系统只能动自己创建的"
+      "description": "系统只能用归自己的"
     },
     {
       "name": "认人",

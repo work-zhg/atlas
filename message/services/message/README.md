@@ -1,10 +1,10 @@
 # 消息服务（message）
 
-别的系统经它建机器人、收发消息，不用各自接钉钉。它屏蔽渠道的实现：守连接、认人、投递、拆分格式、限速重试。
+机器人都在这里创建和维护，别的系统选用归自己的机器人来收发消息，不用各自接钉钉。它屏蔽渠道的实现：守连接、认人、投递、拆分格式、限速重试。
 它不认识智能体、告警、流程，只记机器人是哪个系统的；一条消息是什么意思由那个系统自己处理。
 设计、原理、C4 图见 `c4-model/message/design-message.html`；方案 `agent-platform/doc/design/message-channel-design.html`。
 
-现在能用的：渠道只有**钉钉**，接入的系统有 **Agent 平台**（智能体编辑页的「机器人」）和**监控告警**（给个人发通知）。下面的「还没有做的」列了设计里其余的部分。
+现在能用的：应用机器人只有**钉钉**；群机器人有**钉钉、企业微信、飞书**。接入的系统有 **Agent 平台**（智能体编辑页的「机器人」）和**监控告警**（通知渠道的「群机器人」「个人」）。下面的「还没有做的」列了设计里其余的部分。
 
 | 部分 | 位置 |
 |---|---|
@@ -31,7 +31,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 |---|---|
 | 启动配置（库的地址、端口、接入的系统 `systems`） | 本机 `config/message.yaml`，照 `config/message.example.yaml` 写；集群里 `deploy/local/config/message.yaml` |
 | 系统参数（见下面的「系统参数」） | 本机 `python -m atlas_message params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/message.json` |
-| 机密 | 数据库、Redis 的账号，运营接口的密钥：`deploy/services/message.yaml`。机器人的凭据在所属系统的页面里填，交 KMS 加密存库 |
+| 机密 | 数据库、Redis 的账号，运营接口的密钥：`deploy/services/message.yaml`。机器人的凭据在「消息管理 → 机器人」里填，交 KMS 加密存库 |
 
 ## 出事先看哪里
 
@@ -54,17 +54,34 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 | 谁来调 | 接口 |
 |---|---|
-| 接入的系统（集群内直接调，`X-Caller-App` 写自己的编码） | `GET /v1/channels`；`POST /v1/bots`、`POST /v1/bots/batch`、`PUT /v1/bots/{id}/{credential,options}`、`DELETE /v1/bots/{id}`；`POST /v1/messages`、`POST /v1/messages/batch`、`PUT /v1/messages/live` |
-| 管理员（`message:manage`，经网关 `/message/v1/…`） | `GET /v1/bots`、`GET /v1/bots/{id}`、`POST /v1/bots/{id}/{disable,enable,credential,test}`；`GET /v1/records`、`GET /v1/records/{in或out}/{id}`、`POST /v1/records/out/{id}/{resend,settle}`；`GET、POST /v1/bots/{id}/matches`；`GET /v1/options` |
+| 接入的系统（集群内直接调，`X-Caller-App` 写自己的编码） | `GET /v1/channels`；`GET /v1/bots/selectable`（归自己、状态正常的）、`POST /v1/bots/batch`；`POST /v1/notices`、`POST /v1/notices/batch`；`POST /v1/messages`、`POST /v1/messages/batch`、`PUT /v1/messages/live` |
+| 管理员（`message:manage`，经网关 `/message/v1/…`） | `GET、POST /v1/bots`、`GET、PUT、DELETE /v1/bots/{id}`、`POST /v1/bots/{id}/{disable,enable,credential,test}`；`GET /v1/records`、`GET /v1/records/{in或out}/{id}`、`POST /v1/records/out/{id}/{resend,settle}`；`GET、POST /v1/bots/{id}/matches`；`GET /v1/options` |
 | 员工（经网关） | `GET /v1/me`、`GET /v1/me/accounts`、`POST /v1/me/accounts/{channel}/code`、`DELETE /v1/me/accounts/{channel}` |
 
-系统只看得到自己建的机器人。收到的消息由本服务 `POST` 到那个系统的 `receive_url`，对方回 2xx 才算收下，否则稍后再送，
+系统只看得到、只能用归自己的机器人，不能创建、修改、删除。收到的消息由本服务 `POST` 到那个系统的 `receive_url`，对方回 2xx 才算收下，否则稍后再送，
 所以**同一条可能送到两次**，接收的一方要按消息 id 去重。
+
+## 创建机器人
+
+「消息管理 → 机器人 → 创建机器人」，要有「消息管理」权限：
+
+1. 选**所属应用**：收到的消息交给它，也只有它能选用；创建后不能改。
+2. 选**渠道**，按页面上的步骤在渠道那边建好，把凭据填进来。填错当场提示，不会留下半截的机器人。
+3. 到所属应用里选用：智能体编辑页的「机器人」、监控告警的「通知渠道」。
+
+| 类型 | 能做什么 | 要填 |
+|---|---|---|
+| 应用机器人（钉钉） | 和员工对话、按人发通知 | Client ID、Client Secret |
+| 群机器人（钉钉、飞书） | 只能往所在的群发 | Webhook 地址；开了加签的再填密钥 |
+| 群机器人（企业微信） | 同上 | Webhook 地址 |
+
+群机器人换了地址，用「更换凭据」。创建群机器人时不会往群里发消息，地址对不对用「发送测试消息」看。
+删除以后不能恢复；本服务不知道哪里在用它，用着它的智能体、通知渠道会显示「已删除」，要重新选。
 
 ## 接一个新系统
 
 1. `deploy/local/config/message.yaml` 的 `systems` 加一条：编码、名称、接收地址（集群内）。
-2. 那个系统实现接收接口（先存下来再回 2xx，按 id 去重），用 `POST /v1/bots` 建机器人、`POST /v1/messages` 发消息。
+2. 那个系统实现接收接口（先存下来再回 2xx，按 id 去重），用 `GET /v1/bots/selectable` 列出能选的机器人、自己记下选了哪个，用 `POST /v1/messages` 发消息。
    照 Agent 平台的 `atlas_agent/bots/` 写。
 
 只发通知、不收消息的系统，`systems` 里不写 `receive_url`，也不用做第 2 步的接收接口；有人对它的机器人说话，本服务回一句「只发通知」。
@@ -79,7 +96,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 1. 在[钉钉卡片平台](https://open-dev.dingtalk.com/fe/card)新建模板，场景选「AI 卡片」，放一个 Markdown 组件、打开流式、绑定变量 `content`，发布后复制模板 ID。
 2. 应用开通「互动卡片实例写权限」「AI 卡片流式更新权限」，重新发布。
-3. 所属系统的页面里填「AI 卡片模板 ID」（智能体在编辑页的「机器人 → 设置」）；接口是 `PUT /v1/bots/{id}/options`。清空就不再流式输出。
+3. 在机器人详情的「编辑」里填「AI 卡片模板 ID」。清空就不再流式输出。
 
 每更新一次调一次钉钉接口，间隔是系统参数 `dingtalk.stream_interval_s`。标准版每月调用次数有限，见设计稿第 7 节。
 
@@ -92,7 +109,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 ## 按人发通知
 
 `POST /v1/notices` 给出机器人、员工编号（用户中心的）、标题和正文（标题会显示在正文上面，正文里不用再写），不用先有会话，也不用对方验证过；
-`POST /v1/notices/batch` 按编号逐人查结果。同一个编号只发一次。
+群机器人不写员工编号，发到它所在的群。`POST /v1/notices/batch` 按编号查结果，有整条的，也有逐人的。同一个编号只发一次。
 
 一个人在渠道里是哪个账号，按下面的顺序找：和这个机器人验证过的账号；用户中心里的手机号。找到的存在 `msg_match`，
 **只用来发通知，不能凭它对话**。发不到的在结果里写明原因：
@@ -108,7 +125,7 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 ## 加一个新渠道
 
-在 `channels/` 里照 `dingtalk.py` 实现渠道的接口，并登记进渠道清单。渠道的名称、要填的凭据、添加步骤都由它自己给，页面不用改。
+在 `channels/` 里照 `dingtalk.py` 实现渠道的接口（只往群里发的照 `webhook.py` 加一个 `GroupKind`），并登记进渠道清单。渠道的名称、要填的凭据、添加步骤都由它自己给，页面不用改。
 
 ## 用户中心登记
 
@@ -120,9 +137,9 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 | 操作码 | 角色（建议） | 能做什么 |
 |---|---|---|
-| `message:manage` | 消息管理员 | 看本企业全部机器人，停用、启用 |
+| `message:manage` | 消息管理员 | 创建、编辑、停用、删除本企业的机器人，更换凭据，看消息记录和账号匹配 |
 
-添加、更换凭据、删除不归这个操作码：由所属系统按自己的权限决定（智能体的机器人只有智能体的所有者能改）。
+选用哪个机器人不归这个操作码：由所属系统按自己的权限决定（智能体的机器人由智能体的 Owner 选）。
 
 ## 运营中心、KMS 登记
 
@@ -150,11 +167,11 @@ uv run python -m atlas_message connector     # 另开一个终端；和 serve �
 
 ## 还没有做的
 
-设计稿和原型里有、代码里没有：企业微信；扫码创建机器人；群机器人 webhook；发送额度；渠道、接入系统、接入指南三个页面；
+设计稿和原型里有、代码里没有：企业微信的应用机器人；扫码创建机器人；发送额度；群机器人的提醒人（@）和合并摘要；渠道、接入系统、接入指南三个页面；
 员工的优先渠道；
-图片和文件（收到时只说明暂时只能处理文字，语音用钉钉转好的文字）；已送达、已读回执；AI TeamFlow 的接入。监控告警只有发给个人的经本服务，群机器人和邮件还是它自己发。
+图片和文件（收到时只说明暂时只能处理文字，语音用钉钉转好的文字）；已送达、已读回执；AI TeamFlow 的接入。监控告警的邮件和部署配置里的运维群还是它自己发。
 
-钉钉的接口按官方文档和官方 SDK 实现，测试用的是替身，**还没有用真实的钉钉企业验证过**。
+钉钉的接口按官方文档和官方 SDK 实现，测试用的是替身，**还没有用真实的钉钉企业验证过**。群机器人也只用替身测过，三家都没有真的往群里发过。
 
 ## 运维命令（`kubectl -n atlas-system exec deploy/atlas-message -- …`）
 

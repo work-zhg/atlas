@@ -165,7 +165,7 @@ async def test_deleted_bot_ends_what_was_waiting(world: World) -> None:
     _staff(world, UID)
     world.ding.lookup = httpx.ConnectError("连不上")
     await _notify(world, bot, UID)
-    r = await world.http.delete(f"/v1/bots/{bot}", headers=world.as_system(code="alerts"))
+    r = await world.http.delete(f"/v1/bots/{bot}", headers=world.as_person(ADMIN))
     assert r.status_code == 204
     await world.due("msg_send")
     await world.settle()

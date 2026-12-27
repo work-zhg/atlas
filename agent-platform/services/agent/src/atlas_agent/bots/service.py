@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from atlas_base import uuid7
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,11 +16,15 @@ from ..db.session import fetch_one
 from ..errors import Conflict, NotFound
 from .client import MessageClient
 
-__all__ = ["AgentBots", "BotExists", "ChannelBot"]
+__all__ = ["AgentBots", "BotTaken", "BotUnavailable", "Candidate", "ChannelBot"]
 
 
-class BotExists(Conflict):
-    code = "BOT_EXISTS"
+class BotTaken(Conflict):
+    code = "BOT_TAKEN"
+
+
+class BotUnavailable(Conflict):
+    code = "BOT_UNAVAILABLE"
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,12 @@ class ChannelBot:
     channel: dict[str, Any]
     row: AgentBot | None
     live: dict[str, Any] | None
+
+
+@dataclass(frozen=True)
+class Candidate:
+    bot: dict[str, Any]
+    taken: bool
 
 
 class AgentBots:
@@ -46,7 +55,7 @@ class AgentBots:
                 select(AgentBot).where(AgentBot.agent_uuid == agent_id)
             )
         }
-        channels = await self._client.channels()
+        channels = [c for c in await self._client.channels() if c.get("kind", "app") == "app"]
         live = await self._client.bots([b.bot_uuid for b in rows.values()])
         items = [
             ChannelBot(c, row, live.get(str(row.bot_uuid)) if row is not None else None)
@@ -55,53 +64,44 @@ class AgentBots:
         ]
         return items, LEVEL_RANK[level] >= LEVEL_RANK["OWNER"]
 
-    async def add(
-        self,
-        principal: Principal,
-        agent_id: UUID,
-        channel: str,
-        credential: Mapping[str, str],
-        options: Mapping[str, str],
-    ) -> None:
-        agent = await self._owned(principal, agent_id)
-        row = AgentBot(
-            bot_uuid=uuid7(), agent_uuid=agent_id, channel=channel, created_by_uuid=principal.uid
+    async def candidates(
+        self, principal: Principal, agent_id: UUID, channel: str, q: str
+    ) -> tuple[Sequence[Candidate], int]:
+        await self._owned(principal, agent_id)
+        found = await self._client.selectable(channel=channel, q=q)
+        ids = [UUID(b["id"]) for b in found["items"]]
+        taken = set(
+            await self._session.scalars(
+                select(AgentBot.bot_uuid).where(
+                    AgentBot.bot_uuid.in_(ids), AgentBot.agent_uuid != agent_id
+                )
+            )
         )
+        items = [Candidate(b, UUID(b["id"]) in taken) for b in found["items"]]
+        return items, int(found["total"])
+
+    async def select(
+        self, principal: Principal, agent_id: UUID, channel: str, bot_id: UUID
+    ) -> None:
+        await self._owned(principal, agent_id)
+        bot = (await self._client.bots([bot_id])).get(str(bot_id))
+        if bot is None or bot["channel"] != channel or bot["status"] != "ready":
+            raise BotUnavailable("机器人不可用，请重新选择")
+        row = await self._find(agent_id, channel)
         try:
             async with self._session.begin_nested():
-                self._session.add(row)
+                if row is None:
+                    row = AgentBot(agent_uuid=agent_id, channel=channel)
+                    self._session.add(row)
+                row.bot_uuid, row.created_by_uuid = bot_id, principal.uid
         except IntegrityError as exc:
-            raise BotExists("这个智能体在这个渠道里已经有机器人了，先删掉再添加") from exc
-        name = agent.name[:50]
-        await self._session.commit()
-        try:
-            await self._client.create_bot(
-                row.bot_uuid, channel=channel, name=name, credential=credential, options=options
-            )
-        except Exception:
-            await self._client.delete_bot(row.bot_uuid)
-            await self._session.delete(row)
-            await self._session.commit()
-            raise
-
-    async def replace_credential(
-        self, principal: Principal, agent_id: UUID, channel: str, credential: Mapping[str, str]
-    ) -> None:
-        await self._owned(principal, agent_id)
-        await self._client.replace_credential(
-            (await self._bot(agent_id, channel)).bot_uuid, credential
-        )
-
-    async def set_options(
-        self, principal: Principal, agent_id: UUID, channel: str, options: Mapping[str, str]
-    ) -> None:
-        await self._owned(principal, agent_id)
-        await self._client.set_options((await self._bot(agent_id, channel)).bot_uuid, options)
+            raise BotTaken("该机器人已被其他智能体使用，请重新选择") from exc
 
     async def remove(self, principal: Principal, agent_id: UUID, channel: str) -> None:
         await self._owned(principal, agent_id)
-        row = await self._bot(agent_id, channel)
-        await self._client.delete_bot(row.bot_uuid)
+        row = await self._find(agent_id, channel)
+        if row is None:
+            raise NotFound("该智能体在此渠道未选择机器人", channel=channel)
         await self._session.delete(row)
 
     async def _agent(self, agent_id: UUID) -> Agent:
@@ -115,10 +115,7 @@ class AgentBots:
         await self._access.require(principal, agent, "OWNER")
         return agent
 
-    async def _bot(self, agent_id: UUID, channel: str) -> AgentBot:
-        row = await fetch_one(
+    async def _find(self, agent_id: UUID, channel: str) -> AgentBot | None:
+        return await fetch_one(
             self._session, AgentBot, AgentBot.agent_uuid == agent_id, AgentBot.channel == channel
         )
-        if row is None:
-            raise NotFound("这个智能体在这个渠道里没有机器人", channel=channel)
-        return row

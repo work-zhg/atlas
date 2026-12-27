@@ -23,7 +23,7 @@ stop:
 elsewhere:
   - 首次登录改密码、建人、授角色、锁定账号: 用户中心
   - 停用后恢复企业、到期、补发临时密码: 运营中心
-  - 钉钉收发消息、机器人断线重连: 消息服务
+  - 创建机器人、凭据填错、钉钉收发消息、机器人断线重连: 消息服务
   - 流程里用智能体: AI TeamFlow
   - 模型答得好不好: agent-platform/bench 里的评测，用真实模型
 modules:
@@ -41,7 +41,7 @@ modules:
   - {code: MCP, name: MCP 网关与外部工具, scope: 接入外部服务、授权、智能体和外部程序调用}
   - {code: MDL, name: 模型平台与模型网关, scope: 供应商账号、模型、Key、限额、用量}
   - {code: CRD, name: 智能体凭据, scope: 保存访问外部网站的凭据，不泄露}
-  - {code: BOT, name: 钉钉机器人, scope: 给智能体接上钉钉}
+  - {code: BOT, name: 钉钉机器人, scope: 给智能体选机器人，在钉钉里对话}
   - {code: DEV, name: 我的设备, scope: 连接自己的电脑}
   - {code: UIX, name: 页面通用检查, scope: 每个页面都要过的检查，和跨页面的共同行为}
   - {code: ISO, name: 企业之间隔离, scope: 知道别的企业的编号也拿不到东西}

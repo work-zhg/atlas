@@ -17,7 +17,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .access import AccessControl, SystemRegistry
 from .accounts import AccountService, VerifyCodes
 from .bots import BotService, CredentialVault
-from .channels import ChannelAdapter, ChannelRegistry, DingTalkAdapter, RawMessage
+from .channels import (
+    DINGTALK_GROUP,
+    FEISHU_GROUP,
+    WECOM_GROUP,
+    ChannelAdapter,
+    ChannelRegistry,
+    DingTalkAdapter,
+    GroupWebhookAdapter,
+    RawMessage,
+)
 from .cleanup import CleanupJob
 from .console import MatchBoard, RecordService
 from .db.session import get_sessionmaker
@@ -75,7 +84,11 @@ class Message:
                     text_limit=lambda: settings.dingtalk_text_limit,
                     live_interval_s=lambda: settings.dingtalk_stream_interval_s,
                     timeout_s=settings.channel_timeout_s,
-                )
+                ),
+                *(
+                    GroupWebhookAdapter(kind, timeout_s=settings.channel_timeout_s)
+                    for kind in (DINGTALK_GROUP, WECOM_GROUP, FEISHU_GROUP)
+                ),
             ]
         )
         self.codes = VerifyCodes(self.redis.commands, service=settings.redis_service)

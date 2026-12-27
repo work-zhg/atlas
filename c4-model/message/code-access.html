@@ -33,7 +33,7 @@
   "description": "谁在调、能动哪些。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
   "component": "身份与权限",
   "package": "atlas_message.access",
-  "overview": "调用方有两种。接入系统在集群内直接调，看请求头 X-Caller-App：在部署配置的名单里才算数，之后只能用、只能管自己创建的机器人。人经 API 网关从页面来：有操作码 message:manage 的能看全部机器人、停用、启用；其余的人只能动自己的渠道账号。\n\n业务上的权限（谁能给某个智能体加机器人）由接入系统判完再来调。",
+  "overview": "调用方有两种。接入系统在集群内直接调，看请求头 X-Caller-App：在部署配置的名单里才算数，之后只能选用归自己的机器人，不能创建、修改、删除。人经 API 网关从页面来：有操作码 message:manage 的能创建、修改、停用、删除全部机器人；其余的人只能动自己的渠道账号。\n\n业务上的权限（谁能给某个智能体选机器人）由接入系统判完再来调。",
   "elements": [
     {
       "id": "api",
@@ -245,7 +245,7 @@
     {
       "name": "只能是系统",
       "entry": "AccessControl.system",
-      "callers": "创建机器人、发消息",
+      "callers": "选用机器人、发消息",
       "description": "不在名单里的一律拒绝"
     },
     {

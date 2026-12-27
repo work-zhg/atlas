@@ -3,7 +3,7 @@ from __future__ import annotations
 from atlas_message.db.models import Base
 from atlas_message.ops import MessageTenantLifecycle
 from atlas_tenancy import TenantOwned
-from conftest import OTHER_TENANT, TENANT, World
+from conftest import TENANT, World
 
 
 def test_every_table_is_tenant_owned_and_purged() -> None:
@@ -16,7 +16,7 @@ async def test_purge_removes_only_that_tenant(world: World) -> None:
     bot = await world.add_bot()
     await world.link(bot)
     await world.say(bot, "你好")
-    await world.add_bot("demo_other", tenant=OTHER_TENANT)
+    await world.add_elsewhere("demo_other")
     lifecycle = MessageTenantLifecycle(world.ms.sessions)
     for _ in range(20):
         report = await lifecycle.delete(TENANT)

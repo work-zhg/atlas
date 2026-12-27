@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：消息服务",
-  "description": "底层服务：上层系统调用它，它不认识智能体、告警。两边只有一个约定：机器人是谁创建的，收到的话就交给谁。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
+  "description": "底层服务：上层系统调用它，它不认识智能体、告警。两边只有一个约定：机器人归哪个系统，收到的话就交给哪个系统。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
   "elements": [
     {
       "id": "admin",
@@ -31,7 +31,7 @@
         -0.6,
         0
       ],
-      "description": "有操作码 message:manage 的人：看本企业的机器人、消息记录、账号匹配，处理没送到的消息。",
+      "description": "有操作码 message:manage 的人：创建和管理本企业的机器人，看消息记录、账号匹配，处理没送到的消息。",
       "color": "#297e06"
     },
     {
@@ -53,7 +53,7 @@
         0,
         1.45
       ],
-      "description": "替各系统创建机器人、收发消息，把渠道的差别挡在里面：保管凭据、守连接、认出对面是哪个员工、重试、留记录。",
+      "description": "机器人在这里创建，各系统选用它收发消息；把渠道的差别挡在里面：保管凭据、守连接、认出对面是哪个员工、重试、留记录。",
       "scope": true
     },
     {
@@ -131,7 +131,7 @@
     {
       "from": "sysx",
       "to": "msg",
-      "description": "创建机器人，发消息，按人发通知，查结果"
+      "description": "选用机器人，发消息，按人发通知，查结果"
     },
     {
       "from": "msg",

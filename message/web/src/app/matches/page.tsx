@@ -43,7 +43,7 @@ function Matches() {
   const [show, setShow] = useState<Show>(params.get("show") === "unmatched" ? "unmatched" : "all");
   const [busy, setBusy] = useState<string | null>(null);
   const q = useDebounced(text, 300).trim();
-  const bots = useBots(1, SIZE, { q: useDebounced(name, 300).trim() || undefined });
+  const bots = useBots(1, SIZE, { kind: "app", q: useDebounced(name, 300).trim() || undefined });
   const bot = picked ?? bots.data?.items[0]?.id;
   const chosen = useBot(bot ?? "").data;
   const paging = usePaging(JSON.stringify([bot, show, q]));

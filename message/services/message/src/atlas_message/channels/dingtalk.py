@@ -394,8 +394,7 @@ class DingTalkAdapter:
 
 
 def _message(content: Content) -> tuple[str, dict[str, str]]:
-    text = f"### {content.title}\n\n{content.text}" if content.headed else content.text
-    said = {"title": content.title, "text": text}
+    said = {"title": content.title, "text": content.headline("### ")}
     if content.button is None:
         return "sampleMarkdown", said
     return "sampleActionCard", {

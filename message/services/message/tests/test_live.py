@@ -152,9 +152,11 @@ async def test_options_can_be_changed_without_the_secret(world: World) -> None:
     chat = await _chat(world, options={})
     bot = world.system.bodies()[-1]["bot_id"]
     r = await world.http.put(
-        f"/v1/bots/{bot}/options",
-        headers=world.as_system(),
-        json={"options": {**TEMPLATE, "别的": "x"}},
+        f"/v1/bots/{bot}",
+        headers=world.as_person(ADMIN),
+        json={"name": "报销助手", "options": {**TEMPLATE, "别的": "x"}},
     )
+    assert r.status_code == 200
+    r = await world.http.get(f"/v1/bots/{bot}", headers=world.as_person(ADMIN))
     assert r.json()["options"] == TEMPLATE
     assert (await _write(world, chat))["live"] is True

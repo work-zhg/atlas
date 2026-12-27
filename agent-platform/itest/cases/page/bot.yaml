@@ -1,19 +1,18 @@
 - id: BOT-P01
-  title: 接钉钉时凭据填错
+  title: 没有可选的机器人
   p: P1
-  kind: 反向
-  goal: 当场说明哪里不对，不留下半截的机器人
+  kind: 边界
+  goal: 智能体这边不能创建机器人，但说得清去哪里创建
   who: 甲构建者
-  given: 已经部署消息服务
+  given: 已经部署消息服务，这个企业还没有机器人
   steps:
-    - 在编辑页「机器人」里看钉钉: 写着在钉钉那边要做哪几步
-    - 填一组错误的凭据并提交: 说明钉钉不认这组凭据，填的内容还在
-    - 刷新: 仍然是没有接上
+    - 在编辑页「机器人」里看钉钉: 写着未选择，有「选择机器人」
+    - 点「选择机器人」: 没有可选的，写明由管理员在消息服务创建；没有任何填凭据的地方
+    - 关掉再刷新: 仍然是未选择
   api:
-    - GET /atlas/v1/agents/{agent_id}/bots: 钉钉这一项没有机器人
+    - GET /atlas/v1/agents/{agent_id}/bots/{channel}/candidates: 空列表
   data:
     - agent.agent_bot 这个智能体: {行数: 0}
-    - message.msg_bot 这个企业: {行数: 0}
 - id: BOT-P02
   title: 在钉钉里和智能体对话
   p: P0
@@ -74,3 +73,23 @@
     - agent.reminder 第一次: {行数: 1, kind: ended, status: sent}
     - agent.reminder 一直看着的那次: {行数: 1, status: skipped, reason: seen}
     - agent.reminder 停止的和 10 秒的: {行数: 0}
+- id: BOT-P05
+  title: 选择、更换、移除机器人
+  p: P1
+  round: 3
+  hold: 要两个真实的钉钉测试机器人和一个钉钉账号，由你提供
+  kind: 正向
+  goal: 一个机器人只给一个智能体用，移除以后可以再给别人
+  who: 甲构建者、甲成员一
+  given: 消息服务里有机器人一、机器人二，所属应用都是 Agent 平台；智能体 A、B 都没有选
+  model: 回答自己是哪个智能体
+  steps:
+    - 智能体 A 选机器人一: 显示名称和「正常」，甲成员一问它，A 来答
+    - 智能体 B 点「选择机器人」: 机器人一标着已被其他智能体使用，不能选；机器人二能选
+    - 智能体 A 移除机器人一: 说明只解除关联；消息服务里机器人一还在
+    - 智能体 B 选机器人一，甲成员一再问: B 来答，网页上是一个新的会话
+  api:
+    - PUT /atlas/v1/agents/{agent_id}/bots/{channel}: 选已被用掉的 409 BOT_TAKEN
+  data:
+    - agent.agent_bot 机器人一: {行数: 1, agent_uuid: 智能体 B}
+    - message.msg_bot 机器人一: {行数: 1, status: ready}

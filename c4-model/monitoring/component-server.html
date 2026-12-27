@@ -179,7 +179,7 @@
         4.8,
         5.1
       ],
-      "description": "加密、解密要取回原文的机密。这里保管群机器人的地址：谁拿到都能冒充平台发消息。"
+      "description": "加密、解密要取回原文的机密。这里只解密以前直接填的群机器人地址。"
     },
     {
       "kind": "system",
@@ -189,7 +189,7 @@
         4.8,
         6.4
       ],
-      "description": "按人发通知：按手机号找到员工在钉钉里的账号，逐人给结果。通知机器人的凭据也由它保管。"
+      "description": "机器人在它那里创建，通知渠道只选用：发到机器人所在的群，或按手机号找到员工、逐人给结果。凭据由它保管。"
     },
     {
       "kind": "system",
@@ -319,13 +319,13 @@
     {
       "from": "notify",
       "to": "kms",
-      "description": "解密群机器人的地址",
+      "description": "解密以前填的群机器人地址",
       "technology": "JSON/HTTP"
     },
     {
       "from": "notify",
       "to": "msg",
-      "description": "发给个人，查结果",
+      "description": "列机器人，发到群、发给个人，查结果",
       "technology": "JSON/HTTP（集群内）"
     },
     {

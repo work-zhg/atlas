@@ -18,6 +18,7 @@ export interface BotFilter {
   q?: string;
   system?: string;
   channel?: string;
+  kind?: "app" | "group";
 }
 
 export function useMe() {

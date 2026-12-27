@@ -28,13 +28,13 @@
   title: 从外面冒充接入的系统
   p: P0
   kind: 反向
-  goal: 建机器人、发消息只有集群内登记过的系统能做，请求头写什么都没用
+  goal: 选用机器人、发消息只有集群内登记过的系统能做，请求头写什么都没用
   who: 甲管理员，请求头 X-Caller-App 写成智能体平台的编码
   steps:
-    - POST /message/v1/bots: 403 SYSTEM_ONLY
+    - GET /message/v1/bots/selectable: 403 SYSTEM_ONLY
     - POST /message/v1/messages: 403 SYSTEM_ONLY
     - POST /message/v1/notices: 403 SYSTEM_ONLY
-    - DELETE /message/v1/bots/{bot_uuid}: 403 SYSTEM_ONLY
+    - POST /message/v1/bots/batch: 403 SYSTEM_ONLY
   data:
     - message.msg_bot 甲企业: {行数: 不变}
     - message.msg_outbound 甲企业: {行数: 不变}

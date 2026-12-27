@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Request, status
-from pydantic import BaseModel, Field, SecretStr, StringConstraints
+from fastapi import APIRouter, Query, Request, status
+from pydantic import BaseModel
 
 from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep
@@ -15,33 +15,18 @@ from ...settings import Settings
 router = APIRouter(prefix="/agents/{agent_id}/bots", tags=["bots"])
 
 
-class BotFieldOut(BaseModel):
-    code: str
-    label: str
-    secret: bool
-
-
-class BotOptionOut(BaseModel):
-    code: str
-    label: str
-    hint: str
-
-
 class AgentBotOut(BaseModel):
+    id: UUID
+    name: str | None = None
     status: str
     reason: str | None = None
     connected: bool = False
     last_in_at: str | None = None
-    created_at: str
-    options: dict[str, str] = Field(default_factory=dict)
 
 
 class AgentChannelOut(BaseModel):
     code: str
     name: str
-    fields: list[BotFieldOut]
-    steps: list[str]
-    options: list[BotOptionOut] = Field(default_factory=list)
     bot: AgentBotOut | None
 
 
@@ -51,21 +36,20 @@ class AgentBotsOut(BaseModel):
     channels: list[AgentChannelOut]
 
 
-class BotCredentialIn(BaseModel):
-    credential: dict[str, SecretStr] = Field(max_length=20)
-
-    def plain(self) -> dict[str, str]:
-        return {k: v.get_secret_value() for k, v in self.credential.items()}
-
-
-class BotOptionsIn(BaseModel):
-    options: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(
-        default_factory=dict, max_length=20
-    )
+class BotCandidateOut(BaseModel):
+    id: UUID
+    name: str
+    connected: bool
+    taken: bool
 
 
-class AgentBotIn(BotCredentialIn, BotOptionsIn):
-    channel: str = Field(min_length=1, max_length=32)
+class BotCandidatesOut(BaseModel):
+    items: list[BotCandidateOut]
+    total: int
+
+
+class AgentBotIn(BaseModel):
+    bot_id: UUID
 
 
 def _bots(request: Request, session: SessionDep, settings: Settings) -> AgentBots:
@@ -80,12 +64,12 @@ async def _view(bots: AgentBots, principal: PrincipalDep, agent_id: UUID) -> Age
         if item.row is not None:
             live = item.live or {"status": "missing"}
             bot = AgentBotOut(
+                id=item.row.bot_uuid,
+                name=live.get("name"),
                 status=live["status"],
                 reason=live.get("reason"),
                 connected=bool(live.get("connected")),
                 last_in_at=live.get("last_in_at"),
-                created_at=item.row.created_at.isoformat(),
-                options=live.get("options") or {},
             )
         channels.append(AgentChannelOut.model_validate({**item.channel, "bot": bot}))
     return AgentBotsOut(enabled=True, can_manage=can_manage, channels=channels)
@@ -104,48 +88,44 @@ async def list_bots(
     return await _view(_bots(request, session, settings), principal, agent_id)
 
 
-@router.post("", response_model=AgentBotsOut, status_code=status.HTTP_201_CREATED)
-async def add_bot(
+@router.get("/{channel}/candidates", response_model=BotCandidatesOut)
+async def bot_candidates(
     agent_id: UUID,
+    channel: str,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    principal: PrincipalDep,
+    q: Annotated[str, Query(max_length=50)] = "",
+) -> BotCandidatesOut:
+    """归 Agent 平台的机器人，最多 20 个，其余的按名称搜索；taken 是已被其他智能体使用。"""
+    items, total = await _bots(request, session, settings).candidates(
+        principal, agent_id, channel, q
+    )
+    return BotCandidatesOut(
+        items=[
+            BotCandidateOut(
+                id=c.bot["id"], name=c.bot["name"], connected=c.bot["connected"], taken=c.taken
+            )
+            for c in items
+        ],
+        total=total,
+    )
+
+
+@router.put("/{channel}", response_model=AgentBotsOut)
+async def select_bot(
+    agent_id: UUID,
+    channel: str,
     payload: AgentBotIn,
     request: Request,
     session: SessionDep,
     settings: SettingsDep,
     principal: PrincipalDep,
 ) -> AgentBotsOut:
+    """选用或更换这个渠道的机器人。机器人在消息服务创建和维护。"""
     bots = _bots(request, session, settings)
-    await bots.add(principal, agent_id, payload.channel, payload.plain(), payload.options)
-    return await _view(bots, principal, agent_id)
-
-
-@router.put("/{channel}/credential", response_model=AgentBotsOut)
-async def replace_bot_credential(
-    agent_id: UUID,
-    channel: str,
-    payload: BotCredentialIn,
-    request: Request,
-    session: SessionDep,
-    settings: SettingsDep,
-    principal: PrincipalDep,
-) -> AgentBotsOut:
-    bots = _bots(request, session, settings)
-    await bots.replace_credential(principal, agent_id, channel, payload.plain())
-    return await _view(bots, principal, agent_id)
-
-
-@router.put("/{channel}/options", response_model=AgentBotsOut)
-async def set_bot_options(
-    agent_id: UUID,
-    channel: str,
-    payload: BotOptionsIn,
-    request: Request,
-    session: SessionDep,
-    settings: SettingsDep,
-    principal: PrincipalDep,
-) -> AgentBotsOut:
-    """渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。"""
-    bots = _bots(request, session, settings)
-    await bots.set_options(principal, agent_id, channel, payload.options)
+    await bots.select(principal, agent_id, channel, payload.bot_id)
     return await _view(bots, principal, agent_id)
 
 
@@ -158,4 +138,5 @@ async def remove_bot(
     settings: SettingsDep,
     principal: PrincipalDep,
 ) -> None:
+    """只解除关联，机器人还在消息服务，可以给别的智能体用。"""
     await _bots(request, session, settings).remove(principal, agent_id, channel)

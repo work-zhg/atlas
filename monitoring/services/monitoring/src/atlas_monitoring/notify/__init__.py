@@ -1,12 +1,13 @@
 from .channels import ChannelIn, ChannelService
 from .jobs import NotifyJob
-from .messenger import MessengerService, MessengerView, Person
+from .messenger import BotView, MessengerService, Person
 from .model import BotFormat, Channel, ChannelKind, Delivery, MessageStatus, Messenger, Outgoing
 from .senders import ChannelSender, Sender, SendFailed
 from .service import FailureBoard, NotifyService, Told
 
 __all__ = [
     "BotFormat",
+    "BotView",
     "Channel",
     "ChannelIn",
     "ChannelKind",
@@ -17,7 +18,6 @@ __all__ = [
     "MessageStatus",
     "Messenger",
     "MessengerService",
-    "MessengerView",
     "NotifyJob",
     "NotifyService",
     "Outgoing",

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
-from conftest import ADMIN, OTHER_TENANT, OTHER_UID, UID, World
+from conftest import ADMIN, OTHER_UID, UID, World
 
 
 async def _get(world: World, path: str, **params: Any) -> Any:
@@ -172,7 +172,7 @@ async def test_records_survive_a_deleted_bot_and_a_quiet_user_center(world: Worl
     bot = await world.add_bot(code="alerts")
     _staff(world, UID)
     await _notify(world, bot, UID)
-    await world.http.delete(f"/v1/bots/{bot}", headers=world.as_system(code="alerts"))
+    await world.http.delete(f"/v1/bots/{bot}", headers=world.as_person(ADMIN))
     world.phones["down"] = None
     row = await _only(world)
     assert row["bot_name"] is None and row["system_name"] == "监控告警"
@@ -180,7 +180,7 @@ async def test_records_survive_a_deleted_bot_and_a_quiet_user_center(world: Worl
 
 
 async def test_another_company_sees_nothing(world: World) -> None:
-    bot = await world.add_bot(tenant=OTHER_TENANT)
+    bot = await world.add_elsewhere()
     assert (await _get(world, "/bots"))["total"] == 0
     r = await world.http.get(f"/v1/bots/{bot}", headers=world.as_person(ADMIN))
     assert r.status_code == 404
@@ -189,8 +189,8 @@ async def test_another_company_sees_nothing(world: World) -> None:
 async def test_bot_detail_and_test_message(world: World) -> None:
     bot = await world.add_bot()
     d = await _get(world, f"/bots/{bot}")
-    assert d["created_by"] == "小明" and d["last_send"] is None
-    assert [f["code"] for f in d["fields"]] == ["client_id", "client_secret"]
+    assert d["created_by"] == "管理员" and d["last_send"] is None
+    assert [f["code"] for f in d["channel_form"]["fields"]] == ["client_id", "client_secret"]
     _staff(world, ADMIN)
     r = await _post(world, f"/bots/{bot}/test")
     assert r.status_code == 202, r.text

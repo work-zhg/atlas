@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>动态图：消息服务 - 给智能体添加一个钉钉机器人</title>
+<title>动态图：消息服务 - 创建一个钉钉机器人，给智能体选用</title>
 <style>
   body { margin: 0; background: #fff; color: #444; font-family: "Open Sans", "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
   main { padding: 24px 32px 48px; }
@@ -35,8 +35,8 @@
 -->
 <script type="application/json" id="c4-model">
 {
-  "title": "动态图：消息服务 - 给智能体添加一个钉钉机器人",
-  "description": "以 Agent 平台里给「市场助手」添加钉钉机器人为例。员工先在钉钉开放平台建好应用，把凭据填进来。整体设计见 ../design-message.html",
+  "title": "动态图：消息服务 - 创建一个钉钉机器人，给智能体选用",
+  "description": "以给「市场助手」用的钉钉机器人为例。管理员先在钉钉开放平台建好应用，在消息服务创建机器人；智能体的所有者再到 Agent 平台选用。整体设计见 ../design-message.html",
   "boundaries": [
     {
       "id": "m",
@@ -45,6 +45,12 @@
     }
   ],
   "participants": [
+    {
+      "id": "adm",
+      "kind": "person",
+      "name": "管理员",
+      "color": "#6b8e23"
+    },
     {
       "id": "own",
       "kind": "person",
@@ -96,45 +102,12 @@
   ],
   "messages": [
     {
-      "from": "own",
-      "to": "sysx",
-      "description": "给「市场助手」添加机器人",
-      "details": {
-        "note": "要填哪些凭据、先做哪几步，都由消息服务的渠道说明给。"
-      }
-    },
-    {
-      "from": "sysx",
-      "to": "sysx",
-      "description": "判断：是不是所有者；先记下 市场助手 = 这个编号",
-      "details": {
-        "note": "先记再建：中途断了，页面显示「创建未完成」，删掉重来就行。"
-      }
-    },
-    {
-      "from": "sysx",
+      "from": "adm",
       "to": "api",
-      "description": "创建机器人",
-      "technology": "JSON/HTTP（集群内）",
+      "description": "创建机器人，归 Agent 平台",
+      "technology": "JSON/HTTPS（经 API 网关）",
       "details": {
-        "note": "里面没有智能体：消息服务不需要知道。",
-        "items": [
-          [
-            "X-Caller-App",
-            "请求头",
-            "atlas"
-          ],
-          [
-            "X-Tenant-Id · X-Uid",
-            "请求头",
-            "哪个企业、谁在操作"
-          ],
-          [
-            "id · channel · name · credential",
-            "请求体",
-            "编号、dingtalk、市场助手、凭据"
-          ]
-        ]
+        "note": "要操作码 message:manage。要填哪些凭据、先做哪几步，都由渠道说明给。"
       }
     },
     {
@@ -159,12 +132,6 @@
       "technology": "SQL/TCP"
     },
     {
-      "from": "api",
-      "to": "sysx",
-      "description": "建好了",
-      "technology": "JSON/HTTP（集群内）"
-    },
-    {
       "from": "con",
       "to": "db",
       "description": "取该连的机器人",
@@ -187,6 +154,49 @@
       "details": {
         "note": "页面这时显示「已连接」。"
       }
+    },
+    {
+      "from": "own",
+      "to": "sysx",
+      "description": "给「市场助手」选机器人",
+      "details": {
+        "note": "Agent 平台先判断：是不是所有者。"
+      }
+    },
+    {
+      "from": "sysx",
+      "to": "api",
+      "description": "归我的、能用的有哪些",
+      "technology": "JSON/HTTP（集群内）",
+      "details": {
+        "note": "里面没有智能体：消息服务不需要知道。",
+        "items": [
+          [
+            "X-Caller-App",
+            "请求头",
+            "atlas"
+          ],
+          [
+            "kind · channel · q",
+            "参数",
+            "app、dingtalk、按名称搜索"
+          ]
+        ]
+      }
+    },
+    {
+      "from": "api",
+      "to": "sysx",
+      "description": "编号、名称",
+      "technology": "JSON/HTTP（集群内）",
+      "details": {
+        "note": "没有凭据。已经给别的智能体用的，由 Agent 平台标成不能选。"
+      }
+    },
+    {
+      "from": "sysx",
+      "to": "sysx",
+      "description": "记下：市场助手 = 这个编号"
     }
   ]
 }

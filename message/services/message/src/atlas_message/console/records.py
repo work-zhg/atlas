@@ -314,7 +314,8 @@ class RecordService:
                 )
             else:
                 people, first = counted.get(m.message_uuid, (0, ""))
-                who, title = names.get(first, "未知员工"), m.title
+                who = names.get(first, "未知员工") if people else "机器人所在的群"
+                title = m.title
             out.append(
                 Record(
                     m.message_uuid,

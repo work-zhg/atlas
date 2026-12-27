@@ -7,17 +7,16 @@ import { useState } from "react";
 
 import { ChannelForm, KIND } from "@/components/ChannelForm";
 import { MessagesDrawer } from "@/components/MessagesDrawer";
-import { MessengersDrawer } from "@/components/MessengersDrawer";
 import { monitoring, useCan } from "@/lib/api";
-import { type Channel, useAct, useChannels, useMessengers } from "@/lib/monitoring";
+import { type Channel, useAct, useChannels } from "@/lib/monitoring";
 
 const BOT: Record<NonNullable<Channel["bot_format"]>, string> = { feishu: "飞书", dingtalk: "钉钉", wecom: "企业微信" };
+const BOT_DOWN: Record<string, string> = { deleted: "机器人已删除", disabled: "机器人已停用", invalid: "凭据失效" };
 
-type Panel = "messengers" | "messages" | "new" | Channel;
+type Panel = "messages" | "new" | Channel;
 
 export default function ChannelsPage() {
   const q = useChannels();
-  const { data: messengers } = useMessengers();
   const can = useCan();
   const { modal, message } = App.useApp();
   const act = useAct();
@@ -26,10 +25,10 @@ export default function ChannelsPage() {
   const close = () => setPanel(null);
 
   const kindOf = (c: Channel) => {
-    const platform = c.kind === "bot" ? c.bot_format && BOT[c.bot_format] : messengers?.data.find((m) => m.channel === c.platform)?.channel_name;
-    return platform ? `${platform}${KIND[c.kind]}` : KIND[c.kind];
+    if (c.kind === "bot") return c.bot?.channel_name ?? `${c.bot_format ? BOT[c.bot_format] : ""}${KIND.bot}`;
+    return `${c.bot?.channel_name ?? ""}${KIND[c.kind]}`;
   };
-  const target = (c: Channel) => (c.kind === "mail" ? c.addresses.join("、") : c.kind === "person" ? c.people.map((p) => p.name).join("、") : c.url_hint || "—");
+  const target = (c: Channel) => (c.kind === "mail" ? c.addresses.join("、") : c.kind === "person" ? c.people.map((p) => p.name).join("、") : c.bot?.name || c.url_hint || "—");
 
   const test = async (c: Channel) => {
     setTesting(c.channel_uuid);
@@ -56,7 +55,6 @@ export default function ChannelsPage() {
         extra={
           <>
             <Button onClick={() => setPanel("messages")}>发送记录</Button>
-            {messengers?.open && <Button onClick={() => setPanel("messengers")}>机器人</Button>}
             <Button type="primary" icon={<Icon name="plus" />} disabled={!can.own} title={can.ownHint} onClick={() => setPanel("new")}>
               新建渠道
             </Button>
@@ -79,7 +77,12 @@ export default function ChannelsPage() {
             title: "状态",
             minWidth: 160,
             render: (_, c) =>
-              c.failures ? (
+              c.bot && BOT_DOWN[c.bot.status] ? (
+                <>
+                  <Tag color="error">{BOT_DOWN[c.bot.status]}</Tag>
+                  <div className="ops-sub">{c.bot.reason ?? "请编辑渠道，重新选择机器人"}</div>
+                </>
+              ) : c.failures ? (
                 <>
                   <Tag color="error">异常</Tag>
                   <div className="ops-sub">{c.last_error}</div>
@@ -107,7 +110,6 @@ export default function ChannelsPage() {
         ]}
       />
       {panel === "messages" && <MessagesDrawer onClose={close} />}
-      {panel === "messengers" && <MessengersDrawer onClose={close} />}
       {(panel === "new" || typeof panel === "object") && panel && <ChannelForm channel={panel === "new" ? null : panel} onClose={close} />}
     </>
   );

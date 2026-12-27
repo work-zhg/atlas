@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..channels import (
     ChannelAdapter,
+    ChannelKind,
     ChannelRegistry,
     ChannelUnavailable,
     Credential,
@@ -40,10 +41,8 @@ class BotService:
         self._sink = sink
         self._notices = notices
 
-    async def get(self, bot_uuid: UUID, *, system: str | None = None, lock: bool = False) -> Bot:
+    async def get(self, bot_uuid: UUID, *, lock: bool = False) -> Bot:
         stmt = select(Bot).where(Bot.bot_uuid == bot_uuid)
-        if system is not None:
-            stmt = stmt.where(Bot.owner_system == system)
         bot = await self._session.scalar(stmt.with_for_update() if lock else stmt)
         if bot is None:
             raise NotFound("BOT_NOT_FOUND", "机器人不存在")
@@ -66,19 +65,39 @@ class BotService:
         q: str = "",
         system: str | None = None,
         channel: str | None = None,
+        kind: ChannelKind | None = None,
     ) -> tuple[list[Bot], int]:
         where: list[ColumnElement[bool]] = []
-        if q.strip():
-            where.append(Bot.name.icontains(q.strip(), autoescape=True))
         if system:
             where.append(Bot.owner_system == system)
         if channel:
             where.append(Bot.channel == channel)
+        if kind:
+            where.append(Bot.channel.in_(self._channels.codes(kind)))
+        return await self._page(where, page=page, size=size, q=q)
+
+    async def _page(
+        self, where: list[ColumnElement[bool]], *, page: int, size: int, q: str
+    ) -> tuple[list[Bot], int]:
+        if q.strip():
+            where.append(Bot.name.icontains(q.strip(), autoescape=True))
         total = await self._session.scalar(select(func.count()).select_from(Bot).where(*where)) or 0
         rows = await self._session.scalars(
             select(Bot).where(*where).order_by(Bot.id.desc()).limit(size).offset((page - 1) * size)
         )
         return list(rows), int(total)
+
+    async def selectable(
+        self, system: str, *, kind: ChannelKind, channel: str | None, q: str, page: int, size: int
+    ) -> tuple[list[Bot], int]:
+        where: list[ColumnElement[bool]] = [
+            Bot.owner_system == system,
+            Bot.status == BotStatus.READY.value,
+            Bot.channel.in_(self._channels.codes(kind)),
+        ]
+        if channel:
+            where.append(Bot.channel == channel)
+        return await self._page(where, page=page, size=size, q=q)
 
     async def create(
         self,
@@ -89,15 +108,14 @@ class BotService:
         fields: Mapping[str, str],
         by: str,
         options: Mapping[str, str] | None = None,
-        bot_uuid: UUID | None = None,
     ) -> Bot:
         adapter = self._channels.get(channel)
         credential = await self._verified(adapter, fields)
         bot = Bot(
-            bot_uuid=bot_uuid or uuid7(),
+            bot_uuid=uuid7(),
             owner_system=system,
             channel=channel,
-            name=name.strip(),
+            name=_named(name),
             external_id=adapter.external_id(credential),
             credential_kms=await self._vault.seal(credential),
             status=BotStatus.READY.value,
@@ -108,30 +126,33 @@ class BotService:
             async with self._session.begin_nested():
                 self._session.add(bot)
         except IntegrityError as exc:
-            raise Conflict(
-                "BOT_EXISTS", f"该{adapter.spec.name}机器人已被添加，一个机器人只能添加一次"
-            ) from exc
+            raise _exists() from exc
         self._notices.after_commit(self._session, BOTS_CHANGED)
         return bot
 
-    async def replace_credential(
-        self, bot_uuid: UUID, fields: Mapping[str, str], *, system: str | None
-    ) -> Bot:
-        bot = await self.get(bot_uuid, system=system)
+    async def replace_credential(self, bot_uuid: UUID, fields: Mapping[str, str]) -> Bot:
+        bot = await self.get(bot_uuid)
         adapter = self._channels.get(bot.channel)
         credential = await self._verified(adapter, fields)
-        if adapter.external_id(credential) != bot.external_id:
+        external = adapter.external_id(credential)
+        if external != bot.external_id and adapter.spec.kind == "app":
             raise Invalid(
-                "CREDENTIAL_OTHER_BOT", "凭据属于另一个机器人，如需更换机器人，请删除后重新添加"
+                "CREDENTIAL_OTHER_BOT", "凭据属于另一个机器人，如需更换机器人，请删除后重新创建"
             )
+        try:
+            async with self._session.begin_nested():
+                bot.external_id = external
+        except IntegrityError as exc:
+            raise _exists() from exc
         bot.credential_kms = await self._vault.seal(credential)
         if bot.status == BotStatus.INVALID:
             await self._move(bot, BotStatus.READY, None)
         self._notices.after_commit(self._session, BOTS_CHANGED)
         return bot
 
-    async def set_options(self, bot_uuid: UUID, options: Mapping[str, str], *, system: str) -> Bot:
-        bot = await self.get(bot_uuid, system=system)
+    async def edit(self, bot_uuid: UUID, *, name: str, options: Mapping[str, str]) -> Bot:
+        bot = await self.get(bot_uuid)
+        bot.name = _named(name)
         bot.options = _chosen(self._channels.get(bot.channel), options)
         return bot
 
@@ -159,8 +180,8 @@ class BotService:
             return
         await self._move(bot, BotStatus.INVALID, reason)
 
-    async def delete(self, bot_uuid: UUID, *, system: str) -> None:
-        bot = await self.get(bot_uuid, system=system)
+    async def delete(self, bot_uuid: UUID) -> None:
+        bot = await self.get(bot_uuid)
         await self._session.delete(bot)
         await self._session.flush()
         self._notices.after_commit(self._session, BOTS_CHANGED)
@@ -175,6 +196,8 @@ class BotService:
         credential: dict[str, str] = {}
         for f in adapter.spec.fields:
             value = str(fields.get(f.code) or "").strip()
+            if not value and not f.required:
+                continue
             if not value:
                 raise Invalid("CREDENTIAL_FIELD_REQUIRED", f"请填写 {f.label}", field=f.code)
             credential[f.code] = value
@@ -189,6 +212,17 @@ class BotService:
                 public=True,
             ) from exc
         return credential
+
+
+def _exists() -> Conflict:
+    return Conflict("BOT_EXISTS", "该机器人已存在，一个机器人只能创建一次")
+
+
+def _named(name: str) -> str:
+    found = name.strip()
+    if not found:
+        raise Invalid("BOT_NAME_REQUIRED", "请输入机器人名称")
+    return found
 
 
 def _chosen(adapter: ChannelAdapter, options: Mapping[str, str]) -> dict[str, str]:

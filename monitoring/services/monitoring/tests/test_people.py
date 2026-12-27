@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import UUID, uuid4
 
-import mock_pg
 import pytest
 from atlas_monitoring.configs import split_link
 from atlas_monitoring.errors import Conflict, Invalid
@@ -21,8 +20,6 @@ from test_api import Ops
 from test_api import ops as ops
 from test_notify import firing
 
-SECRET = {"client_secret": "demo_secret"}
-
 
 @pytest.fixture
 async def sender(world: World) -> AsyncIterator[ChannelSender]:
@@ -34,8 +31,8 @@ async def sender(world: World) -> AsyncIterator[ChannelSender]:
 
 
 async def _duty(world: World, *people: str) -> Channel:
-    await world.m.messengers.put("dingtalk", SECRET)
-    data = ChannelIn("值班", ChannelKind.PERSON, platform="dingtalk", people=list(people))
+    bot = world.message.create()
+    data = ChannelIn("值班", ChannelKind.PERSON, bot_uuid=bot, people=list(people))
     return await world.m.channels.create(data)
 
 
@@ -105,15 +102,17 @@ async def test_message_service_down_is_tried_again(world: World, sender: Channel
 
 
 async def test_what_a_person_channel_needs(world: World) -> None:
-    def data(*people: str, platform: str | None = "dingtalk") -> ChannelIn:
-        return ChannelIn("值班", ChannelKind.PERSON, platform=platform, people=list(people))
+    bot, group = world.message.create(), world.message.create("group")
+
+    def data(*people: str, bot: UUID | None = bot) -> ChannelIn:
+        return ChannelIn("值班", ChannelKind.PERSON, bot_uuid=bot, people=list(people))
 
     create = world.m.channels.create
-    with pytest.raises(Conflict, match="未添加机器人"):
-        await create(data(LI))
-    await world.m.messengers.put("dingtalk", SECRET)
-    with pytest.raises(Invalid, match="通知方式"):
-        await create(data(LI, platform=None))
+    for wrong in (group, uuid4()):
+        with pytest.raises(Conflict, match="重新选择"):
+            await create(data(LI, bot=wrong))
+    with pytest.raises(Invalid, match="请选择机器人"):
+        await create(data(LI, bot=None))
     with pytest.raises(Invalid, match="接收人"):
         await create(data())
     with pytest.raises(Invalid, match="已停用"):
@@ -123,36 +122,50 @@ async def test_what_a_person_channel_needs(world: World) -> None:
         await create(data(LI))
 
 
-async def test_bot_is_managed_on_the_page(ops: Ops, world: World) -> None:
-    [ding] = (await ops("GET", "/messengers"))["data"]
-    assert (ding["channel"], ding["added"], ding["status"]) == ("dingtalk", False, None)
-    world.message.refuse = (422, "凭据无效")
-    r = await ops("PUT", "/messengers/dingtalk", {"credential": SECRET}, status=422)
-    assert (r["code"], r["message"]) == ("MESSAGE_REJECTED", "凭据无效")
-    world.message.refuse = None
-    await ops("PUT", "/messengers/dingtalk", {"credential": SECRET}, status=204)
-    await ops("PUT", "/messengers/dingtalk", {"credential": SECRET}, status=204)
-    assert (len(world.message.bots), len(world.message.credentials)) == (1, 2)
-    assert "demo_secret" not in json.dumps(mock_pg.rows("mon_messenger"), default=str)
-    [ding] = (await ops("GET", "/messengers"))["data"]
-    assert (ding["added"], ding["status"]) == (True, "ready")
+async def test_group_bot_sends_and_tells_why_not(world: World, sender: ChannelSender) -> None:
+    channel = await world.channel()
+    await firing(world, route(channel, repeat="once"))
+    assert (await _run(world)).status == MessageStatus.SENT
+    [notice] = world.message.notices.values()
+    assert notice["to"] == []
+    world.message.outcomes = {"": ("failed", "渠道拒绝：签名错误")}
+    assert await world.m.channels.test(channel, "小李") == "渠道拒绝：签名错误"
+    world.message.unfinished = 99
+    assert "发送中" in (await world.m.channels.test(channel, "小李") or "")
+
+
+async def test_bots_are_selected_on_the_page(ops: Ops, world: World) -> None:
+    app, group = world.message.create(), world.message.create("group", "财务群机器人")
+    for kind, bot in (("person", app), ("bot", group)):
+        found = await ops("GET", f"/channels/bots?kind={kind}")
+        assert [b["uuid"] for b in found["data"]] == [str(bot)]
+        assert (found["open"], found["total"]) == (True, 1)
+    assert (await ops("GET", "/channels/bots?kind=bot&q=x"))["data"] == []
 
     found = (await ops("GET", "/people?q=%E5%B0%8F%E6%9D%8E"))["data"]
     assert found == [{"uid": LI, "name": "小李", "account": "li"}]
-    body = {"name": "值班", "kind": "person", "platform": "dingtalk", "people": [LI]}
+    body = {"name": "值班", "kind": "person", "bot_uuid": str(app), "people": [LI]}
     channel = await ops("POST", "/channels", body)
     assert channel["people"] == [{"uid": LI, "name": "小李"}]
-    assert (await ops("DELETE", "/messengers/dingtalk", status=409))["code"] == "MESSENGER_IN_USE"
-    await ops("DELETE", f"/channels/{channel['channel_uuid']}", status=204)
-    await ops("DELETE", "/messengers/dingtalk", status=204)
-    assert world.message.bots == {}
+    assert (channel["bot"]["name"], channel["bot"]["status"]) == ("告警助手", "ready")
+
+    async def status() -> str:
+        rows = (await ops("GET", "/channels"))["data"]
+        return next(c["bot"]["status"] for c in rows if c["bot"])
+
+    world.message.down = True
+    assert await status() == "unknown"
+    world.message.down = False
+    world.message.bots.clear()
+    assert await status() == "deleted"
+    renamed = await ops("PUT", f"/channels/{channel['channel_uuid']}", {**body, "name": "夜班"})
+    assert renamed["name"] == "夜班", "没换机器人就不重新核对"
 
 
-async def test_not_connected_hides_people(ops: Ops, world: World) -> None:
+async def test_not_connected_has_no_bots(ops: Ops, world: World) -> None:
     world.m.settings.message_url = ""
-    assert await ops("GET", "/messengers") == {"open": False, "data": []}
-    r = await ops("PUT", "/messengers/dingtalk", {"credential": SECRET}, status=409)
-    assert r["code"] == "MESSAGE_CLOSED"
+    empty = {"open": False, "data": [], "total": 0}
+    assert await ops("GET", "/channels/bots?kind=bot") == empty
 
 
 def test_the_link_becomes_a_button() -> None:

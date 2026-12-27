@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：Agent 平台 - 机器人",
-  "description": "智能体在钉钉这类渠道里的机器人：谁能加，收到的话怎么变成一轮对话。渠道怎么连、怎么发是消息服务的事，见 ../../message/design-message.html",
+  "description": "智能体在钉钉这类渠道里的机器人：谁能选用，收到的话怎么变成一轮对话。渠道怎么连、怎么发是消息服务的事，见 ../../message/design-message.html",
   "component": "机器人",
   "package": "atlas_agent.bots",
-  "overview": "智能体的所有者在编辑页添加机器人；Agent 平台只记「哪个智能体用哪个机器人」，凭据交给消息服务，自己不存。\n\n收到的话先存下就答。定时任务每秒看一遍有事的会话，每个会话往前走一步：把连着说的几句合成一轮、用说话人自己的身份开一轮、看进展、提问和回答、把答案发回去。每一步都记在库里，进程停了别的副本接着走；等人回答不设期限。",
+  "overview": "机器人由管理员在消息服务创建；智能体的所有者在编辑页从归 Agent 平台的机器人里选一个。这里只记「哪个智能体用哪个机器人」，不碰凭据。一个机器人只能给一个智能体用，每个渠道最多选一个。\n\n收到的话先存下就答。定时任务每秒看一遍有事的会话，每个会话往前走一步：把连着说的几句合成一轮、用说话人自己的身份开一轮、看进展、提问和回答、把答案发回去。每一步都记在库里，进程停了别的副本接着走；等人回答不设期限。",
   "elements": [
     {
       "id": "ab",
@@ -45,7 +45,7 @@
       ],
       "stereotype": "应用服务",
       "source": "bots/service.py",
-      "responsibility": "看、添加、换凭据、删除。只有所有者能改。",
+      "responsibility": "看、选、更换、移除。只有所有者能改；移除只解除关联。",
       "methods": [
         [
           "+",
@@ -53,15 +53,11 @@
         ],
         [
           "+",
-          "add(principal, agent_id, channel, credential, options)"
+          "candidates(principal, agent_id, channel, q)"
         ],
         [
           "+",
-          "replace_credential(principal, agent_id, channel, credential)"
-        ],
-        [
-          "+",
-          "set_options(principal, agent_id, channel, options)"
+          "select(principal, agent_id, channel, bot_id)"
         ],
         [
           "+",
@@ -115,23 +111,11 @@
         ],
         [
           "+",
-          "create_bot(bot, channel, name, credential, options)"
+          "selectable(channel, q)"
         ],
         [
           "+",
           "bots(ids)"
-        ],
-        [
-          "+",
-          "replace_credential(bot, credential)"
-        ],
-        [
-          "+",
-          "set_options(bot, options)"
-        ],
-        [
-          "+",
-          "delete_bot(bot)"
         ],
         [
           "+",
@@ -296,7 +280,7 @@
       "from": "ab",
       "to": "cli",
       "type": "uses",
-      "description": "建、改、删"
+      "description": "列出能选的"
     },
     {
       "from": "rec",
@@ -349,10 +333,10 @@
   ],
   "capabilities": [
     {
-      "name": "管机器人",
+      "name": "选机器人",
       "entry": "AgentBots",
       "callers": "智能体编辑页",
-      "description": "先记下再去建，断了页面显示「创建未完成」"
+      "description": "选已被别的智能体用掉的回 BOT_TAKEN"
     },
     {
       "name": "收",
@@ -368,6 +352,10 @@
     }
   ],
   "decisions": [
+    {
+      "decision": "机器人换给别的智能体以后开新对话",
+      "reason": "原来那段对话是和前一个智能体的，接着用会把话交错人。"
+    },
     {
       "decision": "用说话人自己的身份开一轮",
       "reason": "能不能用这个智能体、能看哪些数据，和在网页上一样。以使用者身份运行的智能体不在群里回答：别人会看到他的数据。"
@@ -424,7 +412,7 @@
         {
           "name": "created_by_uuid",
           "type": "uuid",
-          "description": "谁添加的"
+          "description": "谁选的"
         },
         {
           "name": "tenant_uuid",

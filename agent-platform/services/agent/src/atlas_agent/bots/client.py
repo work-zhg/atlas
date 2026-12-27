@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
@@ -77,45 +78,15 @@ class MessageClient:
     async def channels(self) -> list[dict[str, Any]]:
         return await self._call("GET", "/channels")
 
-    async def create_bot(
-        self,
-        bot: UUID,
-        *,
-        channel: str,
-        name: str,
-        credential: Mapping[str, str],
-        options: Mapping[str, str],
-    ) -> dict[str, Any]:
-        return await self._call(
-            "POST",
-            "/bots",
-            {
-                "id": str(bot),
-                "channel": channel,
-                "name": name,
-                "credential": dict(credential),
-                "options": dict(options),
-            },
-        )
+    async def selectable(self, *, channel: str, q: str) -> dict[str, Any]:
+        query = {"kind": "app", "channel": channel, "q": q}
+        return await self._call("GET", f"/bots/selectable?{urlencode(query)}")
 
     async def bots(self, ids: Collection[UUID]) -> dict[str, dict[str, Any]]:
         if not ids:
             return {}
         found = await self._call("POST", "/bots/batch", {"ids": [str(i) for i in ids]})
         return {b["id"]: b for b in found}
-
-    async def replace_credential(self, bot: UUID, credential: Mapping[str, str]) -> dict[str, Any]:
-        return await self._call("PUT", f"/bots/{bot}/credential", {"credential": dict(credential)})
-
-    async def set_options(self, bot: UUID, options: Mapping[str, str]) -> dict[str, Any]:
-        return await self._call("PUT", f"/bots/{bot}/options", {"options": dict(options)})
-
-    async def delete_bot(self, bot: UUID) -> None:
-        try:
-            await self._call("DELETE", f"/bots/{bot}")
-        except MessageRejected as exc:
-            if exc.status_code != 404:
-                raise
 
     async def write_live(self, chat: UUID, key: str, text: str) -> float | None:
         body = {"id": key, "chat_id": str(chat), "text": text[:_TEXT_MAX]}

@@ -33,7 +33,7 @@
   "description": "每家渠道的规矩和接口都收在这里。整体设计见 design-message.html，还没做的见 message/services/message/README.md",
   "component": "渠道",
   "package": "atlas_message.channels",
-  "overview": "每个渠道交两样东西。一份说明（ChannelSpec）：名称、要填哪些凭据、添加步骤、一条多长，页面照着它显示。一个适配（ChannelAdapter）：怎么验凭据、怎么守长连接、怎么把收到的转成统一格式、怎么发。\n\n现在只有钉钉一个。",
+  "overview": "每个渠道交两样东西。一份说明（ChannelSpec）：名称、要填哪些凭据、添加步骤、一条多长，页面照着它显示。一个适配（ChannelAdapter）：怎么验凭据、怎么守长连接、怎么把收到的转成统一格式、怎么发。\n\n分两类（kind）：app 能对话、按人发通知、要守长连接，现在有钉钉；group 是群机器人，只能往所在的群发，钉钉、企业微信、飞书共用一个适配，差别写在 GroupKind 里。",
   "elements": [
     {
       "id": "reg",
@@ -53,7 +53,11 @@
         ],
         [
           "+",
-          "specs()"
+          "specs(kind)"
+        ],
+        [
+          "+",
+          "codes(kind)"
         ],
         [
           "+",
@@ -170,6 +174,10 @@
         [
           "+",
           "options"
+        ],
+        [
+          "+",
+          "kind"
         ]
       ]
     },
@@ -183,7 +191,7 @@
       ],
       "stereotype": "值对象",
       "source": "channels/spec.py",
-      "responsibility": "添加机器人时要填的一项。",
+      "responsibility": "创建机器人时要填的一项；required 说明能不能不填。",
       "attributes": [
         [
           "+",
@@ -196,6 +204,10 @@
         [
           "+",
           "secret"
+        ],
+        [
+          "+",
+          "required"
         ]
       ]
     },
@@ -266,6 +278,36 @@
         [
           "+",
           "fail_live(credential, key)"
+        ]
+      ]
+    },
+    {
+      "id": "gw",
+      "kind": "class",
+      "name": "GroupWebhookAdapter",
+      "at": [
+        2.2,
+        6
+      ],
+      "stereotype": "适配器",
+      "source": "channels/webhook.py",
+      "responsibility": "三家群机器人共用：只认各家自己的 https 地址，只能发。各家的签名、消息格式、限速码写在 GroupKind 里。",
+      "methods": [
+        [
+          "+",
+          "external_id(credential)"
+        ],
+        [
+          "+",
+          "verify(credential)"
+        ],
+        [
+          "+",
+          "send(credential, target, content)"
+        ],
+        [
+          "+",
+          "notify(credential, peers, content)"
         ]
       ]
     },
@@ -459,6 +501,11 @@
     }
   ],
   "relationships": [
+    {
+      "from": "gw",
+      "to": "ad",
+      "type": "implements"
+    },
     {
       "from": "reg",
       "to": "ad",

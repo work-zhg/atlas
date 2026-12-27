@@ -38,7 +38,7 @@ async def me(p: PersonDep) -> MeOut:
 async def my_accounts(p: PersonDep, ms: MessageDep, session: SessionDep) -> list[AccountOut]:
     mine = await ms.accounts(session).mine(p.uid)
     out: list[AccountOut] = []
-    for spec in ms.channels.specs():
+    for spec in ms.channels.specs("app"):
         c = mine.get(spec.code)
         out.append(
             {

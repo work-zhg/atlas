@@ -12,7 +12,14 @@ import pytest
 from atlas_base import utcnow
 from atlas_kmsclient import KmsClient, LocalKms
 from atlas_message.api.app import create_app
-from atlas_message.channels import DingTalkAdapter, RawMessage
+from atlas_message.channels import (
+    DINGTALK_GROUP,
+    FEISHU_GROUP,
+    WECOM_GROUP,
+    DingTalkAdapter,
+    GroupWebhookAdapter,
+    RawMessage,
+)
 from atlas_message.channels.dingtalk import _raw
 from atlas_message.db.models import Base
 from atlas_message.settings import MessageSettings, SystemEntry, get_settings
@@ -114,12 +121,23 @@ def _usercenter(phones: dict[str, str | None]) -> FastAPI:
 
 
 @dataclass
+class FakeGroup:
+    got: list[httpx.Request] = field(default_factory=list)
+    reply: httpx.Response = field(default_factory=lambda: httpx.Response(200, json={"errcode": 0}))
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.got.append(request)
+        return self.reply
+
+
+@dataclass
 class World:
     ms: Message
     ding: FakeDingTalk
     system: FakeSystem
     http: httpx.AsyncClient
     phones: dict[str, str | None]
+    group: FakeGroup
 
     def as_system(self, tenant: UUID = TENANT, code: str = "crm") -> dict[str, str]:
         return {"X-Caller-App": code, "X-Tenant-Id": str(tenant), "X-Uid": UID}
@@ -128,20 +146,33 @@ class World:
         return {"X-Caller-App": "gateway", "X-Tenant-Id": str(TENANT), "X-Uid": uid}
 
     async def add_bot(
-        self, app: str = "demo_app", options: dict[str, str] | None = None, **kw: Any
+        self, app: str = "demo_app", options: dict[str, str] | None = None, code: str = "crm"
     ) -> str:
-        r = await self.http.post(
-            "/v1/bots",
-            headers=self.as_system(**kw),
-            json={
-                "channel": "dingtalk",
-                "name": "报销助手",
-                "credential": {"client_id": app, "client_secret": self.ding.apps[app]},
-                "options": options or {},
-            },
-        )
+        credential = {"client_id": app, "client_secret": self.ding.apps[app]}
+        r = await self.create_bot("dingtalk", credential, code=code, options=options or {})
         assert r.status_code == 201, r.text
         return r.json()["id"]
+
+    async def add_elsewhere(self, app: str = "demo_app") -> str:
+        fields = {"client_id": app, "client_secret": self.ding.apps[app]}
+        with TenantScope.enter(OTHER_TENANT):
+            async with transaction(self.ms.sessions) as session:
+                bot = await self.ms.bots(session).create(
+                    "crm", channel="dingtalk", name="别家的", fields=fields, by=ADMIN
+                )
+                return str(bot.bot_uuid)
+
+    async def create_bot(
+        self,
+        channel: str,
+        credential: dict[str, str],
+        *,
+        code: str = "crm",
+        uid: str = ADMIN,
+        **more: Any,
+    ) -> httpx.Response:
+        body = {"system": code, "channel": channel, "name": "报销助手", "credential": credential}
+        return await self.http.post("/v1/bots", headers=self.as_person(uid), json=body | more)
 
     async def hear(self, bot: str, text: str, **kw: Any) -> bool:
         raw: RawMessage = _raw(said(text, **kw))
@@ -188,6 +219,7 @@ class World:
 async def world() -> AsyncIterator[World]:
     ding, system = FakeDingTalk(), FakeSystem()
     phones: dict[str, str | None] = {}
+    group = FakeGroup()
     settings = MessageSettings(
         systems=[
             SystemEntry(code="crm", name="客户系统", receive_url="http://crm.test/inbound"),
@@ -207,12 +239,16 @@ async def world() -> AsyncIterator[World]:
                 text_limit=lambda: settings.dingtalk_text_limit,
                 transport=ding.transport(),
                 connect=ding.connect,
-            )
+            ),
+            *(
+                GroupWebhookAdapter(kind, transport=httpx.MockTransport(group))
+                for kind in (DINGTALK_GROUP, WECOM_GROUP, FEISHU_GROUP)
+            ),
         ],
     )
     app = create_app(settings=settings, message=ms)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://message.test"
     ) as http:
-        yield World(ms, ding, system, http, phones)
+        yield World(ms, ding, system, http, phones, group)
     await ms.aclose()

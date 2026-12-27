@@ -1,4 +1,4 @@
-import type { ConfigsOut, MessageStatus } from "@atlas/api-types/monitoring";
+import type { ChannelOut as Channel, ConfigsOut, MessageStatus } from "@atlas/api-types/monitoring";
 import { errorText, PAGE_SIZE } from "@atlas/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
@@ -14,7 +14,6 @@ export type {
   Definition,
   Level,
   MessageOut as Message,
-  MessengerOut as Messenger,
   MessageStatus,
   PreviewOut as Preview,
   ProblemOut as Problem,
@@ -50,7 +49,8 @@ export const useVersions = (id: string, page: number) =>
   useMonitoringQuery(["versions", id, page], () => monitoring.get(`/monitoring/configs/${id}/versions`, at(page)));
 export const useBaseRules = (enabled: boolean) => useMonitoringQuery(["base-rules"], () => monitoring.get("/monitoring/base-rules"), undefined, enabled);
 export const useChannels = () => useMonitoringQuery(["channels"], () => monitoring.get("/monitoring/channels"));
-export const useMessengers = () => useMonitoringQuery(["messengers"], () => monitoring.get("/monitoring/messengers"));
+export const useBots = (kind: Channel["kind"], q: string) =>
+  useMonitoringQuery(["bots", kind, q], () => monitoring.get("/monitoring/channels/bots", { kind, q }), undefined, kind !== "mail");
 export const usePeople = (q: string) => useMonitoringQuery(["people", q], () => monitoring.get("/monitoring/people", { q }));
 
 export function useAct() {

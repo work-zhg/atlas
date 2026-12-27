@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, TypedDict
+from collections.abc import Sequence
+from typing import Annotated, TypedDict
 from uuid import UUID
 
 from atlas_base import iso
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field
 
-from ..notify import BotFormat, Channel, ChannelIn, ChannelKind, MessengerView
+from ..notify import BotFormat, BotView, Channel, ChannelIn, ChannelKind
 from ..wiring import Monitoring
 from .deps import PREFIX, Operator, verified
 
@@ -17,19 +18,16 @@ __all__ = ["ChannelRoutes"]
 class ChannelBody(BaseModel):
     name: Annotated[str, Field(max_length=60)]
     kind: ChannelKind
-    url: SecretStr | None = None
     addresses: Annotated[list[str], Field(max_length=100)] = []
-    platform: Annotated[str | None, Field(max_length=32)] = None
+    bot_uuid: UUID | None = None
     people: Annotated[list[UUID], Field(max_length=200)] = []
 
     def read(self) -> ChannelIn:
-        url = self.url.get_secret_value() if self.url else None
         return ChannelIn(
             self.name,
             self.kind,
-            url,
             self.addresses,
-            self.platform,
+            self.bot_uuid,
             [str(uid) for uid in self.people],
         )
 
@@ -47,6 +45,26 @@ class PeopleOut(TypedDict):
     data: list[FoundPersonOut]
 
 
+class BotOut(TypedDict):
+    uuid: UUID
+    name: str
+    channel_name: str
+
+
+class BotsOut(TypedDict):
+    open: bool
+    data: list[BotOut]
+    total: int
+
+
+class ChannelBotOut(TypedDict):
+    uuid: UUID
+    status: str
+    name: str | None
+    channel_name: str | None
+    reason: str | None
+
+
 class ChannelOut(TypedDict):
     channel_uuid: UUID
     name: str
@@ -54,7 +72,7 @@ class ChannelOut(TypedDict):
     bot_format: BotFormat | None
     url_hint: str
     addresses: list[str]
-    platform: str | None
+    bot: ChannelBotOut | None
     people: list[PersonOut]
     fixed: bool
     last_sent_at: str | None
@@ -62,38 +80,16 @@ class ChannelOut(TypedDict):
     last_error: str | None
 
 
+type Channels = list[ChannelOut]
+
+
 class ChannelsOut(TypedDict):
-    data: list[ChannelOut]
+    data: Channels
     total: int
 
 
 class ChannelTestOut(TypedDict):
     error: str | None
-
-
-class MessengerField(TypedDict):
-    code: str
-    label: str
-    secret: bool
-
-
-class MessengerOut(TypedDict):
-    channel: str
-    channel_name: str
-    fields: list[MessengerField]
-    steps: list[str]
-    added: bool
-    status: str | None
-    reason: str | None
-
-
-class MessengersOut(TypedDict):
-    open: bool
-    data: list[MessengerOut]
-
-
-class MessengerBody(BaseModel):
-    credential: Annotated[dict[str, SecretStr], Field(max_length=20)]
 
 
 class ChannelRoutes:
@@ -107,20 +103,22 @@ class ChannelRoutes:
         add("/channels/{channel_uuid}", self.update, methods=["PUT"])
         add("/channels/{channel_uuid}", self.delete, methods=["DELETE"], status_code=204)
         add("/channels/{channel_uuid}/test", self.test, methods=["POST"])
-        add("/messengers", self.messengers, methods=["GET"])
-        add("/messengers/{channel}", self.put_messenger, methods=["PUT"], status_code=204)
-        add("/messengers/{channel}", self.delete_messenger, methods=["DELETE"], status_code=204)
+        add("/channels/bots", self.bots, methods=["GET"])
         add("/people", self.people, methods=["GET"])
 
     async def list(self) -> ChannelsOut:
         rows = await self._channels.all()
-        return {"data": [_channel(c) for c in rows], "total": len(rows)}
+        return {"data": await self._views(rows), "total": len(rows)}
+
+    async def _views(self, rows: Sequence[Channel]) -> Channels:
+        bots = await self._messengers.views({c.bot_uuid for c in rows if c.bot_uuid})
+        return [_channel(c, bots) for c in rows]
 
     async def create(self, body: ChannelBody) -> ChannelOut:
-        return _channel(await self._channels.create(body.read()))
+        return (await self._views([await self._channels.create(body.read())]))[0]
 
     async def update(self, channel_uuid: UUID, body: ChannelBody) -> ChannelOut:
-        return _channel(await self._channels.update(channel_uuid, body.read()))
+        return (await self._views([await self._channels.update(channel_uuid, body.read())]))[0]
 
     async def delete(self, channel_uuid: UUID) -> None:
         await self._channels.delete(channel_uuid)
@@ -128,18 +126,24 @@ class ChannelRoutes:
     async def test(self, channel_uuid: UUID, who: Operator) -> ChannelTestOut:
         return {"error": await self._channels.test(channel_uuid, who)}
 
-    async def messengers(self) -> MessengersOut:
-        """各个渠道里用来给个人发通知的机器人；open=false 是没有接入消息服务。"""
-        views = await self._messengers.views()
-        return {"open": self._messengers.open, "data": [_messenger(v) for v in views]}
+    async def bots(
+        self, kind: ChannelKind, q: Annotated[str, Query(max_length=50)] = ""
+    ) -> BotsOut:
+        """消息服务里分给监控告警的机器人，最多 20 个，其余的按名称搜索。
 
-    async def put_messenger(self, channel: str, body: MessengerBody) -> None:
-        """添加这个渠道的机器人，已经有的更换凭据。凭据只交给消息服务，本服务不存。"""
-        fields = {k: v.get_secret_value() for k, v in body.credential.items()}
-        await self._messengers.put(channel, fields)
-
-    async def delete_messenger(self, channel: str) -> None:
-        await self._messengers.delete(channel)
+        kind=bot 是群机器人，person 是能按人发的机器人；open=false 是没有接入消息服务。
+        """
+        if not self._messengers.open or kind is ChannelKind.MAIL:
+            return {"open": self._messengers.open, "data": [], "total": 0}
+        found, total = await self._messengers.selectable(kind, q)
+        return {
+            "open": True,
+            "data": [
+                {"uuid": b.uuid, "name": b.name or "", "channel_name": b.channel_name or ""}
+                for b in found
+            ],
+            "total": total,
+        }
 
     async def people(self, q: Annotated[str, Query(max_length=60)] = "") -> PeopleOut:
         """按姓名、账号找平台自己企业里的员工，最多 20 个。"""
@@ -147,21 +151,18 @@ class ChannelRoutes:
         return {"data": [{"uid": p.uid, "name": p.name, "account": p.account} for p in found]}
 
 
-def _messenger(view: MessengerView) -> MessengerOut:
-    channel, bot = view.channel, view.bot
-    known: dict[str, Any] = bot or {}
+def _bot(uuid: UUID, bots: dict[UUID, BotView]) -> ChannelBotOut:
+    b = bots.get(uuid) or BotView(uuid, "unknown")
     return {
-        "channel": channel["code"],
-        "channel_name": channel["name"],
-        "fields": channel["fields"],
-        "steps": channel["steps"],
-        "added": bot is not None,
-        "status": known.get("status"),
-        "reason": known.get("reason"),
+        "uuid": uuid,
+        "status": b.status,
+        "name": b.name,
+        "channel_name": b.channel_name,
+        "reason": b.reason,
     }
 
 
-def _channel(row: Channel) -> ChannelOut:
+def _channel(row: Channel, bots: dict[UUID, BotView]) -> ChannelOut:
     return {
         "channel_uuid": row.channel_uuid,
         "name": row.name,
@@ -169,7 +170,7 @@ def _channel(row: Channel) -> ChannelOut:
         "bot_format": BotFormat(row.bot_format) if row.bot_format else None,
         "url_hint": row.url_hint,
         "addresses": row.addresses,
-        "platform": row.platform,
+        "bot": _bot(row.bot_uuid, bots) if row.bot_uuid else None,
         "people": [{"uid": p["uid"], "name": p["name"]} for p in row.people],
         "fixed": row.fixed,
         "last_sent_at": iso(row.last_sent_at) if row.last_sent_at else None,

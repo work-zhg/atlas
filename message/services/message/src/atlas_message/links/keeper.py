@@ -110,7 +110,8 @@ class LinkKeeper:
             async with self._sessions() as session:
                 rows = await session.execute(
                     select(Bot.bot_uuid, Bot.tenant_uuid, Bot.channel, Bot.credential_kms).where(
-                        Bot.status == BotStatus.READY.value
+                        Bot.status == BotStatus.READY.value,
+                        Bot.channel.in_(self._channels.codes("app")),
                     )
                 )
                 return {_Wanted(*row) for row in rows}

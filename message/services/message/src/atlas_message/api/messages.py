@@ -100,7 +100,7 @@ async def statuses(
 class NoticeIn(BaseModel):
     id: ClientId
     bot_id: UUID
-    to: list[UUID] = Field(min_length=1, max_length=200)
+    to: list[UUID] = Field(default_factory=list, max_length=200)
     title: str = Field(min_length=1, max_length=100)
     text: str = Field(min_length=1, max_length=20_000)
     button: ButtonIn | None = None
@@ -122,12 +122,16 @@ class PersonStatusOut(TypedDict):
 
 class NoticeStatusOut(TypedDict):
     id: str
+    status: SendStatus
+    reason: str | None
     people: list[PersonStatusOut]
 
 
 @router.post("/notices", status_code=202)
 async def notify(body: NoticesIn, c: SystemDep, ms: MessageDep, session: SessionDep) -> AcceptedOut:
     """按人发通知：to 是用户中心的员工编号，不用先有会话，也不用对方验证过。
+
+    群机器人发到它所在的群，to 留空。
 
     标题会显示在正文上面，正文里不用再写；button 是底部的链接按钮。
 
@@ -157,6 +161,8 @@ async def notice_statuses(
     return [
         {
             "id": r.client_id,
+            "status": r.status,
+            "reason": r.reason,
             "people": [{"uid": p.uid, "status": p.status, "reason": p.reason} for p in r.people],
         }
         for r in await ms.outbound(session).notice_results(c.code, body.ids)

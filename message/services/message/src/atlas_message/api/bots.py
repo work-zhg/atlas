@@ -8,6 +8,8 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from ..bots import Bot, BotStatus
+from ..channels import ChannelKind, ChannelSpec
+from ..errors import Invalid
 from ..outbound import SendStatus
 from ..wiring import Message
 from .deps import ManagerDep, MessageDep, SessionDep, SystemDep
@@ -19,6 +21,7 @@ class FieldOut(TypedDict):
     code: str
     label: str
     secret: bool
+    required: bool
 
 
 class OptionOut(TypedDict):
@@ -30,6 +33,10 @@ class OptionOut(TypedDict):
 class ChannelOut(TypedDict):
     code: str
     name: str
+    kind: ChannelKind
+
+
+class ChannelFormOut(ChannelOut):
     fields: list[FieldOut]
     steps: list[str]
     options: list[OptionOut]
@@ -39,6 +46,7 @@ class BotOut(TypedDict):
     id: str
     channel: str
     channel_name: str
+    kind: ChannelKind
     name: str
     system: str
     system_name: str
@@ -47,7 +55,6 @@ class BotOut(TypedDict):
     connected: bool
     last_in_at: str | None
     created_at: str
-    options: dict[str, str]
 
 
 class BotRowOut(BotOut):
@@ -59,6 +66,11 @@ class BotPageOut(TypedDict):
     total: int
 
 
+class SelectableOut(TypedDict):
+    items: list[BotOut]
+    total: int
+
+
 class LastSendOut(TypedDict):
     at: str
     status: SendStatus
@@ -66,7 +78,8 @@ class LastSendOut(TypedDict):
 
 
 class BotDetailOut(BotRowOut):
-    fields: list[FieldOut]
+    channel_form: ChannelFormOut
+    options: dict[str, str]
     last_send: LastSendOut | None
 
 
@@ -77,7 +90,7 @@ class NamedOut(TypedDict):
 
 class OptionsOut(TypedDict):
     systems: list[NamedOut]
-    channels: list[NamedOut]
+    channels: list[ChannelFormOut]
 
 
 class TestOut(TypedDict):
@@ -97,10 +110,13 @@ class OptionsIn(BaseModel):
     )
 
 
-class BotIn(CredentialIn, OptionsIn):
-    id: UUID | None = None
-    channel: str = Field(min_length=1, max_length=32)
+class BotEditIn(OptionsIn):
     name: str = Field(min_length=1, max_length=50)
+
+
+class BotIn(CredentialIn, BotEditIn):
+    system: str = Field(min_length=1, max_length=64)
+    channel: str = Field(min_length=1, max_length=32)
 
 
 class BotIdsIn(BaseModel):
@@ -113,24 +129,34 @@ async def _views(ms: Message, bots: list[Bot]) -> list[BotOut]:
         {
             "id": str(b.bot_uuid),
             "channel": b.channel,
-            "channel_name": ms.channels.get(b.channel).spec.name,
+            "channel_name": spec.name,
+            "kind": spec.kind,
             "name": b.name,
             "system": b.owner_system,
             "system_name": ms.systems.name(b.owner_system),
             "status": BotStatus(b.status),
             "reason": b.reason,
-            "connected": b.usable and b.bot_uuid in connected,
+            "connected": b.usable and (spec.kind == "group" or b.bot_uuid in connected),
             "last_in_at": iso(b.last_in_at) if b.last_in_at else None,
             "created_at": iso(b.created_at),
-            "options": b.options,
         }
         for b in bots
+        for spec in (ms.channels.get(b.channel).spec,)
     ]
 
 
-def _fields(ms: Message, channel: str) -> list[FieldOut]:
-    spec = ms.channels.get(channel).spec
-    return [{"code": f.code, "label": f.label, "secret": f.secret} for f in spec.fields]
+def _form(spec: ChannelSpec) -> ChannelFormOut:
+    return {
+        "code": spec.code,
+        "name": spec.name,
+        "kind": spec.kind,
+        "fields": [
+            {"code": f.code, "label": f.label, "secret": f.secret, "required": f.required}
+            for f in spec.fields
+        ],
+        "steps": list(spec.steps),
+        "options": [{"code": o.code, "label": o.label, "hint": o.hint} for o in spec.options],
+    }
 
 
 async def _rows(ms: Message, bots: list[Bot]) -> list[BotRowOut]:
@@ -145,36 +171,34 @@ async def _rows(ms: Message, bots: list[Bot]) -> list[BotRowOut]:
 async def options(_: ManagerDep, ms: MessageDep) -> OptionsOut:
     return {
         "systems": [{"code": s.code, "name": s.name} for s in ms.systems.entries()],
-        "channels": [{"code": s.code, "name": s.name} for s in ms.channels.specs()],
+        "channels": [_form(s) for s in ms.channels.specs()],
     }
 
 
 @router.get("/channels")
 async def channels(_: SystemDep, ms: MessageDep) -> list[ChannelOut]:
-    return [
-        {
-            "code": s.code,
-            "name": s.name,
-            "fields": _fields(ms, s.code),
-            "steps": list(s.steps),
-            "options": [{"code": o.code, "label": o.label, "hint": o.hint} for o in s.options],
-        }
-        for s in ms.channels.specs()
-    ]
+    return [{"code": s.code, "name": s.name, "kind": s.kind} for s in ms.channels.specs()]
 
 
-@router.post("/bots", status_code=201)
-async def create_bot(body: BotIn, c: SystemDep, ms: MessageDep, session: SessionDep) -> BotOut:
-    bot = await ms.bots(session).create(
-        c.code,
-        bot_uuid=body.id,
-        channel=body.channel,
-        name=body.name,
-        fields=body.fields(),
-        options=body.options,
-        by=c.uid,
+@router.get("/bots/selectable")
+async def selectable_bots(
+    c: SystemDep,
+    ms: MessageDep,
+    session: SessionDep,
+    kind: ChannelKind = "app",
+    channel: str | None = None,
+    q: Annotated[str, Query(max_length=50)] = "",
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> SelectableOut:
+    """调用的系统可以选用的机器人：在消息服务创建、归这个系统、状态正常。
+
+    kind：app 能和人对话、按人发通知；group 是群机器人，只能往所在的群发。
+    """
+    rows, total = await ms.bots(session).selectable(
+        c.code, kind=kind, channel=channel, q=q, page=page, size=size
     )
-    return (await _views(ms, [bot]))[0]
+    return {"items": await _views(ms, rows), "total": total}
 
 
 @router.post("/bots/batch")
@@ -184,26 +208,36 @@ async def bots_by_id(
     return await _views(ms, await ms.bots(session).many(c.code, body.ids))
 
 
-@router.put("/bots/{bot_uuid}/credential")
-async def replace_credential(
-    bot_uuid: UUID, body: CredentialIn, c: SystemDep, ms: MessageDep, session: SessionDep
-) -> BotOut:
-    bot = await ms.bots(session).replace_credential(bot_uuid, body.fields(), system=c.code)
+@router.post("/bots", status_code=201)
+async def create_bot(body: BotIn, p: ManagerDep, ms: MessageDep, session: SessionDep) -> BotOut:
+    """机器人只在这里创建。system 是收消息、能选用它的系统，创建后不能改。"""
+    if ms.systems.find(body.system) is None:
+        raise Invalid("SYSTEM_UNKNOWN", "所属应用不存在")
+    bot = await ms.bots(session).create(
+        body.system,
+        channel=body.channel,
+        name=body.name,
+        fields=body.fields(),
+        options=body.options,
+        by=p.uid,
+    )
     return (await _views(ms, [bot]))[0]
 
 
-@router.put("/bots/{bot_uuid}/options")
-async def set_options(
-    bot_uuid: UUID, body: OptionsIn, c: SystemDep, ms: MessageDep, session: SessionDep
+@router.put("/bots/{bot_uuid}")
+async def edit_bot(
+    bot_uuid: UUID, body: BotEditIn, _: ManagerDep, ms: MessageDep, session: SessionDep
 ) -> BotOut:
-    """渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。"""
-    bot = await ms.bots(session).set_options(bot_uuid, body.options, system=c.code)
+    """改名称和渠道的可选设置，例如钉钉的 AI 卡片模板；没给的设置清空。"""
+    bot = await ms.bots(session).edit(bot_uuid, name=body.name, options=body.options)
     return (await _views(ms, [bot]))[0]
 
 
 @router.delete("/bots/{bot_uuid}", status_code=204)
-async def delete_bot(bot_uuid: UUID, c: SystemDep, ms: MessageDep, session: SessionDep) -> Response:
-    await ms.bots(session).delete(bot_uuid, system=c.code)
+async def delete_bot(
+    bot_uuid: UUID, _: ManagerDep, ms: MessageDep, session: SessionDep
+) -> Response:
+    await ms.bots(session).delete(bot_uuid)
     return Response(status_code=204)
 
 
@@ -217,9 +251,10 @@ async def list_bots(
     q: Annotated[str, Query(max_length=50)] = "",
     system: str | None = None,
     channel: str | None = None,
+    kind: ChannelKind | None = None,
 ) -> BotPageOut:
     rows, total = await ms.bots(session).page(
-        page=page, size=size, q=q, system=system, channel=channel
+        page=page, size=size, q=q, system=system, channel=channel, kind=kind
     )
     return {"items": await _rows(ms, rows), "total": total}
 
@@ -232,7 +267,8 @@ async def bot_detail(
     last = await ms.outbound(session).last_of(bot_uuid)
     return {
         **(await _rows(ms, [bot]))[0],
-        "fields": _fields(ms, bot.channel),
+        "channel_form": _form(ms.channels.get(bot.channel).spec),
+        "options": bot.options,
         "last_send": {
             "at": iso(last.updated_at),
             "status": SendStatus(last.status),
@@ -244,11 +280,10 @@ async def bot_detail(
 
 
 @router.post("/bots/{bot_uuid}/credential", status_code=204)
-async def manager_replaces_credential(
+async def replace_credential(
     bot_uuid: UUID, body: CredentialIn, _: ManagerDep, ms: MessageDep, session: SessionDep
 ) -> Response:
-    """管理员更换凭据；所属系统自己换用 PUT。"""
-    await ms.bots(session).replace_credential(bot_uuid, body.fields(), system=None)
+    await ms.bots(session).replace_credential(bot_uuid, body.fields())
     return Response(status_code=204)
 
 

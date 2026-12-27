@@ -1188,73 +1188,6 @@ export interface paths {
             };
         };
         put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    agent_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AgentBotIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgentBotsOut"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agents/{agent_id}/bots/{channel}/credential": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    agent_id: string;
-                    channel: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BotCredentialIn"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgentBotsOut"];
-                    };
-                };
-            };
-        };
         post?: never;
         delete?: never;
         options?: never;
@@ -1262,18 +1195,19 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/agents/{agent_id}/bots/{channel}/options": {
+    "/v1/agents/{agent_id}/bots/{channel}/candidates": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        /** @description 渠道的可选设置，例如钉钉的 AI 卡片模板；没给的项清空。 */
-        put: {
+        /** @description 归 Agent 平台的机器人，最多 20 个，其余的按名称搜索；taken 是已被其他智能体使用。 */
+        get: {
             parameters: {
-                query?: never;
+                query?: {
+                    q?: string;
+                };
                 header?: never;
                 path: {
                     agent_id: string;
@@ -1281,11 +1215,7 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["BotOptionsIn"];
-                };
-            };
+            requestBody?: never;
             responses: {
                 /** @description Successful Response */
                 200: {
@@ -1293,11 +1223,12 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AgentBotsOut"];
+                        "application/json": components["schemas"]["BotCandidatesOut"];
                     };
                 };
             };
         };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1313,8 +1244,36 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** @description 选用或更换这个渠道的机器人。机器人在消息服务创建和维护。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                    channel: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AgentBotIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentBotsOut"];
+                    };
+                };
+            };
+        };
         post?: never;
+        /** @description 只解除关联，机器人还在消息服务，可以给别的智能体用。 */
         delete: {
             parameters: {
                 query?: never;
@@ -6451,23 +6410,17 @@ export interface components {
             data: components["schemas"]["AgentBriefOut"][];
         };
         AgentBotIn: {
-            options?: {
-                [key: string]: string;
-            };
-            credential: {
-                [key: string]: string;
-            };
-            channel: string;
+            /** Format: uuid */
+            bot_id: string;
         };
         AgentBotOut: {
+            /** Format: uuid */
+            id: string;
+            name: string | null;
             status: string;
             reason: string | null;
             connected: boolean;
             last_in_at: string | null;
-            created_at: string;
-            options: {
-                [key: string]: string;
-            };
         };
         AgentBotsOut: {
             enabled: boolean;
@@ -6513,9 +6466,6 @@ export interface components {
         AgentChannelOut: {
             code: string;
             name: string;
-            fields: components["schemas"]["BotFieldOut"][];
-            steps: string[];
-            options: components["schemas"]["BotOptionOut"][];
             bot: components["schemas"]["AgentBotOut"] | null;
         };
         AgentCreate: {
@@ -6878,25 +6828,16 @@ export interface components {
             removed: number[];
             revision: string | null;
         };
-        BotCredentialIn: {
-            credential: {
-                [key: string]: string;
-            };
+        BotCandidateOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            connected: boolean;
+            taken: boolean;
         };
-        BotFieldOut: {
-            code: string;
-            label: string;
-            secret: boolean;
-        };
-        BotOptionOut: {
-            code: string;
-            label: string;
-            hint: string;
-        };
-        BotOptionsIn: {
-            options?: {
-                [key: string]: string;
-            };
+        BotCandidatesOut: {
+            items: components["schemas"]["BotCandidateOut"][];
+            total: number;
         };
         /** @description 浏览器所在虚拟屏幕的剪贴板：人在画面里粘贴（写）、复制（读）。 */
         BrowserClipboard: {
@@ -8760,10 +8701,8 @@ export type BackfillSeenIn = components['schemas']['BackfillSeenIn'];
 export type BackfillSeenOut = components['schemas']['BackfillSeenOut'];
 export type BackfillSplit = components['schemas']['BackfillSplit'];
 export type BackfillWritten = components['schemas']['BackfillWritten'];
-export type BotCredentialIn = components['schemas']['BotCredentialIn'];
-export type BotFieldOut = components['schemas']['BotFieldOut'];
-export type BotOptionOut = components['schemas']['BotOptionOut'];
-export type BotOptionsIn = components['schemas']['BotOptionsIn'];
+export type BotCandidateOut = components['schemas']['BotCandidateOut'];
+export type BotCandidatesOut = components['schemas']['BotCandidatesOut'];
 export type BrowserClipboard = components['schemas']['BrowserClipboard'];
 export type BrowserLoginList = components['schemas']['BrowserLoginList'];
 export type BrowserLoginOut = components['schemas']['BrowserLoginOut'];

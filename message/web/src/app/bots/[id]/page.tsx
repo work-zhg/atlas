@@ -6,7 +6,7 @@ import { Alert, App, Button, Card, Descriptions, Skeleton } from "antd";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { BotStatus, CredentialModal, useSwitchBot } from "@/components/bots";
+import { BotStatus, CredentialModal, EditBotDrawer, useDeleteBot, useSwitchBot } from "@/components/bots";
 import { Manager } from "@/components/Manager";
 import { RecordDrawer } from "@/components/RecordDrawer";
 import { api } from "@/lib/api";
@@ -21,7 +21,8 @@ function BotDetail() {
   const { message } = App.useApp();
   const q = useBot(id);
   const switching = useSwitchBot();
-  const [editing, setEditing] = useState(false);
+  const remove = useDeleteBot(() => router.replace("/bots"));
+  const [editing, setEditing] = useState<"info" | "credential" | null>(null);
   const [testing, setTesting] = useState(false);
   const [shown, setShown] = useState<RecordRef | null>(null);
 
@@ -49,7 +50,7 @@ function BotDetail() {
         tags={<BotStatus bot={bot} />}
         extra={
           <>
-            <Button onClick={() => router.push(`/matches?bot=${bot.id}`)}>账号匹配</Button>
+            {bot.kind === "app" && <Button onClick={() => router.push(`/matches?bot=${bot.id}`)}>账号匹配</Button>}
             <Button onClick={() => router.push(`/records?bot=${bot.id}`)}>消息记录</Button>
             {bot.status === "ready" && (
               <Button type="primary" loading={testing} onClick={() => void test()}>
@@ -63,8 +64,10 @@ function BotDetail() {
             )}
             <RowActions
               items={[
-                { key: "credential", label: "更换凭据", onClick: () => setEditing(true) },
+                { key: "edit", label: "编辑", onClick: () => setEditing("info") },
+                { key: "credential", label: "更换凭据", onClick: () => setEditing("credential") },
                 bot.status !== "disabled" && switching.item(bot),
+                { key: "delete", label: "删除", danger: true, onClick: () => remove(bot) },
               ]}
             />
           </>
@@ -77,7 +80,7 @@ function BotDetail() {
           style={{ marginBottom: 16 }}
           message={bot.reason ?? "凭据已失效"}
           action={
-            <Button size="small" onClick={() => setEditing(true)}>
+            <Button size="small" onClick={() => setEditing("credential")}>
               更换凭据
             </Button>
           }
@@ -91,7 +94,7 @@ function BotDetail() {
             { key: "channel", label: "渠道", children: bot.channel_name },
             { key: "by", label: "创建人", children: bot.created_by },
             { key: "at", label: "创建时间", children: when(bot.created_at) },
-            { key: "in", label: "最近收到消息", children: when(bot.last_in_at) },
+            ...(bot.kind === "app" ? [{ key: "in", label: "最近收到消息", children: when(bot.last_in_at) }] : []),
             {
               key: "out",
               label: "最近发送消息",
@@ -100,7 +103,8 @@ function BotDetail() {
           ]}
         />
       </Card>
-      {editing && <CredentialModal bot={bot} onClose={() => setEditing(false)} />}
+      {editing === "info" && <EditBotDrawer bot={bot} onClose={() => setEditing(null)} />}
+      {editing === "credential" && <CredentialModal bot={bot} onClose={() => setEditing(null)} />}
       <RecordDrawer at={shown} onClose={() => setShown(null)} />
     </>
   );

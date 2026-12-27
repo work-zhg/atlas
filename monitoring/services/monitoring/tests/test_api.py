@@ -47,9 +47,8 @@ async def test_signature_is_required(ops: Ops) -> None:
 
 
 async def test_life_of_a_config(ops: Ops, world: World) -> None:
-    bot = "https://open.feishu.cn/open-apis/bot/v2/hook/demo_abcd"
-    channel = await ops("POST", "/channels", {"name": "财务群", "kind": "bot", "url": bot})
-    assert bot not in json.dumps(await ops("GET", "/channels"))
+    bot = str(world.message.create("group"))
+    channel = await ops("POST", "/channels", {"name": "财务群", "kind": "bot", "bot_uuid": bot})
     body = definition(routes=[route(channel["channel_uuid"])]).model_dump(mode="json")
     uuid = (await ops("POST", "/configs", body))["config_uuid"]
     preview = await ops("POST", "/preview", {"definition": body})

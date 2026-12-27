@@ -65,8 +65,6 @@ class MonitoringSettings(ServiceSettings):
 
     #: 调 KMS 时的调用方编码
     kms_caller: str = code_default("monitoring")
-    #: 群机器人的地址（deploy/local/kms-keys.json 建）
-    kms_key: str = code_default("monitoring.bot-url")
     #: 规则文件在 ConfigMap 里叫什么
     rules_file: str = code_default("business.yaml")
 

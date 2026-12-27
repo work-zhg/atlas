@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -184,12 +184,22 @@ LI, WANG, GONE = (f"00000000-0000-0000-0000-0000000d000{n}" for n in (1, 2, 3))
 class FakeMessage:
     def __init__(self) -> None:
         self.bots: dict[str, dict[str, Any]] = {}
-        self.credentials: list[dict[str, str]] = []
         self.notices: dict[str, dict[str, Any]] = {}
         self.outcomes: dict[str, tuple[str, str | None]] = {}
         self.unfinished = 0
-        self.refuse: tuple[int, str] | None = None
         self.down = False
+
+    def create(self, kind: str = "app", name: str = "告警助手") -> UUID:
+        bot = uuid4()
+        self.bots[str(bot)] = {
+            "id": str(bot),
+            "name": name,
+            "kind": kind,
+            "channel_name": "钉钉" if kind == "app" else "钉钉群机器人",
+            "status": "ready",
+            "reason": None,
+        }
+        return bot
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -198,28 +208,18 @@ class FakeMessage:
         assert request.headers["x-tenant-id"] == COMPANY
         body = json.loads(request.content) if request.content else {}
         path = request.url.path.removeprefix("/v1")
-        if self.refuse and path != "/channels":
-            status, message = self.refuse
-            return httpx.Response(status, json={"code": "X", "message": message})
         match request.method, path:
-            case "GET", "/channels":
-                fields = [{"code": "client_secret", "label": "Client Secret", "secret": True}]
-                ding = {"code": "dingtalk", "name": "钉钉", "fields": fields, "steps": ["建应用"]}
-                return httpx.Response(200, json=[ding])
-            case "POST", "/bots":
-                bot = {"id": body["id"], "status": "ready", "reason": None}
-                self.bots[body["id"]] = bot
-                self.credentials.append(body["credential"])
-                return httpx.Response(201, json=bot)
+            case "GET", "/bots/selectable":
+                query = request.url.params
+                rows = [
+                    b
+                    for b in self.bots.values()
+                    if b["kind"] == query["kind"] and query["q"] in b["name"]
+                ]
+                return httpx.Response(200, json={"items": rows, "total": len(rows)})
             case "POST", "/bots/batch":
                 found = [self.bots[i] for i in body["ids"] if i in self.bots]
                 return httpx.Response(200, json=found)
-            case "PUT", _:
-                self.credentials.append(body["credential"])
-                return httpx.Response(200, json=self.bots[path.split("/")[2]])
-            case "DELETE", _:
-                gone = self.bots.pop(path.split("/")[2], None)
-                return httpx.Response(204 if gone else 404, json=None if gone else {"code": "X"})
             case "POST", "/notices":
                 for n in body["notices"]:
                     self.notices.setdefault(n["id"], n)
@@ -228,7 +228,11 @@ class FakeMessage:
                 self.unfinished -= 1
                 wait = self.unfinished >= 0
                 out = [
-                    {"id": i, "people": [self._person(u, wait) for u in self.notices[i]["to"]]}
+                    {
+                        **self._person("", wait),
+                        "id": i,
+                        "people": [self._person(u, wait) for u in self.notices[i]["to"]],
+                    }
                     for i in body["ids"]
                 ]
                 return httpx.Response(200, json=out)
@@ -292,7 +296,6 @@ class World:
             store=files,
             sender=sender,
             messengers=MessengerService(
-                sessions,
                 settings,
                 message_transport=httpx.MockTransport(message),
                 uc_transport=httpx.MockTransport(usercenter),
@@ -305,8 +308,9 @@ class World:
     async def channel(self, name: str = "财务群") -> UUID:
         from atlas_monitoring.notify import ChannelIn, ChannelKind
 
-        url = f"https://open.feishu.cn/open-apis/bot/v2/hook/demo_{name}"
-        return (await self.m.channels.create(ChannelIn(name, ChannelKind.BOT, url))).channel_uuid
+        bot = self.message.create("group", name)
+        data = ChannelIn(name, ChannelKind.BOT, bot_uuid=bot)
+        return (await self.m.channels.create(data)).channel_uuid
 
     async def publish(self, definition: Definition, *, settle: bool = True) -> UUID:
         config = await self.m.configs.create(definition, "小李")

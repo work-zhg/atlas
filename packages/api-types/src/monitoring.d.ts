@@ -1074,17 +1074,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ops/v1/monitoring/messengers": {
+    "/ops/v1/monitoring/channels/bots": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description 各个渠道里用来给个人发通知的机器人；open=false 是没有接入消息服务。 */
+        /**
+         * @description 消息服务里分给监控告警的机器人，最多 20 个，其余的按名称搜索。
+         *
+         *     kind=bot 是群机器人，person 是能按人发的机器人；open=false 是没有接入消息服务。
+         */
         get: {
             parameters: {
-                query?: never;
+                query: {
+                    kind: components["schemas"]["ChannelKind"];
+                    q?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -1097,7 +1104,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MessengersOut"];
+                        "application/json": components["schemas"]["BotsOut"];
                     };
                 };
             };
@@ -1105,65 +1112,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/ops/v1/monitoring/messengers/{channel}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** @description 添加这个渠道的机器人，已经有的更换凭据。凭据只交给消息服务，本服务不存。 */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    channel: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["MessengerBody"];
-                };
-            };
-            responses: {
-                /** @description Successful Response */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    channel: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
         options?: never;
         head?: never;
         patch?: never;
@@ -1304,14 +1252,32 @@ export interface components {
          * @enum {string}
          */
         BotFormat: "feishu" | "dingtalk" | "wecom";
+        BotOut: {
+            /** Format: uuid */
+            uuid: string;
+            name: string;
+            channel_name: string;
+        };
+        BotsOut: {
+            open: boolean;
+            data: components["schemas"]["BotOut"][];
+            total: number;
+        };
         Cell: string | number | null;
         ChannelBody: {
             name: string;
             kind: components["schemas"]["ChannelKind"];
-            url?: string | null;
             addresses?: string[];
-            platform?: string | null;
+            bot_uuid?: string | null;
             people?: string[];
+        };
+        ChannelBotOut: {
+            /** Format: uuid */
+            uuid: string;
+            status: string;
+            name: string | null;
+            channel_name: string | null;
+            reason: string | null;
         };
         /** @enum {string} */
         ChannelKind: "bot" | "mail" | "person";
@@ -1323,7 +1289,7 @@ export interface components {
             bot_format: components["schemas"]["BotFormat"] | null;
             url_hint: string;
             addresses: string[];
-            platform: string | null;
+            bot: components["schemas"]["ChannelBotOut"] | null;
             people: components["schemas"]["PersonOut"][];
             fixed: boolean;
             last_sent_at: string | null;
@@ -1333,8 +1299,9 @@ export interface components {
         ChannelTestOut: {
             error: string | null;
         };
+        Channels: components["schemas"]["ChannelOut"][];
         ChannelsOut: {
-            data: components["schemas"]["ChannelOut"][];
+            data: components["schemas"]["Channels"];
             total: number;
         };
         CheckIn: {
@@ -1528,29 +1495,6 @@ export interface components {
             data: components["schemas"]["MessageOut"][];
             total: number;
         };
-        MessengerBody: {
-            credential: {
-                [key: string]: string;
-            };
-        };
-        MessengerField: {
-            code: string;
-            label: string;
-            secret: boolean;
-        };
-        MessengerOut: {
-            channel: string;
-            channel_name: string;
-            fields: components["schemas"]["MessengerField"][];
-            steps: string[];
-            added: boolean;
-            status: string | null;
-            reason: string | null;
-        };
-        MessengersOut: {
-            open: boolean;
-            data: components["schemas"]["MessengerOut"][];
-        };
         PeopleOut: {
             data: components["schemas"]["FoundPersonOut"][];
         };
@@ -1715,11 +1659,15 @@ export type AlertsOut = components['schemas']['AlertsOut'];
 export type BaseRuleOut = components['schemas']['BaseRuleOut'];
 export type BaseRulesOut = components['schemas']['BaseRulesOut'];
 export type BotFormat = components['schemas']['BotFormat'];
+export type BotOut = components['schemas']['BotOut'];
+export type BotsOut = components['schemas']['BotsOut'];
 export type Cell = components['schemas']['Cell'];
 export type ChannelBody = components['schemas']['ChannelBody'];
+export type ChannelBotOut = components['schemas']['ChannelBotOut'];
 export type ChannelKind = components['schemas']['ChannelKind'];
 export type ChannelOut = components['schemas']['ChannelOut'];
 export type ChannelTestOut = components['schemas']['ChannelTestOut'];
+export type Channels = components['schemas']['Channels'];
 export type ChannelsOut = components['schemas']['ChannelsOut'];
 export type CheckIn = components['schemas']['CheckIn'];
 export type CheckOut = components['schemas']['CheckOut'];
@@ -1745,10 +1693,6 @@ export type Level = components['schemas']['Level'];
 export type MessageOut = components['schemas']['MessageOut'];
 export type MessageStatus = components['schemas']['MessageStatus'];
 export type MessagesOut = components['schemas']['MessagesOut'];
-export type MessengerBody = components['schemas']['MessengerBody'];
-export type MessengerField = components['schemas']['MessengerField'];
-export type MessengerOut = components['schemas']['MessengerOut'];
-export type MessengersOut = components['schemas']['MessengersOut'];
 export type PeopleOut = components['schemas']['PeopleOut'];
 export type PersonOut = components['schemas']['PersonOut'];
 export type PreviewColumn = components['schemas']['PreviewColumn'];

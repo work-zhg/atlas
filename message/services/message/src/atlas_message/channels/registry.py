@@ -4,7 +4,7 @@ from collections.abc import Iterable
 
 from ..errors import Invalid
 from .base import ChannelAdapter
-from .spec import ChannelSpec
+from .spec import ChannelKind, ChannelSpec
 
 __all__ = ["ChannelRegistry"]
 
@@ -19,8 +19,11 @@ class ChannelRegistry:
             raise Invalid("CHANNEL_UNKNOWN", f"没有「{code}」这个渠道")
         return adapter
 
-    def specs(self) -> list[ChannelSpec]:
-        return [a.spec for a in self._adapters.values()]
+    def specs(self, kind: ChannelKind | None = None) -> list[ChannelSpec]:
+        return [a.spec for a in self._adapters.values() if kind in (None, a.spec.kind)]
+
+    def codes(self, kind: ChannelKind) -> list[str]:
+        return [s.code for s in self.specs(kind)]
 
     async def aclose(self) -> None:
         for adapter in self._adapters.values():

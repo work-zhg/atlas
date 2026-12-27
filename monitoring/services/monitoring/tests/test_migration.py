@@ -9,7 +9,7 @@ from atlas_monitoring.db.models import Base
 def test_tables_match_the_models() -> None:
     first, *later = (
         importlib.import_module(f"atlas_monitoring.migrations.versions.{name}")
-        for name in ("a0001_initial", "a0002_delivery_message", "a0003_people")
+        for name in ("a0001_initial", "a0002_delivery_message", "a0003_people", "a0004_channel_bot")
     )
     built = mock_alembic.run(first).metadata
     for step in later:
