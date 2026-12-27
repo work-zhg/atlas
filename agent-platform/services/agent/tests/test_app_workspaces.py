@@ -358,10 +358,8 @@ async def test_release_several_spaces_at_once(app: Any, oss: Any, fake_user_cent
                     f"/v1/app-workspaces/{space}/files", params={"path": "a.md"}, content=b"x"
                 )
                 assert put.status_code == 201, put.text
-        released = await tf.delete(
-            f"/v1/app-workspaces/{mine[0]}", headers={"X-Tenant-Id": TEST_TENANT}
-        )
-        assert released.status_code == 204
+        tf.headers["X-Tenant-Id"] = TEST_TENANT
+        assert (await tf.delete(f"/v1/app-workspaces/{mine[0]}")).status_code == 204
         ids = {"space_uuids": [*mine, foreign, str(uuid4())]}
         assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
         assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
