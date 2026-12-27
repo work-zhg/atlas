@@ -264,7 +264,7 @@ make arch          # 依赖方向（import-linter）
 make hooks         # 提交前自动查格式和密钥（每个克隆跑一次就行）
 make types         # 类型检查（mypy）
 make api-types     # 改了接口以后重新生成前端用的类型（结果要提交；api-types-check 只查不改）
-make test COV=--cov && make coverage   # 测试覆盖率：同样不许变低
+make test COV=--cov   # 测试覆盖率：同样不许变低
 make web-check     # 前端类型检查
 make smoke         # 部署后的冒烟（会真实调用模型）
 make regress       # Agent 评测 L1 回归，和基线比较
@@ -282,7 +282,7 @@ uv run pytest usercenter/services/usercenter/tests     # 各服务的测试各�
 假的数据库按 SQLAlchemy 的语句结构算结果，不执行 SQL：并发锁、排序规则、视图、迁移里的 SQL 对不对，单元测试看不出来。
 迁移另有检查：`make migrations-check` 在真的 PostgreSQL 上把每个服务从空库迁移到最新，建出来的表要和代码里的模型一样（CI 也跑）。
 
-> 几个目录不要放进同一条 `pytest`：各服务的 `conftest.py` 同名，会互相顶掉。跑全部用 `make test`，它一个目录一个进程。
+> 几个目录不要放进同一条 `pytest`：各服务的 `conftest.py` 同名，会互相顶掉。跑全部用 `make test`，它一个目录一个进程、几个同时跑。
 
 ---
 

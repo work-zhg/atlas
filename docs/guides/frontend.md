@@ -56,7 +56,7 @@ const q = useThings(paging.page, filter);     // 筛选、翻页都在服务端
 ## 请求
 
 - 应用的 `src/lib/api.ts`（Agent 平台是 `src/lib/http.ts`）只说自己的接口在哪：`typedHttp<paths, "/v1">(webClient("/report/v1"))`。登录过期、续期重发、CSRF 头、错误格式都在 `@atlas/web-core`，不自己再写，也不在页面里直接 `fetch`。
-- **接口的形状不手写**：`paths` 和各种 `…Out` 从 `@atlas/api-types/<服务>` 来，后端改了跑 `make api-types`，对不上的地方编译时就报错。页面上想用别的名字，在 `src/lib/types.ts` 里 `export type { BoardOut as Board }`。
+- **接口的形状不手写**：`paths` 和各种 `…Out` 从 `@atlas/api-types/<服务>` 来，后端改了跑 `make api-types`，对不上的地方编译时就报错。页面上想用别的名字，在 `src/lib/types.ts` 里 `export type { BoardOut as Board }`。只能用 `import type`、`export type`：构建站点时没有这个包，也不查类型，类型由 CI 的 `pnpm -r typecheck` 查。
 - 请求的路径直接写在调用处（`api.get(`/boards/${id}`)`），不先拼进变量：编译器按路径认是哪个接口。
 - 接口里说不清的内容（后端原样存的 JSON）在 `types.ts` 收窄一次，页面里不到处断言。
 - 上限、选项、状态名称由后端给，不在前端再写一份。

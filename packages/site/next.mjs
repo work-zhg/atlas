@@ -13,6 +13,7 @@ export function siteConfig({ packages = [], proxy = {} } = {}) {
     const developing = phase === PHASE_DEVELOPMENT_SERVER;
     return {
       reactStrictMode: true,
+      typescript: { ignoreBuildErrors: true },
       basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined,
       outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
       transpilePackages: [

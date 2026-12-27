@@ -48,6 +48,7 @@ SOURCE = "https://github.com/work-zhg/atlas"
 BASE = "python"
 PAGES = "pages"
 SITES_GO_HERE = "#SITES"
+ONLY_TYPES = "packages/api-types"
 _NOT_IN_SITE = re.compile(r"(^|/)(README\.md|\.env\.local\.example|scripts/.*|.*\.test\.tsx?)$")
 
 
@@ -103,6 +104,14 @@ class PythonLock:
 
     def directory(self, name: str) -> Path:
         return Path(self._packages[name][0]["source"]["editable"])
+
+    @property
+    def ours(self) -> dict[str, Path]:
+        return {
+            name: self.directory(name)
+            for name, [first, *_] in self._packages.items()
+            if "editable" in first["source"]
+        }
 
     def closure(self, name: str) -> tuple[frozenset[str], frozenset[str]]:
         third_party: set[str] = set()
@@ -242,7 +251,7 @@ class Images:
             for at, path in self._under(directory):
                 if at == "package.json":
                     files[f"manifests/{directory}/{at}"] = path
-                if not _NOT_IN_SITE.search(at):
+                if directory != ONLY_TYPES and not _NOT_IN_SITE.search(at):
                     files[f"src/{directory}/{at}"] = path
         env = "".join(f"{k}={v}\n" for k, v in spec["env"].items())
         packages = third_party | {f"settings {self._node.settings}"}

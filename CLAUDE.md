@@ -65,7 +65,7 @@
 ```bash
 make sync                      # 装 Python 依赖；前端用 make web-install
 uv run pytest <一个测试目录>     # 一次只跑一个目录：各服务的 conftest.py 同名，放一起会互相顶掉
-make test                      # 全部测试，一个目录一个进程
+make test                      # 全部测试，一个目录一个进程、几个同时跑；只跑受影响的：make test SINCE=origin/main
 make lint arch conventions     # 格式、依赖方向、项目约定
 make types                     # 类型检查，不许有错误
 make api-types                 # 改了接口以后重新生成前端用的类型，和代码一起提交

@@ -17,7 +17,7 @@ types:   ; uv run mypy
 # api-types-check 查生成的过期没有、有没有接口没写明返回什么
 api-types:       ; uv run python scripts/api_types.py write
 api-types-check: ; uv run python scripts/api_types.py check
-# 测试覆盖率：不许比 scripts/ratchet.json 里记的低（要先 make test COV=--cov）
+# 测试覆盖率：不许比 scripts/ratchet.json 里记的低（要先 make test COV=--cov，它自己也会比一遍）
 coverage: ; uv run python scripts/ratchet.py check
 # 密钥扫描，查全部历史（brew install gitleaks）；误报的处理见 .gitleaksignore 开头
 secrets: ; gitleaks git --redact --no-banner --verbose .
@@ -37,8 +37,9 @@ alerts-check: ; scripts/check_alerts.sh
 # 配置文件：config 按代码重新生成模板；config-check 查模板有没有过期、部署用的配置写对没有
 config:      ; uv run python scripts/config_files.py write
 config-check: ; uv run python scripts/config_files.py check
-# 按目录逐个跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）。都是单元测试，不用起数据库、Redis
-test:    ; scripts/test-all.sh $(COV)
+# 一个目录一个进程、几个同时跑（各服务的 conftest / 同名测试文件在一个进程里会互相顶掉）。都是单元测试，不用起数据库、Redis。
+# 只跑受改动影响的：make test SINCE=origin/main
+test:    ; uv run python scripts/run_tests.py $(COV) $(if $(SINCE),--since $(SINCE))
 # 应用配置库（atlas_appconfig）的表跟在 Atlas 自己的迁移后面，版本表单独一张
 migrate: ; uv run python -m atlas_agent migrate
 serve:   ; uv run watchfiles "python -m atlas_agent serve" agent-platform/services/agent/src agent-platform/libs infra-platform/libs

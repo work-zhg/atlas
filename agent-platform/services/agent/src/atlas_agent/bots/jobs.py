@@ -12,7 +12,9 @@ from atlas_tenancy import SystemReason, TenantScope
 from sqlalchemy import and_, delete, or_, select
 
 from ..db.models import BotConversation, BotInbox
-from .conversation import BotConversations
+from ..stream.relay import EventRelay
+from .conversation import Again, BotConversations
+from .news import RunNews
 
 __all__ = ["BotConversationsJob", "BotInboxCleanupJob"]
 
@@ -27,18 +29,34 @@ class BotConversationsJob(Job):
     type = "agent.bot_conversations"
     description = "机器人会话"
 
-    def __init__(self, sessions: Sessions, conversations: BotConversations) -> None:
+    def __init__(
+        self, sessions: Sessions, conversations: BotConversations, relay: EventRelay
+    ) -> None:
         self._sessions = sessions
         self._conversations = conversations
+        self._news = RunNews(relay, self.wake)
 
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         while claimed := await self._claim():
             # 逐个：各是不同企业、不同会话，各开各的事务；一批最多 20 个
             await asyncio.gather(*(self._one(key, tenant) for key, tenant in claimed))
 
-    async def _claim(self) -> list[tuple[UUID, UUID]]:
+    async def wake(self, conversation_uuid: UUID) -> None:
+        early = True
+        while claimed := await self._claim(conversation_uuid, early=early):
+            early = False
+            await self._one(*claimed[0])
+
+    async def stop(self) -> None:
+        await self._news.stop()
+
+    async def _claim(
+        self, only: UUID | None = None, *, early: bool = False
+    ) -> list[tuple[UUID, UUID]]:
         now = utcnow()
         c = BotConversation
+        due = c.next_at.is_not(None) if early else c.next_at <= now
+        among = () if only is None else (c.conversation_uuid == only,)
         with TenantScope.system(SystemReason.SWEEP):
             async with self._sessions() as session:
                 rows = list(
@@ -46,9 +64,10 @@ class BotConversationsJob(Job):
                         select(c)
                         .where(
                             or_(
-                                and_(c.next_at <= now, c.lease_until.is_(None)),
+                                and_(due, c.lease_until.is_(None)),
                                 c.lease_until < now,
-                            )
+                            ),
+                            *among,
                         )
                         .order_by(c.id)
                         .limit(_BATCH)
@@ -68,11 +87,15 @@ class BotConversationsJob(Job):
             except Exception:
                 logger.exception("机器人会话 %s 这一步没走成，稍后再来", key)
                 try:
-                    again = await self._conversations.failed(key)
+                    again = Again(await self._conversations.failed(key))
                 except Exception:
                     logger.exception("机器人会话 %s 记不下出错", key)
-                    again = 60.0
-            await self._give_back(key, again)
+                    again = Again(60.0)
+            await self._give_back(key, None if again is None else again.after_s)
+        if again is not None and again.expected is not None:
+            self._news.expect(key, again.expected, within_s=again.after_s)
+        else:
+            self._news.forget(key)
 
     async def _give_back(self, key: UUID, again: float | None) -> None:
         async with self._sessions() as session:

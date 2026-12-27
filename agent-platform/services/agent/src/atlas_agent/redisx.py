@@ -10,6 +10,8 @@ from atlas_redis import FreshLogin, RedisClient, RedisConfig, RedisRuntime, Scri
 
 from .settings import Settings, get_settings
 
+BOT_NEWS_CONNECTIONS = 64
+
 _CONNECTION: dict[str, Any] = {
     "decode_responses": True,
     "socket_timeout": None,
@@ -38,7 +40,9 @@ class RedisComponent:
                         service="agent",
                         login=settings.redis_login,
                         command_max_connections=settings.redis_max_connections,
-                        blocking_max_connections=settings.sse_max_connections + 16,
+                        blocking_max_connections=settings.sse_max_connections
+                        + BOT_NEWS_CONNECTIONS
+                        + 16,
                         pool_wait_timeout_s=settings.redis_pool_timeout_s,
                     )
                 )
