@@ -5,6 +5,11 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      all_tests:
+        description: 单元测试全部跑一遍，不只跑受影响的
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,12 +110,38 @@ jobs:
       - name: Alerts
         run: scripts/check_alerts.sh
 
-      # ★ 按目录逐个跑：各服务的 conftest 和同名测试文件在一个进程里会互相顶掉
-      - name: Test
-        run: scripts/test-all.sh --cov
+  # 只跑受影响的：和 main 上最近一次通过的 CI 比，改了什么、哪些测试用到它（scripts/run_tests.py）。
+  # 上一次通过，说明没改的那些测过了；找不到上一次、或者改了公共的东西，就全部都跑。
+  # ★ 几个目录同时跑，一个目录一个进程：各服务的 conftest 和同名测试文件在一个进程里会互相顶掉
+  test:
+    runs-on: ubuntu-latest
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 要和上一次通过的提交比
 
-      - name: Coverage (only better)
-        run: uv run python scripts/ratchet.py check
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync (locked)
+        run: uv sync --all-packages --locked
+
+      - name: Last commit that passed
+        id: passed
+        if: ${{ !inputs.all_tests }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1
+        run: echo "commit=$(gh api "$RUNS" --jq '.workflow_runs[0].head_sha // empty')" >> "$GITHUB_OUTPUT"
+
+      # 覆盖率只许变好；只跑一部分时，只比测试都跑到了的包
+      - name: Test
+        env:
+          PASSED: ${{ steps.passed.outputs.commit }}
+        run: uv run python scripts/run_tests.py --cov --since "$PASSED"
 
   web:
     runs-on: ubuntu-latest
@@ -148,7 +179,7 @@ jobs:
 
   # 都过了、又是 main，才构建镜像；内容没变的不重新构建
   images:
-    needs: [check, web]
+    needs: [check, test, web]
     if: github.ref == 'refs/heads/main'
     permissions: {contents: read, packages: write, id-token: write}
     uses: ./.github/workflows/images.yml
