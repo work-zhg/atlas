@@ -21,6 +21,10 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_coderepo"
 
 # cors_origins: []
 
+# 平台自己的网段（集群 Pod / Service 网段、节点地址）：代码托管实例的地址落在里面一律拒绝。
+# 部署时注入（deploy/local/apply.sh 从集群探测）；系统参数 host.allowed_networks 可开例外
+# platform_networks: []
+
 # ── 机密：集群里由 K8s Secret 挂成文件，不写进配置文件；本机可以写在这里 ──
 
 # 连库的账号和口令。集群里由账号管理（atlas_accounts）写进 Secret、挂成文件，每次新建连接时

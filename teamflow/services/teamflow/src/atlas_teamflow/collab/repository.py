@@ -36,6 +36,7 @@ class SessionRepository:
             select(NodeSession)
             .where(NodeSession.node_uuid == node_uuid)
             .with_for_update(skip_locked=skip_locked)
+            .execution_options(populate_existing=True)
         )
 
     async def pending_sessions(self) -> list[tuple[UUID, UUID]]:

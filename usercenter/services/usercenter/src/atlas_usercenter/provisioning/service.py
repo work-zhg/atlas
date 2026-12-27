@@ -5,11 +5,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..catalog.enablement import AppEnablement
 from ..catalog.sync import sync_builtin
-from ..common import require_text
+from ..common import require_text, violated
 from ..db.models import App, Tenant, User
 from ..errors import Conflict, NotFound
 from ..kernel.audit import Actor, record
@@ -68,7 +69,12 @@ class TenantProvisioning:
             expires_at=spec.expires_at,
         )
         self.session.add(t)
-        await self.session.flush()
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            if violated(exc, "uc_tenant_code"):
+                raise Conflict("TENANT_CODE_EXISTS", "企业代码已存在") from exc
+            raise
         record(self.session, self.actor, "tenant.create", "tenant", t.uuid, t.name, code=code)
         admin, temp = await self.first_admin.create(
             t, spec.admin, root_name=t.name, tenant_created=True

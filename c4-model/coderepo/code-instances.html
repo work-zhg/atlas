@@ -302,7 +302,7 @@
       "kind": "class",
       "name": "HostFactory",
       "stereotype": "工厂",
-      "responsibility": "按类型选适配器，凭据经 KMS 客户端解开（客户端库缓存 5 分钟）；适配器遇到 401、403 回调 report_health。",
+      "responsibility": "按类型选适配器，凭据经 KMS 客户端解开（客户端库缓存 5 分钟）；适配器遇到 401、403 回调 report_health。实例地址是用户填的：连接前核对解析出的 IP，落在平台自己的网段、本机或链路本地就拒绝（ADDRESS_BLOCKED），例外写在系统参数 host.allowed_networks。",
       "at": [
         -2.3,
         1.2

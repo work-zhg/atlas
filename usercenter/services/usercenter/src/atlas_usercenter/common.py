@@ -6,6 +6,7 @@ from typing import Any, TypedDict
 
 from atlas_base import utcnow
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import Credential, User
@@ -22,6 +23,7 @@ __all__ = [
     "advisory_lock",
     "person_status",
     "require_text",
+    "violated",
 ]
 
 ACCOUNT_RE = re.compile(r"^[a-z0-9._]{3,32}$")
@@ -76,6 +78,10 @@ def person_status(user: User, cred: Credential | None) -> PersonStatus:
     if user.activated_at is None and not user.is_digital:
         return PersonStatus.PENDING
     return PersonStatus.ACTIVE
+
+
+def violated(exc: IntegrityError, constraint: str) -> bool:
+    return constraint in str(exc.orig)
 
 
 async def advisory_lock(session: AsyncSession, key: str) -> None:

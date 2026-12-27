@@ -6,12 +6,14 @@ from uuid import uuid4
 import pytest
 from atlas_usercenter.db.models import Base, Grant, Role, Tenant, TenantOwned, User
 from atlas_usercenter.db.session import get_sessionmaker
+from atlas_usercenter.directory.persons import PersonService
 from atlas_usercenter.kernel.tenancy import (
     MissingTenant,
     catalog_scope,
     platform_scope,
     tenant_scope,
 )
+from atlas_usercenter.provisioning import service as provisioning
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from uc_testkit import (
@@ -457,3 +459,36 @@ async def test_data_types_only_from_opened_apps() -> None:
     assert all(d["code"] != "Team" for d in (await dflt.get("/api/v1/data-types")).json())
     for c in (ops, dflt, acme):
         await c.close()
+
+
+async def test_creates_that_race_past_the_check_are_conflicts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ops = OpsClient()
+    _tid, acme = await make_tenant(ops, "acme")
+    root = await root_id(acme)
+
+    async def not_seen(*_args: object, **_kw: object) -> None:
+        return None
+
+    monkeypatch.setattr(PersonService, "_check_unique", not_seen)
+    body = {"name": "一", "account": "one", "email": "one@acme.com", "dept_id": root}
+    assert (await acme.post("/api/v1/users", body)).status_code == 201
+    r = await acme.post("/api/v1/users", {**body, "email": "other@acme.com"})
+    assert (r.status_code, r.json()["code"]) == (409, "ACCOUNT_EXISTS")
+    r = await acme.post("/api/v1/users", {**body, "account": "two"})
+    assert (r.status_code, r.json()["code"]) == (409, "EMAIL_EXISTS")
+
+    monkeypatch.setattr(provisioning, "find_by_code", not_seen)
+    r = await ops.post(
+        "/ops/v1/tenants",
+        {
+            "uuid": str(uuid4()),
+            "code": "acme",
+            "name": "重名",
+            "admin": {"account": "boss", "name": "老板", "email": "boss@acme.com"},
+        },
+    )
+    assert (r.status_code, r.json()["code"]) == (409, "TENANT_CODE_EXISTS")
+    await ops.close()
+    await acme.close()

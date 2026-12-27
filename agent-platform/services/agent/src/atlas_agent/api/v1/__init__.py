@@ -42,6 +42,7 @@ router.include_router(tenant_settings.TenantSettingsRoutes, dependencies=_authed
 router.include_router(credentials.router, dependencies=_authed)
 router.include_router(workspace.router, dependencies=_authed)
 router.include_router(app_workspaces.router, dependencies=_authed)
+router.include_router(app_workspaces.unattended_router)
 router.include_router(devices.router, dependencies=_authed)
 router.include_router(browser.router, dependencies=_authed)
 router.include_router(browser.ws_router)

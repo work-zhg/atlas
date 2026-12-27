@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
+from atlas_netguard import AddressBlocked, AddressUnresolvable
 
 from ...errors import Conflict, InstanceFailed, Invalid, NotFound, NotSupported
 from ..host import InviteState
@@ -72,7 +73,15 @@ class HttpHost:
                     **(headers or {}),
                 },
             )
-        except httpx.HTTPError as exc:
+        except AddressBlocked as exc:
+            logger.warning("%s 的地址不许连：%s", title, exc)
+            await self._report(Health.UNREACHABLE, "地址在平台内部网络里，不能连接")
+            raise Invalid(
+                "ADDRESS_BLOCKED",
+                "这个地址在平台内部网络里，不能连接。确实要接入的，请平台运维把它加进"
+                "系统参数 host.allowed_networks",
+            ) from exc
+        except (httpx.HTTPError, AddressUnresolvable) as exc:
             reason = f"{type(exc).__name__}：{exc}"[:300]
             await self._report(Health.UNREACHABLE, reason)
             raise InstanceFailed("INSTANCE_UNREACHABLE", f"{title} 连不上：{reason}") from exc

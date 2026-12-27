@@ -8,9 +8,18 @@ from uuid import UUID
 
 from atlas_base import utcnow
 from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..common import ACCOUNT_RE, EMAIL_RE, PHONE_RE, Page, require_text
+from ..common import (
+    ACCOUNT_RE,
+    EMAIL_RE,
+    PHONE_RE,
+    Page,
+    advisory_lock,
+    require_text,
+    violated,
+)
 from ..db.models import Credential, Dept, User
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, mask_email, mask_phone, record
@@ -163,13 +172,23 @@ class PersonService:
         self, *, account: str | None = None, email: str | None = None, exclude: UUID | None = None
     ) -> None:
         if account and await self.session.scalar(select(User.uuid).where(User.account == account)):
-            raise Conflict("ACCOUNT_EXISTS", "账号已存在")
+            raise _account_taken()
         if email:
             stmt = select(User.uuid).where(User.email == email)
             if exclude:
                 stmt = stmt.where(User.uuid != exclude)
             if await self.session.scalar(stmt):
-                raise Conflict("EMAIL_EXISTS", "邮箱已被其他用户使用")
+                raise _email_taken()
+
+    async def _save(self) -> None:
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            if violated(exc, "uq_uc_user_account"):
+                raise _account_taken() from exc
+            if violated(exc, "uq_uc_user_email"):
+                raise _email_taken() from exc
+            raise
 
     async def _check_dept(self, dept_uuid: UUID) -> Dept:
         dept = (
@@ -186,6 +205,7 @@ class PersonService:
         quota = (await get_tenant(self.session, tid)).max_users
         if quota is None:
             return
+        await advisory_lock(self.session, f"uc_quota:{tid}")
         active = await self.session.scalar(
             select(func.count())
             .select_from(User)
@@ -216,7 +236,7 @@ class PersonService:
             updated_by=self.actor.user_uuid,
         )
         self.session.add(user)
-        await self.session.flush()
+        await self._save()
         await self.guard.check_account(user.uuid)
         record(
             self.session,
@@ -254,6 +274,7 @@ class PersonService:
                     old, new = mask_phone(old), mask_phone(new)
                 changes[key] = [old, new]
                 setattr(user, key, clean[key])
+        await self._save()
         if dept_changed:
             async with self.guard.protect():
                 user.dept_uuid = clean["dept_uuid"]
@@ -335,6 +356,7 @@ class PersonService:
                 mask = mask_email if key == "email" else mask_phone
                 changes[key] = [mask(getattr(user, key)), mask(val)]
                 setattr(user, key, val)
+        await self._save()
         if changes:
             user.version += 1
             record(
@@ -348,3 +370,11 @@ class PersonService:
             )
         await self.session.flush()
         return user
+
+
+def _account_taken() -> Conflict:
+    return Conflict("ACCOUNT_EXISTS", "账号已存在")
+
+
+def _email_taken() -> Conflict:
+    return Conflict("EMAIL_EXISTS", "邮箱已被其他用户使用")

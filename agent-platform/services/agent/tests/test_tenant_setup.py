@@ -510,3 +510,25 @@ async def test_general_agent_waits_until_the_admin_can_use_atlas(
         "note": "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）",
     }
     assert await _general(tenant) is None
+
+
+async def test_a_tenant_without_the_agent_platform_app_can_still_be_opened(
+    client: httpx.AsyncClient, tenant: UUID, admin: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from atlas_agent.auth.uc import UCClient, UCError
+
+    said = "这个企业没有开通「Agent 平台」"
+    faults = [UCError("UC_UNAVAILABLE", "连不上", 503), UCError("APP_NOT_ENABLED", said, 403)]
+
+    async def authz(self: UCClient, user_id: UUID) -> Any:
+        raise faults.pop(0)
+
+    monkeypatch.setattr(UCClient, "authz", authz)
+    path = f"/ops/v1/tenants/{tenant}"
+    opening = _open(admin, {**_NO_SKILLS_MCP, "service_models": False})
+    assert (await ops_call(client, "PUT", path, opening)).status_code == 503
+    r = await ops_call(client, "PUT", path, opening)
+    assert r.status_code == 200, r.text
+    got = _by_item(r.json())["general_agent"]
+    assert (got["status"], got["note"]) == ("SKIPPED", said)
+    assert await _general(tenant) is None

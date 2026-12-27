@@ -11,10 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Run, Thread
 from ..errors import Forbidden, NotFound
 from .catalog import AGENT_DATA
-from .dependency import current_principal
+from .dependency import calling_app, current_principal
 from .principal import LEVEL_RANK, Principal
 
 __all__ = [
+    "CallingAppDep",
     "PrincipalDep",
     "ensure_run_owner",
     "ensure_thread_owner",
@@ -22,6 +23,7 @@ __all__ = [
 ]
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
+CallingAppDep = Annotated[str, Depends(calling_app)]
 
 
 def require(*ops: str) -> Callable[..., Coroutine[Any, Any, Principal]]:

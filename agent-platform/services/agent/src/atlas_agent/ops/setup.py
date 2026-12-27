@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select
 
 from .. import kms as atlas_kms
+from ..auth.uc import UCError
 from ..browser.plan import check_browser
 from ..db.models import Agent, ServiceModel
 from ..db.session import get_sessionmaker
@@ -583,7 +584,13 @@ class GeneralAgentItem(SetupItem):
             return SetupOutcome.skipped(self.code, "已有首页默认智能体")
         template = await self._seeder.store.get()
         with acting_as(ctx.tenant_uuid, ctx.admin_uuid):
-            if not await self._seeder.can_use_atlas(ctx.admin_uuid):
+            try:
+                usable = await self._seeder.can_use_atlas(ctx.admin_uuid)
+            except UCError as exc:
+                if exc.code != "APP_NOT_ENABLED":
+                    raise
+                return SetupOutcome.skipped(self.code, exc.message)
+            if not usable:
                 return SetupOutcome.skipped(
                     self.code, "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）"
                 )

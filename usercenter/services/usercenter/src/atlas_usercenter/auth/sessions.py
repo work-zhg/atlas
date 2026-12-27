@@ -29,11 +29,11 @@ class SessionStore:
         await self.session.flush()
         return sess, raw
 
-    async def by_token(self, digest: str) -> Session | None:
+    async def lock_by_token(self, digest: str) -> Session | None:
         return await self.session.scalar(
-            select(Session).where(
-                or_(Session.token_hash == digest, Session.prev_token_hash == digest)
-            )
+            select(Session)
+            .where(or_(Session.token_hash == digest, Session.prev_token_hash == digest))
+            .with_for_update()
         )
 
     async def alive(self, session_uuid: UUID) -> bool:

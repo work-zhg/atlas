@@ -13,7 +13,7 @@ from ..directory.credentials import CredentialRefused, CredentialService
 from ..errors import Forbidden, Unauthorized
 from ..kernel.audit import Actor
 from ..kernel.tenancy import platform_scope, set_tenant
-from ..security import hash_token, new_token
+from ..security import hash_token
 from ..settings import UCSettings
 from ..states import Status
 from ..tenants.directory import find_by_code, get_tenant, sole_tenant
@@ -89,7 +89,7 @@ class LoginService:
         digest = hash_token(raw)
         now = utcnow()
         with platform_scope(self.session):
-            sess = await self.sessions.by_token(digest)
+            sess = await self.sessions.lock_by_token(digest)
             if sess is None or sess.expires_at < now:
                 raise Unauthorized("REFRESH_INVALID", "登录已过期，请重新登录")
             if sess.reused(digest, now, timedelta(seconds=self.settings.refresh_grace_s)):
@@ -104,9 +104,11 @@ class LoginService:
             tenant = await get_tenant(self.session, user.tenant_uuid)
             if not tenant.usable():
                 raise Unauthorized("TENANT_DISABLED", "企业账号已停用或已到期，请联系管理员")
-            fresh = new_token()
-            sess.rotate(hash_token(fresh), now)
-            await self.session.flush()
+            fresh = keyring(self.settings).next_refresh(raw)
+            fresh_digest = hash_token(fresh)
+            if sess.token_hash != fresh_digest:
+                sess.rotate(fresh_digest, now)
+                await self.session.flush()
         access = self.access_token(user, sess.uuid, cred.must_change_password)
         return Issued(user, access, fresh, sess.uuid, cred.must_change_password)
 

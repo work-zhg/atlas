@@ -2,3 +2,5 @@
 database_url: "postgresql+asyncpg://__HOST_IP__:5433/atlas_coderepo"
 # 前端与后端同源（都经 API 网关），不需要 CORS
 cors_origins: []
+# 平台自己的网段（apply.sh 探测）：代码托管实例不能落在里面
+platform_networks: __PLATFORM_NETWORKS__

@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from atlas_appconfig import code_default, param
+from atlas_netguard import LOCAL_NETWORKS
 from atlas_servicekit import ServiceSettings
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
@@ -21,6 +22,10 @@ class CodeRepoSettings(ServiceSettings):
     cors_origins: list[str] = Field(default_factory=list)
     #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
     ops_api_key: SecretStr | None = None
+
+    #: 平台自己的网段（集群 Pod / Service 网段、节点地址）：代码托管实例的地址落在里面一律拒绝。
+    #: 部署时注入（deploy/local/apply.sh 从集群探测）；系统参数 host.allowed_networks 可开例外
+    platform_networks: list[str] = Field(default_factory=list)
 
     #: 「代码仓库实例」数据编码：按单个实例（数据 id = instance_uuid）或「全部实例」
     #: 授只读、读写、Owner
@@ -78,6 +83,24 @@ class CodeRepoSettings(ServiceSettings):
         restart=True,
         gt=0,
         description="调代码托管实例接口的超时（秒）",
+    )
+    host_denied_networks: list[str] = param(
+        list(LOCAL_NETWORKS),
+        name="host.denied_networks",
+        restart=True,
+        description=(
+            "代码托管实例的地址还不能落在这些网段（默认是本机、链路本地）。集群 Pod / Service 网段"
+            "和节点地址由部署注入、一律拒绝，不用写在这里"
+        ),
+    )
+    host_allowed_networks: list[str] = param(
+        [],
+        name="host.allowed_networks",
+        restart=True,
+        description=(
+            "例外：落在拒绝的网段里、但可以接入的代码托管实例"
+            "（如部署在同一个集群里的 Gitea，写到 /32）"
+        ),
     )
     host_max_pages: int = param(
         100,

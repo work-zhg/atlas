@@ -151,11 +151,11 @@ class NodeCollab:
             atlas_run_id=run_id,
             sent_at=utcnow(),
         )
-        self.repo.add(ins)
-        ns.last_run_id = run_id
         await self.process.record(
             proc.uuid, "message.sent", node.node_id, actor=author, run=run_id, text=text[:200]
         )
+        self.repo.add(ins)
+        ns.last_run_id = run_id
         await self.session.flush()
         return run_id
 

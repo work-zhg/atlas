@@ -8,7 +8,7 @@ import mock_pg
 import pytest
 from atlas_opscenter.db.models import AuditEntry, OperationStep, TenantOperation
 from atlas_opscenter.db.session import get_sessionmaker
-from atlas_opscenter.gateway import sent_as_is, stamp_of
+from atlas_opscenter.gateway import CallFailed, sent_as_is, stamp_of
 from atlas_opscenter.tenants import OperationSweeper, backoff
 from conftest import ALL_MODULES, Console, World, admin_console, operator, system_tenant, uc_user
 from sqlalchemy import select, update
@@ -751,3 +751,34 @@ def test_the_rule_says_which_module_a_proxied_request_belongs_to() -> None:
     assert module("PUT", f"/tenants/{tenant}/apps/{tenant}") == catalog.tenant().code
     assert module("GET", "/apps") == own != catalog.tenant().code
     assert module("DELETE", "/roles/x") == own
+
+
+async def test_a_retried_open_gives_up_when_the_code_went_to_another_company(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = await admin_console(world.ops)
+    client = world.ops.state.ops_client
+    real = client.call
+    lost = {"n": 0}
+
+    async def flaky(system: str, method: str, path: str, *a: Any, **kw: Any) -> Any:
+        if method == "POST" and path == "/tenants" and not lost["n"]:
+            lost["n"] += 1
+            raise CallFailed(system, "连不上（ReadTimeout）", retryable=True)
+        return await real(system, method, path, *a, **kw)
+
+    monkeypatch.setattr(client, "call", flaky)
+    admin = {"account": "wangwu", "name": "王五", "email": "wangwu@xinghe.example"}
+    r = await c.post("/api/tenants", {"code": "xinghe", "name": "先来的", "admin": admin})
+    assert r.status_code == 202, r.text
+    first = r.json()["operation"]["id"]
+    second = await _open(c)
+    await _due_now()
+    await _settle(world)
+
+    async with get_sessionmaker()() as s:
+        ops = {str(o.operation_uuid): o.status for o in await s.scalars(select(TenantOperation))}
+    assert ops == {first: "VOID", second["operation"]["id"]: "DONE"}
+    names = [t["name"] for t in (await c.get("/api/tenants")).json()["data"]]
+    assert "先来的" not in names and "星河科技" in names
+    await c.close()

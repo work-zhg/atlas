@@ -72,6 +72,10 @@ class AccessControl:
     async def can_read(self, caller: Caller, ref: DatasetRef) -> None:
         if caller.readable(ref):
             return
+        self.forget(caller.auth_uid, caller.tenant_uuid)
+        fresh = await self._snapshot(caller.auth_uid, caller.tenant_uuid)
+        if fresh.readable(ref):
+            return
         ask = await self.uc.owners(caller.tenant_uuid, ref.dataset_uuid)
         raise NoDataPermission(ref.name, ask)
 

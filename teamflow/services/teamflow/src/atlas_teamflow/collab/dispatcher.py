@@ -15,8 +15,9 @@ from ..agentplatform import RunBusy
 from ..errors import TFError
 from ..notices import NODE_PENDING
 from ..outbound import acting_as
-from ..process.service import ProcessService
+from ..process.service import NodeContext, ProcessService
 from .atlas import AtlasSessions
+from .models import Instruction
 from .repository import SessionRepository
 
 __all__ = ["InstructionDispatcher"]
@@ -76,11 +77,12 @@ class InstructionDispatcher:
     async def deliver(self, node_uuid: UUID) -> bool:
         async with self._sessions()() as s:
             repo = SessionRepository(s)
+            process = self._process_of(s)
+            ctx = await process.node_context(node_uuid)
+            await s.commit()
             ns = await repo.lock(node_uuid, skip_locked=True)
             if ns is None:
                 return False
-            process = self._process_of(s)
-            ctx = await process.node_context(node_uuid)
             did = False
             if ns.cancel_pending:
                 if ns.last_run_id:
@@ -144,20 +146,30 @@ class InstructionDispatcher:
                 log.warning("投递节点 %s 的指令失败，等扫描重试：%s", node_uuid, exc.message)
                 await s.commit()
                 return did
+            ns.last_run_id = run_id
+            await s.commit()
+            await self._mark_sent(s, process, ctx, ins, run_id)
+            return True
+
+    @staticmethod
+    async def _mark_sent(
+        s: AsyncSession, process: ProcessService, ctx: NodeContext, ins: Instruction, run_id: str
+    ) -> None:
+        proc = await process.get(ctx.process_uuid, lock=True)
+        await s.refresh(ins)
+        if ins.status != "sent":
             ins.status, ins.atlas_run_id, ins.sent_at, ins.last_error = (
                 "sent",
                 run_id,
                 utcnow(),
                 None,
             )
-            ns.last_run_id = run_id
-            await process.record(
-                ctx.process_uuid,
+            process.emit(
+                proc,
                 "instruction.sent",
                 ctx.node_id,
                 kind=ins.kind,
                 round=ins.round,
                 run=run_id,
             )
-            await s.commit()
-            return True
+        await s.commit()

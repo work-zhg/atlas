@@ -4,6 +4,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
+from atlas_tenancy import TenantScope, parse_tenant
 from fastapi import Depends, Request
 from starlette.requests import HTTPConnection
 
@@ -11,13 +12,13 @@ from ..db.session import SessionDep
 from ..errors import Unauthorized
 from ..outbound import CallIdentity, use_identity
 from ..settings import Settings, get_settings
-from .principal import Principal
+from .principal import HUMAN_CALLERS, Principal
 from .service import AuthService
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-__all__ = ["current_principal", "principal_of", "uc_client"]
+__all__ = ["calling_app", "current_principal", "principal_of", "uc_client"]
 
 
 def uc_client(request: HTTPConnection):
@@ -39,6 +40,15 @@ async def current_principal(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Principal:
     return await principal_of(request, session, settings)
+
+
+async def calling_app(request: Request) -> str:
+    caller = (request.headers.get("x-caller-app") or "").strip()
+    tenant = parse_tenant(request.headers.get("x-tenant-id"))
+    if not caller or caller in HUMAN_CALLERS or tenant is None:
+        raise Unauthorized("只有业务应用能调这个接口：请求头要有 X-Caller-App 和 X-Tenant-Id")
+    TenantScope.bind(tenant)
+    return caller
 
 
 async def principal_of(

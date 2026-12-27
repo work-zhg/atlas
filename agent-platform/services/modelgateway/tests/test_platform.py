@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from atlas_modelgateway.accounts import AccountService
 from gw_testkit import FakeUpstream, anthropic_json, error
 from modelgw_testkit import (
     ADMIN,
@@ -479,3 +480,16 @@ async def test_platform_to_gateway_end_to_end(
         },
     )
     assert r.status_code == 401
+
+
+async def test_accounts_created_at_the_same_time_with_one_name_conflict(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_seen(self: AccountService, name: str) -> None:
+        return None
+
+    monkeypatch.setattr(AccountService, "_ensure_name_free", not_seen)
+    acc = await _account(client, "同名")
+    body = {**{k: acc[k] for k in ("name", "provider", "endpoints")}, "secret": "demo_key"}
+    r = await client.post("/api/v1/accounts", headers=A, json=body)
+    assert r.status_code == 409 and "同名" in r.json()["message"], r.text

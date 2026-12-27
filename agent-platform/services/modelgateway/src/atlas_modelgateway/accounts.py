@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .audit import AuditLog
@@ -183,7 +184,7 @@ class AccountService:
         )
         await self._set_secret(row, data.secret or "")
         self.session.add(row)
-        await self.session.flush()
+        await self._save(row)
         AuditLog.record(
             self.session,
             actor=actor,
@@ -210,6 +211,7 @@ class AccountService:
         row.updated_by = actor
         if data.secret is not None:
             await self._set_secret(row, data.secret)
+        await self._save(row)
         AuditLog.record(
             self.session,
             actor=actor,
@@ -257,7 +259,16 @@ class AccountService:
 
     async def _ensure_name_free(self, name: str) -> None:
         if await self.session.scalar(select(GwAccount.id).where(GwAccount.name == name)):
-            raise Conflict(f"已经有叫「{name}」的账号了")
+            raise _name_taken(name)
+
+    async def _save(self, row: GwAccount) -> None:
+        name = row.name
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            if "uq_gw_account_tenant_uuid_name" not in str(exc.orig):
+                raise
+            raise _name_taken(name) from exc
 
     async def _configured_target(self, account_uuid: UUID) -> tuple[str | None, Interface | None]:
         if account_uuid == UUID(int=0):
@@ -423,3 +434,7 @@ def account_fields(data: dict[str, Any]) -> AccountInput:
         remark=str(data.get("remark") or ""),
         enabled=bool(data.get("enabled", True)),
     )
+
+
+def _name_taken(name: str) -> Conflict:
+    return Conflict(f"已经有叫「{name}」的账号了")

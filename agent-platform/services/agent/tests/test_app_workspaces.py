@@ -33,7 +33,7 @@ from atlas_engine.contracts.spec import SandboxSpec
 from httpx import ASGITransport
 from moto import mock_aws
 
-from tests.fake_uc import FakeUC
+from tests.fake_uc import TEST_TENANT, FakeUC
 
 BUCKET = "atlas-app-ws"
 SPEC = {"system_prompt": "p", "model": {"model": "claude-opus-5"}, "tool_names": []}
@@ -269,8 +269,25 @@ async def test_app_workspace_files_and_digital_employee_sessions(
         assert (await gw_zhou.post(f"/v1/runs/{run_id}/cancel")).status_code == 200
         assert (await gw_chen.post(f"/v1/runs/{run_id}/cancel")).status_code == 404
 
-        assert (await tf_li.delete(f"/v1/app-workspaces/{space}")).status_code == 204
-        assert (await tf_li.delete(f"/v1/app-workspaces/{space}")).status_code == 204
+        url = f"/v1/app-workspaces/{space}"
+        unattended = {"X-Caller-App": "teamflow", "X-Tenant-Id": TEST_TENANT}
+        async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+            for headers in (
+                {"X-Caller-App": "teamflow"},
+                {"X-Tenant-Id": TEST_TENANT},
+                {**unattended, "X-Caller-App": "gateway"},
+            ):
+                assert (await c.delete(url, headers=headers)).status_code == 401
+            others = {**unattended, "X-Tenant-Id": str(uuid4())}
+            assert (await c.delete(url, headers=others)).status_code == 204
+            assert (await tf_li.get(f"{url}/files")).status_code == 200
+            asked = fake.calls.total()
+            for _ in range(2):
+                r = await c.post(
+                    "/v1/app-workspaces/release", json={"space_uuids": [space]}, headers=unattended
+                )
+                assert r.status_code == 204, r.text
+            assert fake.calls.total() == asked
         assert "Contents" not in oss.list_objects_v2(Bucket=BUCKET, Prefix=f"teamflow/{space}/")
         r = await tf_zhou.post(f"/v1/threads/{tid}/runs", json=TEXT)
         assert r.status_code == 410 and r.json()["code"] == "SPACE_RELEASED"
@@ -341,7 +358,10 @@ async def test_release_several_spaces_at_once(app: Any, oss: Any, fake_user_cent
                     f"/v1/app-workspaces/{space}/files", params={"path": "a.md"}, content=b"x"
                 )
                 assert put.status_code == 201, put.text
-        assert (await tf.delete(f"/v1/app-workspaces/{mine[0]}")).status_code == 204
+        released = await tf.delete(
+            f"/v1/app-workspaces/{mine[0]}", headers={"X-Tenant-Id": TEST_TENANT}
+        )
+        assert released.status_code == 204
         ids = {"space_uuids": [*mine, foreign, str(uuid4())]}
         assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
         assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204

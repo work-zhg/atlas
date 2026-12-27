@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import time
@@ -73,6 +74,15 @@ class KeyRing:
             )
             key = Ed25519PrivateKey.generate()
         self._signing = key
+        self._refresh_key = hmac.digest(
+            key.private_bytes(
+                serialization.Encoding.Raw,
+                serialization.PrivateFormat.Raw,
+                serialization.NoEncryption(),
+            ),
+            b"atlas-uc:refresh-token",
+            "sha256",
+        )
         self.kid = kid_of(key.public_key())
         self._public: dict[str, Ed25519PublicKey] = {self.kid: key.public_key()}
         for kid, pem in (json.loads(settings.jwt_published_keys or "{}") or {}).items():
@@ -103,6 +113,9 @@ class KeyRing:
         return jwt.encode(
             claims, self._signing, algorithm="EdDSA", headers={"kid": self.kid, "typ": "JWT"}
         )
+
+    def next_refresh(self, current: str) -> str:
+        return _b64url(hmac.digest(self._refresh_key, current.encode(), "sha256"))
 
     def verify(self, token: str) -> AccessClaims:
         try:

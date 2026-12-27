@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import iterate_in_threadpool
 
 from ...app_workspaces import AppWorkspaces
-from ...auth.authz import PrincipalDep
+from ...auth.authz import CallingAppDep, PrincipalDep
 from ...deps import SessionDep, SettingsDep
 from ...errors import AppError, Conflict, NotFound
 from ...providers.filesystem import PathEscape
@@ -26,6 +26,7 @@ from ...schemas.workspace import (
 from .workspace import read_upload, workspace_limits
 
 router = APIRouter(prefix="/app-workspaces", tags=["app-workspaces"])
+unattended_router = APIRouter(prefix="/app-workspaces", tags=["app-workspaces"])
 
 PathQ = Annotated[str, Query(min_length=1, max_length=1024)]
 
@@ -54,24 +55,24 @@ async def open_workspace(
     )
 
 
-@router.delete("/{space_uuid}", status_code=status.HTTP_204_NO_CONTENT)
+@unattended_router.delete("/{space_uuid}", status_code=status.HTTP_204_NO_CONTENT)
 async def release_workspace(
-    space_uuid: UUID, session: SessionDep, settings: SettingsDep, principal: PrincipalDep
+    space_uuid: UUID, session: SessionDep, settings: SettingsDep, app: CallingAppDep
 ) -> Response:
-    """释放过的、没有的也回 204：应用清孤儿时会重试。"""
-    await AppWorkspaces(session, settings).release([space_uuid], app=principal.app)
+    """释放过的、没有的也回 204：应用清孤儿时会重试。不需要有人登录，只看调用的应用和租户。"""
+    await AppWorkspaces(session, settings).release([space_uuid], app=app)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/release", status_code=status.HTTP_204_NO_CONTENT)
+@unattended_router.post("/release", status_code=status.HTTP_204_NO_CONTENT)
 async def release_workspaces(
     payload: AppWorkspaceReleaseIn,
     session: SessionDep,
     settings: SettingsDep,
-    principal: PrincipalDep,
+    app: CallingAppDep,
 ) -> Response:
     """一次释放几个（应用删租户时）。规则和单个的一样。"""
-    await AppWorkspaces(session, settings).release(payload.space_uuids, app=principal.app)
+    await AppWorkspaces(session, settings).release(payload.space_uuids, app=app)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

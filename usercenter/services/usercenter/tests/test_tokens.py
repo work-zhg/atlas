@@ -62,6 +62,20 @@ async def test_refresh_rotates_with_grace() -> None:
     await other.close()
 
 
+async def test_tabs_refreshing_with_the_same_token_all_get_the_same_new_one() -> None:
+    c = await admin_client()
+    old = c.http.cookies.get("uc_refresh")
+    got = []
+    for _ in range(5):
+        r = await c.http.post("/api/v1/auth/token/refresh", json={"refresh_token": old})
+        assert r.status_code == 200, r.text
+        got.append(r.json()["refresh_token"])
+    assert len(set(got)) == 1 and got[0] != old
+    r = await c.http.post("/api/v1/auth/token/refresh", json={"refresh_token": got[0]})
+    assert r.status_code == 200 and r.json()["refresh_token"] not in (old, got[0])
+    await c.close()
+
+
 async def test_stolen_refresh_token_kills_the_session() -> None:
     victim = await admin_client()
     stolen = victim.http.cookies.get("uc_refresh")

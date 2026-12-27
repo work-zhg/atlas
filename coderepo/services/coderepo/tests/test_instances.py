@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import pytest
 from atlas_coderepo.db.models import Instance
 from atlas_coderepo.db.session import get_sessionmaker
+from atlas_coderepo.errors import Invalid
+from atlas_coderepo.instances.kinds import HostKind
+from atlas_coderepo.settings import get_settings
+from atlas_coderepo.wiring import CodeRepo
 from atlas_tenancy import TenantScope
 from conftest import Env
 from fakes import TENANT
@@ -185,3 +190,20 @@ async def test_disconnect_drops_accounts_and_uc_object(env: Env) -> None:
         )
     ).json()["items"]
     assert rows and all(r["account"] is None for r in rows)
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "169.254.169.254", "10.96.0.10", "[::ffff:10.96.0.10]", "2130706433"]
+)
+async def test_platform_addresses_are_never_connected(env: Env, host: str) -> None:
+    settings = get_settings().model_copy(update={"platform_networks": ["10.96.0.0/12"]})
+    repo = CodeRepo.build(settings, kms=env.app.state.coderepo.kms)
+    try:
+        gitea = repo.factory.build_raw(HostKind.GITEA, f"http://{host}:8110", "demo_token")
+        with pytest.raises(Invalid) as caught:
+            await gitea.info()
+    finally:
+        await repo.factory.aclose()
+        await repo.uc.aclose()
+    assert caught.value.code == "ADDRESS_BLOCKED"
+    assert "10.96" not in caught.value.message

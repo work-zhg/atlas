@@ -5,6 +5,7 @@ from uuid import UUID
 
 import httpx
 from atlas_kmsclient import KmsClient
+from atlas_netguard import AddressGuard, AddressPolicy
 from atlas_tenancy import TenantScope, tenant_headers
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -66,6 +67,13 @@ class CodeRepo:
                 kms,
                 timeout=settings.host_timeout_s,
                 max_pages=settings.host_max_pages,
+                guard=AddressGuard(
+                    AddressPolicy.of(
+                        public_only=False,
+                        denied=[*settings.platform_networks, *settings.host_denied_networks],
+                        allowed=settings.host_allowed_networks,
+                    )
+                ),
                 transport=host_transport,
             ),
         )

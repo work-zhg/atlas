@@ -64,6 +64,7 @@ CATALOG = ErrorCatalog(
         "ACCOUNT_EXISTS": (409, "这个成员在实例上已经有账号"),
         "ACCOUNT_NOT_FOUND": (404, "没有这条账号对应"),
         "ACCOUNT_NOT_LINKED": (409, "还在等对方接受邀请，账号没关联上"),
+        "ADDRESS_BLOCKED": (422, "实例的地址在平台内部网络里，不许连；放行要改系统参数"),
         "APP_FORBIDDEN": (403, "没有使用「代码仓库」的权限"),
         "BAD_GITHUB_KEY": (422, "GitHub App 的私钥不是 PEM 格式的 RSA 私钥"),
         "BAD_GITHUB_URL": (422, "GitHub 实例的地址要写到组织：https://github.com/{组织}"),

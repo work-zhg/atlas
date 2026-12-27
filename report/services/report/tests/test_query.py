@@ -124,7 +124,6 @@ async def test_private_dataset_needs_data_permission(env: Env) -> None:
     out = await _q(env, env.zhang, dashboard=board["dashboard_uuid"], chart=hr_chart)
     assert out["failure"]["code"] == "NO_PERMISSION"
     env.uc.grant(env.wang, s["hr"]["dataset_uuid"])
-    env.rp.access.forget(env.wang.uid, env.wang.tenant)
     out = await _q(env, env.wang, dashboard=board["dashboard_uuid"], chart=hr_chart)
     assert out["ok"] is True
 

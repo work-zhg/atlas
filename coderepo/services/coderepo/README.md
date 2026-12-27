@@ -22,6 +22,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 ```
 
 接入实例要 KMS 和用户中心在跑，还要一台能连上的 GitLab、Gitea 或 GitHub 组织。
+实例跑在本机的，先把 `127.0.0.1/32` 加进系统参数 `host.allowed_networks`：默认不许连本机。
 
 ## 配置在哪
 
@@ -38,6 +39,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 | 现象 | 先看 |
 |---|---|
 | `INSTANCE_UNREACHABLE` | 从 Pod 里能不能连上那台实例；证书有没有过期 |
+| `ADDRESS_BLOCKED` | 实例的地址落在平台自己的网段里。确实要接入的，把它的地址（写到 /32）加进系统参数 `host.allowed_networks`，再重启服务 |
 | `INSTANCE_UNAUTHORIZED` | 令牌过期或被吊销，在实例的设置里换一个；要的权限见「接入实例要的令牌」 |
 | `INSTANCE_RATE_LIMITED` | 实例限流了，过一会儿再试 |
 | 页面慢 | 每次都从实例现取，实例慢它就慢：看指标 `http_client_duration_seconds` |

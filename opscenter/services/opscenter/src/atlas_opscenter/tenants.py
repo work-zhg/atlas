@@ -259,7 +259,12 @@ class StepRunner:
         params = op.params or {}
         match StepAction(step.action):
             case StepAction.CREATE_TENANT:
-                opened = await gateway.user_center(stamp).create_tenant(params["create"])
+                try:
+                    opened = await gateway.user_center(stamp).create_tenant(params["create"])
+                except CallFailed as exc:
+                    if exc.code == "TENANT_CODE_EXISTS":
+                        raise _Voided("企业代码已经被别的企业用了：这次开通作废") from exc
+                    raise
                 return True, _admin_result(opened)
             case StepAction.CONFIRM_TENANT:
                 try:

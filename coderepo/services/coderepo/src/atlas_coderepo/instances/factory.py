@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
+from atlas_netguard import AddressGuard, pin
 
 from ..errors import InstanceFailed, Invalid, Unavailable
 from .adapters import GiteaHost, GitHubHost, GitHubTokenCache, GitLabHost
@@ -28,11 +29,12 @@ class HostFactory:
         *,
         timeout: float,
         max_pages: int,
+        guard: AddressGuard,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._kms = kms
         self._http = httpx.AsyncClient(
-            timeout=timeout, transport=transport, trust_env=transport is None
+            timeout=timeout, transport=transport or pin(httpx.AsyncHTTPTransport(), guard)
         )
         self._max_pages = max_pages
         self._tokens = GitHubTokenCache()
