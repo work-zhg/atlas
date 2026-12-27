@@ -23,7 +23,7 @@
   steps:
     - 贴一把测试用的私钥: 说明贴的是私钥，不是公钥
     - 贴一段乱写的文字: 说明公钥格式不对
-    - 贴别人已经加过的公钥: 说明已经挂在哪个账号上
+    - 贴别人已经加过的公钥: 说明已经挂在别的账号上；GitLab 能写出是哪个账号，Gitea 没有这个接口，写不出
   api:
     - POST /coderepo/v1/instances/{instance_uuid}/members/{uid}/keys: 依次 422 PRIVATE_KEY_REJECTED、422 INVALID_PUBLIC_KEY、409 KEY_TAKEN
   data: 不写数据库；在日志里搜那段私钥的内容，搜不到

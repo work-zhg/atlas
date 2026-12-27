@@ -1,0 +1,1 @@
+atlas_logquery.lq_query_record

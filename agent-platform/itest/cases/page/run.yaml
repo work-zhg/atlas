@@ -172,7 +172,7 @@
     - 刷新后再发一条: 还是二号
     - 打开模型列表: 没有那个没权限的模型
   api:
-    - POST /atlas/v1/threads/{thread_id}/runs: 指定没权限的模型返回 400 INVALID_MODEL_CHOICE
+    - POST /atlas/v1/threads/{thread_id}/runs: 指定没权限的模型，这一轮失败，error_kind 是 capability_unavailable，写明找模型管理员分配
   data:
     - agent.thread 这个会话: {model: 二号模型}
 - id: RUN-P12
@@ -181,7 +181,7 @@
   kind: 正向
   goal: 压缩后带着摘要继续聊，历史仍然能完整查看
   who: 甲成员一
-  given: 聊了 4 轮的会话
+  given: 聊了 4 轮的会话，上下文用到 60% 以上（不到就不显示「上下文」）
   model: 写摘要的模型回答「摘要：用户在问合同」；之后回答「收到」
   steps:
     - 点「上下文」，在里面手动压缩: 提示压缩了几条，下一轮生效

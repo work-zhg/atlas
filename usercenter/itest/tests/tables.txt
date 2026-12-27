@@ -1,0 +1,17 @@
+atlas_usercenter.uc_app
+atlas_usercenter.uc_audit_event
+atlas_usercenter.uc_data_acl
+atlas_usercenter.uc_data_object
+atlas_usercenter.uc_data_type
+atlas_usercenter.uc_data_type_acl
+atlas_usercenter.uc_dept
+atlas_usercenter.uc_grant
+atlas_usercenter.uc_login_log
+atlas_usercenter.uc_position
+atlas_usercenter.uc_position_role
+atlas_usercenter.uc_role
+atlas_usercenter.uc_role_operation
+atlas_usercenter.uc_session
+atlas_usercenter.uc_user
+atlas_usercenter.uc_user_credential
+atlas.agent

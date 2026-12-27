@@ -1,0 +1,2 @@
+atlas_coderepo.cr_account
+atlas_coderepo.cr_instance

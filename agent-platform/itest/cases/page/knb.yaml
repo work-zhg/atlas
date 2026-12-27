@@ -60,7 +60,8 @@
     - POST /knowledge/v1/datasets/{dataset_id}/hit-testing: 甲成员一授权前、收回后都是 403 或 404，授权期间 200
     - DELETE /knowledge/v1/datasets/{dataset_id}/documents/{document_id}: 授权期间甲成员一调用也是 403
   data:
-    - usercenter.uc_data_acl 甲成员一对这个库，授权期间: {行数: 1, granted_by: 甲构建者}
+    - usercenter.uc_data_acl 甲成员一对这个库，授权期间: {行数: 1, granted_app_uuid: 知识库}
+    - usercenter.uc_audit_event 这次授权: {行数: 1, action: data_acl.api_write, detail: 操作人是甲构建者}
     - usercenter.uc_data_acl 甲成员一对这个库，收回以后: {行数: 0}
     - knowledge.kb_document 这份文档: {行数: 1, enabled: true}
 - id: KNB-P05

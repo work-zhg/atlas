@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${NAME}
+  namespace: atlas-itest
+  labels: {app: ${NAME}}
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+  containers:
+    - name: gitea
+      image: ${IMAGE}
+      imagePullPolicy: IfNotPresent
+      env:
+        - {name: GITEA__server__DOMAIN, value: "${HOST}"}
+        - {name: GITEA__server__ROOT_URL, value: "http://${HOST}:${HTTP_PORT}/"}
+        - {name: GITEA__server__SSH_DOMAIN, value: "${HOST}"}
+        - {name: GITEA__server__SSH_PORT, value: "${SSH_PORT}"}
+        - {name: GITEA__server__SSH_LISTEN_PORT, value: "2222"}
+        - {name: GITEA__server__START_SSH_SERVER, value: "true"}
+        - {name: GITEA__database__DB_TYPE, value: sqlite3}
+        - {name: GITEA__database__PATH, value: /var/lib/gitea/gitea.db}
+        - {name: GITEA__security__INSTALL_LOCK, value: "true"}
+        - {name: GITEA__service__DISABLE_REGISTRATION, value: "true"}
+        - {name: GITEA__mailer__ENABLED, value: "false"}
+        - {name: GITEA__log__LEVEL, value: Warn}
+      ports: [{containerPort: 3000}, {containerPort: 2222}]
+      readinessProbe: {httpGet: {path: /api/healthz, port: 3000}, periodSeconds: 5}
+      resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {cpu: 500m, memory: 320Mi}}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      volumeMounts:
+        - {name: data, mountPath: /var/lib/gitea, subPath: data}
+        - {name: data, mountPath: /etc/gitea, subPath: config}
+  volumes: [{name: data, emptyDir: {sizeLimit: 512Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ${NAME}, namespace: atlas-itest}
+spec:
+  selector: {app: ${NAME}}
+  externalIPs: ["${HOST}"]
+  ports:
+    - {name: http, port: ${HTTP_PORT}, targetPort: 3000}
+    - {name: ssh, port: ${SSH_PORT}, targetPort: 2222}

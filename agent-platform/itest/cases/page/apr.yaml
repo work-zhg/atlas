@@ -15,9 +15,9 @@
     - GET /atlas/v1/runs/{run_id}/approvals: 批准前有 1 条待处理，批准后没有
   upstream: 一共 2 次请求，第 2 次里有 1 个成功的工具结果
   data:
-    - agent.run 等批准的时候: {status: suspended, awaiting_user: true}
+    - agent.run 等批准的时候: {status: suspended, waiting_on: 有一条是 approval}
     - agent.approval 这一条，批准以后: {行数: 1, status: approved, decided_by_uuid: 甲成员一, decided_at: 有值}
-    - agent.run 批准以后: {行数: 1, status: succeeded, awaiting_user: false, input_tokens: 320, output_tokens: 40}
+    - agent.run 批准以后: {行数: 1, status: succeeded, waiting_on: 空, input_tokens: 320, output_tokens: 40}
     - 工作空间: a.txt 只有 1 个，修改时间在批准之后
 - id: APR-P02
   title: 拒绝并说明原因

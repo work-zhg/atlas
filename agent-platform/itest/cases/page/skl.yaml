@@ -31,20 +31,22 @@
     - agent.skill_usage_daily 这个技能今天的: {loads: 加 1, completed_runs: 加 1}
     - agent.run_event 这一轮: {type: 有 skill.loaded}
 - id: SKL-P03
-  title: 停用技能
+  title: 停用和紧急下架技能
   p: P1
   kind: 反向
-  goal: 停用后智能体照常工作，只是不再用它
-  who: 甲管理员停用，甲成员一对话
+  goal: 停用只是不给新的智能体用；紧急下架以后，在用的智能体也不再用它，照常工作
+  who: 甲管理员停用、下架，甲成员一对话
   given: 接着上一条
   model: 回答「收到」
   steps:
-    - 甲管理员在技能详情点「停用」并确认: 状态变成已停用
-    - 甲成员一再发一条: 正常得到回答，写明跳过了这个技能
-  upstream: 系统提示词里没有这个技能
+    - 甲管理员在技能详情点「停用」并确认: 状态变成已停用，新的智能体选不到它
+    - 甲成员一再发一条: 照常用这个技能
+    - 甲管理员点「紧急下架」，写明原因: 状态变成已下架
+    - 甲成员一再发一条: 正常得到回答，写明「已被紧急下架，本轮未装载」
+  upstream: 下架以后系统提示词里没有这个技能
   data:
-    - skill.skill_version 这个版本: {status: disabled}
-    - agent.run_event 这一轮: {type: 有 skill.skipped}
+    - skill.skill_version 这个版本: {status: 先 disabled 后 revoked}
+    - agent.run_event 最后一轮: {type: 有 skill.skipped}
     - agent.run 这一轮: {status: succeeded}
 - id: SKL-P04
   title: 从市场安装技能

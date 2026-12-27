@@ -1,0 +1,11 @@
+atlas_report.app_config
+atlas_report.rp_chart
+atlas_report.rp_connection
+atlas_report.rp_dashboard
+atlas_report.rp_dashboard_star
+atlas_report.rp_dataset
+atlas_report.rp_dataset_field
+atlas_report.rp_dataset_metric
+atlas_report.rp_filter
+atlas_usercenter.uc_data_acl
+atlas_usercenter.uc_data_object

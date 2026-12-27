@@ -70,7 +70,8 @@
     - PUT /atlas/v1/agents/{agent_id}/draft: 甲成员一调用返回 403 或 404
     - POST /atlas/v1/threads: 收回以后甲成员一调用返回 403 或 404
   data:
-    - usercenter.uc_data_acl 甲成员一对这个智能体，共享期间: {行数: 1, granted_by: 甲构建者}
+    - usercenter.uc_data_acl 甲成员一对这个智能体，共享期间: {行数: 1, granted_app_uuid: 智能体平台}
+    - usercenter.uc_audit_event 这次共享: {行数: 1, action: data_acl.api_write, detail: 操作人是甲构建者}
     - usercenter.uc_data_acl 甲成员一对这个智能体，收回以后: {行数: 0}
     - agent.run 甲成员一发的: {行数: 1, status: succeeded, created_by_uuid: 甲成员一}
 - id: AGT-P05

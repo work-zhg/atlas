@@ -1,0 +1,4 @@
+atlas_monitoring.mon_alert
+atlas_monitoring.mon_config
+atlas_monitoring.mon_config_version
+atlas_monitoring.mon_release

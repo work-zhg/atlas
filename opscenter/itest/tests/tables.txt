@@ -1,0 +1,13 @@
+atlas_opscenter.ops_audit
+atlas_opscenter.ops_operation_step
+atlas_opscenter.ops_signup_record
+atlas_opscenter.ops_signup_settings
+atlas_opscenter.ops_tenant_operation
+atlas_usercenter.uc_grant
+atlas_usercenter.uc_tenant
+atlas_usercenter.uc_tenant_app
+atlas_usercenter.uc_user
+atlas_usercenter.uc_user_credential
+atlas.agent
+atlas.tenant_capacity
+atlas_modelgateway.gw_market_adoption

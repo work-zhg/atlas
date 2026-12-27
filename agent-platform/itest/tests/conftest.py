@@ -1,30 +1,46 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass
+import json
+import os
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
 from atlas_itest.api import Api
-from atlas_itest.browser import PageProblems, Screens, sign_in_page
-from atlas_itest.company import Company, add_person, open_company, sign_in
+from atlas_itest.browser import button
+from atlas_itest.company import Company
 from atlas_itest.config import Config
 from atlas_itest.db import Database
-from atlas_itest.fakemodel import FakeModel, Usage
-from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+from atlas_itest.kit import Kit, settle
+from playwright.sync_api import Locator, Page, expect
+
+pytest_plugins = ["atlas_itest.plugin"]
 
 ADMIN = "甲管理员"
+BUILDER = "甲构建者"
 MEMBER = "甲成员一"
-APPS = ["atlas", "model-gateway", "memory", "skill", "mcp-gateway"]
-CHAT_MODEL = "itest-chat"
-SYSTEM_MODEL = "itest-system"
-CAPS = {
-    "tools": True,
-    "vision": False,
-    "thinking": "none",
-    "context_window": 200_000,
-    "max_output": 8192,
+MEMBER_2 = "甲成员二"
+NOBODY = "甲无角色"
+OTHER_ADMIN = "乙管理员"
+PEOPLE = {
+    BUILDER: {"atlas": "ATLAS_BUILDER"},
+    MEMBER: {"atlas": "ATLAS_MEMBER"},
+    MEMBER_2: {"atlas": "ATLAS_MEMBER"},
+    NOBODY: {},
 }
+ATLAS = "/atlas/v1"
+UI = "/atlas-ui"
+IDLE_LIMIT_S = 20
+ANSWER_LIMIT_S = 300
+PLAIN = "你是测试助手。用户让你回复什么就只回复什么，不加标点、不解释、不用工具。"
+WORKER = (
+    "你是测试助手，严格按用户给的步骤做：每一步都用工具真的去做，不要只说不做；"
+    "不多做一步，不检查，不解释；做完按用户的要求只回复一句话。"
+)
 
 
 @dataclass(frozen=True)
@@ -33,157 +49,258 @@ class Agent:
     name: str
 
 
-@pytest.fixture(scope="session")
-def config() -> Config:
-    return Config.load()
+@dataclass
+class Lab(Kit):
+    apis: dict[str, Api] = field(default_factory=dict)
+    sign_in: Callable[[Company, str], Api] | None = None
+
+    def api(self, who: str) -> Api:
+        assert self.sign_in is not None
+        return self.sign_in(self.company, who)
+
+    def spec(self, prompt: str, tools: list[str], **more: Any) -> dict[str, Any]:
+        model = {"model": self.config.chat_model, "max_output_tokens": 4096}
+        return {"system_prompt": prompt, "model": model, "tool_names": tools, **more}
+
+    def agent(
+        self,
+        what: str,
+        prompt: str = PLAIN,
+        tools: list[str] | None = None,
+        mode: str = "auto",
+        readers: tuple[str, ...] = (MEMBER,),
+        owner: str = BUILDER,
+        subject: str = "user",
+        **more: Any,
+    ) -> Agent:
+        api = self.api(owner)
+        spec = self.spec(prompt, tools or [], **more)
+        spec["approval"] = {"default_mode": mode, "allowed_modes": ["plan", "manual", "auto"]}
+        name = self.named(what)
+        body = {"slug": self.slug(), "name": name, "spec": spec, "auth_subject": subject}
+        made = api.post(f"{ATLAS}/agents", body)
+        if made["status"] == "draft":
+            api.post(f"{ATLAS}/agents/{made['id']}/publish", {"note": "初版"})
+        if readers:
+            subjects = [{"type": "user", "id": self[r].id} for r in readers]
+            api.post(f"{ATLAS}/agents/{made['id']}/grants", {"level": "READ", "subjects": subjects})
+        return Agent(made["id"], name)
+
+    def slug(self) -> str:
+        self._count += 1
+        return f"t{self.mark.lower()}-{self._count}"
+
+    def thread(self, who: str, agent: Agent, **more: Any) -> str:
+        return self.api(who).post(f"{ATLAS}/threads", {"agent_id": agent.id, **more})["id"]
+
+    def ask(self, who: str, thread: str, text: str, mode: str | None = None) -> str:
+        body = {"content": [{"type": "text", "text": text}], "approval_mode": mode}
+        return self.api(who).post(f"{ATLAS}/threads/{thread}/runs", body)["run_id"]
+
+    def finished(self, who: str, run: str, limit_s: float = ANSWER_LIMIT_S) -> dict[str, Any]:
+        deadline = time.monotonic() + limit_s
+        while time.monotonic() < deadline:
+            found = self.api(who).get(f"{ATLAS}/runs/{run}")
+            if found["status"] in ("succeeded", "failed", "cancelled", "interrupted"):
+                return found
+            time.sleep(2)
+        raise AssertionError(f"{limit_s:.0f} 秒还没跑完：{found['status']}")
+
+    def chatted(self, who: str, agent: Agent, *texts: str) -> str:
+        thread = self.thread(who, agent)
+        for text in texts:
+            done = self.finished(who, self.ask(who, thread, text))
+            assert done["status"] == "succeeded", done
+        return thread
+
+    def runs(self, thread: str) -> list[dict[str, Any]]:
+        return self.rows(
+            "SELECT r.*, r.run_uuid::text AS uuid FROM run r"
+            " WHERE thread_uuid = %(t)s ORDER BY r.id",
+            t=thread,
+        )
+
+    def messages(self, thread: str) -> list[dict[str, Any]]:
+        return self.rows("SELECT * FROM message WHERE thread_uuid = %(t)s ORDER BY id", t=thread)
+
+    def events(self, run: str, *types: str) -> list[dict[str, Any]]:
+        rows = self.rows(
+            "SELECT seq, type, depth, data FROM run_event WHERE run_uuid = %(r)s ORDER BY seq",
+            r=run,
+        )
+        return [r for r in rows if not types or r["type"] in types]
+
+    def approvals(self, run: str) -> list[dict[str, Any]]:
+        return self.rows("SELECT * FROM approval WHERE run_uuid = %(r)s ORDER BY id", r=run)
+
+    def shared(self, data_id: str, who: str) -> list[dict[str, Any]]:
+        return self.rows(
+            "SELECT a.level, a.source, (SELECT array_agg(e.detail ->> 'operator' ORDER BY e.id)"
+            "   FROM uc_audit_event e WHERE e.action = 'data_acl.api_write'"
+            "   AND e.target_uuid = o.uuid) AS operators"
+            " FROM uc_data_acl a JOIN uc_data_object o ON o.uuid = a.data_object_uuid"
+            " WHERE o.data_id = %(d)s AND a.user_uuid = %(u)s",
+            "atlas_usercenter",
+            d=data_id,
+            u=self[who].id,
+        )
+
+    def files(self, who: str, thread: str) -> dict[str, dict[str, Any]]:
+        listed = self.api(who).get(f"{ATLAS}/threads/{thread}/files")
+        return {f["path"].lstrip("/"): f for f in listed.get("data", listed.get("files", []))}
 
 
-@pytest.fixture(scope="session")
-def db(config: Config) -> Database:
-    return Database(config)
+def body_text(message: dict[str, Any]) -> str:
+    content = message["content"]
+    blocks = json.loads(content) if isinstance(content, str) else content
+    return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
 
 
-@pytest.fixture(scope="session")
-def company(config: Config) -> Company:
-    if config.state_file.exists():
-        return Company.load(config.state_file)
-    return open_company(config, ADMIN, "集成测试甲（临时）", APPS)
+@pytest.fixture
+def lab(
+    config: Config,
+    api_as: Callable[[Company, str], Api],
+    db: Database,
+    case_id: str,
+    tmp_path: Path,
+) -> Lab:
+    base = settle(config, os.environ.get("ITEST_COMPANY", "agent"), PEOPLE, ADMIN)
+    people = {who: base.people[who] for who in (ADMIN, *PEOPLE)}
+    copy = Company(base.id, base.code, base.name, str(tmp_path / "company.json"), people)
+    mark = f"{case_id.replace('-', '')}{time.strftime('%H%M%S')}"
+    return Lab(config, copy, api_as(base, ADMIN), ADMIN, mark, db, "atlas", sign_in=api_as)
 
 
-@pytest.fixture(scope="session")
-def admin(config: Config, company: Company) -> Iterator[Api]:
-    api = sign_in(config, company, ADMIN)
-    yield api
-    api.close()
+@pytest.fixture
+def ui(lab: Lab, page_as: Callable[[Company, str, str], Page]) -> Callable[[str, str], Page]:
+    return lambda who, path: page_as(lab.company, who, f"{UI}{path}")
 
 
-@pytest.fixture(scope="session")
-def member(config: Config, company: Company, admin: Api) -> str:
-    if MEMBER not in company.people:
-        add_person(config, company, admin, MEMBER, "member1", {"atlas": "ATLAS_MEMBER"})
-    return MEMBER
+def goto(lab: Lab, page: Page, path: str) -> None:
+    page.goto(f"{lab.config.base_url}{UI}{path}")
 
 
-def _register_model(admin: Api, account_id: str, name: str) -> None:
-    admin.post(
-        "/model/api/v1/models",
-        {
+@dataclass
+class Gateway:
+    lab: Lab
+    url: str
+    key: str
+
+    def account(self, what: str, secret: str, url: str = "") -> str:
+        body = {
+            "name": self.lab.named(what),
+            "provider": "custom_anthropic",
+            "endpoints": {"anthropic": url or self.url},
+            "secret": secret,
+        }
+        return self.lab.admin.post("/model/api/v1/accounts", body)["id"]
+
+    def model(self, what: str, secret: str, url: str = "") -> str:
+        name = f"{self.lab.slug()}-m"
+        caps = {"tools": True, "vision": False, "context_window": 32768, "max_output": 4096}
+        route = {
+            "account_id": self.account(what, secret, url),
+            "upstream_model": self.lab.config.chat_model,
+        }
+        body = {
             "name": name,
             "display_name": name,
             "visibility": "public",
-            "caps": CAPS,
-            "routes": [{"account_id": account_id, "upstream_model": name}],
-        },
-    )
+            "caps": caps,
+            "routes": [route],
+        }
+        self.lab.admin.post("/model/api/v1/models", body)
+        return name
 
-
-def _allow_models(admin: Api, names: list[str]) -> None:
-    for key in admin.get("/model/api/v1/keys", key_type="client", limit=200)["data"]:
-        models = [m["name"] for m in key["models"]]
-        missing = [n for n in names if n not in models]
-        if missing:
-            admin.put(f"/model/api/v1/keys/{key['id']}", {"models": models + missing})
-
-
-@pytest.fixture(scope="session")
-def models(config: Config, admin: Api) -> None:
-    known = {m["name"] for m in admin.get("/model/api/v1/models")}
-    if CHAT_MODEL not in known:
-        account = admin.post(
-            "/model/api/v1/accounts",
-            {
-                "name": "集成测试假模型",
-                "provider": "custom_anthropic",
-                "endpoints": {"anthropic": config.model_url},
-                "secret": "demo_itest",
-            },
-        )
-        _register_model(admin, account["id"], CHAT_MODEL)
-        _register_model(admin, account["id"], SYSTEM_MODEL)
-    _allow_models(admin, [CHAT_MODEL, SYSTEM_MODEL])
-    for purpose in admin.get("/atlas/v1/service-models"):
-        admin.put(
-            f"/atlas/v1/service-models/{purpose['purpose']}",
-            {
-                "client_type": purpose["client_type"] or purpose["default_client_type"],
-                "client_code": purpose["client_code"] or purpose["default_client_code"],
-                "model": SYSTEM_MODEL,
-            },
-        )
+    def allow(self, agent: Agent, models: list[str]) -> None:
+        for key in self.lab.admin.get(
+            "/model/api/v1/keys", key_type="client", q=agent.name, limit=20
+        )["data"]:
+            self.lab.admin.put(f"/model/api/v1/keys/{key['id']}", {"models": models})
 
 
 @pytest.fixture
-def fake_model(config: Config, models: None) -> FakeModel:
-    fake = FakeModel(config.model_control_url)
-    fake.reset()
-    fake.answer("测试标题", model=SYSTEM_MODEL, usage=Usage(10, 5))
-    return fake
+def gateway(lab: Lab) -> Gateway:
+    url = lab.admin.get("/model/api/v1/me")["gateway_url"].rstrip("/")
+    body = {"label": lab.named("转接"), "models": [lab.config.chat_model]}
+    return Gateway(lab, url, lab.admin.post("/model/api/v1/keys/me", body)["secret"])
 
 
-def _spec(prompt: str) -> dict[str, Any]:
-    return {
-        "system_prompt": prompt,
-        "model": {"model": CHAT_MODEL, "max_output_tokens": 1024},
-        "tool_names": [],
-    }
+class Chat:
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.box = page.get_by_label("消息输入框")
+        self.send_button = page.get_by_role("button", name="发送", exact=True)
+        self.stop_button = page.get_by_role("button", name="停止", exact=True)
+        self.mine = page.locator("[class*='userMsg']")
+        self.answers = page.locator("[class*='prose']:not([class*='proseAside'])")
+        self.steps = page.locator("[class*='stepsHead']")
+        self.approvals = page.locator("[class*='chat_approval__']")
+
+    def send(self, text: str) -> None:
+        before = self.page.url
+        self.box.fill(text)
+        self.send_button.click()
+        if "/chat/" not in before:
+            self.page.wait_for_url(re.compile(r"/chat/[0-9a-f-]{36}"))
+
+    def wait_answered(self, count: int = 1, limit_s: float = ANSWER_LIMIT_S) -> None:
+        deadline = time.monotonic() + limit_s
+        idle_since = None
+        while time.monotonic() < deadline:
+            busy = self.stop_button.count() > 0
+            if not busy and self.answers.count() >= count:
+                break
+            idle_since = None if busy else idle_since or time.monotonic()
+            if idle_since and time.monotonic() - idle_since > IDLE_LIMIT_S:
+                pytest.fail("这一轮已经结束，但是页面上没有回答")
+            self.page.wait_for_timeout(500)
+        expect(self.answers).to_have_count(count)
+        expect(self.stop_button).to_have_count(0)
+        expect(self.send_button).to_be_visible()
+
+    def ask(self, text: str, count: int = 1, limit_s: float = ANSWER_LIMIT_S) -> str:
+        self.send(text)
+        self.wait_answered(count, limit_s)
+        return self.answers.last.inner_text().strip()
+
+    @property
+    def thread(self) -> str:
+        found = re.search(r"/chat/([0-9a-f-]{36})", self.page.url)
+        assert found, self.page.url
+        return found.group(1)
+
+    def open_steps(self) -> Locator:
+        for head in self.steps.all():
+            if head.get_attribute("aria-expanded") == "false":
+                head.click()
+        return self.page.locator("[class*='stepRow']")
+
+    def files(self) -> Locator:
+        self.page.get_by_role("button", name=re.compile("^文件")).click()
+        drawer = self.page.locator(".ant-drawer-open").last
+        expect(drawer).to_be_visible()
+        return drawer
+
+    def close_drawer(self) -> None:
+        self.page.locator(".ant-drawer-open .ant-drawer-close").last.click()
+        expect(self.page.locator(".ant-drawer-open")).to_have_count(0)
+
+    def pick(self, label: str, option: str) -> None:
+        self.page.get_by_role("button", name=label, exact=True).click()
+        popup = self.page.locator(".ant-dropdown:not(.ant-dropdown-hidden)").last
+        popup.get_by_role("menuitem").filter(has_text=option).first.click()
 
 
-@pytest.fixture(scope="session")
-def plain_agent(admin: Api, company: Company, member: str, models: None) -> Agent:
-    slug, name = "itest-plain", "一问一答"
-    found = admin.get("/atlas/v1/agents", limit=100)["data"]
-    agent = next((a for a in found if a["slug"] == slug), None)
-    if agent is None:
-        agent = admin.post(
-            "/atlas/v1/agents",
-            {"slug": slug, "name": name, "spec": _spec("你是测试助手。"), "auth_subject": "user"},
-        )
-        if agent["status"] == "draft":
-            admin.post(f"/atlas/v1/agents/{agent['id']}/publish", {"note": "初版"})
-        subject = {"type": "user", "id": company.people[member].id}
-        admin.post(
-            f"/atlas/v1/agents/{agent['id']}/grants", {"level": "READ", "subjects": [subject]}
-        )
-        _allow_models(admin, [CHAT_MODEL])
-    return Agent(agent["id"], name)
+def new_chat(lab: Lab, ui: Callable[[str, str], Page], who: str, agent: Agent) -> Chat:
+    page = ui(who, f"/?agent={agent.id}")
+    expect(page.get_by_role("button", name="选择智能体")).to_contain_text(agent.name)
+    return Chat(page)
 
 
-@pytest.fixture(scope="session")
-def browser(config: Config) -> Iterator[Browser]:
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=config.chromium, args=["--no-sandbox", "--disable-dev-shm-usage"]
-        )
-        yield browser
-        browser.close()
+def history_item(page: Page, thread: str) -> Locator:
+    return page.locator(f"a[href*='/chat/{thread}']")
 
 
-@pytest.fixture
-def case_id(request: pytest.FixtureRequest) -> str:
-    return request.node.get_closest_marker("case").args[0]
-
-
-@pytest.fixture
-def context(browser: Browser, config: Config, case_id: str) -> Iterator[BrowserContext]:
-    context = browser.new_context(
-        viewport={"width": 1440, "height": 900}, locale="zh-CN", timezone_id="Asia/Shanghai"
-    )
-    context.set_default_timeout(20_000)
-    yield context
-    context.close()
-
-
-@pytest.fixture
-def member_page(context: BrowserContext, config: Config, company: Company, member: str) -> Page:
-    url = f"{config.base_url}/atlas-ui"
-    return sign_in_page(context, url, company.code, company.people[member])
-
-
-@pytest.fixture
-def problems(member_page: Page) -> PageProblems:
-    return PageProblems(member_page)
-
-
-@pytest.fixture
-def screens(member_page: Page, config: Config, case_id: str) -> Screens:
-    return Screens(member_page, config.report_dir, case_id)
+def confirm(page: Page, ok: str) -> None:
+    button(page.locator(".ant-modal-confirm").last, ok).click()

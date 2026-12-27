@@ -1,0 +1,5 @@
+atlas_message.msg_account
+atlas_message.msg_bot
+atlas_message.msg_outbound
+atlas_message.msg_recipient
+atlas_message.msg_send
