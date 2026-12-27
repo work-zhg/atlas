@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: fake-tools
+  labels: {app: fake-tools}
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+  containers:
+    - name: tools
+      image: docker.io/library/atlas-sandbox-browser:dev
+      imagePullPolicy: Never
+      command: [python3, -I, /srv/faketools.py]
+      env:
+        - name: FAKE_TOOLS_TOKEN
+          valueFrom: {secretKeyRef: {name: fake-tools, key: token}}
+      ports: [{containerPort: 8080}]
+      readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 3}
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {cpu: 200m, memory: 96Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts: [{name: code, mountPath: /srv, readOnly: true}]
+  volumes: [{name: code, configMap: {name: fake-tools}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: fake-tools}
+spec:
+  selector: {app: fake-tools}
+  externalIPs: ["${ATLAS_SERVER_IP}"]
+  ports: [{port: 18090, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: itest-gitea-a
+  labels: {app: itest-gitea-a}
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+  containers:
+    - name: gitea
+      image: docker.io/gitea/gitea:28.4.0-rootless
+      env:
+        - {name: GITEA__server__DOMAIN, value: "${ATLAS_SERVER_IP}"}
+        - {name: GITEA__server__ROOT_URL, value: "http://${ATLAS_SERVER_IP}:18091/"}
+        - {name: GITEA__server__SSH_DOMAIN, value: "${ATLAS_SERVER_IP}"}
+        - {name: GITEA__server__SSH_PORT, value: "18092"}
+        - {name: GITEA__server__SSH_LISTEN_PORT, value: "2222"}
+        - {name: GITEA__server__START_SSH_SERVER, value: "true"}
+        - {name: GITEA__database__DB_TYPE, value: sqlite3}
+        - {name: GITEA__database__PATH, value: /var/lib/gitea/gitea.db}
+        - {name: GITEA__security__INSTALL_LOCK, value: "true"}
+        - {name: GITEA__service__DISABLE_REGISTRATION, value: "true"}
+        - {name: GITEA__mailer__ENABLED, value: "false"}
+        - {name: GITEA__log__LEVEL, value: Warn}
+      ports: [{containerPort: 3000}, {containerPort: 2222}]
+      readinessProbe: {httpGet: {path: /api/healthz, port: 3000}, periodSeconds: 5}
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 320Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: data, mountPath: /var/lib/gitea, subPath: data}
+        - {name: data, mountPath: /etc/gitea, subPath: config}
+  volumes: [{name: data, emptyDir: {sizeLimit: 512Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: itest-gitea-a}
+spec:
+  selector: {app: itest-gitea-a}
+  externalIPs: ["${ATLAS_SERVER_IP}"]
+  ports:
+    - {name: http, port: 18091, targetPort: 3000}
+    - {name: ssh, port: 18092, targetPort: 2222}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: itest-gitea-b
+  labels: {app: itest-gitea-b}
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+  containers:
+    - name: gitea
+      image: docker.io/gitea/gitea:28.4.0-rootless
+      env:
+        - {name: GITEA__server__DOMAIN, value: "${ATLAS_SERVER_IP}"}
+        - {name: GITEA__server__ROOT_URL, value: "http://${ATLAS_SERVER_IP}:18093/"}
+        - {name: GITEA__server__SSH_DOMAIN, value: "${ATLAS_SERVER_IP}"}
+        - {name: GITEA__server__SSH_PORT, value: "18094"}
+        - {name: GITEA__server__SSH_LISTEN_PORT, value: "2222"}
+        - {name: GITEA__server__START_SSH_SERVER, value: "true"}
+        - {name: GITEA__database__DB_TYPE, value: sqlite3}
+        - {name: GITEA__database__PATH, value: /var/lib/gitea/gitea.db}
+        - {name: GITEA__security__INSTALL_LOCK, value: "true"}
+        - {name: GITEA__service__DISABLE_REGISTRATION, value: "true"}
+        - {name: GITEA__mailer__ENABLED, value: "false"}
+        - {name: GITEA__log__LEVEL, value: Warn}
+      ports: [{containerPort: 3000}, {containerPort: 2222}]
+      readinessProbe: {httpGet: {path: /api/healthz, port: 3000}, periodSeconds: 5}
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 320Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: data, mountPath: /var/lib/gitea, subPath: data}
+        - {name: data, mountPath: /etc/gitea, subPath: config}
+  volumes: [{name: data, emptyDir: {sizeLimit: 512Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: itest-gitea-b}
+spec:
+  selector: {app: itest-gitea-b}
+  externalIPs: ["${ATLAS_SERVER_IP}"]
+  ports:
+    - {name: http, port: 18093, targetPort: 3000}
+    - {name: ssh, port: 18094, targetPort: 2222}

@@ -26,9 +26,11 @@ class Company:
     id: str
     code: str
     name: str
+    path: str
     people: dict[str, Person] = field(default_factory=dict)
 
-    def save(self, path: Path) -> None:
+    def save(self) -> None:
+        path = Path(self.path)
         path.touch(mode=0o600)
         path.write_text(json.dumps(asdict(self), ensure_ascii=False), encoding="utf-8")
 
@@ -36,7 +38,7 @@ class Company:
     def load(cls, path: Path) -> Company:
         data = json.loads(path.read_text(encoding="utf-8"))
         people = {who: Person(**p) for who, p in data.pop("people").items()}
-        return cls(**data, people=people)
+        return cls(**{**data, "path": str(path)}, people=people)
 
 
 def platform_api(config: Config) -> Api:
@@ -53,7 +55,7 @@ def sign_in(config: Config, company: Company, who: str) -> Api:
     return Api(config.base_url, company.code, person.account, person.password)
 
 
-def _new_password() -> str:
+def new_password() -> str:
     return f"It-{secrets.token_urlsafe(14)}9a"
 
 
@@ -68,77 +70,102 @@ def _wait(ops: Api, tenant_id: str, kind: str) -> dict[str, Any]:
     raise TimeoutError(f"{kind} {OPEN_LIMIT_S} 秒还没做完")
 
 
-def _set_password(config: Config, company: Company, who: str) -> None:
+def change_password(config: Config, company: Company, who: str) -> None:
     person = company.people[who]
     api = sign_in(config, company, who)
-    password = _new_password()
+    password = new_password()
     api.post(
         "/uc/api/v1/auth/password",
         {"old_password": person.password, "new_password": password},
     )
-    api.close()
+    api.sign_out()
     person.password = password
+    company.save()
 
 
-def open_company(config: Config, who: str, name: str, apps: list[str]) -> Company:
+def open_company(
+    config: Config, label: str, code: str, who: str, name: str, apps: list[str]
+) -> Company:
     ops = platform_api(config)
     admin = {"account": "admin", "name": who, "email": "admin@example.com"}
-    body = {"code": config.company_code, "name": name, "apps": apps, "admin": admin}
+    body = {"code": code, "name": name, "apps": apps, "admin": admin}
     created = ops.post(TENANTS, body)
-    company = Company(created["tenant"]["id"], config.company_code, name)
+    path = str(config.company_file(label))
+    company = Company(created["tenant"]["id"], code, name, path)
     company.people[who] = Person("admin", created["temp_password"])
-    company.save(config.state_file)
+    company.save()
 
     done = _wait(ops, company.id, "OPEN")
     ops.close()
     if done["status"] != "DONE":
         raise RuntimeError(f"开通没有成功：{json.dumps(done, ensure_ascii=False)[:2000]}")
 
-    _set_password(config, company, who)
-    company.save(config.state_file)
+    change_password(config, company, who)
     api = sign_in(config, company, who)
     company.people[who].id = api.get("/uc/api/v1/auth/me")["user"]["id"]
     api.close()
-    company.save(config.state_file)
+    company.save()
     return company
 
 
+def root_dept(admin: Api) -> dict[str, Any]:
+    return next(d for d in admin.get("/uc/api/v1/depts/tree") if not d["parent_id"])
+
+
 def add_person(
-    config: Config, company: Company, admin: Api, who: str, account: str, roles: dict[str, str]
-) -> None:
-    tree = admin.get("/uc/api/v1/depts/tree")
-    root = tree[0] if isinstance(tree, list) else tree
+    config: Config,
+    company: Company,
+    admin: Api,
+    who: str,
+    account: str,
+    roles: dict[str, str] | None = None,
+    dept_id: str = "",
+    phone: str | None = None,
+    active: bool = True,
+) -> Person:
     created = admin.post(
         "/uc/api/v1/users",
         {
             "name": who,
             "account": account,
             "email": f"{account}@example.com",
-            "dept_id": root["id"],
+            "phone": phone,
+            "dept_id": dept_id or root_dept(admin)["id"],
         },
     )
-    user_id = created["user"]["id"]
-    company.people[who] = Person(account, created["temp_password"], user_id)
-    company.save(config.state_file)
-    _set_password(config, company, who)
-    company.save(config.state_file)
-
-    apps = {a["code"]: a["id"] for a in admin.get("/uc/api/v1/apps")}
-    for app, role in roles.items():
-        known = {r["code"]: r["id"] for r in admin.get(f"/uc/api/v1/apps/{apps[app]}/roles")}
-        admin.post(
-            "/uc/api/v1/grants",
-            {
-                "kind": "role",
-                "target_ids": [known[role]],
-                "subjects": [{"type": "user", "id": user_id}],
-                "include_sub": False,
-            },
-        )
+    person = Person(account, created["temp_password"], created["user"]["id"])
+    company.people[who] = person
+    company.save()
+    if active:
+        change_password(config, company, who)
+    for app, role in (roles or {}).items():
+        grant_role(admin, person.id, app, role)
+    return person
 
 
-def close_company(config: Config) -> dict[str, Any]:
-    company = Company.load(config.state_file)
+def role_id(admin: Api, app: str, role: str) -> str:
+    return next(
+        r["id"]
+        for group in admin.get("/uc/api/v1/roles")
+        if app in (group["app"]["code"], group["app"]["name"])
+        for r in group["roles"]
+        if r["code"] == role
+    )
+
+
+def grant_role(admin: Api, user_id: str, app: str, role: str) -> None:
+    admin.post(
+        "/uc/api/v1/grants",
+        {
+            "kind": "role",
+            "target_ids": [role_id(admin, app, role)],
+            "subjects": [{"type": "user", "id": user_id}],
+            "include_sub": False,
+        },
+    )
+
+
+def close_company(config: Config, company: Company) -> dict[str, Any]:
     ops = platform_api(config)
     ops.post(f"{TENANTS}/{company.id}/suspend", {"reason": "集成测试跑完了"})
     _wait(ops, company.id, "SUSPEND")

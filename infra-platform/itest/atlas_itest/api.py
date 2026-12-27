@@ -45,7 +45,7 @@ class Api:
             raise ApiError(method, path, response)
         return response.json() if response.content else None
 
-    def get(self, path: str, **params: Any) -> Any:
+    def get(self, path: str, /, **params: Any) -> Any:
         return self.call("GET", path, params=params)
 
     def post(self, path: str, body: Any = None) -> Any:
@@ -53,6 +53,30 @@ class Api:
 
     def put(self, path: str, body: Any) -> Any:
         return self.call("PUT", path, json=body)
+
+    def delete(self, path: str, /, **params: Any) -> Any:
+        return self.call("DELETE", path, params=params)
+
+    def patch(self, path: str, body: Any) -> Any:
+        return self.call("PATCH", path, json=body)
+
+    def status(self, method: str, path: str, body: Any = None) -> int:
+        return self._send(method, path, json=body).status_code
+
+    def raw(self, path: str, /, **params: Any) -> bytes:
+        response = self._send("GET", path, params=params)
+        if response.is_error:
+            raise ApiError("GET", path, response)
+        return response.content
+
+    def refusal(self, method: str, path: str, body: Any = None) -> tuple[int, str]:
+        response = self._send(method, path, json=body)
+        found = response.json() if response.content else {}
+        return response.status_code, str(found.get("code", "")) if response.is_error else ""
+
+    def sign_out(self) -> None:
+        self.post("/uc/api/v1/auth/logout")
+        self.close()
 
     def close(self) -> None:
         self._http.close()
