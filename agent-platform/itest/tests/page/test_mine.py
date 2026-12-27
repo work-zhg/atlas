@@ -168,7 +168,14 @@ def test_wsp_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tmp_path: Pat
     button(box, "确定").click()
     expect(row(page, "采购合同终稿.txt")).to_be_visible()
     assert listed("合同") == {"采购合同终稿.txt": 4200, two.name: 1800}
-    api.post(f"{ATLAS}/workspace/move", {"src": f"合同/{two.name}", "dst": two.name})
+    more(page, row(page, two.name), "移动")
+    box = dialog(page, "移动")
+    expect(button(box, "移到这里")).to_be_disabled()
+    button(box, "我的工作空间").click()
+    button(box, "移到这里").click()
+    toast(page, "已移到「我的工作空间」")
+    expect(row(page, two.name)).to_have_count(0)
+    assert listed("合同") == {"采购合同终稿.txt": 4200}
     page.goto(f"{lab.config.base_url}/atlas-ui/workspace")
     line = row(page, two.name)
     expect(line).to_be_visible()

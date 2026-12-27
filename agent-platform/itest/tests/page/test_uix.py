@@ -232,7 +232,7 @@ def test_uix_p06(lab: Lab, ui: Ui, screens: Screens) -> None:
 def test_uix_p07(lab: Lab, ui: Ui, screens: Screens) -> None:
     page = ui(ADMIN, "/")
     leaving: list[str] = []
-    page.on("dialog", lambda d: (leaving.append(d.type), d.dismiss()))
+    page.on("dialog", lambda d: (leaving.append(d.type), d.accept()))
     made = lab.admin.post(
         "/knowledge/v1/knowledge-sets", {"name": lab.named("没保存"), "description": "测试"}
     )
@@ -247,13 +247,22 @@ def test_uix_p07(lab: Lab, ui: Ui, screens: Screens) -> None:
         if tab:
             page.get_by_role("tab", name=tab).click()
         area = page.locator("textarea:visible").first
-        area.fill(f"改了一半 {lab.mark}")
+        half = f"改了一半 {lab.mark}"
+        area.click()
+        area.fill(half)
         page.get_by_role("link", name="知识库").first.click()
         page.wait_for_timeout(1500)
         asked = page.locator(".ant-modal-confirm:visible")
         screens.take(page, f"{where}没保存就离开")
-        if not asked.count() and not leaving:
+        if not asked.count():
             wrong.append(f"{where}：改了没保存就离开，没有提醒")
+            continue
+        button(asked, "留在这里").click()
+        expect(area).to_have_value(half)
+        leaving.clear()
+        goto(lab, page, "/knowledge")
+        if leaving != ["beforeunload"]:
+            wrong.append(f"{where}：改了没保存就关闭页面，浏览器没有提醒")
     assert wrong == [], "\n".join(wrong)
 
 

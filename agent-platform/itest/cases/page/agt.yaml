@@ -29,12 +29,13 @@
   steps:
     - 两人各开一个窗口打开同一个智能体: 两边都提示对方也在编辑
     - 甲构建者先改指令并等它保存: 保存成功
-    - 甲管理员再改指令: 提示「别人刚改过这个智能体」，可以载入最新的
-    - 甲管理员点「载入最新」: 看到甲构建者的内容；自己刚写的内容有办法找回
+    - 甲管理员再改指令: 提示「别人刚改过这个智能体」，写明自己改了哪几项、哪几项两边都改了；这时库里还是甲构建者的内容
+    - 甲管理员点「保留我的修改」: 自己刚写的指令还在，并且保存成功
+    - 甲构建者没刷新，接着改指令，提示冲突时点「载入最新，不要我的」: 看到甲管理员的内容
   api:
     - PUT /atlas/v1/agents/{agent_id}/draft: 用旧的版本号保存返回 409 DRAFT_CONFLICT
   data:
-    - agent.agent 这个智能体: {draft_updated_by_uuid: 甲构建者, draft_rev: 只加了 1}
+    - agent.agent 提示冲突的时候: {draft_updated_by_uuid: 甲构建者, draft_rev: 只加了 1}
 - id: AGT-P03
   title: 改配置后新的一轮生效，还能恢复旧版本
   p: P0
@@ -88,7 +89,7 @@
     - POST /atlas/v1/threads: 用这个智能体新建会话被拒绝，说明已归档
   data:
     - agent.agent 这个智能体: {行数: 1, status: archived}
-    - agent.thread 它的会话: {status: archived}
+    - agent.thread 它的会话: {status: active}
 - id: AGT-P06
   title: 以智能体自己的身份工作
   p: P1

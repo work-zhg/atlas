@@ -340,7 +340,7 @@ def test_mcp_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     boss.get_by_role("button", name="更多操作").first.click()
     boss.locator(".ant-dropdown:not(.ant-dropdown-hidden)").get_by_text("停用").click()
     asked = boss.locator(".ant-modal-confirm").last
-    affects = asked.inner_text()
+    expect(asked).to_contain_text(agent.name, timeout=15_000)
     screens.take(boss, "停用确认")
     confirm(boss, "停用")
     toast(boss, "已停用")
@@ -365,7 +365,6 @@ def test_mcp_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     assert second["status"] == "succeeded"
     assert len(lab.events(second["uuid"], "tool.completed")) == 1
     assert re.search("用不了|不可用|停用|没有.*工具", shown), f"没写明工具用不了：{shown[-300:]}"
-    assert agent.name in affects, "停用时没写明影响哪些智能体"
 
 
 def row_enable(page: Page) -> None:

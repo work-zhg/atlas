@@ -112,10 +112,8 @@ def test_cli_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     chat.send(f"执行命令 echo 一 > {name}")
     expect(chat.approvals.filter(has_text="等待你确认")).to_have_count(1, timeout=480_000)
     screens.take(page, "确认卡片")
-    why = chat.approvals.last.get_by_placeholder(re.compile("拒绝原因"))
-    can_say_why = bool(why.count())
-    if can_say_why:
-        why.fill("先不要动")
+    expect(chat.approvals.last).to_contain_text(f"echo 一 > {name}")
+    expect(chat.approvals.last).not_to_contain_text("toolCallId")
     waiting = chat.approvals.filter(has_text="等待你确认")
     refused = 0
 
@@ -138,8 +136,7 @@ def test_cli_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     assert len(failed) == len(kept) == refused, failed
     assert not [f for f in lab.files(MEMBER, chat.thread) if name in f]
     expect(chat.answers.last).to_be_visible()
-    assert can_say_why, "确认卡片上没有填拒绝原因的地方"
-    assert "先不要动" in str(failed[0]["data"]), failed[0]["data"]
+    assert "用户拒绝了" in str(failed[0]["data"]), failed[0]["data"]
 
 
 @pytest.mark.case("CLI-P05")

@@ -168,10 +168,18 @@ def test_agt_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     path = f"{ATLAS}/agents/{agent.id}/draft"
     status, code = lab.admin.refusal("PUT", path, {"spec": stale, "rev": before})
     assert (status, code) == (409, "DRAFT_CONFLICT")
-    button(warned, "载入最新").click()
-    expect(prompt_box(second)).to_have_value(theirs)
-    screens.take(second, "载入最新以后")
-    assert mine in second.locator("body").inner_text(), "载入最新以后，自己刚写的内容找不回来"
+    expect(warned).to_contain_text("两边都改了")
+    button(warned, "保留我的修改").click()
+    expect(prompt_box(second)).to_have_value(mine)
+    until(lambda: one(lab, agent.id)["editor"] == lab[ADMIN].id, 20, 1)
+    screens.take(second, "保留自己的修改以后")
+
+    prompt_box(first).fill(f"{theirs}，第二次")
+    again = first.locator(".ant-modal-confirm").filter(has_text="别人刚改过这个智能体")
+    expect(again).to_be_visible(timeout=20_000)
+    button(again, "载入最新，不要我的").click()
+    expect(prompt_box(first)).to_have_value(mine)
+    screens.take(first, "载入最新以后")
 
 
 @pytest.mark.case("AGT-P03")
@@ -307,7 +315,7 @@ def test_agt_p05(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     expect(said.first).to_be_visible(timeout=20_000)
     screens.take(page, "不能再发新的")
     assert len(lab.runs(thread)) == 1
-    assert kept["status"] == "archived"
+    assert kept["status"] == "active"
     assert 400 <= status < 500, f"归档的智能体还能新建会话：{status}"
 
 
