@@ -137,7 +137,7 @@ class GiteaHost(HttpHost):
                 "visibility": "private" if spec.external else "public",
             },
         )
-        if r.status_code == 422:
+        if r.status_code in (409, 422):
             text = error_text(r)
             lowered = text.lower()
             if "user already exists" in lowered or "name is reserved" in lowered:

@@ -13,6 +13,15 @@ import { api } from "@/lib/api";
 import { useConnections, useMe } from "@/lib/hooks";
 import type { Connection } from "@/lib/types";
 
+function NeedManager() {
+  return (
+    <>
+      添加数据源要有「报表管理员」角色。企业管理员可以到<a href="/uc-ui/perm/roles">用户中心的「权限」→「角色」</a>
+      里授权，也可以给自己加；其他人请联系企业管理员
+    </>
+  );
+}
+
 export default function Page() {
   return (
     <Suspense>
@@ -34,7 +43,7 @@ function ConnectionsPage() {
   const cur = conns?.find((c) => c.conn_uuid === opened);
 
   if (!me) return <Spin style={{ margin: 40 }} />;
-  if (!me.manager) return <Result status="403" title="无访问权限" subTitle="需要报表管理员权限" />;
+  if (!me.manager) return <Result status="403" title="无访问权限" subTitle={<NeedManager />} />;
 
   const open = (id: string) => router.replace(`/connections?conn=${id}`, { scroll: false });
   const close = () => router.replace("/connections", { scroll: false });

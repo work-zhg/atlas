@@ -15,8 +15,9 @@ _POD = f"(?:atlas-)?(.+?)(?:(?:-{_R}{{5,10}}|-[0-9]+)?-{_R}{{5}}|-[0-9]+)"
 
 
 def _by_service(expr: str) -> str:
-    return f"""label_replace(label_replace(label_replace(
+    return f"""label_replace(label_replace(label_replace(label_replace(
 {expr},
+"service", "$1", "pod", "(?:atlas-)?(.+)"),
 "service", "$1", "pod", "{_POD}"),
 "service", "agent", "service", "server"),
 "service", "sandbox", "namespace", "atlas-(sbx|cli)")"""

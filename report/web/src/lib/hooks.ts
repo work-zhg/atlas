@@ -50,6 +50,16 @@ export function useDashboard(id: string | undefined) {
   });
 }
 
+export function useDashboardToEdit(id: string | undefined) {
+  const query = useQuery({
+    queryKey: ["dashboard", id],
+    queryFn: async () => asDashboard(await api.get(`/dashboards/${id}`)),
+    enabled: !!id,
+    refetchOnMount: "always",
+  });
+  return { board: query.isFetchedAfterMount ? query.data : undefined, error: query.error };
+}
+
 export interface DatasetQuery {
   conn?: string;
   visibility?: Visibility;

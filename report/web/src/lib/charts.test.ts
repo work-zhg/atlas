@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EMPTY_TEXT, byteTicks, colorScale, plotConfig, timeTicks } from "./charts";
+import { EMPTY_TEXT, byteTicks, colorScale, distinctTicks, plotConfig, timeTicks } from "./charts";
 import { formatValue, typeFormat } from "./format";
 import type { ChartViewSpec, DataType, QueryResult } from "./types";
 
@@ -17,6 +17,16 @@ describe("坐标轴刻度", () => {
     expect(tick(70370000, "decimal")).toBe("7,037 万");
     expect([0, 0.02, 0.04, 0.12].map((v) => tick(v, "decimal"))).toEqual(["0", "0.02", "0.04", "0.12"]);
     expect([0.004, 0.02, 0.35, 12.345].map((v) => formatValue(v, typeFormat("decimal")))).toEqual(["0.004", "0.020", "0.35", "12.35"]);
+  });
+
+  it("数很小时刻度不重复", () => {
+    const labels = (max: number, t: DataType) => distinctTicks((v) => tick(v, t))(0, max, 5).map((v) => tick(v, t));
+    expect(labels(1, "integer")).toEqual(["0", "1"]);
+    expect(labels(3, "integer")).toEqual(["0", "1", "2", "3"]);
+    expect(labels(40, "integer")).toEqual(["0", "10", "20", "30", "40"]);
+    expect(labels(0.0004, "percent")).toEqual(["0%"]);
+    expect(labels(0.004, "percent")).toEqual(["0%", "0.1%", "0.2%", "0.3%", "0.4%"]);
+    expect(labels(1, "decimal")).toEqual(["0", "0.2", "0.4", "0.6", "0.8", "1"]);
   });
 
   it("容量按 1024 进位", () => {
@@ -111,7 +121,7 @@ describe("参考线", () => {
 
   it("监控的线从 0 起画，点多时不画圆点，没有数的格子留空", () => {
     const c = line({ refs: [{ value: 0.9, label: "告警线 90%" }] }, clocks(120, 30));
-    expect(c.scale).toEqual({ y: { zero: true } });
+    expect(c.scale).toMatchObject({ y: { zero: true } });
     expect(c.point).toBeUndefined();
     expect((c.data as Record<string, unknown>[])[1]!.m0).toBeNull();
     expect(c.annotations).toMatchObject([{ type: "lineY", data: [0.9], labels: [{ text: "告警线 90%" }] }]);
@@ -119,7 +129,7 @@ describe("参考线", () => {
 
   it("按日的图照旧", () => {
     const c = line({}, ["2026-12-01", "2026-12-02", "2026-12-03"]);
-    expect(c.scale).toEqual({});
+    expect((c.scale as { y: object }).y).not.toHaveProperty("zero");
     expect(c.point).toBeDefined();
     expect(c.annotations).toBeUndefined();
   });

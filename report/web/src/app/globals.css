@@ -272,6 +272,16 @@ a {
   flex-direction: column;
 }
 
+.rp-card[data-editing="1"] .rp-card-head {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.rp-card[data-editing="1"] .rp-card-head > :not(.rp-card-title, .rp-grow) {
+  pointer-events: auto;
+}
+
 .rp-card-head {
   display: flex;
   align-items: center;
@@ -443,6 +453,23 @@ a {
   background: var(--bg-2);
 }
 
+.rp-expr-col .rp-field-item {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.rp-expr-col .rp-field-item .rp-grow {
+  flex: 1 1 110px;
+  overflow-wrap: anywhere;
+}
+
+.rp-expr-col .rp-field-item .t {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rp-field-item .t {
   margin-left: auto;
   font-size: 12px;
@@ -597,7 +624,7 @@ a {
 
 .rp-expr {
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr) 230px;
+  grid-template-columns: 250px minmax(0, 1fr) 230px;
   gap: 12px;
   min-height: 420px;
 }

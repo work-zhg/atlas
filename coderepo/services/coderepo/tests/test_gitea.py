@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import pytest
 from conftest import Env
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -16,6 +17,8 @@ class FakeGitea:
     keys: dict[int, dict[str, Any]] = field(default_factory=dict)
     created: list[dict[str, Any]] = field(default_factory=list)
     next_id: int = 100
+    taken_status: int = 422
+    token: str = "gitea-admin-77aa"
 
     def __post_init__(self) -> None:
         self.users["admin"] = {
@@ -33,7 +36,7 @@ class FakeGitea:
         gt = self
 
         def ok(request: Request) -> bool:
-            return request.headers.get("authorization") == "token gitea-admin-77aa"
+            return request.headers.get("authorization") == f"token {gt.token}"
 
         @app.get("/api/v1/version")
         async def version(request: Request) -> Any:
@@ -58,6 +61,8 @@ class FakeGitea:
 
         @app.get("/api/v1/users/search")
         async def user_search(request: Request, uid: int) -> Any:
+            if not ok(request):
+                return JSONResponse({"message": "invalid token"}, status_code=401)
             u = gt.by_id(uid)
             return {"ok": True, "data": [u] if u else []}
 
@@ -65,7 +70,13 @@ class FakeGitea:
         async def create(request: Request) -> Any:
             body = await request.json()
             if body["username"] in gt.users:
-                return JSONResponse({"message": "user already exists [name: x]"}, status_code=422)
+                return JSONResponse(
+                    {"message": "user already exists [name: x]"}, status_code=gt.taken_status
+                )
+            if any(u["email"] == body["email"] for u in gt.users.values()):
+                return JSONResponse(
+                    {"message": "e-mail already in use [email: x]"}, status_code=gt.taken_status
+                )
             gt.next_id += 1
             u = {
                 "id": gt.next_id,
@@ -152,3 +163,65 @@ async def test_gitea_agent_account_key_and_block(env: Env, ed25519: str) -> None
     )
     assert r.status_code == 204
     assert gt.users["atlas-d-review"]["prohibit_login"] is True
+
+
+async def _connect(env: Env, gt: FakeGitea) -> str:
+    env.hosts.add(HOST, gt.app())
+    r = await env.http.post(
+        "/v1/instances",
+        json={
+            "kind": "gitea",
+            "name": "测试 Gitea",
+            "base_url": f"https://{HOST}",
+            "secret": "gitea-admin-77aa",
+            "agent_mail_domain": "noreply.company.com",
+        },
+        headers=env.as_(env.admin),
+    )
+    assert r.status_code == 201, r.text
+    return str(r.json()["instance_uuid"])
+
+
+@pytest.mark.parametrize("status", [409, 422])
+async def test_taken_username_gets_a_number(env: Env, status: int) -> None:
+    gt = FakeGitea(taken_status=status)
+    gt.users["zhou.jx"] = {"id": 7, "login": "zhou.jx", "email": "someone@company.com"}
+    iid = await _connect(env, gt)
+    r = await env.http.post(
+        f"/v1/instances/{iid}/members/{env.zhou.uid}/account",
+        json={"username": None},
+        headers=env.as_(env.admin),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["username"] == "zhou.jx2"
+
+
+@pytest.mark.parametrize("status", [409, 422])
+async def test_taken_email_asks_to_link(env: Env, status: int) -> None:
+    gt = FakeGitea(taken_status=status)
+    gt.users["zhou"] = {"id": 7, "login": "zhou", "email": "zhou.jx@company.com"}
+    iid = await _connect(env, gt)
+    r = await env.http.post(
+        f"/v1/instances/{iid}/members/{env.zhou.uid}/account",
+        json={"username": None},
+        headers=env.as_(env.admin),
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "EMAIL_TAKEN"
+
+
+async def test_member_page_says_the_instance_is_unreachable(env: Env) -> None:
+    gt = FakeGitea()
+    iid = await _connect(env, gt)
+    base = f"/v1/instances/{iid}/members/{env.zhou.uid}"
+    r = await env.http.post(f"{base}/account", json={"username": None}, headers=env.as_(env.admin))
+    assert r.status_code == 201, r.text
+    detail = (await env.http.get(base, headers=env.as_(env.admin))).json()
+    assert detail["unreachable"] is False
+    assert detail["keys"] == []
+
+    gt.token = "changed"
+    detail = (await env.http.get(base, headers=env.as_(env.admin))).json()
+    assert detail["unreachable"] is True
+    assert detail["keys"] is None
+    assert detail["error"]

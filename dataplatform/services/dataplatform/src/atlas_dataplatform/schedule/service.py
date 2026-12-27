@@ -323,9 +323,11 @@ class ScheduleService:
         )
         if missing:
             days: dict[str, list[date]] = {}
+            names: dict[str, str] = {}
             for table, day in missing:
                 days.setdefault(table.code, []).append(day)
-            detail = "；".join(f"{c}（{d[0]} 起 {len(d)} 天）" for c, d in days.items())
+                names[table.code] = table.title
+            detail = "；".join(f"{names[c]}（{min(d)} 起 {len(d)} 天）" for c, d in days.items())
             raise Invalid("UPSTREAM_MISSING", f"上游数据缺失，请一并选择：{detail}", tables=[*days])
 
     async def cancel(self, backfill_uuid: UUID) -> None:

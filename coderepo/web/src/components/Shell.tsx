@@ -61,7 +61,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           <span className={styles.logo}>
             <Icon name="git" size={15} />
           </span>
-          代码仓库
+          <span className={styles.brandName}>代码仓库</span>
         </Link>
         {(instance || switcherItems.length > 0) && (
           <Dropdown
@@ -138,7 +138,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           >
             <button type="button" className={styles.meChip} aria-label="我的账号">
               <UserAvatar name={me.name} size={26} />
-              {me.name}
+              <span className={styles.meName}>{me.name}</span>
               {instance && atLeast(instance.level, "READ") && (
                 <Tag color={instance.level === "OWNER" ? "purple" : instance.level === "WRITE" ? "blue" : undefined} style={{ margin: 0 }}>
                   {LEVEL_TEXT[instance.level]}

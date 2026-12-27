@@ -27,7 +27,7 @@ import { ChartCard, isLive } from "@/components/ChartCard";
 import { FilterBar, useFieldValues, valueSource, type FilterValues } from "@/components/FilterBar";
 import { BG_SWATCHES, CANVAS_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleControls";
 import { api } from "@/lib/api";
-import { useDashboard, useDashboardSummary, useTimePresets } from "@/lib/hooks";
+import { useDashboardSummary, useDashboardToEdit, useTimePresets } from "@/lib/hooks";
 import {
   asDashboard,
   type BoardFilter,
@@ -41,6 +41,7 @@ import {
 const DEFAULT_RANGE: Record<TimeGrain, string> = { month: "ytd", day: "l14", minute: "1h" };
 
 interface Draft {
+  version: number;
   name: string;
   group: string;
   description: string;
@@ -56,6 +57,7 @@ type Sel = { kind: "board" } | { kind: "card"; id: string } | { kind: "filter"; 
 
 function draftOf(b: Dashboard): Draft {
   return {
+    version: b.version,
     name: b.name,
     group: b.group ?? "",
     description: b.description ?? "",
@@ -71,7 +73,7 @@ export default function EditDashboardPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const { message, modal } = App.useApp();
-  const { data: board, error, isLoading } = useDashboard(id);
+  const { board, error } = useDashboardToEdit(id);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
   useEffect(preloadCharts, []);
@@ -83,8 +85,8 @@ export default function EditDashboardPage() {
   const allFields = useFieldsOf(board);
 
   useEffect(() => {
-    if (board && !draft) setDraft(draftOf(board));
-  }, [board, draft]);
+    if (board && !error && !draft) setDraft(draftOf(board));
+  }, [board, draft, error]);
 
   const edit = (fn: (d: Draft) => Draft) => {
     setDraft((d) => (d ? fn(d) : d));
@@ -96,8 +98,11 @@ export default function EditDashboardPage() {
     [draft, board],
   );
 
-  if (isLoading || (board && !draft)) return <Spin style={{ display: "block", marginTop: 120 }} />;
-  if (error || !board || !draft || !view) return <Result status="404" title="看板不存在" subTitle={errorText(error)} />;
+  if (!board || !draft || !view) {
+    if (!error) return <Spin style={{ display: "block", marginTop: 120 }} />;
+    const missing = error instanceof ApiError && error.status === 404;
+    return <Result status={missing ? "404" : "error"} title={missing ? "看板不存在" : "看板没有取到"} subTitle={errorText(error)} />;
+  }
   if (!board.editable) return <Result status="403" title="无编辑权限" />;
 
   const save = async (): Promise<Dashboard | null> => {
@@ -125,8 +130,10 @@ export default function EditDashboardPage() {
           props: f.props,
           links: f.links,
         })),
-        version: board.version,
+        version: draft.version,
       });
+      const version = saved.version;
+      setDraft((d) => (d ? { ...d, version } : d));
       if (draft.published !== (saved.status === "published")) {
         saved = await api.post(`/dashboards/${board.dashboard_uuid}/publish`, {
           published: draft.published,

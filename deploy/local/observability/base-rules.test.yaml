@@ -25,15 +25,15 @@ tests:
         eval_time: 3m
         exp_alerts:
           - exp_labels: {severity: critical, service: usercenter, cause: usercenter}
-            exp_annotations: {summary: usercenter 一个可用的副本都没有，用到它的功能都不能用}
+            exp_annotations: {summary: usercenter 一个可用的副本都没有，用到它的功能都不能用, description: "一个服务连一个可用的副本都没有，用到它的功能都不能用"}
           # 日志、调用记录里它叫 agent
           - exp_labels: {severity: critical, service: agent, cause: agent}
-            exp_annotations: {summary: agent 一个可用的副本都没有，用到它的功能都不能用}
+            exp_annotations: {summary: agent 一个可用的副本都没有，用到它的功能都不能用, description: "一个服务连一个可用的副本都没有，用到它的功能都不能用"}
       - alertname: 依赖服务不可用
         eval_time: 2m
         exp_alerts:
           - exp_labels: {severity: critical, service: redis}
-            exp_annotations: {summary: redis（数据库、Redis、对象存储、向量库之一）没有在运行，依赖它的服务会报错}
+            exp_annotations: {summary: redis（数据库、Redis、对象存储、向量库之一）没有在运行，依赖它的服务会报错, description: "数据库、Redis、对象存储、向量库里有一个没有在运行，依赖它的服务会报错"}
 
   # ── 容器反复重启：15 分钟 3 次响，2 次不响；沙箱里的不管
   - interval: 1m
@@ -46,7 +46,7 @@ tests:
         eval_time: 14m
         exp_alerts:
           - exp_labels: {severity: critical, namespace: atlas-system, container: report, service: report}
-            exp_annotations: {summary: atlas-system 的 report 15 分钟内重启了 3 次}
+            exp_annotations: {summary: atlas-system 的 report 15 分钟内重启了 3 次, description: "一个容器 15 分钟内重启了 3 次以上"}
 
   # ── 指标取不到：一个副本取得到就不算
   - interval: 30s
@@ -60,7 +60,7 @@ tests:
         eval_time: 6m
         exp_alerts:
           - exp_labels: {severity: warning, job: services, service: skill}
-            exp_annotations: {summary: services / skill 的指标 5 分钟取不到：它的告警这段时间不会响}
+            exp_annotations: {summary: services / skill 的指标 5 分钟取不到：它的告警这段时间不会响, description: "一个服务的指标 5 分钟取不到，它的告警这段时间不会响"}
 
   # ── 请求出错多：报表每分钟 48 个请求失败 3 个（6.25%），调的全是用户中心
   - interval: 1m
@@ -81,9 +81,9 @@ tests:
         eval_time: 10m
         exp_alerts:
           - exp_labels: {severity: critical, service: report, cause: usercenter}
-            exp_annotations: {summary: report 最近 5 分钟有 6.25% 的请求出错}
+            exp_annotations: {summary: report 最近 5 分钟有 6.25% 的请求出错, description: "一个服务最近 5 分钟有超过 5% 的请求出错，并且不少于 10 次"}
           - exp_labels: {severity: critical, service: skill, cause: skill}
-            exp_annotations: {summary: skill 最近 5 分钟有 100% 的请求出错}
+            exp_annotations: {summary: skill 最近 5 分钟有 100% 的请求出错, description: "一个服务最近 5 分钟有超过 5% 的请求出错，并且不少于 10 次"}
 
   # ── 请求变慢：都在 3～5 秒之间；请求少的不算
   - interval: 1m
@@ -101,7 +101,7 @@ tests:
         eval_time: 25m
         exp_alerts:
           - exp_labels: {severity: warning, service: report}
-            exp_annotations: {summary: report 最慢的 5% 请求超过了 4.9s}
+            exp_annotations: {summary: report 最慢的 5% 请求超过了 4.9s, description: "一个服务最慢的 5% 请求超过了 2 秒"}
 
   # ── 磁盘：a 用了 82%，b 用了 76%，c 用了 50%
   - interval: 1m
@@ -117,15 +117,15 @@ tests:
         eval_time: 1m
         exp_alerts:
           - exp_labels: {severity: critical, node: a}
-            exp_annotations: {summary: 机器 a 的磁盘用了 82%。到 85% K8s 会删镜像、停 Pod}
+            exp_annotations: {summary: 机器 a 的磁盘用了 82%。到 85% K8s 会删镜像、停 Pod, description: "机器的磁盘用到了 80%。到 85% K8s 会删镜像、停 Pod"}
       - alertname: 磁盘偏满
         eval_time: 1m
         exp_alerts:
           # a 的这一条由 Alertmanager 压住（alertmanager.yaml 的 inhibit_rules）
           - exp_labels: {severity: warning, node: a}
-            exp_annotations: {summary: 机器 a 的磁盘用了 82%}
+            exp_annotations: {summary: 机器 a 的磁盘用了 82%, description: "机器的磁盘用到了 75%"}
           - exp_labels: {severity: warning, node: b}
-            exp_annotations: {summary: 机器 b 的磁盘用了 76%}
+            exp_annotations: {summary: 机器 b 的磁盘用了 76%, description: "机器的磁盘用到了 75%"}
 
   # ── 内存、连接池
   - interval: 1m
@@ -143,12 +143,12 @@ tests:
         eval_time: 12m
         exp_alerts:
           - exp_labels: {severity: warning, namespace: atlas-system, container: report, service: report}
-            exp_annotations: {summary: atlas-system 的 report 用到了内存上限的 95%，再涨会被重启}
+            exp_annotations: {summary: atlas-system 的 report 用到了内存上限的 95%，再涨会被重启, description: "一个容器用到了内存上限的 90% 以上，再涨会被重启"}
       - alertname: 数据库连接快用完
         eval_time: 6m
         exp_alerts:
           - exp_labels: {severity: warning, service: report}
-            exp_annotations: {summary: report 用着连接池的 93.33%，再多的请求要排队}
+            exp_annotations: {summary: report 用着连接池的 93.33%，再多的请求要排队, description: "一个服务用到了连接池的 90%，再多的请求要排队"}
 
   # ── 后台任务、业务告警自己坏了
   - interval: 1m
@@ -163,11 +163,11 @@ tests:
         eval_time: 1m
         exp_alerts:
           - exp_labels: {severity: warning, service: agent, job_name: run.reclaim}
-            exp_annotations: {summary: agent 的后台任务 run.reclaim 连着失败了 3 次}
+            exp_annotations: {summary: agent 的后台任务 run.reclaim 连着失败了 3 次, description: "一个后台任务连着失败了 3 次"}
       - alertname: 业务告警失灵
         eval_time: 1m
         exp_alerts:
           - exp_labels: {severity: warning, service: monitoring, name: 模型费用}
-            exp_annotations: {summary: 「模型费用」连着 3 次没成：该响的业务告警现在不会响，或者发不出去}
+            exp_annotations: {summary: 「模型费用」连着 3 次没成：该响的业务告警现在不会响，或者发不出去, description: "一个业务告警的查询或者通知渠道连着 3 次没成：该响的业务告警不会响，或者发不出去"}
           - exp_labels: {severity: warning, service: monitoring, name: 通知渠道 财务组}
-            exp_annotations: {summary: 「通知渠道 财务组」连着 4 次没成：该响的业务告警现在不会响，或者发不出去}
+            exp_annotations: {summary: 「通知渠道 财务组」连着 4 次没成：该响的业务告警现在不会响，或者发不出去, description: "一个业务告警的查询或者通知渠道连着 3 次没成：该响的业务告警不会响，或者发不出去"}

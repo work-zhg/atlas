@@ -18,7 +18,7 @@ import { BG_SWATCHES, Seg, Swatches, TEXT_SWATCHES } from "@/components/StyleCon
 import { api } from "@/lib/api";
 import { CHART_TYPES, TYPE_INFO, missingSlot, queryParts, refill, slotsOf, type SlotValues } from "@/lib/charts";
 import { TYPE_TEXT } from "@/lib/format";
-import { useDashboard, useDataset, useDatasets } from "@/lib/hooks";
+import { useDashboardToEdit, useDataset, useDatasets } from "@/lib/hooks";
 import type {
   CardStyle,
   Chart,
@@ -34,6 +34,7 @@ import type {
 } from "@/lib/types";
 
 interface Draft {
+  version: number;
   dataset: string | null;
   type: ChartType;
   slots: SlotValues;
@@ -70,9 +71,10 @@ const READABLE = { readable: "yes", size: 50 } as const;
 
 const GRAIN_TEXT: Record<Grain, string> = { day: "按日", week: "按周", month: "按月", quarter: "按季", year: "按年" };
 
-function draftOf(chart: Chart | undefined, dataset: string | null): Draft {
+function draftOf(version: number, chart: Chart | undefined, dataset: string | null): Draft {
   if (!chart) {
     return {
+      version,
       dataset,
       type: "Line",
       slots: {},
@@ -92,6 +94,7 @@ function draftOf(chart: Chart | undefined, dataset: string | null): Draft {
   }
   const q = chart.query;
   return {
+    version,
     dataset: q.dataset,
     type: chart.view.type,
     slots: slotsOf(chart.view.type, q),
@@ -139,7 +142,7 @@ export default function ChartEditorPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const { data: board, error } = useDashboard(params.dashboard);
+  const { board, error } = useDashboardToEdit(params.dashboard);
   const { data: readable } = useDatasets(READABLE, isNew);
   const { data: presetDs, isLoading: presetLoading } = useDataset(isNew ? (preset ?? undefined) : undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -148,13 +151,13 @@ export default function ChartEditorPage() {
   useEffect(preloadCharts, []);
 
   useEffect(() => {
-    if (!board || draft) return;
+    if (!board || error || draft) return;
     const chart = board.charts.find((c) => c.chart_uuid === params.chart);
     if (!isNew && !chart) return;
     if (isNew && (!readable || presetLoading)) return;
     const first = presetDs?.readable ? presetDs.dataset_uuid : (readable?.items[0]?.dataset_uuid ?? null);
-    setDraft(draftOf(chart, chart?.query.dataset ?? first));
-  }, [board, draft, isNew, params.chart, presetDs, presetLoading, readable]);
+    setDraft(draftOf(board.version, chart, chart?.query.dataset ?? first));
+  }, [board, draft, error, isNew, params.chart, presetDs, presetLoading, readable]);
 
   const query = useMemo(() => (draft ? queryOf(draft, ds) : null), [draft, ds]);
   const missing = draft ? missingSlot(draft.type, draft.slots) : null;
@@ -182,8 +185,11 @@ export default function ChartEditorPage() {
     enabled: !!query && !missing && draft?.type === "Kpi" && !!draft.options.spark,
   });
 
-  if (error) return <Result status="404" title="看板不存在" subTitle={errorText(error)} />;
-  if (!board || !draft) return <Spin style={{ display: "block", margin: "120px auto" }} />;
+  if (!board || !draft) {
+    if (!error) return <Spin style={{ display: "block", margin: "120px auto" }} />;
+    const missingBoard = error instanceof ApiError && error.status === 404;
+    return <Result status={missingBoard ? "404" : "error"} title={missingBoard ? "看板不存在" : "看板没有取到"} subTitle={errorText(error)} />;
+  }
   if (!board.editable) return <Result status="403" title="无编辑权限" />;
 
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
@@ -230,7 +236,7 @@ export default function ChartEditorPage() {
         width: draft.width,
         height: draft.height,
         card_style: Object.keys(draft.cardStyle).length ? draft.cardStyle : null,
-        version: board.version,
+        version: draft.version,
       };
       if (isNew) await api.post(`/dashboards/${board.dashboard_uuid}/charts`, body);
       else await api.put(`/dashboards/${board.dashboard_uuid}/charts/${params.chart}`, body);

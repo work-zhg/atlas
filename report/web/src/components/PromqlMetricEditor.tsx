@@ -64,6 +64,8 @@ export function PromqlMetricEditor({
       open
       onCancel={onClose}
       width={760}
+      keyboard={false}
+      maskClosable={false}
       okText="保存"
       onOk={save}
       okButtonProps={{ loading: saving, disabled: !v.name.trim() || !v.expr.trim() }}

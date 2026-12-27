@@ -399,6 +399,7 @@ class MemberDetailOut(BaseModel):
     remote: RemoteUserOut | None = None
     keys: list[KeyOut] | None = None
     error: str | None = None
+    unreachable: bool = False
 
 
 class CreateAccountIn(BaseModel):

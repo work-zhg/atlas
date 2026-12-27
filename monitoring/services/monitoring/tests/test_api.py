@@ -159,7 +159,10 @@ async def test_base_rules(ops: Ops, world: World) -> None:
             "duration": 120,
             "state": "firing",
             "labels": {"severity": "critical"},
-            "annotations": {"summary": "连着 2 分钟取不到指标"},
+            "annotations": {
+                "summary": "{{ .Labels.service }} 连着 2 分钟取不到指标",
+                "description": "连着 2 分钟取不到指标",
+            },
         }
     ]
     (rule,) = (await ops("GET", "/base-rules"))["data"]

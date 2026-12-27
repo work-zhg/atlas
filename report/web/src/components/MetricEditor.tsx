@@ -180,6 +180,8 @@ export function MetricEditor({
       open={open}
       onCancel={onClose}
       width={1120}
+      keyboard={false}
+      maskClosable={false}
       destroyOnHidden
       footer={
         <div className="rp-row" style={{ justifyContent: "flex-end" }}>

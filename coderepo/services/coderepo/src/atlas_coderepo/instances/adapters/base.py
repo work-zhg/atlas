@@ -82,7 +82,8 @@ class HttpHost:
                 "系统参数 host.allowed_networks",
             ) from exc
         except (httpx.HTTPError, AddressUnresolvable) as exc:
-            reason = f"{type(exc).__name__}：{exc}"[:300]
+            logger.warning("%s 连不上：%r", title, exc)
+            reason = _why(exc)
             await self._report(Health.UNREACHABLE, reason)
             raise InstanceFailed("INSTANCE_UNREACHABLE", f"{title} 连不上：{reason}") from exc
         if self._rate_limited(r):
@@ -177,6 +178,14 @@ class HttpHost:
             if not batch.more:
                 break
         return out
+
+
+def _why(exc: Exception) -> str:
+    if isinstance(exc, httpx.TimeoutException):
+        return "等了太久没有回应"
+    if isinstance(exc, AddressUnresolvable):
+        return "域名解析不到地址"
+    return "地址连接不上，或者对方断开了连接"
 
 
 def error_text(r: httpx.Response) -> str:

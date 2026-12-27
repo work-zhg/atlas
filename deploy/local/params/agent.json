@@ -7,6 +7,7 @@
   "sandbox.idle_ttl_s": 900,
   "sandbox.cpu_request": "100m",
   "cli.cpu_request": "100m",
+  "cli.default_image": "atlas-cli-bridge:0.4.0",
   "sandbox.server_url": "http://opensandbox-sbx.opensandbox-system.svc.cluster.local",
   "cli.server_url": "http://opensandbox-cli.opensandbox-system.svc.cluster.local",
   "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8030",

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query, Response
 from ..access import Actor, Level, Member, MemberKind
 from ..access.control import AccessControl
 from ..accounts import LinkState
-from ..errors import CodeRepoError, NotFound
+from ..errors import CodeRepoError, NotFound, Unavailable
 from ..grants import ActorRef
 from ..instances import Capability, ConnectSpec, Instance, InstancePatch, ProjectKind, ProjectRef
 from ..keys import KeyService
@@ -433,6 +433,7 @@ async def member_detail(
             ]
     except CodeRepoError as exc:
         out.error = exc.message
+        out.unreachable = isinstance(exc, Unavailable)
     return out
 
 

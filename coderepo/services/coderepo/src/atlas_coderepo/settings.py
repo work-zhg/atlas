@@ -53,7 +53,7 @@ class CodeRepoSettings(ServiceSettings):
         description="授权快照缓存多久（秒）：收回实例权限最长这么久生效",
     )
     directory_ttl_s: float = param(
-        300.0,
+        30.0,
         name="uc.directory_ttl_s",
         restart=True,
         ge=0,

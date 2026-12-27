@@ -31,7 +31,10 @@ export default function Home() {
           接入实例
         </Button>
       ) : (
-        <p className="cr-sm">请联系管理员接入（要「代码仓库实例」全部读写）</p>
+        <p className="cr-sm">
+          接入实例要有「全部代码仓库实例」的读写权限。企业管理员可以到<a href="/uc-ui/perm/data">用户中心的「权限」→「数据」</a>
+          里授权，也可以给自己加；其他人请联系企业管理员
+        </p>
       )}
       <ConnectModal
         open={connecting}

@@ -125,6 +125,8 @@ async def test_backfill(ops: Ops, world: World) -> None:
     await ops("POST", "/pipeline/backfills", body | {"reason": " "}, status=422)
     refused = await ops("POST", "/pipeline/backfills", body | {"tasks": ["dim_user"]}, status=422)
     assert refused["code"] == "UPSTREAM_MISSING"
+    assert refused["details"]["tables"]
+    assert not any(code in refused["message"] for code in refused["details"]["tables"])
     await ops("POST", f"/pipeline/backfills/{created['backfill_uuid']}/cancel", status=204)
     await ops("POST", f"/pipeline/backfills/{created['backfill_uuid']}/cancel", status=409)
 

@@ -210,6 +210,25 @@ export function byteTicks(min: number, max: number, count: number): number[] {
   return out;
 }
 
+const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+
+export function distinctTicks(label: (v: number) => string) {
+  return (min: number, max: number, count: number): number[] => {
+    const rough = (max - min) / Math.max(1, count);
+    if (!(rough > 0)) return [min];
+    const unit = 10 ** Math.floor(Math.log10(rough));
+    let out: number[] = [];
+    for (const n of STEPS) {
+      const step = n * unit;
+      if (step < rough) continue;
+      const from = Math.ceil(min / step);
+      out = Array.from({ length: Math.floor(max / step) - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)));
+      if (new Set(out.map(label)).size === out.length) return out;
+    }
+    return out.slice(0, 1);
+  };
+}
+
 function refLine(r: RefLine) {
   return {
     type: "lineY",
@@ -247,6 +266,9 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
   );
   const fmt = (key: string, short = false) => (v: unknown) =>
     looks[key] ? formatValue(v, looks[key]!.fmt, short) : String(v ?? "");
+  const ticks = (key: string) => ({
+    tickMethod: looks[key]?.fmt.type === "bytes" ? byteTicks : distinctTicks(fmt(key, true)),
+  });
   let data: Row[] = rowsOf(result);
   const legend =
     view.options?.legend === "none" ? false : { color: { position: view.options?.legend ?? "top" } };
@@ -284,7 +306,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         ...(colorField ? { colorField } : { style: { fill: CATEGORY[0], stroke: CATEGORY[0] } }),
         scale: {
           ...(colorField ? { color: colorScale(data.map((r) => r[colorField!])) } : {}),
-          ...(clock ? { y: { zero: true, ...(looks[m0!]!.fmt.type === "bytes" ? { tickMethod: byteTicks } : {}) } } : {}),
+          y: { ...(clock ? { zero: true } : {}), ...ticks(m0!) },
         },
         ...(type !== "Line" && view.options?.stack && colorField ? { stack: true } : {}),
         ...(type === "Column" && !view.options?.stack && colorField ? { group: true } : {}),
@@ -310,6 +332,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         xField: d0,
         yField: m0,
         style: { fill: CATEGORY[0], maxWidth: 28 },
+        scale: { y: ticks(m0!) },
         axis: {
           y: { labelFormatter: fmt(m0!, true), title: false, labelAutoRotate: false, labelAutoHide: true },
           x: { title: false },
@@ -371,6 +394,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
             yField: m0,
             colorField: () => n0,
             style: { fill: c0 },
+            scale: { y: ticks(m0!) },
             axis: { y: { labelFormatter: fmt(m0!, true), title: n0 } },
             tooltip: { items: [{ channel: "y", valueFormatter: fmt(m0!), name: n0, color: c0 }] },
           },
@@ -379,6 +403,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
             yField: m1,
             colorField: () => n1,
             style: { stroke: c1, lineWidth: 2 },
+            scale: { y: ticks(m1) },
             axis: { y: { position: "right", labelFormatter: fmt(m1, true), title: n1 } },
             tooltip: { items: [{ channel: "y", valueFormatter: fmt(m1), name: n1, color: c1 }] },
           },

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import Annotated, TypedDict
+from collections.abc import Mapping
+from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
 from atlas_base import iso
@@ -278,7 +279,7 @@ class ConfigureRoutes:
                     {
                         "name": rule["name"],
                         "level": str(labels.get("severity", "")),
-                        "summary": str((rule.get("annotations") or {}).get("summary", "")),
+                        "summary": _explained(rule.get("annotations") or {}),
                         "query": rule["query"],
                         "hold_seconds": int(rule.get("duration", 0)),
                         "firing": rule.get("state") == "firing",
@@ -357,6 +358,10 @@ class ConfigureRoutes:
 
     async def disable(self, config_uuid: UUID, who: Operator) -> ReleaseOut:
         return _release(await self._m.releases.disable(config_uuid, who))
+
+
+def _explained(annotations: Mapping[str, Any]) -> str:
+    return str(annotations.get("description") or annotations.get("summary") or "")
 
 
 def _printable(row: Row) -> dict[str, Cell]:

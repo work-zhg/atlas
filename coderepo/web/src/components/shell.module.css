@@ -155,3 +155,42 @@
   background: var(--danger);
   flex: none;
 }
+
+@media (max-width: 760px) {
+  .top {
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .brandName {
+    display: none;
+  }
+
+  .menus {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .menu {
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .topRight {
+    flex: none;
+    gap: 4px;
+  }
+
+  .switcher {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 130px;
+  }
+
+  .meName {
+    display: none;
+  }
+}

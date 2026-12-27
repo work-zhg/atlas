@@ -5,7 +5,7 @@ import { DataTable, ErrorBox, errorText, Icon, LoadMore, PageHead, PersonAvatar,
 import { atLeast } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Input, Modal, Result, Select, Tag } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Tip } from "@/components/common";
 import { api } from "@/lib/api";
@@ -34,6 +34,10 @@ export default function MemberDetailView() {
     queryFn: () => api.get(base),
     enabled: !!iid && atLeast(instance?.level, "READ"),
   });
+  const unreachable = !!data?.unreachable;
+  useEffect(() => {
+    if (unreachable) void qc.invalidateQueries({ queryKey: ["instances"] });
+  }, [qc, unreachable]);
   const [typed, setTyped] = useState("");
   const { query: unmatched, users } = useUnmatched(iid, useDebounced(typed.trim(), 300), dialog === "link");
   const reload = async () => {
@@ -107,7 +111,7 @@ export default function MemberDetailView() {
     return <Result status="403" title="看成员要这个实例的只读权限" />;
   }
   const write = guard(instance.level, "WRITE");
-  const ok = instance.health === "ok";
+  const ok = instance.health === "ok" && !unreachable;
   const s = data?.subject;
   const acc = data?.account;
   const keysSupported = can(instance, "manage_keys");
@@ -278,7 +282,13 @@ export default function MemberDetailView() {
               rowKey="id"
               dataSource={data?.keys ?? []}
               showHeader={false}
-              empty={acc?.state === "linked" ? "还没有 SSH 公钥" : "先关联或创建账号"}
+              empty={
+                acc?.state !== "linked"
+                  ? "先关联或创建账号"
+                  : data?.keys
+                    ? "还没有 SSH 公钥"
+                    : (data?.error ?? "公钥没有取到，暂时不知道有没有")
+              }
               columns={[
                 {
                   render: (_, k) => (

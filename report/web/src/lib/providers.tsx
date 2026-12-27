@@ -9,7 +9,7 @@ import "dayjs/locale/zh-cn";
 import { useState, type ReactNode } from "react";
 
 import { atlasTheme } from "@atlas/ui";
-import { retryServerError } from "@atlas/web-core";
+import { requestDefaults } from "@atlas/web-core";
 
 dayjs.locale("zh-cn");
 
@@ -18,12 +18,8 @@ export function Providers({ children }: { children: ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: {
-            staleTime: 0,
-            retry: retryServerError,
-            refetchOnWindowFocus: false,
-          },
-          mutations: { retry: false },
+          queries: { ...requestDefaults.queries, staleTime: 0, refetchOnWindowFocus: false },
+          mutations: requestDefaults.mutations,
         },
       }),
   );
