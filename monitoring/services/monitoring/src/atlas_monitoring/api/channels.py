@@ -8,7 +8,7 @@ from atlas_base import iso
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..notify import BotFormat, BotView, Channel, ChannelIn, ChannelKind
+from ..notify import BotFormat, BotView, Channel, ChannelIn, ChannelKind, SystemAlerts
 from ..wiring import Monitoring
 from .deps import PREFIX, Operator, verified
 
@@ -21,6 +21,7 @@ class ChannelBody(BaseModel):
     addresses: Annotated[list[str], Field(max_length=100)] = []
     bot_uuid: UUID | None = None
     people: Annotated[list[UUID], Field(max_length=200)] = []
+    system_alerts: SystemAlerts = SystemAlerts.NONE
 
     def read(self) -> ChannelIn:
         return ChannelIn(
@@ -29,6 +30,7 @@ class ChannelBody(BaseModel):
             self.addresses,
             self.bot_uuid,
             [str(uid) for uid in self.people],
+            self.system_alerts,
         )
 
 
@@ -74,6 +76,7 @@ class ChannelOut(TypedDict):
     addresses: list[str]
     bot: ChannelBotOut | None
     people: list[PersonOut]
+    system_alerts: SystemAlerts
     fixed: bool
     last_sent_at: str | None
     failures: int
@@ -172,6 +175,7 @@ def _channel(row: Channel, bots: dict[UUID, BotView]) -> ChannelOut:
         "addresses": row.addresses,
         "bot": _bot(row.bot_uuid, bots) if row.bot_uuid else None,
         "people": [{"uid": p["uid"], "name": p["name"]} for p in row.people],
+        "system_alerts": SystemAlerts(row.system_alerts),
         "fixed": row.fixed,
         "last_sent_at": iso(row.last_sent_at) if row.last_sent_at else None,
         "failures": row.failures,

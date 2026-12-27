@@ -26,3 +26,22 @@
   upstream: Alertmanager、运维群机器人
   data:
     - monitoring.mon_alert 这条告警: {行数: 1, kind: base, ended_at: 有值}
+- id: SYS-P03
+  title: 系统告警发给个人
+  p: P1
+  round: 3
+  hold: 要用真的钉钉组织和应用机器人，会给真人和运维群发真的告警
+  kind: 正向
+  goal: 选了接收系统告警的人在钉钉里收得到，群里照样有
+  who: 监控负责人
+  given: 平台企业里有一个测试用的人，手机号和钉钉里一致；消息服务里有所属应用是监控告警的钉钉应用机器人
+  steps:
+    - 新建「个人」渠道，选这个人，「系统告警」选「仅严重」: 列表里这个渠道的系统告警写着仅严重
+    - 在 atlas-itest 放一个一启动就退出的容器: 15 分钟内这个人和运维群都收到「容器反复重启」
+    - 打开这条告警的详情: 通知记录里有这个渠道，结果是成功
+    - 删掉那个容器，等 20 分钟: 这个人收到「已恢复」
+    - 编辑渠道，「系统告警」改成「不接收」，再放一次那个容器: 只有运维群收到
+  upstream: Alertmanager、消息服务、钉钉
+  data:
+    - monitoring.mon_channel 这个渠道: {行数: 1, kind: person, system_alerts: none}
+    - monitoring.mon_message 发给这个渠道的: {行数: 2, status: sent, config_uuid: 空}

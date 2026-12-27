@@ -1,7 +1,16 @@
 from .channels import ChannelIn, ChannelService
 from .jobs import NotifyJob
 from .messenger import BotView, MessengerService, Person
-from .model import BotFormat, Channel, ChannelKind, Delivery, MessageStatus, Messenger, Outgoing
+from .model import (
+    BotFormat,
+    Channel,
+    ChannelKind,
+    Delivery,
+    MessageStatus,
+    Messenger,
+    Outgoing,
+    SystemAlerts,
+)
 from .senders import ChannelSender, Sender, SendFailed
 from .service import FailureBoard, NotifyService, Told
 
@@ -24,5 +33,6 @@ __all__ = [
     "Person",
     "SendFailed",
     "Sender",
+    "SystemAlerts",
     "Told",
 ]

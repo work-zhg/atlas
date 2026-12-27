@@ -19,6 +19,7 @@ __all__ = [
     "MessageStatus",
     "Messenger",
     "Outgoing",
+    "SystemAlerts",
 ]
 
 
@@ -26,6 +27,12 @@ class ChannelKind(StrEnum):
     BOT = "bot"
     MAIL = "mail"
     PERSON = "person"
+
+
+class SystemAlerts(StrEnum):
+    NONE = "none"
+    CRITICAL = "critical"
+    ALL = "all"
 
 
 class BotFormat(StrEnum):
@@ -57,6 +64,9 @@ class Channel(Timestamps, Base):
     bot_uuid: Mapped[UUID | None] = mapped_column(UUIDType, nullable=True)
     platform: Mapped[str | None] = mapped_column(Text, nullable=True)
     people: Mapped[list[dict[str, str]]] = mapped_column(JSONType, default=list, nullable=False)
+    system_alerts: Mapped[str] = mapped_column(
+        Text, default=SystemAlerts.NONE.value, nullable=False
+    )
     fixed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -71,7 +81,7 @@ class Outgoing(Timestamps, Base):
     message_uuid: Mapped[UUID] = mapped_column(UUIDType, unique=True, default=uuid7, nullable=False)
     channel_uuid: Mapped[UUID] = mapped_column(UUIDType, nullable=False)
     channel_name: Mapped[str] = mapped_column(Text, nullable=False)
-    config_uuid: Mapped[UUID] = mapped_column(UUIDType, index=True, nullable=False)
+    config_uuid: Mapped[UUID | None] = mapped_column(UUIDType, index=True, nullable=True)
     level: Mapped[str] = mapped_column(Text, nullable=False)
     recovery: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)

@@ -13,7 +13,7 @@ from ..configs import ConfigService, Message
 from ..db.session import Sessions
 from ..errors import Conflict, Invalid, NotFound
 from .messenger import MessengerService
-from .model import Channel, ChannelKind
+from .model import Channel, ChannelKind, SystemAlerts
 from .senders import Sender, SendFailed
 
 __all__ = ["OPS_CHANNEL", "ChannelIn", "ChannelService"]
@@ -31,6 +31,7 @@ class ChannelIn:
     addresses: list[str] = field(default_factory=list)
     bot_uuid: UUID | None = None
     people: list[str] = field(default_factory=list)
+    system_alerts: SystemAlerts = SystemAlerts.NONE
 
 
 class ChannelService:
@@ -107,7 +108,7 @@ class ChannelService:
         name = data.name.strip()
         if not name:
             raise Invalid("CHANNEL_INVALID", "请输入名称")
-        row.name = name
+        row.name, row.system_alerts = name, data.system_alerts.value
         if data.kind is ChannelKind.MAIL:
             row.addresses = _addresses(data.addresses)
         elif data.kind is ChannelKind.PERSON:

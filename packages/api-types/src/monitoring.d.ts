@@ -1270,6 +1270,7 @@ export interface components {
             addresses?: string[];
             bot_uuid?: string | null;
             people?: string[];
+            system_alerts?: components["schemas"]["SystemAlerts"];
         };
         ChannelBotOut: {
             /** Format: uuid */
@@ -1291,6 +1292,7 @@ export interface components {
             addresses: string[];
             bot: components["schemas"]["ChannelBotOut"] | null;
             people: components["schemas"]["PersonOut"][];
+            system_alerts: components["schemas"]["SystemAlerts"];
             fixed: boolean;
             last_sent_at: string | null;
             failures: number;
@@ -1610,6 +1612,8 @@ export interface components {
         };
         /** @enum {string} */
         Source: "sql" | "promql";
+        /** @enum {string} */
+        SystemAlerts: "none" | "critical" | "all";
         ToVersionIn: {
             version: number;
         };
@@ -1714,6 +1718,7 @@ export type SetIn = components['schemas']['SetIn'];
 export type SilenceIn = components['schemas']['SilenceIn'];
 export type SilenceOut = components['schemas']['SilenceOut'];
 export type Source = components['schemas']['Source'];
+export type SystemAlerts = components['schemas']['SystemAlerts'];
 export type ToVersionIn = components['schemas']['ToVersionIn'];
 export type ToldOut = components['schemas']['ToldOut'];
 export type UnsilenceIn = components['schemas']['UnsilenceIn'];

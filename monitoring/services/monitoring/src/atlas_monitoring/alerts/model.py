@@ -40,6 +40,7 @@ class Alert(Timestamps, Base):
     silenced_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     silence_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     silence_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suppressed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     recovery_told: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     def silenced(self, now: datetime) -> bool:

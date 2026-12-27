@@ -83,7 +83,11 @@ class AlertService:
                 await s.execute(
                     stmt.on_conflict_do_update(
                         index_elements=[Alert.open_key],
-                        set_={"resolved_at": None, "summary": stmt.excluded.summary},
+                        set_={
+                            "resolved_at": None,
+                            "summary": stmt.excluded.summary,
+                            "suppressed": stmt.excluded.suppressed,
+                        },
                     )
                 )
 
@@ -251,6 +255,7 @@ def _recognize(one: Incoming, live: dict[UUID, Definition]) -> _Seen | None:
         "started_at": one.started_at,
         "summary": one.summary,
         "values": {},
+        "suppressed": one.suppressed,
         "recovery_told": False,
     }
     if one.labels.get("origin") != BUSINESS_ORIGIN:

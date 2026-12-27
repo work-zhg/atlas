@@ -23,6 +23,7 @@ class Incoming:
     summary: str
     firing: bool
     started_at: datetime
+    suppressed: bool = False
 
     @classmethod
     def read(cls, data: Mapping[str, Any], *, firing: bool) -> Incoming:
@@ -31,6 +32,8 @@ class Incoming:
             summary=summary_of(data.get("annotations") or {}),
             firing=firing,
             started_at=datetime.fromisoformat(data["startsAt"]),
+            suppressed=isinstance(status := data.get("status"), Mapping)
+            and status.get("state") == "suppressed",
         )
 
 

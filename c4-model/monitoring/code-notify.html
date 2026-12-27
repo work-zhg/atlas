@@ -33,7 +33,7 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "通知",
   "package": "atlas_monitoring.notify",
-  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n只管业务告警。基础告警由 Alertmanager 直接发，不经过这里。\n\n收的人有三种：群机器人、邮箱、个人。群机器人和个人都从消息服务里选一个机器人，交给它发；发给个人的由它按手机号找到人、逐人给结果。邮件、运维群、以前直接填地址的渠道自己发。",
+  "overview": "决定每个收的人现在该不该收到、收到什么，存下来，再发。\n\n分两步：plan 对路由、存消息；deliver 把存下的发出去，没成过一会儿再试。两步之间重启，起来接着发，不漏也不重。\n\n业务告警按配置里的路由发。基础告警由 Alertmanager 直接发到运维群；渠道选了接收系统告警的，这里再给它发一份，被压住的、静默的不发。\n\n收的人有三种：群机器人、邮箱、个人。群机器人和个人都从消息服务里选一个机器人，交给它发；发给个人的由它按手机号找到人、逐人给结果。邮件、运维群、以前直接填地址的渠道自己发。",
   "elements": [
     {
       "id": "job",
@@ -559,7 +559,8 @@
         {
           "name": "config_uuid",
           "type": "uuid",
-          "description": "哪条告警配置"
+          "nullable": true,
+          "description": "哪条告警配置；基础告警没有"
         },
         {
           "name": "level",
@@ -718,6 +719,11 @@
           "name": "people",
           "type": "jsonb",
           "description": "个人：员工编号和姓名"
+        },
+        {
+          "name": "system_alerts",
+          "type": "text",
+          "description": "收哪些基础告警：none / critical / all。运维群由 Alertmanager 直接发，这里是 none"
         },
         {
           "name": "fixed",

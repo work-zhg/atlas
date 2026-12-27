@@ -17,9 +17,11 @@ interface Values {
   addresses?: string[];
   bot_uuid?: string;
   people?: PersonOption[];
+  system_alerts: Channel["system_alerts"];
 }
 
 export const KIND: Record<Channel["kind"], string> = { bot: "群机器人", mail: "邮件", person: "个人" };
+export const SYSTEM_ALERTS: Record<Channel["system_alerts"], string> = { none: "不接收", critical: "仅严重", all: "全部" };
 
 export function ChannelForm({ channel, onClose }: { channel: Channel | null; onClose: () => void }) {
   const [kind, setKind] = useState(channel?.kind ?? "bot");
@@ -29,7 +31,7 @@ export function ChannelForm({ channel, onClose }: { channel: Channel | null; onC
   const oldWebhook = channel?.kind === "bot" && !channel.bot && !!channel.url_hint;
 
   const submit = async (v: Values) => {
-    const body = { name: v.name, kind, bot_uuid: v.bot_uuid ?? null, addresses: v.addresses ?? [], people: v.people?.map((p) => p.value) ?? [] };
+    const body = { name: v.name, kind, bot_uuid: v.bot_uuid ?? null, addresses: v.addresses ?? [], people: v.people?.map((p) => p.value) ?? [], system_alerts: v.system_alerts };
     setSaving(true);
     const ok = await act(() => (channel ? monitoring.put(`/monitoring/channels/${channel.channel_uuid}`, body) : monitoring.post("/monitoring/channels", body)), "已保存");
     setSaving(false);
@@ -46,6 +48,7 @@ export function ChannelForm({ channel, onClose }: { channel: Channel | null; onC
           addresses: channel?.addresses,
           bot_uuid: channel?.bot?.uuid,
           people: channel?.people.map((p) => ({ value: p.uid, label: p.name })),
+          system_alerts: channel?.system_alerts ?? "none",
         }}
         onFinish={(v) => void submit(v)}
       >
@@ -83,6 +86,9 @@ export function ChannelForm({ channel, onClose }: { channel: Channel | null; onC
             <PeopleSelect />
           </Form.Item>
         )}
+        <Form.Item name="system_alerts" label="系统告警" tooltip="服务不可用、磁盘快满等平台自身的告警。严重告警每小时重复通知；警告仅白天通知，每天一次">
+          <Segmented options={(["none", "critical", "all"] as const).map((value) => ({ value, label: SYSTEM_ALERTS[value] }))} />
+        </Form.Item>
       </Form>
     </FormDrawer>
   );

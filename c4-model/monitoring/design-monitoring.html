@@ -36,7 +36,7 @@
 <p>这一页是 C4 图的总入口，讲三个系统怎么配合。规则、数字、分期见 <a href="../../agent-platform/doc/design/observability-design.html" target="_blank" rel="noopener">监控告警方案设计</a>，页面见原型 <a href="../../agent-platform/doc/prototype/ops-console.html#/mon/alerts" target="_blank" rel="noopener">监控告警</a>、<a href="../../agent-platform/doc/prototype/ops-console.html#/mon/logs" target="_blank" rel="noopener">日志查询</a>。<b>监控告警平台、日志查询的代码已经写完，还没部署；可观测性平台、实时同步还没有实现。</b></p>
 
 <h2>原理 1　基础告警走近路，业务告警多走一站</h2>
-<p>平台自己坏没坏，是基础告警；费用、积压这类业务上的数，是业务告警。监控告警平台自己也要用数据库和用户中心，要是基础告警也经过它，数据库一坏，「数据库坏了」这一条就发不出来。所以基础告警由 Alertmanager 直接发到群里，只抄一份给监控告警平台，留着以后翻。</p>
+<p>平台自己坏没坏，是基础告警；费用、积压这类业务上的数，是业务告警。监控告警平台自己也要用数据库和用户中心，要是基础告警也经过它，数据库一坏，「数据库坏了」这一条就发不出来。所以基础告警由 Alertmanager 直接发到群里，只抄一份给监控告警平台，留着以后翻。要发给个人（如钉钉）的，由监控告警平台拿抄来的这一份经消息服务再发；它或消息服务停了，个人收不到，群里照样有。</p>
 <div class="fig">
 <svg viewBox="0 0 1180 230" width="100%" role="img" aria-label="两类告警走两条路">
 <rect x="20" y="80" width="200" height="64" rx="8" class="g"/><text x="120.0" y="107" text-anchor="middle" class="b">指标库 Prometheus</text><text x="120.0" y="127" text-anchor="middle" class="s">每 30 秒取数、算规则</text>

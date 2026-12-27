@@ -50,7 +50,7 @@ export function AlertDrawer({ alert: a, onSilence, onClose }: { alert: Alert; on
           { key: "lasted", label: "持续时间", children: lasted(a) },
         ]}
       />
-      {a.kind === "business" && (
+      {(a.kind === "business" || a.told.length > 0) && (
         <>
           <div className="ops-subhead">通知记录</div>
           <DataTable<Told>

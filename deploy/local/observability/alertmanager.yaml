@@ -1,7 +1,7 @@
 # 告警的合并、压住、分发（observability-design.html 第 5、6 节）。由 observability.sh 放进 Secret。
 #
 # ★ 两条路：基础告警直接发到运维群，不经过别的服务（监控告警平台、数据库坏了也发得出去）；业务告警（标签
-#   origin="business"）只转给监控告警平台，由它按路由发。基础告警同时抄一份给平台，只为了以后能翻。
+#   origin="business"）只转给监控告警平台，由它按路由发。基础告警同时抄一份给平台：以后能翻，也由它发给选了接收系统告警的渠道（如个人）。
 global:
   resolve_timeout: 5m
 

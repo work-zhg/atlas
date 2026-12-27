@@ -33,7 +33,7 @@
   "description": "组件图见 component-server.html，方案见 observability-design.html",
   "component": "告警",
   "package": "atlas_monitoring.alerts",
-  "overview": "记下每一次触发：从超了开始，到亲眼看到数回来才算结束。\n\nAlertmanager 转来的只当线索。它说「恢复了」，可能是真的回来了，也可能是数断了、服务停过；所以先记着，核对过最新的数再结束。\n\n基础告警也抄一份，只为了以后能翻，这里不发通知。",
+  "overview": "记下每一次触发：从超了开始，到亲眼看到数回来才算结束。\n\nAlertmanager 转来的只当线索。它说「恢复了」，可能是真的回来了，也可能是数断了、服务停过；所以先记着，核对过最新的数再结束。\n\n基础告警也抄一份：留着以后翻，也给选了接收系统告警的渠道发通知。",
   "elements": [
     {
       "id": "hook",
@@ -439,6 +439,11 @@
           "type": "text",
           "nullable": true,
           "description": "基础告警的静默在 Alertmanager 上，这是它的编号"
+        },
+        {
+          "name": "suppressed",
+          "type": "boolean",
+          "description": "Alertmanager 正压着它（起因已经在响，或静默了）：基础告警压着时不通知"
         },
         {
           "name": "recovery_told",

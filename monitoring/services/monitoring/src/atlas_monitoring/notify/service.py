@@ -23,12 +23,14 @@ from ..configs import (
     Message,
     Repeat,
     Route,
+    SystemFiring,
     compose,
+    compose_system,
     routes_for,
 )
 from ..db.session import Sessions
 from ..settings import MonitoringSettings, day_hours
-from .model import Channel, Delivery, MessageStatus, Outgoing
+from .model import Channel, Delivery, MessageStatus, Outgoing, SystemAlerts
 from .senders import Sender, SendFailed
 
 __all__ = ["FailureBoard", "NotifyService", "Told"]
@@ -42,14 +44,23 @@ ASK_AGAIN = timedelta(seconds=30)
 BATCH = 20
 RECOVERED_BATCH = 500
 WAIT_NUMBERS = timedelta(seconds=60)
+WAIT_SYSTEM = timedelta(seconds=30)
+_SYSTEM_ROUTES = {
+    Level.CRITICAL: (Repeat.HOURLY, Hours.ANY),
+    Level.WARNING: (Repeat.DAILY, Hours.DAY),
+}
+_ACCEPTS = {
+    SystemAlerts.NONE: frozenset[Level](),
+    SystemAlerts.CRITICAL: frozenset({Level.CRITICAL}),
+    SystemAlerts.ALL: frozenset(Level),
+}
 
 
 @dataclass
 class _Batch:
-    definition: Definition
+    definition: Definition | None
     channel: Channel
     level: Level
-    config_uuid: UUID
     alerts: list[Alert] = field(default_factory=list)
     deliveries: list[Delivery] = field(default_factory=list)
 
@@ -119,7 +130,6 @@ class NotifyService:
         rows = await s.scalars(
             select(Alert)
             .where(
-                Alert.kind == AlertKind.BUSINESS.value,
                 Alert.open_key.is_not(None),
                 Alert.resolved_at.is_(None),
                 or_(Alert.silenced_until.is_(None), Alert.silenced_until <= now),
@@ -134,14 +144,14 @@ class NotifyService:
                 select(Delivery).where(Delivery.alert_uuid.in_([a.alert_uuid for a in alerts]))
             )
         }
-        batches: dict[tuple[UUID, str], _Batch] = {}
+        batches: dict[tuple[UUID | str, str], _Batch] = {}
         for alert in alerts:
             definition = live.get(alert.config_uuid) if alert.config_uuid else None
-            if definition is None or alert.config_uuid is None:
-                continue
-            if not alert.values and now < alert.created_at + WAIT_NUMBERS:
-                continue
-            for route in routes_for(definition, alert.rule_id or "", alert.labels):
+            if alert.kind == AlertKind.BASE.value:
+                routes = _system_routes(alert, channels.values(), now)
+            else:
+                routes = _business_routes(alert, definition, now)
+            for route in routes:
                 channel = channels.get(route.channel_uuid or fixed.channel_uuid, fixed)
                 key = f"{channel.channel_uuid}:{route.level.value}"
                 last = told.get((alert.alert_uuid, key))
@@ -158,8 +168,8 @@ class NotifyService:
                     told[(alert.alert_uuid, key)] = last
                 last.last_at = now
                 batch = batches.setdefault(
-                    (alert.config_uuid, key),
-                    _Batch(definition, channel, route.level, alert.config_uuid),
+                    (alert.config_uuid or alert.name, key),
+                    _Batch(definition, channel, route.level),
                 )
                 batch.alerts.append(alert)
                 batch.deliveries.append(last)
@@ -186,7 +196,6 @@ class NotifyService:
         rows = await s.scalars(
             select(Alert)
             .where(
-                Alert.kind == AlertKind.BUSINESS.value,
                 Alert.ended_at.is_not(None),
                 Alert.recovery_told.is_(False),
             )
@@ -195,7 +204,7 @@ class NotifyService:
             .with_for_update(skip_locked=True)
         )
         alerts = {a.alert_uuid: a for a in rows}
-        batches: dict[tuple[UUID, str], _Batch] = {}
+        batches: dict[tuple[UUID | str, str], _Batch] = {}
         for told in await s.scalars(
             select(Delivery)
             .where(Delivery.alert_uuid.in_([*alerts]), Delivery.level == Level.CRITICAL.value)
@@ -204,13 +213,13 @@ class NotifyService:
             alert = alerts[told.alert_uuid]
             definition = live.get(alert.config_uuid) if alert.config_uuid else None
             channel = channels.get(told.channel_uuid)
-            if definition is None or alert.config_uuid is None or channel is None:
+            if channel is None or (definition is None and alert.kind != AlertKind.BASE.value):
                 continue
             if alert.silenced(now):
                 continue
             batches.setdefault(
-                (alert.config_uuid, told.route_key),
-                _Batch(definition, channel, Level.CRITICAL, alert.config_uuid),
+                (alert.config_uuid or alert.name, told.route_key),
+                _Batch(definition, channel, Level.CRITICAL),
             ).alerts.append(alert)
         for alert in alerts.values():
             alert.recovery_told = True
@@ -219,15 +228,8 @@ class NotifyService:
     def _put(
         self, s: AsyncSession, batches: Iterable[_Batch], now: datetime, *, recovered: bool
     ) -> None:
-        page = self._settings.page_url.rstrip("/")
         for batch in batches:
-            message = compose(
-                batch.definition,
-                [Firing(a.rule_id or "", a.labels, a.values) for a in batch.alerts],
-                batch.level,
-                link=f"{page}/alerts" if page else "",
-                recovered=recovered,
-            )
+            message = self._compose(batch, recovered=recovered)
             message_uuid = uuid7()
             for delivery in batch.deliveries:
                 delivery.message_uuid = message_uuid
@@ -236,7 +238,7 @@ class NotifyService:
                     message_uuid=message_uuid,
                     channel_uuid=batch.channel.channel_uuid,
                     channel_name=batch.channel.name,
-                    config_uuid=batch.config_uuid,
+                    config_uuid=batch.alerts[0].config_uuid,
                     level=batch.level.value,
                     recovery=recovered,
                     title=message.title,
@@ -245,6 +247,26 @@ class NotifyService:
                     next_try_at=now,
                 )
             )
+
+    def _compose(self, batch: _Batch, *, recovered: bool) -> Message:
+        page = self._settings.page_url.rstrip("/")
+        link = f"{page}/alerts" if page else ""
+        if batch.definition is None:
+            return compose_system(
+                batch.alerts[0].name,
+                [SystemFiring(a.summary, a.started_at) for a in batch.alerts],
+                batch.level,
+                timezone=ZoneInfo(self._settings.timezone),
+                link=link,
+                recovered=recovered,
+            )
+        return compose(
+            batch.definition,
+            [Firing(a.rule_id or "", a.labels, a.values) for a in batch.alerts],
+            batch.level,
+            link=link,
+            recovered=recovered,
+        )
 
     async def deliver(self) -> None:
         now = self._clock()
@@ -372,3 +394,22 @@ class NotifyService:
                 one = Told(delivery, MessageStatus(status or MessageStatus.SENT), error)
                 found.setdefault(delivery.alert_uuid, []).append(one)
             return found
+
+
+def _business_routes(alert: Alert, definition: Definition | None, now: datetime) -> list[Route]:
+    if definition is None or (not alert.values and now < alert.created_at + WAIT_NUMBERS):
+        return []
+    return routes_for(definition, alert.rule_id or "", alert.labels)
+
+
+def _system_routes(alert: Alert, channels: Iterable[Channel], now: datetime) -> list[Route]:
+    severity = alert.labels.get("severity", "")
+    if alert.suppressed or severity not in Level or now < alert.created_at + WAIT_SYSTEM:
+        return []
+    level = Level(severity)
+    repeat, hours = _SYSTEM_ROUTES[level]
+    return [
+        Route(channel_uuid=c.channel_uuid, level=level, repeat=repeat, hours=hours)
+        for c in channels
+        if level in _ACCEPTS[SystemAlerts(c.system_alerts)]
+    ]

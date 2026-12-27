@@ -5,7 +5,7 @@ import { DataTable, Icon, LOCAL_PAGING, NameCell, PageHead, RowActions } from "@
 import { App, Button, Tag } from "antd";
 import { useState } from "react";
 
-import { ChannelForm, KIND } from "@/components/ChannelForm";
+import { ChannelForm, KIND, SYSTEM_ALERTS } from "@/components/ChannelForm";
 import { MessagesDrawer } from "@/components/MessagesDrawer";
 import { monitoring, useCan } from "@/lib/api";
 import { type Channel, useAct, useChannels } from "@/lib/monitoring";
@@ -73,6 +73,7 @@ export default function ChannelsPage() {
           { title: "渠道", minWidth: 180, render: (_, c) => <NameCell name={c.name} tags={c.fixed && <Tag title="未匹配到接收对象的告警发送到此渠道">默认</Tag>} /> },
           { title: "类型", width: 150, render: (_, c) => kindOf(c) },
           { title: "接收对象", minWidth: 200, render: (_, c) => target(c) },
+          { title: "系统告警", width: 100, render: (_, c) => SYSTEM_ALERTS[c.fixed ? "all" : c.system_alerts] },
           {
             title: "状态",
             minWidth: 160,

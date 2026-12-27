@@ -145,15 +145,24 @@ class FakeAlertmanager:
     clock: Clock
     firing: list[dict[str, str]] = field(default_factory=list)
     silences: dict[str, Any] = field(default_factory=dict)
+    suppressed: list[dict[str, str]] = field(default_factory=list)
+    summaries: dict[str, str] = field(default_factory=dict)
     down: bool = False
+
+    def _show(self, labels: dict[str, str]) -> dict[str, Any]:
+        return {
+            "labels": labels,
+            "annotations": {"summary": self.summaries.get(labels.get("service", ""), "")},
+            "startsAt": self.clock().isoformat(),
+            "status": {"state": "suppressed" if labels in self.suppressed else "active"},
+        }
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             raise httpx.ConnectError("refused")
         path = request.url.path
         if path.endswith("/alerts"):
-            now = self.clock().isoformat()
-            return httpx.Response(200, json=[{"labels": a, "startsAt": now} for a in self.firing])
+            return httpx.Response(200, json=[self._show(a) for a in self.firing])
         if request.method == "POST":
             silence_id = f"s-{len(self.silences) + 1}"
             self.silences[silence_id] = json.loads(request.content)
