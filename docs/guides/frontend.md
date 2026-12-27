@@ -91,8 +91,9 @@ const { id } = usePathParams("/dashboards/[id]"); // page.tsx、共享组件里�
 
 线上的根地址 `/` 是官网 [website/index.html](../../website/index.html)：一个自带样式和脚本的 HTML 文件，不用构建，随 `pages` 镜像一起发。站内链接写同源相对路径（`/atlas-ui`、`/uc-ui/signup`），不写域名。图片、样式要内联：网关只放行 `/`，同目录的别的文件外面取不到。
 
-- 背景是页面自己用 WebGL 画的一夜城市，滚动就是时间：每段的 `data-h` 是钟点，`data-you` 是顶栏时钟旁边那句话。没有显卡加速时只显示普通标题，系统设了「减少动态效果」时每段只画一张静止画面。改了画面，电脑、手机宽度都看一遍。
-- 大标题的字体（思源宋体 Black，OFL 许可）只嵌了用到的字。**标题里加了新的字，要重新截取字体**，否则那个字会变成别的字体：从 [google/fonts](https://github.com/google/fonts/tree/main/ofl/notoserifsc) 取 `NotoSerifSC[wght].ttf`，用 fonttools 固定到 900（`fonttools varLib.instancer <ttf> wght=900`），再 `pyftsubset <ttf> --text=<全部标题的字、数字、冒号、Atlas> --flavor=woff2`，转成 base64 换掉 `@font-face` 里的那段。
+- 内容是一个故事：下班前交代一句需求，五位数字员工（阿问、阿文、阿图、阿码、阿测）接力干到天亮。访客答的话、通过还是打回，会带到后面几段（PRD 条款、测试名、导出的表、最后那张班表），改一处要把后面几处一起看。**只写产品现在做得到的**：每一步都要有人点头才到下一步，所以三次点头都排在睡前，后半夜是同一步里阿码、Claude Code、阿测来回干。
+- 画面是页面自己用 WebGL 画的，滚动就是时间：每段的 `data-h` 是钟点，`data-you` 是顶栏时钟旁边那句话。镜头路线、光球（正在办的那件事）走到谁手里，都按每段的 `id` 排，增删一段要同时改 `route` 和 `RUN`。没有显卡加速时改用平面头像，系统设了「减少动态效果」时每段只画一张静止画面。改了画面，电脑、手机宽度都看一遍。
+- 大标题的字体（思源宋体 Black，OFL 许可）只嵌了用到的字。**标题里加了新的字（包括脚本换上去的，比如「四次」的「四」），要重新截取字体**，否则那个字会变成别的字体：从 [google/fonts](https://github.com/google/fonts/tree/main/ofl/notoserifsc) 取 `NotoSerifSC[wght].ttf`，用 fonttools 固定到 900（`fonttools varLib.instancer <ttf> wght=900`），再 `pyftsubset <ttf> --text=<全部标题的字、数字、冒号、Atlas> --flavor=woff2`，转成 base64 换掉 `@font-face` 里的那段。
 
 ## 地址
 
