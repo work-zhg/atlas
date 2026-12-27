@@ -1,8 +1,9 @@
 # 构建、扫描、签名、发布镜像：每个服务一个，每个站点一个（只有文件），站点再合成一个 pages
 # （清单在 deploy/images.yaml）。
 #
-# 检查都过了以后由 ci.yml 调用，只在 main 上。标签是内容的指纹，镜像仓库里已经有的就不再构建；
-# 一个镜像的标签最后才打上：有这个标签，就说明它扫过、签过了（步骤见 scripts/images.py 的 publish）。
+# 本机检查都过了以后由 scripts/release_images.py 启动（经 run-images.yml），只在 main 上。
+# 标签是内容的指纹，镜像仓库里已经有的就不再构建；一个镜像的标签最后才打上：有这个标签，就说明它扫过、签过了
+# （步骤见 scripts/images.py 的 publish）。
 #
 # ★ 部署命令只认这个文件在 main 上签的名（scripts/release.py 的 SIGNER）：改文件名要一起改。
 # ★ 除了 GitHub 自己的 checkout，不用别人写好的 Action：它们的标签能被改成偷密钥的版本。工具用 scripts/tool.sh，
@@ -10,7 +11,11 @@
 name: Images
 
 on:
-  workflow_call:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 检查过的提交，完整的编号
+        required: true
 
 permissions: {}
 
@@ -34,6 +39,13 @@ jobs:
       site: ${{ steps.missing.outputs.site }}
       pages: ${{ steps.missing.outputs.pages }}
     steps:
+      # 检查完、构建之前，main 上又有了新提交：那个没检查过，不构建
+      - name: Only what was checked
+        env: {CHECKED: "${{ inputs.commit }}"}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] && [ "$CHECKED" = "$GITHUB_SHA" ] && exit 0
+          echo "::error::检查过的是 ${CHECKED}，$GITHUB_REF 现在是 ${GITHUB_SHA}。重新跑 scripts/release_images.py"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - name: Tools

@@ -1,6 +1,7 @@
+# 在干净的 Linux 上查一遍。发布不经过它：发布前的检查在本机跑（scripts/release_images.py），内容和这里一样，
+# 改了一边要改另一边。怀疑只在 Linux 上才有的问题、或者本机跑不了的时候用。
 # 只手动跑：提交、推送、提 PR 都不触发。在 GitHub 的 Actions 页面选 CI → Run workflow，分支选 main。
 # 不方便打开网页时，推一个 run-ci/ 开头的标签也行（run-ci.yml）。
-# ★ 部署之前要跑一次：服务和页面的镜像在最后一步构建，没有镜像部署命令会停下。
 name: CI
 
 on:
@@ -176,10 +177,3 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm typecheck
           pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/mobile"
-
-  # 都过了、又是 main，才构建镜像；内容没变的不重新构建
-  images:
-    needs: [check, test, web]
-    if: github.ref == 'refs/heads/main'
-    permissions: {contents: read, packages: write, id-token: write}
-    uses: ./.github/workflows/images.yml

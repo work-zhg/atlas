@@ -1,4 +1,4 @@
-.PHONY: up down sync hooks config config-check lint types api-types api-types-check coverage secrets arch conventions errors itest-cases itest-check c4 migrations-check alerts-check test migrate serve check smoke regress skill-migrate skill-serve \
+.PHONY: images up down sync hooks config config-check lint types api-types api-types-check coverage secrets arch conventions errors itest-cases itest-check c4 migrations-check alerts-check test migrate serve check smoke regress skill-migrate skill-serve \
         memory-migrate memory-serve mcpgw-migrate mcpgw-serve modelgw-migrate modelgw-serve modelgw-gateway memory-scopes \
         ops-migrate ops-serve ops-web-dev ops-ui-dev \
         uc-migrate uc-serve uc-bootstrap uc-web-install uc-web-dev uc-dev \
@@ -93,6 +93,8 @@ tf-web-dev:     ; cd teamflow/web && pnpm dev
 tf-dev:
 	@echo "TeamFlow 后端 → http://127.0.0.1:8040   前端 → http://127.0.0.1:3200"
 	@$(MAKE) -j2 tf-serve tf-web-dev
+# 发布：在本机把 main 上最新的提交全部查一遍，过了才让 GitHub 构建镜像（只查不构建：scripts/release_images.py --check）
+images: ; uv run python scripts/release_images.py
 check: lint arch conventions errors itest-check c4 config-check types api-types-check test
 # 部署并滚动重启后的冒烟（Agent 评测 L0，只看硬门槛；会真实调用模型）
 smoke: ; deploy/local/smoke.sh

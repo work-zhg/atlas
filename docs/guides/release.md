@@ -12,14 +12,16 @@
 
 ## 合并前
 
-`make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；改了 `deploy/local/observability/` 跑 `make alerts-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。CI（[ci.yml](../../.github/workflows/ci.yml)）查同样的内容，外加覆盖率和对全部历史的密钥扫描；单元测试只跑受改动影响的，和 `main` 上最近一次通过的 CI 比（[run_tests.py](../../scripts/run_tests.py)），要全部跑一遍就在 Run workflow 里勾上 `all_tests`。**CI 不会自动跑**，提交、推送、提 PR 都不触发，所以上面这些推送之前要自己跑过。
+`make check`；改了表、类再跑 `make c4` 和 `make migrations-check`；改了 `deploy/local/observability/` 跑 `make alerts-check`；前端另跑 `pnpm -r typecheck` 和 `pnpm -r --if-present test`。覆盖率、对全部历史的密钥扫描在发布时查（下面第 2 步）。提交、推送、提 PR 都不触发任何检查，所以上面这些推送之前要自己跑过。
+
+想在干净的 Linux 上再查一遍，手动跑 CI（[ci.yml](../../.github/workflows/ci.yml)）：GitHub 的 Actions 页面选 CI → Run workflow，或者推一个 `run-ci/` 开头的标签（[run-ci.yml](../../.github/workflows/run-ci.yml)）。它只查，不构建镜像，发布不用等它。
 
 覆盖率由 [scripts/ratchet.py](../../scripts/ratchet.py) 管，比记下的低就不过。
 
 ## 从合并到上线
 
 1. **合并到 `main`** 并推送。部署只认 `main`，不在特性分支上部署。
-2. **手动跑一次 CI**：GitHub 的 Actions 页面选 CI → Run workflow，分支选 `main`；或者推一个标签 `git push origin origin/main:refs/tags/run-ci/<日期>`（[run-ci.yml](../../.github/workflows/run-ci.yml)），跑起来以后删掉标签。检查都过了才构建镜像：只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（清单 [deploy/images.yaml](../../deploy/images.yaml)）。
+2. **在本机检查，过了就构建镜像**：`make images`（[release_images.py](../../scripts/release_images.py)），约 4 分钟，要开着 Docker 和本机的数据库。它把 `main` 上最新的提交取到单独的目录里查，和你工作区里没提交的改动无关；单元测试只跑受影响的，和这台机器上一次通过的提交比。都过了才让 GitHub 构建镜像：只构建内容变了的服务和页面，扫漏洞、签名、放进镜像仓库（[images.yml](../../.github/workflows/images.yml)，清单 [deploy/images.yaml](../../deploy/images.yaml)），约 4 分钟。
 3. **看要更新什么**：`deploy/server/deploy.sh plan`。
 4. **部署**：`deploy/server/deploy.sh app`。只更新变了的，迁移也在里面；没起来的自动退回上一版。
 5. **验证**：`make smoke`（会真实调用模型），再把这次改的功能实际走一遍。
