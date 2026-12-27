@@ -9,7 +9,7 @@ from atlas_ucclient import Grant, GrantLevel, SubjectType
 from ..errors import Invalid, NotFound
 from ..usercenter import TEAM_CODE, UserCenter
 
-__all__ = ["LEVELS", "GrantOut", "PersonOut", "TeamMember", "TeamMembers"]
+__all__ = ["LEVELS", "DeptOut", "GrantOut", "PersonOut", "TeamMember", "TeamMembers"]
 
 LEVELS = ("OWNER", "WRITE", "READ")
 
@@ -41,6 +41,12 @@ class PersonOut(TypedDict):
     id: str
     name: str
     account: str
+
+
+class DeptOut(TypedDict):
+    id: str
+    parent_id: str | None
+    name: str
 
 
 def _grant(level: str, subject: dict[str, Any]) -> Grant:
@@ -125,4 +131,10 @@ class TeamMembers:
         return [
             {"id": u["id"], "name": u["name"], "account": u["account"]}
             for u in await self.uc.search_users(q)
+        ]
+
+    async def depts(self) -> list[DeptOut]:
+        return [
+            {"id": d["id"], "parent_id": d["parent_id"], "name": d["name"]}
+            for d in await self.uc.depts()
         ]

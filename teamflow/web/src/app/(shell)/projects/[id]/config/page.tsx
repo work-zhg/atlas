@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Modal, Select } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -111,6 +111,11 @@ function BasicInfo({ project, editable }: { project: ProjectDetail; editable: bo
   );
 }
 
+interface Assigned {
+  members: string[];
+  agent: string | null;
+}
+
 const MISSING: Record<string, string> = { no_member: "缺成员", no_agent: "缺数字员工" };
 const DUTIES = [
   ["exec", "做"],
@@ -138,21 +143,34 @@ function BindCard({
   const writers = members.filter((m) => atLeast(m.level, "WRITE"));
   const nameOf = (uid: string) => members.find((m) => m.id === uid)?.name ?? `${uid.slice(0, 6)}…`;
 
-  const assign = async (role: string, next: { members: string[]; agent: string | null }) => {
+  const [picked, setPicked] = useState<Record<string, Partial<Assigned>>>({});
+  const saving = useRef({ last: Promise.resolve(), waiting: 0 });
+  const save = async (role: string, change: Partial<Assigned>) => {
     try {
-      const r = await api.put(`/projects/${project.id}/templates/${t.id}/roles/${role}`, next);
-      for (const w of r.warnings ?? []) message.warning(w);
-      await qc.invalidateQueries({ queryKey: ["project", project.id] });
+      const r = await api.patch(`/projects/${project.id}/templates/${t.id}/roles/${role}`, change);
+      if (r.warnings.length) for (const w of r.warnings) message.warning(w);
+      else message.success("已保存");
     } catch (e) {
       message.error(errorText(e));
     }
+    saving.current.waiting -= 1;
+    if (saving.current.waiting > 0) return;
+    await qc.invalidateQueries({ queryKey: ["project", project.id] });
+    if (saving.current.waiting === 0) setPicked({});
+  };
+  const assign = (role: string, change: Partial<Assigned>) => {
+    setPicked((all) => ({ ...all, [role]: { ...all[role], ...change } }));
+    saving.current.waiting += 1;
+    saving.current.last = saving.current.last.then(() => save(role, change));
   };
   const unbind = () =>
     modal.confirm({
       title: `解绑「${t.name}」？`,
-      content: "之后不能再用它在这个项目里发起流程，已经发起的不受影响。",
+      content: b.running
+        ? `还有 ${b.running} 条用这个模板的流程在跑，等它们跑完才能解绑。`
+        : "解绑以后不能再用它在这个项目里发起流程；已经结束的流程不受影响，照样能看。",
       okText: "解绑",
-      okButtonProps: { danger: true },
+      okButtonProps: { danger: true, disabled: b.running > 0 },
       onOk: async () => {
         try {
           await api.del(`/projects/${project.id}/templates/${t.id}`);
@@ -199,7 +217,7 @@ function BindCard({
           name,
           duty: b.structure ? roleDuties(b.structure, key) : { exec: [], admit: [], exit: [] },
           executes: b.exec_roles.includes(key),
-          assigned: b.assignments[key] ?? { members: [], agent: null },
+          assigned: { ...(b.assignments[key] ?? { members: [], agent: null }), ...picked[key] },
           missing: missingOf(key),
         }))}
         rowClassName={(x) => (x.missing.length ? "row-todo" : "")}
@@ -247,7 +265,7 @@ function BindCard({
                   value={x.assigned.members}
                   status={x.missing.includes("no_member") ? "warning" : undefined}
                   options={writers.map((m) => ({ value: m.id, label: m.name }))}
-                  onChange={(v: string[]) => void assign(x.key, { members: v, agent: x.assigned.agent })}
+                  onChange={(v: string[]) => assign(x.key, { members: v })}
                   optionFilterProp="label"
                   notFoundContent={<span className="xs faint">没有可选的人：只能选本团队「{LEVEL.WRITE.label}」以上的成员</span>}
                 />
@@ -271,7 +289,7 @@ function BindCard({
                   value={x.assigned.agent ?? undefined}
                   status={x.missing.includes("no_agent") ? "warning" : undefined}
                   options={agents.filter((a) => a.available).map((a) => ({ value: a.id, label: a.name }))}
-                  onChange={(v?: string) => void assign(x.key, { members: x.assigned.members, agent: v ?? null })}
+                  onChange={(v?: string) => assign(x.key, { agent: v ?? null })}
                 />
               ) : x.assigned.agent ? (
                 <span className="sm">{agents.find((a) => a.id === x.assigned.agent)?.name ?? "—"}</span>

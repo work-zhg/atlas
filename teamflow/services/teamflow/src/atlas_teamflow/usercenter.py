@@ -6,6 +6,7 @@ from uuid import UUID
 import httpx
 from atlas_ucclient import (
     AuthzSnapshot,
+    DeptInfo,
     Fault,
     Grant,
     GrantInfo,
@@ -27,7 +28,6 @@ MARKET_CODE = "FlowMarket"
 _ERRORS = {
     Fault.APP_NOT_ENABLED: Forbidden,
     Fault.NOT_OWNER: Forbidden,
-    Fault.LAST_OWNER: Conflict,
     Fault.CONFLICT: Conflict,
     Fault.NOT_FOUND: NotFound,
 }
@@ -36,6 +36,8 @@ _ERRORS = {
 def _error(fault: UserCenterFault) -> Exception:
     if fault.kind is Fault.UNAVAILABLE:
         return Upstream("UC_UNAVAILABLE", fault.message)
+    if fault.kind is Fault.LAST_OWNER:
+        return Conflict(fault.code or "LAST_OWNER", "至少保留一个可用的团队管理员")
     return _ERRORS.get(fault.kind, Invalid)(
         fault.code or "UC_ERROR", fault.message, **fault.details
     )
@@ -62,6 +64,9 @@ class UserCenter:
 
     async def search_users(self, q: str | None, *, size: int = 20) -> list[UserInfo]:
         return await self._client.search_users(q, size=size)
+
+    async def depts(self) -> list[DeptInfo]:
+        return await self._client.depts()
 
     async def tenants(self) -> list[TenantInfo]:
         return await self._client.tenants()

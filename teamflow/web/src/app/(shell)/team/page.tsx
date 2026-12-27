@@ -13,15 +13,15 @@ import {
   useDebounced,
 } from "@atlas/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Button, Modal, Select, Spin, Tag } from "antd";
-import { useState } from "react";
+import { App, Button, Checkbox, Modal, Select, Spin, Tag, TreeSelect } from "antd";
+import { useMemo, useState } from "react";
 
 import { AgentChip, Empty, Icon, LoadError, Loading, Page } from "@/components/ui";
 import { api, ATLAS_UI_BASE } from "@/lib/api";
 import { LEVEL, levelOptions } from "@/lib/format";
-import { useAgentCandidates, useAgentCards, useTeamAgents, useTeamMembers } from "@/lib/queries";
+import { useAgentCandidates, useAgentCards, useDepts, useTeamAgents, useTeamMembers } from "@/lib/queries";
 import { useCan, useCurrentTeam } from "@/lib/team";
-import type { Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
+import type { Dept, Person, Team, TeamAgent, TeamGrant, TeamLevel, TeamMember } from "@/lib/types";
 
 export default function TeamPage() {
   const { team, loading, error, retry } = useCurrentTeam();
@@ -70,7 +70,13 @@ export default function TeamPage() {
       ) : (
         <CardGrid>
           {(agents.data ?? []).map((a) => (
-            <AgentCardView key={a.id} team={team} agent={a} skills={cards[a.id]?.skills ?? []} admin={adm} />
+            <AgentCardView
+              key={a.id}
+              team={team}
+              agent={{ ...a, name: cards[a.id]?.name ?? a.name }}
+              skills={cards[a.id]?.skills ?? []}
+              admin={adm}
+            />
           ))}
         </CardGrid>
       )}
@@ -242,26 +248,50 @@ function Members({ team, grants, people, admin }: { team: Team; grants: TeamGran
   );
 }
 
+interface DeptNode {
+  title: string;
+  value: string;
+  children: DeptNode[];
+}
+
+function deptTree(rows: Dept[]): DeptNode[] {
+  const nodes = new Map(rows.map((d) => [d.id, { title: d.name, value: d.id, children: [] as DeptNode[] }]));
+  const roots: DeptNode[] = [];
+  for (const d of rows) (nodes.get(d.parent_id ?? "")?.children ?? roots).push(nodes.get(d.id)!);
+  return roots;
+}
+
 function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Person[]>([]);
+  const [failed, setFailed] = useState<unknown>();
   const [picked, setPicked] = useState<string[]>([]);
+  const depts = useDepts();
+  const tree = useMemo(() => deptTree(depts.data ?? []), [depts.data]);
+  const [pickedDepts, setPickedDepts] = useState<string[]>([]);
+  const [includeSub, setIncludeSub] = useState(true);
   const [level, setLevel] = useState<TeamLevel>("WRITE");
   const [busy, setBusy] = useState(false);
   const search = async (text: string) => {
     setQ(text);
     try {
       setFound(await api.get(`/people`, { q: text }));
-    } catch {
+      setFailed(undefined);
+    } catch (e) {
       setFound([]);
+      setFailed(e);
     }
   };
   const ok = async () => {
     setBusy(true);
     try {
-      await api.post(`/teams/${team.id}/members`, { subjects: picked.map((id) => ({ type: "USER" as const, id })), level });
+      const subjects = [
+        ...pickedDepts.map((id) => ({ type: "DEPT" as const, id, include_sub: includeSub })),
+        ...picked.map((id) => ({ type: "USER" as const, id })),
+      ];
+      await api.post(`/teams/${team.id}/members`, { subjects, level });
       await qc.invalidateQueries({ queryKey: ["team", team.id, "members"] });
       onClose();
     } catch (e) {
@@ -271,7 +301,7 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
     }
   };
   return (
-    <Modal open title={`添加成员 · ${team.name}`} onCancel={onClose} onOk={() => void ok()} okText="添加" confirmLoading={busy} okButtonProps={{ disabled: !picked.length }}>
+    <Modal open title={`添加成员 · ${team.name}`} onCancel={onClose} onOk={() => void ok()} okText="添加" confirmLoading={busy} okButtonProps={{ disabled: !picked.length && !pickedDepts.length }}>
       <div className="col" style={{ gap: 12 }}>
         <Select
           mode="multiple"
@@ -284,8 +314,27 @@ function AddMembers({ team, onClose }: { team: Team; onClose: () => void }) {
           value={picked}
           onChange={setPicked}
           options={found.map((u) => ({ value: u.id, label: `${u.name}（${u.account}）` }))}
+          notFoundContent={failed ? <span className="xs warn-text">没有取到人员：{errorText(failed)}</span> : undefined}
           style={{ width: "100%" }}
         />
+        <TreeSelect
+          multiple
+          showSearch
+          treeNodeFilterProp="title"
+          treeDefaultExpandAll
+          placeholder="按部门添加：选一个或几个部门"
+          loading={depts.isLoading}
+          treeData={tree}
+          value={pickedDepts}
+          onChange={setPickedDepts}
+          notFoundContent={depts.error ? <span className="xs warn-text">没有取到部门：{errorText(depts.error)}</span> : undefined}
+          style={{ width: "100%" }}
+        />
+        {pickedDepts.length > 0 && (
+          <Checkbox checked={includeSub} onChange={(e) => setIncludeSub(e.target.checked)}>
+            包含下级部门；以后调进这些部门的人自动加入团队
+          </Checkbox>
+        )}
         <div className="row">
           <span className="sm">团队权限</span>
           <Select

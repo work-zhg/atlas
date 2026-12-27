@@ -144,13 +144,7 @@ export function TemplateEditor(p: EditorProps) {
     saved: justSaved ? <span className="xs faint">已自动保存</span> : null,
     dirty: <span className="xs faint">有修改，马上保存…</span>,
     saving: <span className="xs faint">保存中…</span>,
-    error: (
-      <Tooltip title={saveError}>
-        <Tag color="error" style={{ cursor: "pointer" }} onClick={() => void save()}>
-          保存失败，点这里重试
-        </Tag>
-      </Tooltip>
-    ),
+    error: <Tag color="error">没有保存</Tag>,
   }[saveState];
   const problems = (issues?.errors.length ?? 0) + (issues?.warnings.length ?? 0);
 
@@ -184,6 +178,15 @@ export function TemplateEditor(p: EditorProps) {
           发布 v{p.nextVersion}
         </Button>
       </div>
+      {saveState === "error" && (
+        <div className="banner danger" style={{ margin: "10px 18px" }} role="alert">
+          <Icon name="alert" size={15} />
+          <div className="grow">保存失败：{saveError}</div>
+          <Button size="small" onClick={() => void save()}>
+            重试
+          </Button>
+        </div>
+      )}
       {tab === "form" ? (
         <FormEditor s={s} onChange={change} issues={formIssues} sel={formSel} onSel={setFormSel} />
       ) : (

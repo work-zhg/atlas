@@ -66,6 +66,13 @@ class TFSettings(ServiceSettings):
     notify_seconds: int = param(
         10, name="notify.interval_s", restart=True, ge=1, description="通知器一轮的间隔（秒）"
     )
+    agent_sync_seconds: int = param(
+        60,
+        name="agents.sync_interval_s",
+        restart=True,
+        ge=10,
+        description="多久（秒）同步一次数字员工的名字、说明、能不能用：在智能体平台改了，最多滞后这么久",
+    )
 
 
 @lru_cache

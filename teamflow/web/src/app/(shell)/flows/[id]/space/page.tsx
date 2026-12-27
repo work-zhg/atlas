@@ -35,6 +35,7 @@ export default function FilesPage() {
   if (!proc.data) return <Loading />;
   const p = proc.data;
   const canWrite = p.can_run && p.status === "running";
+  const working = p.status === "running" && p.nodes.some((n) => n.status === "working");
   const byName = Object.fromEntries(p.nodes.map((n) => [n.name, n]));
 
   const author = (e: SpaceEntry) => {
@@ -54,12 +55,13 @@ export default function FilesPage() {
           <div>流程{p.status === "completed" ? "已完成" : "已终止"}：文件只能看、不能改</div>
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(320px, 420px) minmax(0,1fr)", gap: 14, alignItems: "start" }}>
+      <div className="tf-files">
         <div className="card" style={{ padding: 6 }}>
           <SpaceTree
             processId={p.id}
             dir=""
             depth={0}
+            working={working}
             open={open}
             toggle={toggle}
             delivered={deliveryOf(p)}

@@ -407,13 +407,14 @@ interface TreeProps {
   open: ReadonlySet<string>;
   toggle: (p: string) => void;
   delivered: Delivery;
+  working?: boolean;
   onPick?: (path: string) => void;
   picked?: string;
   meta?: (e: SpaceEntry) => ReactNode;
 }
 
-export function SpaceTree({ processId, dir, depth, open, toggle, delivered, onPick, picked, meta }: TreeProps) {
-  const q = useSpace(processId, dir);
+export function SpaceTree({ processId, dir, depth, open, toggle, delivered, working, onPick, picked, meta }: TreeProps) {
+  const q = useSpace(processId, dir, working);
   if (q.isPending) return depth ? null : <Skeleton active paragraph={{ rows: 4 }} />;
   if (q.isLoadingError)
     return (
@@ -434,7 +435,7 @@ export function SpaceTree({ processId, dir, depth, open, toggle, delivered, onPi
               <span className={styles.fileName}>{e.name}</span>
             </button>
             {open.has(e.path) && (
-              <SpaceTree processId={processId} dir={e.path} depth={depth + 1} open={open} toggle={toggle} delivered={delivered} onPick={onPick} picked={picked} meta={meta} />
+              <SpaceTree processId={processId} dir={e.path} depth={depth + 1} open={open} toggle={toggle} delivered={delivered} working={working} onPick={onPick} picked={picked} meta={meta} />
             )}
           </Fragment>
         ) : (

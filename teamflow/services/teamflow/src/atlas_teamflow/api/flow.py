@@ -24,7 +24,7 @@ from ..process.form_values import FormOut
 from ..process.models import Decision, Process, ProcessNode, ReviewStage
 from ..process.status import NodeStatus, ProcessStatus
 from ..structure import StructureOut, structure_out
-from ..teams.members import PersonOut
+from ..teams.members import DeptOut, PersonOut
 from .deps import (
     AccessDep,
     Limit,
@@ -85,6 +85,12 @@ async def me(p: PrincipalDep, access: AccessDep) -> MeOut:
 @router.get("/people")
 async def people(p: PrincipalDep, svc: ServicesDep, q: str | None = None) -> list[PersonOut]:
     return await svc.teams.members_acl.people(q)
+
+
+@router.get("/depts")
+async def depts(p: PrincipalDep, svc: ServicesDep) -> list[DeptOut]:
+    """本企业的部门，平铺；添加团队成员时按部门选。"""
+    return await svc.teams.members_acl.depts()
 
 
 @router.get("/people/names")

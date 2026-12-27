@@ -45,6 +45,26 @@
   font-size: 14px;
 }
 
+.team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-1);
+  color: var(--fg);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.teamName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .platforms {
   display: flex;
   gap: 2px;
@@ -345,4 +365,54 @@
 .teamMenu > :not(ul) {
   margin: 8px;
   width: calc(100% - 16px);
+}
+
+@media (max-width: 760px) {
+  .top {
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .brandName {
+    display: none;
+  }
+
+  .team {
+    min-width: 0;
+    max-width: 120px;
+  }
+
+  .platforms {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .platform {
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .topRight {
+    flex: none;
+    gap: 4px;
+  }
+
+  .body {
+    position: relative;
+  }
+
+  .sider {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 11;
+    width: min(var(--sider-w), 84vw);
+    box-shadow: 0 8px 28px rgba(16, 24, 40, 0.18);
+  }
+
+  .siderMin {
+    display: none;
+  }
 }

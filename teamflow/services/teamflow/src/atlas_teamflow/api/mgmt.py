@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from ..access import Action, MarketLevel
 from ..errors import Conflict
 from ..market.models import Category
-from ..projects.service import MissingWhat
+from ..projects.service import MissingWhat, RoleChange
 from ..structure import FlowStructure, StructureOut, structure_out
 from ..structure.form import Issue
 from ..teams.members import GrantOut
@@ -573,6 +573,11 @@ class AssignIn(BaseModel):
     agent: UUID | None = None
 
 
+class AssignPatch(BaseModel):
+    members: list[UUID] | None = None
+    agent: UUID | None = None
+
+
 class ProjectRow(ProjectOut):
     running: int
     todos: int
@@ -717,9 +722,26 @@ async def assign_role(
 ) -> RoleAssignedOut:
     pr = await svc.projects.get(project_id)
     await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
-    warnings = await svc.projects.assign(
-        pr.uuid, template_id, role_key, body.members, body.agent, actor=p.uid
-    )
+    change = RoleChange(body.members, body.agent)
+    warnings = await svc.projects.assign(pr.uuid, template_id, role_key, change, actor=p.uid)
+    return {"ok": True, "warnings": warnings}
+
+
+@router.patch("/projects/{project_id}/templates/{template_id}/roles/{role_key}")
+async def reassign_role(
+    project_id: UUID,
+    template_id: UUID,
+    role_key: str,
+    body: AssignPatch,
+    p: PrincipalDep,
+    access: AccessDep,
+    svc: ServicesDep,
+) -> RoleAssignedOut:
+    """只改请求里给了的那一样：只给 members 就不动数字员工，只给 agent 就不动成员。"""
+    pr = await svc.projects.get(project_id)
+    await access.require(p, Action.FLOW_CONFIG, pr.team_uuid)
+    change = RoleChange(body.members, body.agent, keep_agent="agent" not in body.model_fields_set)
+    warnings = await svc.projects.assign(pr.uuid, template_id, role_key, change, actor=p.uid)
     return {"ok": True, "warnings": warnings}
 
 

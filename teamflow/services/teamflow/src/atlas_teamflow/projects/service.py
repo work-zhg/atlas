@@ -17,7 +17,14 @@ from ..templates.service import TemplateService
 from .models import Project, ProjectRole, RoleAssignment, TemplateBinding
 from .repository import ProjectRepository
 
-__all__ = ["BoundTemplate", "MissingWhat", "ProjectService", "Readiness", "RoleTable"]
+__all__ = [
+    "BoundTemplate",
+    "MissingWhat",
+    "ProjectService",
+    "Readiness",
+    "RoleChange",
+    "RoleTable",
+]
 
 log = logging.getLogger("atlas_teamflow.projects")
 
@@ -40,6 +47,19 @@ class BoundTemplate:
     version: TemplateVersion | None
     roles: dict[str, RoleAssignment]
     readiness: Readiness
+
+
+@dataclass(frozen=True)
+class RoleChange:
+    members: list[UUID] | None = None
+    agent: UUID | None = None
+    keep_agent: bool = False
+
+    def replaces(self) -> list[str]:
+        return [
+            *(["user"] if self.members is not None else []),
+            *([] if self.keep_agent else ["agent"]),
+        ]
 
 
 @dataclass(frozen=True)
@@ -173,17 +193,19 @@ class ProjectService:
         project_uuid: UUID,
         template_uuid: UUID,
         role_key: str,
-        members: list[UUID],
-        agent: UUID | None,
+        change: RoleChange,
         *,
         actor: UUID,
     ) -> list[str]:
+        members, agent = change.members or [], change.agent
         p = await self.get(project_uuid)
         b = await self.binding(p.uuid, template_uuid)
         v = await self.templates.latest_published(template_uuid)
         if v is None or role_key not in (v.structure.get("roles") or {}):
             raise Invalid("ROLE_NOT_IN_TEMPLATE", "模板最新发布版里没有这个角色")
-        writers = {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")}
+        writers = (
+            {m.uid for m in await self.teams.members(p.team_uuid, "WRITE")} if members else set()
+        )
         bad = [str(u) for u in members if u not in writers]
         if bad:
             raise Invalid("NOT_TEAM_WRITER", "只能选本团队读写以上的成员", users=bad)
@@ -191,7 +213,7 @@ class ProjectService:
             ta = await self.teams.agent(p.team_uuid, agent)
             if not ta.available:
                 raise Invalid("AGENT_UNAVAILABLE", f"数字员工「{ta.name}」现在不能用")
-        await self.repo.clear_role(b.uuid, role_key)
+        await self.repo.clear_role(b.uuid, role_key, change.replaces())
         for i, uid in enumerate(dict.fromkeys(members)):
             self.repo.add(
                 ProjectRole(
@@ -220,8 +242,8 @@ class ProjectService:
             p.name,
             template=str(template_uuid),
             role=role_key,
-            members=len(members),
-            agent=agent,
+            **({} if change.members is None else {"members": len(members)}),
+            **({} if change.keep_agent else {"agent": agent}),
         )
         await self.session.flush()
         try:

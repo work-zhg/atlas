@@ -142,7 +142,7 @@ export default function MarketDetail() {
           <div className="card">
             <FlowGraph structure={s} selected={nid} onSelect={setSel} />
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 16, marginTop: 16 }}>
+          <div className="tf-two" style={{ marginTop: 16 }}>
             <div className="card pad">
               {n && (
                 <>

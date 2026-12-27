@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
-import { errorText, LoadMore, PAGE_SIZE, useDebounced } from "@atlas/ui";
+import { errorText, LoadMore, PAGE_SIZE, SiderButton, SiderMask, useDebounced, useSider } from "@atlas/ui";
 import { ApiError, loginUrl, logout } from "@atlas/web-core";
 import { api } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
@@ -60,27 +60,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (error instanceof ApiError && error.status === 401) window.location.assign(loginUrl());
   }, [error]);
 
-  const [collapsed, setCollapsed] = useState(false);
-  const [wideOpen, setWideOpen] = useState(false);
-  useEffect(() => setCollapsed(localStorage.getItem(MIN_KEY) === "1"), []);
-  useEffect(() => setWideOpen(false), [pathname]);
-  const wide = isWide(pathname);
-  const min = wide ? !wideOpen : collapsed;
-  const toggle = () => {
-    if (wide) return setWideOpen((v) => !v);
-    setCollapsed((v) => {
-      localStorage.setItem(MIN_KEY, v ? "0" : "1");
-      return !v;
-    });
-  };
-
+  const sider = useSider(MIN_KEY, isWide(pathname));
   const current = platformOf(pathname);
 
   return (
     <div className={styles.app}>
       <header className={styles.top}>
+        {current && <SiderButton sider={sider} />}
         <Link href="/projects" className={styles.brand}>
-          <span className={styles.logo}>T</span>AI TeamFlow
+          <span className={styles.logo}>T</span>
+          <span className={styles.brandName}>AI TeamFlow</span>
         </Link>
         <TeamSwitch />
         <nav className={styles.platforms} aria-label="平台">
@@ -98,7 +87,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <div className={styles.body}>
-        <Sider platform={current} min={min} onToggle={toggle} />
+        <SiderMask sider={sider} />
+        <Sider platform={current} min={sider.min} onToggle={sider.toggle} />
         <main className={styles.main}>{children}</main>
       </div>
     </div>
@@ -260,9 +250,9 @@ function TeamSwitch() {
           },
         }}
       >
-        <button type="button" className="row" style={{ border: "1px solid var(--line)", background: "var(--bg-1)", borderRadius: 8, height: 30, padding: "0 10px", cursor: "pointer", fontWeight: 550 }}>
+        <button type="button" className={styles.team}>
           <Icon name="users" size={14} />
-          {team?.name ?? (loading ? "…" : error ? "没有取到团队" : "还没有团队")}
+          <span className={styles.teamName}>{team?.name ?? (loading ? "…" : error ? "没有取到团队" : "还没有团队")}</span>
           <Icon name="down" size={14} />
         </button>
       </Dropdown>
@@ -285,7 +275,7 @@ function Bell() {
   const items = notices.data?.pages.flatMap((p) => p.items) ?? [];
   const mine = todos.data ?? [];
   const body = (
-    <div style={{ width: 360, maxHeight: 480, overflowY: "auto" }}>
+    <div style={{ width: 360, maxWidth: "calc(100vw - 48px)", maxHeight: 480, overflowY: "auto" }}>
       {mine.length > 0 && (
         <>
           <div className="row" style={{ padding: "2px 4px 6px" }}>

@@ -54,6 +54,10 @@ export function useAgentCandidates(team: string | undefined, q: string, enabled:
   });
 }
 
+export function useDepts() {
+  return useQuery({ queryKey: ["depts"], queryFn: () => api.get("/depts"), staleTime: 60_000 });
+}
+
 export function useTeamChannels(id: string | undefined) {
   return useQuery({
     queryKey: ["team", id, "channels"],
@@ -135,11 +139,14 @@ export function useEvents(process: string | undefined) {
   });
 }
 
-export function useSpace(process: string | undefined, dir = "") {
+const WORKING_SPACE_MS = 10_000;
+
+export function useSpace(process: string | undefined, dir = "", working = false) {
   return useQuery({
     queryKey: ["process", process, "space", dir],
     queryFn: () => api.get(`/processes/${process}/space`, { dir }),
     enabled: !!process,
+    refetchInterval: working ? WORKING_SPACE_MS : false,
   });
 }
 
@@ -163,7 +170,7 @@ export function useMarketTemplate(id: string | undefined) {
 }
 
 export function useTodos() {
-  return useQuery({ queryKey: ["todos"], queryFn: () => api.get("/todos"), refetchInterval: 60_000 });
+  return useQuery({ queryKey: ["todos"], queryFn: () => api.get("/todos"), refetchInterval: 20_000 });
 }
 
 export function useNotifications() {

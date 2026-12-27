@@ -4,8 +4,9 @@ from atlas_jobs import Job, JobContext, NoParams
 
 from .collab.dispatcher import InstructionDispatcher
 from .inbox.notifier import Notifier
+from .teams.sync import AgentSync
 
-__all__ = ["DispatchSweep", "Notify"]
+__all__ = ["DispatchSweep", "Notify", "SyncAgents"]
 
 
 class DispatchSweep(Job):
@@ -29,3 +30,14 @@ class Notify(Job):
     async def execute(self, ctx: JobContext, params: NoParams) -> None:
         while await self._notifier.run() >= self._notifier.batch:
             pass
+
+
+class SyncAgents(Job):
+    type = "teamflow.sync_agents"
+    description = "把数字员工现在的名字、说明、能不能用同步到团队里"
+
+    def __init__(self, agents: AgentSync) -> None:
+        self._agents = agents
+
+    async def execute(self, ctx: JobContext, params: NoParams) -> None:
+        await self._agents.run()

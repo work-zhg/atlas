@@ -8,19 +8,15 @@ import { useState, type ReactNode } from "react";
 
 import { AtlasClientProvider } from "@atlas/chat-ui";
 import { atlasTheme } from "@atlas/ui";
-import { retryServerError } from "@atlas/web-core";
+import { requestDefaults } from "@atlas/web-core";
 
 import { atlasClient } from "./api";
 
 function makeQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: {
-        staleTime: 10_000,
-        retry: retryServerError,
-        refetchOnWindowFocus: false,
-      },
-      mutations: { retry: false },
+      queries: { ...requestDefaults.queries, staleTime: 10_000, refetchOnWindowFocus: false },
+      mutations: requestDefaults.mutations,
     },
   });
 }

@@ -233,3 +233,31 @@ tbody tr.row-todo > td { background: #fffaf2; }
 .frow .fvv .pen { position: absolute; right: 7px; top: 6px; color: var(--fg-4); display: none; }
 .frow .fvv.can:hover .pen { display: block; }
 .ffield { margin-bottom: 12px; }
+
+.tf-files { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.tf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+@media (max-width: 760px) {
+  .tf-page { padding: 16px 14px 40px; }
+  .tf-files, .tf-two, .fform { grid-template-columns: minmax(0, 1fr); }
+  .frow { grid-template-columns: 96px minmax(0, 1fr); }
+  .tabs { overflow-x: auto; }
+  .tabs a { flex: none; }
+  .now, .guide .gstep { flex-wrap: wrap; }
+  .stephead { padding: 10px 14px; }
+  .stephead > .row { flex-wrap: wrap; }
+  .stepper { flex: 1 1 100%; }
+  .ready { flex-wrap: wrap; padding: 8px 14px; }
+  .reviewdock { padding: 10px 12px; }
+  .viewhead { padding: 10px 14px; }
+  .viewbody { padding: 14px 12px 40px; }
+  .mdoc { padding: 18px 16px; }
+  .edtop { height: auto; flex-wrap: wrap; padding: 8px 12px; }
+  .edtop .sp { display: none; }
+  .editor, .fe { display: flex; flex-direction: column; overflow-y: auto; }
+  .editor > *, .fe > * { flex: none; }
+  .canvas { min-height: 280px; }
+  .inspector { border-left: 0; border-top: 1px solid var(--line); }
+  .fe-left { border-right: 0; border-bottom: 1px solid var(--line); }
+  .fe-ctop { flex-wrap: wrap; padding: 10px 14px; }
+}

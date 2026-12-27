@@ -305,6 +305,11 @@ function Conversation({
           renderUserMessage={renderUserMessage}
           onStreamState={onStreamState}
           placeholder={`给「${agent ?? "数字员工"}」下指令、回答它的问题…`}
+          denied={
+            <Empty icon="lock" title="你没有权限看这一步的对话">
+              只有在这条流程里担任角色的人能看；文件和评审记录可以从右上角打开。需要看对话的话，请团队管理员给你分配角色
+            </Empty>
+          }
           failureHint="数字员工用哪个模型由团队管理员在 Agent 平台里配；一直失败的话请联系团队管理员"
         />
       </AtlasChatTheme>

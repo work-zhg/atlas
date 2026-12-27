@@ -59,6 +59,14 @@ class TeamRepository:
             stmt = stmt.where(DigitalEmployee.uuid.in_(uuids))
         return list(await self._session.scalars(stmt))
 
+    async def tenants_with_agents(self) -> list[UUID]:
+        return list(await self._session.scalars(select(DigitalEmployee.tenant_uuid).distinct()))
+
+    async def every_agent(self) -> list[DigitalEmployee]:
+        return list(
+            await self._session.scalars(select(DigitalEmployee).order_by(DigitalEmployee.id))
+        )
+
     async def agent_by_atlas_id(
         self, team_uuid: UUID, atlas_agent_id: str
     ) -> DigitalEmployee | None:

@@ -156,3 +156,52 @@ async def test_assigning_roles_grants_use_of_digital_employees() -> None:
     dev_agent = env["agents"]["dev"]["atlas_agent_id"]
     assert {str(w.ids[x]) for x in ("li", "zhou", "chen")} <= w.atlas.users_with_use(dev_agent)
     assert str(w.ids["he"]) not in w.atlas.users_with_use(dev_agent)
+
+
+async def test_changing_one_side_of_a_role_keeps_the_other() -> None:
+    w = World()
+    env = await setup_project(w)
+    li = w.as_("li")
+    pid, tid = env["project"]["id"], env["template"]["id"]
+    role = f"/api/v1/projects/{pid}/templates/{tid}/roles/qa"
+    dev = env["agents"]["dev"]["id"]
+
+    async def assigned() -> dict[str, object]:
+        detail = ok(await li.get(f"/api/v1/projects/{pid}"))
+        return detail["bindings"][0]["assignments"]["qa"]
+
+    before = await assigned()
+    ok(await li.patch(role, {"members": [str(w.ids["zhou"])]}))
+    assert await assigned() == {"members": [str(w.ids["zhou"])], "agent": before["agent"]}
+    ok(await li.patch(role, {"agent": dev}))
+    assert await assigned() == {"members": [str(w.ids["zhou"])], "agent": dev}
+    ok(await li.patch(role, {"agent": None}))
+    assert await assigned() == {"members": [str(w.ids["zhou"])], "agent": None}
+
+
+async def test_a_renamed_digital_employee_is_renamed_in_every_team() -> None:
+    w = World()
+    env = await setup_project(w)
+    dev, qa = env["agents"]["dev"], env["agents"]["qa"]
+    w.atlas.agents[dev["atlas_agent_id"]].update(name="改过名的助手")
+    w.atlas.agents[qa["atlas_agent_id"]].update(status="archived")
+    w.atlas.calls.clear()
+
+    assert await w.app.state.agent_sync.run() == (1, 0)
+    assert [name for name, _ in w.atlas.calls] == ["agents_by_id"]
+    rows = ok(await w.as_("he").get(f"/api/v1/teams/{env['team']['id']}/agents"))
+    seen = {a["id"]: (a["name"], a["available"]) for a in rows}
+    assert seen[dev["id"]] == ("改过名的助手", True)
+    assert seen[qa["id"]] == ("测试工程师", False)
+
+
+async def test_departments_can_join_a_team() -> None:
+    w = World()
+    env = await setup_project(w)
+    li, team = w.as_("li"), env["team"]["id"]
+    w.uc.dept_list = [{"id": "d-1", "parent_id": None, "name": "研发部", "leader_id": None}]
+    assert ok(await li.get("/api/v1/depts")) == [{"id": "d-1", "parent_id": None, "name": "研发部"}]
+    body = {"subjects": [{"type": "DEPT", "id": "d-1", "include_sub": True}], "level": "READ"}
+    ok(await li.post(f"/api/v1/teams/{team}/members", body), 201)
+    grants = ok(await li.get(f"/api/v1/teams/{team}/members"))["grants"]
+    assert [g["subject"]["type"] for g in grants if g["subject"]["id"] == "d-1"] == ["DEPT"]

@@ -22,10 +22,12 @@ from ..db.session import get_sessionmaker
 from ..errors import CATALOG, Forbidden
 from ..inbox.channels import NotifyChannel
 from ..inbox.notifier import Notifier
-from ..jobs import DispatchSweep, Notify
+from ..jobs import DispatchSweep, Notify, SyncAgents
 from ..outbound import IdentityScopeMiddleware
 from ..params import teamflow_config
 from ..settings import TFSettings, get_settings
+from ..teams.agents import AgentDirectory
+from ..teams.sync import AgentSync
 from ..usercenter import UserCenter
 from . import flow, mgmt, node_chat
 from .deps import AccessDep, build_services, current_principal
@@ -73,6 +75,8 @@ def create_app(
             DispatchSweep(dispatcher), scope="instance", every=settings.dispatch_sweep_seconds
         )
     jobs.register(Notify(notifier), scope="instance", every=settings.notify_seconds)
+    agent_sync = AgentSync(get_sessionmaker, AgentDirectory(atlas_client))
+    jobs.register(SyncAgents(agent_sync), scope="instance", every=settings.agent_sync_seconds)
     watch_jobs(jobs)
 
     @asynccontextmanager
@@ -106,6 +110,7 @@ def create_app(
     app.state.people = PeopleDirectory(uc_client)
     app.state.dispatcher = dispatcher
     app.state.notifier = notifier
+    app.state.agent_sync = agent_sync
     app.state.jobs = jobs
     app.state.drain = drain
     if settings.cors_origins:

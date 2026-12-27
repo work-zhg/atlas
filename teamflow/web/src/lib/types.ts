@@ -17,6 +17,7 @@ export type {
   InstructionOut as Instruction,
   Issue,
   MarketOut as MarketTemplate,
+  DeptOut as Dept,
   MeOut as Me,
   NodeDetailOut as NodeDetail,
   NodeOut as NodeRow,

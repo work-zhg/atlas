@@ -31,6 +31,7 @@ class FakeUC:
         self.users: dict[str, dict[str, Any]] = {}
         self.ops: dict[str, set[str]] = {}
         self.tenant_list: list[dict[str, Any]] = []
+        self.dept_list: list[dict[str, Any]] = []
         self.acls: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self.type_grants: dict[tuple[str, str], str] = {}
         self.calls: list[tuple[str, Any]] = []
@@ -75,6 +76,10 @@ class FakeUC:
         return [
             dict(u) for u in self.users.values() if not q or q in u["name"] or q in u["account"]
         ][:size]
+
+    async def depts(self) -> list[dict[str, Any]]:
+        _need_tenant()
+        return [dict(d) for d in self.dept_list]
 
     async def tenants(self) -> list[dict[str, Any]]:
         return [dict(t) for t in self.tenant_list]

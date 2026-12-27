@@ -7,6 +7,7 @@ from uuid import UUID
 
 from ..agentplatform import AgentPlatform
 from ..outbound import acting_as
+from .models import DigitalEmployee
 
 __all__ = ["AgentCard", "AgentDirectory"]
 
@@ -31,6 +32,12 @@ class AgentCard:
     @property
     def available(self) -> bool:
         return self.status == "enabled" and self.is_digital_employee
+
+    def write_to(self, row: DigitalEmployee) -> None:
+        row.available = self.available
+        row.name, row.kind, row.model = self.name[:100], self.kind, self.model
+        row.description = self.description
+        row.agent_uid = self.uid or row.agent_uid
 
 
 def _card(a: dict[str, Any]) -> AgentCard:

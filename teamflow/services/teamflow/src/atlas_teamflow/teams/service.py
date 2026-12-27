@@ -244,11 +244,10 @@ class TeamService:
     async def sync_agents(self, team_uuid: UUID) -> list[DigitalEmployee]:
         rows = await self.agent_cards(team_uuid)
         for ta, card in rows:
-            ta.available = bool(card and card.available)
             if card:
-                ta.name, ta.kind, ta.model = card.name[:100], card.kind, card.model
-                ta.description = card.description
-                ta.agent_uid = card.uid or ta.agent_uid
+                card.write_to(ta)
+            else:
+                ta.available = False
             ta.synced_at = utcnow()
         await self.session.flush()
         return [ta for ta, _ in rows]

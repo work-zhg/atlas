@@ -87,9 +87,13 @@ class ProjectRepository:
                 got[tid].append(role)
         return {tid: RoleAssignment.by_role(rs) for tid, rs in got.items()}
 
-    async def clear_role(self, binding_uuid: UUID, role_key: str) -> None:
+    async def clear_role(
+        self, binding_uuid: UUID, role_key: str, assignees: Collection[str]
+    ) -> None:
         await self._session.execute(
             delete(ProjectRole).where(
-                ProjectRole.binding_uuid == binding_uuid, ProjectRole.role_key == role_key
+                ProjectRole.binding_uuid == binding_uuid,
+                ProjectRole.role_key == role_key,
+                ProjectRole.assignee_type.in_(assignees),
             )
         )
