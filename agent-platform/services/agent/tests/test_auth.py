@@ -451,6 +451,57 @@ async def test_auth_subject_decides_auth_uid(uc_app: tuple[Any, FakeUC]) -> None
         assert await _run_identity(await run_as(m, as_agent)) == (member, member, "user")
 
 
+async def test_a_disabled_person_is_told_so_right_away(
+    uc_app: tuple[Any, FakeUC], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from atlas_agent.api.v1 import auth as auth_api
+
+    monkeypatch.setattr(auth_api, "_FRESH_S", 0.0)
+    app, fake = uc_app
+    owner = fake.add("owner", ["chat:use", "agent:create"])
+    member = fake.add("member", ["chat:use"])
+    tenant = {"X-Tenant-Id": TEST_TENANT}
+    async with _client(app, owner, **tenant) as o, _client(app, member, **tenant) as m:
+        aid = await _agent(o, enable=True)
+        fake.share("AtlasAgent", aid, member, "READ")
+        tid = (await m.post("/v1/threads", json={"agent_id": aid})).json()["id"]
+
+        fake.acl.clear()
+        r = await m.post(f"/v1/threads/{tid}/runs", json=TEXT)
+        assert (r.status_code, r.json()["code"]) == (403, "FORBIDDEN")
+
+        fake.users["member"]["status"] = "disabled"
+        r = await m.post(f"/v1/threads/{tid}/runs", json=TEXT)
+        assert (r.status_code, r.json()["code"]) == (401, "ACCOUNT_DISABLED")
+        assert (await m.get("/v1/me")).status_code == 401
+
+        fake.users["member"]["status"] = "active"
+        snapshot_cache.clear()
+        assert (await m.get("/v1/me")).status_code == 200
+        fake.users["member"]["status"] = "disabled"
+        assert (await m.get("/v1/me")).status_code == 401
+
+
+async def test_an_archived_agent_takes_no_new_messages(uc_app: tuple[Any, FakeUC]) -> None:
+    app, fake = uc_app
+    owner = fake.add("owner", ["chat:use", "agent:create"])
+    async with _client(app, owner) as o:
+        aid = await _agent(o, enable=True)
+        tid = (await o.post("/v1/threads", json={"agent_id": aid})).json()["id"]
+        assert (
+            await o.post(f"/v1/agents/{aid}/status", json={"status": "archived"})
+        ).status_code == 200
+        r = await o.post("/v1/threads", json={"agent_id": aid})
+        assert (r.status_code, r.json()["code"]) == (409, "AGENT_ARCHIVED")
+        r = await o.post(f"/v1/threads/{tid}/runs", json=TEXT)
+        assert (r.status_code, r.json()["code"]) == (409, "AGENT_ARCHIVED")
+        thread = (await o.get(f"/v1/threads/{tid}")).json()
+        assert (thread["status"], thread["agent_status"]) == ("active", "archived")
+
+        await o.post(f"/v1/agents/{aid}/status", json={"status": "enabled"})
+        assert (await o.post(f"/v1/threads/{tid}/runs", json=TEXT)).status_code == 202
+
+
 async def test_digital_employee_follows_agent(uc_app: tuple[Any, FakeUC]) -> None:
     app, fake = uc_app
     owner = fake.add("owner", ["chat:use", "agent:create"])

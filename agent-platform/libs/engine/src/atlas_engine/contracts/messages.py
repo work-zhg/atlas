@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 __all__ = [
+    "DENIED_REASON",
     "INTERRUPTED_RESULT",
     "KIND_CHAT",
     "KIND_TOOL_RESULT",
@@ -16,6 +17,8 @@ __all__ = [
     "interrupted_block",
     "unknown_results",
 ]
+
+DENIED_REASON = "denied_reason"
 
 KIND_CHAT = "chat"
 

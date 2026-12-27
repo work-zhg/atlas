@@ -4,6 +4,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from ..browser.host import session_env
+from ..domain.cli_adapters import CliImageMissing
 
 if TYPE_CHECKING:
     from atlas_engine.contracts.spec import CliSpec
@@ -41,9 +42,12 @@ class PodHost:
         if caps.browser is not None:
             cli = replace(cli, image=caps.browser.image)
             extra = {"browser": True, "agent_env": session_env(thread)}
-        endpoint = await self._pods.ensure(
-            thread, cli, model=caps.model, credentials=caps.credentials, **extra
-        )
+        try:
+            endpoint = await self._pods.ensure(
+                thread, cli, model=caps.model, credentials=caps.credentials, **extra
+            )
+        except CliImageMissing as exc:
+            raise HostUnavailable(str(exc), kind="cli_image_missing") from exc
         return HostAccess(endpoint.url, endpoint.token, caps, outlives_link=True)
 
 

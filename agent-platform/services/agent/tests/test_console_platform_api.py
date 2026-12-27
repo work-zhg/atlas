@@ -261,6 +261,48 @@ async def test_publish_draft_agent_enables_without_new_version(client: httpx.Asy
     assert r.json()["status"] == "enabled" and r.json()["version"] == 1
 
 
+async def test_the_first_publish_is_version_one(client: httpx.AsyncClient) -> None:
+    agent_id = await _agent(client, "first-publish", enable=False)
+    url = f"/v1/agents/{agent_id}"
+    spec = (await client.get(url)).json()["spec"]
+    await client.put(f"{url}/draft", json={"spec": {**spec, "system_prompt": "写好了"}})
+    first = (await client.post(f"{url}/publish", json={"note": "第一版"})).json()
+    assert (first["status"], first["version"], first["has_draft"]) == ("enabled", 1, False)
+    assert first["spec"]["system_prompt"] == "写好了"
+    versions = (await client.get(f"{url}/versions")).json()["data"]
+    assert [(v["version"], v["note"]) for v in versions] == [(1, "第一版")]
+    await client.put(f"{url}/draft", json={"spec": {**spec, "system_prompt": "又改了"}})
+    assert (await client.post(f"{url}/publish", json={})).json()["version"] == 2
+
+
+async def test_a_cli_agent_without_an_image_says_so_when_published(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from atlas_agent.settings import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "cli_default_image", "")
+    body = {
+        "slug": "cli-no-image",
+        "name": "编程助手",
+        "spec": {
+            "kind": "cli",
+            "model": {"model": "claude-opus-5"},
+            "cli": {"cli_type": "claude-code"},
+        },
+    }
+    made = await client.post("/v1/agents", json=body)
+    assert made.status_code == 201, made.text
+    url = f"/v1/agents/{made.json()['id']}"
+    refused = await client.post(f"{url}/publish", json={})
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["code"] == "INVALID_SPEC" and "运行镜像" in refused.json()["message"]
+    monkeypatch.setattr(settings, "cli_default_image", "atlas-cli-bridge:1")
+    ok = await client.post(f"{url}/publish", json={})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["version"] == 1 and ok.json()["spec"]["cli"]["image"] == "atlas-cli-bridge:1"
+
+
 async def test_discard_draft(client: httpx.AsyncClient) -> None:
     agent_id = await _agent(client, "discard-draft")
     spec = (await client.get(f"/v1/agents/{agent_id}")).json()["spec"]

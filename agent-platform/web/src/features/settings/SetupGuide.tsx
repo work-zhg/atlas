@@ -2,7 +2,7 @@
 
 import { Button, Card, Space, Steps } from "antd";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useDefaultAgent } from "@/api/agents";
 import { useModels } from "@/api/meta";
@@ -16,9 +16,14 @@ export function SetupGuide() {
   const qc = useQueryClient();
   const { data: mg } = useMgMe();
   const modelsQ = useModels();
-  const defaultQ = useDefaultAgent();
+  const defaultQ = useDefaultAgent({ waiting: true });
   const serviceQ = useServiceModels();
   const [seeding, setSeeding] = useState(false);
+
+  const defaultId = defaultQ.data?.id;
+  useEffect(() => {
+    if (defaultId) void qc.invalidateQueries({ queryKey: ["models"] });
+  }, [defaultId, qc]);
 
   const hasModel = (modelsQ.data?.data ?? []).some((m) => m.selectable !== false);
   const hasDefault = !!defaultQ.data;
@@ -29,7 +34,7 @@ export function SetupGuide() {
     <Card style={{ width: "100%", maxWidth: 640 }}>
       <div style={{ fontWeight: 600, fontSize: 16 }}>开始使用</div>
       <div style={{ fontSize: 13, color: "var(--fg-3)", margin: "4px 0 16px" }}>
-        这是一个新企业，还没有模型和智能体。按下面的顺序准备好，大家进来就能直接对话。
+        这是一个新企业，默认的模型和通用助手正在准备，好了这里会自动变成对话框。没有自动准备的，按下面的顺序来。
       </div>
       <Steps
         direction="vertical"

@@ -167,6 +167,40 @@ async def test_a_long_delegation_becomes_one_run_in_two_segments(client_factory)
     assert [str(r.run_uuid) for r in rows] == [run_id]
 
 
+async def test_an_approved_delegation_finishes_and_leaves_no_empty_message(client_factory) -> None:
+    parent = _delegating_parent()
+    child = TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])
+    client, _ = await client_factory(parent, child)
+
+    thread_id = await setup_thread(client)
+    accepted = await client.post(
+        f"/v1/threads/{thread_id}/runs",
+        json={
+            "content": [{"type": "text", "text": "帮我写个排序函数"}],
+            "approval_mode": "manual",
+        },
+    )
+    assert accepted.status_code == 202, accepted.text
+    run_id = accepted.json()["run_id"]
+    await wait_status(client, run_id, {"suspended"})
+    waiting = (await client.get(f"/v1/threads/{thread_id}")).json()
+    assert waiting["title"] == "帮我写个排序函数"
+
+    [asked] = [e for e in await events_of(run_id) if e.type == "approval.required"]
+    approved = await client.post(
+        f"/v1/runs/{run_id}/approvals/{asked.data['approval_id']}", json={"decision": "approved"}
+    )
+    assert approved.status_code == 200, approved.text
+
+    final = await wait_status(client, run_id, TERMINAL)
+    assert final["status"] == "succeeded", final
+    assert parent.call_count == 2
+    async with get_sessionmaker()() as session:
+        stmt = select(Message).where(Message.thread_uuid == UUID(thread_id))
+        stored = list((await session.execute(stmt)).scalars())
+    assert all(any(b.get("text") or b.get("type") != "text" for b in m.content) for m in stored)
+
+
 async def test_the_run_passes_through_suspended(client_factory) -> None:
     parent = _delegating_parent()
     child = TurnModel(scripts=[[AIMessageChunk(content="结论是 42")]])

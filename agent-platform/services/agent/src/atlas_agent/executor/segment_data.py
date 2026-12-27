@@ -21,6 +21,7 @@ class Segment:
     spec: AgentSpec
     input_content: Any
     thread: Thread
+    question: Any = ""
     agent_version_id: UUID | None = None
     history: list[StoredMessage] = field(default_factory=list)
     summary: str | None = None

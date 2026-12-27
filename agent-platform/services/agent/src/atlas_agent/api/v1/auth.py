@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from ...auth.authz import PrincipalDep
+from ...auth.dependency import uc_client
+from ...auth.service import AuthService
 from ...db.models import AppUser
 from ...db.session import fetch_one
-from ...deps import SessionDep
+from ...deps import SessionDep, SettingsDep
 
 router = APIRouter(tags=["auth"])
+
+_FRESH_S = 5.0
 
 
 class MeOut(TypedDict):
@@ -23,7 +27,11 @@ class MeOut(TypedDict):
 
 
 @router.get("/me")
-async def me(principal: PrincipalDep, session: SessionDep) -> MeOut:
+async def me(
+    request: Request, principal: PrincipalDep, session: SessionDep, settings: SettingsDep
+) -> MeOut:
+    if (uc := uc_client(request)) is not None:
+        await AuthService(session, settings, uc).require_active(principal.auth_uid, age_s=_FRESH_S)
     user = await fetch_one(session, AppUser, AppUser.user_uuid == principal.uid)
     return {
         "id": str(principal.uid),

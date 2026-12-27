@@ -9,6 +9,7 @@ import {
   RowActions,
   SearchInput,
   useDebounced,
+  useLeaveGuard,
   usePaging,
 } from "@atlas/ui";
 import {
@@ -893,6 +894,8 @@ function SettingsTab({ ds }: { ds: Dataset }) {
   const router = useRouter();
   const [form] = Form.useForm();
   const [cfg, setCfg] = useState<RetrievalConfig>(ds.retrieval_config);
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
   const sets = useKnowledgeSets();
   const save = useKbMutation((body: Record<string, unknown>) => kbApi.updateDataset(ds.id, body));
   const del = useKbMutation(() => kbApi.deleteDataset(ds.id));
@@ -906,6 +909,7 @@ function SettingsTab({ ds }: { ds: Dataset }) {
     if (v.set_id === ds.set_id) delete body.set_id;
     try {
       await save.mutateAsync(body);
+      setDirty(false);
       message.success("已保存");
     } catch (e) {
       message.error(errorText(e));
@@ -931,6 +935,7 @@ function SettingsTab({ ds }: { ds: Dataset }) {
         form={form}
         layout="vertical"
         disabled={readOnly}
+        onValuesChange={() => setDirty(true)}
         initialValues={{
           name: ds.name,
           description: ds.description,
@@ -992,7 +997,14 @@ function SettingsTab({ ds }: { ds: Dataset }) {
       <Typography.Paragraph type="secondary" style={{ fontSize: 12.5 }}>
         智能体查这个库时用的检索方式和相关度门槛；门槛按这个库的向量模型打的分判断。每次带回几段由所属知识集定。
       </Typography.Paragraph>
-      <RetrievalForm value={cfg} onChange={setCfg} hideTopK />
+      <RetrievalForm
+        value={cfg}
+        onChange={(v) => {
+          setCfg(v);
+          setDirty(true);
+        }}
+        hideTopK
+      />
       <Space style={{ marginTop: 12 }}>
         <Button type="primary" onClick={submit} loading={save.isPending} disabled={readOnly}>
           保存

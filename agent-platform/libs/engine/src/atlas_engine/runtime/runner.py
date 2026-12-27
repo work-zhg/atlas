@@ -166,7 +166,7 @@ def _graph_input(
     return graph_input
 
 
-_TITLE_GUARD_S = 8.0
+_TITLE_GUARD_S = 30.0
 
 _CUSTOM_EVENTS = {
     "approval.required": EventType.APPROVAL_REQUIRED,
@@ -174,6 +174,7 @@ _CUSTOM_EVENTS = {
     "context.cleared": EventType.CONTEXT_CLEARED,
     "context.usage": EventType.CONTEXT_USAGE,
     "file.written": EventType.FILE_WRITTEN,
+    "file.deleted": EventType.FILE_DELETED,
     "agent.mode": EventType.AGENT_MODE,
     "question.answered": EventType.QUESTION_ANSWERED,
     "takeover.settled": EventType.TAKEOVER_SETTLED,
@@ -432,7 +433,8 @@ class TurnDriver:
             usage["thinking_occurred"] = thinking_seen
             yield events.make(EventType.USAGE_UPDATED, dict(usage))
 
-        yield events.make(EventType.MESSAGE_COMPLETED, {"content": answer.content()})
+        if answer.text or not waits:
+            yield events.make(EventType.MESSAGE_COMPLETED, {"content": answer.content()})
 
         if waits:
             yield events.make(

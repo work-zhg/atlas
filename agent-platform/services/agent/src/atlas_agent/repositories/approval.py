@@ -72,6 +72,14 @@ class ApprovalRepository:
         )
         return list((await self._session.execute(stmt)).scalars())
 
+    async def list_settled(self, run_id: UUID) -> list[Approval]:
+        stmt = (
+            select(Approval)
+            .where(Approval.run_uuid == run_id, Approval.status != "pending")
+            .order_by(Approval.created_at)
+        )
+        return list((await self._session.execute(stmt)).scalars())
+
     async def decide(
         self,
         approval_id: UUID,

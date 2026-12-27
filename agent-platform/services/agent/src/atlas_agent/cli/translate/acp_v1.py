@@ -11,6 +11,7 @@ from atlas_engine.contracts.events import Answer, EventType, Thinking, TraceEven
 from atlas_engine.runtime.translator import preview_args
 
 from .platform_results import PlatformToolResults
+from .repeats import RepeatFilter
 
 __all__ = [
     "STOP_REASONS",
@@ -68,6 +69,9 @@ class UpdateMapping:
         if not isinstance(update, Mapping):
             return []
         kind = update.get("sessionUpdate")
+        if kind == "notice" or _is_cli_notice(update):
+            logger.info("CLI 自己的提示，不给用户看：%s", _notice_text(update))
+            return []
         if kind in ("agent_message_chunk", "agent_thought_chunk"):
             text = _text(update.get("content"))
             if not text:
@@ -274,16 +278,20 @@ class CliUpdateTranslator:
         self._platform = platform
         self._tool_seen: dict[str, tuple[str, str]] = {}
         self._tool_args: dict[str, Any] = {}
+        self._repeats = RepeatFilter()
 
     def recall(self, events: Iterable[TraceEvent]) -> None:
         for event in events:
             match event.type:
                 case EventType.THINKING_DELTA | EventType.THINKING_COMPLETED:
                     self.thinking.recall(event)
+                    self._repeats.recall_thought()
                 case EventType.MESSAGE_DELTA:
                     self.answer.append(str(event.data.get("text", "")))
+                    self._repeats.recall_text(str(event.data.get("text", "")))
                 case EventType.TOOL_STARTED:
                     self.answer.seal()
+                    self._repeats.recall_tool()
                     self._note_call(event.data)
                 case EventType.TOOL_UPDATED:
                     self._note_call(event.data)
@@ -293,8 +301,10 @@ class CliUpdateTranslator:
     def update(self, params: Any) -> list[EventIntent]:
         if not isinstance(params, Mapping):
             return []
+        update = params.get("update")
+        fresh = self._repeats.feed(update) if isinstance(update, Mapping) else []
         out: list[EventIntent] = []
-        for kind, data in UpdateMapping.map(params.get("update")):
+        for kind, data in (intent for u in fresh for intent in UpdateMapping.map(u)):
             if kind is EventType.THINKING_DELTA:
                 out.extend(self.thinking.add(str(data.get("text", "")), self._clock()))
                 continue
@@ -416,6 +426,19 @@ def _tool_refinement(update: Mapping[str, Any]) -> dict[str, Any]:
     if not data:
         return {}
     return {"call_id": _str(update.get("toolCallId")), **data}
+
+
+_CLI_NOTICE_KINDS = frozenset({"informational"})
+
+
+def _is_cli_notice(update: Mapping[str, Any]) -> bool:
+    meta = update.get("_meta")
+    source = meta.get("claudeCode") if isinstance(meta, Mapping) else None
+    return isinstance(source, Mapping) and source.get("kind") in _CLI_NOTICE_KINDS
+
+
+def _notice_text(update: Mapping[str, Any]) -> str:
+    return _str(update.get("title")) or _text(update.get("content"))[:_RESULT_PREVIEW]
 
 
 def _text(block: Any) -> str:

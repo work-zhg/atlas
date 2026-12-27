@@ -237,7 +237,7 @@ class Settings(ServiceSettings):
         ge=1,
     )
     titling_timeout_s: float = param(
-        3.0, name="title.timeout_s", description="生成会话标题的超时（秒），超时用问题开头", gt=0
+        15.0, name="title.timeout_s", description="生成会话标题的超时（秒），超时用问题开头", gt=0
     )
     approval_judge_timeout_s: float = param(
         60.0,
@@ -606,9 +606,9 @@ class Settings(ServiceSettings):
         restart=True,
     )
     mcp_metadata_ttl_s: float = param(
-        60.0,
+        5.0,
         name="mcp.metadata_ttl_s",
-        description="网关元数据（服务、工具定义、复核结论）的进程内缓存秒数",
+        description="网关元数据（服务、工具定义、复核结论）的进程内缓存秒数：新接入的服务最长过这么久才选得到",
         ge=0,
         restart=True,
     )
@@ -641,9 +641,9 @@ class Settings(ServiceSettings):
         restart=True,
     )
     skill_status_ttl_s: float = param(
-        60.0,
+        5.0,
         name="skill.status_ttl_s",
-        description="技能可变状态（状态、下架清单）的缓存秒数；已发布版本的内容不受它影响",
+        description="技能可变状态（状态、下架清单）的缓存秒数：紧急下架最长过这么久才生效；已发布版本的内容不受它影响",
         ge=0,
         restart=True,
     )

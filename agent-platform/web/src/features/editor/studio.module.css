@@ -327,3 +327,31 @@
     grid-template-columns: minmax(0, 1fr) 360px;
   }
 }
+
+@media (max-width: 760px) {
+  .studio {
+    overflow-y: auto;
+  }
+
+  .head {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .body {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .left {
+    overflow-y: visible;
+    padding: 12px 12px 24px;
+  }
+
+  .preview {
+    height: 80vh;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}

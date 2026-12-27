@@ -177,12 +177,13 @@ def from_storage(rows: Sequence[StoredLike]) -> list[BaseMessage]:
         if kind == KIND_TOOL_RESULT:
             out.extend(_tool_messages(blocks))
         elif row.role == "assistant":
-            out.append(
-                AIMessage(
-                    content=[b for b in blocks if _is_preserved(b)],
-                    tool_calls=[_tool_call(b) for b in blocks if _is_type(b, "tool_use")],
+            if any(_says_something(b) for b in blocks):
+                out.append(
+                    AIMessage(
+                        content=[b for b in blocks if _is_preserved(b)],
+                        tool_calls=[_tool_call(b) for b in blocks if _is_type(b, "tool_use")],
+                    )
                 )
-            )
         else:
             out.append(HumanMessage(content=[b for b in blocks if _is_preserved(b)]))
 
@@ -228,6 +229,12 @@ def _tool_call(block: dict[str, Any]) -> dict[str, Any]:
 
 def _is_type(block: Any, type_: str) -> bool:
     return isinstance(block, dict) and block.get("type") == type_
+
+
+def _says_something(block: Any) -> bool:
+    if _is_type(block, "text"):
+        return bool(block.get("text"))
+    return _is_type(block, "tool_use") or _is_preserved(block)
 
 
 def _is_preserved(block: Any) -> bool:

@@ -24,7 +24,7 @@ from ...shared.kernel import (
 )
 from ...shared.params import deep_merge
 from ...shared.upstream import AddressGuard, UpstreamClient, UpstreamError
-from .codecs import AnthropicCodec, FormatCodec, OpenAICodec, OutContext
+from .codecs import AnthropicCodec, FormatCodec, OpenAICodec, OutContext, carry_input_usage
 from .convert import AnthropicToOpenAI, Converter, StreamTranscoder
 from .convert_google import AnthropicToGoogle
 from .sse import KEEPALIVE, SSEEvent, iter_sse
@@ -60,6 +60,7 @@ class FrameInfo:
     usage: Usage | None = None
     failure: UpstreamFailure | None = None
     stop_reason: str | None = None
+    output_tokens: float = 0
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ class UpstreamCall:
     dropped: list[str] = field(default_factory=list)
     param_notes: tuple[str, ...] = ()
     sent_params: dict[str, Any] = field(default_factory=dict)
+    _started_usage: Mapping[str, Any] | None = None
 
     async def pieces(self) -> AsyncIterator[Piece]:
         transcoder: StreamTranscoder | None = (
@@ -148,11 +150,16 @@ class UpstreamCall:
                 yield self._piece(out)
 
     def _piece(self, event: SSEEvent) -> Piece:
+        event = carry_input_usage(event, self._started_usage)
         peek = self.codec.inspect(event, self.ctx)
+        if event.event == "message_start":
+            self._started_usage = peek.usage
         failure = self.dialect.classify(None, {}, peek.error) if peek.error is not None else None
         usage = self.dialect.usage(self.entry, peek.usage) if peek.usage else None
         data = None if peek.drop else self.codec.outgoing(event, self.ctx).encode()
-        return Piece(data, FrameInfo(peek.is_content, usage, failure, peek.stop_reason))
+        return Piece(
+            data, FrameInfo(peek.is_content, usage, failure, peek.stop_reason, peek.output_tokens)
+        )
 
     async def read(self) -> tuple[dict[str, Any], Usage]:
         data = json.loads(await self.response.aread())

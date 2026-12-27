@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from atlas_base import outbound_headers
 from atlas_engine.runtime.models import build_chat_model
 
 from atlas_agent.telemetry.model_callback import ModelSpanObserver
@@ -25,7 +26,7 @@ def default_model_builder(
         api_key=api_key,
         request_timeout_s=get_settings().model_timeout_s,
         observers=[ModelSpanObserver()],
-        headers=headers,
+        headers={**(headers or {}), **outbound_headers()},
     )
 
 

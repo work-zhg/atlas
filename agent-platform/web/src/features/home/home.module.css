@@ -47,3 +47,15 @@
 .chip:hover {
   background: var(--bg-2);
 }
+
+@media (max-width: 760px) {
+  .hero {
+    padding: 24px 12px 40px;
+  }
+
+  .title {
+    font-size: 22px;
+    margin-bottom: 18px;
+    text-align: center;
+  }
+}

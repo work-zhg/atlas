@@ -253,7 +253,7 @@ class CapabilityAssembly:
         if thread.title_source != "pending":
             return None
 
-        question = extract_text(segment.input_content)
+        question = extract_text(segment.question)
         service = TitleService(self._settings, self._build_model)
 
         async def titler(answer: str) -> dict[str, Any] | None:

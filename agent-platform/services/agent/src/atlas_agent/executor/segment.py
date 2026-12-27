@@ -168,6 +168,7 @@ class SegmentLoader:
             compaction_failures=failures,
             spec=spec,
             input_content=input_content,
+            question=rows[input_index].content if input_index is not None else "",
             history=history,
             summary=context.summary if context is not None and context.summary else None,
             history_upto=upto,
@@ -205,7 +206,7 @@ class SegmentLoader:
 def _fallback_title(segment: Segment) -> dict[str, Any] | None:
     if segment.thread.title_source != "pending" or segment.thread.title:
         return None
-    question = extract_text(segment.input_content)
+    question = extract_text(segment.question)
     return {"title": fallback_title(question), "placeholder": True} if question.strip() else None
 
 
@@ -438,7 +439,7 @@ class SegmentExecution:
                 return SegmentOutcome("handed_off")
 
             suspended = events.end is not None and events.end.type is EventType.RUN_SUSPENDED
-            if title is None and not suspended:
+            if title is None:
                 title = _fallback_title(segment)
 
             slot.settled = True
@@ -515,7 +516,7 @@ class SegmentExecution:
                     messages=transcript.remaining_rows(waiting=waiting_on),
                     run_id=run_id,
                 )
-            elif assistant_content:
+            elif assistant_content and extract_text(assistant_content):
                 await threads.add_message(
                     thread_id=thread_id,
                     role="assistant",

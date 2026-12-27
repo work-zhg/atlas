@@ -11,6 +11,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from atlas_engine.contracts import ApprovalGate, ApprovalMode, ToolEffect
+from atlas_engine.contracts.messages import DENIED_REASON
 from atlas_engine.contracts.tool_names import INSPECT_SCREENSHOT
 from atlas_engine.kernel.middleware.approval import (
     EXPIRED_RESULT,
@@ -20,7 +21,7 @@ from atlas_engine.kernel.middleware.approval import (
     run_id_of,
 )
 from atlas_engine.kernel.middleware.ask_user import ASK_USER_QUESTION
-from atlas_engine.kernel.middleware.auto_judge import AutoJudge, blocked_result
+from atlas_engine.kernel.middleware.auto_judge import AutoJudge, blocked_reason, blocked_result
 from atlas_engine.kernel.middleware.suspension import SuspensionState, release_wait
 from atlas_engine.kernel.middleware.tool_search import TOOL_SEARCH
 
@@ -198,7 +199,9 @@ class PermissionMiddleware(AgentMiddleware):
         label = "删除工作区文件" if name in self._irreversible else _EFFECT_LABEL[effect]
         if verdict == _ASK:
             reason = f"手动模式：{label}需要确认"
-            return await self._ask(request, handler, kind="tool", source="manual_mode", reason=reason)
+            return await self._ask(
+                request, handler, kind="tool", source="manual_mode", reason=reason
+            )
         if self._judge is not None:
             try:
                 judged = await self._judge.judge(
@@ -210,16 +213,26 @@ class PermissionMiddleware(AgentMiddleware):
             except Exception:
                 logger.warning("判断器出错，退回请示用户：%s", name, exc_info=True)
                 reason = f"自动模式：判断器出错，{label}需要确认"
-                return await self._ask(request, handler, kind="tool", source="judge_failed", reason=reason)
+                return await self._ask(
+                    request, handler, kind="tool", source="judge_failed", reason=reason
+                )
             if judged is not None:
                 if not judged.block:
                     return await handler(request)
                 logger.info("判断器拦下 %s：[%s] %s", name, judged.rule, judged.reason)
-                return _failed(call_id, name, blocked_result(judged))
+                return ToolMessage(
+                    content=blocked_result(judged),
+                    tool_call_id=call_id,
+                    name=name,
+                    status="error",
+                    additional_kwargs={DENIED_REASON: blocked_reason(judged)},
+                )
         if effect is ToolEffect.DELEGATE:
             return await handler(request)
         reason = f"自动模式：{label}需要确认（没有配置判断器）"
-        return await self._ask(request, handler, kind="tool", source="auto_uncertain", reason=reason)
+        return await self._ask(
+            request, handler, kind="tool", source="auto_uncertain", reason=reason
+        )
 
     async def _ask(
         self, request: Any, handler: Any, *, kind: str, source: str, reason: str

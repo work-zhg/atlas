@@ -98,6 +98,7 @@ export function AuthSubjectSwitch({ detail }: { detail: AgentDetail }) {
 export function IdentityPanel({ agentId }: { agentId: string }) {
   const q = useAgentIdentity(agentId);
   const ident = q.data;
+  if (q.error) return <Alert type="warning" showIcon message={errorText(q.error, "暂时看不到数字员工账号：")} />;
   if (!ident) return null;
   const de = ident.digital_employee;
   return (
@@ -109,11 +110,11 @@ export function IdentityPanel({ agentId }: { agentId: string }) {
         <Descriptions.Item label="数字员工">
           {de ? (
             <Space>
-              <span>🤖 {de.name ?? "—"}</span>
+              <span>{de.name ?? "—"}</span>
               <Typography.Text type="secondary" copyable={{ text: de.id }}>
                 {de.account ?? de.id}
               </Typography.Text>
-              {de.status === "disabled" && <Tag>已停用</Tag>}
+              <Tag color={de.status === "disabled" ? undefined : "success"}>{de.status === "disabled" ? "已停用" : "在用"}</Tag>
             </Space>
           ) : (
             <Typography.Text type="secondary">尚未建立（未接入用户中心或待回填）</Typography.Text>

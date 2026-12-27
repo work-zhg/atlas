@@ -38,6 +38,7 @@ class SubAgent(TypedDict):
 
     session_mode: NotRequired[Literal["persistent", "ephemeral"]]
 
+
 class TaskToolSchema(BaseModel):
     description: str = Field(
         description="A short (3-5 word) description of the task, shown to the user as a title."
@@ -75,7 +76,7 @@ Available agent types (with session mode) and what they do:
 {available_agents}
 
 Session modes:
-- [persistent] The subagent keeps one session and **remembers your previous delegations to it**. Refer back to earlier work and supply only what is new. Its session is serial: two `task` calls to the same persistent subagent in one turn are rejected. Pass fresh=true to discard its session when the previous exchange led it astray.
+- [persistent] The subagent keeps one session and **remembers your previous delegations to it**. Refer back to earlier work and supply only what is new. Its session is serial: if you call the same persistent subagent several times in one turn, only one call uses that session; each of the others runs in a temporary session with zero memory of earlier work, so give it a complete brief. Pass fresh=true to discard its session when the previous exchange led it astray.
 - [ephemeral] Every call starts a brand-new session with zero context, and nothing is remembered afterwards. You may call the same ephemeral subagent several times in one turn; the calls run in parallel (e.g. investigate several options at once).
 
 Writing the brief — the subagent has not seen this conversation. Brief it like a smart colleague who just walked into the room:
@@ -91,6 +92,7 @@ Usage notes:
 - Different subagents, or the same [ephemeral] subagent, can be called in parallel within one turn.
 - The report is not shown to the user; relay what matters yourself.
 - The result ends with a <subagent .../> line (status, tokens, tool calls, duration). If the subagent failed or was stopped, its last partial output is included — verify it before relying on it."""  # noqa: E501
+
 
 def _agents_block(subagents: Sequence[SubAgent]) -> str:
     return "\n".join(

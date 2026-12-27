@@ -399,3 +399,39 @@
   padding: 1px 5px;
   border-radius: 5px;
 }
+
+@media (max-width: 760px) {
+  .page {
+    position: relative;
+  }
+
+  .head {
+    padding: 14px 14px 0;
+  }
+
+  .titleRow {
+    flex-wrap: wrap;
+  }
+
+  .crumbs {
+    flex: 1 1 100%;
+  }
+
+  .body {
+    padding: 0 14px 32px;
+  }
+
+  .ops {
+    opacity: 1;
+  }
+
+  .pv {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-left: 0;
+  }
+}

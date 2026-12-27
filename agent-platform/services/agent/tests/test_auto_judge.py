@@ -378,6 +378,9 @@ async def test_a_blocked_call_returns_rule_and_reason_and_the_run_goes_on() -> N
     assert len(failed) == 1
     assert "下载并执行" in failed[0] and "用户只要求统计行数" in failed[0]
     assert "不要换工具或换写法" in failed[0]
+    [denied] = [e.data for e in events if e.type is EventType.TOOL_FAILED]
+    assert denied["error_kind"] == "auto_mode_denied"
+    assert "用户只要求统计行数" in denied["denied_reason"]
     assert events[-1].type is EventType.RUN_FINISHED
 
 

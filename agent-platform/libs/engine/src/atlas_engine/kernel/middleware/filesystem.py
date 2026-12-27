@@ -74,11 +74,12 @@ _MULTIMODAL_BLOCK_TYPES: Final = frozenset(_EXTENSION_TO_FILE_TYPE.values())
 _PDF_MIME_TYPE: Final = "application/pdf"
 
 
-def _emit_file_written(path: str, size_bytes: int) -> None:
+def _emit_file_event(kind: Literal["file.written", "file.deleted"], path: str, size_bytes: int | None = None) -> None:
+    size = {} if size_bytes is None else {"size_bytes": size_bytes}
     try:
         from langgraph.config import get_stream_writer
 
-        get_stream_writer()({"kind": "file.written", "path": path, "size_bytes": size_bytes})
+        get_stream_writer()({"kind": kind, "path": path, **size})
     except Exception:  # noqa: BLE001
         return
 
@@ -794,7 +795,7 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                     tool_call_id=runtime.tool_call_id,
                     status="error",
                 )
-            _emit_file_written(validated_path, len(content.encode()))
+            _emit_file_event("file.written", validated_path, len(content.encode()))
             return ToolMessage(
                 content=f"Updated file {res.path}",
                 name="write_file",
@@ -833,7 +834,7 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                     tool_call_id=runtime.tool_call_id,
                     status="error",
                 )
-            _emit_file_written(validated_path, len(content.encode()))
+            _emit_file_event("file.written", validated_path, len(content.encode()))
             return ToolMessage(
                 content=f"Updated file {res.path}",
                 name="write_file",
@@ -887,6 +888,7 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                     tool_call_id=runtime.tool_call_id,
                     status="error",
                 )
+            _emit_file_event("file.written", validated_path, res.size_bytes)
             return ToolMessage(
                 content=f"Successfully replaced {res.occurrences} instance(s) of the string in '{res.path}'",
                 name="edit_file",
@@ -928,6 +930,7 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                     tool_call_id=runtime.tool_call_id,
                     status="error",
                 )
+            _emit_file_event("file.written", validated_path, res.size_bytes)
             return ToolMessage(
                 content=f"Successfully replaced {res.occurrences} instance(s) of the string in '{res.path}'",
                 name="edit_file",
@@ -979,6 +982,7 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                     tool_call_id=runtime.tool_call_id,
                     status="error",
                 )
+            _emit_file_event("file.deleted", validated_path)
             return ToolMessage(
                 content=f"Deleted {res.path}",
                 name="delete",
@@ -1020,6 +1024,7 @@ class FilesystemMiddleware(AgentMiddleware[AgentState, ContextT, ResponseT]):
                     tool_call_id=runtime.tool_call_id,
                     status="error",
                 )
+            _emit_file_event("file.deleted", validated_path)
             return ToolMessage(
                 content=f"Deleted {res.path}",
                 name="delete",

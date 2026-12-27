@@ -134,5 +134,5 @@ def test_clean_caps_at_twenty_cjk_widths() -> None:
 
 def test_fallback_truncates_first_message() -> None:
     assert fallback_title("一" * 100) == "一" * 24
-    assert fallback_title("") == "新会话"
+    assert fallback_title("") == "新对话"
     assert fallback_title("介绍一下\n\n  Atlas") == "介绍一下 Atlas"

@@ -301,3 +301,20 @@ async def test_vector_reads_retry_once_cache_existence_and_treat_404_as_empty() 
     client = _FakeQdrant([gone])
     assert await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]
     assert "kb_a" not in known
+
+
+def test_a_document_that_names_the_code_in_the_query_ranks_first() -> None:
+    from atlas_knowledge.retrieval.rerank import weight_rerank
+
+    def doc(text: str, vector: list[float]) -> Document:
+        return Document(page_content=text, metadata={}, vector=vector)
+
+    named = doc("差旅报销按 HR-2024-017 执行，" + "住宿标准见附件。" * 40, [0.55, 0.835])
+    near = doc("人事制度汇编 HR-2023-004", [0.6, 0.8])
+    ranked = weight_rerank(
+        "HR-2024-017", [1.0, 0.0], [near, named], vector_weight=0.7, keyword_weight=0.3
+    )
+    assert ranked[0] is named and named.metadata["score"] >= 0.42
+    plain = doc("差旅报销", [0.55, 0.835])
+    weight_rerank("怎么报销", [1.0, 0.0], [plain], vector_weight=0.7, keyword_weight=0.3)
+    assert plain.metadata["score"] < 0.7

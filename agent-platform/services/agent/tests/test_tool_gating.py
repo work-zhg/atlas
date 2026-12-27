@@ -102,6 +102,44 @@ async def test_file_written_event_still_flows() -> None:
     assert "/y.txt" in written
 
 
+class _ApproveAll:
+    async def check(self, **_: Any) -> str:
+        return "approved"
+
+
+async def test_editing_and_deleting_a_file_are_reported() -> None:
+    edit = '{"file_path":"/y.txt","old_string":"数据","new_string":"新数据"}'
+    model = TurnModel(
+        scripts=[
+            [tool_call_chunk("write_file", '{"file_path":"/y.txt","content":"数据"}', "c1")],
+            [tool_call_chunk("edit_file", edit, "c2")],
+            [tool_call_chunk("delete", '{"file_path":"/y.txt"}', "c3")],
+            [AIMessageChunk(content="完")],
+        ]
+    )
+    events = [
+        e
+        async for e in run(
+            _spec(("filesystem",)),
+            run_id=RUN_ID,
+            model=model,
+            input_content="去",
+            filesystem=MemoryFilesystem(),
+            approvals=_ApproveAll(),
+        )
+    ]
+    files = [
+        (e.type, e.data)
+        for e in events
+        if e.type in (EventType.FILE_WRITTEN, EventType.FILE_DELETED)
+    ]
+    assert files == [
+        (EventType.FILE_WRITTEN, {"path": "/y.txt", "size_bytes": 6}),
+        (EventType.FILE_WRITTEN, {"path": "/y.txt", "size_bytes": 9}),
+        (EventType.FILE_DELETED, {"path": "/y.txt"}),
+    ]
+
+
 async def test_execute_absent_without_sandbox() -> None:
     result = await _call_tool(_spec(()), "execute", '{"command":"ls"}')
     assert NOT_A_TOOL in result, f"execute 泄漏：{result[:80]}"

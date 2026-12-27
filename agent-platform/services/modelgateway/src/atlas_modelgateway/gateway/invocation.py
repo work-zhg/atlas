@@ -9,6 +9,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from math import ceil
 from typing import Any
 from uuid import UUID
 
@@ -100,7 +101,7 @@ class Call:
     attempts: list[Attempt] = field(default_factory=list)
     committed: bool = False
     usage: Usage = field(default_factory=Usage)
-    output_chars: int = 0
+    output_tokens: float = 0
     first_content_ms: int | None = None
     status: str = "ok"
     error: GatewayError | None = None
@@ -319,8 +320,7 @@ class StreamCommitPump:
         call = self._call
         if piece.info.usage is not None:
             call.usage = call.usage.merge(piece.info.usage)
-        if piece.info.is_content and piece.data:
-            call.output_chars += max(len(piece.data) - 60, 1)
+        call.output_tokens += piece.info.output_tokens
 
 
 class Invocation:
@@ -597,7 +597,7 @@ class Invocation:
             usage = UsageEstimator.estimate(
                 usage,
                 input_tokens=summary.approx_input_tokens if summary else 0,
-                output_chars=call.output_chars,
+                output_tokens=ceil(call.output_tokens),
             )
             call.usage = usage
         price = grant.model.price if grant else None

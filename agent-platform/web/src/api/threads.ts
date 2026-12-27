@@ -61,7 +61,8 @@ export function useDeleteThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (threadId: string) => http.del(`/v1/threads/${threadId}`),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.threads.all }),
+    onSuccess: (_data, threadId) =>
+      void qc.invalidateQueries({ queryKey: qk.threads.all, predicate: (q) => !q.queryKey.includes(threadId) }),
   });
 }
 

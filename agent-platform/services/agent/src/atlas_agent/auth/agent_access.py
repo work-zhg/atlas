@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import and_, false, or_, true
 
 from ..db.models import Agent
-from ..errors import Forbidden, NotFound
+from ..errors import AgentIsArchived, Forbidden, NotFound
 from .catalog import AGENT_DATA
 from .principal import LEVEL_RANK, Principal
 from .uc import UCClient
@@ -87,6 +87,12 @@ class AgentAccess:
         level = await self.level(principal, agent)
         if not can_see(agent, level):
             raise Forbidden("没有使用这个智能体的权限（可能已被收回），请联系它的所有者")
+        self.require_open(agent)
+
+    @staticmethod
+    def require_open(agent: Agent) -> None:
+        if agent.status == "archived":
+            raise AgentIsArchived(agent.name)
 
 
 def _uuid(raw: str) -> UUID | None:

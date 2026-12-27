@@ -214,7 +214,7 @@ def test_task_description_tells_the_model_subagents_remember() -> None:
     from atlas_engine.kernel.middleware.subagents import SESSION_TASK_TOOL_DESCRIPTION
 
     assert "remembers your previous delegations" in SESSION_TASK_TOOL_DESCRIPTION
-    assert "same persistent subagent in one turn are rejected" in SESSION_TASK_TOOL_DESCRIPTION
+    assert "each of the others runs in a temporary session" in SESSION_TASK_TOOL_DESCRIPTION
     assert "same ephemeral subagent several times in one turn" in SESSION_TASK_TOOL_DESCRIPTION
     assert "stateless" not in SESSION_TASK_TOOL_DESCRIPTION
 

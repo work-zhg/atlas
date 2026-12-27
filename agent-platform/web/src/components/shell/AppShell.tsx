@@ -4,9 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Dropdown } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
-import { Icon } from "@atlas/ui";
+import { Icon, SiderButton, SiderMask, useSider } from "@atlas/ui";
 import { logout as ucLogout } from "@atlas/web-core";
 
 import { useGwMe } from "@/api/mcp-gateway";
@@ -35,7 +35,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { data: mg } = useMgMe();
   const access: Access = { me, sk, gw, mg };
 
-  const [collapsed, setCollapsed] = useState(false);
+  const inEditor = isEditorPath(pathname);
+  const sider = useSider(MIN_KEY, inEditor);
+  const { min, expand } = sider;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -43,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (key === "k" && !e.shiftKey) {
         e.preventDefault();
         if (platformOf(pathname) !== "ai" || isEditorPath(pathname)) router.push("/");
-        setCollapsed(false);
+        expand();
         openThreadSearch();
       } else if (key === "o" && e.shiftKey) {
         e.preventDefault();
@@ -52,13 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, pathname]);
-
-  const [editorExpand, setEditorExpand] = useState(false);
-  useEffect(() => setCollapsed(localStorage.getItem(MIN_KEY) === "1"), []);
-  const inEditor = isEditorPath(pathname);
-  useEffect(() => setEditorExpand(false), [pathname]);
-  const min = inEditor ? !editorExpand : collapsed;
+  }, [router, pathname, expand]);
 
   if (BARE(pathname)) return <div className={styles.bare}>{children}</div>;
 
@@ -68,14 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const more = platforms.filter((p) => !primary.includes(p));
   const platform = PLATFORMS.find((p) => p.id === current)!;
   const items = visibleItems(platform, access);
-
-  const toggle = () => {
-    if (inEditor) return setEditorExpand((v) => !v);
-    setCollapsed((v) => {
-      localStorage.setItem(MIN_KEY, v ? "0" : "1");
-      return !v;
-    });
-  };
+  const hasSider = items.length > 1 || current === "ai" || current === "cred";
 
   async function logout() {
     qc.clear();
@@ -85,8 +74,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className={styles.app}>
       <header className={styles.top}>
+        {hasSider && <SiderButton sider={sider} />}
         <Link href="/" className={styles.brand}>
-          <span className={styles.logo}>A</span>Atlas
+          <span className={styles.logo}>A</span>
+          <span className={styles.brandName}>Atlas</span>
         </Link>
         <nav className={styles.platforms} aria-label="平台">
           {primary.map((p) => (
@@ -157,7 +148,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <div className={styles.body}>
-        {(items.length > 1 || current === "ai" || current === "cred") && (
+        <SiderMask sider={sider} />
+        {hasSider && (
         <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${platform.label}菜单`}>
           <div className={styles.siderTop}>
             {current === "ai" && (
@@ -183,7 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {current === "cred" && <CredentialNav />}
           {(current !== "ai" || min) && <div className={styles.spacer} />}
           <div className={styles.siderFoot}>
-            <button type="button" className={styles.item} onClick={toggle} title={min ? "展开菜单" : "收起菜单"}>
+            <button type="button" className={styles.item} onClick={sider.toggle} title={min ? "展开菜单" : "收起菜单"}>
               <Icon name={min ? "right" : "left"} size={16} />
               <span className={styles.label}>收起</span>
             </button>

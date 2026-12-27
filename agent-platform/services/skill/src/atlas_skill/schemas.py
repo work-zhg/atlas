@@ -167,6 +167,15 @@ class SkillDetailOut(BaseModel):
     created_at: datetime
     latest: int | None = None
     versions: list[SkillVersionAdminOut] = Field(default_factory=list)
+    people: dict[str, str] = Field(
+        default_factory=dict, description="上面出现的用户编号 → 名字；查不到的不在里面"
+    )
+
+    def mentioned(self) -> set[str]:
+        found = {self.created_by}
+        for v in self.versions:
+            found |= {who for who in (v.uploaded_by, v.reviewed_by, v.published_by) if who}
+        return found
 
 
 class ReviewDecisionIn(BaseModel):

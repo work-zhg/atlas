@@ -36,7 +36,7 @@ from atlas_agent.skills.client import SkillClient
 from atlas_agent.skills.directory import SkillNotFound
 from atlas_engine.contracts.events import EventType
 from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SkillRefSpec
-from atlas_engine.runtime.skill_events import SkillLoadTracker, skill_slug_of
+from atlas_engine.runtime.skill_events import SkillLoadTracker, skill_slugs_of
 from atlas_skill.schemas import SkillCatalogItem, SkillVersionBrief, SkillVersionOut
 from atlas_tenancy import TenantScope
 
@@ -81,18 +81,26 @@ def test_failed_read_and_unknown_skill_are_not_loads() -> None:
 
 
 @pytest.mark.parametrize(
-    ("args", "slug"),
+    ("args", "slugs"),
     [
-        ({"file_path": "/data/skills/demo/3/SKILL.md"}, "demo"),
-        ({"file_path": "/skills/demo/SKILL.md"}, "demo"),
-        ({"path": "skills/demo/SKILL.md"}, "demo"),
-        ({"file_path": "/skills/demo/references/a.md"}, None),
-        ({"file_path": "/workspace/skills/demo/SKILL.md"}, None),
-        ("not-a-dict", None),
+        ({"file_path": "/data/skills/demo/3/SKILL.md"}, ["demo"]),
+        ({"file_path": "/skills/demo/SKILL.md"}, ["demo"]),
+        ({"path": "skills/demo/SKILL.md"}, ["demo"]),
+        ({"file_path": "/skills/demo/references/a.md"}, []),
+        ({"file_path": "/workspace/skills/demo/SKILL.md"}, []),
+        ({"command": "cat /data/skills/demo/3/SKILL.md"}, ["demo"]),
+        ({"command": "cd /data/skills/demo/3 && head -50 SKILL.md | wc -l"}, ["demo"]),
+        (
+            {"command": "cat /data/skills/a/1/SKILL.md\ncat '/data/skills/b/2/SKILL.md'"},
+            ["a", "b"],
+        ),
+        ({"command": "ls -l /data/skills/demo/3/SKILL.md"}, []),
+        ({"command": "echo 'cat /data/skills/demo/3/SKILL.md"}, []),
+        ("not-a-dict", []),
     ],
 )
-def test_skill_slug_of(args: Any, slug: str | None) -> None:
-    assert skill_slug_of(args) == slug
+def test_skill_slugs_of(args: Any, slugs: list[str]) -> None:
+    assert skill_slugs_of(args) == slugs
 
 
 async def test_runner_emits_notices_right_after_run_started() -> None:

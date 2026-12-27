@@ -339,6 +339,59 @@ def test_translator_accumulates_the_answer_in_blocks() -> None:
     assert t.answer.text == "我去看看结论"
 
 
+def _answer_of(updates: list[dict]) -> str:
+    t = CliUpdateTranslator()
+    for update in updates:
+        t.update({"update": update})
+    return t.answer.text
+
+
+def _thought(text: str) -> dict:
+    return {"sessionUpdate": "agent_thought_chunk", "content": {"text": text}}
+
+
+def _chunk(text: str) -> dict:
+    return {"sessionUpdate": "agent_message_chunk", "content": {"text": text}}
+
+
+_CALL = {"sessionUpdate": "tool_call", "toolCallId": "tc", "title": "Read"}
+_CALLED = {"sessionUpdate": "tool_call_update", "toolCallId": "tc", "status": "completed"}
+
+
+@pytest.mark.parametrize(
+    ("updates", "said"),
+    [
+        ([_thought("想"), _chunk("写"), _chunk("好了"), _chunk("写好了")], "写好了"),
+        ([_thought("想"), _chunk("写好了"), _chunk("写好了")], "写好了"),
+        ([_thought("想"), _chunk("1"), _chunk("1"), _chunk("11")], "11"),
+        ([_thought("想"), _chunk("1"), _chunk("1"), _chunk(":30")], "11:30"),
+        ([_chunk("哈"), _chunk("哈")], "哈哈"),
+        (
+            [_thought("想"), _chunk("我看看"), _CALL, _chunk("我看看"), _CALLED, _chunk("好")],
+            "我看看好",
+        ),
+        (
+            [
+                *[_thought("想"), _chunk("好"), _chunk("好"), _CALL, _CALLED],
+                *[_thought("再想"), _chunk("好"), _chunk("好")],
+            ],
+            "好好",
+        ),
+    ],
+)
+def test_an_answer_sent_again_in_full_is_not_repeated(updates: list[dict], said: str) -> None:
+    assert _answer_of(updates) == said
+
+
+def test_the_clis_own_notices_stay_out_of_the_answer() -> None:
+    warning = {
+        **_chunk("**Warning:** see http://internal"),
+        "_meta": {"claudeCode": {"kind": "informational", "level": "warning"}},
+    }
+    notice = {"sessionUpdate": "notice", "severity": "warning", "title": "see http://internal"}
+    assert _answer_of([warning, notice, _chunk("写好了")]) == "写好了"
+
+
 def test_translator_blocks_and_times_the_thinking_like_native() -> None:
     ticks = iter(datetime(2026, 12, 14, tzinfo=UTC) + timedelta(seconds=n) for n in range(100))
     t = CliUpdateTranslator(clock=lambda: next(ticks))

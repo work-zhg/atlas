@@ -22,6 +22,7 @@ __all__ = [
     "OpenAICodec",
     "OutContext",
     "Peek",
+    "carry_input_usage",
     "unwrap_signature",
     "wrap_signature",
 ]
@@ -57,6 +58,7 @@ class Peek:
     error: Mapping[str, Any] | None = None
     stop_reason: str | None = None
     drop: bool = False
+    output_tokens: float = 0
 
 
 class FormatCodec(Protocol):
@@ -103,6 +105,28 @@ def _text_tokens(value: Any) -> float:
             _text_tokens(v) for k, v in value.items() if k not in ("data", "url", "image_url")
         )
     return 0
+
+
+_ANTHROPIC_OUTPUT_KEYS = ("text", "thinking", "partial_json")
+_INPUT_USAGE_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _written_tokens(value: Any) -> float:
+    if not isinstance(value, list):
+        return _text_tokens(value)
+    calls = [(c.get("function") or {}) for c in value if isinstance(c, Mapping)]
+    return sum(_text_tokens(f.get("name")) + _text_tokens(f.get("arguments")) for f in calls)
+
+
+def carry_input_usage(event: SSEEvent, started: Mapping[str, Any] | None) -> SSEEvent:
+    if event.event != "message_delta" or not started:
+        return event
+    data = event.json()
+    usage = data.get("usage") or {}
+    missing = {k: started[k] for k in _INPUT_USAGE_KEYS if started.get(k) and not usage.get(k)}
+    if not missing:
+        return event
+    return SSEEvent.of({**data, "usage": {**usage, **missing}}, event.event)
 
 
 def _session(headers: Mapping[str, str], fallback: Any) -> str | None:
@@ -321,7 +345,11 @@ class AnthropicCodec:
     def inspect(self, event: SSEEvent, ctx: OutContext) -> Peek:
         match event.event:
             case "content_block_delta":
-                return Peek(is_content=True)
+                delta = event.json().get("delta") or {}
+                return Peek(
+                    is_content=True,
+                    output_tokens=sum(_text_tokens(delta.get(k)) for k in _ANTHROPIC_OUTPUT_KEYS),
+                )
             case "content_block_start":
                 block = (event.json().get("content_block") or {}).get("type")
                 return Peek(is_content=block in _CONTENT_BLOCKS)
@@ -453,18 +481,20 @@ class OpenAICodec:
         if "error" in data:
             return Peek(error=data)
         choices = data.get("choices") or []
-        content = any(
-            (c.get("delta") or {}).get(k)
+        written = [
+            value
             for c in choices
             for k in ("content", "tool_calls", "reasoning_content", "reasoning", "refusal")
-        )
+            if (value := (c.get("delta") or {}).get(k))
+        ]
         stop = next((c.get("finish_reason") for c in choices if c.get("finish_reason")), None)
         usage = data.get("usage")
         return Peek(
-            is_content=bool(content),
+            is_content=bool(written),
             usage=usage,
             stop_reason=stop,
             drop=bool(usage) and not choices and not ctx.caller_wants_usage,
+            output_tokens=sum(_written_tokens(value) for value in written),
         )
 
     def body_usage(self, data: Mapping[str, Any]) -> Mapping[str, Any] | None:

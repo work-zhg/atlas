@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from atlas_engine.contracts import (
     MODEL_BUSY,
-    MODEL_QUOTA,
+    MODEL_NO_ROUTE,
     EngineError,
     ModelRateLimited,
     ModelUnavailable,
@@ -41,7 +41,7 @@ class GatewayFailureExplainer:
                 reason=category,
             )
         if category == "no_route":
-            return ModelRateLimited(MODEL_QUOTA, status_code=status, reason=category)
+            return ModelUnavailable(MODEL_NO_ROUTE, status_code=status, reason=category)
         if category == "model_busy":
             return ModelRateLimited(MODEL_BUSY, status_code=status, reason=category)
         return None

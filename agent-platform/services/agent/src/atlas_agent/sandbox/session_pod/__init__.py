@@ -5,7 +5,7 @@ import logging
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
 from uuid import UUID
@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 from atlas_host import HEADER_SESSION
 
-from ...domain.cli_adapters import CliModel, cli_adapter
+from ...domain.cli_adapters import CliImageMissing, CliModel, cli_adapter
 from ...domain.workspace_layout import DATA_MOUNT, HOME_CLAUDE, SPACE_MOUNT, WorkspaceLayout
 from ..base.execution.ports import SandboxExec
 from ..base.execution.values import ENV_FILE, CommandGone, CommandSpec
@@ -123,7 +123,7 @@ class CliPodKind:
 
     async def admit(self, req: PodRequest) -> None:
         if not req.cli.image:
-            raise ValueError("CLI 智能体的 cli.image 为空，无法创建会话 Pod")
+            raise CliImageMissing()
 
     def share(self, req: PodRequest) -> Sharing:
         key = "browser" if req.browser else "cred-proxy"
@@ -406,7 +406,7 @@ class SessionPods:
             thread_uuid=thread.thread_uuid,
             workspace_dir=thread.workspace_dir,
             user_uuid=thread.owner_uuid,
-            cli=cli,
+            cli=cli if cli.image else replace(cli, image=self._settings.cli_default_image),
             model=model,
             credentials=credentials,
             browser=browser,

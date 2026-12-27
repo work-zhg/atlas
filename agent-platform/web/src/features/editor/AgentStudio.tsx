@@ -55,10 +55,11 @@ import type { ApprovalMode } from "@atlas/chat-ui/src/lib/events";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
 import { ApiError } from "@atlas/web-core";
 
-import { SharingPanel } from "./AccessSections";
+import { IdentityPanel, SharingPanel } from "./AccessSections";
 import { BotsSection } from "./BotsSection";
 import { McpToolsSection, SkillsSection } from "./CatalogSections";
 import { KnowledgeSection, knowledgeSummary } from "./KnowledgeSection";
+import { mergeSpec } from "./merge";
 import { ModelParamsForm } from "./ModelParamsForm";
 import { CHART_TOOL, reconcileModelSpec, type ResolvedSpec } from "./spec-defaults";
 import styles from "./studio.module.css";
@@ -518,9 +519,11 @@ export function AgentStudio({ agentId }: { agentId: string }) {
   const [dialog, setDialog] = useState<"basic" | "share" | "versions" | "publish" | null>(null);
 
   const revRef = useRef(0);
+  const baseRef = useRef<ResolvedSpec | null>(null);
   const load = useCallback((d: AgentDetail) => {
     const s = (d.draft_spec ?? d.spec) as unknown as ResolvedSpec;
     specRef.current = s;
+    baseRef.current = s;
     setSpecState(s);
     setHasDraft(d.has_draft ?? false);
     revRef.current = d.draft_rev ?? 0;
@@ -535,28 +538,8 @@ export function AgentStudio({ agentId }: { agentId: string }) {
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<ResolvedSpec | null>(null);
+  const resolving = useRef(false);
   const refetchDetail = detailQ.refetch;
-  const onConflict = useCallback(
-    (e: unknown): boolean => {
-      if (!(e instanceof ApiError) || e.code !== "DRAFT_CONFLICT") return false;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      pending.current = null;
-      modal.warning({
-        title: "别人刚改过这个智能体",
-        content: `${e.message}（你还没保存的修改会丢掉）`,
-        okText: "载入最新",
-        onOk: async () => {
-          const { data } = await refetchDetail();
-          if (data) load(data);
-          setSaveState("idle");
-          setSaveError(undefined);
-        },
-      });
-      return true;
-    },
-    [modal, refetchDetail, load],
-  );
   const saveNow = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -566,6 +549,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     setSaveState("saving");
     try {
       revRef.current = (await agentDraftApi.save(agentId, s, revRef.current)).rev;
+      baseRef.current = s;
       setSaveState("saved");
       setSaveError(undefined);
       setHasDraft(true);
@@ -588,9 +572,65 @@ export function AgentStudio({ agentId }: { agentId: string }) {
     setSpecState(value);
     pending.current = value;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void saveNow().catch(onConflict), SAVE_DELAY_MS);
+    if (!resolving.current) timer.current = setTimeout(() => void saveNow().catch(onConflict), SAVE_DELAY_MS);
     setSaveState("saving");
   };
+  function onConflict(e: unknown): boolean {
+    if (!(e instanceof ApiError) || e.code !== "DRAFT_CONFLICT") return false;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (!resolving.current) {
+      resolving.current = true;
+      void settleConflict(errorText(e));
+    }
+    return true;
+  }
+  async function settleConflict(why: ReactNode) {
+    const { data, error } = await refetchDetail();
+    if (!data || error) {
+      resolving.current = false;
+      pending.current = specRef.current;
+      setSaveState("error");
+      setSaveError(error);
+      return;
+    }
+    const takeLatest = () => {
+      resolving.current = false;
+      pending.current = null;
+      load(data);
+      setSaveState("idle");
+      setSaveError(undefined);
+    };
+    const mine = specRef.current;
+    const base = baseRef.current;
+    const merged = mine && base && mergeSpec(base, mine, (data.draft_spec ?? data.spec) as unknown as ResolvedSpec);
+    if (!merged || !merged.mine.length) {
+      modal.warning({ title: "别人刚改过这个智能体", content: why, okText: "载入最新", keyboard: false, onOk: takeLatest });
+      return;
+    }
+    modal.confirm({
+      title: "别人刚改过这个智能体",
+      width: 520,
+      keyboard: false,
+      content: (
+        <>
+          <p>你还没保存的修改：{merged.mine.join("、")}。</p>
+          <p>
+            {merged.clashes.length
+              ? `「${merged.clashes.join("、")}」两边都改了。保留你的，会盖掉对方在这几项上的修改；其余用最新的。`
+              : "和对方改的不是同一处，可以合在一起。"}
+          </p>
+        </>
+      ),
+      okText: "保留我的修改",
+      cancelText: "载入最新，不要我的",
+      onOk: () => {
+        takeLatest();
+        setSpec(merged.spec);
+      },
+      onCancel: takeLatest,
+    });
+  }
   const patch = (p: Partial<ResolvedSpec>) => setSpec((s) => ({ ...s, ...p }));
   const patchModel = (p: Partial<ResolvedSpec["model"]>) => setSpec((s) => ({ ...s, model: { ...s.model, ...p } }));
   const patchLimits = (p: Partial<ResolvedSpec["limits"]>) => setSpec((s) => ({ ...s, limits: { ...s.limits, ...p } }));
@@ -1256,6 +1296,7 @@ export function AgentStudio({ agentId }: { agentId: string }) {
                   />
                 </div>
                 {!isOwner && <p className={styles.hint} style={{ marginTop: 6 }}>只有所有者能修改</p>}
+                {detail.auth_subject === "agent" && <IdentityPanel agentId={detail.id} />}
                 {!onDevice && <CredentialSummaryLine agentId={detail.id} actsAsItself={detail.auth_subject === "agent"} />}
               </div>
 

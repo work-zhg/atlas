@@ -1,6 +1,6 @@
 "use client";
 
-import { errorText } from "@atlas/ui";
+import { errorText, useLeaveGuard } from "@atlas/ui";
 import { Alert, App, Button, Input } from "antd";
 import { useEffect, useState } from "react";
 
@@ -23,6 +23,9 @@ export function InstructionEditor({
     if (q.data) setText(q.data.content);
   }, [q.data]);
 
+  const dirty = !!q.data && text !== q.data.content;
+  useLeaveGuard(dirty);
+
   if (q.error) return <Alert type="error" showIcon message={errorText(q.error, "读取失败：")} />;
   return (
     <>
@@ -40,7 +43,7 @@ export function InstructionEditor({
           type="primary"
           style={{ marginLeft: "auto" }}
           loading={save.isPending}
-          disabled={!q.data || text === q.data.content}
+          disabled={!dirty}
           onClick={() =>
             save
               .mutateAsync(text)

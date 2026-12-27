@@ -333,7 +333,7 @@ async def test_a_bridge_that_exits_is_reported(
 
 
 async def test_missing_image_is_reported(fake: FakeOpenSandbox, redis: Any) -> None:
-    with pytest.raises(ValueError, match=r"cli\.image"):
+    with pytest.raises(ValueError, match="运行镜像"):
         await _pods(fake, redis).ensure(_thread(), CliSpec(cli_type="claude-code"))
     assert fake.created == []
 
@@ -426,3 +426,17 @@ async def test_a_launch_failure_is_reported(fake: FakeOpenSandbox, redis: Any) -
     fake.create_state = "Failed"
     with pytest.raises(SandboxUnavailableError):
         await _pods(fake, redis).ensure(_thread(), CLI)
+
+
+async def test_an_agent_without_an_image_uses_the_default_one(
+    fake: FakeOpenSandbox, redis: Any
+) -> None:
+    from atlas_agent.domain.cli_adapters import CliImageMissing
+
+    bare = CliSpec(cli_type="claude-code", adapter=CLI.adapter)
+    with pytest.raises(CliImageMissing, match="运行镜像"):
+        await component(fake, redis, **SETTINGS, cli_default_image="").pods.ensure(_thread(), bare)
+    assert fake.created == []
+    c = component(fake, redis, **SETTINGS, cli_default_image="atlas-cli-bridge:9")
+    await c.pods.ensure(_thread(), bare)
+    assert fake.created[-1].spec["image"] == {"uri": "atlas-cli-bridge:9"}

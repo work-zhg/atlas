@@ -1,6 +1,6 @@
 "use client";
 
-import { DataTable, errorText, Icon, PageHead, useDebounced } from "@atlas/ui";
+import { DataTable, errorText, Icon, PageHead, useDebounced, useLeaveGuard } from "@atlas/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -236,6 +236,8 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
   const router = useRouter();
   const [form] = Form.useForm();
   const [q, setQ] = useState("");
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
   const users = useQuery({ queryKey: ["directory", "users", q], queryFn: () => directory.users(q), staleTime: 30_000 });
   const save = useKbMutation((body: Record<string, unknown>) => kbApi.updateSet(set.id, body));
   const del = useKbMutation(() => kbApi.deleteSet(set.id));
@@ -255,6 +257,7 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
     const v = await form.validateFields();
     try {
       await save.mutateAsync(v);
+      setDirty(false);
       message.success("已保存");
     } catch (e) {
       message.error(errorText(e));
@@ -279,6 +282,7 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
       <Form
         form={form}
         layout="vertical"
+        onValuesChange={() => setDirty(true)}
         initialValues={{
           icon: set.icon,
           name: set.name,
@@ -302,15 +306,16 @@ function SetSettingsTab({ set, rows }: { set: KnowledgeSet; rows: Dataset[] }) {
           <Button
             size="small"
             disabled={!rows.length}
-            onClick={() =>
+            onClick={() => {
               form.setFieldValue(
                 "description",
                 rows
                   .map((d) => (d.description ? `${d.name}（${d.description.replace(/\s+/g, " ").trim()}）` : d.name))
                   .join("；")
                   .slice(0, 200),
-              )
-            }
+              );
+              setDirty(true);
+            }}
           >
             按知识库生成初稿
           </Button>

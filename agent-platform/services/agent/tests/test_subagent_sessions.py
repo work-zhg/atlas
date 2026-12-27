@@ -449,11 +449,11 @@ def _two_task_calls(name_a: str, name_b: str) -> AIMessageChunk:
     )
 
 
-async def test_same_subagent_twice_in_one_turn_is_rejected(client_factory) -> None:
+async def test_same_subagent_twice_in_one_turn_uses_a_spare_session(client_factory) -> None:
     parent = TurnModel(
         scripts=[
             [_two_task_calls("coder", "coder")],
-            [AIMessageChunk(content="一个成了，另一个改天")],
+            [AIMessageChunk(content="两件都做完了")],
         ]
     )
     child = TurnModel(scripts=[[AIMessageChunk(content="做完了")]])
@@ -463,27 +463,18 @@ async def test_same_subagent_twice_in_one_turn_is_rejected(client_factory) -> No
     result = await run_turn(client, thread_id, "并发派两次")
     assert result["status"] == "succeeded", result
 
-    assert len(await child_runs()) == 1
-    assert len(await sub_threads(thread_id)) == 1
-
-    async with get_sessionmaker()() as session:
-        stmt = select(RunEvent).where(
-            RunEvent.run_uuid == UUID(result["id"]), RunEvent.type == "subagent.finished"
-        )
-        blob = json.dumps(
-            [e.data for e in (await session.execute(stmt)).scalars()], ensure_ascii=False
-        )
-    assert "串行" in blob, blob
+    assert [r.status for r in await child_runs()] == ["succeeded", "succeeded"]
+    threads = await sub_threads(thread_id)
+    assert sorted(t.status for t in threads) == ["active", "ephemeral"]
 
 
-def test_batch_claims_reject_the_same_subagent_until_released() -> None:
+def test_batch_claims_hold_a_subagent_until_released() -> None:
     claims = BatchClaims()
-    claims.claim("coder")
-    claims.claim("researcher")
-    with pytest.raises(SubAgentRejected, match=r"串行.*合并成一次"):
-        claims.claim("coder")
+    assert claims.claim("coder")
+    assert claims.claim("researcher")
+    assert not claims.claim("coder")
     claims.release("coder")
-    claims.claim("coder")
+    assert claims.claim("coder")
 
 
 async def test_different_subagents_in_one_turn_run_in_parallel(client_factory) -> None:
@@ -660,7 +651,7 @@ async def test_the_forwarding_machinery_is_gone(client_factory) -> None:
 
 async def test_admission_is_a_hard_limit_for_concurrent_spawns(client_factory, monkeypatch) -> None:
     from atlas_agent.redisx import make_redis
-    from atlas_agent.services.subagent import SubAgentRejected, SubAgentService
+    from atlas_agent.services.subagent import SubAgentService
     from atlas_agent.stream.relay import EventRelay
     from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SubAgentSpec
 

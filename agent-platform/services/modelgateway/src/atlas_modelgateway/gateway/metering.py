@@ -32,7 +32,6 @@ logger = logging.getLogger(__name__)
 
 _MILLION = Decimal(1_000_000)
 _SIX = Decimal("0.000001")
-_CHARS_PER_TOKEN = 3
 _MAX_BATCH_FAILURES = 3
 
 
@@ -68,12 +67,12 @@ class CostCalculator:
 
 class UsageEstimator:
     @staticmethod
-    def estimate(known: Usage, *, input_tokens: int, output_chars: int) -> Usage:
+    def estimate(known: Usage, *, input_tokens: int, output_tokens: int) -> Usage:
         return Usage(
             input=known.input or input_tokens,
             cache_write=known.cache_write,
             cache_hit=known.cache_hit,
-            output=known.output or output_chars // _CHARS_PER_TOKEN,
+            output=known.output or output_tokens,
             estimated=True,
         )
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from atlas_engine.contracts.spec import AgentSpec, SubAgentSpec
@@ -47,14 +47,11 @@ class BatchClaims:
     def __init__(self) -> None:
         self._inflight: set[str] = set()
 
-    def claim(self, name: str) -> None:
+    def claim(self, name: str) -> bool:
         if name in self._inflight:
-            msg = (
-                f"{name} 已在这一批里被派出。它持有会话，同名的必须串行 —— "
-                f"把两个子任务合并成一次，或改派给不同的 SubAgent。"
-            )
-            raise SubAgentRejected(msg)
+            return False
         self._inflight.add(name)
+        return True
 
     def release(self, name: str) -> None:
         self._inflight.discard(name)
@@ -225,9 +222,9 @@ class SubAgentService:
             msg = f"SubAgent {name!r} 不存在。可用的是：{known}"
             raise SubAgentRejected(msg)
 
-        claimed = sub.session_mode == "persistent"
-        if claimed:
-            self._claims.claim(name)
+        claimed = sub.session_mode == "persistent" and self._claims.claim(name)
+        if not claimed:
+            sub = replace(sub, session_mode="ephemeral")
         try:
             async with self._sessionmaker() as session:
                 child = await ChildRun.of(
@@ -248,9 +245,12 @@ class SubAgentService:
         run_id = uuid4()
         async with self._admission.admit(child.root_run_id):
             thread_id = await self._threads.resolve(sub, fresh=fresh)
-            await self._create_run(
-                sub, description, run_id=run_id, thread_id=thread_id, child=child
-            )
+            try:
+                await self._create_run(description, run_id=run_id, thread_id=thread_id, child=child)
+            except ThreadLocked:
+                spare = replace(sub, session_mode="ephemeral")
+                thread_id = await self._threads.resolve(spare, fresh=True)
+                await self._create_run(description, run_id=run_id, thread_id=thread_id, child=child)
 
         await self._dispatch(run_id)
         logger.info(
@@ -265,7 +265,6 @@ class SubAgentService:
 
     async def _create_run(
         self,
-        sub: SubAgentSpec,
         description: str,
         *,
         run_id: UUID,
@@ -275,15 +274,7 @@ class SubAgentService:
         async with self._sessionmaker() as session:
             runs = RunRepository(session)
             serial = ThreadSerial(runs, self._relay, lease_s=self._settings.run_lease_s)
-            try:
-                await serial.occupy(thread_id, owner=run_id)
-            except ThreadLocked as exc:
-                msg = (
-                    f"{sub.name} 的会话正被另一个 run 占用。它持有会话，同名的必须串行 —— "
-                    f"稍后重试，或改派给别的 SubAgent。"
-                )
-                raise SubAgentRejected(msg) from exc
-
+            await serial.occupy(thread_id, owner=run_id)
             try:
                 await runs.create(
                     run_id=run_id,

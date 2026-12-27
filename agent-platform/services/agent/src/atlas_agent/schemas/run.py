@@ -63,6 +63,16 @@ class PendingApprovalList(BaseModel):
     data: list[PendingApproval]
 
 
+class SettledApproval(BaseModel):
+    approval_id: UUID
+    decision: Decision
+    approval_mode: ApprovalMode | None = None
+
+
+class SettledApprovalList(BaseModel):
+    data: list[SettledApproval]
+
+
 class ApprovalOut(BaseModel):
     approval_id: UUID
     run_id: UUID

@@ -5,6 +5,7 @@ import {
   CountFilter,
   DataTable,
   EmptyState,
+  ErrorBox,
   errorText,
   Icon,
   ItemCard,
@@ -48,6 +49,8 @@ const SOURCE_LABEL: Record<string, string> = {
   imported: "第三方",
   market: "技能市场",
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 
 export type SkillsView = "market" | "mine" | "review";
 
@@ -149,15 +152,7 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
         </>
       }
     >
-      {skillsQ.error && (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="暂时连不上技能服务"
-          description={errorText(skillsQ.error)}
-        />
-      )}
+      <ErrorBox error={skillsQ.error} onRetry={() => void skillsQ.refetch()} />
       {runtimeQ.error && (
         <Alert
           type="warning"
@@ -165,6 +160,11 @@ export function SkillsPage({ view = "market" }: { view?: SkillsView }) {
           style={{ marginBottom: 16 }}
           message="暂时看不到技能的使用情况"
           description={errorText(runtimeQ.error)}
+          action={
+            <Button size="small" loading={runtimeQ.isFetching} onClick={() => void runtimeQ.refetch()}>
+              重试
+            </Button>
+          }
         />
       )}
       {runtimeQ.data && !runtimeQ.data.directory_configured && (
@@ -348,6 +348,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         .then(() => message.success(`${label}：完成`)),
     );
 
+  const who = (id: string) => skill.people?.[id] ?? (UUID.test(id) ? "已不在企业的用户" : id);
   const scan = version.scan_result as Record<string, { result?: string; hits?: string[]; by?: string; note?: string } | null>;
 
   return (
@@ -356,7 +357,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className={styles.detailTitle}>{skill.slug}</h2>
           <div className={styles.sub}>
-            {SOURCE_LABEL[skill.source] ?? skill.source} · {skill.created_by} · 创建于{" "}
+            {SOURCE_LABEL[skill.source] ?? skill.source} · {who(skill.created_by)} · 创建于{" "}
             {relativeTime(skill.created_at)}
           </div>
         </div>
@@ -412,7 +413,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
           showIcon
           style={{ marginTop: 12 }}
           message="已紧急下架"
-          description={`${version.status_reason ?? ""}。用到它的智能体之后都不会再加载它。`}
+          description={`${version.status_reason ?? ""}。几秒以后，用到它的智能体新开始的每一轮都不会再加载它；正在运行的那一轮不受影响。`}
         />
       )}
 
@@ -450,7 +451,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
           <pre className={styles.code}>{fileQ.data}</pre>
         ) : null}
       </div>
-      <div className={styles.muted} style={{ marginTop: 4, fontFamily: "var(--mono)" }}>
+      <div className={styles.muted} style={{ marginTop: 4, fontFamily: "var(--mono)", wordBreak: "break-all" }}>
         {version.content_hash}
       </div>
 
@@ -480,7 +481,7 @@ function SkillDetail({ skill }: { skill: ManagedSkill }) {
               {key === "review" && layer?.by && (
                 <span className={styles.muted}>
                   {" "}
-                  · {layer.by}
+                  · {who(layer.by)}
                   {layer.note ? ` · ${layer.note}` : ""}
                 </span>
               )}

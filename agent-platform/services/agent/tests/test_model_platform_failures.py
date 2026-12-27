@@ -101,8 +101,9 @@ def test_key_limit_is_refused() -> None:
 def test_no_route_suggests_another_model_without_provider_details() -> None:
     exc = _gateway_refusal(anthropic.APIStatusError, 503, "no_route", "这个模型暂时用不了")
     found = GatewayFailureExplainer.explain(exc)
-    assert found is not None and found.kind == "model_rate_limited"
-    assert "换一个模型" in found.message
+    assert found is not None and found.kind == "model_unavailable"
+    assert "换一个模型" in found.message and "模型管理员" in found.message
+    assert "额度" not in found.message
 
 
 def test_model_busy_is_not_reported_as_quota_used_up() -> None:

@@ -21,6 +21,7 @@ from tests.fake_uc import AS_USER
 from tests.fakes import text_model
 from tests.test_runs_api import wait_for_status
 
+TITLE_TOKENS = 2048
 GATEWAY = "http://gateway.test:8091/universal"
 CATALOG = [
     {
@@ -113,7 +114,7 @@ async def client(
 ) -> AsyncIterator[httpx.AsyncClient]:
     def builder(spec: Any, *, base_url: str, api_key: str, **_: Any) -> Any:
         calls.append({"spec": spec, "base_url": base_url, "api_key": api_key})
-        return text_model("回答" if spec.max_output_tokens != 64 else "生成的标题")
+        return text_model("回答" if spec.max_output_tokens != TITLE_TOKENS else "生成的标题")
 
     app = create_app()
     app.state.executor = build_executor(get_sessionmaker(), get_settings(), model_builder=builder)
@@ -211,12 +212,14 @@ async def test_run_waits_for_assignment_then_calls_the_gateway_with_the_agent_ke
     agent = await _agent(client)
     blocked = await _run(client, agent["id"])
     assert blocked["status"] == "failed"
-    assert not [c for c in calls if c["spec"].max_output_tokens != 64], "没分配模型就不该调模型"
+    assert not [c for c in calls if c["spec"].max_output_tokens != TITLE_TOKENS], (
+        "没分配模型就不该调模型"
+    )
 
     platform.assign("Agent", agent["id"], ["m1"], "sk-agent")
     done = await _run(client, agent["id"])
     assert done["status"] == "succeeded", done
-    main = [c for c in calls if c["spec"].max_output_tokens != 64]
+    main = [c for c in calls if c["spec"].max_output_tokens != TITLE_TOKENS]
     assert main and main[0]["base_url"] == GATEWAY and main[0]["api_key"] == "sk-agent"
     assert main[0]["spec"].provider == "anthropic"
 
@@ -241,8 +244,8 @@ async def test_title_uses_the_configured_service_model(
     agent = await _agent(client)
     platform.assign("Agent", agent["id"], ["m1"], "sk-agent")
     run = await _run(client, agent["id"])
-    title_calls = [c for c in calls if c["spec"].max_output_tokens == 64]
-    assert title_calls and title_calls[0]["api_key"] == "sk-title"
+    title_calls = [c for c in calls if c["api_key"] == "sk-title"]
+    assert title_calls and title_calls[0]["spec"].max_output_tokens == TITLE_TOKENS
     assert title_calls[0]["spec"].model == "m-title"
     assert title_calls[0]["spec"].params == {"thinking": "off"}
     thread = (await client.get(f"/v1/threads/{run['thread_id']}")).json()

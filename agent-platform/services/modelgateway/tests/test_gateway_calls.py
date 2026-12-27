@@ -108,6 +108,43 @@ async def test_passthrough_rewrites_params_and_restores_model(gw, upstream: Fake
     assert rec.notes["params"]
 
 
+async def test_stream_end_repeats_the_input_usage(gw, upstream: FakeUpstream) -> None:
+    client, _ = gw
+    s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
+    upstream.on("a.test", sse(anthropic_events("你好呀", usage_in=50, usage_out=7)))
+    r = await client.post(
+        "/v1/messages", headers={"authorization": f"Bearer {s.secret}"}, json=_msg(stream=True)
+    )
+    [ended] = [data for name, data in _events(r.text) if name == "message_delta"]
+    assert ended["usage"] == {"input_tokens": 50, "output_tokens": 7}
+
+
+async def test_missing_output_usage_is_estimated_from_the_words_written(
+    gw, upstream: FakeUpstream
+) -> None:
+    client, runtime = gw
+    s = await seed(TENANT_A, routes=[RouteSpec("a.test")])
+    start, ping, opened, *_ = anthropic_events("")
+    start[1]["message"]["usage"]["output_tokens"] = 0
+    words = [
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "汉"},
+            },
+        )
+        for _ in range(30)
+    ]
+    upstream.on("a.test", sse([start, ping, opened, *words]))
+    await client.post(
+        "/v1/messages", headers={"authorization": f"Bearer {s.secret}"}, json=_msg(stream=True)
+    )
+    [rec] = await _records(runtime)
+    assert (rec.output_tokens, rec.estimated) == (20, True)
+
+
 async def test_stream_passthrough(gw, upstream: FakeUpstream) -> None:
     client, runtime = gw
     s = await seed(TENANT_A, routes=[RouteSpec("a.test")])

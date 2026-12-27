@@ -9,6 +9,7 @@ from atlas_engine.contracts.mcp_naming import SERVER_NAME_PATTERN
 from atlas_engine.contracts.suspension import SuspensionReason
 from pydantic import BaseModel, BeforeValidator, Field
 
+from .agent import AgentStatus
 from .device import ThreadDeviceOut
 from .run import RunStatus
 
@@ -69,6 +70,7 @@ class ThreadOut(BaseModel):
     agent_slug: str
     agent_name: str
     agent_avatar_key: str
+    agent_status: AgentStatus
     title: str
     title_source: TitleSource
     status: ThreadStatus

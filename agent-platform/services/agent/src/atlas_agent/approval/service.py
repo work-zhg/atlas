@@ -43,6 +43,9 @@ class ApprovalService:
     async def pending(self, run_id: UUID) -> list[Approval]:
         return await self._repo.list_pending(run_id)
 
+    async def settled(self, run_id: UUID) -> list[Approval]:
+        return await self._repo.list_settled(run_id)
+
     async def decide(
         self,
         approval_id: UUID,

@@ -106,6 +106,7 @@ class EditResult:
     error: str | None = None
     path: str | None = None
     occurrences: int | None = None
+    size_bytes: int | None = None
 
 
 @dataclass

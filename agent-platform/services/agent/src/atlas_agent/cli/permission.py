@@ -76,6 +76,18 @@ class PermissionAsk:
     def tool_name(self) -> str:
         return str(self.tool_call.get("title") or self.tool_call.get("toolCallId") or "acp_tool")
 
+    @property
+    def args(self) -> dict[str, Any]:
+        raw = self.tool_call.get("rawInput")
+        if isinstance(raw, dict) and raw:
+            return dict(raw)
+        paths = [
+            str(place["path"])
+            for place in self.tool_call.get("locations") or []
+            if isinstance(place, dict) and place.get("path")
+        ]
+        return {"paths": paths} if paths else {}
+
 
 class OptionPolicy:
     REJECT: ClassVar[dict[str, Any]] = {"reject": True}
@@ -178,7 +190,7 @@ class PermissionDesk:
 
     async def ask(self, ask: PermissionAsk) -> dict[str, Any]:
         ask_id = current_request_id()
-        name, call_id, tool_call = ask.tool_name, ask.call_id, ask.tool_call
+        name, call_id, args = ask.tool_name, ask.call_id, ask.args
         if name in _READ_ONLY_PLATFORM_TOOLS and OptionPolicy.allow_once(ask):
             return OptionPolicy.pick("approved", ask)
         approval_id = self._approval_ids.setdefault(ask_id, self._approval_id(call_id))
@@ -186,7 +198,7 @@ class PermissionDesk:
         self._pending[ask_id] = pending
         try:
             state = await self._approvals.check(
-                approval_id=approval_id, tool_name=name, args=tool_call, tool_call_id=call_id
+                approval_id=approval_id, tool_name=name, args=args, tool_call_id=call_id
             )
             await self._sync_awaiting()
             if state == "pending":
@@ -194,7 +206,7 @@ class PermissionDesk:
                     {
                         "approval_id": approval_id,
                         "tool_name": name,
-                        "args": tool_call,
+                        "args": args,
                         "reason": "CLI 请求执行该工具的权限",
                     }
                 )

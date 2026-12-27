@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import AppUser
 from ..db.session import fetch_one, get_sessionmaker
-from ..errors import Forbidden, Unauthorized
+from ..errors import AccountDisabled, Forbidden, Unauthorized
 from ..outbound import current_identity
 from ..settings import Settings
 from .principal import Principal
@@ -95,7 +95,7 @@ class AuthService:
             raise Unauthorized("请求上的租户和用户所属的租户不一致")
         TenantScope.bind(tenant)
         if snap.disabled:
-            raise Unauthorized("账号已停用")
+            raise AccountDisabled()
         if not snap.can_access:
             raise Forbidden("没有使用 Atlas 的权限，请联系管理员在用户中心授权")
         user = await fetch_one(self.session, AppUser, AppUser.user_uuid == uid)
@@ -112,6 +112,13 @@ class AuthService:
             operations=snap.operations,
             data_levels=await self._data_levels(auth_uid),
         )
+
+    async def require_active(self, uid: UUID, *, age_s: float = 0) -> None:
+        stale = snapshot_cache.forget_older(
+            _key(uid), age_s=age_s, ttl_s=self.settings.authz_snapshot_ttl_s
+        )
+        if stale and (await self._snapshot(uid)).disabled:
+            raise AccountDisabled()
 
     async def _snapshot(self, user_id: UUID) -> AuthzSnapshot:
         return await snapshot_cache.get(

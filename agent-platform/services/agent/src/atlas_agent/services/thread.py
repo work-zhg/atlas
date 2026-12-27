@@ -72,6 +72,7 @@ def _to_out(
         agent_slug=agent.slug,
         agent_name=agent.name,
         agent_avatar_key=agent.avatar_key,
+        agent_status=agent.status,  # type: ignore[arg-type]
         title=thread.title,
         title_source=thread.title_source,
         status=thread.status,  # type: ignore[arg-type]
@@ -286,6 +287,7 @@ class ThreadService:
             raise NotFound(f"智能体 {payload.agent_id} 不存在", agent_id=str(payload.agent_id))
         agent, version = found
         await self._access.require(principal, agent)
+        self._access.require_open(agent)
         user_id = principal.uid
         memory = payload.memory or ("off" if principal.app else "on")
         owner = AuthSubjectPolicy.workspace_owner(agent, user_id)

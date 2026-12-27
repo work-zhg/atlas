@@ -157,6 +157,7 @@ export function HomePage() {
           placeholder={dir && !deviceCli ? "想让智能体用这个目录里的文件做什么？" : "有什么可以帮你？"}
           fill={fill}
           onSend={send}
+          draftKey={me ? `home:${me.id}` : undefined}
           toolbar={
             <>
               <AgentPicker
@@ -187,6 +188,7 @@ export function HomePage() {
                   models={listedModels}
                   replaced={resolved?.replaced}
                   onChange={setModel}
+                  loading={modelsQ.isPending && modelsQ.isFetching}
                   locked={isCli ? "CLI 智能体不能在对话里换模型，请到智能体配置里修改" : undefined}
                 />
               )}

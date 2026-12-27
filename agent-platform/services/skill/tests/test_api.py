@@ -146,3 +146,37 @@ async def test_audit_records_writes(client: httpx.AsyncClient) -> None:
     await _release(client, skill_files())
     actions = [a["action"] for a in (await client.get("/api/v1/audit?target_id=demo")).json()]
     assert set(actions) == {"skill.upload", "skill.approve", "skill.publish"}
+
+
+async def test_skill_detail_names_the_people_in_it(storage) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    from atlas_skill.access.usercenter import UserCenterGateway
+
+    uploader = "00000000-0000-0000-0000-0000000000a1"
+    down = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/users/batch"):
+            if down:
+                return httpx.Response(503, json={})
+            ids = json.loads(request.content)["ids"]
+            return httpx.Response(
+                200, json=[{"id": i, "name": "小林", "account": "lin"} for i in ids]
+            )
+        user = {"status": "active", "tenant_id": TEST_TENANT}
+        allowed = ["skill:upload", "skill:review"]
+        return httpx.Response(200, json={"can_access": True, "permissions": allowed, "user": user})
+
+    uc = UserCenterGateway("http://uc.invalid", transport=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(storage=storage, uc=uc)),
+        base_url="http://skill",
+        headers={"X-Uid": uploader, "X-Tenant-Id": TEST_TENANT},
+    ) as c:
+        assert (await _upload(c, skill_files(), user=uploader)).status_code == 201
+        detail = (await c.get("/api/v1/skills/demo")).json()
+        assert detail["created_by"] == uploader and detail["people"] == {uploader: "小林"}
+        down = True
+        detail = await c.get("/api/v1/skills/demo")
+        assert detail.status_code == 200 and detail.json()["people"] == {}

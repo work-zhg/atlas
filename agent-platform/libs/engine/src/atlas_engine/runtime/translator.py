@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from atlas_engine.contracts.messages import content_blocks
+from atlas_engine.contracts.messages import DENIED_REASON, content_blocks
 from atlas_engine.runtime.messages import tool_result_text
 
 
@@ -99,6 +99,9 @@ def tool_result_from(message: Any) -> dict[str, Any] | None:
         "result": text,
         "result_preview": text[:200],
     }
+    if denied := (getattr(message, "additional_kwargs", None) or {}).get(DENIED_REASON):
+        data["error_kind"] = "auto_mode_denied"
+        data["denied_reason"] = denied
     artifact = getattr(message, "artifact", None)
     if isinstance(artifact, dict):
         data["artifact"] = artifact

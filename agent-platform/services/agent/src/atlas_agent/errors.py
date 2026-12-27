@@ -27,6 +27,13 @@ class Unauthorized(AppError):
     code = "UNAUTHORIZED"
 
 
+class AccountDisabled(Unauthorized):
+    code = "ACCOUNT_DISABLED"
+
+    def __init__(self) -> None:
+        super().__init__("账号已停用，请联系管理员")
+
+
 class Forbidden(AppError):
     status_code = 403
     code = "FORBIDDEN"
@@ -39,6 +46,13 @@ class CredentialDeniedError(Forbidden):
 class Conflict(AppError):
     status_code = 409
     code = "CONFLICT"
+
+
+class AgentIsArchived(Conflict):
+    code = "AGENT_ARCHIVED"
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"智能体「{name}」已归档，不能再发起对话。需要时请联系它的所有者恢复")
 
 
 class SlugTaken(Conflict):
@@ -104,6 +118,8 @@ class CapabilityUnavailable(RuntimeError):
 CATALOG = ErrorCatalog(
     {
         **FORWARDED_CODES,
+        "ACCOUNT_DISABLED": (401, "账号已停用，要管理员在用户中心重新启用"),
+        "AGENT_ARCHIVED": (409, "智能体已归档，恢复以后才能对话"),
         "BAD_REQUEST": (400, "填的内容不对，见 message"),
         "BROWSER_DISABLED": (409, "这个部署没有开浏览器"),
         "BROWSER_NOT_RUNNING": (409, "这个会话的浏览器没在运行"),

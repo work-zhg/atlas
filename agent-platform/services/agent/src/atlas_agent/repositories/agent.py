@@ -190,6 +190,27 @@ class AgentRepository:
         await self._session.refresh(version)
         return version
 
+    async def rewrite_version(
+        self, *, agent: Agent, spec: dict[str, Any], created_by: UUID, note: str = ""
+    ) -> AgentVersion:
+        version = (
+            await self._session.execute(
+                select(AgentVersion).where(
+                    AgentVersion.agent_version_uuid == agent.current_version_uuid
+                )
+            )
+        ).scalar_one()
+        version.spec = spec
+        version.note = note
+        version.created_by_uuid = created_by
+        agent.updated_at = func.now()
+        agent.draft_rev += 1
+        agent.draft_updated_by_uuid = created_by
+        await self._session.flush()
+        await self._session.refresh(agent)
+        await self._session.refresh(version)
+        return version
+
     async def save_draft(
         self, agent: Agent, spec: dict[str, Any] | None, *, by: UUID | None = None
     ) -> None:

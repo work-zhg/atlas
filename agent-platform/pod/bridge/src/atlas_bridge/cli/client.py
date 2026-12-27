@@ -89,6 +89,7 @@ class AcpClient:
                 "clientCapabilities": {
                     "fs": {"readTextFile": False, "writeTextFile": False},
                     "terminal": False,
+                    "session": {"notices": {}},
                 },
                 "clientInfo": self._client_info,
             },

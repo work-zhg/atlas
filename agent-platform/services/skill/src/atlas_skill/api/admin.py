@@ -4,7 +4,7 @@ import mimetypes
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from sqlalchemy import select
 
 from ..access.control import AUDIT_VIEW, SKILL_REVIEW, SKILL_UPLOAD, Principal
@@ -24,6 +24,7 @@ from ..schemas import (
 )
 from ..versions.service import limits_of
 from .deps import (
+    AccessDep,
     MarketServiceDep,
     SessionDep,
     SkillServiceDep,
@@ -62,9 +63,13 @@ async def list_skills(service: SkillServiceDep, principal: SkillReader) -> list[
 
 
 @router.get("/skills/{slug}", response_model=SkillDetailOut)
-async def get_skill(slug: str, service: SkillServiceDep, _: SkillReader) -> SkillDetailOut:
-    """一个技能的全部版本，带文件清单和检查结果。"""
-    return await service.admin_detail(slug)
+async def get_skill(
+    slug: str, request: Request, service: SkillServiceDep, access: AccessDep, _: SkillReader
+) -> SkillDetailOut:
+    """一个技能的全部版本，带文件清单和检查结果；people 是里面各个用户编号的名字。"""
+    detail = await service.admin_detail(slug)
+    detail.people = await access.names(request.headers, detail.mentioned())
+    return detail
 
 
 def _file_response(path: str, body: bytes) -> Response:

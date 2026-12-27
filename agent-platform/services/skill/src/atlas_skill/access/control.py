@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -31,6 +31,10 @@ class Principal:
         return any(op in self.operations for op in ops)
 
 
+def _identity(headers: Mapping[str, str]) -> dict[str, str]:
+    return {out: headers[name] for name, out in _FORWARD.items() if headers.get(name)}
+
+
 class AccessControl:
     def __init__(self, uc: UserCenterGateway) -> None:
         self._uc = uc
@@ -40,8 +44,10 @@ class AccessControl:
         if not uid:
             return None
         auth_uid = (headers.get("x-auth-uid") or "").strip() or uid
-        identity = {out: headers[name] for name, out in _FORWARD.items() if headers.get(name)}
-        snap = await self._uc.authz(auth_uid, tenant, identity)
+        snap = await self._uc.authz(auth_uid, tenant, _identity(headers))
         if snap.tenant is not None and snap.tenant != tenant:
             raise Unauthorized("请求头里的租户和用户所属的不一致")
         return Principal(user=uid, operations=snap.operations)
+
+    async def names(self, headers: Mapping[str, str], uids: Collection[str]) -> dict[str, str]:
+        return await self._uc.names(uids, _identity(headers))

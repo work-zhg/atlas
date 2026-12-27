@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ..index.keyword import extract_keywords, rerank_keywords
+from ..index.keyword import extract_keywords, identifiers, rerank_keywords
 from ..models.embedding import Reranker
 from ..ragdoc import Document
 
@@ -41,8 +41,14 @@ def _keyword_scores(query: str, documents: list[Document]) -> list[float]:
         )
         return num / den if den else 0.0
 
+    codes = set(identifiers(query))
+
+    def _named(doc: Document) -> float:
+        return len(codes & set(identifiers(doc.page_content))) / len(codes) if codes else 0.0
+
     return [
-        _cos(q_vec, {k: c * idf.get(k, 0.0) for k, c in Counter(kws).items()}) for kws in docs_kw
+        max(_cos(q_vec, {k: c * idf.get(k, 0.0) for k, c in Counter(kws).items()}), _named(doc))
+        for doc, kws in zip(documents, docs_kw, strict=True)
     ]
 
 

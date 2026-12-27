@@ -2,6 +2,7 @@ from .approval import ApprovalGate, ApprovalState, Decision
 from .errors import (
     CONTEXT_TOO_LONG,
     MODEL_BUSY,
+    MODEL_NO_ROUTE,
     MODEL_QUOTA,
     REFUSAL_STOP_REASONS,
     SYSTEM_BUSY,
@@ -62,6 +63,7 @@ __all__ = [
     "DEFAULT_WORKDIR",
     "EDIT_MAX_BYTES",
     "MODEL_BUSY",
+    "MODEL_NO_ROUTE",
     "MODEL_QUOTA",
     "REFUSAL_STOP_REASONS",
     "SEARCH_MAX_KEYS",

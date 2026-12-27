@@ -97,12 +97,13 @@ class MemoryFilesystem:
             return EditResult(
                 error=f"String appears {count} times in '{path}'. Pass replace_all=true."
             )
-        self._files[key] = (
-            content.replace(old_string, new_string)
-            if replace_all
-            else content.replace(old_string, new_string, 1)
+        updated = content.replace(old_string, new_string, -1 if replace_all else 1)
+        self._files[key] = updated
+        return EditResult(
+            path=path,
+            occurrences=count if replace_all else 1,
+            size_bytes=len(updated.encode("utf-8")),
         )
-        return EditResult(path=path, occurrences=count if replace_all else 1)
 
     async def aedit(
         self, path: str, old_string: str, new_string: str, *, replace_all: bool = False

@@ -64,6 +64,11 @@ async def test_client_declares_no_fs_or_terminal(h: Harness) -> None:
     assert caps["terminal"] is False
 
 
+async def test_client_takes_notices_apart_from_the_answer(h: Harness) -> None:
+    await h.client.initialize(timeout=1)
+    assert h.agent.received[0][1]["clientCapabilities"]["session"] == {"notices": {}}
+
+
 @pytest.mark.parametrize("h", [Script(protocol_version=2)], indirect=True)
 async def test_unsupported_protocol_version_is_rejected(h: Harness) -> None:
     with pytest.raises(AgentProtocolError, match="版本 2"):

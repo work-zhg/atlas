@@ -30,6 +30,7 @@ _PROMPT = """为下面这段对话起一个标题。
 
 _ANSWER_LIMIT = 500
 _FALLBACK_LIMIT = 24
+_MAX_OUTPUT_TOKENS = 2048
 
 
 _TITLE_WIDTH = 20
@@ -64,7 +65,7 @@ def _clean(raw: str) -> str:
 
 def fallback_title(question: str) -> str:
     text = " ".join(question.split())
-    return text[:_FALLBACK_LIMIT] or "新会话"
+    return text[:_FALLBACK_LIMIT] or "新对话"
 
 
 class TitleService:
@@ -93,7 +94,7 @@ class TitleService:
             ModelSpec(
                 model=found.model,
                 provider=found.provider,  # type: ignore[arg-type]
-                max_output_tokens=64,
+                max_output_tokens=_MAX_OUTPUT_TOKENS,
                 params={"thinking": "off"},
             ),
             base_url=found.endpoint.base_url,

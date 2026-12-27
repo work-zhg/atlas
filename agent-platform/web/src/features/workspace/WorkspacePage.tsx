@@ -34,6 +34,7 @@ import { formatBytes } from "@/features/files/format";
 import { extOf } from "@/features/files/previewKind";
 import { relativeTime } from "@/lib/format";
 
+import { DirBrowser } from "./DirPicker";
 import { filesFromDrop, useUploads, type PickedFile } from "./uploads";
 import { WorkspacePreview } from "./WorkspacePreview";
 import styles from "./workspace.module.css";
@@ -52,6 +53,7 @@ interface Row {
 type Dialog =
   | { type: "folder" }
   | { type: "rename"; row: Row }
+  | { type: "move"; row: Row }
   | { type: "delete"; rows: Row[] };
 
 const join = (a: string, b: string) => (a ? `${a}/${b}` : b);
@@ -190,6 +192,7 @@ export function WorkspacePage() {
               ? [
                   { type: "divider" as const },
                   { key: "rename", icon: <Icon name="pencil" size={14} />, label: "重命名" },
+                  { key: "move", icon: <Icon name="folder" size={14} />, label: "移动" },
                   { key: "delete", icon: <Icon name="trash" size={14} />, label: "删除", danger: true },
                 ]
               : []),
@@ -200,6 +203,7 @@ export function WorkspacePage() {
             if (key === "zip" || key === "download") void download(row);
             if (key === "copy") void copyPath(row.path);
             if (key === "rename") setDialog({ type: "rename", row });
+            if (key === "move") setDialog({ type: "move", row });
             if (key === "delete") setDialog({ type: "delete", rows: [row] });
           },
         }}
@@ -463,6 +467,16 @@ export function WorkspacePage() {
         />
       )}
       {dialog?.type === "rename" && <RenameModal row={dialog.row} taken={rows.map((r) => r.name)} onClose={() => setDialog(null)} onDone={(to) => previewPath === dialog.row.path && go(dir, to)} />}
+      {dialog?.type === "move" && (
+        <MoveModal
+          row={dialog.row}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setSelected([]);
+            if (previewPath === dialog.row.path) go(dir);
+          }}
+        />
+      )}
       {dialog?.type === "delete" && (
         <DeleteModal
           rows={dialog.rows}
@@ -664,6 +678,58 @@ function RenameModal({ row, taken, onClose, onDone }: { row: Row; taken: string[
         await move.mutateAsync({ src: row.path, dst: to });
         onDone(to);
       }}
+    />
+  );
+}
+
+function MoveModal({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
+  const { message } = AntdApp.useApp();
+  const move = useMoveEntry();
+  const refs = useWorkspaceRefs(row.kind === "dir" ? [row.path] : []);
+  const users = refs.data ?? [];
+  const from = parentOf(row.path);
+  const inside = (dir: string) => row.kind === "dir" && (dir === row.path || dir.startsWith(`${row.path}/`));
+  const submit = async (dir: string) => {
+    try {
+      await move.mutateAsync({ src: row.path, dst: join(dir, row.name) });
+      message.success(`已移到「${dir || "我的工作空间"}」`);
+      onDone();
+      onClose();
+    } catch (e) {
+      message.error(errorText(e));
+    }
+  };
+  return (
+    <DirBrowser
+      start={from}
+      title={`移动「${row.name}」`}
+      okText="移到这里"
+      busy={move.isPending}
+      refuse={(dir) => dir === from || inside(dir)}
+      blocked={
+        row.kind === "dir" &&
+        users.length > 0 && (
+          <Alert
+            style={{ marginBottom: 12 }}
+            type="warning"
+            showIcon
+            message={`${threadNames(users)}对话以这里为工作目录，不能移动`}
+          />
+        )
+      }
+      hint={(dir) =>
+        dir === from ? (
+          "它现在就在这里：点进别的文件夹再移动"
+        ) : inside(dir) ? (
+          "不能移到它自己里面"
+        ) : (
+          <span>
+            移到 <code>{dir || "我的工作空间"}</code>
+          </span>
+        )
+      }
+      onCancel={onClose}
+      onPick={(dir) => void submit(dir)}
     />
   );
 }

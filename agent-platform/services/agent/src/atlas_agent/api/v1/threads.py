@@ -15,6 +15,7 @@ from ...app_workspaces import AppWorkspaces, SpaceReleased
 from ...auth.agent_access import AgentAccess
 from ...auth.authz import PrincipalDep, ensure_thread_owner
 from ...auth.dependency import uc_client
+from ...auth.service import AuthService
 from ...db.models import Agent, MessageFeedback, Thread
 from ...deps import (
     AgentServiceDep,
@@ -30,7 +31,7 @@ from ...deps import (
 )
 from ...device.files import ChangeList, DeviceFiles, DirPage
 from ...device.gateway import DeviceGateway
-from ...errors import NotFound
+from ...errors import Forbidden, NotFound
 from ...redisx import shared_events_redis
 from ...reminders import Viewing
 from ...repositories.feedback import FeedbackRepository
@@ -380,7 +381,13 @@ async def create_run(
         .where(Thread.thread_uuid == thread_id)
     )
     if agent is not None:
-        await AgentAccess(uc_client(request)).require_use(principal, agent)
+        uc = uc_client(request)
+        try:
+            await AgentAccess(uc).require_use(principal, agent)
+        except Forbidden:
+            if uc is not None:
+                await AuthService(session, settings, uc).require_active(principal.auth_uid)
+            raise
     space = await session.scalar(
         select(Thread.app_workspace_uuid).where(Thread.thread_uuid == thread_id)
     )

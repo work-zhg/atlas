@@ -150,7 +150,9 @@ export function useAgentTemplates(enabled = true) {
   });
 }
 
-export function useDefaultAgent() {
+const SETUP_POLL_MS = 3_000;
+
+export function useDefaultAgent({ waiting = false }: { waiting?: boolean } = {}) {
   return useQuery({
     queryKey: ["agents", "default"],
     queryFn: async () => {
@@ -161,6 +163,7 @@ export function useDefaultAgent() {
         throw e;
       }
     },
+    refetchInterval: (q) => (waiting && !q.state.data ? SETUP_POLL_MS : false),
     staleTime: 60_000,
   });
 }

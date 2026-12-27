@@ -55,6 +55,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
   const workspaceCount = useFileCount(threadId, live.running && !device, thread?.created_at);
   const changesQ = useDeviceChanges(threadId, device?.status === "online", live.running);
   const fileCount = device ? (changesQ.data?.entries.length ?? 0) : workspaceCount;
+  const archived = thread?.agent_status === "archived";
   const deviceDown = device && device.status !== "online" && device.status !== "unknown";
 
   const upload = useCallback((file: File) => uploadThreadFile(threadId, file), [threadId]);
@@ -88,11 +89,13 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
         feedback
         regenerate
         modelPicker
-        readOnly={!!thread?.source_app || Boolean(deviceDown && !live.running)}
+        readOnly={!!thread?.source_app || Boolean((deviceDown || archived) && !live.running)}
         readOnlyHint={
           thread?.source_app
             ? `这个对话来自 ${appName(thread.source_app)}，请回到 ${appName(thread.source_app)} 里继续`
-            : device && deviceDownHint(device)
+            : archived
+              ? `智能体「${thread.agent_name}」已归档，不能再发起新的对话，这里只能查看记录`
+              : device && deviceDownHint(device)
         }
         notice={
           <>

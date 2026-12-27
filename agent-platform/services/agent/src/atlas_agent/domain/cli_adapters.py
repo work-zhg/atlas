@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import NamedTuple, Protocol
 
-__all__ = ["CliAdapter", "CliModel", "UnknownCli", "cli_adapter"]
+__all__ = ["CliAdapter", "CliImageMissing", "CliModel", "UnknownCli", "cli_adapter"]
 
 
 class CliModel(NamedTuple):
@@ -16,6 +16,14 @@ class CliModel(NamedTuple):
 
 class UnknownCli(Exception):
     pass
+
+
+class CliImageMissing(ValueError):
+    def __init__(self) -> None:
+        super().__init__(
+            "平台还没有配置编程智能体的运行镜像，现在用不了。"
+            "请平台运营人员在运营中心的「系统参数」里填写 cli.default_image"
+        )
 
 
 class CliAdapter(Protocol):

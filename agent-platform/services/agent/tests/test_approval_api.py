@@ -361,3 +361,17 @@ async def _recover(executor: Any) -> None:
     await executor.recovery.execute(
         JobContext(job_name="test", fired_at=datetime.now(UTC)), NoParams()
     )
+
+
+async def test_what_was_decided_is_still_known_after_a_reload(client: httpx.AsyncClient) -> None:
+    run_id, approval_id = await _start_guarded_run(client)
+    url = f"/v1/runs/{run_id}/decisions"
+    assert (await client.get(url)).json()["data"] == []
+    done = await client.post(f"/v1/runs/{run_id}/approvals/{approval_id}", json=APPROVE)
+    assert done.status_code == 200, done.text
+    await wait_for_status(client, run_id)
+    assert (await client.get(url)).json()["data"] == [
+        {"approval_id": approval_id, "decision": "approved", "approval_mode": "auto"}
+    ]
+    stranger = {"X-Uid": str(uuid4())}
+    assert (await client.get(url, headers=stranger)).status_code in (401, 403, 404)

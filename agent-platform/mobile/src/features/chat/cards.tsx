@@ -14,6 +14,7 @@ import type {
   TakeoverSettledData,
   Todo,
 } from "@atlas/chat-ui/src/lib/events";
+import { argFields, knownCall } from "@atlas/chat-ui/src/lib/approval-args";
 import { compactNumber, durationMs } from "@atlas/chat-ui/src/lib/format";
 import { ApiError } from "@atlas/web-core";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "@atlas/chat-ui/src/lib/labels";
@@ -332,7 +333,18 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
       );
     }
   }
-  return <Code>{JSON.stringify(args, null, 2)}</Code>;
+  const known = knownCall(a);
+  if (known && known.name !== name) return <ArgsView name={known.name} args={known.args} />;
+  return (
+    <View>
+      {argFields(a).map((f) => (
+        <View key={f.label}>
+          <Text style={s.label}>{f.label}</Text>
+          <Code>{f.text}</Code>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 function Code({ children, tint }: { children: string; tint?: string }) {

@@ -2,7 +2,7 @@
 
 import { errorText, Icon } from "@atlas/ui";
 import { Alert, Dropdown, Modal, Spin } from "antd";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useWorkspaceDir } from "@/api/workspace";
 import chat from "@atlas/chat-ui/src/chat/chat.module.css";
@@ -92,12 +92,24 @@ export function DirPicker({ value, onChange }: { value: string; onChange: (dir: 
   );
 }
 
-function DirBrowser({
+export function DirBrowser({
   start,
+  title = "选择工作目录",
+  okText = "使用这个目录",
+  hint,
+  refuse,
+  busy,
+  blocked,
   onCancel,
   onPick,
 }: {
   start: string;
+  title?: string;
+  okText?: string;
+  hint?: (dir: string) => ReactNode;
+  refuse?: (dir: string) => boolean;
+  busy?: boolean;
+  blocked?: ReactNode;
   onCancel: () => void;
   onPick: (dir: string) => void;
 }) {
@@ -108,13 +120,15 @@ function DirBrowser({
   return (
     <Modal
       open
-      title="选择工作目录"
-      okText="使用这个目录"
+      title={title}
+      okText={okText}
       cancelText="取消"
-      okButtonProps={{ disabled: !dir }}
+      confirmLoading={busy}
+      okButtonProps={{ disabled: !!blocked || (refuse ? refuse(dir) : !dir) }}
       onCancel={onCancel}
       onOk={() => onPick(dir)}
     >
+      {blocked}
       <nav className={styles.pickCrumbs} aria-label="位置">
         <button type="button" onClick={() => setDir("")}>
           我的工作空间
@@ -147,7 +161,9 @@ function DirBrowser({
         )}
       </div>
       <div className={styles.hint} style={{ marginTop: 10 }}>
-        {dir ? (
+        {hint ? (
+          hint(dir)
+        ) : dir ? (
           <span>
             用 <code>{dir}</code> 作为工作目录
           </span>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+from collections.abc import Collection, Mapping
 from uuid import UUID
 
 import httpx
@@ -9,6 +10,8 @@ from atlas_ucclient import AuthzSnapshot, Fault, Snapshots, UserCenterClient, Us
 from ..errors import Forbidden, Unauthorized, Unavailable
 
 __all__ = ["UserCenterGateway"]
+
+logger = logging.getLogger(__name__)
 
 
 def _error(fault: UserCenterFault) -> Exception:
@@ -37,6 +40,15 @@ class UserCenterGateway:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    async def names(self, uids: Collection[str], identity: Mapping[str, str]) -> dict[str, str]:
+        client = self._client.acting({**identity, "X-Caller-App": self._app_code})
+        try:
+            found = await client.users(uids)
+        except (Forbidden, Unauthorized, Unavailable) as exc:
+            logger.warning("取不到用户的名字，页面先不显示：%s", exc)
+            return {}
+        return {uid: u["name"] or u["account"] for uid, u in found.items()}
 
     async def authz(
         self, auth_uid: str, tenant: UUID, identity: Mapping[str, str]

@@ -202,9 +202,13 @@ def _parse_verdict(text: str) -> JudgeVerdict:
     )
 
 
+def blocked_reason(verdict: JudgeVerdict) -> str:
+    return verdict.reason.strip().rstrip("。.") or "判断器认为这个操作有风险"
+
+
 def blocked_result(verdict: JudgeVerdict) -> str:
-    rule = verdict.rule or "未注明"
-    reason = verdict.reason or "判断器认为这个操作有风险"
+    rule = verdict.rule.strip().rstrip("。.") or "未注明"
+    reason = blocked_reason(verdict)
     return (
         f"自动模式拦下了这个操作，没有执行。规则：{rule}。理由：{reason}。"
         "不要换工具或换写法去达成同一个结果。有明显更安全、且在用户要求范围内的做法就继续；"

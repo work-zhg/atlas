@@ -33,6 +33,8 @@ import {
   type GwTool,
   type GwTryOut,
   type GwVisibility,
+  useGwGrantActions,
+  useGwGrants,
   useGwMyKey,
   useGwService,
   useGwServiceActions,
@@ -91,7 +93,13 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
       title: `停用「${d.display_name}」`,
       okText: "停用",
       okButtonProps: { danger: true },
-      content: "停用后所有人和智能体都调不了它，配置智能体时也选不到。授权和工具保留，重新启用后恢复。",
+      width: 520,
+      content: (
+        <>
+          <p>停用后所有人和智能体都调不了它，配置智能体时也选不到。授权和工具保留，重新启用后恢复。</p>
+          <UsedBy name={d.name} />
+        </>
+      ),
       onOk: () =>
         actions.setEnabled.mutateAsync(false).then(
           () => message.success("已停用"),
@@ -161,6 +169,25 @@ export function ServiceDetail({ name, me }: { name: string; me: GwMe }) {
   );
 }
 
+function UsedBy({ name, tool }: { name: string; tool?: string }) {
+  const q = useMcpServer(name);
+  if (q.isPending) return <span className={styles.muted}>正在查哪些智能体在用…</span>;
+  if (q.error) return <Alert type="warning" showIcon message={errorText(q.error, "暂时查不到哪些智能体在用：")} />;
+  const refs = (q.data.referenced_by ?? []) as unknown as { agent_id: string; agent_name: string; tools: string[] }[];
+  const names = [
+    ...new Map(refs.filter((r) => !tool || r.tools.includes(tool)).map((r) => [r.agent_id, r.agent_name])).values(),
+  ];
+  if (!names.length) return <span className={styles.muted}>现在没有智能体在用它。</span>;
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      message={`${names.length} 个智能体在用，停用后它们用不了${tool ? "这个工具" : "这个服务"}`}
+      description={names.slice(0, 10).join("、") + (names.length > 10 ? ` 等 ${names.length} 个` : "")}
+    />
+  );
+}
+
 const grpcMappingOf = (t: GwTool) => t.mapping as unknown as GwGrpcMapping;
 
 function mappingCell(s: GwServiceDetail, t: GwTool) {
@@ -222,7 +249,13 @@ function ToolsTab({ service: s, me }: { service: GwServiceDetail; me: GwMe }) {
       title: `停用工具 ${t.name}`,
       okText: "停用",
       okButtonProps: { danger: true },
-      content: "停用后所有人和智能体都用不了这个工具；授权保留，重新启用后恢复。",
+      width: 520,
+      content: (
+        <>
+          <p>停用后所有人和智能体都用不了这个工具；授权保留，重新启用后恢复。</p>
+          <UsedBy name={s.name} tool={t.name} />
+        </>
+      ),
       onOk: () =>
         tools.setEnabled.mutateAsync({ tool: t.name, on: false }).then(
           () => message.success(`已停用 ${s.name} · ${t.name}`),
@@ -605,12 +638,31 @@ function sampleArgs(schema: Record<string, unknown>): Record<string, unknown> {
 
 function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDetail; tool: GwTool; me: GwMe; onClose: () => void }) {
   const actions = useGwToolActions(s.name);
+  const grants = useGwGrantActions(s.name);
+  const grantsQ = useGwGrants(s.name, s.can_assign);
+  const [granted, setGranted] = useState(false);
   const myQ = useGwMyKey();
   const [picked, setPicked] = useState<GwKeyRef>();
   const own = myQ.data?.status === "active" ? myQ.data : undefined;
   const [args, setArgs] = useState(json(sampleArgs(t.input_schema)));
   const [out, setOut] = useState<GwTryOut | { parse: ReactNode }>();
   const chosen = me.can_manage ? picked?.id : own?.id;
+  const refused = !!out && !("parse" in out) && out.error?.data?.reason === "forbidden";
+
+  const grantAndRun = () => {
+    if (!chosen || !grantsQ.data) return;
+    const had = grantsQ.data.keys.find((x) => x.key.id === chosen)?.tools ?? [];
+    grants.set.mutate(
+      { key_id: chosen, scope: "tools", tools: [...new Set([...had, t.name])] },
+      {
+        onSuccess: () => {
+          setGranted(true);
+          run();
+        },
+        onError: (e) => setOut({ parse: errorText(e, "没有授权成功：") }),
+      },
+    );
+  };
 
   const run = () => {
     let parsed: Record<string, unknown>;
@@ -658,7 +710,32 @@ function TryModal({ service: s, tool: t, me, onClose }: { service: GwServiceDeta
         <Input.TextArea rows={6} value={args} onChange={(e) => setArgs(e.target.value)} style={{ fontFamily: "var(--mono)" }} />
       </FormField>
       {out && "parse" in out && <Alert type="error" showIcon message={out.parse} />}
-      {out && !("parse" in out) && (
+      {refused && s.can_assign && (
+        <Alert
+          type="warning"
+          showIcon
+          message={granted ? "已经授权，还在生效" : "这把 Key 还没有被授权使用这个工具"}
+          description={
+            granted
+              ? "授权最长 30 秒生效，稍等再点「调用」。"
+              : "你能给这个服务授权，可以直接授给这把 Key。之后用它在别的地方也能调用这个工具；要收回在「谁能用」里操作。"
+          }
+          action={
+            !granted && (
+              <Button
+                size="small"
+                type="primary"
+                disabled={!grantsQ.data}
+                loading={grants.set.isPending || actions.call.isPending}
+                onClick={grantAndRun}
+              >
+                授权并重试
+              </Button>
+            )
+          }
+        />
+      )}
+      {out && !("parse" in out) && !(refused && s.can_assign) && (
         <>
           <div className={styles.secTitle}>
             {out.error ? (out.error.data?.forwarded ? "服务返回了错误" : "没有调到服务") : "调用结果"}

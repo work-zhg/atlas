@@ -21,7 +21,7 @@ from ..credentials.store.service import CredentialService
 from ..credentials.store.values import CredentialOwner
 from ..db.models import Agent, AgentVersion, AppUser
 from ..db.session import fetch_one
-from ..domain.cli_adapters import UnknownCli, cli_adapter
+from ..domain.cli_adapters import CliImageMissing, UnknownCli, cli_adapter
 from ..errors import (
     BadCursor,
     DraftConflict,
@@ -301,6 +301,7 @@ class AgentService:
         user_id: UUID,
         principal: Principal | None = None,
         note: str = "",
+        in_place: bool = False,
     ) -> AgentDetailOut:
         agent, current = await self._require(agent_id)
         renamed = payload.name is not None and payload.name != agent.name
@@ -321,7 +322,8 @@ class AgentService:
                 payload.spec, previous, ReferenceTarget.saving(agent, principal)
             )
             self._validate(spec, slug=agent.slug, name=agent.name)
-            version = await self._repo.add_version(
+            keep = self._repo.rewrite_version if in_place else self._repo.add_version
+            version = await keep(
                 agent=agent, spec=spec.model_dump(mode="json"), created_by=user_id, note=note
             )
         else:
@@ -408,13 +410,19 @@ class AgentService:
         rev: int | None = None,
     ) -> AgentDetailOut:
         agent = await self._at_rev(agent_id, rev)
-        if agent.draft_spec is not None:
+        _, current = await self._require(agent_id)
+        first = agent.status == "draft" and current.version == 1
+        spec = AgentSpecIn.model_validate(agent.draft_spec or current.spec)
+        ready = self._with_cli_defaults(spec)
+        _check_cli_image(ready)
+        if agent.draft_spec is not None or ready != spec:
             await self.update(
                 agent_id,
-                AgentUpdate(spec=AgentSpecIn.model_validate(agent.draft_spec)),
+                AgentUpdate(spec=ready),
                 user_id=user_id,
                 principal=principal,
                 note=note,
+                in_place=first,
             )
             await self._repo.save_draft(agent, None, by=user_id)
         if agent.status == "draft":
@@ -427,6 +435,7 @@ class AgentService:
             return current.agent_version_uuid
         previous = AgentSpecIn.model_validate(current.spec)
         spec = self._with_cli_defaults(AgentSpecIn.model_validate(agent.draft_spec))
+        _check_cli_image(spec)
         if self._settings is not None:
             spec = await ReferenceGuard(self._settings, self._redis).pin(spec, previous=previous)
         self._validate(spec, slug=agent.slug, name=agent.name)
@@ -536,6 +545,12 @@ def _check_device_subject(spec: AgentSpecIn, auth_subject: str) -> None:
         raise InvalidSpec(
             "本机 CLI 智能体只能以人为权限：在使用者自己的电脑上跑，只能用使用者本人的权限"
         )
+
+
+def _check_cli_image(spec: AgentSpecIn) -> None:
+    cli = spec.cli
+    if spec.kind == "cli" and cli is not None and cli.placement == "pod" and not cli.image:
+        raise InvalidSpec(str(CliImageMissing()))
 
 
 def _check_placement_kept(spec: AgentSpecIn, previous: AgentSpecIn) -> None:

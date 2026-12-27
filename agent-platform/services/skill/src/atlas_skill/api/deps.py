@@ -16,6 +16,7 @@ from ..store.objects import SkillStorage, StorageNotConfigured, make_storage
 from ..versions.service import SkillService
 
 __all__ = [
+    "AccessDep",
     "MarketServiceDep",
     "PrincipalDep",
     "SessionDep",
@@ -64,9 +65,10 @@ def get_access(request: Request) -> AccessControl:
     return request.app.state.access
 
 
-async def verified_tenant(
-    request: Request, access: Annotated[AccessControl, Depends(get_access)]
-) -> UUID:
+AccessDep = Annotated[AccessControl, Depends(get_access)]
+
+
+async def verified_tenant(request: Request, access: AccessDep) -> UUID:
     tenant = parse_tenant(request.headers.get("x-tenant-id"))
     if tenant is None:
         raise Unauthorized("缺少租户（X-Tenant-Id）")

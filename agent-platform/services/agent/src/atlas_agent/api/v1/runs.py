@@ -14,6 +14,8 @@ from ...schemas.run import (
     PendingApprovalList,
     RunOut,
     RunTraceOut,
+    SettledApproval,
+    SettledApprovalList,
 )
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -75,6 +77,27 @@ async def list_pending_approvals(
                 created_at=r.created_at,
             )
             for r in rows
+        ]
+    )
+
+
+@router.get("/{run_id}/decisions", response_model=SettledApprovalList)
+async def list_decisions(
+    run_id: UUID, session: SessionDep, principal: PrincipalDep, approvals: ApprovalServiceDep
+) -> SettledApprovalList:
+    """该 run 上已经有结果的确认项：批准、拒绝还是过期，计划还有批准时选的执行模式。
+
+    刷新页面以后，确认卡片靠它写明当时选了什么。
+    """
+    await ensure_run_owner(session, run_id, principal)
+    return SettledApprovalList(
+        data=[
+            SettledApproval(
+                approval_id=r.approval_uuid,
+                decision=r.status,  # type: ignore[arg-type]
+                approval_mode=(r.outcome or {}).get("mode"),
+            )
+            for r in await approvals.settled(run_id)
         ]
     )
 

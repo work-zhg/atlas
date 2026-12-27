@@ -286,8 +286,9 @@ class Workspace:
             if replace_all
             else content.replace(old_string, new_string, 1)
         )
-        store.put(fp, updated.encode("utf-8"))
-        return EditResult(path=path, occurrences=count if replace_all else 1)
+        body = updated.encode("utf-8")
+        store.put(fp, body)
+        return EditResult(path=path, occurrences=count if replace_all else 1, size_bytes=len(body))
 
     def delete(self, path: str, *, recursive: bool = False) -> DeleteResult:
         try:
