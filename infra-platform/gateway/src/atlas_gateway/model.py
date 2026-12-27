@@ -153,7 +153,7 @@ class Settings:
     #: 内部 Ingress 的固定地址（IP:端口）——网关唯一的上游
     internal_ingress: str
     internal_suffix: str = "internal.techstz.com"
-    root_redirect: str = "/atlas-ui"
+    root_ui: str = "atlas-ui"
     cert_dir: str = "/etc/letsencrypt/live"
     acme_root: str = "/var/www/acme"
     log_dir: str = "/var/log/atlas-gateway"
@@ -198,7 +198,7 @@ class RouteTable:
         scalar = {
             "internal_ingress",
             "internal_suffix",
-            "root_redirect",
+            "root_ui",
             "cert_dir",
             "acme_root",
             "log_dir",

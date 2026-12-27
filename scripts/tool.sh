@@ -36,7 +36,14 @@ case "${1:-}" in
       darwin-arm64) sha=99a913b606194867b43086404412c1afe079547fee72ecfb6af7e7b0dd54b0c6 name=aarch64-apple-darwin ;;
     esac
     url="https://github.com/astral-sh/uv/releases/download/${version}/uv-${name}.tar.gz" inside="uv-${name}/uv" ;;
-  *) echo "用法：scripts/tool.sh helm | trivy | cosign | uv" >&2; exit 1 ;;
+  gitleaks)
+    version=8.30.1
+    case $platform in
+      linux-amd64) sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb name=linux_x64 ;;
+      darwin-arm64) sha=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 name=darwin_arm64 ;;
+    esac
+    url="https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_${name}.tar.gz" inside=gitleaks ;;
+  *) echo "用法：scripts/tool.sh helm | trivy | cosign | uv | gitleaks" >&2; exit 1 ;;
 esac
 
 check() {

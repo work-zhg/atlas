@@ -112,9 +112,14 @@ def test_unregistered_is_404(gw: Gateway, path: str) -> None:
     assert_error(gw.get(path), 404, "NOT_FOUND")
 
 
-def test_root_redirect_and_bare_ui_root(gw: Gateway) -> None:
-    r = gw.get("/")
-    assert (r.status, r.header("location")) == (302, "/atlas-ui")
+def test_root_is_the_website(gw: Gateway) -> None:
+    r = gw.get("/?from=ad")
+    assert r.status == 200 and r.json()["uri"] == "/?from=ad"
+    assert r.json()["host"] == "atlas-ui.internal.techstz.com"
+    assert_error(gw.get("/index.html"), 404, "NOT_FOUND")
+
+
+def test_bare_ui_root(gw: Gateway) -> None:
     r = gw.get("/atlas-ui?x=1")
     assert r.status == 200 and r.json()["uri"] == "/atlas-ui?x=1"
     assert r.json()["host"] == "atlas-ui.internal.techstz.com"

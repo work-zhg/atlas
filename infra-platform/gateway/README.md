@@ -19,6 +19,7 @@ Debian 13 的 apt 拒收。
 |---|---|---|
 | `/atlas/v1/threads` | `atlas.internal.techstz.com` | `/v1/threads`（后端去掉 `/<名>`） |
 | `/atlas-ui/threads` | `atlas-ui.internal.techstz.com` | `/atlas-ui/threads`（前端原样，basePath = `/<名>-ui`） |
+| `/`（官网） | `atlas-ui.internal.techstz.com`（`root_ui`） | `/` |
 
 网关只连一个上游：集群里内部 Ingress 的固定 ClusterIP（`GATEWAY_INTERNAL_INGRESS`）。
 

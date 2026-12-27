@@ -71,6 +71,7 @@ make types                     # 类型检查，不许有错误
 make api-types                 # 改了接口以后重新生成前端用的类型，和代码一起提交
 make config                    # 改了 Settings 以后重新生成 config/*.example.yaml
 make check                     # 上面这些检查加测试，合并前跑一遍
+make images                    # 发布：本机检查 main 上最新的提交，过了才让 GitHub 构建镜像
 make itest-cases               # 改了集成测试用例以后重新生成 cases.html，和用例一起提交
 make c4                        # 改了表、类、文件名：C4 图要和代码一致
 make migrations-check          # 改了表：从空库迁移一遍，和模型比（要先 make up）

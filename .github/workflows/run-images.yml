@@ -1,0 +1,23 @@
+# 开始构建镜像：scripts/release_images.py 在本机检查都过了以后，把 build-images 这个标签推到检查过的提交上。
+#
+# ★ 镜像不直接在标签上构建：部署命令只认在 main 上签过名的（scripts/release.py 的 SIGNER）。所以这里只负责启动，
+#   检查过的是哪个提交一起传过去，main 上已经不是它就不构建。
+name: Run images
+
+on:
+  push:
+    tags: [build-images]
+
+permissions: {}
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {actions: write}
+    steps:
+      - name: Start building on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh workflow run images.yml --repo "$REPOSITORY" --ref main -f "commit=$GITHUB_SHA"
