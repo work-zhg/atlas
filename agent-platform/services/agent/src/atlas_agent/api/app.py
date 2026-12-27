@@ -44,6 +44,7 @@ from ..services.service_models import follow_changes as follow_service_models
 from ..services.tenant_settings import TenantSettings
 from ..settings import get_settings
 from ..stream.gate import StreamGate
+from ..stream.relay import EventRelay
 from ..telemetry import setup_telemetry, shutdown_telemetry
 from .errors import install_errors
 from .internal import router as internal_router
@@ -92,14 +93,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     follow_service_models(notices)
     notices.start()
     jobs: JobScheduler = app.state.jobs
+    bots: BotConversationsJob | None = None
     register_jobs(jobs, executor, settings)
     if executes and settings.message_url:
         conversations = BotConversations(
             get_sessionmaker(), settings, app.state.uc, executor, memory
         )
-        jobs.register(
-            BotConversationsJob(get_sessionmaker(), conversations), scope="instance", every=1.0
-        )
+        streams = get_redis_component().event_streams
+        bots = BotConversationsJob(get_sessionmaker(), conversations, EventRelay(streams))
+        jobs.register(bots, scope="instance", every=1.0)
         jobs.register(BotInboxCleanupJob(get_sessionmaker()), scope="instance", every=3600.0)
         jobs.register(
             RemindersJob(
@@ -152,6 +154,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await live_params.stop()
         await executor.shutdown()
         await jobs.stop()
+        if bots is not None:
+            await bots.stop()
         for task in background:
             task.cancel()
         for task in background:

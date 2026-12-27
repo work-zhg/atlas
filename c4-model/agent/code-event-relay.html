@@ -52,6 +52,10 @@
         ],
         [
           "+",
+          "tip(thread) · wait_after(thread, entry_id, block_ms)"
+        ],
+        [
+          "+",
           "acquire_thread_lock(thread_id, *, owner, ttl_s) -> bool · renew_thread_locks(owners, *, ttl_s) · release_thread_lock(thread, run)"
         ],
         [
@@ -372,6 +376,12 @@
       "entry": "EventRelay.tail_thread(thread, after_seq)",
       "callers": "会话管理（ThreadStream，归档段读完之后）",
       "description": "从会话序号之后持续产出，空闲时产出心跳；不因终态事件结束"
+    },
+    {
+      "name": "等新事件",
+      "entry": "EventRelay.wait_after(thread, entry_id)",
+      "callers": "机器人（RunNews）",
+      "description": "从 tip 记下的位置往后等一批，没有就等到时间为止"
     },
     {
       "name": "观看名额",

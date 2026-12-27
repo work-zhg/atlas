@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import takewhile
 from uuid import UUID
@@ -39,9 +40,10 @@ from .client import (
     message_client,
 )
 from .live import LiveText
+from .news import Expected
 from .questions import parse_answer, question_text
 
-__all__ = ["SOURCE_APP", "BotConversations"]
+__all__ = ["SOURCE_APP", "Again", "BotConversations"]
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,12 @@ _MAX_ATTEMPTS = 5
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
 
 
+@dataclass(frozen=True)
+class Again:
+    after_s: float
+    expected: Expected | None = None
+
+
 class BotConversations:
     def __init__(
         self,
@@ -75,7 +83,7 @@ class BotConversations:
         self._executor = executor
         self._memory = memory
 
-    async def step(self, conversation_uuid: UUID) -> float | None:
+    async def step(self, conversation_uuid: UUID) -> Again | None:
         async with self._sessions() as session:
             c = await fetch_one(
                 session, BotConversation, BotConversation.conversation_uuid == conversation_uuid
@@ -94,7 +102,7 @@ class BotConversations:
                 again = None
             c.attempts = 0
             await session.commit()
-            return again
+            return None if again is None else Again(again, step.expected)
 
     async def failed(self, conversation_uuid: UUID) -> float:
         async with self._sessions() as session:
@@ -125,7 +133,10 @@ class _Step:
         self._session = session
         self._c = c
         self._client = client
-        self._live = LiveText(shared_redis(), EventRelay(shared_events_redis()))
+        self._relay = EventRelay(shared_events_redis())
+        self._live = LiveText(shared_redis(), self._relay)
+        self._text_in_s = 0.0
+        self.expected: Expected | None = None
 
     async def go(self) -> float | None:
         c = self._c
@@ -139,7 +150,7 @@ class _Step:
             return None
         inbox = await self._inbox()
         if c.run_uuid is not None:
-            return await self._progress(c.run_uuid, inbox)
+            return await self._follow(c.run_uuid, inbox)
         if c.batch_uuid is not None:
             batch = [m for m in inbox if m.batch_uuid == c.batch_uuid]
             return await self._open(agent, batch)
@@ -273,6 +284,15 @@ class _Step:
         c = self._c
         c.thread_uuid = c.last_run_uuid = c.uid = c.last_at = None
 
+    async def _follow(self, run_uuid: UUID, inbox: Sequence[BotInbox]) -> float | None:
+        c = self._c
+        since = await self._relay.tip(c.thread_uuid) if c.thread_uuid is not None else None
+        again = await self._progress(run_uuid, inbox)
+        if since is not None and c.thread_uuid is not None and c.run_uuid is not None:
+            text_in_s = None if (c.live or {}).get("off") else self._text_in_s
+            self.expected = Expected(c.thread_uuid, run_uuid, since, text_in_s)
+        return again
+
     async def _progress(self, run_uuid: UUID, inbox: Sequence[BotInbox]) -> float | None:
         c = self._c
         run = await fetch_one(self._session, Run, Run.run_uuid == run_uuid)
@@ -343,11 +363,13 @@ class _Step:
         try:
             wait_s = await self._client.write_live(c.chat_uuid, key, text)
         except MessageUnavailable:
+            self._text_in_s = _LIVE_IDLE_S
             return _LIVE_IDLE_S
         if wait_s is None:
             c.live = {**live, "key": key, "off": True}
             return None
         c.live = {"n": live["n"], "key": key, "sent": len(text)}
+        self._text_in_s = wait_s
         return wait_s
 
     def _live_key(self) -> str | None:

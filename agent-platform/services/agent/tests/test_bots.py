@@ -18,7 +18,9 @@ from atlas_agent.bots.questions import parse_answer, question_text
 from atlas_agent.db.models import AgentBot, BotConversation, BotInbox, Run, Thread
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
+from atlas_agent.redisx import get_redis_component
 from atlas_agent.settings import get_settings
+from atlas_agent.stream.relay import EventRelay
 from atlas_base import utcnow
 from atlas_engine.contracts.tool_names import ASK_USER_QUESTION
 from atlas_jobs import NoParams
@@ -117,7 +119,9 @@ class World:
         self.conversations = BotConversations(
             get_sessionmaker(), settings, self.app.state.uc, self.app.state.executor, None
         )
-        self.job = BotConversationsJob(get_sessionmaker(), self.conversations)
+        self.job = BotConversationsJob(
+            get_sessionmaker(), self.conversations, EventRelay(get_redis_component().event_streams)
+        )
         self.http = httpx.AsyncClient(
             transport=ASGITransport(app=self.app), base_url="http://test", headers=AS_USER
         )
@@ -218,6 +222,7 @@ async def make(fake: FakeMessage) -> AsyncIterator[Callable[..., World]]:
 
     yield build
     for w in worlds:
+        await w.job.stop()
         await w.app.state.executor.shutdown()
         await w.http.aclose()
 
@@ -442,6 +447,52 @@ async def test_answer_is_written_into_a_card(make: Callable[..., World]) -> None
     [(key, _)] = w.message.live.items()
     assert w.message.closed == {key: "三天内到账。"}
     assert not any("正在处理" in t for t in w.message.texts)
+
+
+async def test_news_moves_it_on_without_waiting_for_the_next_look(
+    make: Callable[..., World],
+) -> None:
+    gate = asyncio.Event()
+
+    class Slow(TurnModel):
+        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+            await gate.wait()
+            yield ChatGenerationChunk(message=AIMessageChunk(content="三天"))
+            await asyncio.sleep(0.6)
+            yield ChatGenerationChunk(message=AIMessageChunk(content="内到账。"))
+
+    w = await make().setup()
+    w.message.streams = True
+    w.model = Slow(scripts=[])
+    await w.hear("多久到账")
+    await w.tick()
+    [written] = w.message.live.values()
+    assert written == [""]
+    gate.set()
+    async with asyncio.timeout(3):
+        while not w.message.closed:
+            await asyncio.sleep(0.02)
+    assert written[:2] == ["", "三天"]
+    assert list(w.message.closed.values()) == ["三天内到账。"]
+
+
+async def test_the_end_is_told_at_once_without_a_card(make: Callable[..., World]) -> None:
+    gate = asyncio.Event()
+
+    class Slow(TurnModel):
+        async def _astream(self, *_: Any, **__: Any) -> AsyncIterator[Any]:
+            await gate.wait()
+            yield ChatGenerationChunk(message=AIMessageChunk(content="三天内到账。"))
+
+    w = await make().setup()
+    w.model = Slow(scripts=[])
+    await w.hear("多久到账")
+    await w.tick()
+    gate.set()
+    async with asyncio.timeout(3):
+        while not w.message.texts:
+            await asyncio.sleep(0.02)
+    assert w.message.texts == ["三天内到账。"]
 
 
 async def test_stopping_keeps_what_was_written(make: Callable[..., World]) -> None:

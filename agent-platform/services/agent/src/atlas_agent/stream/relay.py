@@ -209,6 +209,27 @@ class ThreadEventStream:
             if len(page) < _REPLAY_PAGE:
                 return entry_id, out
 
+    async def tip(self, thread_id: UUID) -> str:
+        latest = await self._redis.xrevrange(
+            thread_stream_key(thread_id), max="+", min="-", count=1
+        )
+        return latest[0][0] if latest else "0-0"
+
+    async def wait_after(
+        self, thread_id: UUID, entry_id: str, *, block_ms: int
+    ) -> tuple[str, list[TraceEvent]]:
+        out: list[TraceEvent] = []
+        resp = await self._redis.xread(
+            {thread_stream_key(thread_id): entry_id}, block=block_ms, count=100
+        )
+        for _key, entries in resp or ():
+            for at, fields in entries:
+                entry_id = at
+                event = StreamEntry.parse(fields, thread_id, at)
+                if event is not None:
+                    out.append(event)
+        return entry_id, out
+
     async def scan_run(self, thread_id: UUID, run_id: UUID, *, after_seq: int) -> list[TraceEvent]:
         out: list[TraceEvent] = []
         for entry_id, fields in await self._redis.xrange(thread_stream_key(thread_id)):
@@ -332,6 +353,14 @@ class EventRelay:
         self, thread_id: UUID, entry_id: str | None
     ) -> tuple[str | None, list[TraceEvent]]:
         return await self._stream.since(thread_id, entry_id)
+
+    async def tip(self, thread_id: UUID) -> str:
+        return await self._stream.tip(thread_id)
+
+    async def wait_after(
+        self, thread_id: UUID, entry_id: str, *, block_ms: int
+    ) -> tuple[str, list[TraceEvent]]:
+        return await self._stream.wait_after(thread_id, entry_id, block_ms=block_ms)
 
     async def run_events_after(
         self, thread_id: UUID, run_id: UUID, *, after_seq: int
