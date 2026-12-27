@@ -358,14 +358,16 @@ async def test_release_several_spaces_at_once(app: Any, oss: Any, fake_user_cent
                     f"/v1/app-workspaces/{space}/files", params={"path": "a.md"}, content=b"x"
                 )
                 assert put.status_code == 201, put.text
-        tf.headers["X-Tenant-Id"] = TEST_TENANT
-        assert (await tf.delete(f"/v1/app-workspaces/{mine[0]}")).status_code == 204
+        tenant = {"X-Tenant-Id": TEST_TENANT}
+        released = await tf.delete(f"/v1/app-workspaces/{mine[0]}", headers=tenant)
+        assert released.status_code == 204
+        release = "/v1/app-workspaces/release"
         ids = {"space_uuids": [*mine, foreign, str(uuid4())]}
-        assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
-        assert (await tf.post("/v1/app-workspaces/release", json=ids)).status_code == 204
+        for _ in range(2):
+            assert (await tf.post(release, json=ids, headers=tenant)).status_code == 204
         for space in mine:
             assert "Contents" not in oss.list_objects_v2(Bucket=BUCKET, Prefix=f"teamflow/{space}/")
             assert (await tf.get(f"/v1/app-workspaces/{space}/files")).status_code == 410
         assert (await bench.get(f"/v1/app-workspaces/{foreign}/files")).status_code == 200
         many = {"space_uuids": [str(uuid4()) for _ in range(51)]}
-        assert (await tf.post("/v1/app-workspaces/release", json=many)).status_code == 422
+        assert (await tf.post(release, json=many, headers=tenant)).status_code == 422
