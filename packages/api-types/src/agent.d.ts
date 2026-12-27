@@ -2362,6 +2362,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/runs/{run_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 该 run 上已经有结果的确认项：批准、拒绝还是过期，计划还有批准时选的执行模式。
+         *
+         *     刷新页面以后，确认卡片靠它写明当时选了什么。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    run_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettledApprovalList"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runs/{run_id}/approvals/{approval_id}": {
         parameters: {
             query?: never;
@@ -8061,6 +8103,16 @@ export interface components {
             expected_version: number;
             note?: string;
         };
+        SettledApproval: {
+            /** Format: uuid */
+            approval_id: string;
+            /** @enum {string} */
+            decision: "approved" | "rejected" | "expired";
+            approval_mode: ("plan" | "manual" | "auto") | null;
+        };
+        SettledApprovalList: {
+            data: components["schemas"]["SettledApproval"][];
+        };
         SetupItemOut: {
             code: string;
             name: string;
@@ -8434,6 +8486,8 @@ export interface components {
             agent_slug: string;
             agent_name: string;
             agent_avatar_key: string;
+            /** @enum {string} */
+            agent_status: "draft" | "enabled" | "archived";
             title: string;
             /** @enum {string} */
             title_source: "pending" | "generated" | "fallback" | "manual";
@@ -8856,6 +8910,8 @@ export type SandboxSpecInInput = components['schemas']['SandboxSpecInInput'];
 export type ServiceModelIn = components['schemas']['ServiceModelIn'];
 export type ServiceModelOut = components['schemas']['ServiceModelOut'];
 export type SetIn = components['schemas']['SetIn'];
+export type SettledApproval = components['schemas']['SettledApproval'];
+export type SettledApprovalList = components['schemas']['SettledApprovalList'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
 export type SetupSkills = components['schemas']['SetupSkills'];

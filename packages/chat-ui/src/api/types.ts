@@ -19,6 +19,7 @@ export type {
   PreviewSessionOut,
   RunAccepted,
   RunOut as Run,
+  SettledApproval,
   ThreadCreate,
   ThreadOut as Thread,
   ToolInfo,

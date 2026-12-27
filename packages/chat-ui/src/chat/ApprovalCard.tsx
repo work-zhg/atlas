@@ -5,11 +5,13 @@ import { ApiError } from "@atlas/web-core";
 import { Alert, Button, Input, Tag } from "antd";
 import { useState } from "react";
 
-import { useApprovalStillPending, useDecideApproval } from "../api/runs";
+import { useApprovalStillPending, useDecideApproval, useSettledApproval } from "../api/runs";
 import { Markdown } from "../components/Markdown";
+import { argFields, knownCall } from "../lib/approval-args";
 import type { ApprovalMode } from "../lib/events";
 import { APPROVAL_MODE_LABEL } from "../lib/labels";
 import { useToolSteps } from "../api/tools";
+import type { SettledApproval } from "../api/types";
 import { toolLabel } from "../lib/steps";
 import type { PendingApproval } from "../lib/run-reducer";
 import styles from "./chat.module.css";
@@ -28,19 +30,27 @@ interface Decided {
   mode?: ExecutionMode;
 }
 
+function decidedOf(settled: SettledApproval | undefined): Decided | null {
+  if (!settled || settled.decision === "expired") return null;
+  const mode = settled.approval_mode;
+  return { decision: settled.decision, mode: mode && mode !== "plan" ? mode : undefined };
+}
+
 export function ApprovalCard({ approval, waiting }: Props) {
   const vocab = useToolSteps();
   const readOnly = useConversationReadOnly();
   const decide = useDecideApproval();
-  const [decided, setDecided] = useState<Decided | null>(null);
+  const [mine, setDecided] = useState<Decided | null>(null);
   const [feedback, setFeedback] = useState("");
   const stillPending = useApprovalStillPending(
-    waiting && !decided ? approval.runId : undefined,
+    waiting && !mine ? approval.runId : undefined,
     approval.approvalId,
   );
-  const pending = waiting && !decided && (stillPending.data === true || stillPending.isError);
+  const pending = waiting && !mine && (stillPending.data === true || stillPending.isError);
   const canDecide = pending && !readOnly;
-  const closedElsewhere = waiting && !decided && stillPending.isSuccess && !stillPending.data;
+  const closedElsewhere = waiting && !mine && stillPending.isSuccess && !stillPending.data;
+  const settled = useSettledApproval(approval.runId, approval.approvalId, !mine && (!waiting || closedElsewhere)).data;
+  const decided = mine ?? decidedOf(settled);
   const isPlan = approval.kind === "plan";
 
   const submit = (decision: Decision, mode?: ExecutionMode) => {
@@ -72,6 +82,7 @@ export function ApprovalCard({ approval, waiting }: Props) {
   } else if (decided) status = { color: "error", label: isPlan ? "已退回修改" : "已拒绝" };
   else if (canDecide) status = { color: "warning", label: "等待你确认" };
   else if (pending) status = { color: "warning", label: "等待处理" };
+  else if (settled?.decision === "expired") status = { color: "default", label: "没有处理，已过期" };
   else if (closedElsewhere) status = { color: "default", label: "已处理" };
   else if (!waiting) status = { color: "default", label: "已结束" };
   else status = { color: "default", label: "核对中…" };
@@ -220,5 +231,31 @@ function ArgsView({ name, args }: { name: string; args: unknown }) {
       );
     }
   }
-  return <pre className={styles.approvalCode}>{JSON.stringify(args, null, 2)}</pre>;
+  return <CliArgs args={a} />;
+}
+
+function CliArgs({ args }: { args: Record<string, unknown> }) {
+  const known = knownCall(args);
+  if (known?.name === "execute") {
+    const note = text(args, "description");
+    return (
+      <>
+        {note && <p className={styles.saText}>{note}</p>}
+        <pre className={styles.approvalCode}>{text(args, "command")}</pre>
+      </>
+    );
+  }
+  if (known) return <ArgsView name={known.name} args={known.args} />;
+  const fields = argFields(args);
+  if (fields.length === 0) return null;
+  return (
+    <dl className={styles.approvalFields}>
+      {fields.map((f) => (
+        <div key={f.label}>
+          <dt>{f.label}</dt>
+          <dd>{f.text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }

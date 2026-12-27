@@ -1,4 +1,5 @@
 export const SYSTEM_BUSY_TEXT = "系统忙不过来了，请稍后再试";
+export const OFFLINE_TEXT = "连不上服务器，请检查网络后重试";
 
 export class ApiError extends Error {
   readonly status: number;

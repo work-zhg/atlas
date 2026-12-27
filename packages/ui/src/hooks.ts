@@ -1,4 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+const PHONE = "(max-width: 760px)";
+
+function watchPhone(changed: () => void): () => void {
+  const media = window.matchMedia(PHONE);
+  media.addEventListener("change", changed);
+  return () => media.removeEventListener("change", changed);
+}
+
+export function usePhone(): boolean {
+  return useSyncExternalStore(
+    watchPhone,
+    () => window.matchMedia(PHONE).matches,
+    () => false,
+  );
+}
 
 export function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);

@@ -8,7 +8,7 @@ import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
-import { planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
+import { endedWithoutAnswer, planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode } from "../lib/events";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
 import {
@@ -51,6 +51,7 @@ interface Props {
   onReuse?: (text: string) => void;
   failureHint?: ReactNode;
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
+  slowStart?: boolean;
 }
 
 function startedRuns(entries: ConversationEntry[], showLive: boolean, liveRunId: string | undefined): Map<string, string> {
@@ -289,11 +290,13 @@ function AssistantTurnBody({
   blocks,
   traceEnabled,
   fallback,
+  onRetry,
 }: {
   message: Message;
   blocks: string[];
   traceEnabled: boolean;
   fallback?: RunState;
+  onRetry?: () => void;
 }) {
   const traceQ = useRunTrace(message.run_id ?? undefined, traceEnabled);
   const state = (traceEnabled ? traceQ.data : undefined) ?? fallback;
@@ -316,7 +319,27 @@ function AssistantTurnBody({
       {state.status === "cancelled" && (
         <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message="已取消" />
       )}
+      {blocks.length === 0 && endedWithoutAnswer(state) && <NoAnswer onRetry={onRetry} />}
     </>
+  );
+}
+
+function NoAnswer({ onRetry }: { onRetry?: () => void }) {
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginTop: "var(--s-3)" }}
+      message="这一轮做完了，但没有写出回答"
+      description="上面的步骤已经执行过。可以让它接着说，或者换一种问法。"
+      action={
+        onRetry && (
+          <Button size="small" onClick={onRetry}>
+            重试
+          </Button>
+        )
+      }
+    />
   );
 }
 
@@ -377,6 +400,7 @@ export function MessageStream({
   onReuse,
   failureHint,
   renderUserMessage,
+  slowStart = false,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -400,6 +424,11 @@ export function MessageStream({
   }, []);
 
   const { entries, showLive } = planConversation(messages, live, liveRunId);
+  const preparing =
+    slowStart &&
+    live?.status === "running" &&
+    !entries.some((e) => e.kind === "assistant") &&
+    !live.timeline.some((t) => t.kind !== "mode" && t.kind !== "notice");
   const runOfUser = renderUserMessage ? startedRuns(entries, showLive, liveRunId) : undefined;
 
   return (
@@ -444,6 +473,7 @@ export function MessageStream({
               blocks={e.blocks}
               traceEnabled={e.traceEnabled}
               fallback={e.useLiveFallback ? live : undefined}
+              onRetry={e.canRegenerate ? onRetry : undefined}
             />
             <MessageActions
               threadId={threadId}
@@ -492,6 +522,16 @@ export function MessageStream({
               !live.thinking.some((b) => b.active) && <span className={styles.cursor} aria-hidden="true" />
             ))}
 
+          {preparing && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginTop: "var(--s-3)" }}
+              message="第一轮要准备运行环境，通常要一到两分钟"
+              description="正在启动命令行工具、读取项目说明。可以先离开，做完会保留在这个对话里；后面几轮会快很多。"
+            />
+          )}
+
           {live.status === "suspended" && live.pendingApprovals.length === 0 && (
             <Alert
               type="info"
@@ -522,6 +562,8 @@ export function MessageStream({
               }
             />
           )}
+
+          {endedWithoutAnswer(live) && <NoAnswer onRetry={onRetry} />}
 
           {live.status === "cancelled" && (
             <Alert type="info" showIcon style={{ marginTop: "var(--s-3)" }} message="已取消" />

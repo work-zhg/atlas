@@ -1,0 +1,29 @@
+.button {
+  display: none;
+}
+
+.mask {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: rgba(16, 24, 40, 0.35);
+}
+
+@media (max-width: 760px) {
+  .button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--fg-2);
+    cursor: pointer;
+  }
+
+  .button:hover {
+    background: var(--bg-2);
+  }
+}

@@ -169,6 +169,12 @@ export function itemKey(item: TimelineItem): string {
   }
 }
 
+export function endedWithoutAnswer(state: RunState): boolean {
+  if (state.status !== "succeeded") return false;
+  if (state.text.trim() || state.blocks.some((b) => b.trim())) return false;
+  return !state.toolCalls.some((c) => chartOf(c));
+}
+
 export function waitingSince(live: RunState): number | undefined {
   if (live.status !== "running" || live.waitingSinceMs === undefined) return undefined;
   if (live.thinking.some((b) => b.active)) return undefined;

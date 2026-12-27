@@ -1297,6 +1297,30 @@ button.thinkingHead:hover {
   overflow-y: auto;
 }
 
+.approvalFields {
+  margin: var(--s-2) 0 0;
+  font-size: 12.5px;
+}
+
+.approvalFields > div {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.approvalFields dt {
+  flex: none;
+  min-width: 44px;
+  color: var(--fg-3);
+}
+
+.approvalFields dd {
+  margin: 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .approvalBefore {
   background: var(--danger-soft);
 }
@@ -1524,4 +1548,23 @@ button.thinkingHead:hover {
   font-size: 12.5px;
   color: var(--warning);
   background: var(--warning-soft);
+}
+
+@media (max-width: 760px) {
+  .paneHead {
+    padding: 0 var(--s-4);
+  }
+
+  .msg,
+  .compaction {
+    padding: 0 var(--s-4);
+  }
+
+  .composer {
+    padding: var(--s-2) var(--s-3) var(--s-3);
+  }
+
+  .composerBar {
+    flex-wrap: wrap;
+  }
 }

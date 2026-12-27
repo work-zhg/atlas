@@ -1,12 +1,12 @@
 "use client";
 
-import { Icon, type IconName } from "@atlas/ui";
+import { Icon, type IconName, SiderButton, SiderMask, useSider } from "@atlas/ui";
 import { logout as ucLogout } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Dropdown } from "antd";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { AppSwitcher, type ExtraApp } from "./AppSwitcher";
 import styles from "./frame.module.css";
@@ -59,16 +59,12 @@ function Go({ to, children, ...rest }: { to: ConsoleLink; className?: string; ti
 export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, bare, children }: ConsoleFrameProps) {
   const path = usePathname();
   const qc = useQueryClient();
-  const [min, setMin] = useState(false);
-  useEffect(() => setMin(localStorage.getItem(MIN_KEY) === "1"), []);
+  const sider = useSider(MIN_KEY);
+  const { min } = sider;
 
   const isCurrent = (p: ConsolePage) => p.current ?? (!p.outside && (path === p.href || path.startsWith(`${p.href}/`)));
   const active = menus.find((m) => m.pages.some(isCurrent));
-
-  function toggle() {
-    localStorage.setItem(MIN_KEY, min ? "0" : "1");
-    setMin(!min);
-  }
+  const hasSider = !!active && active.pages.length > 1;
 
   async function logout() {
     qc.clear();
@@ -78,11 +74,12 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
   return (
     <div className={styles.app}>
       <header className={styles.top}>
+        {hasSider && <SiderButton sider={sider} />}
         <Go to={home} className={styles.brand}>
           <span className={styles.logo}>
             <Icon name={icon} size={15} />
           </span>
-          {title}
+          <span className={styles.brandName}>{title}</span>
         </Go>
         <nav className={styles.menus} aria-label="一级菜单">
           {menus.map((m) => (
@@ -126,7 +123,8 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
         </div>
       </header>
       <div className={styles.body}>
-        {active && active.pages.length > 1 && (
+        <SiderMask sider={sider} />
+        {hasSider && (
           <aside className={`${styles.sider} ${min ? styles.siderMin : ""}`} aria-label={`${active.label}菜单`}>
             <div className={styles.siderTop}>
               {active.pages.map((p) => (
@@ -137,7 +135,7 @@ export function ConsoleFrame({ app, title, icon, home, menus, user, extraApps, b
               ))}
             </div>
             <div className={styles.siderFoot}>
-              <button type="button" className={styles.item} onClick={toggle} title={min ? "展开菜单" : "收起菜单"}>
+              <button type="button" className={styles.item} onClick={sider.toggle} title={min ? "展开菜单" : "收起菜单"}>
                 <Icon name={min ? "right" : "left"} />
                 <span className={styles.label}>收起</span>
               </button>

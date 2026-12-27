@@ -1,7 +1,8 @@
-export { ApiError, SYSTEM_BUSY_TEXT, toApiError } from "./errors";
+export { ApiError, OFFLINE_TEXT, SYSTEM_BUSY_TEXT, toApiError } from "./errors";
 export {
   apiUrl,
   makeHttp,
+  requestDefaults,
   retryServerError,
   send,
   type ClientConfig,
@@ -14,4 +15,4 @@ export {
 export { atLeast, higher, type Level } from "./level";
 export { saveFile } from "./save";
 export { typedHttp, type TypedHttp } from "./typed";
-export { UC_API_BASE, csrfHeaders, loginUrl, logout, refreshSession, webClient } from "./session";
+export { UC_API_BASE, csrfHeaders, goLogin, loginUrl, logout, refreshSession, webClient } from "./session";

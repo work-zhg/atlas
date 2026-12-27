@@ -338,7 +338,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 一个技能的全部版本，带文件清单和检查结果。 */
+        /** @description 一个技能的全部版本，带文件清单和检查结果；people 是里面各个用户编号的名字。 */
         get: {
             parameters: {
                 query?: never;
@@ -1209,6 +1209,10 @@ export interface components {
             created_at: string;
             latest: number | null;
             versions: components["schemas"]["SkillVersionAdminOut"][];
+            /** @description 上面出现的用户编号 → 名字；查不到的不在里面 */
+            people: {
+                [key: string]: string;
+            };
         };
         SkillFile: {
             path: string;

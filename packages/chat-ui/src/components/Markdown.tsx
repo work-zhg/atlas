@@ -4,8 +4,12 @@ import { copyText, Icon } from "@atlas/ui";
 import { type ComponentProps, isValidElement, type ReactNode, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
+import rehypeKatex from "rehype-katex";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+
+import "katex/dist/katex.min.css";
 
 import styles from "./markdown.module.css";
 
@@ -15,6 +19,7 @@ const schema = {
   attributes: {
     ...defaultSchema.attributes,
     a: [...(defaultSchema.attributes?.a ?? []), "target", "rel"],
+    code: [["className", /^language-./, "math-inline", "math-display"] as [string, ...(string | RegExp)[]]],
   },
   protocols: {
     ...defaultSchema.protocols,
@@ -26,8 +31,8 @@ export function Markdown({ children, className }: { children: string; className?
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeSanitize, schema], rehypeHighlight]}
+        remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
+        rehypePlugins={[[rehypeSanitize, schema], [rehypeKatex, { strict: "ignore" }], rehypeHighlight]}
         components={{
           a: ({ href, children: inner }) => (
             <a href={href} target="_blank" rel="noopener noreferrer">

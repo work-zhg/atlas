@@ -1,6 +1,7 @@
 "use client";
 
 import { ErrorBox, errorText } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Tag } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -33,6 +34,7 @@ export interface ThreadConversationProps {
   readOnly?: boolean;
   submitRun?: SubmitRun;
   readOnlyHint?: ReactNode;
+  denied?: ReactNode;
   headerExtra?: ReactNode;
   notice?: ReactNode;
   onStreamState?: (s: ConversationStreamState) => void;
@@ -61,6 +63,7 @@ export function ThreadConversation({
   readOnly = false,
   submitRun,
   readOnlyHint,
+  denied,
   headerExtra,
   notice,
   onStreamState,
@@ -179,6 +182,7 @@ export function ThreadConversation({
       models={listedModels}
       replaced={resolved?.replaced}
       onChange={setPickedModel}
+      loading={modelsQ.isPending && modelsQ.isFetching}
       disabled={running}
       locked={modelChoice.switchable ? undefined : "CLI 智能体不能在对话里换模型，请到智能体配置里修改"}
     />
@@ -192,6 +196,7 @@ export function ThreadConversation({
     ) : undefined;
 
   const agent = threadQ.data;
+  if (denied && threadQ.error instanceof ApiError && [403, 404].includes(threadQ.error.status)) return <>{denied}</>;
 
   return (
     <ConversationReadOnly.Provider value={readOnly}>
@@ -268,6 +273,7 @@ export function ThreadConversation({
         onReuse={onReuse}
         failureHint={failureHint}
         renderUserMessage={renderUserMessage}
+        slowStart={agent?.model_choice?.switchable === false}
       />
 
       {notice && (
@@ -300,6 +306,7 @@ export function ThreadConversation({
           toolbar={toolbar}
           placeholder={placeholder}
           acceptFiles={Boolean(uploadFile)}
+          draftKey={threadId}
           foot={hideHeader ? undefined : "内容由 AI 生成，请核实重要信息"}
           fill={fill}
         />

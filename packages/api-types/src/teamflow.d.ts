@@ -1336,7 +1336,35 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description 只改请求里给了的那一样：只给 members 就不动数字员工，只给 agent 就不动成员。 */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: string;
+                    template_id: string;
+                    role_key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssignPatch"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RoleAssignedOut"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/v1/projects/{project_id}/launchable": {
@@ -1436,6 +1464,42 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["PersonOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/depts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 本企业的部门，平铺；添加团队成员时按部门选。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DeptOut"][];
                     };
                 };
             };
@@ -2792,6 +2856,10 @@ export interface components {
             members?: string[];
             agent?: string | null;
         };
+        AssignPatch: {
+            members?: string[] | null;
+            agent?: string | null;
+        };
         BindAccountIn: {
             account: string;
         };
@@ -2854,6 +2922,11 @@ export interface components {
         };
         /** @enum {string} */
         Decision: "approve" | "reject";
+        DeptOut: {
+            id: string;
+            parent_id: string | null;
+            name: string;
+        };
         DraftIn: {
             structure: {
                 [key: string]: unknown;
@@ -3654,6 +3727,7 @@ export type AgentStats = components['schemas']['AgentStats'];
 export type ArchiveIn = components['schemas']['ArchiveIn'];
 export type ArchiveStatus = components['schemas']['ArchiveStatus'];
 export type AssignIn = components['schemas']['AssignIn'];
+export type AssignPatch = components['schemas']['AssignPatch'];
 export type BindAccountIn = components['schemas']['BindAccountIn'];
 export type BindTemplateIn = components['schemas']['BindTemplateIn'];
 export type BindingOut = components['schemas']['BindingOut'];
@@ -3662,6 +3736,7 @@ export type ChannelsIn = components['schemas']['ChannelsIn'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type Decision = components['schemas']['Decision'];
+export type DeptOut = components['schemas']['DeptOut'];
 export type DraftIn = components['schemas']['DraftIn'];
 export type DraftSavedOut = components['schemas']['DraftSavedOut'];
 export type EventOut = components['schemas']['EventOut'];

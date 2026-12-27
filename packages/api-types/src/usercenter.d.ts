@@ -4123,7 +4123,11 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** @description 删除租户和它的全部数据。只删已停用的；已经删了也返回成功（幂等）。 */
+        /**
+         * @description 删除租户的全部数据，租户本身标成已关闭：还查得到，企业代码不能再用。
+         *
+         *     只删已停用的；已经关闭了也返回成功（幂等）。
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -5598,6 +5602,7 @@ export interface components {
             secret_tail: string | null;
             status: components["schemas"]["Status"];
             is_builtin: boolean;
+            is_platform: boolean;
             system_only: boolean;
             home_url: string | null;
             tenant_admin_role_id: string | null;
@@ -5642,6 +5647,7 @@ export interface components {
             secret_tail: string | null;
             status: components["schemas"]["Status"];
             is_builtin: boolean;
+            is_platform: boolean;
             system_only: boolean;
             home_url: string | null;
             tenant_admin_role_id: string | null;
@@ -6349,6 +6355,7 @@ export interface components {
             secret_tail: string | null;
             status: components["schemas"]["Status"];
             is_builtin: boolean;
+            is_platform: boolean;
             system_only: boolean;
             home_url: string | null;
             tenant_admin_role_id: string | null;
@@ -6635,6 +6642,7 @@ export interface components {
             secret_tail: string | null;
             status: components["schemas"]["Status"];
             is_builtin: boolean;
+            is_platform: boolean;
             system_only: boolean;
             home_url: string | null;
             tenant_admin_role_id: string | null;

@@ -1806,6 +1806,7 @@ export interface components {
             remote: components["schemas"]["RemoteUserOut"] | null;
             keys: components["schemas"]["KeyOut"][] | null;
             error: string | null;
+            unreachable: boolean;
         };
         /** @enum {string} */
         MemberKind: "human" | "digital";

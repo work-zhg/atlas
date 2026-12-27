@@ -73,6 +73,17 @@ export function useApprovalStillPending(runId: string | undefined, approvalId: s
   });
 }
 
+export function useSettledApproval(runId: string | undefined, approvalId: string, enabled: boolean) {
+  const http = useAtlasHttp();
+  return useQuery({
+    queryKey: qk.runs.decisions(runId ?? ""),
+    queryFn: () => http.get(`/v1/runs/${runId}/decisions`),
+    select: (list) => list.data.find((a) => a.approval_id === approvalId),
+    enabled: Boolean(runId) && enabled,
+    staleTime: 60_000,
+  });
+}
+
 export interface DecideApprovalInput {
   runId: string;
   approvalId: string;
@@ -103,6 +114,7 @@ export function useDecideApproval() {
     onSuccess: (_d, vars) => {
       void qc.invalidateQueries({ queryKey: qk.runs.detail(vars.runId) });
       void qc.invalidateQueries({ queryKey: qk.runs.approvals(vars.runId, vars.approvalId) });
+      void qc.invalidateQueries({ queryKey: qk.runs.decisions(vars.runId) });
     },
   });
 }

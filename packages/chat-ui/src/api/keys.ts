@@ -44,6 +44,7 @@ export const qk = {
     all: ["runs"] as const,
     detail: (id: string) => ["runs", "detail", id] as const,
     trace: (id: string) => ["runs", "trace", id] as const,
+    decisions: (runId: string) => ["runs", "decisions", runId] as const,
     approvals: (runId: string, approvalId: string) =>
       ["runs", "approvals", runId, approvalId] as const,
   },

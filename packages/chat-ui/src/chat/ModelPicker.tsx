@@ -14,6 +14,7 @@ export function ModelPicker({
   disabled = false,
   locked,
   replaced,
+  loading = false,
 }: {
   value: string;
   defaultModel: string;
@@ -22,8 +23,9 @@ export function ModelPicker({
   disabled?: boolean;
   locked?: string;
   replaced?: ModelInfo;
+  loading?: boolean;
 }) {
-  const label = models.find((m) => m.model === value)?.display_name || value;
+  const label = models.find((m) => m.model === value)?.display_name || (loading ? "模型" : value);
   const notice = replaced
     ? `${replaced.model === defaultModel ? "默认模型" : "上次用的模型"}「${replaced.display_name || replaced.model}」暂不可用，已换成「${label}」`
     : undefined;

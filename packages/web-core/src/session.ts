@@ -38,11 +38,15 @@ export function loginUrl(next?: string): string {
   return `${LOGIN_PATH}?next=${encodeURIComponent(here)}`;
 }
 
+export function goLogin(): void {
+  window.location.assign(loginUrl());
+}
+
 export async function logout(): Promise<void> {
   await post("logout").catch(() => undefined);
   window.location.assign(LOGIN_PATH);
 }
 
-export function webClient(apiBase: string): ClientConfig {
-  return { apiBase, headers: csrfHeaders, refresh: refreshSession, cache: "no-store" };
+export function webClient(apiBase: string, more: Pick<ClientConfig, "onSignedOut"> = {}): ClientConfig {
+  return { apiBase, headers: csrfHeaders, refresh: refreshSession, cache: "no-store", ...more };
 }

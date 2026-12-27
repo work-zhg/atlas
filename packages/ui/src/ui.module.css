@@ -311,3 +311,26 @@
   line-height: 1;
   user-select: none;
 }
+
+@media (max-width: 760px) {
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .headMain {
+    flex: 1 1 200px;
+  }
+
+  .headExtra,
+  .toolbarExtra {
+    flex-wrap: wrap;
+  }
+
+  .toolbar > * {
+    max-width: 100%;
+  }
+
+  .toolbar :global(.ant-segmented) {
+    overflow-x: auto;
+  }
+}

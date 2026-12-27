@@ -1,9 +1,10 @@
-import { toApiError } from "./errors";
+import { ApiError, OFFLINE_TEXT, toApiError } from "./errors";
 
 export interface ClientConfig {
   apiBase: string;
   headers?: () => Record<string, string>;
   refresh?: () => Promise<boolean>;
+  onSignedOut?: () => void;
   cache?: RequestCache;
   credentials?: RequestCredentials;
 }
@@ -47,9 +48,12 @@ export async function send(client: ClientConfig, path: string, opts: RequestOpti
       signal: opts.signal,
       credentials: client.credentials ?? "same-origin",
       ...(client.cache ? { cache: client.cache } : {}),
+    }).catch((e: unknown) => {
+      throw e instanceof TypeError ? new ApiError(0, "UNREACHABLE", OFFLINE_TEXT) : e;
     });
   let res = await once();
   if (res.status === 401 && client.refresh && (await client.refresh())) res = await once();
+  if (res.status === 401) client.onSignedOut?.();
   if (!res.ok) throw await toApiError(res);
   return res;
 }
@@ -107,3 +111,8 @@ export function retryServerError(failures: number, error: unknown): boolean {
   const status = (error as { status?: number } | null)?.status ?? 0;
   return !(status >= 400 && status < 500) && failures < RETRIES;
 }
+
+export const requestDefaults = {
+  queries: { networkMode: "always", refetchOnReconnect: true, retry: retryServerError },
+  mutations: { networkMode: "always", retry: false },
+} as const;

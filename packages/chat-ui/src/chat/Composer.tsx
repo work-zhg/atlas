@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { readDraft, saveDraft } from "../lib/draft";
 import styles from "./chat.module.css";
 
 interface Props {
@@ -26,6 +27,7 @@ interface Props {
   bare?: boolean;
   foot?: ReactNode;
   fill?: { text: string; seq: number };
+  draftKey?: string;
 }
 
 export function Composer({
@@ -41,8 +43,17 @@ export function Composer({
   bare = false,
   foot,
   fill,
+  draftKey,
 }: Props) {
-  const [value, setValue] = useState("");
+  const [value, setText] = useState("");
+  const setValue = (text: string) => {
+    setText(text);
+    saveDraft(draftKey, text);
+  };
+  useEffect(() => {
+    const kept = readDraft(draftKey);
+    if (kept) setText((now) => now || kept);
+  }, [draftKey]);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);

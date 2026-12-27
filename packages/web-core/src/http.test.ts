@@ -47,6 +47,21 @@ describe("makeHttp", () => {
     expect(mock.mock.calls[1]![1].body).toBe(JSON.stringify({ a: 1 }));
   });
 
+  it("登录过期刷新不了就通知一次；连不上时说清楚", async () => {
+    const onSignedOut = vi.fn();
+    serve(json(401, {}));
+    await expect(makeHttp({ ...client, refresh: async () => false, onSignedOut }).get("/v1/me")).rejects.toMatchObject({ status: 401 });
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+
+    serve(json(401, {}), json(200, {}));
+    await makeHttp({ ...client, refresh: async () => true, onSignedOut }).get("/v1/me");
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    await expect(makeHttp({ ...client, onSignedOut }).get("/v1/me")).rejects.toMatchObject({ status: 0, code: "UNREACHABLE" });
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
   it("刷新不了、没给 refresh、重放还是 401：抛 401，不再试", async () => {
     let mock = serve(json(401, {}));
     await expect(makeHttp({ ...client, refresh: async () => false }).get("/v1/me")).rejects.toMatchObject({ status: 401 });

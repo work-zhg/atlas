@@ -18,10 +18,13 @@
     "@atlas/ui": "workspace:*",
     "@atlas/web-core": "workspace:*",
     "@novnc/novnc": "^1.7.0",
+    "katex": "^0.19.2",
     "react-markdown": "^9.0.1",
     "rehype-highlight": "^7.0.2",
+    "rehype-katex": "^7.0.1",
     "rehype-sanitize": "^6.0.0",
-    "remark-gfm": "^4.0.0"
+    "remark-gfm": "^4.0.0",
+    "remark-math": "^6.0.0"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.62.0",
