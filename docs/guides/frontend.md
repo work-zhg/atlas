@@ -87,6 +87,10 @@ const { id } = usePathParams("/dashboards/[id]"); // page.tsx、共享组件里�
 - Nginx 的路由从构建结果里推出来，加页面不用改它的配置。
 - 本机 `next dev` 走的是真的动态路由，看不出上面这些问题。改了路由，按线上的样子看一遍：`uv run --script scripts/images.py build pages`，再 `docker run --rm -p 8080:8080 <打印出来的镜像>`。
 
+## 官网
+
+线上的根地址 `/` 是官网 [website/index.html](../../website/index.html)：一个自带样式和脚本的 HTML 文件，不用构建，随 `pages` 镜像一起发。站内链接写同源相对路径（`/atlas-ui`、`/uc-ui/signup`），不写域名。图片、样式要内联：网关只放行 `/`，同目录的别的文件外面取不到。
+
 ## 地址
 
 线上页面在子路径下（如 `/report-ui`），本机开发默认没有，所以下面几种写法本机正常、线上会丢前缀：原生 `<a href>`、`window.open`、`window.history.replaceState`。能用 Next 的 `Link`、`router` 就用；改了这类代码，带上前缀验一次：

@@ -1,8 +1,13 @@
 # 由 atlas_gateway 生成，勿手改。Atlas 站点的白名单路由：只有 routes.yaml 登记过的才有 location。
 # 后端 /<名>/… 去掉 /<名> 发往 <名>.{{ s.internal_suffix }}；前端 /<名>-ui/… 原样发往 <名>-ui.{{ s.internal_suffix }}。
 
+# / → 官网
 location = / {
-  return 302 {{ s.root_redirect }};
+  set $gw_route "website";
+  include {{ install_dir }}/proxy/common.conf;
+  include {{ install_dir }}/proxy/default.conf;
+  proxy_set_header Host {{ s.internal_host(s.root_ui) }};
+  proxy_pass http://internal_ingress;
 }
 {% for loc in locations %}
 

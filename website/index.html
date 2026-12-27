@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atlas 官网</title>
-<meta name="claude:search" content="Atlas 企业智能体平台的推广官网。首屏是傍晚一栋亮着灯的办公楼，六个房间里各有一个机器人数字员工在干活；往下每个功能一整块颜色，配可以点的演示：手机审批、知识库问答、写代码、接管浏览器、推进团队流程。也叫产品落地页、landing page。">
 <meta name="description" content="给团队添一批数字员工：查资料、写代码、上网办事、推进流程。你下班了它们接着干，要紧的事等你点头。">
 <style>
 :root{color-scheme:light;--ink:#17143f;--indigo:#4338ca;--night:#1b1760;--amber:#ffc247;--peach:#ffd9c2;--sky:#a9dcf8;--lilac:#cdc7ff;--coral:#ff9a8a}
@@ -107,11 +106,6 @@ header a.reg{background:var(--amber);color:var(--ink);font-weight:700;padding:8p
 .btn.k{background:var(--ink);color:#fff}
 @media(max-width:860px){.line{grid-template-columns:minmax(0,1fr);gap:10px}.st{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 56px;padding:14px 18px}.st b,.st span{grid-column:1}.st svg{grid-area:1/2/3/3;width:52px}.st.now{transform:none}}
 
-.safe{background:var(--night);color:#fff}
-.safe ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin-top:52px}
-.safe svg{width:84px;margin-bottom:18px}.safe h3{font-size:21px;line-height:1.4}.safe li p{color:#cfccf5;font-size:16px;margin-top:6px}
-@media(max-width:960px){.safe ul{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.safe ul{grid-template-columns:minmax(0,1fr)}.safe li{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:18px}.safe svg{width:64px;grid-row:1/3}}
-
 .prod ul{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin-top:44px}
 .prod li{border-radius:20px;padding:24px;grid-column:span 2;background:#f0eeff}.prod h3{font-size:22px}.prod li p{font-size:16px;margin-top:4px}
 .prod li:nth-child(-n+2){grid-column:span 3;padding:30px}.prod li:nth-child(-n+2) h3{font-size:30px}
@@ -120,7 +114,7 @@ header a.reg{background:var(--amber);color:var(--ink);font-weight:700;padding:8p
 @media(max-width:760px){.prod li,.prod li:nth-child(n){grid-column:1/-1;padding:20px 22px}}
 
 .end{position:relative;background:linear-gradient(#4338ca,#6a5ae6 60%,#ff9f87);color:#fff;text-align:center;padding-bottom:0}
-.end .lead{margin-inline:auto}.end .acts{justify-content:center}
+.end .acts{justify-content:center}
 .crew{display:flex;justify-content:center;gap:clamp(4px,2vw,28px);margin-top:56px}.crew svg{width:min(15%,130px);height:auto}
 footer{background:#0e0b3a;color:#fff;padding:28px max(5vw,16px)}footer .in{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center}
 footer a{color:#fff;text-decoration:none;padding:10px 0;font-size:16px}footer a:hover{text-decoration:underline}
@@ -143,8 +137,8 @@ footer a{color:#fff;text-decoration:none;padding:10px 0;font-size:16px}footer a:
 </symbol></defs></svg>
 
 <header><div class="in"><a class="logo" href="#top"><i>A</i>Atlas</a>
-<a class="m" href="#approve">能做什么</a><a class="m" href="#flow">团队流程</a><a class="m" href="#safe">安全</a><a class="m" href="https://github.com/work-zhg/atlas">GitHub</a>
-<a href="https://atlas.techstz.com/atlas-ui">登录</a><a class="reg" href="https://atlas.techstz.com/uc-ui/signup">注册</a></div></header>
+<a class="m" href="#approve">能做什么</a><a class="m" href="#flow">团队流程</a>
+<a href="/atlas-ui">登录</a><a class="reg" href="/uc-ui/signup">注册</a></div></header>
 
 <main id="top">
 <section class="hero">
@@ -159,7 +153,7 @@ footer a{color:#fff;text-decoration:none;padding:10px 0;font-size:16px}footer a:
     <div class="say">
       <h1><span>给团队添一批</span><span>数字员工</span></h1>
       <p class="lead">查资料、写代码、上网办事、推进流程。你下班了，它们接着干；要紧的事，等你点头。</p>
-      <div class="acts"><a class="btn a" href="https://atlas.techstz.com/uc-ui/signup">注册企业，马上试</a><a class="btn b" href="#approve">看它们干活</a></div>
+      <div class="acts"><a class="btn a" href="/uc-ui/signup">注册企业，马上试</a><a class="btn b" href="#approve">看它们干活</a></div>
     </div>
     <div class="house"><div class="roof"><i class="tank"></i><span class="sign">ATLAS</span><i class="mast"></i></div>
       <div class="rooms" id="rooms"></div></div>
@@ -201,16 +195,6 @@ footer a{color:#fff;text-decoration:none;padding:10px 0;font-size:16px}footer a:
   <ol class="line" id="line" aria-live="polite"></ol>
 </div></section>
 
-<section class="band safe" id="safe"><div class="in">
-  <h2><span>放手让它干，</span><span>钥匙还在你手里</span></h2>
-  <ul>
-    <li><svg viewBox="0 0 84 84" aria-hidden="true"><path d="M22 40V28a20 20 0 0 1 40 0v12" fill="none" stroke="#cdc7ff" stroke-width="8"/><rect x="12" y="38" width="60" height="42" rx="10" fill="#ffc247"/><path d="M58 38h4a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H50c8-12 10-28 8-42z" fill="#dd9612"/><circle cx="42" cy="56" r="6" fill="#17143f"/><path d="M42 58v10" stroke="#17143f" stroke-width="5" stroke-linecap="round"/></svg><h3>看不到你的密码</h3><p>账号和令牌在请求发出时才加上，它干活的环境里没有。</p></li>
-    <li><svg viewBox="0 0 84 84" aria-hidden="true"><rect x="8" y="16" width="68" height="54" rx="10" fill="#fff"/><path d="M58 16h8a10 10 0 0 1 10 10v34a10 10 0 0 1-10 10H50c9-16 11-36 8-54z" fill="#cdc7ff"/><circle cx="30" cy="38" r="9" fill="#4f46e5"/><path d="M15 61a15 12 0 0 1 30 0z" fill="#4f46e5"/><path d="M53 36h14M53 48h10" stroke="#17143f" stroke-width="5" stroke-linecap="round"/></svg><h3>有自己的工牌</h3><p>和员工一样按角色授权：能做哪类事、能看哪些数据，分开管。</p></li>
-    <li><svg viewBox="0 0 84 84" aria-hidden="true"><path d="M12 80V36a30 30 0 0 1 60 0v44z" fill="#ff9a8a"/><path d="M24 80V38a18 18 0 0 1 36 0v42z" fill="#17143f"/><path d="M42 80V20a18 18 0 0 1 18 18v42z" fill="#ffc247"/><circle cx="48" cy="54" r="3" fill="#17143f"/><path d="M4 80h76" stroke="#cdc7ff" stroke-width="6" stroke-linecap="round"/></svg><h3>进出只走一道门</h3><p>调内部系统都经过统一网关，上游的密钥只留在网关里。</p></li>
-    <li><svg viewBox="0 0 84 84" aria-hidden="true"><path d="M6 80V34l20-12v58z" fill="#a9dcf8"/><path d="M26 80V22l14 10v48z" fill="#5fa9d2"/><path d="M48 80V18l18-12v74z" fill="#cdc7ff"/><path d="M66 80V6l14 10v64z" fill="#8a82e8"/><path d="M44 8v72" stroke="#ffc247" stroke-width="5" stroke-dasharray="7 6"/></svg><h3>企业之间互不相见</h3><p>每条业务数据都带企业编号，查询时自动过滤。</p></li>
-  </ul>
-</div></section>
-
 <section class="band prod" id="products"><div class="in">
   <h2><span>一个账号，</span><span>一整套产品</span></h2>
   <ul id="prod"></ul>
@@ -218,12 +202,11 @@ footer a{color:#fff;text-decoration:none;padding:10px 0;font-size:16px}footer a:
 
 <section class="band end"><div class="in">
   <h2><span>它们随时可以</span><span>来上班</span></h2>
-  <p class="lead">在线注册就能开始。想装在自己的机器上也行：代码全部公开，MIT 许可。</p>
-  <div class="acts"><a class="btn a" href="https://atlas.techstz.com/uc-ui/signup">注册企业</a><a class="btn b" href="https://github.com/work-zhg/atlas#readme">自己部署</a></div>
+  <div class="acts"><a class="btn a" href="/uc-ui/signup">注册企业</a></div>
   <div class="crew" id="crew" aria-hidden="true"></div>
 </div></section>
 </main>
-<footer><div class="in"><a class="logo" href="#top"><i>A</i>Atlas</a><a href="https://atlas.techstz.com/atlas-ui">登录</a><a href="https://github.com/work-zhg/atlas">GitHub</a><a href="https://github.com/work-zhg/atlas/blob/main/LICENSE">MIT 许可</a></div></footer>
+<footer><div class="in"><a class="logo" href="#top"><i>A</i>Atlas</a><a href="/atlas-ui">登录</a></div></footer>
 
 <script>
 {

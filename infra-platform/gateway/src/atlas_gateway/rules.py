@@ -180,11 +180,9 @@ class SafetyRules:
         for match, n in seen.items():
             if n > 1:
                 self.problems.append(Problem("locations", f"location {match} 生成了 {n} 次"))
-        root = self.table.service(s.root_redirect.strip("/"))
+        root = self.table.service(s.root_ui)
         if root is None or root.kind is not Kind.UI:
-            self.problems.append(
-                Problem("gateway.root_redirect", f"{s.root_redirect} 要是一个登记过的前端")
-            )
+            self.problems.append(Problem("gateway.root_ui", f"{s.root_ui} 要是一个登记过的前端"))
 
     def _settings(self) -> None:
         s = self.table.settings

@@ -144,6 +144,13 @@ def test_redirect_collides_with_whole_service(tmp_path: Path) -> None:
     assert any("location /uc/ 生成了 2 次" in p for p in found), found
 
 
+@pytest.mark.parametrize("name", ["uc", "nope-ui"])
+def test_website_goes_through_a_registered_frontend(tmp_path: Path, name: str) -> None:
+    text = BASE.replace("gateway:\n", f"gateway:\n  root_ui: {name}\n")
+    [problem] = SafetyRules(table_from(tmp_path, text)).check()
+    assert problem.where == "gateway.root_ui"
+
+
 def test_internal_ingress_must_be_ip(tmp_path: Path) -> None:
     table = table_from(tmp_path, BASE, {"GATEWAY_INTERNAL_INGRESS": "ingress.local:80"})
     assert any("IPv4:端口" in str(p) for p in SafetyRules(table).check())

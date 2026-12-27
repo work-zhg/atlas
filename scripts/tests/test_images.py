@@ -59,6 +59,7 @@ def changed(tags: dict[str, str], tmp_path: Path) -> Callable[[str, str], set[st
         ("packages/ui/src/index.ts", SITES | {"pages"}),
         ("packages/api-types/src/agent.d.ts", set()),
         ("docker/pages/nginx.conf", {"pages"}),
+        ("website/index.html", {"pages"}),
         ("report/services/report/tests/test_brand_new.py", set()),
         ("report/services/report/README.md", set()),
         ("deploy/services/report.yaml", set()),

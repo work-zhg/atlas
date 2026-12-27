@@ -4,6 +4,8 @@ FROM nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4b
 RUN apk add --no-cache "busybox>=1.37.0-r35" "busybox-binsh>=1.37.0-r35" "ssl_client>=1.37.0-r35"
 RUN rm -rf /docker-entrypoint.d /docker-entrypoint.sh /etc/nginx/conf.d /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/nginx.conf
+# 官网，在根地址 /
+COPY website/ /srv/
 # 下面这一行由 scripts/images.py 换成每个站点一行：COPY --link --from=ghcr.io/…/atlas-report-web:<标签> / /
 # ★ --link：一个站点一层，互不相干。改了一个站点，服务器只下载它那一层
 #SITES

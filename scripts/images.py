@@ -260,6 +260,7 @@ class Images:
 
     def _pages(self, sites: tuple[Image, ...]) -> Image:
         files = {"nginx.conf": self.root / "docker/pages/nginx.conf"}
+        files |= {f"website/{at}": path for at, path in self._under("website")}
         return Image(PAGES, "docker/pages/Dockerfile", files, frozenset(), made_from=sites)
 
     def pick(self, names: list[str]) -> list[Image]:

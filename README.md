@@ -192,6 +192,7 @@ infra-platform/
 ├── accounts/              部署时跑的一次性任务：给每个服务建库、建账号、换口令
 └── libs/                  公共 Python 库（见「公共库」）
 packages/                  公共前端包
+website/                   官网，线上的根地址 /；一个 HTML 文件，不用构建
 deploy/services/           每个服务怎么部署（几行差异）；deploy/charts/ 是共用的 Helm 模板
 deploy/local/              本机 K8s（Docker Desktop）的依赖、参数初始值和脚本
 deploy/server/             部署到服务器的脚本（单节点 K8s）

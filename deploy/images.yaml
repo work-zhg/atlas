@@ -34,7 +34,7 @@ services:
   message: {}
   accounts: {}   # 账号任务，不是常驻服务
 
-# 前端：每个站点 docker/site/Dockerfile，合起来 docker/pages/Dockerfile。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
+# 前端：每个站点 docker/site/Dockerfile，合起来 docker/pages/Dockerfile；官网 website/ 不用构建，直接放进去。env 是构建时写死进页面的地址，都是同源相对路径，不绑定任何域名：
 #   页面 /<名>-ui，接口 /<名>，都经 API 网关（infra-platform/gateway/routes.yaml）。
 sites:
   web:   # Atlas 的页面
