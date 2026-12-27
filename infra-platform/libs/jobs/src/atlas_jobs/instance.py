@@ -18,6 +18,8 @@ from .registry import InstanceJob
 
 logger = logging.getLogger(__name__)
 
+FIRST_RUN_S = (60.0, 300.0)
+
 
 @dataclass
 class InstanceMetrics:
@@ -81,13 +83,17 @@ class InstanceRunner:
     def _delay(self, entry: InstanceJob) -> float:
         return entry.every + self._rng.uniform(-entry.jitter, entry.jitter)
 
+    def _first_delay(self, entry: InstanceJob) -> float:
+        return min(self._delay(entry), self._rng.uniform(*FIRST_RUN_S))
+
     async def _loop(self, entry: InstanceJob) -> None:
         metrics = self._metrics[entry.job.type]
+        delay = self._first_delay(entry)
         while True:
-            delay = self._delay(entry)
             metrics.next_fire_at = datetime.now(UTC) + timedelta(seconds=delay)
             await asyncio.sleep(delay)
             await self._run_once(entry)
+            delay = self._delay(entry)
 
     async def _run_once(self, entry: InstanceJob) -> None:
         job = entry.job

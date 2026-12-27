@@ -328,3 +328,16 @@ async def test_each_round_has_its_own_request_id() -> None:
     assert {task for _, task in seen} == {"job:demo.async", "job:demo.sync"}
     assert len({rid for rid, _ in seen}) == len(seen) > 2
     assert all(m.last_success_at is not None for m in jobs.metrics() or [])
+
+
+async def test_a_long_interval_still_runs_soon_after_start() -> None:
+    from atlas_jobs.instance import FIRST_RUN_S, InstanceRunner
+    from atlas_jobs.registry import InstanceJob
+
+    entry = InstanceJob(Counting(), every=86_400.0, jitter=0.0)
+    runner = InstanceRunner([entry])
+    low, high = FIRST_RUN_S
+    assert all(low <= runner._first_delay(entry) <= high for _ in range(50))
+    assert runner._delay(entry) == 86_400.0
+    short = InstanceJob(Counting(), every=5.0, jitter=0.0)
+    assert runner._first_delay(short) == 5.0

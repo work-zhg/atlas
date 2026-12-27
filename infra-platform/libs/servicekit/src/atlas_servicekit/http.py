@@ -10,6 +10,9 @@ from .metrics import CALL_SECONDS, CALLS
 
 __all__ = ["internal_client", "observed_transport"]
 
+_READS = frozenset({"GET", "HEAD"})
+_DROPPED = (httpx.RemoteProtocolError, httpx.ReadError)
+
 
 class _Observed(httpx.AsyncBaseTransport):
     def __init__(self, target: str, inner: httpx.AsyncBaseTransport, *, internal: bool) -> None:
@@ -24,7 +27,7 @@ class _Observed(httpx.AsyncBaseTransport):
         started = time.perf_counter()
         outcome = "unreachable"
         try:
-            response = await self._inner.handle_async_request(request)
+            response = await self._answer(request)
             outcome = (
                 "ok"
                 if response.status_code < 400
@@ -36,6 +39,14 @@ class _Observed(httpx.AsyncBaseTransport):
         finally:
             CALLS.labels(self._target, outcome).inc()
             CALL_SECONDS.labels(self._target).observe(time.perf_counter() - started)
+
+    async def _answer(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return await self._inner.handle_async_request(request)
+        except _DROPPED:
+            if not self._internal or request.method not in _READS:
+                raise
+        return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:
         await self._inner.aclose()

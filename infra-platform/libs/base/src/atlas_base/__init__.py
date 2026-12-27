@@ -1,5 +1,6 @@
 from .clock import iso, utcnow
 from .context import (
+    CAUSED_BY_HEADER,
     REQUEST_ID_HEADER,
     RequestContext,
     background,
@@ -14,6 +15,7 @@ from .errors import SYSTEM_BUSY, AppError
 from .ids import uuid7
 
 __all__ = [
+    "CAUSED_BY_HEADER",
     "REQUEST_ID_HEADER",
     "SYSTEM_BUSY",
     "AppError",

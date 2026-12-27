@@ -233,6 +233,15 @@ def test_signup_is_anonymous_rest_of_opscenter_needs_login(tmp_path: Path) -> No
     assert "atlas_gw.access" in block("location /opscenter/ {")
 
 
+def test_saving_my_profile_is_not_redirected(tmp_path: Path) -> None:
+    ConfigRenderer(RouteTable.load(ROUTES, ENV)).render(
+        tmp_path / "out", install_dir="/etc/openresty/atlas"
+    )
+    routes = (tmp_path / "out" / "atlas-routes.conf").read_text()
+    head = "location = /uc/api/v1/me {"
+    assert "atlas_gw.access" in routes.split(head, 1)[1].split("\n}\n", 1)[0]
+
+
 def test_lua_settings_only_auth_routes() -> None:
     import json
 

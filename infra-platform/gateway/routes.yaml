@@ -69,6 +69,7 @@ services:
       - {subpath: /api/v1/auth/, mode: passthrough}
       # 改密之前也要能取自己的应用列表、登录记录
       - {subpath: /api/v1/me/, pending_password_ok: true}
+      - {subpath: /api/v1/me}
       - {subpath: /api/}
   - {name: uc-ui, kind: ui}
 

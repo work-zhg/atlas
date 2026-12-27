@@ -64,6 +64,10 @@ IDEMPOTENT_READ_COMMANDS: frozenset[str] = frozenset(
     }
 )
 
+BLOCKING_COMMANDS: frozenset[str] = frozenset(
+    {"XREAD", "XREADGROUP", "BLPOP", "BRPOP", "BLMOVE", "BLMPOP", "BZPOPMIN", "BZPOPMAX", "WAIT"}
+)
+
 _TRANSPORT_ERRORS = (RedisConnectionError, RedisTimeoutError, TimeoutError, OSError)
 
 
@@ -197,7 +201,8 @@ class TelemetryMiddleware:
             elapsed_ms = (time.monotonic() - started) * 1000.0
             if span is not None:
                 span.set_attribute("atlas.redis.duration_ms", round(elapsed_ms, 2))
-            if elapsed_ms >= self._slow_ms:
+            waits = ctx.command.upper() in BLOCKING_COMMANDS
+            if elapsed_ms >= self._slow_ms and not waits:
                 self.stats.slow_commands += 1
                 logger.warning(
                     "Redis 慢命令：service=%s cmd=%s pattern=%s duration_ms=%.1f",

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from atlas_base import (
+    CAUSED_BY_HEADER,
     REQUEST_ID_HEADER,
     RequestContext,
     entering,
@@ -23,6 +24,7 @@ __all__ = ["RequestTelemetry", "install"]
 access_log = logging.getLogger("atlas.access")
 
 _HEADER = REQUEST_ID_HEADER.lower().encode("ascii")
+_CAUSED_BY = CAUSED_BY_HEADER.lower().encode("ascii")
 
 _CLIENT_GONE = 499
 
@@ -42,6 +44,10 @@ def install(
     return errors
 
 
+def _id_in(value: bytes | None) -> str | None:
+    return parse_request_id((value or b"").decode("latin-1"))
+
+
 class RequestTelemetry:
     def __init__(self, app: Any, *, errors: ErrorTranslator) -> None:
         self._app = app
@@ -51,9 +57,9 @@ class RequestTelemetry:
         if scope["type"] not in ("http", "websocket"):
             await self._app(scope, receive, send)
             return
-        given = next((v for k, v in scope["headers"] if k == _HEADER), b"")
-        request_id = parse_request_id(given.decode("latin-1")) or new_request_id()
-        with entering(RequestContext(request_id)):
+        given = {k: v for k, v in scope["headers"] if k in (_HEADER, _CAUSED_BY)}
+        request_id = _id_in(given.get(_HEADER)) or new_request_id()
+        with entering(RequestContext(request_id, caused_by=_id_in(given.get(_CAUSED_BY)) or "")):
             if scope["path"] in PROBE_PATHS:
                 await self._app(scope, receive, send)
             elif scope["type"] == "http":

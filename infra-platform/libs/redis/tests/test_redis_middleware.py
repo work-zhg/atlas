@@ -192,6 +192,21 @@ async def test_telemetry_counts_and_slow_log(caplog: pytest.LogCaptureFixture) -
     assert "super-secret-token" not in caplog.text
 
 
+async def test_waiting_for_messages_is_not_a_slow_command(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tel = TelemetryMiddleware(slow_ms=0.0, enable_otel=False)
+
+    async def answer(ctx: CommandContext) -> list[object]:
+        return []
+
+    with caplog.at_level(logging.WARNING):
+        await tel(CommandContext(service="agent", command="XREAD"), answer)
+        assert tel.stats.slow_commands == 0 and caplog.text == ""
+        await tel(CommandContext(service="agent", command="GET"), answer)
+    assert tel.stats.slow_commands == 1
+
+
 async def test_resilience_retries_idempotent_read_but_never_retries_write() -> None:
     raw = FakeRawRedis()
     raw.kv["k"] = "hello"

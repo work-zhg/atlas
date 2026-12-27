@@ -311,3 +311,16 @@ async def test_failures_are_not_kept_and_the_cache_stays_small() -> None:
     await cache.get(1, 60, flaky)
     await cache.get(2, 60, flaky)
     assert await cache.get(0, 60, flaky) == 5
+
+
+async def test_only_old_rows_are_forgotten() -> None:
+    cache: BatchCache[str, int] = BatchCache()
+
+    async def load() -> int:
+        return 1
+
+    assert not cache.forget_older("a", age_s=0, ttl_s=60)
+    await cache.get("a", 60, load)
+    assert not cache.forget_older("a", age_s=30, ttl_s=60)
+    assert cache.forget_older("a", age_s=0, ttl_s=60)
+    assert not cache.forget_older("a", age_s=0, ttl_s=60)

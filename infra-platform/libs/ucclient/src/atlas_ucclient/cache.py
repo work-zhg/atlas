@@ -90,6 +90,13 @@ class BatchCache[K: Hashable, V]:
         self._rows.pop(key, None)
         self._inflight.pop(key, None)
 
+    def forget_older(self, key: K, *, age_s: float, ttl_s: float) -> bool:
+        row = self._rows.get(key)
+        if row is None or row[0] - time.monotonic() > ttl_s - age_s:
+            return False
+        self.forget(key)
+        return True
+
     def clear(self) -> None:
         self._generation += 1
         self._rows.clear()

@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 __all__ = [
+    "CAUSED_BY_HEADER",
     "REQUEST_ID_HEADER",
     "RequestContext",
     "background",
@@ -19,6 +20,7 @@ __all__ = [
 ]
 
 REQUEST_ID_HEADER = "X-Request-Id"
+CAUSED_BY_HEADER = "X-Caused-By"
 
 _FORMAT = re.compile(r"[0-9a-f]{32}")
 
@@ -70,4 +72,9 @@ def background(
 
 def outbound_headers() -> dict[str, str]:
     here = _current.get()
-    return {REQUEST_ID_HEADER: here.request_id} if here else {}
+    if here is None:
+        return {}
+    headers = {REQUEST_ID_HEADER: here.request_id}
+    if here.caused_by:
+        headers[CAUSED_BY_HEADER] = here.caused_by
+    return headers

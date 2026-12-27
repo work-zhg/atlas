@@ -270,15 +270,17 @@ async def test_internal_calls_carry_the_request_id_and_external_ones_do_not() ->
     from atlas_base import RequestContext, entering
 
     seen: list[str | None] = []
+    causes: list[str | None] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request.headers.get("x-request-id"))
+        causes.append(request.headers.get("x-caused-by"))
         return httpx.Response(503 if "busy" in request.url.path else 200)
 
     transport = httpx.MockTransport(answer)
     failed = {"target": "uc-test", "outcome": "server_error"}
     before = count("http_client_requests_total", **failed)
-    with entering(RequestContext(RID)):
+    with entering(RequestContext(RID, caused_by="b" * 32)):
         async with internal_client("uc-test", "http://uc/", transport=transport) as client:
             await client.get("/v1/x")
             await client.get("/busy")
@@ -286,6 +288,7 @@ async def test_internal_calls_carry_the_request_id_and_external_ones_do_not() ->
         await outside.get("http://vendor/v1")
         await outside.aclose()
     assert seen == [RID, RID, None]
+    assert causes == ["b" * 32, "b" * 32, None]
     assert count("http_client_requests_total", **failed) == before + 1
     assert count("http_client_requests_total", target="vendor-test", outcome="ok") >= 1
 
@@ -298,3 +301,29 @@ async def test_unreachable_is_its_own_outcome() -> None:
         with pytest.raises(httpx.ConnectError):
             await client.get("http://down/")
     assert count("http_client_requests_total", target="down-test", outcome="unreachable") >= 1
+
+
+@pytest.mark.parametrize(
+    ("method", "internal", "tries"), [("GET", True, 2), ("POST", True, 1), ("GET", False, 1)]
+)
+async def test_a_read_on_a_dropped_connection_is_asked_once_more(
+    method: str, internal: bool, tries: int
+) -> None:
+    asked: list[str] = []
+
+    def drop_first(request: httpx.Request) -> httpx.Response:
+        asked.append(request.method)
+        if len(asked) == 1:
+            raise httpx.RemoteProtocolError("Server disconnected", request=request)
+        return httpx.Response(200)
+
+    transport = observed_transport(
+        "dropped-test", httpx.MockTransport(drop_first), internal=internal
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        if tries == 1:
+            with pytest.raises(httpx.RemoteProtocolError):
+                await client.request(method, "http://x/")
+        else:
+            assert (await client.request(method, "http://x/")).status_code == 200
+    assert asked == [method] * tries
