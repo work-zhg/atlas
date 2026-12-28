@@ -38,6 +38,10 @@ class ConfigOut(BaseModel):
     effective: Any
     overridden: bool
     restart: bool = False
+    secret: bool = Field(
+        default=False,
+        description="含有密钥：value、inherited、effective 都是 null，设没设过看 overridden",
+    )
     version: int
     updated_by: str
     updated_at: datetime
@@ -45,7 +49,8 @@ class ConfigOut(BaseModel):
 
 class ConfigRevisionOut(BaseModel):
     version: int
-    value: Any | None
+    value: Any | None = Field(description="null = 默认值；含有密钥的参数一律是 null")
+    overridden: bool = Field(description="这一版设了值；false = 用默认值")
     note: str
     changed_by: str
     created_at: datetime
@@ -63,28 +68,31 @@ class RollbackIn(BaseModel):
 
 
 def _out(entry: ConfigEntry) -> ConfigOut:
-    item = entry.item
+    item, secret = entry.item, entry.key.secret
+    inherited = entry.inherited.value if entry.inherited is not None else None
     return ConfigOut(
         key=item.name,
         type=item.type.describe(),
         scope=entry.key.scope.value,
         description=item.description,
         default=entry.key.default,
-        value=item.value,
-        inherited=entry.inherited.value if entry.inherited is not None else None,
-        effective=entry.effective,
+        value=None if secret else item.value,
+        inherited=None if secret else inherited,
+        effective=None if secret else entry.effective,
         overridden=entry.overridden,
         restart=entry.key.restart,
+        secret=secret,
         version=item.version,
         updated_by=item.updated_by,
         updated_at=item.updated_at,
     )
 
 
-def _rev(r: ConfigRevision) -> ConfigRevisionOut:
+def _rev(r: ConfigRevision, *, secret: bool) -> ConfigRevisionOut:
     return ConfigRevisionOut(
         version=r.version,
-        value=r.value,
+        value=None if secret else r.value,
+        overridden=r.value is not None,
         note=r.note,
         changed_by=r.changed_by,
         created_at=r.created_at,
@@ -124,6 +132,14 @@ class ConfigRoutes:
             return None
         return await cast(TenantConfigGuard, self._guard).tenant(request)
 
+    def _secret(self, key: str) -> bool:
+        declared = self._config.keys.get(key)
+        return declared is not None and declared.secret
+
+    def _refuse_secret(self, key: str) -> None:
+        if self._secret(key):
+            raise HTTPException(422, f"配置 {key} 含有密钥，不能在系统参数里修改")
+
     async def list(self, request: Request) -> list[ConfigOut]:
         await self._guard.view(request)
         tenant = await self._tenant(request)
@@ -136,6 +152,7 @@ class ConfigRoutes:
 
     async def put(self, key: str, body: SetIn, request: Request) -> ConfigOut:
         by = await self._guard.edit(request)
+        self._refuse_secret(key)
         tenant = await self._tenant(request)
         entry = await _call(
             self._config.set(
@@ -152,10 +169,12 @@ class ConfigRoutes:
     async def revisions(self, key: str, request: Request) -> builtins.list[ConfigRevisionOut]:
         await self._guard.view(request)
         tenant = await self._tenant(request)
-        return [_rev(r) for r in await _call(self._config.history(key, tenant_uuid=tenant))]
+        history = await _call(self._config.history(key, tenant_uuid=tenant))
+        return [_rev(r, secret=self._secret(key)) for r in history]
 
     async def rollback(self, key: str, body: RollbackIn, request: Request) -> ConfigOut:
         by = await self._guard.edit(request)
+        self._refuse_secret(key)
         tenant = await self._tenant(request)
         entry = await _call(
             self._config.rollback(

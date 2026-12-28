@@ -4,10 +4,10 @@ import { DataTable, ListToolbar, LOCAL_PAGING, NameCell, RowActions, SearchInput
 import { Checkbox, Modal, Tag, message } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
-import { type ConfigOut, SYSTEM, appConfigApi, useConfigs } from "./api";
+import { type ConfigOut, type PlainConfig, SYSTEM, appConfigApi, useConfigs } from "./api";
 import { EditDrawer } from "./EditDrawer";
 import { HistoryDrawer } from "./HistoryDrawer";
-import { StateTag, ValueView } from "./ValueView";
+import { SecretTag, StateTag, ValueView } from "./ValueView";
 import { type ValueType, compactText, formatTime, parseType } from "./value";
 
 export interface AppConfigPanelProps {
@@ -26,7 +26,7 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
   const [modalApi, modalHolder] = Modal.useModal();
   const [changedOnly, setChangedOnly] = useState(false);
   const [keyword, setKeyword] = useState("");
-  const [edit, setEdit] = useState<{ entry: ConfigOut; type: ValueType; open: boolean; nonce: number } | null>(null);
+  const [edit, setEdit] = useState<{ entry: PlainConfig; type: ValueType; open: boolean; nonce: number } | null>(null);
   const [history, setHistory] = useState<{ key: string; open: boolean } | null>(null);
 
   const list = useMemo(() => q.data ?? [], [q.data]);
@@ -37,7 +37,7 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
 
   function openEdit(entry: ConfigOut) {
     const type = parseType(entry.type);
-    if (type === null) return openHistory(entry.key);
+    if (type === null || entry.secret) return openHistory(entry.key);
     setHistory((h) => h && { ...h, open: false });
     setEdit({ entry, type, open: true, nonce: Date.now() });
   }
@@ -80,11 +80,14 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
           {
             title: "当前值",
             width: 260,
-            render: (_, r) => (
-              <>
-                <ValueView type={parseType(r.type)} value={r.effective} short /> {r.overridden && <StateTag overridden />}
-              </>
-            ),
+            render: (_, r) =>
+              r.secret ? (
+                <SecretTag overridden={r.overridden} />
+              ) : (
+                <>
+                  <ValueView type={parseType(r.type)} value={r.effective} short /> {r.overridden && <StateTag overridden />}
+                </>
+              ),
           },
           { title: "默认值", width: 180, render: (_, r) => <span style={{ wordBreak: "break-all" }}>{compactText(parseType(r.type), r.default)}</span> },
           { title: "最近修改", width: 170, render: (_, r) => (r.updated_by !== SYSTEM ? <NameCell name={renderUser(r.updated_by)} sub={formatTime(r.updated_at)} /> : "—") },
@@ -94,7 +97,7 @@ export function AppConfigPanel({ endpoint, readOnly = false, renderUser = defaul
             render: (_, r) => (
               <RowActions
                 items={[
-                  parseType(r.type) !== null && {
+                  parseType(r.type) !== null && !r.secret && {
                     key: "edit",
                     label: "编辑",
                     primary: true,

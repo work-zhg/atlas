@@ -818,6 +818,8 @@ export interface components {
             effective: unknown;
             overridden: boolean;
             restart: boolean;
+            /** @description 含有密钥：value、inherited、effective 都是 null，设没设过看 overridden */
+            secret: boolean;
             version: number;
             updated_by: string;
             /** Format: date-time */
@@ -825,7 +827,10 @@ export interface components {
         };
         ConfigRevisionOut: {
             version: number;
+            /** @description null = 默认值；含有密钥的参数一律是 null */
             value: unknown | null;
+            /** @description 这一版设了值；false = 用默认值 */
+            overridden: boolean;
             note: string;
             changed_by: string;
             /** Format: date-time */

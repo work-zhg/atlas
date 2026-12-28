@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Descriptions, Drawer, Flex, Input, Typography, theme } from "antd";
 import { type ReactNode, useMemo, useState } from "react";
 
-import { type AppConfigApi, type ConfigOut, isConflict, qk } from "./api";
+import { type AppConfigApi, type ConfigOut, type PlainConfig, isConflict, qk } from "./api";
 import { ValueEditor, draftOf, readDraft } from "./ValueEditor";
 import { ChangePreview, StateTag, ValueView, useMono } from "./ValueView";
 import { type ConfigValue, KIND_LABEL, type ValueType, compactText, formatTime, sameValue } from "./value";
@@ -23,7 +23,7 @@ function hint(type: ValueType, def: ConfigValue): string {
 
 export interface EditDrawerProps {
   api: AppConfigApi;
-  entry: ConfigOut;
+  entry: PlainConfig;
   type: ValueType;
   open: boolean;
   readOnly: boolean;
@@ -41,7 +41,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
   const [base, setBase] = useState(entry);
   const [draft, setDraft] = useState(() => draftOf(type, entry.effective));
   const [note, setNote] = useState("");
-  const [latest, setLatest] = useState<ConfigOut | null>(null);
+  const [latest, setLatest] = useState<PlainConfig | null>(null);
   const [error, setError] = useState<ReactNode>(null);
   const result = useMemo(() => readDraft(type, draft), [type, draft]);
   const changed = result.ok && !sameValue(result.value, base.effective);
@@ -69,7 +69,7 @@ export function EditDrawer({ api, entry, type, open, readOnly, renderUser, notif
     },
   });
 
-  function reloadLatest(fresh: ConfigOut) {
+  function reloadLatest(fresh: PlainConfig) {
     setBase(fresh);
     setDraft(draftOf(type, fresh.effective));
     setLatest(null);

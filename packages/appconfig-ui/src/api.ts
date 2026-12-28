@@ -4,11 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 
 import type { ConfigValue } from "./value";
 
-export type ConfigOut = Omit<gen.ConfigOut, "default" | "value" | "effective"> & {
-  default: ConfigValue;
-  value: ConfigValue | null;
-  effective: ConfigValue;
-};
+type Described = Omit<gen.ConfigOut, "default" | "value" | "effective" | "secret"> & { default: ConfigValue };
+
+export type PlainConfig = Described & { secret: false; value: ConfigValue | null; effective: ConfigValue };
+
+export type SecretConfig = Described & { secret: true; value: null; effective: null };
+
+export type ConfigOut = PlainConfig | SecretConfig;
 
 export type RevisionOut = Omit<gen.ConfigRevisionOut, "value"> & { value: ConfigValue | null };
 
@@ -19,10 +21,10 @@ export const SYSTEM = "system";
 export interface AppConfigApi {
   endpoint: string;
   list: () => Promise<ConfigOut[]>;
-  get: (key: string) => Promise<ConfigOut>;
-  set: (key: string, body: SetIn) => Promise<ConfigOut>;
+  get: (key: string) => Promise<PlainConfig>;
+  set: (key: string, body: SetIn) => Promise<PlainConfig>;
   revisions: (key: string) => Promise<RevisionOut[]>;
-  rollback: (key: string, body: gen.RollbackIn) => Promise<ConfigOut>;
+  rollback: (key: string, body: gen.RollbackIn) => Promise<PlainConfig>;
 }
 
 export function appConfigApi(endpoint: string): AppConfigApi {
@@ -31,10 +33,10 @@ export function appConfigApi(endpoint: string): AppConfigApi {
   return {
     endpoint,
     list: () => http.get("") as Promise<ConfigOut[]>,
-    get: (key) => http.get(`/${at(key)}`) as Promise<ConfigOut>,
-    set: (key, body) => http.put(`/${at(key)}`, body) as Promise<ConfigOut>,
+    get: (key) => http.get(`/${at(key)}`) as Promise<PlainConfig>,
+    set: (key, body) => http.put(`/${at(key)}`, body) as Promise<PlainConfig>,
     revisions: (key) => http.get(`/${at(key)}/revisions`) as Promise<RevisionOut[]>,
-    rollback: (key, body) => http.post(`/${at(key)}/rollback`, body) as Promise<ConfigOut>,
+    rollback: (key, body) => http.post(`/${at(key)}/rollback`, body) as Promise<PlainConfig>,
   };
 }
 

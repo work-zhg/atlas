@@ -28,6 +28,7 @@ class ConfigKey[T]:
     description: str = field(default="")
     scope: ConfigScope = field(default=ConfigScope.SYSTEM)
     restart: bool = field(default=False)
+    secret: bool = field(default=False)
     check: Callable[[Any], Any] | None = field(default=None, compare=False, repr=False)
 
     def __init__(
@@ -39,6 +40,7 @@ class ConfigKey[T]:
         description: str = "",
         scope: ConfigScope = ConfigScope.SYSTEM,
         restart: bool = False,
+        secret: bool = False,
         check: Callable[[Any], Any] | None = None,
     ) -> None:
         if not NAME.match(name):
@@ -50,6 +52,7 @@ class ConfigKey[T]:
         object.__setattr__(self, "description", description)
         object.__setattr__(self, "scope", ConfigScope(scope))
         object.__setattr__(self, "restart", restart)
+        object.__setattr__(self, "secret", secret)
         object.__setattr__(self, "check", check)
 
     def check_value(self, value: Any) -> Any:

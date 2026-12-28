@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -329,7 +328,9 @@ def _search_service(**over: Any) -> dict[str, Any]:
     }
 
 
-async def test_ops_configure_skills_and_mcp_services(client: httpx.AsyncClient) -> None:
+async def test_ops_configure_skills_and_mcp_services(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
     assert (await ops_call(client, "GET", SKILLS)).json() == {"skills": []}
     assert (await ops_call(client, "GET", MCP)).json() == {"services": []}
     r = await ops_call(client, "PUT", SKILLS, {"skills": ["Browser"]})
@@ -341,10 +342,15 @@ async def test_ops_configure_skills_and_mcp_services(client: httpx.AsyncClient) 
     got = r.json()["services"][0]
     assert got["credential"].get("secret") is None and got["secret_tail"] == "••••1234"
     assert got["credential"].get("sealed") is None
-    stored = (await ops_call(client, "GET", "/ops/v1/configs/setup.mcp_services")).json()
-    cred = json.loads(stored["value"])[0]["credential"]
-    assert "secret" not in cred and cred["tail"] == "1234"
-    assert (await atlas_kms.get_kms().decrypt(cred["sealed"])).get_secret_value() == "sk-1234"
+    (stored,) = await app.state.setup_store.mcp_services()
+    cred = stored.credential
+    assert cred.secret is None and cred.tail == "1234" and cred.sealed
+    assert (await atlas_kms.get_kms().decrypt(cred.sealed)).get_secret_value() == "sk-1234"
+    param = "/ops/v1/configs/setup.mcp_services"
+    shown = (await ops_call(client, "GET", param)).json()
+    assert (shown["value"], shown["effective"], shown["overridden"]) == (None, None, True)
+    revisions = (await ops_call(client, "GET", f"{param}/revisions")).json()
+    assert [(r["value"], r["overridden"]) for r in revisions] == [(None, True), (None, False)]
     assert got["visibility"] == "public"
     edited = {**got, "description": "改过"}
     edited.pop("secret_tail")

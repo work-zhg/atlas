@@ -6,7 +6,7 @@ import { Alert, Button, Descriptions, Drawer, type Modal, Tag, Typography, theme
 import type { ReactNode } from "react";
 
 import { type AppConfigApi, type ConfigOut, type RevisionOut, isConflict, qk, useRevisions } from "./api";
-import { ChangePreview, ValueView, useMono } from "./ValueView";
+import { ChangePreview, SecretTag, ValueView, useMono } from "./ValueView";
 import { type ValueType, formatTime } from "./value";
 
 type ModalApi = ReturnType<typeof Modal.useModal>[0];
@@ -128,7 +128,14 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
             },
             {
               title: "值",
-              render: (_, r) => (r.value === null ? <Tag>默认</Tag> : <ValueView type={type} value={r.value} short />),
+              render: (_, r) =>
+                entry.secret ? (
+                  <SecretTag overridden={r.overridden} />
+                ) : r.value === null ? (
+                  <Tag>默认</Tag>
+                ) : (
+                  <ValueView type={type} value={r.value} short />
+                ),
             },
             {
               title: "修改说明",
@@ -155,7 +162,7 @@ export function HistoryDrawer({ api, entry, type, open, readOnly, renderUser, mo
               width: 80,
               render: (_, r, i) => (
                 <RowActions
-                  items={[i > 0 && !readOnly && { key: "rollback", label: "回滚", primary: true, onClick: () => confirmRollback(r) }]}
+                  items={[i > 0 && !readOnly && !entry.secret && { key: "rollback", label: "回滚", primary: true, onClick: () => confirmRollback(r) }]}
                 />
               ),
             },

@@ -244,6 +244,7 @@ async def test_routes_list_edit_conflict_and_roll_back(
             "effective": 10,
             "overridden": False,
             "restart": False,
+            "secret": False,
             "version": 1,
             "updated_by": "system",
             "updated_at": None,
@@ -263,6 +264,37 @@ async def test_routes_list_edit_conflict_and_roll_back(
             (2, "admin"),
             (1, "system"),
         ]
+
+
+async def test_a_secret_never_leaves_through_the_routes(
+    sessions: async_sessionmaker[AsyncSession], prefix: str
+) -> None:
+    key = ConfigKey(f"{prefix}.upstreams", str, default="", secret=True)
+    config = AppConfig(sessions, [key])
+    await config.register()
+    app = FastAPI()
+    app.include_router(ConfigRoutes(config, Guard(edit=True)).router)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        url = f"/configs/{key.name}"
+        before = (await c.get(url)).json()
+        assert (before["secret"], before["overridden"]) == (True, False)
+        await config.set(key.name, "demo_key", expected_version=1, by="ops")
+
+        for path in ("/configs", url, f"{url}/revisions"):
+            assert "demo_key" not in (await c.get(path)).text, path
+        got = (await c.get(url)).json()
+        assert (got["value"], got["effective"], got["overridden"]) == (None, None, True)
+        revisions = (await c.get(f"{url}/revisions")).json()
+        assert [(r["version"], r["value"], r["overridden"]) for r in revisions] == [
+            (2, None, True),
+            (1, None, False),
+        ]
+
+        r = await c.put(url, json={"value": "demo_other", "expected_version": 2})
+        assert r.status_code == 422 and "含有密钥" in r.text
+        r = await c.post(f"{url}/rollback", json={"to_version": 1, "expected_version": 2})
+        assert r.status_code == 422
+    assert await config.get(key) == "demo_key"
 
 
 T1 = uuid4()

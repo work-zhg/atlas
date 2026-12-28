@@ -16,6 +16,10 @@ export function StateTag({ overridden }: { overridden: boolean }) {
   return overridden ? <Tag color="blue">已修改</Tag> : <Tag>默认</Tag>;
 }
 
+export function SecretTag({ overridden }: { overridden: boolean }) {
+  return <Tag>{overridden ? "已设置" : "未设置"}</Tag>;
+}
+
 function Muted({ children }: { children: ReactNode }) {
   return <Typography.Text type="secondary">{children}</Typography.Text>;
 }

@@ -165,7 +165,7 @@ class RuntimeKeys:
                 default=[],
                 description=(
                     "新租户开通时从技能市场装的技能，slug 或 slug@版本。"
-                    "请在Atlas 运营的「新企业初始化」里改"
+                    "请在运营中心的「开通模板」里改"
                 ),
             ),
             setup_mcp_services=ConfigKey(
@@ -175,8 +175,9 @@ class RuntimeKeys:
                 description=(
                     "新租户开通时在 MCP 网关替企业登记的服务（JSON 列表，登记文件格式，"
                     "含上游密钥）。"
-                    "请在Atlas 运营的「新企业初始化」里改"
+                    "请在运营中心的「开通模板」里改"
                 ),
+                secret=True,
             ),
             general_agent=ConfigKey(
                 "setup.general_agent",
@@ -184,7 +185,7 @@ class RuntimeKeys:
                 default="",
                 description=(
                     "新租户初始化（和租户设置里的一键创建）建通用助手用的配置，JSON；"
-                    "空 = 内置那份。请在Atlas 运营的「新企业初始化」里改"
+                    "空 = 内置那份。请在运营中心的「开通模板」里改"
                 ),
             ),
         )
