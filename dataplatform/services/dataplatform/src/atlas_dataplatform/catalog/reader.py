@@ -10,6 +10,7 @@ from uuid import UUID
 import asyncpg
 from atlas_dataexport import MANIFEST, SCHEMA, TENANT_COLUMN, OnMissing, ReadMode, split_comment
 
+from ..errors import link_reason
 from .model import Column
 from .policy import warehouse_type
 
@@ -53,6 +54,18 @@ class SourceError(Exception):
         self.auth = auth
 
 
+def _reason(exc: Exception) -> str:
+    if isinstance(exc, asyncpg.TooManyConnectionsError):
+        return "数据库连接数已满"
+    if isinstance(exc, asyncpg.OperatorInterventionError):
+        return "数据库正在重启或查询被中止"
+    if isinstance(exc, asyncpg.PostgresConnectionError | asyncpg.InterfaceError):
+        return "连接中断"
+    if isinstance(exc, asyncpg.PostgresError):
+        return f"数据库返回错误 {exc.sqlstate}"
+    return link_reason(exc)
+
+
 def quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
@@ -74,15 +87,17 @@ async def _connect(source: SourceSpec) -> AsyncIterator[asyncpg.Connection]:
     except asyncpg.InvalidCatalogNameError as exc:
         raise SourceError(f"{source.code}：库 {source.database} 不存在", retryable=False) from exc
     except (OSError, TimeoutError, asyncpg.PostgresError) as exc:
-        raise SourceError(f"{source.code} 连接失败：{exc}", retryable=True) from exc
+        raise SourceError(f"{source.code} 连接失败：{_reason(exc)}", retryable=True) from exc
     try:
         yield conn
     except asyncpg.InsufficientPrivilegeError as exc:
-        raise SourceError(f"{source.code}：{exc}", retryable=False, auth=True) from exc
+        raise SourceError(
+            f"{source.code} 的只读账号没有读取权限（{exc}）", retryable=False, auth=True
+        ) from exc
     except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as exc:
-        raise SourceError(f"{source.code}：{exc}", retryable=False) from exc
+        raise SourceError(f"{source.code} 缺少要读取的表或字段（{exc}）", retryable=False) from exc
     except (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
-        raise SourceError(f"{source.code} 读取失败：{exc}", retryable=True) from exc
+        raise SourceError(f"{source.code} 读取失败：{_reason(exc)}", retryable=True) from exc
     finally:
         await conn.close(timeout=5)
 

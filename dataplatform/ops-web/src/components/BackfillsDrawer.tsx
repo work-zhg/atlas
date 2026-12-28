@@ -24,7 +24,7 @@ export function BackfillsDrawer({ onClose }: { onClose: () => void }) {
   const title = (code: string) => tables.find((t) => t.code === code)?.title ?? code;
 
   return (
-    <Drawer open width={900} title="补数记录" onClose={onClose}>
+    <Drawer open width={960} title="补数记录" onClose={onClose}>
       <DataTable<Backfill>
         inset
         rowKey="backfill_uuid"

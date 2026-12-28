@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import socket
 from dataclasses import replace
 from datetime import date
 from typing import Any
 
+import asyncpg
 import pytest
 from atlas_dataexport import ExportColumn
 from atlas_dataplatform.calendar import BizCalendar
@@ -187,6 +189,26 @@ async def test_unreachable_source_keeps_last_definition(world: Any) -> None:
     assert len(await world.dp.catalog.graph()) == 11
     (row,) = await world.dp.catalog.sources()
     assert (row.status, row.status_reason) == ("unreachable", "连不上")
+
+
+@pytest.mark.parametrize(
+    ("raw", "said"),
+    [
+        (socket.gaierror(-2, "Name or service not known"), "地址解析失败"),
+        (TimeoutError(), "连接超时"),
+        (asyncpg.TooManyConnectionsError("sorry, too many clients already"), "数据库连接数已满"),
+        (asyncpg.CannotConnectNowError("starting up"), "数据库正在重启或查询被中止"),
+    ],
+)
+async def test_unreachable_source_says_why_in_words(
+    world: Any, monkeypatch: pytest.MonkeyPatch, raw: Exception, said: str
+) -> None:
+    async def connect(**_: Any) -> Any:
+        raise raw
+
+    monkeypatch.setattr(asyncpg, "connect", connect)
+    (note, *_) = await world.dp.catalog.refresh_sources()
+    assert note.message == f"{note.source} 连接失败：{said}"
 
 
 async def test_wrong_password_is_refused(world: Any) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socket
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -9,6 +10,7 @@ from uuid import UUID
 
 import pymysql
 import pytest
+from atlas_dataplatform.execution.executor import failure_of
 from atlas_dataplatform.warehouse import (
     ColumnSpec,
     FixedAccounts,
@@ -27,7 +29,7 @@ from atlas_dataplatform.warehouse import (
     Zone,
 )
 from atlas_dataplatform.warehouse import client as client_module
-from atlas_dataplatform.warehouse.client import WarehouseClient
+from atlas_dataplatform.warehouse.client import WarehouseClient, translate
 from atlas_dataplatform.warehouse.roles import ResourceGroups, bootstrap, join_nodes
 
 A = UUID("0193aaaa-0000-7000-8000-000000000001")
@@ -449,3 +451,37 @@ async def test_changed_password_rebuilds_the_pool(
     db.passwords = {"dp_sync": "pw"}
     await client.query(WarehouseRole.SYNC, "SELECT 1")
     assert db.pools == ["dp_sync", "dp_sync"]
+
+
+def _raised(code: int, text: str, cause: Exception | None) -> Exception:
+    exc = pymysql.err.OperationalError(code, text)
+    exc.__cause__ = cause
+    return exc
+
+
+@pytest.mark.parametrize(
+    ("exc", "said"),
+    [
+        (
+            _raised(2003, "Can't connect to MySQL server on 'db'", socket.gaierror(-2, "unknown")),
+            "地址解析失败",
+        ),
+        (_raised(2003, "Can't connect", ConnectionRefusedError(111, "refused")), "连接被拒绝"),
+        (_raised(2013, "Lost connection to MySQL server during query", None), "连接中断"),
+        (socket.gaierror(-2, "Name or service not known"), "地址解析失败"),
+        (TimeoutError(), "连接超时"),
+    ],
+)
+def test_lost_connection_is_told_in_words(exc: Exception, said: str) -> None:
+    error = translate(exc)
+    assert (error.kind, error.message) == (
+        WarehouseErrorKind.UNREACHABLE,
+        f"分析库连接失败：{said}",
+    )
+
+
+def test_unexpected_errors_do_not_show_the_raw_text() -> None:
+    assert failure_of(OSError(5, "Input/output error")).message == "任务执行中断：网络异常"
+    assert failure_of(KeyError("rows")).message == (
+        "任务执行异常（KeyError），详细原因请查看服务日志"
+    )

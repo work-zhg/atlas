@@ -345,9 +345,7 @@ class ScheduleService:
                 if b.status != BatchStatus.DONE.value
             ]
             await self._queue.cancel(s, batches)
-            # 逐个：挨个跑，没完的最多一个
-            for batch_uuid in batches:
-                await repo.reopen(batch_uuid)
+            await repo.resettle(batches)
 
     async def rerun(self, run_uuid: UUID, *, with_downstream: bool) -> None:
         run, _ = await self._queue.get(run_uuid)

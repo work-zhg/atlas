@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..catalog import SourceError, TaskDef
+from ..errors import link_reason
 from ..release import Filled
 from ..runs import FailureKind, Lease, PriorAttempt
 from ..warehouse import Staging, WarehouseError, WarehouseErrorKind
@@ -35,7 +36,11 @@ def failure_of(exc: Exception) -> TaskFailure:
     if isinstance(exc, SourceError):
         kind = FailureKind.TRANSIENT if exc.retryable else FailureKind.CONFIG
         return TaskFailure(kind, exc.message)
-    return TaskFailure(FailureKind.TRANSIENT, f"{type(exc).__name__}: {exc}")
+    if isinstance(exc, OSError):
+        return TaskFailure(FailureKind.TRANSIENT, f"任务执行中断：{link_reason(exc)}")
+    return TaskFailure(
+        FailureKind.TRANSIENT, f"任务执行异常（{type(exc).__name__}），详细原因请查看服务日志"
+    )
 
 
 class Progress:

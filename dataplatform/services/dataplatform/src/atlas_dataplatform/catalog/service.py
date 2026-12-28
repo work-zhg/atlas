@@ -118,6 +118,7 @@ class CatalogService:
             except SourceError as exc:
                 status = SourceStatus.AUTH_FAILED if exc.auth else SourceStatus.UNREACHABLE
                 reason = exc.message
+                logger.warning("业务库 %s 读取失败", row.code, exc_info=exc)
                 notes.append(RefreshNote(row.code, None, exc.message))
                 views = None
             async with self._sessions() as s, s.begin():

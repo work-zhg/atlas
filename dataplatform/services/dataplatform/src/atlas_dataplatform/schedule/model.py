@@ -72,7 +72,12 @@ class Batch(Timestamps, Base):
     priority: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     recounted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    reopened_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    @property
+    def opened_at(self) -> datetime:
+        return self.reopened_at or self.created_at
 
     def settle(self, *, total: int, succeeded: int, failed: int) -> None:
         if succeeded == total:

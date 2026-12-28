@@ -510,6 +510,12 @@
           "description": "隔天再对过账的时间。空 = 还没对"
         },
         {
+          "name": "reopened_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "跑完以后又重新执行的时间。有值时，开始时间和耗时从这里算起"
+        },
+        {
           "name": "finished_at",
           "type": "timestamptz",
           "nullable": true,

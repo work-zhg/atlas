@@ -9,7 +9,7 @@ import pytest
 from atlas_dataplatform.errors import Conflict, Invalid
 from atlas_dataplatform.release import Release
 from atlas_dataplatform.runs import FailureKind, RunStatus
-from atlas_dataplatform.schedule import BackfillPlan, BatchKind
+from atlas_dataplatform.schedule import BackfillPlan, Batch, BatchKind
 from business import Business
 from fakes import beijing
 from sqlalchemy import update
@@ -110,6 +110,32 @@ async def test_downstream_waits_for_every_upstream(world: World) -> None:
         await s.advance()
     batches, _ = await s.batches(kind=None, offset=0, limit=1)
     assert batches[0].status == "done"
+
+
+async def test_duration_counts_from_the_last_rerun(world: World) -> None:
+    s = world.dp.schedule
+
+    async def batch() -> Batch:
+        return (await s.batches(kind=None, offset=0, limit=1))[0][0]
+
+    await s.open_daily(world.clock())
+    await s.advance()
+    first = await batch()
+    assert first.opened_at == first.created_at
+    await _finish(world, *SYNCS - {"ods_dept"})
+    await s.rerun((await world.runs())["ods_dept"].run_uuid, with_downstream=True)
+    assert (await batch()).opened_at == first.created_at, "批次还没跑完，仍算同一次"
+    await s.advance()
+    await _finish(world, *SYNCS - {"ods_dept"})
+    await s.advance()
+    await _finish(world, "dim_agent", "dim_thread")
+    await s.advance()
+    stuck = await batch()
+    assert stuck.finished_at is not None
+    await s.rerun((await world.runs())["ods_dept"].run_uuid, with_downstream=True)
+    again = await batch()
+    assert again.finished_at is None
+    assert again.opened_at >= stuck.finished_at
 
 
 async def test_rerun_refuses_while_running(world: World) -> None:

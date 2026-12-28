@@ -8,7 +8,7 @@ import { dateTime } from "@atlas/ops-ui";
 import { pipeline, useCan } from "@/lib/api";
 import { LAYER, useBatch, useRun, type Run } from "@/lib/pipeline";
 
-import { BatchTag, FAILURE, RunTag, count, elapsed } from "./tags";
+import { BatchTag, RunTag, count, elapsed, failureText } from "./tags";
 
 const FINISHED = ["succeeded", "failed", "cancelled"];
 
@@ -93,8 +93,8 @@ export function BatchDrawer({ id, onClose }: { id: string; onClose: () => void }
                 title: "详情",
                 minWidth: 180,
                 render: (_, r) => {
-                  if (r.failure_kind && r.status !== "succeeded")
-                    return <span className="ops-bad">{FAILURE[r.failure_kind]}</span>;
+                  const failure = failureText(r);
+                  if (failure) return <span className="ops-bad">{failure}</span>;
                   const blocked = r.waits_for.map((u) => titles.get(u)).filter((u) => u && u.status !== "succeeded");
                   return r.status === "waiting" && blocked.length > 0 ? (
                     <span className="ops-muted">等待 {blocked.map((u) => u!.title).join("、")}</span>

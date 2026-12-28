@@ -6,7 +6,7 @@ from uuid import UUID
 
 from atlas_base import utcnow, uuid7
 from atlas_servicekit import affected
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import case, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,9 +68,22 @@ class BatchRepository:
         return [*rows]
 
     async def reopen(self, batch_uuid: UUID) -> None:
+        now = utcnow()
         await self.session.execute(
             update(Batch)
             .where(Batch.batch_uuid == batch_uuid)
+            .values(
+                status=BatchStatus.RUNNING.value,
+                reopened_at=case((Batch.finished_at.is_not(None), now), else_=Batch.reopened_at),
+                finished_at=None,
+                updated_at=now,
+            )
+        )
+
+    async def resettle(self, batch_uuids: Sequence[UUID]) -> None:
+        await self.session.execute(
+            update(Batch)
+            .where(Batch.batch_uuid.in_(batch_uuids))
             .values(status=BatchStatus.RUNNING.value, finished_at=None, updated_at=utcnow())
         )
 

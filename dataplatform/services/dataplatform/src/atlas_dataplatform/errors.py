@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+import socket
+
 from atlas_base import AppError
 from atlas_servicekit import ErrorCatalog
 
-__all__ = ["CATALOG", "Conflict", "Invalid", "NotFound", "PlatformError", "Unavailable"]
+__all__ = [
+    "CATALOG",
+    "Conflict",
+    "Invalid",
+    "NotFound",
+    "PlatformError",
+    "Unavailable",
+    "link_reason",
+]
 
 
 class PlatformError(AppError):
@@ -25,6 +35,20 @@ class Conflict(PlatformError):
 class Unavailable(PlatformError):
     status_code = 503
     public = True
+
+
+def link_reason(exc: BaseException | None) -> str:
+    match exc:
+        case socket.gaierror():
+            return "地址解析失败"
+        case TimeoutError():
+            return "连接超时"
+        case ConnectionRefusedError():
+            return "连接被拒绝"
+        case None | ConnectionError() | EOFError():
+            return "连接中断"
+        case _:
+            return "网络异常"
 
 
 CATALOG = ErrorCatalog(

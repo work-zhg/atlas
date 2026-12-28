@@ -21,13 +21,21 @@ const BATCH: Record<BatchStatus, [string, string]> = {
   cancelled: ["已取消", "default"],
 };
 
-export const FAILURE: Record<FailureKind, string> = {
-  transient: "临时故障，将自动重试",
-  stalled: "执行无进展，将自动重试",
-  config: "配置或账号错误，请修正后重新执行",
-  check: "数据校验未通过，未发布",
-  sql: "加工语句执行错误",
+const FAILURE: Record<FailureKind, [string, string]> = {
+  transient: ["临时故障", "自动重试后仍失败，请处理后重新执行"],
+  stalled: ["执行无进展", "自动重试后仍失败，请处理后重新执行"],
+  config: ["配置或账号错误", "请修正后重新执行"],
+  check: ["数据校验未通过", "未发布"],
+  sql: ["加工语句执行错误", "请修正后重新执行"],
 };
+
+export function failureText(run: Pick<Run, "status" | "retry_at" | "failure_kind">): string | null {
+  if (!run.failure_kind || run.status === "succeeded") return null;
+  const [cause, next] = FAILURE[run.failure_kind];
+  if (run.status === "failed") return `${cause}，${next}`;
+  if (run.status === "running" || run.status === "publishing") return `${cause}，正在重试`;
+  return run.retry_at ? `${cause}，将自动重试` : cause;
+}
 
 export function RunTag({ run }: { run: Pick<Run, "status" | "retry_at"> }) {
   const [text, color] = RUN[run.status];

@@ -9,6 +9,7 @@ from typing import Any
 import aiomysql
 import pymysql
 
+from ..errors import link_reason
 from .accounts import Accounts
 from .model import WarehouseError, WarehouseErrorKind, WarehouseRole
 
@@ -32,9 +33,13 @@ def translate(exc: BaseException) -> WarehouseError:
     code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
     message = str(exc.args[1]) if len(exc.args) > 1 else str(exc) or type(exc).__name__
     if code in _AUTH_CODES:
-        return WarehouseError(WarehouseErrorKind.AUTH, message, code)
-    if code in _LOST_CODES or not isinstance(exc, pymysql.err.MySQLError):
-        return WarehouseError(WarehouseErrorKind.UNREACHABLE, f"分析库连接失败：{message}", code)
+        return WarehouseError(
+            WarehouseErrorKind.AUTH, f"分析库账号登录失败或权限不足（{message}）", code
+        )
+    own = isinstance(exc, pymysql.err.MySQLError)
+    if code in _LOST_CODES or not own:
+        reason = link_reason(exc.__cause__ if own else exc)
+        return WarehouseError(WarehouseErrorKind.UNREACHABLE, f"分析库连接失败：{reason}", code)
     return WarehouseError(WarehouseErrorKind.REJECTED, message, code)
 
 

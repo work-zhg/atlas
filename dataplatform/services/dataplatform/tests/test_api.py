@@ -9,9 +9,10 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from atlas_dataplatform.api.app import create_app
-from atlas_dataplatform.runs import FailureKind
+from atlas_dataplatform.runs import FailureKind, TaskRun
 from atlas_opsapi import OperatorStamp, sign
 from conftest import OPS_KEY
+from sqlalchemy import update
 from world import D, World
 
 A = uuid4()
@@ -95,6 +96,25 @@ async def test_overview_and_batches(ops: Ops, world: World) -> None:
     assert (again["status"], again["error"]) == ("waiting", None)
     missing = await ops("GET", f"/pipeline/batches/{uuid4()}", status=404)
     assert missing["code"] == "BATCH_NOT_FOUND"
+
+
+async def test_retry_time_shows_only_while_waiting_for_it(ops: Ops, world: World) -> None:
+    await world.dp.schedule.open_daily(world.clock())
+    await world.dp.schedule.advance()
+    (lease,) = await world.dp.queue.claim("w-1", 1)
+    await world.dp.queue.fail(lease, FailureKind.TRANSIENT, "断了", copied=False)
+    waiting = await ops("GET", f"/pipeline/runs/{lease.run_uuid}")
+    assert (waiting["status"], waiting["failure_kind"]) == ("queued", "transient")
+    assert waiting["retry_at"] is not None
+    async with world.dp.sessions() as s, s.begin():
+        await s.execute(update(TaskRun).values(not_before=None))
+        await s.execute(
+            update(TaskRun).where(TaskRun.run_uuid == lease.run_uuid).values(priority=1000)
+        )
+    (again,) = await world.dp.queue.claim("w-1", 1)
+    assert again.run_uuid == lease.run_uuid
+    running = await ops("GET", f"/pipeline/runs/{lease.run_uuid}")
+    assert (running["status"], running["retry_at"]) == ("running", None)
 
 
 async def test_tables_sources_alerts(ops: Ops, world: World) -> None:
