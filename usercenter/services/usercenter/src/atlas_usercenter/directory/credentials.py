@@ -82,23 +82,15 @@ class CredentialService:
             raise CredentialRefused(
                 Unauthorized("LOGIN_FAILED", "企业代码、账号或密码错误"), "账号不存在"
             )
-        if user.status == Status.DISABLED:
-            raise CredentialRefused(
-                Forbidden("USER_DISABLED", "账号已停用，请联系管理员"), "账号已停用", user
-            )
-        if cred.locked_until is not None:
-            if cred.locked_until > now:
-                minutes = max(1, int((cred.locked_until - now).total_seconds() // 60) + 1)
-                raise CredentialRefused(
-                    Forbidden(
-                        "ACCOUNT_LOCKED", f"账号已锁定，请 {minutes} 分钟后重试或联系管理员解锁"
-                    ),
-                    "账号已锁定",
-                    user,
-                )
-            cred.locked_until = None
-            cred.failed_count = 0
-        if not await verify_password(cred.password_hash, password or ""):
+        self._refuse_barred(user, cred, now)
+        checked = cred.password_hash
+        await self.session.commit()
+        correct = await verify_password(checked, password or "")
+        await self.session.refresh(user)
+        await self.session.refresh(cred, with_for_update=True)
+        now = utcnow()
+        self._refuse_barred(user, cred, now)
+        if not correct or cred.password_hash != checked:
             cred.failed_count += 1
             left = self.settings.lock_after_failures - cred.failed_count
             if left <= 0:
@@ -148,6 +140,24 @@ class CredentialService:
             cred.must_change_password = True
         cred.failed_count = 0
         return user, cred
+
+    @staticmethod
+    def _refuse_barred(user: User, cred: Credential, now: datetime) -> None:
+        if user.status == Status.DISABLED:
+            raise CredentialRefused(
+                Forbidden("USER_DISABLED", "账号已停用，请联系管理员"), "账号已停用", user
+            )
+        if cred.locked_until is None:
+            return
+        if cred.locked_until > now:
+            minutes = max(1, int((cred.locked_until - now).total_seconds() // 60) + 1)
+            raise CredentialRefused(
+                Forbidden("ACCOUNT_LOCKED", f"账号已锁定，请 {minutes} 分钟后重试或联系管理员解锁"),
+                "账号已锁定",
+                user,
+            )
+        cred.locked_until = None
+        cred.failed_count = 0
 
     async def lift_lock(self, user: User) -> None:
         cred = await self.of(user.uuid)

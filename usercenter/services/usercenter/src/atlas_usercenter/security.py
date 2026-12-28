@@ -21,7 +21,7 @@ __all__ = [
 _hasher = PasswordHasher()
 
 
-_ARGON2_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="argon2")
+_ARGON2_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="argon2")
 
 
 async def hash_password(raw: str) -> str:

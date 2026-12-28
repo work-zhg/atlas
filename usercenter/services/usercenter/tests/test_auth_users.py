@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 import time
 from typing import Any
 
@@ -90,6 +91,42 @@ async def test_password_check_does_not_block_other_requests(monkeypatch: Any) ->
     assert done == ["me", "login"]
     await admin.close()
     await c.close()
+
+
+async def test_a_burst_of_logins_checks_one_password_at_a_time(monkeypatch: Any) -> None:
+    from atlas_usercenter import security
+    from atlas_usercenter.db.session import get_engine
+
+    admin = await admin_client()
+    _, temp = await make_user(admin, "burst", await root_id(admin))
+    real, lock = security._verify, threading.Lock()
+    at_once: list[bool] = []
+    connections: list[int] = []
+
+    def watched(hashed: str, raw: str) -> bool:
+        at_once.append(lock.acquire(blocking=False))
+        time.sleep(0.05)
+        connections.append(get_engine().pool.checkedout())  # type: ignore[attr-defined]
+        lock.release()
+        return real(hashed, raw)
+
+    monkeypatch.setattr(security, "_verify", watched)
+    clients = [Client() for _ in range(6)]
+    results = await asyncio.gather(*(c.login("burst", temp) for c in clients))
+    assert [r.status_code for r in results] == [200] * 6
+    assert at_once == [True] * 6, "一次要 64 MB，同时算几个会超过内存上限"
+    assert connections[-1] == 0, "排队的登录不占数据库连接"
+    await asyncio.gather(admin.close(), *(c.close() for c in clients))
+
+
+async def test_wrong_passwords_sent_together_all_count() -> None:
+    admin = await admin_client()
+    _, temp = await make_user(admin, "guess", await root_id(admin))
+    clients = [Client() for _ in range(6)]
+    results = await asyncio.gather(*(c.login("guess", "wrong") for c in clients))
+    assert "ACCOUNT_LOCKED" in {r.json()["code"] for r in results}
+    assert (await clients[0].login("guess", temp)).json()["code"] == "ACCOUNT_LOCKED"
+    await asyncio.gather(admin.close(), *(c.close() for c in clients))
 
 
 async def test_user_create_rules_and_status_flow() -> None:

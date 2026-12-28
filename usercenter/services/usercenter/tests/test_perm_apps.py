@@ -325,3 +325,54 @@ async def test_platform_apps_cannot_be_broken() -> None:
     assert outside["is_platform"] is False
     assert (await ops.post(f"/ops/v1/apps/{outside['id']}/disable")).status_code == 200
     await ops.close()
+
+
+async def test_role_list_counts_each_active_person_once() -> None:
+    c, ops = await admin_client(), OpsClient()
+    root = await root_id(c)
+    rd = await make_dept(c, root, "研发中心")
+    trade = await make_dept(c, rd, "交易中台")
+    sales = await make_dept(c, root, "销售部")
+    people = {
+        name: (await make_user(c, name, dept))[0]
+        for name, dept in [
+            ("rd.one", rd),
+            ("trade.one", trade),
+            ("trade.two", trade),
+            ("sales.one", sales),
+            ("sales.two", sales),
+        ]
+    }
+    app_id, role, _ = await _setup_app(ops)
+
+    async def grant(kind: str, target: str, subject: str, uid: str, sub: bool = False) -> None:
+        body = {
+            "kind": kind,
+            "target_ids": [target],
+            "subjects": [{"type": subject, "id": uid}],
+            "include_sub": sub,
+        }
+        assert (await c.post("/api/v1/grants", body)).status_code == 201
+
+    async def count() -> int:
+        rows = (await c.get(f"/api/v1/apps/{app_id}/roles")).json()
+        return next(r["holder_count"] for r in rows if r["id"] == role)
+
+    assert await count() == 0
+    await grant("role", role, "dept", rd)
+    assert await count() == 1, "不含下级"
+    await grant("role", role, "user", people["trade.one"])
+    await grant("role", role, "user", people["trade.two"])
+    assert await count() == 3
+    await grant("role", role, "dept", rd, sub=True)
+    assert await count() == 3, "部门和单独授权都有的只算一次"
+    position = (
+        await c.post("/api/v1/positions", {"code": "LEAD", "name": "负责人", "role_ids": [role]})
+    ).json()["id"]
+    await grant("position", position, "user", people["sales.one"])
+    await grant("position", position, "dept", trade)
+    assert await count() == 4, "岗位带来的也算"
+    assert (await c.post(f"/api/v1/users/{people['rd.one']}/disable", {})).status_code == 200
+    assert await count() == 3, "停用的不算"
+    await c.close()
+    await ops.close()

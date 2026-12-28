@@ -14,7 +14,6 @@ from ..catalog.roles import RoleService
 from ..dataperm.objects import DataObjects
 from ..db.models import App
 from ..directory.lookup import get_person
-from ..directory.people import People
 from ..errors import Forbidden, NotFound
 from .deps import Principal, PrincipalDep, SessionDep, require
 from .views import (
@@ -148,15 +147,14 @@ async def _role_views(
     roles = await svc.of_apps(app_ids)
     ids = [r.uuid for r in roles]
     ops = await svc.operations_of(ids)
-    holders = await EffectivePermissions(session).holders(ids)
-    active = await People(session).active(uid for users in holders.values() for uid in users)
+    holders = await EffectivePermissions(session).holder_counts(ids)
     out: dict[UUID, list[RoleRowOut]] = {a: [] for a in app_ids}
     for r in roles:
         out[r.app_uuid].append(
             {
                 **role_view(r),
                 "operation_count": len(ops[r.uuid]),
-                "holder_count": len(active & holders[r.uuid].keys()),
+                "holder_count": holders[r.uuid],
             }
         )
     return out

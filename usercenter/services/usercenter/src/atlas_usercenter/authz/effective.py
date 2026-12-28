@@ -13,7 +13,7 @@ from ..catalog.enablement import AppEnablement
 from ..catalog.menus import MenuNode, visible_menus
 from ..catalog.roles import RoleService
 from ..db.models import App, Dept, Grant, Position, PositionRole, Role, User
-from ..directory.subjects import SubjectResolver
+from ..directory.subjects import SubjectResolver, path_uuids
 from ..kernel.audit import Actor
 from ..states import GrantKind, Status, SubjectType
 
@@ -80,6 +80,12 @@ class RoleUsageOut(TypedDict):
     grants: int
     positions: list[str]
     holders: int
+
+
+def _granting(role_uuids: list[UUID], positions: Iterable[UUID]) -> Any:
+    held = Grant.role_uuid.in_(role_uuids)
+    through = list(positions)
+    return or_(held, Grant.position_uuid.in_(through)) if through else held
 
 
 class EffectivePermissions:
@@ -198,24 +204,88 @@ class EffectivePermissions:
         out: dict[UUID, dict[UUID, list[Grant]]] = {r: {} for r in rids}
         if not rids:
             return out
-        roles_of_position: dict[UUID, set[UUID]] = defaultdict(set)
-        for pid, rid in await self.session.execute(
-            select(PositionRole.position_uuid, PositionRole.role_uuid).where(
-                PositionRole.role_uuid.in_(rids)
-            )
-        ):
-            roles_of_position[pid].add(rid)
-        cond = [Grant.role_uuid.in_(rids)]
-        if roles_of_position:
-            cond.append(Grant.position_uuid.in_(list(roles_of_position)))
+        roles_of_position = await self._roles_of_positions(rids)
         grants = list(
-            await self.session.scalars(select(Grant).where(or_(*cond)).order_by(Grant.id))
+            await self.session.scalars(
+                select(Grant).where(_granting(rids, roles_of_position)).order_by(Grant.id)
+            )
         )
         for uid, hits in (await self.subjects.expand(grants)).items():
             for g in hits:
                 targets = [g.role_uuid] if g.role_uuid else roles_of_position[g.position_uuid]
                 for rid in targets:
                     out[rid].setdefault(uid, []).append(g)
+        return out
+
+    async def holder_counts(self, role_uuids: Iterable[UUID]) -> dict[UUID, int]:
+        rids = list(dict.fromkeys(role_uuids))
+        if not rids:
+            return {}
+        roles_of_position = await self._roles_of_positions(rids)
+        granted = _granting(rids, roles_of_position)
+        direct: dict[UUID, set[UUID]] = {r: set() for r in rids}
+        own: dict[UUID, set[UUID]] = {r: set() for r in rids}
+        below: dict[UUID, set[UUID]] = {r: set() for r in rids}
+        for role, position, user, dept, include_sub in await self.session.execute(
+            select(
+                Grant.role_uuid,
+                Grant.position_uuid,
+                Grant.user_uuid,
+                Grant.dept_uuid,
+                Grant.include_sub,
+            ).where(granted)
+        ):
+            for rid in [role] if role else roles_of_position[position]:
+                if user is not None:
+                    direct[rid].add(user)
+                else:
+                    (below if include_sub else own)[rid].add(dept)
+        is_active = User.status == Status.ACTIVE
+        chains = {
+            d: path_uuids(path)
+            for d, path in await self.session.execute(select(Dept.uuid, Dept.path))
+        }
+        people_in = dict(
+            (
+                await self.session.execute(
+                    select(User.dept_uuid, func.count())
+                    .where(is_active, User.dept_uuid.is_not(None))
+                    .group_by(User.dept_uuid)
+                )
+            )
+            .tuples()
+            .all()
+        )
+        dept_of = dict(
+            (
+                await self.session.execute(
+                    select(User.uuid, User.dept_uuid).where(
+                        is_active, User.uuid.in_(select(Grant.user_uuid).where(granted))
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
+        out: dict[UUID, int] = {}
+        for rid in rids:
+            covered = {
+                d
+                for d, chain in chains.items()
+                if d in own[rid] or not below[rid].isdisjoint(chain)
+            }
+            alone = sum(1 for u in direct[rid] if u in dept_of and dept_of[u] not in covered)
+            out[rid] = alone + sum(people_in.get(d, 0) for d in covered)
+        return out
+
+    async def _roles_of_positions(self, role_uuids: list[UUID]) -> dict[UUID, set[UUID]]:
+        out: dict[UUID, set[UUID]] = defaultdict(set)
+        for pid, rid in await self.session.execute(
+            select(PositionRole.position_uuid, PositionRole.role_uuid).where(
+                PositionRole.role_uuid.in_(role_uuids)
+            )
+        ):
+            out[pid].add(rid)
         return out
 
     async def usage(self, role: Role) -> RoleUsageOut:
