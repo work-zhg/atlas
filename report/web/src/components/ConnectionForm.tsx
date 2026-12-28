@@ -29,10 +29,19 @@ const LIMITS = new Set(["name", "description", "timeout_s", "max_concurrent"]);
 
 function Report({ report, account }: { report: TestReport; account?: string }) {
   if (!report.ok) return <Alert type="error" showIcon message="连接失败" description={report.message} />;
-  return report.writable ? (
-    <Alert type="warning" showIcon message="连接成功" description={`账号「${account}」有写权限，建议使用只读账号`} />
-  ) : (
-    <Alert type="success" showIcon message="连接成功" />
+  const seen = [report.version, report.tables !== null && `${report.tables} 张表`].filter(Boolean).join(" · ");
+  return (
+    <Alert
+      type={report.writable ? "warning" : "success"}
+      showIcon
+      message="连接成功"
+      description={
+        <>
+          {seen}
+          {report.writable && <div>{`账号「${account}」有写权限，建议使用只读账号`}</div>}
+        </>
+      }
+    />
   );
 }
 
@@ -105,6 +114,7 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
       busy={saving}
       onClose={onClose}
       onSubmit={() => form.submit()}
+      notice={report && <Report report={report} account={account} />}
       extra={
         <Button loading={testing} onClick={() => void test()}>
           测试连接
@@ -201,7 +211,6 @@ export function ConnectionForm({ conn, onClose }: { conn: Connection | null; onC
             },
           ]}
         />
-        {report && <Report report={report} account={account} />}
       </Form>
     </FormDrawer>
   );

@@ -311,3 +311,45 @@ async def test_export_workbook(env: Env) -> None:
         "销售额",
     )
     assert "无数据集「人力成本」的查看权限" in next(wb["人力成本"].iter_rows(values_only=True))[0]
+
+
+async def test_waiting_for_the_source_holds_no_connection_of_our_own(
+    env: Env, dw: FakeWarehouse
+) -> None:
+    from atlas_report.db.session import get_engine
+
+    s = await _board(env)
+    held: list[int] = []
+    dw.while_querying = lambda: held.append(get_engine().sync_engine.pool.checkedout())
+    board = s["board"]
+    out = await _q(env, env.lina, dashboard=board["dashboard_uuid"], chart=_chart(board, "销售额"))
+    assert out["ok"] is True
+    sales = s["sales"]["dataset_uuid"]
+    for url, body in (
+        ("/v1/query/trial", {"dataset": sales, "expr": "SUM([销售额])"}),
+        ("/v1/query/preview", {"dataset": sales}),
+    ):
+        r = await env.http.post(url, json=body, headers=env.as_(env.lina))
+        assert r.json()["ok"] is True, r.text
+    assert held and set(held) == {0}
+
+
+async def test_a_source_that_answers_again_is_no_longer_marked_as_failed(
+    env: Env, dw: FakeWarehouse
+) -> None:
+    s = await _board(env)
+    query = {
+        "dataset": s["sales"]["dataset_uuid"],
+        "metrics": [env.metric(s["sales"], "毛利")],
+    }
+
+    async def status() -> str:
+        rows = (await env.http.get("/v1/connections", headers=env.as_(env.lina))).json()
+        return rows[0]["status"]
+
+    dw.down = True
+    assert (await _q(env, env.lina, query=query))["failure"]["code"] == "UNREACHABLE"
+    assert await status() == "unreachable"
+    dw.down = False
+    assert (await _q(env, env.lina, query=query))["ok"] is True
+    assert await status() == "ok"

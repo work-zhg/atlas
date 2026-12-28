@@ -44,8 +44,12 @@ class FakeWarehouse:
         self.database = database
         self.accounts = accounts
         self.tables: dict[str, Table] = {}
+        self.down = False
+        self.while_querying: Callable[[], None] = lambda: None
 
     async def connect(self, **kw: Any) -> _Connection:
+        if self.down:
+            raise ConnectionRefusedError("connection refused")
         password, _ = self.accounts.get(kw["user"], (None, False))
         if password is None or password != kw["password"]:
             raise asyncpg.InvalidPasswordError(f"账号 {kw['user']} 登录不了")
@@ -103,6 +107,7 @@ class _Connection:
             rows = [(name, t.comment, len(t.rows)) for name, t in sorted(tables.items())]
             return ["relname", "comment", "rows"], rows
         assert self._read_only, "取数要放在只读事务里"
+        self._dw.while_querying()
         return _Query(tables, sql, params).run()
 
 

@@ -90,7 +90,7 @@ function BigChart({ board, chart, values }: { board: Dashboard; chart: Chart; va
   const { main, spark } = useChartData(board.dashboard_uuid, chart, values, 0, isLive(board, chart));
   const out = main.data;
   if (!out) return <Spin />;
-  if (!out.ok) return <FailureView failure={out.failure} />;
+  if (!out.ok) return <FailureView failure={out.failure} onRetry={() => void main.refetch()} retrying={main.isFetching} />;
   if (!out.result) return null;
   return <ChartBody view={chart.view} result={out.result} spark={spark} height={520} />;
 }

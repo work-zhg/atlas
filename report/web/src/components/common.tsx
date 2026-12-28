@@ -48,7 +48,19 @@ const FAILURE_TITLE: Record<string, string> = {
   BAD_QUERY: "图表未配置完整",
 };
 
-export function FailureView({ failure, small }: { failure: Failure; small?: boolean }) {
+const RETRYABLE = new Set(["TIMEOUT", "UNREACHABLE", "FAILED"]);
+
+export function FailureView({
+  failure,
+  small,
+  onRetry,
+  retrying,
+}: {
+  failure: Failure;
+  small?: boolean;
+  onRetry?: () => void;
+  retrying?: boolean;
+}) {
   const busy = failure.code === "BUSY";
   return (
     <div className="rp-msg" role="status">
@@ -57,6 +69,7 @@ export function FailureView({ failure, small }: { failure: Failure; small?: bool
         <b>{FAILURE_TITLE[failure.code] ?? "加载失败"}</b>
       </span>
       {!small && <span className="s">{failure.message}</span>}
+      {onRetry && RETRYABLE.has(failure.code) && (retrying ? <span className="rp-muted">重试中…</span> : <a onClick={onRetry}>重试</a>)}
     </div>
   );
 }

@@ -32,6 +32,8 @@ from .tester import ConnectionTester, TestFailure, TestReport
 
 __all__ = ["ConnectionDraft", "ConnectionService", "ConnectionUsage"]
 
+_FAILED = (ConnStatus.UNREACHABLE.value, ConnStatus.AUTH_FAILED.value)
+
 
 class ConnectionUsage(Protocol):
     async def datasets_on(self, session: AsyncSession, conn_uuid: UUID) -> int: ...
@@ -115,10 +117,14 @@ class ConnectionService:
             raise NotFound("CONNECTION_NOT_FOUND", "数据源不存在或已被删除")
         return conn
 
+    async def release_session(self) -> None:
+        await self.session.commit()
+
     async def tables(self, conn_uuid: UUID) -> builtins.list[TableInfo]:
         conn = await self.get(conn_uuid)
         self._require_sql(conn)
         system = await self._params()
+        await self.release_session()
         try:
             return await self.runner.metadata(
                 conn, lambda d, s: d.tables(s, conn.spec()), system=system, cache_key="tables"
@@ -182,10 +188,11 @@ class ConnectionService:
             password = _plain(draft.secret()) if draft else ""
         else:
             password = await self._decrypt(conn.password_kms)
+        await self.release_session()
         report = await self._test(spec, password, trusted=conn.provided)
         if conn.provided and not report.ok:
             report = replace(report, message="暂时无法连接，平台恢复后自动可用")
-        if draft is None:
+        if draft is None or (draft.password is None and not conn.needs_retest(spec)):
             await self._record(conn, report)
         return report
 
@@ -318,6 +325,16 @@ class ConnectionService:
                 Connection.status != ConnStatus.REVOKED.value,
             )
             .values(status=status.value, status_reason=reason[:500])
+            .execution_options(synchronize_session=False)
+        )
+
+    async def mark_reachable(self, conn: Connection) -> None:
+        if conn.status not in _FAILED:
+            return
+        await self.session.execute(
+            update(Connection)
+            .where(Connection.conn_uuid == conn.conn_uuid, Connection.status.in_(_FAILED))
+            .values(status=ConnStatus.OK.value, status_reason=None, checked_at=utcnow())
             .execution_options(synchronize_session=False)
         )
 

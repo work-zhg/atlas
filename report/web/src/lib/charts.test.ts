@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EMPTY_TEXT, byteTicks, colorScale, distinctTicks, plotConfig, timeTicks } from "./charts";
+import { darkCells, EMPTY_TEXT, byteTicks, colorScale, distinctTicks, plotConfig, timeTicks } from "./charts";
 import { formatValue, typeFormat } from "./format";
 import type { ChartViewSpec, DataType, QueryResult } from "./types";
 
@@ -78,6 +78,12 @@ describe("热力图", () => {
     const c = plotConfig({ type: "Heatmap", options: {}, metric_props: {} } as unknown as ChartViewSpec, result)!;
     expect(c.scale).toMatchObject({ color: { type: "linear" } });
     expect((c.data as Record<string, unknown>[])[1]!.d0).toBe(EMPTY_TEXT);
+  });
+
+  it("只有深色的格子用白字：数值都很大时，浅的那些也是深字", () => {
+    const dark = darkCells([900, 950, 1000, null]);
+    expect([900, 950, 1000, null].map(dark)).toEqual([false, false, true, false]);
+    expect(darkCells([5, 5])(5)).toBe(false);
   });
 });
 

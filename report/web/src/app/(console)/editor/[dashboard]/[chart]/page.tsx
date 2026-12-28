@@ -306,7 +306,7 @@ export default function ChartEditorPage() {
                   <span className="rp-spin" />
                 </div>
               ) : !out.ok ? (
-                <FailureView failure={out.failure} />
+                <FailureView failure={out.failure} onRetry={() => void preview.refetch()} retrying={preview.isFetching} />
               ) : out.result ? (
                 <ChartBody
                   view={viewSpec!}

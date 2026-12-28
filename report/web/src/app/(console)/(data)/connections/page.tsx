@@ -51,8 +51,8 @@ function ConnectionsPage() {
   const test = async (c: Connection) => {
     setTesting(c.conn_uuid);
     try {
-      const r = await api.post(`/connections/${c.conn_uuid}/test`);
-      if (r.ok) message.success("连接成功");
+      const r = await api.post(`/connections/${c.conn_uuid}/test`, null);
+      if (r.ok) message.success(r.message);
       else message.error(r.message);
       await qc.invalidateQueries({ queryKey: ["connections"] });
       await qc.invalidateQueries({ queryKey: ["tables", c.conn_uuid] });

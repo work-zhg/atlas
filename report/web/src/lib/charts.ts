@@ -229,6 +229,15 @@ export function distinctTicks(label: (v: number) => string) {
   };
 }
 
+const WHITE_TEXT_FROM = 0.75;
+
+export function darkCells(values: unknown[]): (v: unknown) => boolean {
+  const known = values.filter((v): v is number => typeof v === "number");
+  const min = Math.min(...known);
+  const span = Math.max(...known) - min;
+  return (v) => typeof v === "number" && span > 0 && (v - min) / span > WHITE_TEXT_FROM;
+}
+
 function refLine(r: RefLine) {
   return {
     type: "lineY",
@@ -432,7 +441,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         legend: d1 ? legend : false,
       };
     case "Heatmap": {
-      const top = Math.max(...data.map((r) => Number(r[m0!] ?? 0)));
+      const dark = darkCells(data.map((r) => r[m0!]));
       return {
         data,
         xField: d0,
@@ -443,7 +452,7 @@ export function plotConfig(view: ChartViewSpec, result: QueryResult): Record<str
         scale: { color: { type: "linear", range: ["#EEF0FF", CATEGORY[0]] } },
         label: {
           text: (r: Row) => fmt(m0!, true)(r[m0!]),
-          style: { fontSize: 11, fillOpacity: 1, fill: (r: Row) => (Number(r[m0!] ?? 0) > top / 2 ? palette.bgBase : palette.text) },
+          style: { fontSize: 11, fillOpacity: 1, fill: (r: Row) => (dark(r[m0!]) ? palette.bgBase : palette.text) },
         },
         tooltip: { items: [{ channel: "color", valueFormatter: fmt(m0!) }] },
         legend: false,

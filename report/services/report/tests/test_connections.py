@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from typing import Any
+
 import mock_pg
 from conftest import DW_DB, LOCAL_KMS, RO_PASSWORD, Env
+from fake_dw import FakeWarehouse
+
+JSON = {"Content-Type": "application/json"}
 
 
 async def test_add_tests_first_and_keeps_only_ciphertext(env: Env) -> None:
@@ -136,3 +141,43 @@ async def test_in_use_cannot_be_deleted(env: Env) -> None:
     r = await env.http.delete(url, headers=env.as_(env.lina))
     assert r.status_code == 409
     assert r.json()["code"] == "CONNECTION_IN_USE"
+
+
+async def _status(env: Env, conn: dict[str, Any]) -> str:
+    rows = (await env.http.get("/v1/connections", headers=env.as_(env.lina))).json()
+    return next(c["status"] for c in rows if c["conn_uuid"] == conn["conn_uuid"])
+
+
+def _saved(conn: dict[str, Any], **over: Any) -> dict[str, Any]:
+    keys = ("name", "kind", "host", "port", "database", "schema", "account", "version")
+    return {**{k: conn[k] for k in keys}, **over}
+
+
+async def test_testing_a_saved_connection_without_content_records_the_result(
+    env: Env, dw: FakeWarehouse
+) -> None:
+    conn = await env.add_dw()
+    url = f"/v1/connections/{conn['conn_uuid']}/test"
+    dw.down = True
+    r = await env.http.post(url, content="null", headers=env.as_(env.lina) | JSON)
+    assert r.status_code == 200, r.text
+    assert (r.json()["ok"], await _status(env, conn)) == (False, "unreachable")
+    dw.down = False
+    r = await env.http.post(url, content="null", headers=env.as_(env.lina) | JSON)
+    assert (r.json()["ok"], await _status(env, conn)) == (True, "ok")
+
+
+async def test_testing_the_unchanged_form_counts_changed_content_does_not(
+    env: Env, dw: FakeWarehouse
+) -> None:
+    conn = await env.add_dw()
+    url = f"/v1/connections/{conn['conn_uuid']}/test"
+    dw.down = True
+    await env.http.post(url, json=_saved(conn), headers=env.as_(env.lina))
+    assert await _status(env, conn) == "unreachable"
+    dw.down = False
+    other = _saved(conn, account="atlas", password="atlas")
+    assert (await env.http.post(url, json=other, headers=env.as_(env.lina))).json()["ok"]
+    assert await _status(env, conn) == "unreachable", "测的是没保存的内容，不算数"
+    await env.http.post(url, json=_saved(conn), headers=env.as_(env.lina))
+    assert await _status(env, conn) == "ok"

@@ -283,6 +283,7 @@ async def try_promql(
     """建数据集、写指标时先看一眼：写得对不对、结果带哪些标签（它们会成为字段）。"""
     connections = rp.connections(session)
     conn = await connections.get(conn_uuid)
+    await connections.release_session()
     try:
         found = await connections.sample(conn, body.expr)
     except DbError as exc:

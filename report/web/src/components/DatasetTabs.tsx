@@ -430,7 +430,7 @@ export function PreviewTab({ ds }: { ds: Dataset }) {
   if (data && !data.ok)
     return (
       <div className="rp-panel" style={{ padding: 30 }}>
-        <FailureView failure={data.failure} />
+        <FailureView failure={data.failure} onRetry={() => void refetch()} retrying={isFetching} />
       </div>
     );
   const cols = data?.columns ?? [];

@@ -195,6 +195,7 @@ class QueryService:
         async def run() -> QueryResult:
             return await self._execute(conn, defn, plan, q.limit)
 
+        await self.connections.release_session()
         result, cached = await self.cache.get_or_run(
             caller.tenant_uuid,
             defn.dataset_uuid,
@@ -279,6 +280,7 @@ class QueryService:
     async def _execute(
         self, conn: Connection, defn: DatasetDef, plan: _Plan, limit: int
     ) -> QueryResult:
+        await self.connections.release_session()
         started = time.monotonic()
         try:
             rows, truncated = await plan.fetch()
@@ -287,6 +289,10 @@ class QueryService:
         except DbError as exc:
             raise await self._translate(conn, defn, exc) from exc
         logger.debug("取数 %s 行，%.0f ms", len(rows), (time.monotonic() - started) * 1000)
+        try:
+            await self.connections.mark_reachable(conn)
+        except Exception:
+            logger.warning("记录数据源恢复失败", exc_info=True)
         return QueryResult(
             columns=plan.columns,
             rows=rows,

@@ -146,7 +146,7 @@ export function ChartCard({
         </div>
       )}
       <div className="rp-card-body" style={{ minHeight: chart.view.type === "Kpi" ? undefined : chart.height }}>
-        <Body chart={chart} loading={main.isLoading} error={main.error} out={out} spark={spark} onRetry={() => void main.refetch()} />
+        <Body chart={chart} loading={main.isLoading} fetching={main.isFetching} error={main.error} out={out} spark={spark} onRetry={() => void main.refetch()} />
       </div>
       {children}
     </div>
@@ -156,6 +156,7 @@ export function ChartCard({
 function Body({
   chart,
   loading,
+  fetching,
   error,
   out,
   spark,
@@ -163,6 +164,7 @@ function Body({
 }: {
   chart: Chart;
   loading: boolean;
+  fetching: boolean;
   error: unknown;
   out: QueryOut | undefined;
   spark: QueryResult | null;
@@ -188,7 +190,12 @@ function Body({
   if (!out.ok) {
     return (
       <div style={{ height: h }}>
-        <FailureView failure={out.failure} small={chart.view.type === "Kpi" && chart.width <= 2} />
+        <FailureView
+          failure={out.failure}
+          small={chart.view.type === "Kpi" && chart.width <= 2}
+          onRetry={onRetry}
+          retrying={fetching}
+        />
       </div>
     );
   }

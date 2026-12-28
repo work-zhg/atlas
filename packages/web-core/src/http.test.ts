@@ -76,7 +76,15 @@ describe("makeHttp", () => {
     expect(mock).toHaveBeenCalledTimes(2);
   });
 
-  it("不带内容的写请求发 {}；查询参数、请求头可以另给", async () => {
+  it("不带内容的写请求发 {}；要说「没有内容」就给 null", async () => {
+    const mock = serve(json(200, {}), json(200, {}));
+    const http = makeHttp(client);
+    await http.post("/v1/x");
+    await http.post("/v1/x", null);
+    expect(mock.mock.calls.map(([, init]) => init.body)).toEqual(["{}", "null"]);
+  });
+
+  it("查询参数、请求头可以另给", async () => {
     const mock = serve(json(200, {}), json(200, {}));
     const http = makeHttp(client);
     await http.post("/v1/runs/1/cancel");
