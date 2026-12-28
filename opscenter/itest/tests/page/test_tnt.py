@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -20,6 +21,7 @@ from atlas_itest.browser import (
     search,
     toast,
 )
+from atlas_itest.cluster import Cluster
 from atlas_itest.company import add_person, grant_role, new_password
 from atlas_itest.kit import UC, until
 from atlas_itest.walk import quiet
@@ -642,3 +644,60 @@ def test_tnt_p12(desk: Desk, console: Console, companies, watch: Watch, screens:
         screens.take(page, "第二页")
     else:
         print(f"一共 {len(first)} 家，不到一页，没有第二页")
+
+
+@pytest.mark.case("TNT-P11")
+def test_tnt_p11(
+    desk: Desk, console: Console, cluster: Cluster, watch: Watch, screens: Screens
+) -> None:
+    page = console(TENANT_LIST)
+    watch(page)
+    with cluster.stopped("atlas-skill"):
+        box = open_form(page)
+        code = desk.code()
+        fill_form(box, f"开到一半{desk.mark}", code)
+        button(box, "开通").click()
+        given = once(page, "企业已创建")
+        assert given["临时密码"]
+        company = desk.keep(desk.find(code), given["临时密码"])
+        screens.take(page, "拿到临时密码")
+        page.goto(f"{desk.config.base_url}{TENANT_LIST}")
+        search(page, SEARCH, code)
+        line = row(page, code)
+        expect(line).to_contain_text(re.compile(r"开通(中|重试中|失败) \d+/\d+"))
+        print("列表里：", line.inner_text().replace("\n", " / "))
+        screens.take(page, "列表里的进度")
+        page.goto(f"{desk.config.base_url}{TENANT_LIST}/{company.id}")
+        alert = page.locator("main .ant-alert").filter(has_text="自动重试")
+        began = time.monotonic()
+        expect(alert).to_be_visible(timeout=300_000)
+        print(f"{time.monotonic() - began:.0f} 秒后写着：", alert.inner_text())
+        expect(alert).to_contain_text("技能")
+        screens.take(page, "详情顶部")
+        alert.get_by_text("查看进度").click()
+        row(page, "开通").first.click()
+        shown = page.locator(".ant-drawer-open").last
+        expect(shown).to_contain_text(re.compile("自动重试|重试"))
+        print("进度：", shown.inner_text().replace("\n", " / "))
+        screens.take(page, "卡在哪一步")
+        page.keyboard.press("Escape")
+    alert.get_by_text("立即重试", exact=True).click()
+    toast(page, "正在重试")
+    print(f"恢复以后 {desk.settled(company):.0f} 秒做完")
+    page.reload()
+    expect(page.locator("h1")).to_contain_text("正常")
+    expect(page.locator("main .ant-alert").filter(has_text="开通未完成")).to_have_count(0)
+    screens.take(page, "做完了")
+    (opened,) = desk.kinds(company, "OPEN")
+    assert opened["status"] == "DONE"
+    steps = desk.rows(
+        "atlas_opscenter",
+        "SELECT system, status, attempts FROM ops_operation_step"
+        " WHERE operation_uuid = %(o)s ORDER BY id",
+        o=opened["operation_uuid"],
+    )
+    print("各步：", [(s["system"], s["attempts"]) for s in steps])
+    assert {s["status"] for s in steps} == {"DONE"}
+    tries = {s["system"]: s["attempts"] for s in steps}
+    assert tries.pop("skill") > 1
+    assert max(tries.values()) <= 1

@@ -146,7 +146,7 @@ def test_uix_p05(lab: Lab, new_context: NewContext, screens: Screens) -> None:
     page = new_context().new_page()
     url = f"{lab.config.base_url}{UI}/chat/{thread}"
     page.goto(url)
-    page.wait_for_url(re.compile("/uc-ui/login"))
+    expect(page).to_have_url(re.compile("/uc-ui/login"))
     person: Person = lab[who]
     fill_sign_in(page, lab.company.code, person.account, person.password)
     page.wait_for_url(lambda now: "/uc-ui/login" not in now)
@@ -164,7 +164,7 @@ def test_uix_p05(lab: Lab, new_context: NewContext, screens: Screens) -> None:
     other.goto(f"{lab.config.base_url}{UI}/agents")
     other.get_by_role("button", name="我的账号").click()
     other.get_by_text("退出登录").click()
-    other.wait_for_url(re.compile("/uc-ui/login"))
+    expect(other).to_have_url(re.compile("/uc-ui/login"))
     until(lambda: len(sessions(lab, person)) == before - 1, 30, 2)
     chat.send_button.click()
     page.wait_for_timeout(15_000)
@@ -172,7 +172,7 @@ def test_uix_p05(lab: Lab, new_context: NewContext, screens: Screens) -> None:
     moved = "/uc-ui/login" in page.url
     if not moved:
         page.reload()
-        page.wait_for_url(re.compile("/uc-ui/login"))
+        expect(page).to_have_url(re.compile("/uc-ui/login"))
     fill_sign_in(page, lab.company.code, person.account, person.password)
     page.wait_for_url(lambda now: "/uc-ui/login" not in now)
     quiet(page)

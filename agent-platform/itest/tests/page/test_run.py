@@ -88,8 +88,8 @@ def test_run_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     (call,) = calls(lab, thread)
     assert call["status"] == "ok"
     billed = call["input_tokens"] + call["cache_hit_tokens"] + call["cache_write_tokens"]
-    counted = run["input_tokens"] + run["cache_read_tokens"]
-    assert (counted, run["output_tokens"]) == (billed, call["output_tokens"])
+    assert run["cache_read_tokens"] <= run["input_tokens"]
+    assert (run["input_tokens"], run["output_tokens"]) == (billed, call["output_tokens"])
 
 
 @pytest.mark.case("RUN-P02")
@@ -183,7 +183,7 @@ def test_run_p07(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
 
     second = lab.thread(MEMBER, agent)
     goto(lab, page, f"/chat/{second}")
-    page.locator("header").get_by_role("button", name="更多").click()
+    page.locator("header").get_by_role("button", name="更多").last.click()
     page.get_by_role("menuitem", name="重命名").click()
     box = dialog(page, "重命名对话")
     mine = lab.named("我的名字")

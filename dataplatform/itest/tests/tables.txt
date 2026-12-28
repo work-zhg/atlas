@@ -1,6 +1,13 @@
+atlas_dataplatform.dp_alert
 atlas_dataplatform.dp_backfill
 atlas_dataplatform.dp_backfill_task
+atlas_dataplatform.dp_batch
 atlas_dataplatform.dp_outlet
+atlas_dataplatform.dp_release
 atlas_dataplatform.dp_run
+atlas_dataplatform.dp_run_attempt
 atlas_dataplatform.dp_source
+atlas_dataplatform.dp_table
 atlas_dataplatform.dp_task
+atlas_modelgateway.gw_model_call
+atlas_opscenter.ops_audit

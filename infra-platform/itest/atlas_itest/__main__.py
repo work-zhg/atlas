@@ -5,10 +5,13 @@ import sys
 
 from .company import Company, close_company, open_company
 from .config import Config
+from .staff import dismiss, hire
 
 USAGE = """用法：
   python -m atlas_itest open <标签> <企业代码> <管理员叫什么> <企业名> <应用编码，逗号分隔>
-  python -m atlas_itest close <标签>"""
+  python -m atlas_itest close <标签>
+  python -m atlas_itest hire <账号开头>
+  python -m atlas_itest dismiss"""
 
 
 def main(args: list[str]) -> int:
@@ -22,6 +25,12 @@ def main(args: list[str]) -> int:
             done = close_company(config, Company.load(config.company_file(label)))
             print(json.dumps(done, ensure_ascii=False, indent=1))
             return 0 if done["status"] == "DONE" else 1
+        case ["hire", mark]:
+            print(" ".join(p.account for p in hire(config, mark).people.values()))
+            return 0
+        case ["dismiss"]:
+            print(" ".join(dismiss(config)))
+            return 0
     print(USAGE, file=sys.stderr)
     return 2
 

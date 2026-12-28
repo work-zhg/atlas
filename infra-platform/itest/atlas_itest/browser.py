@@ -96,9 +96,10 @@ def fill_sign_in(page: Page, tenant: str, account: str, password: str) -> None:
 def sign_in_page(context: BrowserContext, url: str, tenant: str, person: Person) -> Page:
     page = context.new_page()
     page.goto(url)
-    page.wait_for_url(re.compile(r"/uc-ui/login"))
+    expect(page).to_have_url(re.compile(r"/uc-ui/login"))
+    page.wait_for_load_state("networkidle")
     fill_sign_in(page, tenant, person.account, person.password)
-    page.wait_for_url(lambda now: "/uc-ui/login" not in now)
+    expect(page).not_to_have_url(re.compile(r"/uc-ui/login"))
     if not page.url.startswith(url):
         page.goto(url)
     return page

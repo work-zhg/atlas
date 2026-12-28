@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from typing import Any
 
 import httpx
@@ -16,7 +17,8 @@ class ApiError(RuntimeError):
 class Api:
     def __init__(self, base_url: str, tenant: str, account: str, password: str) -> None:
         self._base_url = base_url
-        self._http = httpx.Client(base_url=base_url, timeout=120, trust_env=False)
+        again = httpx.HTTPTransport(retries=3)
+        self._http = httpx.Client(base_url=base_url, timeout=120, trust_env=False, transport=again)
         self._login = {"tenant": tenant, "account": account, "password": password}
         self._sign_in()
 
@@ -68,6 +70,22 @@ class Api:
         if response.is_error:
             raise ApiError("GET", path, response)
         return response.content
+
+    def traced(self, path: str) -> tuple[int, str]:
+        response = self._send("GET", path)
+        return response.status_code, response.headers.get("x-request-id", "")
+
+    def stream(self, path: str) -> AbstractContextManager[httpx.Response]:
+        return self._http.stream("GET", path)
+
+    @property
+    def head(self) -> dict[str, str]:
+        cookies = self._http.cookies
+        return {
+            "Cookie": "; ".join(f"{name}={value}" for name, value in cookies.items()),
+            "Origin": self._base_url,
+            "X-UC-CSRF": cookies.get("uc_csrf") or "",
+        }
 
     def refusal(self, method: str, path: str, body: Any = None) -> tuple[int, str]:
         response = self._send(method, path, json=body)

@@ -337,6 +337,7 @@ def test_mcp_p06(lab: Lab, ui: Ui, watch: Watch, screens: Screens, tools: Tools)
     agent = agent_with(lab, f"mcp:{name}:query", prompt=prompt)
     boss = ui(ADMIN, f"/mcp/services/{name}")
     watch(boss)
+    boss.on("pageerror", lambda e: print("PAGEERROR", str(e)[:600], flush=True))
     boss.get_by_role("button", name="更多操作").first.click()
     boss.locator(".ant-dropdown:not(.ant-dropdown-hidden)").get_by_text("停用").click()
     asked = boss.locator(".ant-modal-confirm").last

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -135,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
                 200, [s for s in SEEN if wanted in json.dumps(s, ensure_ascii=False)]
             )
         SEEN.append({"method": self.command, "path": url.path, "query": query, "body": body})
-        if url.path == "/mcp":
+        if found := re.fullmatch(r"/mcp(?:-(\d+)ms)?", url.path):
+            if isinstance(body, dict) and body.get("method") == "tools/call":
+                time.sleep(int(found.group(1) or 0) / 1000)
             return self._rpc(body)
         if found := re.fullmatch(r"/orders/([^/]+)", url.path):
             return self._reply(200, {"id": found.group(1), "status": "已发货", **query})
@@ -161,4 +164,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    ThreadingHTTPServer.request_queue_size = 256
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

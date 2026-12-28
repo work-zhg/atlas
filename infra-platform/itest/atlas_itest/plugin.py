@@ -12,10 +12,12 @@ from playwright.sync_api import Browser, BrowserContext, Page, expect, sync_play
 
 from .api import Api
 from .browser import PageProblems, Screens, StaticCache, sign_in_page
+from .cluster import Cluster
 from .company import Company, Person, platform_api, sign_in
 from .config import Config
 from .db import Database
 from .desk import Desk
+from .load import Server, Stats, keep
 
 VIEWPORT = {"width": 1440, "height": 900}
 
@@ -134,6 +136,29 @@ def ops(config: Config) -> Iterator[Api]:
     api = platform_api(config)
     yield api
     api.close()
+
+
+@pytest.fixture(scope="session")
+def cluster(config: Config) -> Cluster:
+    return Cluster(config)
+
+
+@pytest.fixture
+def server(config: Config) -> Iterator[Server]:
+    watched = Server(config)
+    yield watched
+    watched.close()
+    assert watched.fine, f"到了停止条件：{watched.trouble}"
+
+
+@pytest.fixture
+def stats() -> Stats:
+    return Stats()
+
+
+@pytest.fixture
+def kept(config: Config, pytestconfig: pytest.Config, case_id: str) -> Callable[[Any], None]:
+    return lambda found: keep(report_folder(config, pytestconfig), case_id, found)
 
 
 @pytest.fixture

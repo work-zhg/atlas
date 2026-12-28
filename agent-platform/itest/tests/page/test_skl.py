@@ -3,12 +3,13 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+from atlas_itest.api import Api
 from atlas_itest.browser import PageProblems, Screens, button, dialog, row, toast
 from atlas_itest.kit import until
 from conftest import (
@@ -29,6 +30,7 @@ Watch = Callable[..., PageProblems]
 STATUS_CACHE_S = 62
 SKILL = "/skill/api/v1"
 SKILL_DB = "atlas_skill"
+MARKET = "/opscenter/api/systems/skill/proxy/market/skills"
 
 
 @dataclass(frozen=True)
@@ -222,17 +224,22 @@ def skipped(lab: Lab, thread: str) -> list[str]:
     return [e["data"]["slug"] for e in lab.events(last, "skill.skipped")]
 
 
+@pytest.fixture
+def market_skill(lab: Lab, ops: Api, tmp_path: Path) -> Iterator[str]:
+    skill = package(lab, tmp_path)
+    made = ops.call("POST", MARKET, files={"file": (skill.file.name, skill.file.read_bytes())})
+    yield skill.slug
+    path = f"{MARKET}/{skill.slug}/versions/{made['version']}/revoke"
+    ops.post(path, {"reason": "集成测试用完了"})
+
+
 @pytest.mark.case("SKL-P04")
-def test_skl_p04(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
-    listed = lab.admin.get(f"{SKILL}/market/skills")
-    fresh = [s["slug"] for s in listed if not s["installed"]]
-    if not fresh:
-        pytest.skip(f"市场里没有还没装过的技能：{[s['slug'] for s in listed]}")
-    slug = fresh[0]
+def test_skl_p04(lab: Lab, market_skill: str, ui: Ui, watch: Watch, screens: Screens) -> None:
+    slug = market_skill
     page = ui(BUILDER, "/skills/market")
     watch(page)
     page.get_by_placeholder("搜索技能").fill(slug)
-    expect(page.get_by_text(slug, exact=True).first).to_be_visible()
+    expect(page.get_by_text(slug).first).to_be_visible()
     expect(page.get_by_text("请联系技能管理员安装")).to_be_visible()
     expect(button(page, "安装")).to_have_count(0)
     screens.take(page, "构建者看市场")

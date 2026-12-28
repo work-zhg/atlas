@@ -10,8 +10,9 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pytest
-from atlas_itest.api import Api
+from atlas_itest.api import Api, ApiError
 from atlas_itest.browser import Screens, button
+from atlas_itest.company import Company
 from atlas_itest.config import Config
 from atlas_itest.db import Database
 from atlas_itest.kit import until
@@ -40,12 +41,21 @@ class Logs:
         span = {"start": (now - timedelta(minutes=last_min)).isoformat(), "end": now.isoformat()}
         return self.api.get(f"{LOGS}/search", **(span | more))
 
-    def arrived(self, request_id: str, *services: str) -> list[dict[str, Any]]:
+    def answers(self) -> bool:
+        try:
+            self.search(last_min=5)
+        except ApiError:
+            return False
+        return True
+
+    def arrived(
+        self, request_id: str, *services: str, limit_s: float = ARRIVE_S
+    ) -> list[dict[str, Any]]:
         def all_here() -> bool:
             found = self.search(request_id=request_id)["data"]
             return set(services) <= {line["service"] for line in found}
 
-        print(f"日志 {until(all_here, ARRIVE_S, 5):.0f} 秒后查得到")
+        print(f"日志 {until(all_here, limit_s, 5):.0f} 秒后查得到")
         return self.search(request_id=request_id)["data"]
 
     def url(self, **params: str) -> str:
@@ -86,6 +96,18 @@ def logs(config: Config, ops: Api, db: Database, screens: Screens) -> Logs:
 def open_logs(console: Callable[..., Page]) -> Callable[..., Page]:
     def get() -> Page:
         page = console(UI)
+        quiet(page)
+        return page
+
+    return get
+
+
+@pytest.fixture
+def on_duty(config: Config, page_as: Callable[[Company, str, str], Page]) -> Callable[..., Page]:
+    staff = Company.load(config.company_file("platform"))
+
+    def get() -> Page:
+        page = page_as(staff, "平台值班员", UI)
         quiet(page)
         return page
 

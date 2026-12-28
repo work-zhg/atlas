@@ -43,3 +43,4 @@ atlas_usercenter.uc_data_object
 atlas_usercenter.uc_session
 atlas_usercenter.uc_tenant
 atlas_usercenter.uc_user
+atlas_usercenter.uc_login_log

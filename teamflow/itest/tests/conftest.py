@@ -302,3 +302,22 @@ def status(page: Page, text: str, limit_s: float = 30) -> None:
 
 def answers(page: Page) -> Locator:
     return page.locator("[class*='prose']:not([class*='proseAside'])")
+
+
+def part(page: Page, label: str) -> Locator:
+    title = page.locator(".label").get_by_text(label, exact=True)
+    return page.locator(".inspector .fld").filter(has=title)
+
+
+def chip(page: Page, label: str, role: str) -> None:
+    tag = part(page, label).locator(".ant-tag-checkable").filter(has_text=role)
+    if "ant-tag-checkable-checked" not in (tag.get_attribute("class") or ""):
+        tag.click()
+
+
+def rename(page: Page, name: str) -> None:
+    part(page, "名称").locator("input").fill(name)
+
+
+def saved(page: Page) -> None:
+    expect(page.locator(".edtop")).to_contain_text("已自动保存", timeout=15_000)

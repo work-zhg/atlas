@@ -3,6 +3,8 @@ atlas_teamflow.tf_flow_template
 atlas_teamflow.tf_flow_template_draft
 atlas_teamflow.tf_flow_template_version
 atlas_teamflow.tf_market_copy
+atlas_teamflow.tf_market_template
+atlas_teamflow.tf_market_version
 atlas_teamflow.tf_node_instruction
 atlas_teamflow.tf_node_session
 atlas_teamflow.tf_notification

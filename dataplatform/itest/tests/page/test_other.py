@@ -12,19 +12,14 @@ from atlas_itest.browser import PageProblems, Screens, button, choose, labelled,
 from atlas_itest.config import Config
 from atlas_itest.db import Database
 from atlas_itest.walk import Walk, quiet
-from conftest import DATABASE, PROXY, UI, drawer, panel, shut
+from conftest import BEIJING, DATABASE, PROXY, UI, USAGE, drawer, panel, shut, yesterday
 from playwright.sync_api import Page, expect
 
 Ui = Callable[..., Page]
 Watch = Callable[..., PageProblems]
-OWN_ADMIN = "甲管理员"
-USAGE = "模型用量日汇总"
-BEIJING = timedelta(hours=8)
+OWN_ADMIN, DUTY = "甲管理员", "平台值班员"
+NO_WRITE = "无编辑权限"
 SECRET = re.compile(r"password|passwd|secret|\buser(name)?\b|\bhost\b|\bport\b|jdbc:|://|\.svc")
-
-
-def yesterday() -> date:
-    return (datetime.now(UTC) + BEIJING).date() - timedelta(days=1)
 
 
 @pytest.mark.case("DAY-P03")
@@ -166,6 +161,30 @@ def test_bfl_p02(ui: Ui, ops: Api, db: Database, watch: Watch, screens: Screens)
 def test_iso_p02(
     companies: Any, page_as: Callable[..., Page], watch: Watch, screens: Screens
 ) -> None:
+    page = page_as(companies["platform"], DUTY, UI)
+    watch(page)
+    quiet(page)
+    expect(page.locator("main tbody tr.ant-table-row").first).to_be_visible()
+    refill = button(page, "补数")
+    expect(refill).to_be_disabled()
+    expect(refill).to_have_attribute("title", NO_WRITE)
+    screens.take(page, "值班员的数据任务")
+    button(page, "数据表").click()
+    expect(drawer(page).locator("tbody tr.ant-table-row").first).to_be_visible()
+    shut(page)
+    panel(page, "异常记录")
+    screens.take(page, "值班员看异常记录")
+    shut(page)
+    page.locator("main tbody tr.ant-table-row").first.click()
+    batch = drawer(page)
+    lines = batch.locator("tbody tr.ant-table-row")
+    expect(lines.first).to_be_visible()
+    again = batch.get_by_role("button", name="重新执行")
+    hints = {(b.is_enabled(), b.get_attribute("title")) for b in again.all()}
+    screens.take(page, "值班员看一个批次")
+    print("重新执行：", hints)
+    assert hints == {(False, NO_WRITE)}
+
     page = page_as(companies["jia"], OWN_ADMIN, UI)
     watch(page, r"/opscenter/api/me 返回 403")
     expect(page.get_by_text(re.compile("^未开通")).first).to_be_visible(timeout=20_000)

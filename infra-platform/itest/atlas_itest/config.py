@@ -15,16 +15,16 @@ class Config:
     db_host: str = ""
     db_port: int = 5432
     db_user: str = ""
-    db_password: str = ""
+    db_password: str = field(default="", repr=False)
     platform_tenant: str = "default"
     platform_account: str = "admin"
-    platform_password: str = ""
+    platform_password: str = field(default="", repr=False)
     chat_model: str = "qwen4-35b-a3b"
     tools_url: str = ""
-    tools_token: str = ""
+    tools_token: str = field(default="", repr=False)
     work_dir: str = "/work"
     chromium: str = ""
-    gitea: list[dict[str, Any]] = field(default_factory=list)
+    gitea: list[dict[str, Any]] = field(default_factory=list, repr=False)
     server_shell: str = ""
 
     @classmethod

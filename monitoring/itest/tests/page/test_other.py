@@ -8,12 +8,18 @@ from atlas_itest.api import Api
 from atlas_itest.browser import PageProblems, Screens, button
 from atlas_itest.config import Config
 from atlas_itest.walk import OUTSIDE, Walk, quiet
-from conftest import PROXY, UI, drawer, shut, switch
-from playwright.sync_api import Page, expect
+from conftest import PROXY, UI, Rules, drawer, shut, switch
+from playwright.sync_api import Locator, Page, expect
 
 Ui = Callable[[str], Page]
 Watch = Callable[..., PageProblems]
 OWN_ADMIN = "甲管理员"
+DUTY, OPERATOR = "平台值班员", "监控运营员"
+NO_WRITE, NO_OWNER = "无编辑权限", "需要 Owner 权限"
+
+
+def alerts_of(page: Page) -> Locator:
+    return page.locator("main tbody tr.ant-table-row")
 
 
 @pytest.mark.case("SYS-P01")
@@ -56,7 +62,63 @@ def test_sys_p01(ui: Ui, ops: Api, watch: Watch, screens: Screens) -> None:
 
 
 @pytest.mark.case("ACC-P01")
-def test_acc_p01(companies: Any, page_as: Callable[..., Page], watch: Watch, screens) -> None:
+def test_acc_p01(
+    companies: Any,
+    page_as: Callable[..., Page],
+    rules: Rules,
+    config: Config,
+    watch: Watch,
+    screens: Screens,
+) -> None:
+    staff = companies["platform"]
+    page = page_as(staff, DUTY, f"{UI}/alerts")
+    watch(page)
+    quiet(page)
+    alerts = page.locator("main tbody tr.ant-table-row")
+    expect(alerts.first).to_be_visible()
+    first = alerts.first.locator("b").first.inner_text()
+    page.get_by_placeholder("搜索告警名称、对象").fill(first)
+    page.wait_for_timeout(500)
+    assert alerts.count() and all(first in t for t in alerts.all_inner_texts())
+    quieting = button(alerts.first, "静默")
+    expect(quieting).to_be_disabled()
+    expect(quieting).to_have_attribute("title", NO_WRITE)
+    screens.take(page, "值班员的告警列表")
+
+    name = rules.named("看权限")
+    rule = rules.api.post(f"{PROXY}/configs", {"name": name, "query": "vector(0)"})
+    page = page_as(staff, OPERATOR, f"{UI}/alerts")
+    watch(page)
+    quiet(page)
+    expect(button(alerts_of(page).first, "静默")).to_be_enabled()
+    screens.take(page, "运营员的告警列表")
+    page.goto(f"{config.base_url}{UI}/channels")
+    quiet(page)
+    for what in ("新建渠道", "编辑"):
+        shown = button(page, what)
+        expect(shown.first).to_be_disabled()
+        expect(shown.first).to_have_attribute("title", NO_OWNER)
+    button(page, "发送记录").click()
+    drawer(page)
+    screens.take(page, "运营员看发送记录")
+    shut(page)
+    page.goto(f"{config.base_url}{UI}/configs")
+    quiet(page)
+    expect(button(page, "新建规则")).to_be_disabled()
+    line = alerts_of(page).filter(has_text=name)
+    expect(line).to_be_visible()
+    live = [b.inner_text().strip() for b in line.get_by_role("button").all() if b.is_enabled()]
+    screens.take(page, "运营员的规则列表")
+    print("规则那一行能点的：", live)
+    assert not {"编辑", "停用", "启用"} & {"".join(t.split()) for t in live}
+    page.goto(f"{config.base_url}{UI}/configs/edit?id={rule['config_uuid']}")
+    quiet(page)
+    expect(page.get_by_label("规则名称", exact=True)).to_have_value(name)
+    for what in ("试运行", "发布"):
+        expect(button(page, what)).to_be_disabled()
+        expect(button(page, what)).to_have_attribute("title", NO_OWNER)
+    screens.take(page, "运营员看一条规则")
+
     page = page_as(companies["jia"], OWN_ADMIN, f"{UI}/alerts")
     watch(page, r"/opscenter/api/me 返回 403")
     expect(page.get_by_text("未开通监控告警")).to_be_visible(timeout=20_000)

@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import os
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
 from atlas_itest.api import Api
+from atlas_itest.cluster import Cluster
 from atlas_itest.company import Company
 from atlas_itest.config import Config
 from atlas_itest.db import Database
 from atlas_itest.kit import Kit
 from playwright.sync_api import Locator, Page
+from warehouse import DATABASE, HOST, Warehouse, reachable
 
 pytest_plugins = ["atlas_itest.plugin"]
 
@@ -31,6 +34,7 @@ COUNT = "表数"
 @dataclass
 class Lab(Kit):
     sign_in: Callable[[str], Api] = field(default=lambda _who: None)  # type: ignore[assignment,return-value]
+    sources: list[tuple[str, str]] = field(default_factory=list)
 
     def api(self, who: str) -> Api:
         return self.sign_in(who)
@@ -40,22 +44,61 @@ class Lab(Kit):
         return next(c["conn_uuid"] for c in found if c["name"] == SOURCE)
 
     def dataset(
-        self, who: str, what: str, visibility: str = "public", table: str = SMALL
+        self,
+        who: str,
+        what: str,
+        visibility: str = "public",
+        table: str = SMALL,
+        conn: str | None = None,
+        time_field: str = "biz_date",
     ) -> dict[str, Any]:
         api = self.api(who)
         body = {
-            "conn_uuid": self.source(who),
+            "conn_uuid": conn or self.source(who),
             "table": table,
             "name": self.named(what),
             "visibility": visibility,
-            "time_field": "biz_date",
+            "time_field": time_field,
             "time_grain": "day",
         }
         made = api.post(f"{API}/datasets", body)
         return self.metric(who, made, COUNT, "COUNT(*)")
 
-    def metric(self, who: str, dataset: dict[str, Any], name: str, expr: str) -> dict[str, Any]:
-        body = {"name": name, "data_type": "integer", "expr": expr, "version": dataset["version"]}
+    def connect(
+        self, who: str, what: str, password: str, account: str = "reader", **limits: int
+    ) -> dict[str, Any]:
+        body = {
+            "name": self.named(what),
+            "kind": "postgresql",
+            "host": HOST,
+            "port": 5432,
+            "database": DATABASE,
+            "schema": "public",
+            "ssl_mode": "disable",
+            "account": account,
+            "password": password,
+            **limits,
+        }
+        made = self.api(who).post(f"{API}/connections", body)["connection"]
+        self.sources.append((who, made["conn_uuid"]))
+        return made
+
+    def tidy(self) -> None:
+        for who, conn in self.sources:
+            api = self.api(who)
+            for dataset in api.get(f"{API}/datasets", conn=conn, size=100)["items"]:
+                path = f"{API}/datasets/{dataset['dataset_uuid']}"
+                used = api.get(f"{path}/usage", size=100)["items"]
+                for board in {c["dashboard_uuid"] for c in used}:
+                    api.delete(f"{API}/dashboards/{board}")
+                api.delete(path)
+            if api.status("GET", f"{API}/connections/{conn}") == 200:
+                api.delete(f"{API}/connections/{conn}")
+
+    def metric(
+        self, who: str, dataset: dict[str, Any], name: str, expr: str, kind: str = "integer"
+    ) -> dict[str, Any]:
+        body = {"name": name, "data_type": kind, "expr": expr, "version": dataset["version"]}
         return self.api(who).post(f"{API}/datasets/{dataset['dataset_uuid']}/metrics", body)
 
     def chart(
@@ -131,7 +174,7 @@ def lab(
     db: Database,
     case_id: str,
     tmp_path: Path,
-) -> Lab:
+) -> Iterator[Lab]:
     base = companies[os.environ.get("ITEST_COMPANY", "jia")]
     copy = Company(base.id, base.code, base.name, str(tmp_path / "company.json"))
     copy.people[ADMIN] = base.people[ADMIN]
@@ -139,7 +182,16 @@ def lab(
     admin = api_as(base, ADMIN)
     made = Lab(config, copy, admin, ADMIN, mark, db, "atlas_report")
     made.sign_in = lambda who: api_as(made.company, who)
-    return made
+    yield made
+    made.tidy()
+
+
+@pytest.fixture(scope="session")
+def warehouse(cluster: Cluster, ops: Api) -> Iterator[Warehouse]:
+    made = Warehouse(cluster)
+    made.load()
+    with reachable(ops, made.address()):
+        yield made
 
 
 @pytest.fixture
@@ -150,6 +202,21 @@ def ui(lab: Lab, page_as: Callable[[Company, str, str], Page]) -> Callable[[str,
 def card(page: Page, title: str) -> Locator:
     named = page.locator(".rp-card-title").get_by_text(title, exact=True)
     return page.locator(".rp-card").filter(has=named)
+
+
+def slot(page: Page, label: str) -> Any:
+    head = page.locator(".rp-slot-h").filter(has_text=re.compile(f"^{label}"))
+    return page.locator(".rp-slot").filter(has=head).locator(".ant-select").first
+
+
+def time_filter(**props: Any) -> dict[str, Any]:
+    return {
+        "kind": "time",
+        "title": "日期",
+        "field_code": None,
+        "props": {"grain": "day", "default": "all", **props},
+        "links": {},
+    }
 
 
 HIT = """e => {

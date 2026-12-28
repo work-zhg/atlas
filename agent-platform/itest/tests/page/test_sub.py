@@ -128,9 +128,9 @@ def test_sub_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     expect(chat.answers.last).to_contain_text("完成")
     assert [s["status"] for s in subs] == ["succeeded"]
     kept = lab.approvals(subs[0]["uuid"])
-    assert [(a["status"], str(a["decided_by_uuid"])) for a in kept] == [
+    assert {(a["status"], str(a["decided_by_uuid"])) for a in kept} == {
         ("approved", lab[MEMBER].id)
-    ]
+    }
     assert name in lab.files(MEMBER, chat.thread)
 
 

@@ -26,7 +26,7 @@ Watch = Callable[..., PageProblems]
 
 
 def switcher(page: Page) -> Locator:
-    return page.locator("header button.row").first
+    return page.locator('header button[class*="shell_team"]').first
 
 
 def member(page: Page, name: str) -> Locator:

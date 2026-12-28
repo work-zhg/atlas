@@ -4,12 +4,14 @@ import re
 from collections.abc import Callable
 
 import pytest
-from atlas_itest.browser import Screens
+from atlas_itest.browser import PageProblems, Screens, button, pick
+from atlas_itest.cluster import Cluster
 from atlas_itest.walk import PHONE, Walk, quiet
 from conftest import BASIC, UI, Desk
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 
 Console = Callable[..., Page]
+Watch = Callable[..., PageProblems]
 PAGES = {
     "企业列表": f"{UI}/tenants",
     "自助注册": f"{UI}/signup",
@@ -65,3 +67,48 @@ def test_uix_p01(desk: Desk, console: Console, screens: Screens) -> None:
     slow = [w for w in walk.wrong if re.search(r"用了 [\d.]+ 秒", w)]
     print("慢的：", slow)
     assert (odd, walk.wrong, small.wrong) == ([], [], [])
+
+
+@pytest.mark.case("UIX-P02")
+def test_uix_p02(
+    desk: Desk, console: Console, cluster: Cluster, companies, watch: Watch, screens: Screens
+) -> None:
+    base = desk.config.base_url
+    page = console(PAGES["企业列表"])
+    watch(page, r"/systems/memory/proxy/.* 返回 50\d")
+    lines = page.locator("main tbody tr.ant-table-row")
+    alert = page.locator("main [role=alert]").filter(has_text="加载失败")
+    unlike = []
+    with cluster.stopped("atlas-memory"):
+        page.goto(f"{base}{PAGES['记忆作用域']}")
+        expect(alert).to_be_visible(timeout=60_000)
+        said = alert.inner_text().replace("\n", " ")
+        print("记忆作用域：", said)
+        if "暂时不可用" not in said:
+            unlike.append(f"没有说明对方系统不可用，写的是：{said}")
+        expect(button(page, "重试")).to_be_visible()
+        screens.take(page, "记忆服务停着")
+        fine = {
+            "企业列表": PAGES["企业列表"],
+            "模型市场": PAGES["模型市场"],
+            "企业详情": f"{UI}/tenants/{companies['jia'].id}",
+        }
+        for name, path in fine.items():
+            page.goto(f"{base}{path}")
+            quiet(page)
+            expect(page.locator("h1")).to_be_visible()
+            expect(alert).to_have_count(0)
+            screens.take(page, f"{name}照常")
+        page.goto(f"{base}{PAGES['系统参数']}?system=memory")
+        expect(alert).to_be_visible(timeout=60_000)
+        screens.take(page, "记忆服务的参数")
+        pick(page, "系统", "报表")
+        expect(lines.first).to_be_visible(timeout=20_000)
+        expect(alert).to_have_count(0)
+        page.goto(f"{base}{PAGES['记忆作用域']}")
+        expect(alert).to_be_visible(timeout=60_000)
+    button(page, "重试").click()
+    expect(lines.first).to_be_visible(timeout=30_000)
+    expect(alert).to_have_count(0)
+    screens.take(page, "恢复以后点重试")
+    assert unlike == []

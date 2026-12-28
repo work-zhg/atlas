@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from atlas_itest.api import Api
 from atlas_itest.browser import PageProblems, button, pick, toast
+from atlas_itest.cluster import Cluster
 from atlas_itest.kit import until
 from atlas_itest.walk import quiet
 from conftest import ATLAS, LOGS, Logs, drawer, lines, query, shown, span
@@ -15,15 +18,16 @@ from playwright.sync_api import Page, expect
 Watch = Callable[..., PageProblems]
 Open = Callable[[], Page]
 LIMIT = 500
+DOWN_S = 240
 DONE = {"succeeded", "failed", "cancelled"}
 
 
-@pytest.mark.case("SRH-P01")
-def test_srh_p01(
-    logs: Logs, open_logs: Open, companies, page_as, api_as, watch: Watch, new_context
-) -> None:
-    company, who = companies["agent"], "甲管理员"
-    talk = page_as(company, who, "/atlas-ui")
+def ago(minutes: float) -> str:
+    at = datetime.now(UTC) - timedelta(minutes=minutes)
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def say(talk: Page, api: Api) -> tuple[str, str]:
     box = talk.get_by_label("消息输入框")
     expect(box).to_be_visible(timeout=30_000)
     box.fill("只回答两个字：收到")
@@ -32,10 +36,18 @@ def test_srh_p01(
         timeout=30_000,
     ) as sent:
         talk.keyboard.press("Enter")
-    request_id = sent.value.headers["x-request-id"]
     run = sent.value.json()["run_id"]
-    api = api_as(company, who)
     until(lambda: api.get(f"{ATLAS}/runs/{run}")["status"] in DONE, 180, 3)
+    return sent.value.headers["x-request-id"], api.get(f"{ATLAS}/runs/{run}")["status"]
+
+
+@pytest.mark.case("SRH-P01")
+def test_srh_p01(
+    logs: Logs, open_logs: Open, companies, page_as, api_as, watch: Watch, new_context
+) -> None:
+    company, who = companies["agent"], "甲管理员"
+    request_id, status = say(page_as(company, who, "/atlas-ui"), api_as(company, who))
+    print("对话：", status)
     found = logs.arrived(request_id, "gateway", "agent")
     services = {f["service"] for f in found}
     behind = [f for f in found if f["fields"].get("caused_by") == request_id]
@@ -207,3 +219,39 @@ def test_srh_p04(logs: Logs, open_logs: Open, watch: Watch) -> None:
     query(page)
     assert shown(page) >= whole
     logs.shot(page, "查过特殊符号以后日志还在")
+
+
+@pytest.mark.case("SRH-P05")
+def test_srh_p05(
+    logs: Logs, cluster: Cluster, on_duty: Open, companies, page_as, api_as, watch: Watch
+) -> None:
+    company, who = companies["agent"], "甲成员一"
+    page = on_duty()
+    watch(page, r"/logs/.* 返回 503")
+    member = api_as(company, who)
+    broken = page.locator("main").get_by_text(re.compile("日志库暂时不可用")).first
+    with cluster.stopped("atlas-victorialogs", "atlas-observability"):
+        button(page, "查询").click()
+        expect(broken).to_be_visible(timeout=60_000)
+        print("页面上写着：", broken.inner_text().replace("\n", " "))
+        expect(button(page, "重试").first).to_be_visible()
+        logs.shot(page, "日志库停着")
+        found = logs.api.refusal("GET", f"{LOGS}/search?start={ago(5)}&end={ago(0)}")
+        assert found == (503, "LOGS_UNREACHABLE")
+        kept = logs.records()[:2]
+        assert [k["rows"] for k in kept] == [None, None]
+        request_id, status = say(page_as(company, who, "/atlas-ui"), member)
+        assert status == "succeeded"
+        time.sleep(DOWN_S)
+    began = time.monotonic()
+    until(lambda: logs.answers(), 120, 3)
+    logs.arrived(request_id, "gateway", "agent", limit_s=300)
+    print(f"恢复以后 {time.monotonic() - began:.0f} 秒补上")
+    button(page, "重试").first.click()
+    expect(lines(page).first).to_be_visible(timeout=20_000)
+    left = page.locator("main").get_by_text(re.compile("暂时不可用|加载失败")).count()
+    logs.shot(page, "点了重试")
+    query(page, request_id)
+    assert shown(page) >= 2
+    logs.shot(page, "停着那段时间的日志补上了")
+    assert not left, "列表出来了，上面还留着一条日志库连接失败"

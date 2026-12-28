@@ -1,3 +1,5 @@
 atlas_kms.kms_key
+atlas_kms.kms_key_version
+atlas_kms.kms_key_material(key_uuid, version, root_id)
 atlas_kms.kms_grant
 atlas_kms.kms_audit_event

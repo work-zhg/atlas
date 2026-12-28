@@ -10,7 +10,7 @@ from atlas_itest.browser import PageProblems, Screens, button, field, toast
 from atlas_itest.config import Config
 from atlas_itest.db import Database
 from atlas_itest.walk import Walk, quiet
-from conftest import DATABASE, KMS, UI, drawer, more, shut
+from conftest import DATABASE, KMS, UI, TestKey, drawer, more, shut
 from playwright.sync_api import Page, Route, expect
 
 Ui = Callable[[str], Page]
@@ -20,11 +20,11 @@ DOWN = {"code": "INTERNAL", "message": BUSY_TEXT}
 
 
 @pytest.mark.case("UIX-P01")
-def test_uix_p01(config: Config, ui: Ui, key: dict[str, str], screens: Screens) -> None:
+def test_uix_p01(config: Config, ui: Ui, key: TestKey, screens: Screens) -> None:
     page = ui("/keys")
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     walk = Walk(page, screens, f"{config.base_url}{UI}")
-    pages = {"密钥列表": "/keys", "密钥详情": f"/keys/{key['id']}", "审计": "/audit"}
+    pages = {"密钥列表": "/keys", "密钥详情": f"/keys/{key.id}", "审计": "/audit"}
     walk.all(pages)
     for where, path in pages.items():
         page.goto(f"{walk.url}{path}")
@@ -48,7 +48,7 @@ def test_uix_p01(config: Config, ui: Ui, key: dict[str, str], screens: Screens) 
     walk.visit("密钥详情", pages["密钥详情"])
     button(page, "接入示例").click()
     sample = drawer(page, "接入示例")
-    expect(sample.locator("pre")).to_contain_text(key["code"])
+    expect(sample.locator("pre")).to_contain_text(key.code)
     button(sample, "复制").click()
     toast(page, "已复制")
     copied = page.evaluate("() => navigator.clipboard.readText()")

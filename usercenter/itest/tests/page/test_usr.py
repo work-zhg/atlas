@@ -268,7 +268,7 @@ def test_usr_p04(kit: Kit, ui, watch, screens) -> None:
     expect(page.locator(".ant-empty")).to_be_visible()
     expect(page.locator(".ant-spin-spinning")).to_have_count(0)
     screens.take(page, "搜不到")
-    assert "没有匹配" in page.locator(".ant-empty").inner_text()
+    assert "没有符合条件" in page.locator(".ant-empty").inner_text()
 
 
 @pytest.mark.case("USR-P05")

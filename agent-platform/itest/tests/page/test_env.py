@@ -58,7 +58,7 @@ def test_env_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens, new_context: 
     if not moved:
         page.context.clear_cookies()
         goto(lab, page, "/")
-        page.wait_for_url(LOGIN)
+        expect(page).to_have_url(LOGIN)
     fill_sign_in(page, lab.company.code, lab[who].account, lab[who].password)
     expect(page.get_by_text(re.compile("停用")).first).to_be_visible()
     screens.take(page, "停用以后登录")
@@ -76,9 +76,11 @@ def test_env_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens, new_context: 
     toast(boss, f"已启用 {who}")
     again = new_context().new_page()
     again.goto(f"{lab.config.base_url}/atlas-ui/chat/{thread}")
-    again.wait_for_url(LOGIN)
+    expect(again).to_have_url(LOGIN)
+    again.wait_for_load_state("networkidle")
     fill_sign_in(again, lab.company.code, lab[who].account, lab[who].password)
-    again.wait_for_url(lambda now: not LOGIN.search(now))
+    expect(again).not_to_have_url(LOGIN, timeout=30_000)
+    again.wait_for_load_state("networkidle")
     goto(lab, again, f"/chat/{thread}")
     expect(Chat(again).answers).to_have_count(1)
     assert lab.api(who).status("GET", f"{ATLAS}/me") == 200

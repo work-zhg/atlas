@@ -78,7 +78,7 @@ def test_prf_p02(kit: Kit, ui, watch, screens) -> None:
     first.reload()
     expect(first.get_by_role("heading", name="个人资料")).to_be_visible()
     second.reload()
-    second.wait_for_url(re.compile("/uc-ui/login"))
+    expect(second).to_have_url(re.compile("/uc-ui/login"))
     screens.take(second, "另一个浏览器退出了")
 
     assert len(kit.rows("SELECT id FROM uc_session WHERE user_uuid=%(i)s", i=person.id)) == 1

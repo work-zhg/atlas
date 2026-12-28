@@ -91,7 +91,7 @@ def test_uix_p02(
         screens.take(page, "还没有团队")
         button(page, "新建团队").first.click()
     else:
-        page.locator("header button.row").first.click()
+        page.locator('header button[class*="shell_team"]').first.click()
         page.get_by_role("menuitem", name="新建团队").click()
     box = dialog(page, "新建团队")
     box.get_by_placeholder("如：研发二部").fill(lab.named("第一个团队"))

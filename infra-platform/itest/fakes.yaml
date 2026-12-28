@@ -19,7 +19,7 @@ spec:
       readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 3}
       resources:
         requests: {cpu: 10m, memory: 32Mi}
-        limits: {cpu: 200m, memory: 96Mi}
+        limits: {cpu: "1", memory: 96Mi}
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true

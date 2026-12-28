@@ -19,7 +19,7 @@ from atlas_itest.browser import (
     toast,
 )
 from atlas_itest.walk import quiet
-from conftest import API, COUNT, MANAGER, USAGE, Lab, card, uncover
+from conftest import API, COUNT, MANAGER, USAGE, Lab, card, slot, time_filter, uncover
 from openpyxl import load_workbook
 from playwright.sync_api import Page, expect
 
@@ -27,11 +27,6 @@ Ui = Callable[[str, str], Page]
 Watch = Callable[..., PageProblems]
 TITLE = "表中文名"
 NO_ACCESS = "无查看权限"
-
-
-def slot(page: Page, label: str) -> Any:
-    head = page.locator(".rp-slot-h").filter(has_text=re.compile(f"^{label}"))
-    return page.locator(".rp-slot").filter(has=head).locator(".ant-select").first
 
 
 def draw(page: Page, title: str, kind: str, dataset: str, **slots: str) -> dict[str, Any]:
@@ -59,16 +54,6 @@ def pick_time(page: Page, chip: str, preset: str) -> None:
 def close(page: Page) -> None:
     page.locator(".rp-page").first.click(position={"x": 4, "y": 4})
     expect(page.locator(".ant-popover:visible")).to_have_count(0)
-
-
-def time_filter(**props: Any) -> dict[str, Any]:
-    return {
-        "kind": "time",
-        "title": "日期",
-        "field_code": None,
-        "props": {"grain": "day", "default": "all", **props},
-        "links": {},
-    }
 
 
 def title_filter() -> dict[str, Any]:
@@ -131,7 +116,7 @@ def test_dsh_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     board = page.url.rsplit("/", 1)[1]
     other = ui(boss, "/dashboards")
     search(other, "搜索名称、描述", name)
-    expect(other.get_by_text("没有符合条件的看板")).to_be_visible()
+    expect(other.get_by_text(re.compile("没有符合条件的看板|暂无看板"))).to_be_visible()
     page.get_by_role("button", name="更多操作").click()
     menu_item(page, "发布").click()
     toast(page, "已发布")
@@ -145,7 +130,7 @@ def test_dsh_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     toast(page, "已撤回为草稿")
     other.reload()
     search(other, "搜索名称、描述", name)
-    expect(other.get_by_text("没有符合条件的看板")).to_be_visible()
+    expect(other.get_by_text(re.compile("没有符合条件的看板|暂无看板"))).to_be_visible()
     (kept,) = lab.rows("SELECT * FROM rp_dashboard WHERE dashboard_uuid = %(b)s", b=board)
     assert kept["status"] == "draft"
     assert len(lab.rows("SELECT id FROM rp_chart WHERE dashboard_uuid = %(b)s", b=board)) == 3

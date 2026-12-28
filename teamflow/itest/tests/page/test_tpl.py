@@ -6,30 +6,26 @@ from collections.abc import Callable
 
 import pytest
 from atlas_itest.browser import PageProblems, Screens, button, dialog, toast
-from conftest import ADMIN, DEV, FIRST, LEAD, PM, STANDARD, VIEWER, Lab, goto, step
-from playwright.sync_api import Locator, Page, expect
+from conftest import (
+    ADMIN,
+    DEV,
+    FIRST,
+    LEAD,
+    PM,
+    STANDARD,
+    VIEWER,
+    Lab,
+    chip,
+    goto,
+    part,
+    rename,
+    saved,
+    step,
+)
+from playwright.sync_api import Page, expect
 
 Ui = Callable[[str, str], Page]
 Watch = Callable[..., PageProblems]
-
-
-def part(page: Page, label: str) -> Locator:
-    title = page.locator(".label").get_by_text(label, exact=True)
-    return page.locator(".inspector .fld").filter(has=title)
-
-
-def chip(page: Page, label: str, role: str) -> None:
-    tag = part(page, label).locator(".ant-tag-checkable").filter(has_text=role)
-    if "ant-tag-checkable-checked" not in (tag.get_attribute("class") or ""):
-        tag.click()
-
-
-def rename(page: Page, name: str) -> None:
-    part(page, "名称").locator("input").fill(name)
-
-
-def saved(page: Page) -> None:
-    expect(page.locator(".edtop")).to_contain_text("已自动保存", timeout=15_000)
 
 
 @pytest.mark.case("TPL-P01")
@@ -37,7 +33,7 @@ def test_tpl_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     team = lab.team("编排")
     page = ui(LEAD, f"/projects/{lab.project(team)}")
     watch(page)
-    expect(page.locator("header button.row").first).to_contain_text(lab.named("编排"))
+    expect(page.locator('header button[class*="shell_team"]').first).to_contain_text(lab.named("编排"))
     goto(lab, page, "/team/templates")
     button(page, "空白新建").click()
     box = dialog(page, "空白新建流程模板")

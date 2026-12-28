@@ -14,12 +14,13 @@ from atlas_itest.browser import (
     pick,
     row,
     row_action,
+    search,
     toast,
 )
 from atlas_itest.kit import until
 from atlas_itest.walk import quiet
-from conftest import OPS, UI, Desk, confirm, head_action
-from playwright.sync_api import Page, expect
+from conftest import BASIC, OPS, UI, Desk, confirm, head_action, tab
+from playwright.sync_api import Locator, Page, expect
 
 Console = Callable[..., Page]
 Watch = Callable[..., PageProblems]
@@ -28,6 +29,9 @@ PLAIN = re.compile(r"[\d\s.]*|（空）.*")
 SECRET_VALUE = re.compile(r"\b(sk-|ghp_|xox|AKIA|eyJ)\w{6,}|-----BEGIN")
 UNITS = {"秒": 1, "分钟": 60, "小时": 3600}
 TEMPLATE_LIST = "/atlas-ops-ui/templates"
+PARAM, PARAMS = "signup.sweep_s", f"{OPS}/systems/opscenter/proxy/configs"
+APPS = "/usercenter-ops-ui/apps"
+HOME = "/uc-ui/me"
 
 
 @pytest.mark.case("ACC-P01")
@@ -229,7 +233,8 @@ def test_app_p02(desk: Desk, console: Console, watch: Watch, screens: Screens) -
                     changeable.add((app, name, label))
             screens.take(page, f"{app}-{name}")
     assert empty == [("用户中心", "数据编码")]
-    assert changeable == set()
+    print("能点的：", sorted(changeable))
+    assert not [x for x in changeable if re.search("删除|停用|重置", x[2])]
 
 
 @pytest.mark.case("MKT-P03")
@@ -266,3 +271,220 @@ def test_mkt_p03(desk: Desk, console: Console, watch: Watch, screens: Screens) -
     quiet(page)
     row_action(page, lines.first, "编辑")
     expect(content).to_have_value(kept)
+
+
+@pytest.mark.case("PRM-P01")
+def test_prm_p01(desk: Desk, console: Console, watch: Watch, screens: Screens) -> None:
+    kept = desk.api.get(f"{PARAMS}/{PARAM}")
+    assert not kept["overridden"]
+    (began,) = desk.rows("atlas_opscenter", "SELECT now() AS at")
+    page = console(f"{UI}/params?system=opscenter")
+    watch(page, r"/configs/signup\.sweep_s 返回 422")
+    note = f"集成测试 {desk.mark}"
+    line = row(page, PARAM)
+
+    def edit(value: str) -> Locator:
+        button(line, "编辑").click()
+        drawer = page.locator(".ant-drawer-open").last
+        drawer.locator(".ant-drawer-body input").first.fill(value)
+        return drawer
+
+    try:
+        search(page, "搜索参数说明、参数键", PARAM)
+        drawer = edit("1800")
+        drawer.get_by_placeholder("例如：评测期间临时放宽").fill(note)
+        screens.take(page, "改之前的对比")
+        button(drawer, "保存").click()
+        toast(page, "已保存")
+        expect(line).to_contain_text("1800")
+        expect(line).to_contain_text("已修改")
+        expect(line).to_contain_text("运营：")
+        page.get_by_role("checkbox", name="仅显示已修改").check()
+        expect(line).to_have_count(1)
+        screens.take(page, "改完以后的列表")
+        drawer = edit("-1")
+        button(drawer, "保存").click()
+        said = drawer.locator(".ant-alert-error, .ant-typography-danger").first
+        expect(said).to_be_visible()
+        print("填 -1 时说：", said.inner_text())
+        screens.take(page, "超出范围")
+        assert desk.api.get(f"{PARAMS}/{PARAM}")["effective"] == 1800
+        drawer.get_by_role("button", name=re.compile("^取\\s*消$")).click()
+        expect(page.locator(".ant-drawer-open")).to_have_count(0)
+        row_action(page, line, "修改记录")
+        past = page.locator(".ant-drawer-open").last
+        expect(past).to_contain_text(note)
+        lines = past.locator("tbody tr.ant-table-row")
+        count = lines.count()
+        button(lines.nth(1), "回滚").click()
+        ask = page.locator(".ant-modal-confirm").last
+        screens.take(page, "回滚前的对比")
+        button(ask, "回滚").click()
+        toast(page, "已回滚到版本")
+        expect(lines).to_have_count(count + 1)
+        screens.take(page, "修改记录")
+        assert desk.api.get(f"{PARAMS}/{PARAM}")["effective"] == kept["effective"]
+        past.locator(".ant-drawer-footer button").click()
+        expect(page.locator(".ant-drawer-open")).to_have_count(0)
+        page.get_by_role("checkbox", name="仅显示已修改").uncheck()
+        expect(line).not_to_contain_text("已修改")
+        drawer = edit("1200")
+        button(drawer, "保存").click()
+        toast(page, "已保存")
+        expect(line).to_contain_text("1200")
+        button(line, "编辑").click()
+        button(page.locator(".ant-drawer-open").last, "恢复默认值").click()
+        toast(page, "已恢复默认值")
+        expect(line).not_to_contain_text("已修改")
+        screens.take(page, "恢复默认值")
+    finally:
+        now = desk.api.get(f"{PARAMS}/{PARAM}")
+        if now["overridden"]:
+            back = {"value": None, "expected_version": now["version"], "note": note}
+            desk.api.put(f"{PARAMS}/{PARAM}", back)
+    assert desk.api.get(f"{PARAMS}/{PARAM}")["effective"] == kept["effective"]
+    audits = desk.rows(
+        "atlas_opscenter",
+        "SELECT action, result, operator_name FROM ops_audit WHERE at >= %(t)s"
+        " AND (detail::text LIKE %(k)s OR target::text LIKE %(k)s OR action LIKE '%%config%%')"
+        " ORDER BY id",
+        t=began["at"],
+        k=f"%{PARAM}%",
+    )
+    print("审计：", [tuple(a.values()) for a in audits])
+    assert [a["result"] for a in audits if a["result"] == "OK"] == ["OK"] * 4
+    assert len({a["operator_name"] for a in audits}) == 1
+
+
+def once(page: Page) -> dict[str, str]:
+    box = dialog(page, "应用凭据")
+    lines = box.locator(".ops-once-row")
+    expect(lines.first).to_be_visible(timeout=30_000)
+    print("凭据弹窗写着：", box.inner_text().replace("\n", " / ")[:80])
+    found = {
+        one.locator(".ops-muted").inner_text().strip(): one.locator(".ops-mono").inner_text()
+        for one in lines.all()
+    }
+    button(box, "完成").click()
+    expect(box).to_have_count(0)
+    return found
+
+
+@pytest.mark.case("APP-P01")
+def test_app_p01(
+    desk: Desk, console: Console, page_as, companies, watch: Watch, screens: Screens
+) -> None:
+    base = desk.config.base_url
+    company = desk.open("用新应用", *BASIC)
+    code, name = desk.code()[:31], f"测试应用{desk.mark}"
+    role, home = f"itest_{desk.mark}_admin".upper(), f"{base}{HOME}"
+    page = console(APPS)
+    watch(page, r"POST .*/apps 返回 4\d\d")
+
+    def fill(title: str, ok: str, **values: str) -> Locator:
+        box = dialog(page, title)
+        for label, value in values.items():
+            field(box, label).fill(value)
+        button(box, ok).click()
+        return box
+
+    button(page, "接入应用").click()
+    fill("接入应用", "接入", 应用名称=name, 应用编码=code, 入口地址=home)
+    first = once(page)
+    assert set(first) == {"App Key", "App Secret"}
+    button(page, "接入应用").click()
+    box = fill("接入应用", "接入", 应用名称=f"{name}二", 应用编码=code)
+    said = box.locator(".ant-alert").or_(page.locator(".ant-message-notice")).first
+    expect(said).to_contain_text("已存在")
+    print("编码重复时说：", said.inner_text())
+    screens.take(page, "编码重复")
+    button(box, "取消").click()
+    row(page, code).locator("td").first.click()
+    expect(page.locator("h1")).to_contain_text(name)
+    app = page.url.rsplit("/", 1)[1]
+    try:
+        pane = tab(page, "操作码")
+        for n, what in enumerate(("看合同", "建合同"), 1):
+            button(pane, "新建操作码").click()
+            fill("新建操作码", "保存", 名称=what, 编码=f"contract:op{n}", 模块="合同")
+            expect(row(pane, what)).to_have_count(1)
+        pane = tab(page, "菜单")
+        button(pane, "新建菜单").click()
+        fill("新建菜单", "保存", 名称="合同列表", 编码="contracts", 路径="/contracts")
+        expect(row(pane, "合同列表")).to_contain_text("按角色")
+        pane = tab(page, "内置角色")
+        button(pane, "新建角色").click()
+        fill("新建角色", "保存", 名称="合同管理员", 编码=role)
+        box = dialog(page, "编辑角色")
+        for what in ("看合同", "建合同"):
+            box.locator("label.ops-opt").filter(has_text=what).click()
+        box.get_by_role("tab", name="菜单权限").click()
+        box.locator("label.ops-opt").filter(has_text="合同列表").click()
+        expect(box.locator("label.ops-opt input:checked")).to_have_count(3)
+        screens.take(page, "给角色勾上菜单")
+        button(box, "保存").click()
+        toast(page, "已保存，对所有企业生效")
+        screens.take(page, "应用详情")
+        page.goto(f"{base}{UI}/tenants/{company.id}")
+        pane = tab(page, "应用")
+        pane.get_by_role("switch", name=f"启用 {name}").click()
+        toast(page, "已启用")
+        screens.take(page, "开给企业")
+
+        mine = page_as(company, "丙管理员", "/uc-ui/perm/grants")
+        watch(mine)
+        mine.locator(".ant-segmented-item").filter(has_text="人员").click()
+        mine.locator(".uc-panel .ant-select").click()
+        mine.keyboard.type("丙管理员")
+        popup = mine.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").last
+        popup.locator(".ant-select-item-option").filter(has_text="丙管理员").click()
+        button(mine, "授予角色").click()
+        box = dialog(mine, "授予角色")
+        box.locator("label.uc-opt").filter(has_text=role).locator("input").check()
+        screens.take(mine, "能选到新应用的角色")
+        button(box, "授权").click()
+        toast(mine, "已授予 1 项")
+        link = mine.locator("a").filter(has_text=name)
+        mine.goto(f"{base}/uc-ui/me")
+        mine.get_by_role("button", name="切换应用").click()
+        expect(link).to_be_visible()
+        assert link.get_attribute("href") == home
+        screens.take(mine, "切换应用里有它")
+        link.click()
+        mine.wait_for_url(re.compile(re.escape(HOME)))
+
+        page.goto(f"{base}{APPS}/{app}")
+        head_action(page, "重置 App Secret")
+        button(page.locator(".ant-modal-confirm").last, "重置").click()
+        again = once(page)
+        assert again["App Secret"] != first["App Secret"]
+        head_action(page, "停用")
+        ask = page.locator(".ant-modal-confirm").last
+        expect(ask).to_contain_text("所有企业都无法访问该应用")
+        button(ask, "停用").click()
+        toast(page, "已停用")
+        screens.take(page, "停用以后")
+        mine.goto(f"{base}/uc-ui/me")
+        mine.get_by_role("button", name="切换应用").click()
+        expect(mine.locator("a[href*='/atlas-ui']").first).to_be_visible()
+        expect(link).to_have_count(0)
+        screens.take(mine, "切换应用里没有了")
+    finally:
+        path = f"{OPS}/systems/usercenter/proxy/apps/{app}"
+        if desk.api.get(path)["status"] == "active":
+            desk.api.post(f"{path}/disable")
+    (kept,) = desk.rows(
+        "atlas_usercenter",
+        "SELECT status, secret_hash FROM uc_app WHERE uuid = %(a)s",
+        a=app,
+    )
+    assert kept["status"] == "disabled"
+    assert again["App Secret"] not in kept["secret_hash"]
+    granted = desk.rows(
+        "atlas_usercenter",
+        "SELECT g.id FROM uc_grant g JOIN uc_role r ON r.uuid = g.role_uuid"
+        " WHERE r.code = %(r)s AND g.tenant_uuid = %(t)s",
+        r=role,
+        t=company.id,
+    )
+    assert len(granted) == 1

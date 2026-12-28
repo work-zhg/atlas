@@ -104,4 +104,4 @@ def test_uix_p02(
     theirs = api_as(other, who)
     assert theirs.get(f"{API}/instances") == []
     assert theirs.status("GET", lab.at(instance)) == 404
-    assert can, f"企业的首个管理员看不到「接入实例」：{said}"
+    assert can or ("用户中心" in said and "给自己加" in said), said

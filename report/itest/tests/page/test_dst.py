@@ -17,8 +17,9 @@ from atlas_itest.browser import (
     toast,
 )
 from atlas_itest.walk import quiet
-from conftest import COUNT, MANAGER, USAGE, Lab, card
+from conftest import COUNT, MANAGER, USAGE, Lab, card, slot
 from playwright.sync_api import Locator, Page, expect
+from warehouse import Warehouse
 
 Ui = Callable[[str, str], Page]
 Watch = Callable[..., PageProblems]
@@ -257,3 +258,77 @@ def test_met_p02(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     expect(card(page, "会坏的").locator("tbody tr.ant-table-row")).to_have_count(2)
     gone = "SELECT id FROM rp_dataset_metric WHERE dataset_uuid = %(d)s AND name = '要删的指标'"
     assert lab.rows(gone, d=dataset["dataset_uuid"]) == []
+
+
+@pytest.mark.case("DST-P03")
+def test_dst_p03(lab: Lab, ui: Ui, watch: Watch, screens: Screens, warehouse: Warehouse) -> None:
+    boss = lab.person("甲报表管理员", MANAGER)
+    table = f"wide_{lab.mark.lower()}"
+    warehouse.sql(
+        f"CREATE TABLE {table} (LIKE wide INCLUDING COMMENTS); "
+        f"INSERT INTO {table} SELECT * FROM wide; GRANT SELECT ON {table} TO reader"
+    )
+    source = lab.connect(boss, "会变的库", warehouse.passwords["reader"])
+    made = lab.dataset(boss, "多列", table=table, conn=source["conn_uuid"], time_field="day")
+    dataset = lab.metric(boss, made, "到店", "SUM(visits)")
+    charts = [
+        lab.chart(dataset, "到店人数", dims=("shop",), metric="到店"),
+        lab.chart(dataset, "行数", dims=("shop",)),
+    ]
+    board = lab.board(boss, "两张图", charts)
+    path = f"/dashboards/{board['dashboard_uuid']}"
+    page = ui(boss, path)
+    watch(page)
+    lines = "tbody tr.ant-table-row"
+    for title in ("到店人数", "行数"):
+        expect(card(page, title).locator(lines)).to_have_count(5, timeout=20_000)
+    warehouse.sql(
+        f"ALTER TABLE {table} DROP COLUMN visits; "
+        f"ALTER TABLE {table} ADD COLUMN manager text DEFAULT '店长'; "
+        f"COMMENT ON COLUMN {table}.manager IS '店长'"
+    )
+    button(page, "刷新数据").click()
+    expect(card(page, "到店人数")).to_contain_text("字段已变更", timeout=20_000)
+    expect(card(page, "到店人数")).to_contain_text("『到店人数』已不存在")
+    expect(card(page, "行数").locator(lines)).to_have_count(5)
+    screens.take(page, "少了列的图")
+    page.goto(page.url.replace(path, f"/datasets/{dataset['dataset_uuid']}"))
+    banner = page.locator(".rp-banner")
+    expect(banner).to_contain_text("数据表结构已变更")
+    expect(banner).to_contain_text("到店人数 已不存在，影响指标：到店人数、到店")
+    expect(row(page, "visits")).to_contain_text("已不存在")
+    fresh = page.locator(".rp-panel").filter(has_text="新增字段")
+    expect(fresh).to_contain_text("manager")
+    expect(button(fresh, "忽略")).to_be_visible()
+    screens.take(page, "数据集里的变更")
+    button(fresh, "加入").click()
+    toast(page, "已加入 manager")
+    expect(row(page, "manager").locator("input").first).to_have_value("店长")
+    editor = ui(boss, f"/editor/{board['dashboard_uuid']}/new?dataset={dataset['dataset_uuid']}")
+    watch(editor)
+    quiet(editor)
+    expect(editor.locator(".rp-field-item").filter(has_text="店长")).to_have_count(1)
+    choose(editor, slot(editor, "横轴"), "店长")
+    screens.take(editor, "图表编辑器里能选")
+    with page.expect_response(re.compile(r"/fields/visits/impact$")) as got:
+        button(row(page, "visits"), "删除字段").click()
+    found = got.value.json()
+    assert [m["name"] for m in found["metrics"]] == ["到店人数", "到店"]
+    assert [c["title"] for c in found["charts"]] == ["到店人数"]
+    box = dialog(page, "删除字段")
+    expect(box).to_contain_text("同时删除的指标：到店人数、到店")
+    expect(box).to_contain_text(f"{board['name']} · 到店人数")
+    screens.take(page, "删除字段会影响什么")
+    button(box, "删除").click()
+    toast(page, "已删除")
+    expect(row(page, "visits")).to_have_count(0)
+    expect(banner).to_have_count(0)
+    screens.take(page, "处理完")
+    key = dataset["dataset_uuid"]
+    (kept,) = lab.rows("SELECT * FROM rp_dataset WHERE dataset_uuid = %(d)s", d=key)
+    assert (kept["schema_missing"], kept["schema_added"]) == ([], [])
+    fields = lab.rows("SELECT code FROM rp_dataset_field WHERE dataset_uuid = %(d)s", d=key)
+    codes = [f["code"] for f in fields]
+    assert codes.count("manager") == 1
+    assert "visits" not in codes
+    warehouse.sql(f"DROP TABLE {table}")

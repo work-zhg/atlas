@@ -17,7 +17,7 @@ TENANTS = "/opscenter/api/tenants"
 @dataclass
 class Person:
     account: str
-    password: str
+    password: str = field(repr=False)
     id: str = ""
 
 
