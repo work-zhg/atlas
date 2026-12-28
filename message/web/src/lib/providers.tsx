@@ -26,9 +26,9 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <AntdRegistry>
       <ConfigProvider locale={zhCN} theme={atlasTheme} button={{ autoInsertSpace: false }}>
-        <AntdApp>
-          <QueryClientProvider client={client}>{children}</QueryClientProvider>
-        </AntdApp>
+        <QueryClientProvider client={client}>
+          <AntdApp>{children}</AntdApp>
+        </QueryClientProvider>
       </ConfigProvider>
     </AntdRegistry>
   );

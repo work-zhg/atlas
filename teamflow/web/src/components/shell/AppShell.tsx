@@ -10,7 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/ui";
 import { AppSwitcher, UserAvatar, ucProfileUrl } from "@atlas/shell-ui";
 import { errorText, LoadMore, PAGE_SIZE, SiderButton, SiderMask, useDebounced, useSider } from "@atlas/ui";
-import { ApiError, loginUrl, logout } from "@atlas/web-core";
+import { ApiError, goLogin, logout } from "@atlas/web-core";
 import { api } from "@/lib/api";
 import { ago, LEVEL, STAGE } from "@/lib/format";
 import { useMarket, useMe, useNotifications, useProcess, useProjects, useTeams, useTodos } from "@/lib/queries";
@@ -57,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { error } = useMe();
 
   useEffect(() => {
-    if (error instanceof ApiError && error.status === 401) window.location.assign(loginUrl());
+    if (error instanceof ApiError && error.status === 401) goLogin();
   }, [error]);
 
   const sider = useSider(MIN_KEY, isWide(pathname));

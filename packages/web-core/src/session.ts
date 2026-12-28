@@ -38,7 +38,14 @@ export function loginUrl(next?: string): string {
   return `${LOGIN_PATH}?next=${encodeURIComponent(here)}`;
 }
 
+const LEAVING_MS = 10_000;
+
+let leavingSince = -Infinity;
+
 export function goLogin(): void {
+  const now = Date.now();
+  if (now - leavingSince < LEAVING_MS) return;
+  leavingSince = now;
   window.location.assign(loginUrl());
 }
 

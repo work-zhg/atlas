@@ -6,7 +6,7 @@ import { Spin } from "antd";
 import { useEffect, useState } from "react";
 
 import { Markdown } from "@atlas/chat-ui";
-import { ApiError, apiUrl, loginUrl, send } from "@atlas/web-core";
+import { ApiError, apiUrl, goLogin, send } from "@atlas/web-core";
 
 import { API_ROOT, client } from "@/lib/api";
 
@@ -36,7 +36,7 @@ async function fetchFile(processId: string, path: string): Promise<ArrayBuffer> 
   try {
     return await (await send(client, downloadPath(processId), { query: { path } })).arrayBuffer();
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) window.location.assign(loginUrl());
+    if (e instanceof ApiError && e.status === 401) goLogin();
     throw e;
   }
 }

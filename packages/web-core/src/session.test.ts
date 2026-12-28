@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { atLeast, higher } from "./level";
-import { csrfHeaders, loginUrl, refreshSession } from "./session";
+import { csrfHeaders, goLogin, loginUrl, refreshSession } from "./session";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -39,6 +39,20 @@ describe("统一登录", () => {
     vi.stubGlobal("window", { location: { pathname: "/atlas-ui/chat", search: "?t=1" } });
     expect(loginUrl()).toBe("/uc-ui/login?next=%2Fatlas-ui%2Fchat%3Ft%3D1");
     expect(loginUrl("/x")).toBe("/uc-ui/login?next=%2Fx");
+  });
+
+  it("几个请求先后发现没登录，只跳一次；没跳成还能再跳", () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { pathname: "/atlas-ui", search: "", assign } });
+    goLogin();
+    vi.advanceTimersByTime(3000);
+    goLogin();
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith("/uc-ui/login?next=%2Fatlas-ui");
+
+    vi.advanceTimersByTime(10_000);
+    goLogin();
+    expect(assign).toHaveBeenCalledTimes(2);
   });
 });
 

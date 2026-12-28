@@ -71,7 +71,7 @@ export function HomePage() {
   const isCli = spec?.kind === "cli";
   const deviceCli = isCli && spec?.cli?.placement === "device" ? spec.cli : undefined;
   const approval = isCli ? undefined : spec?.approval;
-  const modelsQ = useAgentModels(agentId, Boolean(spec) && !isCli);
+  const modelsQ = useAgentModels(agentId, Boolean(spec));
   const listedModels = selectableModels(modelsQ.data);
   const resolved = spec?.model && !isCli ? resolveModel(model, spec.model.model, listedModels) : undefined;
   const sendModel = model ?? (resolved?.replaced ? resolved.model : null);
@@ -185,7 +185,7 @@ export function HomePage() {
                 <ModelPicker
                   value={resolved?.model ?? spec.model.model}
                   defaultModel={spec.model.model}
-                  models={listedModels}
+                  models={isCli ? (modelsQ.data?.data ?? []) : listedModels}
                   replaced={resolved?.replaced}
                   onChange={setModel}
                   loading={modelsQ.isPending && modelsQ.isFetching}

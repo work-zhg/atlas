@@ -85,6 +85,19 @@ def test_web_rules() -> None:
 
 
 @pytest.mark.parametrize(
+    ("source", "clean"),
+    [
+        ("<AntdApp>\n  <QueryClientProvider client={c}>{children}</QueryClientProvider>\n", False),
+        ("<AntdApp>\n  <Other a={b}>\n    <QueryClientProvider client={c}>\n", False),
+        ("<QueryClientProvider client={c}>\n  <AntdApp>{children}</AntdApp>\n", True),
+    ],
+)
+def test_confirm_dialogs_can_load_data(source: str, clean: bool) -> None:
+    for path in ("x/web/src/lib/providers.tsx", "packages/ops-ui/src/providers.tsx"):
+        assert (conventions.check(path, source) == []) is clean
+
+
+@pytest.mark.parametrize(
     "line",
     [
         "onError: (e) => message.error(e.message),",

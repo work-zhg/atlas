@@ -108,7 +108,7 @@ export function ThreadConversation({
   const modelChoice = modelPicker ? threadQ.data?.model_choice : undefined;
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   useEffect(() => setPickedModel(null), [threadId, threadQ.data?.model]);
-  const modelsQ = useAgentModels(threadQ.data?.agent_id, Boolean(modelChoice?.switchable));
+  const modelsQ = useAgentModels(threadQ.data?.agent_id, Boolean(modelChoice));
   const listedModels = selectableModels(modelsQ.data);
   const resolved = modelChoice?.switchable ? resolveModel(pickedModel, modelChoice.model, listedModels) : undefined;
   const sendModel = pickedModel ?? (resolved?.replaced ? resolved.model : null);
@@ -179,7 +179,7 @@ export function ThreadConversation({
     <ModelPicker
       value={resolved?.model ?? modelChoice.model}
       defaultModel={modelChoice.default_model}
-      models={listedModels}
+      models={modelChoice.switchable ? listedModels : (modelsQ.data?.data ?? [])}
       replaced={resolved?.replaced}
       onChange={setPickedModel}
       loading={modelsQ.isPending && modelsQ.isFetching}

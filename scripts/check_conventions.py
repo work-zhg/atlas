@@ -31,6 +31,8 @@ Python（各服务和共享库的源码，不含测试、迁移、demo）
     确认操作用 modal.confirm；Popconfirm 只留给「编辑器里删还没保存的内容」，写明「未保存：…」
     地址里的编号用 @atlas/site 的 usePathParams，不用 Next 的 useParams：线上的页面是构建时生成的，
     那时没有真的编号。写的路由要和文件的位置对得上
+    QueryClientProvider 包在 antd 的 App 外面：modal.confirm 的内容渲染在 App 里，
+    包反了，确认框里一取数整页就崩
 """
 
 from __future__ import annotations
@@ -249,6 +251,9 @@ def _wrong_route(path: str, hook: str, pattern: str) -> bool:
     )
 
 
+_WRONG_PROVIDERS = re.compile(r"<AntdApp>\s*(?:<(?!/)[^>]*>\s*)*?<QueryClientProvider\b")
+
+
 def check_web(path: str, source: str) -> list[str]:
     if not _APP_SRC.search(path) or path.endswith(".d.ts"):
         return []
@@ -268,6 +273,8 @@ def check_web(path: str, source: str) -> list[str]:
         report(m.start(), "搜索框用 @atlas/ui 的 SearchInput")
     for m in re.finditer(r"\buseParams\b(?=[^;]*from \"next/navigation\")", source):
         report(m.start(), "地址里的编号用 @atlas/site 的 usePathParams，不用 Next 的 useParams")
+    for m in _WRONG_PROVIDERS.finditer(source):
+        report(m.start(), "QueryClientProvider 要包在 AntdApp 外面，否则确认框里一取数整页就崩")
     for m in _ROUTE.finditer(source):
         if _wrong_route(path, m[1], m[2]):
             report(m.start(), f"{m[1]}({m[2]!r}) 和文件的位置对不上")

@@ -1,7 +1,7 @@
 "use client";
 
 import { errorText } from "@atlas/ui";
-import { ApiError, loginUrl } from "@atlas/web-core";
+import { ApiError, goLogin } from "@atlas/web-core";
 import { Button, Result, Spin } from "antd";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -17,7 +17,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const unauth = error instanceof ApiError && error.status === 401;
 
   useEffect(() => {
-    if (!open && unauth) window.location.assign(loginUrl());
+    if (!open && unauth) goLogin();
   }, [open, unauth, pathname]);
 
   if (open) return <>{children}</>;
