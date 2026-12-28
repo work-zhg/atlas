@@ -134,6 +134,20 @@ async def test_group_bot_sends_and_tells_why_not(world: World, sender: ChannelSe
     assert "发送中" in (await world.m.channels.test(channel, "小李") or "")
 
 
+async def test_group_bot_refused_is_tried_again(world: World, sender: ChannelSender) -> None:
+    channel = await world.channel()
+    world.message.outcomes = {"": ("failed", "渠道拒绝：token is not exist（300005）")}
+    await firing(world, route(channel, repeat="once"))
+    row = await _run(world)
+    assert (row.status, row.attempts) == (MessageStatus.WAITING, 1)
+    assert "token is not exist" in row.error
+    world.message.outcomes = {}
+    world.clock.forward(minutes=5)
+    row = await _run(world)
+    assert (row.status, row.attempts, row.error) == (MessageStatus.SENT, 2, None)
+    assert len(world.message.notices) == 2, "同一个编号消息服务只发一次"
+
+
 async def test_bots_are_selected_on_the_page(ops: Ops, world: World) -> None:
     app, group = world.message.create(), world.message.create("group", "财务群机器人")
     for kind, bot in (("person", app), ("bot", group)):

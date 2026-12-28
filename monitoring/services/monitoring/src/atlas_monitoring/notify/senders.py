@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import smtplib
 from email.message import EmailMessage
 from typing import Any, Protocol
@@ -18,6 +19,8 @@ from .model import BotFormat, Channel, ChannelKind
 
 __all__ = ["ChannelSender", "SendFailed", "Sender"]
 
+logger = logging.getLogger(__name__)
+
 TIMEOUT_S = 10
 ASK_TIMES = 5
 ASK_EVERY_S = 1.0
@@ -26,13 +29,20 @@ _UNFINISHED = {"queued", "sending"}
 
 class SendFailed(Exception):
     def __init__(
-        self, reason: str, *, partial: bool = False, pending: bool = False, final: bool = False
+        self,
+        reason: str,
+        *,
+        partial: bool = False,
+        pending: bool = False,
+        final: bool = False,
+        refused: bool = False,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.partial = partial
         self.pending = pending
         self.final = final
+        self.refused = refused
 
 
 class Sender(Protocol):
@@ -107,7 +117,8 @@ class ChannelSender:
         try:
             response = await self._http.post(url, json=_payload(BotFormat(kind or ""), text))
         except httpx.HTTPError as exc:
-            raise SendFailed(f"连接失败（{type(exc).__name__}）") from None
+            logger.warning("群机器人连接失败：%s", type(exc).__name__)
+            raise SendFailed("群机器人连接失败") from None
         if response.is_error:
             raise SendFailed(f"对方返回 HTTP {response.status_code}")
         try:
@@ -135,7 +146,8 @@ class ChannelSender:
         except smtplib.SMTPRecipientsRefused as exc:
             raise SendFailed(f"{len(exc.recipients)} 个地址全部被退回，请检查") from exc
         except (smtplib.SMTPException, OSError) as exc:
-            raise SendFailed(f"邮件服务器拒绝：{type(exc).__name__}") from exc
+            logger.warning("邮件服务器连接失败或拒绝：%s", type(exc).__name__)
+            raise SendFailed("邮件服务器连接失败或拒绝发送，请检查邮件配置") from exc
         if refused:
             raise SendFailed(
                 f"{len(addresses)} 个地址里有 {len(refused)} 个被退回："
@@ -183,6 +195,8 @@ def _conclude_group(result: NoticeResult) -> None:
     if result.status in _UNFINISHED:
         tail = f"：{result.reason}" if result.reason else ""
         raise SendFailed(f"发送中，暂无结果{tail}", pending=True)
+    if result.status == "failed":
+        raise SendFailed(result.reason or "发送失败", refused=True)
     if result.status != "sent":
         raise SendFailed(result.reason or "发送失败", final=True)
 

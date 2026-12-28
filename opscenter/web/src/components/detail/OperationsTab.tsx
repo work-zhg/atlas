@@ -15,14 +15,14 @@ type Step = Operation["steps"][number];
 function OperationTag({ op }: { op: Operation }) {
   if (op.status === "DONE") return <Tag color="success">成功</Tag>;
   if (op.status === "VOID") return <Tag>已取消</Tag>;
-  return op.stuck ? <Tag color="error">失败</Tag> : <Tag color="processing">进行中</Tag>;
+  return op.stuck ? <Tag color="warning">重试中</Tag> : <Tag color="processing">进行中</Tag>;
 }
 
 const STEP_COLOR: Record<Step["status"], string> = { DONE: "green", FAILED: "red", PENDING: "gray" };
 
 function stepNote(s: Step): string {
   if (s.status === "DONE") return dateTime(s.finished_at);
-  if (s.status === "FAILED") return `已失败 ${s.attempts} 次，${dateTime(s.next_attempt_at)} 自动重试`;
+  if (s.status === "FAILED") return `第 ${s.attempts} 次未成功，将于 ${dateTime(s.next_attempt_at)} 自动重试`;
   return s.attempts ? "进行中" : "等待执行";
 }
 

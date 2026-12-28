@@ -202,7 +202,9 @@ class OpsClient:
             resp = await self._http.request(method, url, content=body, headers=headers)
         except httpx.HTTPError as exc:
             logger.warning("%s 连不上：%s %s：%r", system, method, path, exc)
-            raise CallFailed(system, "连不上", retryable=True) from exc
+            raise CallFailed(
+                system, f"「{entry.name}」暂时不可用，请稍后重试", retryable=True
+            ) from exc
         return OpsReply(resp.status_code, resp.content, resp.headers.get("content-type", ""))
 
     async def call(

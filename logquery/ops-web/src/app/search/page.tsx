@@ -73,11 +73,15 @@ function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => voi
   const [records, setRecords] = useState(false);
   const set = (part: Partial<Filter>) => setForm((f) => ({ ...f, ...part }));
 
+  const retry = () => {
+    void logs.refetch();
+    void volume.refetch();
+    if (services.isError) void services.refetch();
+  };
   const submit = () => {
     if (write(form) !== write(applied)) return apply(form);
     if (!form.from) return setNow(Date.now());
-    void logs.refetch();
-    void volume.refetch();
+    retry();
   };
   const typed = (q: string) => set(isRequestId(q) && !form.from ? { q, last: LONGEST } : { q });
 
@@ -120,7 +124,7 @@ function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => voi
         )}
       </ListToolbar>
 
-      {!logs.error && <Volume data={volume.data?.data} error={volume.error} onRetry={() => void volume.refetch()} onPick={(from, to) => apply({ ...applied, from, to })} />}
+      {!logs.error && <Volume data={volume.data?.data} error={volume.isFetching ? null : volume.error} onRetry={() => void volume.refetch()} onPick={(from, to) => apply({ ...applied, from, to })} />}
       {logs.data?.truncated && (
         <Alert
           type="info"
@@ -133,7 +137,7 @@ function Search({ applied, apply }: { applied: Filter; apply: (f: Filter) => voi
         rowKey={(line) => String(logs.data!.data.indexOf(line))}
         loading={logs.isFetching}
         error={logs.error}
-        onRetry={() => void logs.refetch()}
+        onRetry={retry}
         dataSource={logs.data?.data}
         pagination={LOCAL_PAGING}
         onOpen={setOpened}

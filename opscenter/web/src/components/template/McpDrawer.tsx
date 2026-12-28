@@ -41,7 +41,7 @@ export function McpDrawer({ onClose }: { onClose: () => void }) {
     <Drawer
       open
       title="默认 MCP 服务"
-      width={820}
+      width={900}
       onClose={onClose}
       extra={
         <Button icon={<Icon name="plus" size={14} />} disabled={!can.write || !q.data} title={hint} onClick={() => setEditing(NEW)}>

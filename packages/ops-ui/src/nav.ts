@@ -35,6 +35,10 @@ const anySystem =
   (acc, systems) =>
     withCapability(systems, cap).some((s) => acc.read(s.module));
 
+const template: Allowed = (acc, systems) =>
+  tenants(acc, systems) &&
+  (["modelgateway", "atlas"].some((s) => acc.read(acc.moduleOf(s))) || anySystem("capacity")(acc, systems));
+
 export const CONSOLES: OpsConsole[] = [
   {
     id: OPSCENTER,
@@ -47,7 +51,7 @@ export const CONSOLES: OpsConsole[] = [
         pages: [
           { system: "opscenter", href: "/tenants", label: "企业列表", icon: "building", allowed: tenants },
           { system: "opscenter", href: "/signup", label: "自助注册", icon: "userPlus", allowed: tenants },
-          { system: "opscenter", href: "/template", label: "开通模板", icon: "file", allowed: tenants },
+          { system: "opscenter", href: "/template", label: "开通模板", icon: "file", allowed: template },
         ],
       },
       {

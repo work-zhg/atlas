@@ -94,6 +94,8 @@ class FakePrometheus:
     answers: dict[str, list[tuple[dict[str, str], float]]] = field(default_factory=dict)
     past: list[int] = field(default_factory=list)
     base: list[dict[str, Any]] = field(default_factory=list)
+    alerts: list[dict[str, str]] = field(default_factory=list)
+    started: datetime = datetime(2026, 1, 1, tzinfo=UTC)
     down: bool = False
     asked: list[str] = field(default_factory=list)
 
@@ -122,6 +124,10 @@ class FakePrometheus:
                 data: Any = {
                     "groups": [{"name": "base", "file": "b.yaml", "rules": self.base}, *own]
                 }
+            case "runtimeinfo":
+                data = {"startTime": self.started.isoformat().replace("+00:00", "Z")}
+            case "alerts":
+                data = {"alerts": [{"labels": a, "state": "firing"} for a in self.alerts]}
             case "query":
                 self.asked.append(params["query"])
                 if "(" in params["query"] and ")" not in params["query"]:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -9,6 +10,10 @@ from atlas_servicekit import internal_client
 from ..errors import Invalid, Unavailable
 
 __all__ = ["LogStore"]
+
+logger = logging.getLogger(__name__)
+
+_BUSY = (httpx.codes.TOO_MANY_REQUESTS, httpx.codes.SERVICE_UNAVAILABLE)
 
 
 class LogStore:
@@ -44,10 +49,14 @@ class LogStore:
         try:
             response = await self._http.post(f"/select/logsql/{path}", data=form)
         except httpx.HTTPError as exc:
-            reason = type(exc).__name__
-            raise Unavailable("LOGS_UNREACHABLE", f"日志库连接失败（{reason}）") from exc
+            logger.warning("日志库连接失败：%r", exc)
+            raise Unavailable("LOGS_UNREACHABLE", "日志库暂时不可用，请稍后重试") from exc
+        if response.status_code in _BUSY:
+            logger.warning("日志库排队超时：%s", response.text[:200])
+            raise Unavailable("LOGS_BUSY", "同时查询的人较多，请稍后重试")
         if response.is_server_error:
-            raise Unavailable("LOGS_UNREACHABLE", f"日志库异常：HTTP {response.status_code}")
+            logger.warning("日志库异常：HTTP %d %s", response.status_code, response.text[:200])
+            raise Unavailable("LOGS_UNREACHABLE", "日志库暂时不可用，请稍后重试")
         if response.is_error:
             raise Invalid("LOGS_REFUSED", f"查询执行失败：{response.text[:200]}")
         return response

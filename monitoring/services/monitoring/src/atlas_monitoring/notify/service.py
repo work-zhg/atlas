@@ -288,7 +288,7 @@ class NotifyService:
         await self._report()
 
     async def _send(self, row: Outgoing, channel: Channel | None) -> None:
-        error, partial, final = None, False, False
+        error, partial, final, refused = None, False, False, False
         if channel is None:
             error = "通知渠道已经删除"
         else:
@@ -300,6 +300,7 @@ class NotifyService:
                     await self._ask_later(row, exc.reason)
                     return
                 error, partial, final = exc.reason, exc.partial, exc.final
+                refused = exc.refused
             except Exception:
                 logger.exception("通知「%s」没发出去", row.title)
                 error = "平台内部出错，请看日志"
@@ -320,6 +321,7 @@ class NotifyService:
                 .values(
                     status=status.value,
                     attempts=attempts,
+                    round=Outgoing.round + (1 if refused else 0),
                     next_try_at=again,
                     error=error,
                     sent_at=now if out else None,

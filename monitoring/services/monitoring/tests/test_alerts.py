@@ -99,6 +99,52 @@ async def test_base_alerts(world: World) -> None:
     assert await world.m.alerts.current() == []
 
 
+async def test_base_alert_is_not_over_while_prometheus_cannot_tell(world: World) -> None:
+    full = {"alertname": "磁盘偏满", "severity": "warning", "node": "n1"}
+    world.alertmanager.firing = [full]
+    await world.sync()
+    world.alertmanager.firing = []
+    world.prometheus.down = True
+    await world.sync()
+    assert await world.m.alerts.current(), "Prometheus 停着，没有新消息不等于恢复"
+    world.prometheus.down = False
+    world.prometheus.started = world.clock()
+    await world.sync()
+    assert await world.m.alerts.current(), "刚启动，规则还没算过"
+    world.prometheus.alerts = [full]
+    world.clock.forward(minutes=6)
+    await world.sync()
+    assert await world.m.alerts.current(), "Prometheus 说还在响"
+    world.prometheus.alerts = []
+    await world.sync()
+    assert await world.m.alerts.current() == []
+    assert await past(world) == 1
+
+
+async def test_empty_answer_right_after_a_restart_is_not_a_recovery(world: World) -> None:
+    promql = definition(
+        source="promql",
+        query="queue_waiting",
+        dimensions=[{"column": "queue"}],
+        values=[{"column": "value", "name": "排队数"}],
+        rules=[{"id": "long", "name": "排队", "expression": "value > 10", "hold_minutes": 0}],
+    )
+    world.prometheus.answers = {"queue_waiting": [({"queue": "a"}, 20)]}
+    config = await world.publish(promql)
+    world.alertmanager.firing = [world.fires(config, "long", queue="a")]
+    await world.sync()
+    (alert,) = await world.m.alerts.current()
+    world.alertmanager.firing = []
+    world.prometheus.answers = {}
+    world.prometheus.started = world.clock()
+    await world.sync()
+    (same,) = await world.m.alerts.current()
+    assert same.alert_uuid == alert.alert_uuid
+    world.clock.forward(minutes=6)
+    await world.sync()
+    assert await world.m.alerts.current() == []
+
+
 async def test_silence_goes_away_with_the_alert(world: World) -> None:
     world.alertmanager.firing = [{"alertname": "x"}]
     await world.sync()

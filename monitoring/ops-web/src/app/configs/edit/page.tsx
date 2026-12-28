@@ -14,7 +14,7 @@ import { RuleForm } from "@/components/RuleForm";
 import { StateTags } from "@/components/tags";
 import { VersionsDrawer } from "@/components/VersionsDrawer";
 import { monitoring, useCan } from "@/lib/api";
-import { type AlertConfig, type Preview, type Problem, useAct, useConfig, useConfigs } from "@/lib/monitoring";
+import { type AlertConfig, type Preview, type Problem, useAct, useConfig, useConfigs, useRefresh } from "@/lib/monitoring";
 
 export default function Page() {
   return (
@@ -45,6 +45,7 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
   const can = useCan();
   const { modal, message } = App.useApp();
   const act = useAct();
+  const refresh = useRefresh();
   const [draft, setDraft] = useState<Draft>(() => {
     const from = config?.draft ?? config?.live;
     return from ? filled(from) : blank(sqlOpen ? "sql" : "promql");
@@ -115,12 +116,12 @@ function Editor({ id, config, sqlOpen }: { id: string | null; config: AlertConfi
       setTouched(false);
       await monitoring.post(`/monitoring/configs/${saved}/publish`);
       message.success("已发布，预计 1～2 分钟生效");
-      await act(async () => {});
       router.push("/configs");
     } catch (e) {
       setProblems(problemsOf(e));
       message.error(errorText(e));
     } finally {
+      await refresh();
       setBusy(null);
     }
   };

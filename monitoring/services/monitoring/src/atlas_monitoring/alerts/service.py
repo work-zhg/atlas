@@ -16,7 +16,15 @@ from ..configs import ConfigService, Definition
 from ..configs.compile import alert_labels, tree
 from ..db.session import Sessions
 from ..errors import Conflict, MonitoringError, NotFound
-from ..metrics import MetricStore, QueryRunner, Row, Snapshot, Source, object_key
+from ..metrics import (
+    MetricStore,
+    PrometheusClient,
+    QueryRunner,
+    Row,
+    Snapshot,
+    Source,
+    object_key,
+)
 from ..rules import ExpressionError, holds
 from .alertmanager import AlertmanagerClient, Incoming
 from .model import Alert, AlertKind
@@ -44,6 +52,7 @@ class AlertService:
         metrics: MetricStore,
         runner: QueryRunner,
         alertmanager: AlertmanagerClient,
+        prometheus: PrometheusClient,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
         self._sessions = sessions
@@ -51,6 +60,7 @@ class AlertService:
         self._metrics = metrics
         self._runner = runner
         self._alertmanager = alertmanager
+        self._prometheus = prometheus
         self._clock = clock
 
     async def receive(self, incoming: Sequence[Incoming]) -> None:
@@ -116,7 +126,8 @@ class AlertService:
         if not alerts:
             return
         now = self._clock()
-        ended = [a for a in alerts if a.kind == AlertKind.BASE.value and a.resolved_at]
+        warm = await self._warmed_up(now)
+        ended = await self._base_ended(alerts) if warm else []
         by_config: dict[UUID, list[Alert]] = {}
         for alert in alerts:
             if alert.config_uuid is not None:
@@ -130,6 +141,8 @@ class AlertService:
             metric = metrics.get(config_uuid)
             if definition is None:
                 ended += group
+                continue
+            if definition.source is Source.PROMQL and not warm:
                 continue
             rows = await self._rows(definition, metric.snapshot() if metric else None, now)
             if rows is None:
@@ -145,6 +158,24 @@ class AlertService:
                 if alert.resolved_at and not _still_over(definition, alert.rule_id, row):
                     ended.append(alert)
         await self._save(ended, fresh, now)
+
+    async def _warmed_up(self, now: datetime) -> bool:
+        try:
+            return await self._prometheus.warmed_up(now)
+        except MonitoringError as exc:
+            logger.warning("告警先保持原样：%s", exc.message)
+            return False
+
+    async def _base_ended(self, alerts: Sequence[Alert]) -> list[Alert]:
+        resolved = [a for a in alerts if a.kind == AlertKind.BASE.value and a.resolved_at]
+        if not resolved:
+            return []
+        try:
+            active = await self._prometheus.active_alerts()
+        except MonitoringError as exc:
+            logger.warning("系统告警先保持原样：%s", exc.message)
+            return []
+        return [a for a in resolved if a.labels not in active]
 
     async def _rows(
         self, definition: Definition, snapshot: Snapshot | None, now: datetime

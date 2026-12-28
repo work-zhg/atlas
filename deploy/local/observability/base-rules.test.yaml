@@ -163,11 +163,11 @@ tests:
         eval_time: 1m
         exp_alerts:
           - exp_labels: {severity: warning, service: agent, job_name: run.reclaim}
-            exp_annotations: {summary: agent 的后台任务 run.reclaim 连着失败了 3 次, description: "一个后台任务连着失败了 3 次"}
+            exp_annotations: {summary: agent 的后台任务 run.reclaim 连续失败 3 次, description: "一个后台任务连续失败 3 次"}
       - alertname: 业务告警失灵
         eval_time: 1m
         exp_alerts:
           - exp_labels: {severity: warning, service: monitoring, name: 模型费用}
-            exp_annotations: {summary: 「模型费用」连着 3 次没成：该响的业务告警现在不会响，或者发不出去, description: "一个业务告警的查询或者通知渠道连着 3 次没成：该响的业务告警不会响，或者发不出去"}
+            exp_annotations: {summary: 「模型费用」已连续 3 次失败，相关业务告警可能不会触发或无法发送, description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送"}
           - exp_labels: {severity: warning, service: monitoring, name: 通知渠道 财务组}
-            exp_annotations: {summary: 「通知渠道 财务组」连着 4 次没成：该响的业务告警现在不会响，或者发不出去, description: "一个业务告警的查询或者通知渠道连着 3 次没成：该响的业务告警不会响，或者发不出去"}
+            exp_annotations: {summary: 「通知渠道 财务组」已连续 4 次失败，相关业务告警可能不会触发或无法发送, description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送"}

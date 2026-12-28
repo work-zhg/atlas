@@ -91,13 +91,14 @@ export default function TenantPage() {
       />
       {running && failed && (
         <Alert
-          type="error"
+          type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message={`${KIND_LABEL[running.kind]}失败：${systemName(systems, failed.system)} ${failed.last_error ?? "未响应"}`}
+          message={`${KIND_LABEL[running.kind]}未完成，将于 ${dateTime(failed.next_attempt_at)} 自动重试`}
+          description={`${systemName(systems, failed.system)}：${failed.last_error ?? "未响应"}`}
           action={
             <span className="ops-row">
-              {admin && <a onClick={() => void retry(running)}>重试</a>}
+              {admin && <a onClick={() => void retry(running)}>立即重试</a>}
               <a onClick={() => setTab("ops")}>查看进度</a>
             </span>
           }

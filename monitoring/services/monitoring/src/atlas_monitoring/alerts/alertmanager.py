@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,6 +12,8 @@ from atlas_servicekit import internal_client
 from ..errors import Unavailable
 
 __all__ = ["AlertmanagerClient", "Incoming", "summary_of"]
+
+logger = logging.getLogger(__name__)
 
 
 def summary_of(annotations: Mapping[str, Any]) -> str:
@@ -75,6 +78,7 @@ class AlertmanagerClient:
                 response.raise_for_status()
             return response.json() if response.content else None
         except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Alertmanager 连接失败：%r", exc)
             raise Unavailable(
-                "ALERTMANAGER_UNREACHABLE", f"Alertmanager 连接失败（{type(exc).__name__}）"
+                "ALERTMANAGER_UNREACHABLE", "告警分发（Alertmanager）暂时不可用，请稍后重试"
             ) from exc

@@ -183,12 +183,18 @@ spec:
             - -retention.maxDiskSpaceUsageBytes=3GiB
             # 整个磁盘只剩这么多时停收：宁可少几行日志，也不让 K8s 在 85% 时删镜像
             - -storage.minFreeDiskSpaceBytes=__LOGS_MIN_FREE_DISK__
-            - -memory.allowedPercent=60
+            - -memory.allowedPercent=40
+            # ★ 查 7 天的关键词一次要占不少内存：同时只跑 2 个，多的排队（最多 10 秒，再久回 429 / 503）。
+            #   10 个人一起查时，不限的话 300 MB 几分钟里被杀两次（压测 SRH-L01，2026-12-27）
+            - -search.maxConcurrentRequests=2
+          env:
+            # 快到上限时先回收再要：Go 默认等用量翻倍才回收，会先撞上限
+            - {name: GOMEMLIMIT, value: 400MiB}
           ports: [{containerPort: 9428, name: http}]
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 6}
-          resources: {requests: {cpu: 50m, memory: 120Mi}, limits: {memory: 300Mi}}
+          resources: {requests: {cpu: 50m, memory: 120Mi}, limits: {memory: 512Mi}}
           volumeMounts: [{name: data, mountPath: /data}]
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: atlas-victorialogs}}

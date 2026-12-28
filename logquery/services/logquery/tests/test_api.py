@@ -160,6 +160,15 @@ async def test_who_searched_what(ops: Ops) -> None:
     assert (first["request_id"], first["rows"]) == ("r-1", 1)
 
 
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(429, "LOGS_BUSY"), (503, "LOGS_BUSY"), (500, "LOGS_UNREACHABLE")],
+)
+async def test_queueing_and_broken_are_told_apart(ops: Ops, status: int, code: str) -> None:
+    ops.logs.status = status
+    assert (await ops.search(status=503))["code"] == code
+
+
 async def test_old_records_are_deleted(ops: Ops, sessions: Sessions) -> None:
     await ops.search()
     records = QueryRecords(sessions)

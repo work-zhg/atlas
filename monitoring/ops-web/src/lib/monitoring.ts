@@ -53,8 +53,13 @@ export const useBots = (kind: Channel["kind"], q: string) =>
   useMonitoringQuery(["bots", kind, q], () => monitoring.get("/monitoring/channels/bots", { kind, q }), undefined, kind !== "mail");
 export const usePeople = (q: string) => useMonitoringQuery(["people", q], () => monitoring.get("/monitoring/people", { q }));
 
-export function useAct() {
+export function useRefresh() {
   const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: [KEY] });
+}
+
+export function useAct() {
+  const refresh = useRefresh();
   const { message } = App.useApp();
   return async (work: () => Promise<unknown>, done?: string): Promise<boolean> => {
     try {
@@ -65,7 +70,7 @@ export function useAct() {
       message.error(errorText(e));
       return false;
     } finally {
-      void qc.invalidateQueries({ queryKey: [KEY] });
+      void refresh();
     }
   };
 }

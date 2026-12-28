@@ -19,9 +19,9 @@ export function TenantTags({ tenant }: { tenant: Tenant }) {
     <span className="ops-tags">
       {!(op && REPLACES_STATUS.has(op.kind)) && <StatusTag tenant={tenant} />}
       {op && (
-        <Tag color={op.stuck ? "error" : "processing"}>
+        <Tag color={op.stuck ? "warning" : "processing"}>
           {KIND_LABEL[op.kind]}
-          {op.stuck ? "失败" : "中"} {op.done}/{op.total}
+          {op.stuck ? "重试中" : "中"} {op.done}/{op.total}
         </Tag>
       )}
     </span>

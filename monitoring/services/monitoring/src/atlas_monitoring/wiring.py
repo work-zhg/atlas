@@ -134,6 +134,7 @@ class Monitoring:
                 metrics=metrics,
                 runner=runner,
                 alertmanager=alertmanager,
+                prometheus=prometheus,
                 clock=clock,
             ),
             channels=ChannelService(sessions, sender, configs, messengers),

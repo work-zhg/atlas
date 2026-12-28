@@ -169,7 +169,7 @@ async def test_base_rules(ops: Ops, world: World) -> None:
     assert (rule["name"], rule["hold_seconds"], rule["firing"]) == ("服务没起来", 120, True)
     world.prometheus.down = True
     down = await ops("GET", "/base-rules", status=503)
-    assert "Prometheus 连接失败" in down["message"]
+    assert "指标库（Prometheus）暂时不可用" in down["message"]
 
 
 async def test_channel_test_says_why_it_failed(ops: Ops, world: World) -> None:

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -11,6 +12,10 @@ from atlas_servicekit import internal_client
 from ..errors import Invalid, Unavailable
 
 __all__ = ["PrometheusClient", "RuleGroup", "Sample"]
+
+logger = logging.getLogger(__name__)
+
+WARM_UP = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -65,13 +70,23 @@ class PrometheusClient:
         data = await self._get("rules", {})
         return [RuleGroup(g["name"], g["file"], g["rules"]) for g in data["groups"]]
 
+    async def warmed_up(self, now: datetime) -> bool:
+        data = await self._get("status/runtimeinfo", {})
+        return now - datetime.fromisoformat(data["startTime"]) >= WARM_UP
+
+    async def active_alerts(self) -> list[dict[str, str]]:
+        data = await self._get("alerts", {})
+        return [{str(k): str(v) for k, v in a["labels"].items()} for a in data["alerts"]]
+
     async def _get(self, path: str, params: Mapping[str, str]) -> dict[str, Any]:
         try:
             response = await self._http.get(f"/api/v1/{path}", params=params)
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            reason = type(exc).__name__
-            raise Unavailable("PROMETHEUS_UNREACHABLE", f"Prometheus 连接失败（{reason}）") from exc
+            logger.warning("Prometheus 连接失败：%r", exc)
+            raise Unavailable(
+                "PROMETHEUS_UNREACHABLE", "指标库（Prometheus）暂时不可用，请稍后重试"
+            ) from exc
         if body.get("status") != "success":
             message = str(body.get("error") or f"HTTP {response.status_code}")
             if response.status_code in (400, 422):

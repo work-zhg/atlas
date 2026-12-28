@@ -124,13 +124,13 @@ groups:
         expr: max by (service, job_name) (label_replace(job_consecutive_failures{job="services"}, "job_name", "$1", "exported_job", "(.+)")) >= 3
         labels: {severity: warning}
         annotations:
-          description: "一个后台任务连着失败了 3 次"
-          summary: "{{ .Labels.service }} 的后台任务 {{ .Labels.job_name }} 连着失败了 {{ .Value }} 次"
+          description: "一个后台任务连续失败 3 次"
+          summary: "{{ .Labels.service }} 的后台任务 {{ .Labels.job_name }} 连续失败 {{ .Value }} 次"
       - alert: 业务告警失灵
         expr: |
           max by (service, name) (sql_metric_consecutive_failures) >= 3
             or max by (service, name) (label_replace(notify_consecutive_failures, "name", "通知渠道 $1", "channel", "(.+)")) >= 3
         labels: {severity: warning}
         annotations:
-          description: "一个业务告警的查询或者通知渠道连着 3 次没成：该响的业务告警不会响，或者发不出去"
-          summary: "「{{ .Labels.name }}」连着 {{ .Value }} 次没成：该响的业务告警现在不会响，或者发不出去"
+          description: "一个业务告警的查询或通知渠道连续 3 次失败，相关业务告警可能不会触发或无法发送"
+          summary: "「{{ .Labels.name }}」已连续 {{ .Value }} 次失败，相关业务告警可能不会触发或无法发送"
