@@ -9,7 +9,7 @@ export DEMO_BASE_URL=https://…          # 平台地址
 export DEMO_ADMIN_PASSWORD=…            # 平台企业管理员的密码；企业、账号不是 default、admin 时另设 DEMO_ADMIN_TENANT、DEMO_ADMIN_ACCOUNT
 export DEMO_PASSWORD=…                  # 体验账号共用的密码
 
-uv run --script deploy/demo/demo.py up        # 装；账号一分钟内能用，最后让数字员工真的走一遍流程，时间看模型快慢
+uv run --script deploy/demo/demo.py up        # 装；账号一分钟内能用，最后让数字员工真的走一遍流程，要十来分钟，看模型快慢
 uv run --script deploy/demo/demo.py rebuild   # 删了重建
 uv run --script deploy/demo/demo.py down      # 删
 ```
