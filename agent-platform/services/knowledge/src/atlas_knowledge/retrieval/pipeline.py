@@ -107,21 +107,16 @@ class RetrievalService:
         rec: RetrievalRecorder,
         *,
         conditions: Any = None,
-        with_vectors: bool | None = None,
         **labels: Any,
     ) -> list[Document]:
-        need = _needs_vectors(cfg) if with_vectors is None else with_vectors
         if len(variants) > 1:
             dsu = str(ds.uuid)
             (docs,) = await self._recall_many(
-                [ds], variants, query, {dsu: cfg}, rec, {dsu: conditions}, need_vectors=need,
-                **labels,
-            )  # fmt: skip
+                [ds], variants, query, {dsu: cfg}, rec, {dsu: conditions}, **labels
+            )
             return docs
         text = variants[0][0] if variants else query
-        return await self._candidates(
-            ds, text, cfg, rec, conditions=conditions, with_vectors=need, **labels
-        )
+        return await self._candidates(ds, text, cfg, rec, conditions=conditions, **labels)
 
     async def _candidates(
         self,
@@ -131,20 +126,15 @@ class RetrievalService:
         rec: RetrievalRecorder,
         *,
         conditions: Any = None,
-        fuse: bool = False,
-        with_vectors: bool | None = None,
         **labels: Any,
     ) -> list[Document]:
-        if with_vectors is None:
-            with_vectors = _needs_vectors(cfg)
         hits, qvec = await self._recaller.recall(
             ds,
             query,
             cfg,
             rec,
             conditions=conditions,
-            fuse=fuse,
-            with_vectors=with_vectors,
+            with_vectors=cfg["mmr_enable"],
             **labels,
         )
         docs = self._recaller.documents(hits, await self._recaller.contents(hits))
@@ -163,7 +153,7 @@ class RetrievalService:
         if not (cfg["reranking_enable"] and docs):
             return docs
         dsu = str(ds.uuid)
-        if cfg["reranking_mode"] == "weighted_score" and qvec is None:
+        if _weighted(cfg) and qvec is None:
             with rec.stage("embed_query", dataset_uuid=dsu, span_kind="EMBEDDING"):
                 qvec = await self._recaller.embedder(ds).embed_query(query)
         docs = await self._ranking.rerank(cfg, query, docs, qvec, rec, dataset_uuid=dsu, **labels)
@@ -197,7 +187,8 @@ class RetrievalService:
             and not mixed_models
             and any(o["search_method"] != "semantic_search" for o in owns.values())
         )
-        need_vectors = rescore or cfg["mmr_enable"]
+        rcfg = {**cfg, "reranking_enable": True, "reranking_mode": "weighted_score"}
+        rcfg = rcfg if rescore else cfg
         per_ds = await self._recall_many(
             datasets,
             plan.variants,
@@ -205,7 +196,7 @@ class RetrievalService:
             owns,
             rec,
             conditions,
-            need_vectors=need_vectors,
+            merged=rcfg,
             **labels,
         )
         by_rank = (
@@ -223,13 +214,11 @@ class RetrievalService:
                     merged.sort(key=lambda d: d.metadata["score"], reverse=True)
             st.set(merged)
 
-        if (cfg["reranking_enable"] or rescore) and merged:
-            rcfg = cfg if cfg["reranking_enable"] else {**cfg, "reranking_mode": "weighted_score"}
+        if rcfg["reranking_enable"] and merged:
+            if _weighted(rcfg) and mixed_models:
+                raise Invalid("加权重排要求各知识库使用同一个向量模型；请改用重排模型")
             qvec: list[float] | None = None
-            if rcfg["reranking_mode"] == "weighted_score":
-                models = {(d.embedding_provider, d.embedding_model) for d in datasets}
-                if len(models) > 1:
-                    raise Invalid("加权重排要求各知识库使用同一个向量模型；请改用重排模型")
+            if _weighted(rcfg) and any(d.similarity is None for d in merged):
                 with rec.stage("embed_query", span_kind="EMBEDDING"):
                     qvec = await self._recaller.embedder(datasets[0]).embed_query(plan.query)
             merged = await self._ranking.rerank(rcfg, plan.query, merged, qvec, rec, **labels)
@@ -245,7 +234,7 @@ class RetrievalService:
         rec: RetrievalRecorder,
         conditions: dict[str, Any],
         *,
-        need_vectors: bool,
+        merged: dict[str, Any] | None = None,
         **labels: Any,
     ) -> list[list[Document]]:
         many = len(variants) > 1
@@ -286,13 +275,21 @@ class RetrievalService:
                     conditions=conditions.get(str(ds.uuid)),
                     fuse=many,
                     qvec=qvecs.get((lane.model, lane.text)),
-                    with_vectors=need_vectors or _needs_vectors(owns[str(ds.uuid)]),
+                    with_vectors=any(
+                        c["mmr_enable"] or (_weighted(c) and lane.text != query)
+                        for c in (owns[str(ds.uuid)], merged)
+                        if c is not None
+                    ),
                     batch=batch if shared else None,
                     **(labels | {"variant": lane.variant} if many else labels),
                 )
 
         # 逐个：同一张共用表里的几路由 batch 合成一次请求；自己一张表的没法合，并发有上限
         found = await asyncio.gather(*(recall(x) for x in lanes))
+        for lane, (hits, _) in zip(lanes, found, strict=True):
+            if lane.text != query:
+                for h in hits:
+                    h.similarity = None
         contents = await self._recaller.contents([h for hits, _ in found for h in hits])
         by_ds: dict[UUID, list[tuple[list[Document], list[float] | None]]] = {}
         for lane, (hits, qvec) in zip(lanes, found, strict=True):
@@ -363,10 +360,8 @@ class RetrievalService:
         return result
 
 
-def _needs_vectors(cfg: dict[str, Any]) -> bool:
-    return cfg["mmr_enable"] or (
-        cfg["reranking_enable"] and cfg["reranking_mode"] == "weighted_score"
-    )
+def _weighted(cfg: dict[str, Any]) -> bool:
+    return cfg["reranking_enable"] and cfg["reranking_mode"] == "weighted_score"
 
 
 def _lane_config(own: dict[str, Any], method: str | None, *, many: bool) -> dict[str, Any]:

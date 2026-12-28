@@ -5,13 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
 from atlas_redis import RedisConfig, RedisRuntime
 
 from .access.permission import AccessControl
 from .access.perms import DataPermissions
 from .access.usercenter import UserCenterGateway
 from .document.storage import FileStorage, make_storage
-from .index.vdb import VectorFactory
+from .index.vdb import QdrantSearch, VectorFactory
 from .models.embedding import ModelHub
 from .models.llm import Breaker, ChatModel
 from .models.model_platform import PlatformChats, PlatformKeyAuth, ServiceKeys, parse_client
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 __all__ = ["IngestionQueue", "Runtime", "build_runtime"]
 
 logger = logging.getLogger(__name__)
+
+_QDRANT_TIMEOUT_S = 30
 
 
 class IngestionQueue(Protocol):
@@ -152,9 +155,7 @@ class Runtime:
             await self.redis_runtime.aclose()
         elif self.redis is not None and hasattr(self.redis, "aclose"):
             await self.redis.aclose()
-        client = getattr(self.vectors, "_client", None)
-        if client is not None:
-            await client.close()
+        await self.vectors.aclose()
         for llm in (self._llm, self._query_llm):
             if llm is not None and hasattr(llm, "aclose"):
                 await llm.aclose()
@@ -169,30 +170,37 @@ class Runtime:
 def build_runtime(
     settings: KnowledgeSettings, *, dispatcher: IngestionQueue | None = None
 ) -> Runtime:
-    from qdrant_client import AsyncQdrantClient
-
-    qdrant = AsyncQdrantClient(
-        url=settings.qdrant_url,
-        api_key=settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
-        timeout=30,
-    )
+    vectors = _vectors(settings)
     if settings.model_platform_url:
-        return _platform_runtime(settings, qdrant, dispatcher)
+        return _platform_runtime(settings, vectors, dispatcher)
     redis_rt = RedisRuntime(
         RedisConfig(url=settings.redis_url, service="knowledge", login=settings.redis_login)
     )
     return Runtime(
         settings=settings,
         registry=ModelHub(cache_dir=settings.model_cache_dir, threads=settings.embed_threads),
-        vectors=VectorFactory(qdrant),
+        vectors=vectors,
         redis=redis_rt.commands,
         dispatcher=dispatcher or CeleryIngestionQueue(),
         redis_runtime=redis_rt,
     )
 
 
+def _vectors(settings: KnowledgeSettings) -> VectorFactory:
+    from qdrant_client import AsyncQdrantClient
+
+    key = settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None
+    client = AsyncQdrantClient(url=settings.qdrant_url, api_key=key, timeout=_QDRANT_TIMEOUT_S)
+    http = httpx.AsyncClient(
+        base_url=client.http.client.host,
+        headers={"api-key": key} if key else None,
+        timeout=_QDRANT_TIMEOUT_S,
+    )
+    return VectorFactory(client, QdrantSearch(http))
+
+
 def _platform_runtime(
-    settings: KnowledgeSettings, qdrant: Any, dispatcher: IngestionQueue | None
+    settings: KnowledgeSettings, vectors: VectorFactory, dispatcher: IngestionQueue | None
 ) -> Runtime:
     if not settings.model_gateway_url:
         raise ValueError("经模型平台时要配模型网关地址（系统参数 model.gateway_url）")
@@ -227,7 +235,7 @@ def _platform_runtime(
                 "rerank": remote(settings.rerank_client),
             },
         ),
-        vectors=VectorFactory(qdrant),
+        vectors=vectors,
         redis=redis_rt.commands,
         dispatcher=dispatcher or CeleryIngestionQueue(),
         chats=PlatformChats(gateway, keys, settings),

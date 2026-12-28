@@ -22,6 +22,7 @@ class Hit:
     score: float
     payload: dict[str, Any]
     vector: list[float] | None = None
+    similarity: float | None = None
 
 
 class VectorStore(ABC):

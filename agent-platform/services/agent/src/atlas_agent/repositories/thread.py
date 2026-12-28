@@ -10,10 +10,13 @@ from atlas_engine.contracts.messages import KIND_CHAT, StoredMessage
 from atlas_servicekit import affected
 from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from ..db.models import Agent, Message, Run, Thread
 from ..db.session import fetch_one
 from ..domain.workspace_layout import DEFAULT_WORKSPACE_DIR
+
+_AGENT_BRIEF = (Agent.agent_uuid, Agent.slug, Agent.name, Agent.avatar_key, Agent.status)
 
 
 def _escape_like(text: str) -> str:
@@ -57,6 +60,7 @@ class ThreadRepository:
             select(Thread, Agent)
             .join(Agent, Agent.agent_uuid == Thread.agent_uuid)
             .where(Thread.parent_thread_uuid.is_(None))
+            .options(load_only(*_AGENT_BRIEF, raiseload=True))
         )
         if owner is not None:
             stmt = stmt.where(Thread.created_by_uuid == owner)

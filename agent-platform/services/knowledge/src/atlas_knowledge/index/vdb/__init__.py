@@ -7,12 +7,14 @@ from typing import Any, NamedTuple, Protocol
 from uuid import UUID
 
 from .base import Hit, VectorPoint, VectorStore
-from .qdrant import QdrantStore, QueryBatch
+from .qdrant import QdrantSearch, QdrantStore, QueryBatch, Searches
 
 __all__ = [
     "Hit",
     "Place",
+    "QdrantSearch",
     "QueryBatch",
+    "Searches",
     "VectorFactory",
     "VectorPoint",
     "VectorStore",
@@ -59,8 +61,11 @@ def shared_collection_name(tenant_uuid: UUID, provider: str, model: str, dim: in
 
 
 class VectorFactory:
-    def __init__(self, client: Any, vector_type: VectorType = VectorType.QDRANT) -> None:
+    def __init__(
+        self, client: Any, search: Searches, vector_type: VectorType = VectorType.QDRANT
+    ) -> None:
         self._client = client
+        self._search = search
         self._type = vector_type
         self._known: set[str] = set()
         self._indexed: dict[str, set[str]] = {}
@@ -75,7 +80,7 @@ class VectorFactory:
                 self._known,
                 partition=partition,
                 indexed=self._indexed,
-                batch=batch,
+                batch=batch or self.batch(),
             )
         raise ValueError(f"不支持的向量库：{self._type}")
 
@@ -83,7 +88,11 @@ class VectorFactory:
         return self.for_collection(*place_of(version))
 
     def batch(self) -> QueryBatch:
-        return QueryBatch(self._client, self._known)
+        return QueryBatch(self._client, self._known, self._search)
+
+    async def aclose(self) -> None:
+        await self._search.aclose()
+        await self._client.close()
 
     async def drop_shared(self, tenant_uuid: UUID) -> int:
         prefix = _tenant_prefix(tenant_uuid)

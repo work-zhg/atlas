@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from conftest import stored_similarity
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -188,6 +189,50 @@ _MODEL_RERANK = {
     "reranking_mode": "reranking_model",
     "reranking_model": {"provider": "fastembed", "model": "fake-reranker"},
 }
+
+
+_WEIGHTED = {"reranking_enable": True, "reranking_mode": "weighted_score"}
+
+
+async def _asked(rt: Any, monkeypatch: pytest.MonkeyPatch, call: Any) -> tuple[Any, list[Any]]:
+    asked: list[Any] = []
+    real = rt.vectors._search
+
+    async def spy(collection: str, searches: list[dict[str, Any]]) -> Any:
+        asked.extend((s["using"], s["with_vector"]) for s in searches)
+        return await real(collection, searches)
+
+    monkeypatch.setattr(rt.vectors, "_search", spy)
+    out = await call()
+    monkeypatch.undo()
+    return out, asked
+
+
+@pytest.mark.parametrize("own", [SEMANTIC, {"search_method": "hybrid_search", **_WEIGHTED}])
+async def test_weighted_scores_come_from_the_search_itself(
+    client: Any, rt: Any, monkeypatch: pytest.MonkeyPatch, own: dict[str, Any]
+) -> None:
+    query, ids = "请假要提前多久申请", []
+    for name, text in (("A", "退款政策：七天内可以退款。"), ("B", "请假需要提前一天申请。")):
+        ds = await _dataset(client, name=name, retrieval_config=own)
+        await _upload(client, rt, ds["id"], text=text, process_rule=CUSTOM)
+        ids.append(ds["id"])
+    weights = {"vector_setting": {"vector_weight": 1.0}, "keyword_setting": {"keyword_weight": 0.0}}
+
+    async def search(**more: Any) -> dict[str, float]:
+        cfg = {"top_k": 4, **_WEIGHTED, "weights": weights, **more}
+        body = {"dataset_ids": ids, "query": query, "retrieval_config": cfg}
+        r = await client.post("/v1/retrieve", json=body, headers=ALICE)
+        assert r.status_code == 200, r.text
+        return {rec["segment_uuid"]: rec["score"] for rec in r.json()["records"]}
+
+    want = await stored_similarity(rt, ids, query)
+    assert len(want) == 2
+    got, asked = await _asked(rt, monkeypatch, search)
+    assert got == want
+    assert {v for using, v in asked if using == "dense"} == {False}, "得分就是相似度，不用取向量"
+    got, asked = await _asked(rt, monkeypatch, lambda: search(mmr_enable=True))
+    assert got == want and all(v == ["dense"] for _, v in asked), "按多样性挑选要比较两两的向量"
 
 
 async def test_same_rerank_model_scores_are_merged_as_is(client: Any, rt: Any) -> None:

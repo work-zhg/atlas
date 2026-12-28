@@ -10,7 +10,7 @@ from atlas_knowledge.dataset.fields import BUILTIN_FIELDS, FieldDef
 from atlas_knowledge.errors import Invalid
 from atlas_knowledge.retrieval.filters import RetrievalScope
 from atlas_knowledge.retrieval.ranking import Ranking
-from conftest import run_indexing
+from conftest import run_indexing, stored_similarity
 
 ALICE = {"X-Uid": "alice"}
 CUSTOM = {
@@ -288,6 +288,19 @@ async def test_rewrite_with_history_and_multi_query(client: Any, rt: Any) -> Non
     calls = len(rt.llm.prompts)
     await _hit(client, ds["id"], "那住宿呢", history=history, cfg=None)
     assert len(rt.llm.prompts) == calls
+
+
+async def test_other_wordings_are_scored_against_the_question(client: Any, rt: Any) -> None:
+    weights = {"vector_setting": {"vector_weight": 1.0}, "keyword_setting": {"keyword_weight": 0.0}}
+    weighted = {"reranking_enable": True, "reranking_mode": "weighted_score", "weights": weights}
+    cfg = {"search_method": "hybrid_search", "multi_query": True, "hyde": True, **weighted}
+    ds = await _dataset(client, retrieval_config=cfg)
+    await _upload(client, rt, ds["id"], "出差住宿标准：一线城市每晚五百元。", "hotel.txt")
+    await _upload(client, rt, ds["id"], "出差餐补：每天一百元。", "meal.txt")
+    rt.llm = ScriptedChat({"queries": ["餐费每天多少"], "hyde": "餐补每天一百元。"})
+    res = await _hit(client, ds["id"], "出差能报多少", cfg=None)
+    want = await stored_similarity(rt, [ds["id"]], "出差能报多少")
+    assert {r["segment_uuid"]: r["score"] for r in res["records"]} == want and len(want) == 2
 
 
 async def test_decomposition_groups_by_sub_question(client: Any, rt: Any) -> None:

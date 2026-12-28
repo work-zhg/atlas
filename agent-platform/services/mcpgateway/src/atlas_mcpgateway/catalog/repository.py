@@ -101,13 +101,16 @@ class ServiceRepository:
                 out[row.service_uuid].append(row)
         return out
 
-    async def tool(self, svc: AnyService, name: str) -> AnyTool:
+    async def find_tool(self, svc: AnyService, name: str) -> AnyTool | None:
         model = self._tool_model(svc)
-        row = await self.session.scalar(
+        return await self.session.scalar(
             select(model).where(
                 model.service_uuid == svc.uuid, model.name == name, model.removed_at.is_(None)
             )
         )
+
+    async def tool(self, svc: AnyService, name: str) -> AnyTool:
+        row = await self.find_tool(svc, name)
         if row is None:
             raise NotFound(f"MCP 服务 {svc.name} 上没有工具 {name}", tool=name)
         return row

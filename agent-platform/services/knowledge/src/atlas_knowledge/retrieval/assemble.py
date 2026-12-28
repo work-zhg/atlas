@@ -124,7 +124,7 @@ class ResultAssembler:
         seg_ids = list(dict.fromkeys(UUID(d.metadata["segment_uuid"]) for d in docs))
         if not seg_ids:
             return []
-        segs = {str(s.uuid): s for s in (await SegmentRepository(self._s).many(seg_ids)).values()}
+        segs = {str(s.uuid): s for s in await SegmentRepository(self._s).placed(seg_ids)}
         doc_ids = {s.document_uuid for s in segs.values()}
         rows = (
             await self._s.execute(

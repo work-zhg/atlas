@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ..index.keyword import extract_keywords, identifiers, rerank_keywords
+from ..index.keyword import identifiers, query_keywords, rerank_keywords
 from ..models.embedding import Reranker
 from ..ragdoc import Document
 
@@ -27,7 +27,7 @@ def _keywords(doc: Document) -> list[str]:
 
 
 def _keyword_scores(query: str, documents: list[Document]) -> list[float]:
-    query_kw = extract_keywords(query, None)
+    query_kw = query_keywords(query)
     docs_kw = [_keywords(d) for d in documents]
     total = len(documents)
     df = Counter(k for kws in docs_kw for k in set(kws))
@@ -52,9 +52,22 @@ def _keyword_scores(query: str, documents: list[Document]) -> list[float]:
     ]
 
 
+def _fill_similarity(query_vector: list[float], documents: list[Document]) -> None:
+    left = [d for d in documents if d.similarity is None and d.vector is not None]
+    if not left:
+        return
+    vectors = np.array([d.vector for d in left], dtype=np.float64)
+    query = np.asarray(query_vector, dtype=np.float64)
+    norms = np.linalg.norm(vectors, axis=1) * np.linalg.norm(query)
+    dots = vectors @ query
+    found = np.divide(dots, norms, out=np.zeros_like(dots), where=norms > 0)
+    for doc, similarity in zip(left, found.tolist(), strict=True):
+        doc.similarity = similarity
+
+
 def weight_rerank(
     query: str,
-    query_vector: list[float],
+    query_vector: list[float] | None,
     documents: list[Document],
     *,
     vector_weight: float,
@@ -62,10 +75,11 @@ def weight_rerank(
 ) -> list[Document]:
     if not documents:
         return []
+    if query_vector is not None:
+        _fill_similarity(query_vector, documents)
     kw = _keyword_scores(query, documents)
     for doc, k in zip(documents, kw, strict=True):
-        v = cosine(query_vector, doc.vector) if doc.vector is not None else 0.0
-        doc.metadata["score"] = vector_weight * v + keyword_weight * k
+        doc.metadata["score"] = vector_weight * (doc.similarity or 0.0) + keyword_weight * k
     return sorted(documents, key=lambda d: d.metadata["score"], reverse=True)
 
 

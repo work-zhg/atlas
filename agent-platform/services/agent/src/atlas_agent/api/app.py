@@ -43,7 +43,7 @@ from ..sandbox.component import SandboxComponent
 from ..services.service_models import follow_changes as follow_service_models
 from ..services.tenant_settings import TenantSettings
 from ..settings import get_settings
-from ..stream.gate import StreamGate
+from ..stream.gate import StreamGate, affordable_streams
 from ..stream.relay import EventRelay
 from ..telemetry import setup_telemetry, shutdown_telemetry
 from .errors import install_errors
@@ -200,7 +200,7 @@ def create_app() -> FastAPI:
     app.state.jobs = JobScheduler(instance=instance_id())
     mount_ops(app, settings)
 
-    app.state.stream_gate = StreamGate(settings.sse_max_connections)
+    app.state.stream_gate = StreamGate(affordable_streams(settings.sse_max_connections))
 
     app.state.drain = drain = Drain()
     drain.mount(app)

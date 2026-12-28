@@ -24,3 +24,4 @@ class Document:
     children: list[Document] | None = None
     vector: list[float] | None = None
     keywords: list[str] | None = None
+    similarity: float | None = None

@@ -9,6 +9,7 @@
 service: mcpgateway
 workloads:
   mcpgateway:
+    replicas: 2   # 单进程时每秒只能转约 45 次调用、处理器占满 1 个核（压测 2026-12-27）；判权缓存在进程内，改了授权另一个副本最多晚 30 秒
     port: 8070
     ingress: {host: mcp}
     memory: {request: 128Mi, limit: 384Mi}

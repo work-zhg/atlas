@@ -10,7 +10,7 @@ from atlas_agent.api.app import create_app
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
 from atlas_agent.settings import Settings, get_settings
-from atlas_agent.stream.gate import StreamGate, StreamsBusy
+from atlas_agent.stream.gate import StreamGate, StreamsBusy, affordable_streams
 from atlas_engine.contracts.events import TraceEvent
 from httpx import ASGITransport
 
@@ -277,42 +277,54 @@ async def test_replay_falls_back_to_the_archive_when_redis_is_gone(client) -> No
     assert "run.finished" in types
 
 
+async def _two_frames():
+    yield "a"
+    yield "b"
+
+
 def test_the_gate_refuses_beyond_the_limit() -> None:
     gate = StreamGate(2)
-    with gate, gate:
-        assert gate.active == 2
-        with pytest.raises(StreamsBusy), gate:
-            pass
-    assert gate.active == 0
+    slots = [gate.enter(), gate.enter()]
+    with pytest.raises(StreamsBusy):
+        gate.enter()
+    slots[0].release()
+    slots[0].release()
+    assert gate.active == 1, "同一个名额还两次只算一次"
+    gate.enter()
 
 
 async def test_the_gate_releases_when_the_stream_ends() -> None:
     gate = StreamGate(1)
-
-    async def gen():
-        yield "a"
-        yield "b"
-
-    wrapped = gate.guard(gen())
-    assert gate.active == 0, "包装时还不该占用"
-    got = [item async for item in wrapped]
-    assert got == ["a", "b"]
+    wrapped = gate.guard(gate.enter(), _two_frames())
+    with pytest.raises(StreamsBusy):
+        gate.enter()
+    assert [item async for item in wrapped] == ["a", "b"]
     assert gate.active == 0, "迭代结束应释放"
 
 
 async def test_the_gate_releases_on_client_disconnect() -> None:
     gate = StreamGate(1)
-
-    async def gen():
-        yield "a"
-        yield "b"
-
-    wrapped = gate.guard(gen())
-    it = wrapped.__aiter__()
-    assert await it.__anext__() == "a"
+    wrapped = gate.guard(gate.enter(), _two_frames())
+    assert await anext(wrapped) == "a"
     assert gate.active == 1
     await wrapped.aclose()
     assert gate.active == 0, "断开后槽位没释放 —— 会一路泄漏到 503"
+
+
+async def test_the_gate_releases_when_the_stream_never_starts() -> None:
+    gate = StreamGate(1)
+    wrapped = gate.guard(gate.enter(), _two_frames())
+    assert gate.active == 1
+    del wrapped
+    assert gate.active == 0
+
+
+def test_the_limit_shrinks_to_what_the_process_can_open(monkeypatch) -> None:
+    monkeypatch.setattr("resource.getrlimit", lambda _: (1024, 1024))
+    assert affordable_streams(600) == 320
+    assert affordable_streams(200) == 200
+    monkeypatch.setattr("resource.getrlimit", lambda _: (65536, 65536))
+    assert affordable_streams(600) == 600
 
 
 async def test_a_full_gate_answers_503_before_the_stream_starts() -> None:
@@ -327,15 +339,26 @@ async def test_a_full_gate_answers_503_before_the_stream_starts() -> None:
     assert resp.json()["code"] == "STREAMS_BUSY"
 
 
-def test_admit_only_asks() -> None:
-    gate = StreamGate(1)
-    gate.admit()
+async def test_streams_opened_at_the_same_time_cannot_all_slip_past_the_limit() -> None:
+    app = make_app()
+    app.state.stream_gate = gate = StreamGate(1)
+    held = gate.enter()
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=AS_USER) as c:
+        thread_id = await setup_thread(c)
+        answers = await asyncio.gather(
+            *(c.get(f"/v1/threads/{thread_id}/events") for _ in range(3))
+        )
+    assert [r.status_code for r in answers] == [503, 503, 503]
+    held.release()
     assert gate.active == 0
-    with gate, pytest.raises(StreamsBusy):
-        gate.admit()
+
+
+def test_a_draining_gate_lets_nobody_in() -> None:
+    gate = StreamGate(1)
     gate.drain()
     with pytest.raises(StreamsBusy):
-        gate.admit()
+        gate.enter()
 
 
 async def test_replay_from_redis_reads_in_pages_and_misses_nothing() -> None:

@@ -43,8 +43,9 @@ class UpstreamGateway:
         self.tokens = TokenCache(self.http)
         self.platform_tokens = TokenCache(self.platform_http)
         self._grpc = GrpcConverter(guard=self.guard)
+        self._mcp = McpProxy(guard=self.guard)
         self._upstreams: dict[str, Upstream] = {
-            "mcp": McpProxy(guard=self.guard),
+            "mcp": self._mcp,
             "rest": RestConverter(self.http, platform=self.platform_http),
             "grpc": self._grpc,
         }
@@ -53,6 +54,7 @@ class UpstreamGateway:
         await self.http.aclose()
         await self.platform_http.aclose()
         await self._grpc.aclose()
+        await self._mcp.aclose()
 
     async def seal(self, secret: str) -> str:
         return await seal(self.kms, UPSTREAM_KEY, secret)

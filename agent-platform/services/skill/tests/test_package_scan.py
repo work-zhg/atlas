@@ -30,6 +30,13 @@ def test_symlink_in_zip_is_blocked() -> None:
         PackageCheck.load_zip(data, LIMITS)
     assert exc.value.layer == "archive"
     assert any("符号链接" in h for h in exc.value.hits)
+    assert exc.value.message == "压缩包安全检查未通过：符号链接：evil"
+
+
+def test_broken_zip_is_told_in_chinese() -> None:
+    with pytest.raises(ScanBlocked) as exc:
+        PackageCheck.load_zip(b"not a zip", LIMITS)
+    assert exc.value.message == "压缩包安全检查未通过：不是有效的 zip 文件"
 
 
 @pytest.mark.parametrize("name", ["../escape.md", "a/../../escape.md", "/abs.md"])
@@ -81,6 +88,7 @@ def test_structure_blockers(files: dict[str, bytes], needle: str) -> None:
     with pytest.raises(ScanBlocked) as exc:
         PackageCheck.parse(RawPackage(files=files), description_max=1024)
     assert exc.value.layer == "structure"
+    assert exc.value.message.startswith("文件结构检查未通过：")
     assert any(needle in h for h in exc.value.hits), exc.value.hits
 
 

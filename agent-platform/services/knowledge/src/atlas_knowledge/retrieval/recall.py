@@ -175,6 +175,7 @@ class HybridRecall:
             extra = [h for h in found if h.id not in seen]
             for h in extra:
                 h.score = cosine(qvec, h.vector) if qvec and h.vector is not None else 0.0
+                h.similarity = h.score
             st.set(extra, codes=",".join(codes))
         return [*hits, *extra]
 
@@ -194,6 +195,7 @@ class HybridRecall:
                     metadata={**payload, "point_id": h.id, "score": h.score, "raw": raw},
                     vector=h.vector,
                     keywords=list(keywords) if keywords is not None else None,
+                    similarity=h.similarity,
                 )
             )
         return docs

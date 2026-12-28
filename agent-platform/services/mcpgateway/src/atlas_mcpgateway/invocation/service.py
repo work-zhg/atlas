@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -106,29 +107,29 @@ class ToolInvocation:
         grant: str | None = None,
         key: ApiKey | None = None,
     ) -> Caller:
-        if key is not None:
-            key = key if key.status == "active" else None
-        elif secret is None:
+        if key is None and secret is None:
             raise Rejection(
                 Reason.KEY_MISSING,
                 "缺少 API Key：请求头要带 Authorization: Bearer <MCP 网关的 API Key>",
             )
-        else:
-            async with self._sessions() as session:
+        identity: IdentityGrant | None = None
+        async with self._sessions() as session:
+            if key is not None:
+                key = key if key.status == "active" else None
+            elif secret is not None:
                 with TenantScope.system(SystemReason.CREDENTIAL):
                     keys = ApiKeys(session, self._authorization(session))
                     key = await keys.authenticate(secret)
-        if key is None:
-            raise Rejection(Reason.KEY_INVALID, "API Key 无效或已停用")
-        identity: IdentityGrant | None = None
-        if grant:
-            try:
-                identity = verify_grant(self._grant_secret, grant, tenant=key.tenant_uuid)
-            except GrantInvalid as exc:
-                raise Rejection(Reason.GRANT_INVALID, f"身份凭据无效：{exc}") from exc
-        with TenantScope.enter(key.tenant_uuid):
-            async with self._sessions() as session:
+            if key is None:
+                raise Rejection(Reason.KEY_INVALID, "API Key 无效或已停用")
+            if grant:
+                try:
+                    identity = verify_grant(self._grant_secret, grant, tenant=key.tenant_uuid)
+                except GrantInvalid as exc:
+                    raise Rejection(Reason.GRANT_INVALID, f"身份凭据无效：{exc}") from exc
+            with TenantScope.enter(key.tenant_uuid):
                 svc = await ServiceRepository(session).find(service)
+        with TenantScope.enter(key.tenant_uuid):
             if svc is None:
                 raise Rejection(Reason.SERVICE_NOT_FOUND, f"MCP 服务 {service} 不存在")
             if svc.status != "enabled":
@@ -158,24 +159,26 @@ class ToolInvocation:
             )
         return access
 
-    async def _callable_tools(self, svc: AnyService) -> list[AnyTool]:
-        if svc.platform:
+    @asynccontextmanager
+    async def _catalog(self, svc: AnyService) -> AsyncIterator[ServiceRepository]:
+        scope = nullcontext() if svc.platform else TenantScope.enter(svc.tenant_uuid)  # type: ignore[union-attr]
+        with scope:
             async with self._sessions() as session:
-                return [t for t in await ServiceRepository(session).tools(svc) if t.callable()]
-        with TenantScope.enter(svc.tenant_uuid):  # type: ignore[union-attr]
-            async with self._sessions() as session:
-                return [t for t in await ServiceRepository(session).tools(svc) if t.callable()]
+                yield ServiceRepository(session)
 
     async def visible_tools(self, caller: Caller) -> list[AnyTool]:
-        return [t for t in await self._callable_tools(caller.service) if caller.allows(t.name)]
+        async with self._catalog(caller.service) as catalog:
+            tools = await catalog.tools(caller.service)
+        return [t for t in tools if t.callable() and caller.allows(t.name)]
 
     async def execute(
         self, caller: Caller, name: str, arguments: Mapping[str, Any]
     ) -> dict[str, Any]:
         svc = caller.service
         CallTrace.mark(tool=name)
-        tool = next((t for t in await self._callable_tools(svc) if t.name == name), None)
-        if tool is None:
+        async with self._catalog(svc) as catalog:
+            tool = await catalog.find_tool(svc, name)
+        if tool is None or not tool.callable():
             raise Rejection(
                 Reason.TOOL_UNKNOWN, f"MCP 服务 {svc.name} 上没有可用的工具 {name}", tool=name
             )

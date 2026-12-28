@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Row, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import ChildChunk, ProcessRule, Segment
@@ -25,6 +26,20 @@ class SegmentRepository:
     async def many(self, segment_uuids: Collection[UUID]) -> dict[UUID, Segment]:
         rows = await self._s.scalars(select(Segment).where(Segment.uuid.in_(segment_uuids)))
         return {s.uuid: s for s in rows}
+
+    async def placed(self, segment_uuids: Collection[UUID]) -> Sequence[Row[Any]]:
+        found = await self._s.execute(
+            select(
+                Segment.uuid,
+                Segment.dataset_uuid,
+                Segment.document_uuid,
+                Segment.position,
+                Segment.content,
+                Segment.title_path,
+                Segment.source_locator,
+            ).where(Segment.uuid.in_(segment_uuids))
+        )
+        return found.all()
 
     async def by_document(
         self,

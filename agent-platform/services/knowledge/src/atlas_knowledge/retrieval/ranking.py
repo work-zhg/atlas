@@ -69,7 +69,6 @@ class Ranking:
                     logger.warning("重排降级为不重排：%s", exc.message)
                     st.attrs["degraded"] = exc.message
             else:
-                assert qvec is not None
                 w = cfg["weights"]
                 docs = weight_rerank(
                     query,

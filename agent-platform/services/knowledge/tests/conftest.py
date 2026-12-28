@@ -107,6 +107,34 @@ class RecordingQueue:
         self.rebuilds.append(version_uuid)
 
 
+class MemorySearch:
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    async def __call__(
+        self, collection: str, searches: list[dict[str, Any]]
+    ) -> list[list[dict[str, Any]]]:
+        from pydantic_core import to_json
+        from qdrant_client import models
+
+        requests = [
+            models.QueryRequest.model_validate_json(to_json(s, exclude_none=True)) for s in searches
+        ]
+        found = await self._client.query_batch_points(collection, requests=requests)
+        return [[p.model_dump(mode="json", exclude_none=True) for p in r.points] for r in found]
+
+    async def aclose(self) -> None:
+        return None
+
+
+def memory_vectors() -> Any:
+    from atlas_knowledge.index.vdb import VectorFactory
+    from qdrant_client import AsyncQdrantClient
+
+    client = AsyncQdrantClient(location=":memory:")
+    return VectorFactory(client, MemorySearch(client))
+
+
 _RANK = {"NONE": 0, "READ": 1, "WRITE": 2, "OWNER": 3}
 _NAME = {v: k for k, v in _RANK.items()}
 
@@ -268,11 +296,9 @@ def fake_user_center(handler: Any = None) -> Any:
 
 @pytest.fixture
 async def rt() -> AsyncIterator[Any]:
-    from atlas_knowledge.index.vdb import VectorFactory
     from atlas_knowledge.models.embedding import ModelHub
     from atlas_knowledge.runtime import Runtime
     from atlas_redis import RedisConfig, RedisRuntime
-    from qdrant_client import AsyncQdrantClient
 
     redis_runtime = RedisRuntime(RedisConfig(url=TEST_REDIS, service="knowledge"))
     redis = redis_runtime.commands
@@ -286,7 +312,7 @@ async def rt() -> AsyncIterator[Any]:
     runtime = Runtime(
         settings=get_settings(),
         registry=registry,
-        vectors=VectorFactory(AsyncQdrantClient(location=":memory:")),
+        vectors=memory_vectors(),
         redis=redis,
         redis_runtime=redis_runtime,
         dispatcher=RecordingQueue(),
@@ -359,3 +385,15 @@ async def version_store(rt: Any, dataset_id: str, version: int = 1) -> Any:
         )
         assert row is not None
         return rt.vectors.for_version(row)
+
+
+async def stored_similarity(rt: Any, dataset_ids: Sequence[str], query: str) -> dict[str, Any]:
+    from atlas_knowledge.retrieval.rerank import cosine
+
+    asked = FakeEmbedding().embed_query(query)
+    out: dict[str, Any] = {}
+    for dataset_id in dataset_ids:
+        store = await version_store(rt, dataset_id)
+        for uuid, vector in (await store.vectors(await store.point_ids())).items():
+            out[uuid] = pytest.approx(cosine(asked, vector), abs=1e-5)
+    return out

@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import io
+import json
 from typing import Any
 
+import httpx
 import pytest
 from atlas_knowledge.errors import Invalid
 from atlas_knowledge.index.keyword import Bm25Encoder, tokenize
+from atlas_knowledge.index.vdb import QdrantSearch, VectorFactory
 from atlas_knowledge.parse.extractor import extract
 from atlas_knowledge.ragdoc import Document
-from atlas_knowledge.retrieval.rerank import reorder
+from atlas_knowledge.retrieval.rerank import reorder, weight_rerank
 from atlas_knowledge.segment.cleaner import clean
 from atlas_knowledge.segment.index_processor import AUTOMATIC_RULES, Chunker
 from atlas_knowledge.segment.splitter import RecursiveSplitter
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 
 def test_splitter_respects_size_and_overlap() -> None:
@@ -259,53 +263,83 @@ def test_markdown_frontmatter_and_html_comments() -> None:
 
 
 class _FakeQdrant:
-    def __init__(self, errors: list[Exception], exists: bool = True) -> None:
-        self.errors = errors
+    def __init__(self, answers: list[Any], exists: bool = True) -> None:
+        self.answers = answers
         self.exists = exists
         self.exists_calls = 0
-        self.queries: list[dict[str, object]] = []
+        self.asked: list[dict[str, Any]] = []
 
     async def collection_exists(self, name: str) -> bool:
         self.exists_calls += 1
         return self.exists
 
-    async def query_points(self, name: str, **kwargs: object) -> object:
-        self.queries.append(kwargs)
-        if self.errors:
-            raise self.errors.pop(0)
-        from types import SimpleNamespace
+    def search(self) -> Any:
+        def answer(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/collections/kb_a/points/query/batch"
+            self.asked.append(json.loads(request.content))
+            found = self.answers.pop(0) if self.answers else 200
+            if isinstance(found, Exception):
+                raise found
+            point = {"id": "p1", "version": 3, "score": 0.9, "payload": {"kind": "segment"}}
+            count = len(self.asked[-1]["searches"])
+            return httpx.Response(found, json={"result": [{"points": [point]}] * count})
 
-        point = SimpleNamespace(id="p1", score=0.9, payload={}, vector=None)
-        return SimpleNamespace(points=[point])
+        transport = httpx.MockTransport(answer)
+        return QdrantSearch(httpx.AsyncClient(base_url="http://vdb", transport=transport))
 
 
 async def test_vector_reads_retry_once_cache_existence_and_treat_404_as_empty() -> None:
-    import httpx
-    from atlas_knowledge.index.vdb.qdrant import QdrantStore
-    from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
-
-    known: set[str] = set()
-    client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("连接断开"))])
-    store = QdrantStore(client, "kb_a", known)  # type: ignore[arg-type]
-    hits = await store.search_by_vector([0.1], top_k=4, with_vectors=False)
-    assert [h.id for h in hits] == ["p1"] and len(client.queries) == 2, "读断后重试一次"
-    assert client.queries[0]["with_vectors"] is False
-    await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
+    client = _FakeQdrant([httpx.ReadError("连接断开")])
+    vectors = VectorFactory(client, client.search())
+    store = vectors.for_collection("kb_a")
+    (hit,) = await store.search_by_vector([0.1], top_k=4, with_vectors=False)
+    assert (hit.id, hit.score, hit.similarity, hit.vector) == ("p1", 0.9, 0.9, None)
+    assert hit.payload == {"kind": "segment"} and len(client.asked) == 2, "读断后重试一次"
+    (asked,) = client.asked[0]["searches"]
+    assert asked["with_vector"] is False and asked["query"] == [0.1] and asked["limit"] == 4
+    assert "score_threshold" not in asked and "params" not in asked
+    await vectors.for_collection("kb_a").search_by_vector([0.1], top_k=4)
     assert client.exists_calls == 1, "确认存在过就不再问"
 
-    client = _FakeQdrant([ResponseHandlingException(httpx.ReadError("x"))] * 2)
+    client.answers = [httpx.ReadError("x"), httpx.ConnectError("x")]
     with pytest.raises(ResponseHandlingException):
-        await QdrantStore(client, "kb_b", known).search_by_vector([0.1], top_k=4)  # type: ignore[arg-type]
+        await store.search_by_vector([0.1], top_k=4)
+    client.answers = [500]
+    with pytest.raises(UnexpectedResponse):
+        await store.search_by_vector([0.1], top_k=4)
 
-    gone = UnexpectedResponse(404, "Not Found", b"{}", httpx.Headers())
-    client = _FakeQdrant([gone])
-    assert await QdrantStore(client, "kb_a", known).search_by_vector([0.1], top_k=4) == []  # type: ignore[arg-type]
-    assert "kb_a" not in known
+    client.answers = [404]
+    assert await store.search_by_vector([0.1], top_k=4) == []
+    assert "kb_a" not in vectors._known
+    client.exists, before = False, len(client.asked)
+    assert await store.search_by_vector([0.1], top_k=4) == [] and len(client.asked) == before
+
+
+async def test_full_text_hits_carry_vectors_but_no_similarity() -> None:
+    client = _FakeQdrant([])
+    vectors = VectorFactory(client, client.search())
+    store = vectors.for_collection("kb_a", "00000000-0000-0000-0000-000000000001")
+    (hit,) = await store.search_by_full_text([7], [1.0], top_k=2)
+    assert hit.similarity is None
+    (asked,) = client.asked[0]["searches"]
+    assert asked["query"] == {"indices": [7], "values": [1.0]} and asked["with_vector"] == ["dense"]
+    own = {"key": "index_version", "match": {"value": "00000000-0000-0000-0000-000000000001"}}
+    assert asked["filter"]["must"][0] == own
+
+
+def test_weights_use_known_similarity_and_compute_the_rest() -> None:
+    known = Document(page_content="甲", similarity=0.5)
+    far = Document(page_content="乙", vector=[0.0, 2.0])
+    near = Document(page_content="丙", vector=[3.0, 0.0])
+    empty = Document(page_content="丁", vector=[0.0, 0.0])
+    ranked = weight_rerank(
+        "无关", [1.0, 0.0], [far, known, near, empty], vector_weight=1.0, keyword_weight=0.0
+    )
+    assert [d.page_content for d in ranked] == ["丙", "甲", "乙", "丁"]
+    assert [d.metadata["score"] for d in ranked] == [1.0, 0.5, 0.0, 0.0]
 
 
 def test_a_document_that_names_the_code_in_the_query_ranks_first() -> None:
-    from atlas_knowledge.retrieval.rerank import weight_rerank
-
     def doc(text: str, vector: list[float]) -> Document:
         return Document(page_content=text, metadata={}, vector=vector)
 

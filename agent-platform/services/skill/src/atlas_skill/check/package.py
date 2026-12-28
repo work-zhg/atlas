@@ -32,12 +32,15 @@ class Limits:
     max_file_bytes: int
 
 
+_LAYERS = {"archive": "压缩包安全", "structure": "文件结构"}
+
+
 class ScanBlocked(Invalid):
     default_code = "SCAN_BLOCKED"
 
     def __init__(self, layer: str, hits: list[str]) -> None:
         super().__init__(
-            f"{layer} 检查未通过：" + "；".join(hits[:10]), layer=layer, hits=list(hits)
+            f"{_LAYERS[layer]}检查未通过：" + "；".join(hits[:10]), layer=layer, hits=list(hits)
         )
         self.layer = layer
         self.hits = hits
@@ -61,7 +64,7 @@ class ArchiveGuard:
         try:
             archive = zipfile.ZipFile(io.BytesIO(data))
         except zipfile.BadZipFile as exc:
-            raise ScanBlocked("archive", [f"不是合法的 zip：{exc}"]) from exc
+            raise ScanBlocked("archive", ["不是有效的 zip 文件"]) from exc
 
         infos = [i for i in archive.infolist() if not i.is_dir() and not cls._is_junk(i.filename)]
         if len(infos) > limits.max_files:

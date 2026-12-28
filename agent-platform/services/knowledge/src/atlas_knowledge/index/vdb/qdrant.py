@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Protocol
 from uuid import UUID, uuid5
 
+import httpx
+from pydantic_core import from_json, to_json
 from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from .base import Hit, VectorPoint, VectorStore
 
-__all__ = ["QdrantStore", "QueryBatch"]
+__all__ = ["QdrantSearch", "QdrantStore", "QueryBatch", "Searches"]
 
 logger = logging.getLogger(__name__)
 
@@ -102,9 +104,7 @@ class QdrantStore(VectorStore):
         return models.Filter(must=[models.HasIdCondition(has_id=[self._pid(u) for u in uuids])])
 
     def _unpack(self, row: Any) -> tuple[str, dict[str, Any]]:
-        payload = dict(row.payload or {})
-        payload.pop(PARTITION, None)
-        return str(payload.pop(POINT, row.id)), payload
+        return _own_id(row.id, dict(row.payload or {}))
 
     async def create(self, dim: int) -> bool:
         made = await self._create(dim)
@@ -304,29 +304,14 @@ class QdrantStore(VectorStore):
                 self.collection, update_operations=ops[i : i + _OPS_BATCH], wait=True
             )
 
-    async def _known_exists(self) -> bool:
-        if self.collection in self._known:
-            return True
-        if await self._c.collection_exists(self.collection):
-            self._known.add(self.collection)
-            return True
-        return False
-
-    async def _query(self, **kwargs: Any) -> list[Hit]:
-        if self._batch is not None:
-            points = await self._batch.query(self.collection, **kwargs)
-        else:
-            res = await _read(
-                self.collection,
-                self._known,
-                lambda: self._c.query_points(self.collection, **kwargs),
-            )
-            points = res.points if res is not None else []
+    async def _query(self, **search: Any) -> list[Hit]:
+        assert self._batch is not None
+        wanted = {k: v for k, v in search.items() if v is not None}
         hits: list[Hit] = []
-        for p in points:
-            uuid, payload = self._unpack(p)
-            vector = (p.vector or {}).get(DENSE) if isinstance(p.vector, dict) else None
-            hits.append(Hit(id=uuid, score=float(p.score), payload=payload, vector=vector))
+        for p in await self._batch.query(self.collection, wanted):
+            uuid, payload = _own_id(p["id"], p.get("payload") or {})
+            vector = (p.get("vector") or {}).get(DENSE)
+            hits.append(Hit(id=uuid, score=float(p["score"]), payload=payload, vector=vector))
         return hits
 
     async def search_by_vector(
@@ -339,25 +324,20 @@ class QdrantStore(VectorStore):
         conditions: Any = None,
         with_vectors: bool = True,
     ) -> list[Hit]:
-        if self._batch is None and not await self._known_exists():
-            return []
-        params: dict[str, Any] = {}
-        if self.shared:
-            params["search_params"] = models.SearchParams(
-                quantization=models.QuantizationSearchParams(
-                    rescore=True, oversampling=_OVERSAMPLING
-                )
-            )
-        return await self._query(
+        params = {"quantization": {"rescore": True, "oversampling": _OVERSAMPLING}}
+        hits = await self._query(
             query=vector,
             using=DENSE,
             limit=top_k,
             score_threshold=score_threshold,
-            query_filter=self._scope(_flags_filter(document_uuids, conditions)),
+            filter=self._scope(_flags_filter(document_uuids, conditions)),
+            params=params if self.shared else None,
             with_payload=True,
-            with_vectors=[DENSE] if with_vectors else False,
-            **params,
+            with_vector=[DENSE] if with_vectors else False,
         )
+        for h in hits:
+            h.similarity = h.score
+        return hits
 
     async def search_by_full_text(
         self,
@@ -368,15 +348,15 @@ class QdrantStore(VectorStore):
         document_uuids: list[str] | None = None,
         conditions: Any = None,
     ) -> list[Hit]:
-        if not indices or (self._batch is None and not await self._known_exists()):
+        if not indices:
             return []
         return await self._query(
-            query=models.SparseVector(indices=indices, values=values),
+            query={"indices": indices, "values": values},
             using=SPARSE,
             limit=top_k,
-            query_filter=self._scope(_flags_filter(document_uuids, conditions)),
+            filter=self._scope(_flags_filter(document_uuids, conditions)),
             with_payload=True,
-            with_vectors=[DENSE],
+            with_vector=[DENSE],
         )
 
     async def vectors(self, ids: list[str]) -> dict[str, list[float]]:
@@ -393,47 +373,58 @@ class QdrantStore(VectorStore):
         return out
 
 
-async def _read(collection: str, known: set[str], call: Callable[[], Awaitable[Any]]) -> Any:
-    for attempt in (1, 2):
+def _own_id(point_id: Any, payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    payload.pop(PARTITION, None)
+    return str(payload.pop(POINT, point_id)), payload
+
+
+class Searches(Protocol):
+    async def __call__(
+        self, collection: str, searches: list[dict[str, Any]]
+    ) -> list[list[dict[str, Any]]]: ...
+
+    async def aclose(self) -> None: ...
+
+
+class QdrantSearch:
+    def __init__(self, http: httpx.AsyncClient) -> None:
+        self._http = http
+
+    async def __call__(
+        self, collection: str, searches: list[dict[str, Any]]
+    ) -> list[list[dict[str, Any]]]:
         try:
-            return await call()
-        except ResponseHandlingException as exc:
-            if attempt == 2:
-                raise
-            logger.warning("向量库读失败，重试一次：%s %s", collection, exc)
-        except UnexpectedResponse as exc:
-            if exc.status_code == 404:
-                known.discard(collection)
-                return None
-            raise
-    raise AssertionError("走不到这里")
+            r = await self._http.post(
+                f"/collections/{collection}/points/query/batch",
+                content=to_json({"searches": searches}, exclude_none=True),
+                headers={"Content-Type": "application/json"},
+            )
+        except httpx.TransportError as exc:
+            raise ResponseHandlingException(exc) from exc
+        if r.status_code != httpx.codes.OK:
+            raise UnexpectedResponse.for_response(r)
+        return [found["points"] for found in from_json(r.content)["result"]]
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
 
 _QUERY_BATCH = 128
 
 
 class QueryBatch:
-    def __init__(self, client: AsyncQdrantClient, known: set[str]) -> None:
+    def __init__(self, client: AsyncQdrantClient, known: set[str], search: Searches) -> None:
         self._c = client
         self._known = known
-        self._waiting: dict[str, list[tuple[models.QueryRequest, asyncio.Future[Any]]]] = {}
+        self._search = search
+        self._waiting: dict[str, list[tuple[dict[str, Any], asyncio.Future[Any]]]] = {}
         self._count = 0
         self._scheduled = False
         self._tasks: set[asyncio.Task[None]] = set()
 
-    async def query(self, collection: str, **kwargs: Any) -> list[Any]:
-        request = models.QueryRequest(
-            query=kwargs["query"],
-            using=kwargs["using"],
-            filter=kwargs["query_filter"],
-            params=kwargs.get("search_params"),
-            score_threshold=kwargs.get("score_threshold"),
-            limit=kwargs["limit"],
-            with_payload=kwargs["with_payload"],
-            with_vector=kwargs["with_vectors"],
-        )
+    async def query(self, collection: str, search: dict[str, Any]) -> list[dict[str, Any]]:
         done: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._waiting.setdefault(collection, []).append((request, done))
+        self._waiting.setdefault(collection, []).append((search, done))
         self._count += 1
         if not self._scheduled:
             self._scheduled = True
@@ -459,24 +450,37 @@ class QueryBatch:
         )
 
     async def _send(
-        self, collection: str, items: list[tuple[models.QueryRequest, asyncio.Future[Any]]]
+        self, collection: str, items: list[tuple[dict[str, Any], asyncio.Future[Any]]]
     ) -> None:
         try:
-            found = None
-            if collection in self._known or await self._c.collection_exists(collection):
-                self._known.add(collection)
-                requests = [r for r, _ in items]
-                found = await _read(
-                    collection,
-                    self._known,
-                    lambda: self._c.query_batch_points(collection, requests=requests),
-                )
-            points = [r.points for r in found] if found is not None else [[] for _ in items]
+            found = await self._found(collection, [search for search, _ in items])
         except Exception as exc:
             for _, done in items:
                 if not done.done():
                     done.set_exception(exc)
             return
-        for (_, done), mine in zip(items, points, strict=True):
+        for (_, done), mine in zip(items, found, strict=True):
             if not done.done():
                 done.set_result(mine)
+
+    async def _found(
+        self, collection: str, searches: list[dict[str, Any]]
+    ) -> list[list[dict[str, Any]]]:
+        nothing: list[list[dict[str, Any]]] = [[] for _ in searches]
+        if collection not in self._known:
+            if not await self._c.collection_exists(collection):
+                return nothing
+            self._known.add(collection)
+        for attempt in (1, 2):
+            try:
+                return await self._search(collection, searches)
+            except ResponseHandlingException as exc:
+                if attempt == 2:
+                    raise
+                logger.warning("向量库读失败，重试一次：%s %s", collection, exc)
+            except UnexpectedResponse as exc:
+                if exc.status_code == 404:
+                    self._known.discard(collection)
+                    return nothing
+                raise
+        raise AssertionError("走不到这里")

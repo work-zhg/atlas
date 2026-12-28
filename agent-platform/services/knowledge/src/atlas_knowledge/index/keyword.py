@@ -5,12 +5,14 @@ import logging
 import re
 import threading
 from collections import Counter
+from functools import lru_cache
 
 __all__ = [
     "KEYWORDS_PAYLOAD",
     "Bm25Encoder",
     "extract_keywords",
     "identifiers",
+    "query_keywords",
     "rerank_keywords",
     "tokenize",
 ]
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 _K1 = 1.2
 _B = 0.75
 _AVG_LEN = 256.0
+_QUERIES = 256
 
 _STOPWORDS_TEXT = """
 的 了 和 是 在 我 有 就 不 人 都 一 一个 上 也 很 到 说 要 去 你 会 着
@@ -89,6 +92,16 @@ def _token_id(token: str) -> int:
     return int.from_bytes(hashlib.blake2b(token.encode("utf-8"), digest_size=4).digest(), "little")
 
 
+@lru_cache(maxsize=_QUERIES)
+def _query_tokens(text: str) -> tuple[int, ...]:
+    return tuple(dict.fromkeys(_token_id(t) for t in tokenize(text)))
+
+
+@lru_cache(maxsize=_QUERIES)
+def query_keywords(text: str) -> tuple[str, ...]:
+    return tuple(extract_keywords(text, None))
+
+
 class Bm25Encoder:
     @staticmethod
     def document(text: str) -> tuple[list[int], list[float]]:
@@ -104,7 +117,7 @@ class Bm25Encoder:
 
     @staticmethod
     def query(text: str) -> tuple[list[int], list[float]]:
-        ids = list(dict.fromkeys(_token_id(t) for t in tokenize(text)))
+        ids = list(_query_tokens(text))
         return ids, [1.0] * len(ids)
 
     @staticmethod

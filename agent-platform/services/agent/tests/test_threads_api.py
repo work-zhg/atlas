@@ -8,10 +8,10 @@ import httpx
 import pytest
 from atlas_agent.api.app import create_app
 from atlas_agent.db.models import Message
-from atlas_agent.db.session import get_sessionmaker
+from atlas_agent.db.session import get_engine, get_sessionmaker
 from atlas_agent.repositories.thread import ThreadRepository
 from httpx import ASGITransport
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from tests.fake_uc import AS_USER
 
@@ -242,3 +242,26 @@ async def test_bad_cursor_is_400_not_500(client: httpx.AsyncClient) -> None:
 async def test_messages_of_missing_thread_404(client: httpx.AsyncClient) -> None:
     r = await client.get("/v1/threads/00000000-0000-0000-0000-0000000000ff/messages")
     assert r.status_code == 404
+
+
+async def test_list_does_not_read_whole_agent_configs(client: httpx.AsyncClient) -> None:
+    aid = await make_agent(client)
+    r = await client.patch(f"/v1/agents/{aid}", json={"name": "经营分析"})
+    assert r.status_code == 200, r.text
+    created = (await client.post("/v1/threads", json={"agent_id": aid})).json()
+    said: list[str] = []
+
+    def note(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        said.append(statement)
+
+    engine = get_engine().sync_engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        r = await client.get("/v1/threads")
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    row = next(t for t in r.json()["data"] if t["id"] == created["id"])
+    keys = ("agent_id", "agent_slug", "agent_name", "agent_avatar_key", "agent_status")
+    assert {k: row[k] for k in keys} == {k: created[k] for k in keys}
+    assert row["agent_name"] == "经营分析"
+    assert any("FROM thread" in q for q in said) and not any("draft_spec" in q for q in said)

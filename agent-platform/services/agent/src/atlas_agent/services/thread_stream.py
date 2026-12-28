@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from uuid import UUID
 
 from atlas_engine.contracts.events import TraceEvent
@@ -30,7 +30,17 @@ class ThreadStream:
     async def open(self, thread_id: UUID, *, after_seq: int | None) -> AsyncIterator[str]:
         if await self._threads.get(thread_id) is None:
             raise NotFound(f"会话 {thread_id} 不存在", thread_id=str(thread_id))
-        self._gate.admit()
+        slot = self._gate.enter()
+        try:
+            archived, cursor = await self._archived(thread_id, after_seq)
+        except BaseException:
+            slot.release()
+            raise
+        return self._gate.guard(slot, self._frames(thread_id, archived, cursor))
+
+    async def _archived(
+        self, thread_id: UUID, after_seq: int | None
+    ) -> tuple[list[TraceEvent], int]:
         cursor = (
             after_seq
             if after_seq is not None
@@ -38,7 +48,6 @@ class ThreadStream:
                 thread_id, keep=self._settings.sse_thread_replay_events
             )
         )
-
         archived = [
             event_from_row(
                 run_id=row.run_uuid,
@@ -52,11 +61,11 @@ class ThreadStream:
             for row in await self._events.archived_thread_events(thread_id, after_seq=cursor)
         ]
         await self._session.close()
-        return self._gate.guard(self._frames(thread_id, archived, cursor))
+        return archived, cursor
 
     async def _frames(
         self, thread_id: UUID, archived: list[TraceEvent], cursor: int
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str]:
         for event in archived:
             yield event.to_sse(thread_cursor=True)
             cursor = max(cursor, event.thread_seq)

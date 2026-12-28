@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from atlas_appconfig import explain
 from atlas_opsapi import Rejected, SetupItem, TenantLifecycle
 from atlas_tenancy import PurgeReport
 from pydantic import ValidationError
@@ -160,7 +161,7 @@ class AtlasTenantLifecycle(TenantLifecycle):
         try:
             q = QuotaIn.model_validate({k: params.get(k) for k in _QUOTA_FIELDS})
         except ValidationError as exc:
-            raise Rejected(f"配额参数错误：{exc.errors()[0]['msg']}") from exc
+            raise Rejected(f"配额参数错误：{explain(exc)}") from exc
         async with self._sessions() as session:
             await self._capacity.set_quota(
                 session,

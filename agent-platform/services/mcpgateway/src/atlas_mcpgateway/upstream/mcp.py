@@ -4,7 +4,9 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+import httpx2
 from atlas_netguard import AddressError, AddressGuard, pin
+from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
 from mcp.shared.exceptions import MCPError
 
 from . import (
@@ -22,6 +24,8 @@ __all__ = ["TRANSPORTS", "McpProxy", "McpUpstream"]
 
 TRANSPORTS = ("streamable", "sse")
 
+KEEPALIVE_S = 2.0
+
 
 class McpUpstream:
     def __init__(
@@ -30,18 +34,18 @@ class McpUpstream:
         *,
         transport: str,
         headers: Mapping[str, str],
-        guard: AddressGuard | None = None,
+        connections: httpx2.AsyncBaseTransport,
     ) -> None:
         self.url = url
         self.transport = transport
         self.headers = dict(headers)
-        self.guard = guard
+        self.connections = connections
 
     def _transport(self, extra: Mapping[str, str] | None = None) -> Any:
         from fastmcp.client.transports import SSETransport, StreamableHttpTransport
 
         headers = {**self.headers, **(extra or {})}
-        factory = _pinned_client_factory(self.guard) if self.guard is not None else None
+        factory = _client_factory(self.connections)
         if self.transport == "sse":
             return SSETransport(self.url, headers=headers, httpx_client_factory=factory)
         return StreamableHttpTransport(self.url, headers=headers, httpx_client_factory=factory)
@@ -83,18 +87,22 @@ class McpUpstream:
         return out
 
 
-def _pinned_client_factory(guard: AddressGuard) -> Any:
-    def factory(**kwargs: Any) -> Any:
-        import httpx2
-        from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
+class _Shared(httpx2.AsyncBaseTransport):
+    def __init__(self, connections: httpx2.AsyncBaseTransport) -> None:
+        self._connections = connections
 
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return await self._connections.handle_async_request(request)
+
+
+def _client_factory(connections: httpx2.AsyncBaseTransport) -> Any:
+    def factory(**kwargs: Any) -> httpx2.AsyncClient:
         if kwargs.get("timeout") is None:
             kwargs["timeout"] = httpx2.Timeout(
                 MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT
             )
         kwargs = {k: v for k, v in kwargs.items() if v is not None}
-        transport = pin(httpx2.AsyncHTTPTransport(trust_env=False), guard)
-        return httpx2.AsyncClient(**kwargs, transport=transport)
+        return httpx2.AsyncClient(**kwargs, transport=_Shared(connections))
 
     return factory
 
@@ -106,16 +114,28 @@ def _unavailable(exc: BaseException) -> UpstreamUnavailable:
     return UpstreamUnavailable(describe_error(exc))
 
 
+def _connections() -> httpx2.AsyncHTTPTransport:
+    limits = httpx2.Limits(
+        max_connections=1000, max_keepalive_connections=100, keepalive_expiry=KEEPALIVE_S
+    )
+    return httpx2.AsyncHTTPTransport(limits=limits, trust_env=False)
+
+
 class McpProxy:
     def __init__(self, *, guard: AddressGuard) -> None:
-        self._guard = guard
+        self._external = pin(_connections(), guard)
+        self._platform = _connections()
+
+    async def aclose(self) -> None:
+        await self._external.aclose()
+        await self._platform.aclose()
 
     def _upstream(self, spec: UpstreamSpec, auth: UpstreamAuth) -> McpUpstream:
         return McpUpstream(
             spec.connection["url"],
             transport=spec.connection["transport"],
             headers=auth.headers,
-            guard=None if spec.platform else self._guard,
+            connections=self._platform if spec.platform else self._external,
         )
 
     async def discover(
