@@ -360,7 +360,8 @@ async def test_delete_tenant_removes_all_its_data() -> None:
     assert (closed["status"], closed["usable"], closed["admin_id"]) == ("closed", False, None)
     found = (await ops.get("/ops/v1/tenants/search", params={"state": "closed"})).json()
     assert [t["id"] for t in found["data"]] == [acme_id]
-    assert (await ops.get("/ops/v1/tenant-codes/acme")).json() == {"taken": True}
+    assert closed["code"].startswith("acme~")
+    assert (await ops.get("/ops/v1/tenant-codes/acme")).json() == {"taken": False}
     for path in ("block", "unblock"):
         r = await ops.post(f"/ops/v1/tenants/{acme_id}/{path}")
         assert r.status_code == 409 and r.json()["code"] == "TENANT_CLOSED"
@@ -374,7 +375,7 @@ async def test_delete_tenant_removes_all_its_data() -> None:
                         select(func.count()).select_from(cls).where(cls.tenant_uuid == acme_id)
                     )
                     assert n == 0, cls.__name__
-            kept = await session.scalar(select(Tenant.status).where(Tenant.code == "acme"))
+            kept = await session.scalar(select(Tenant.status).where(Tenant.uuid == acme_id))
             assert kept == "closed"
     assert len((await dflt.get("/api/v1/users")).json()["items"]) == dflt_users
     for c in (ops, dflt, acme):

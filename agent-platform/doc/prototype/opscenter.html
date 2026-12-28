@@ -1113,7 +1113,7 @@ function tenantDetail(id) {
     ${detailHead('#/tenants', tenantIcon(t, 40), t.name, `企业代码 <span class="mono">${esc(t.code)}</span> · 开通于 ${t.created.slice(0, 10)}`, `<div class="row" style="gap:4px">${tenantStatus(t)}</div>`, right)}
     ${run ? `<div style="margin:12px 0 4px">${alertBox(run.stuck ? 'danger' : 'info', `${KIND[run.kind][0]}还没做完：${run.steps.filter((s) => s.status === 'DONE').length} / ${run.steps.length} 个系统已完成${run.stuck ? '，有一步失败了，在自动重试' : ''}。<a data-act="setS" data-k="tenantTab" data-v="ops">看进度</a>`)}</div>` : ''}
     ${t.status === 'suspended' ? `<div style="margin:12px 0 4px">${alertBox('warning', `已挂起：${esc(OPS[t.id][0].reason || '')}。登录和各系统调用都被拒绝，数据都留着，恢复后接着用`)}</div>` : ''}
-    ${t.status === 'closed' ? `<div style="margin:12px 0 4px">${alertBox('plain', '已关闭：各系统的数据已删除，企业代码不能再用')}</div>` : ''}
+    ${t.status === 'closed' ? `<div style="margin:12px 0 4px">${alertBox('plain', '已关闭：各系统的数据已删除')}</div>` : ''}
     <div style="margin-top:14px">${tabsHtml}</div>${body}
   </div>`;
 }
@@ -1401,7 +1401,7 @@ function modal() {
         ${alertBox('warning', '先挡住用户中心的入口（登录、各系统调用都会被拒），再挂起各系统：在跑的对话挂起、沙箱回收。数据都留着，恢复后接着用')}
         <div><label class="label">原因</label><textarea class="input" rows="2" placeholder="会记进运营审计和操作记录，如：合同到期未续"></textarea></div></div>`, cancelOk('挂起', '已发起挂起', true));
     case 'close': return modalFrame(`关闭 ${esc(t.name)}`, `<div class="form">
-        ${alertBox('danger', '关闭会删除这个企业在所有系统里的数据：智能体、会话、知识库、记忆、账号。<b>删了就找不回来</b>，企业代码也不能再用')}
+        ${alertBox('danger', '关闭会删除这个企业在所有系统里的数据：智能体、会话、知识库、记忆、账号。<b>删了就找不回来</b>')}
         <div><label class="label">原因</label><input class="input" placeholder="如：客户解约"></div>
         <div><label class="label">输入企业代码 <span class="mono">${esc(t.code)}</span> 确认</label><input class="input" placeholder="${esc(t.code)}"></div></div>`, cancelOk('关闭并删除数据', '已发起关闭', true));
     case 'reissue': return modalFrame('补发临时密码', `${onceBox([['企业代码', t.code], ['管理员账号', 'liu.admin'], ['临时密码', 'Rk3w-9Tz2-Hq8c']], '旧的临时密码已作废。新的只显示这一次；只有首个管理员还没登录过时能补发')}`, '<button class="btn primary" data-act="closeModal">我已交给企业管理员</button>');

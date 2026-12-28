@@ -44,7 +44,7 @@ SIGNUP_WHO = Who(None, "自助注册")
 CODE_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 CODE_RULE = "企业代码：小写字母开头，可以用小写字母、数字和 -，2–32 位"
 BUILTIN_RESERVED = frozenset(
-    {"platform", "system", "admin", "default", "ops", "api", "www", "opscenter", "uc"}
+    {"platform", "system", "admin", "default", "ops", "api", "www", "opscenter", "uc", "demo"}
 )
 _TERMS_URL_RE = re.compile(r"^(/(?![/\\])\S*|https?://\S+)$")
 

@@ -27,6 +27,11 @@ __all__ = ["Opened", "SystemMoved", "TenantProvisioning"]
 FIRST_TENANT_CODE = "default"
 
 
+def _retired(code: str, seq: int) -> str:
+    mark = f"~{seq}"
+    return code[: 32 - len(mark)] + mark
+
+
 @dataclass(frozen=True)
 class Opened:
     tenant: Tenant
@@ -211,7 +216,8 @@ class TenantProvisioning:
             deleted: dict[str, int] = {}
             for purge in PURGES:
                 deleted |= await purge(self.session, t.uuid)
-            t.status, t.admin_uuid = TenantStatus.CLOSED, None
+            code = t.code
+            t.status, t.admin_uuid, t.code = TenantStatus.CLOSED, None, _retired(code, t.id)
             t.version += 1
             record(
                 self.session,
@@ -220,7 +226,7 @@ class TenantProvisioning:
                 "tenant",
                 t.uuid,
                 t.name,
-                code=t.code,
+                code=code,
                 deleted=deleted,
             )
             await self.session.flush()
