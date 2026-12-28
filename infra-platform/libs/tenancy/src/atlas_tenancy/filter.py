@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
@@ -50,6 +51,31 @@ def _tenant_from(fc: Any, names: frozenset[str]) -> Any | None:
     return fc if base.fullname in names else None
 
 
+def _leading_tables(select: Any) -> Sequence[Any]:
+    joined: set[Any] = set()
+    parts = [*select._from_obj]
+    for target, _, left, _ in select._setup_joins:
+        if not isinstance(target, sa.FromClause):
+            return _compiled_leading_tables(select)
+        joined.add(target._deannotate())
+        if left is not None:
+            parts.append(left)
+    found: dict[Any, None] = {}
+    for part in (*parts, *select._raw_columns, *select._where_criteria):
+        for source in part._from_objects:
+            table = source._deannotate()
+            if table in joined:
+                continue
+            if not isinstance(table, sa.Table):
+                return _compiled_leading_tables(select)
+            found[table] = None
+    return list(found)
+
+
+def _compiled_leading_tables(select: Any) -> Sequence[Any]:
+    return [_leftmost(fc) for fc in select.get_final_froms()]
+
+
 def _leftmost(fc: Any) -> Any:
     while isinstance(fc, sa.Join):
         fc = fc.left
@@ -58,8 +84,8 @@ def _leftmost(fc: Any) -> Any:
 
 def _scope_every_from(statement: Any, scope: UUID, names: frozenset[str]) -> Any:
     def visit_select(select: Any) -> None:
-        for fc in select.get_final_froms():
-            hit = _tenant_from(_leftmost(fc), names)
+        for table in _leading_tables(select):
+            hit = _tenant_from(table, names)
             if hit is not None:
                 select._where_criteria += (hit.c.tenant_uuid == scope,)
 

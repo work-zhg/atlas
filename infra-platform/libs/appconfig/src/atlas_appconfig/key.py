@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from .explain import explain
 from .types import TypeMismatch, ValueType
 
 __all__ = ["ConfigKey", "ConfigScope"]
@@ -58,15 +59,5 @@ class ConfigKey[T]:
         try:
             checked = self.check(value)
         except Exception as exc:
-            raise TypeMismatch(f"配置 {self.name} 的值 {value!r} 不合规：{_brief(exc)}") from exc
+            raise TypeMismatch(f"配置 {self.name} 的值 {value!r} 不合规：{explain(exc)}") from exc
         return value if checked is None else checked
-
-
-def _brief(exc: Exception) -> str:
-    errors = getattr(exc, "errors", None)
-    if callable(errors):
-        try:
-            return "；".join(str(e.get("msg", "")) for e in errors())
-        except Exception:
-            pass
-    return str(exc)

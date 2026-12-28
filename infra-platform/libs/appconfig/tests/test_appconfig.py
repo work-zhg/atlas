@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import httpx
@@ -21,9 +21,11 @@ from atlas_appconfig import (
     ValueKind,
     ValueType,
     VersionConflict,
+    explain,
     upgrade,
 )
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 
@@ -366,8 +368,6 @@ async def test_tenant_routes_show_only_tenant_settings_of_that_tenant(
 
 
 def _settings_cls(prefix: str) -> type:
-    from typing import Literal
-
     from atlas_appconfig import AppSettings, param
     from pydantic import SecretStr
     from pydantic_settings import SettingsConfigDict
@@ -410,9 +410,9 @@ async def test_live_params_follow_changes_and_validate(
     live = LiveParams(settings, config, poll_s=0)
     await live.start()
     assert (settings.limit, settings.pool) == (64, 9)
-    with pytest.raises(TypeMismatch, match="不合规"):
+    with pytest.raises(TypeMismatch, match=r"不合规：不能小于 1$"):
         await config.set(f"{prefix}.limit", 0, expected_version=2, by="ops")
-    with pytest.raises(TypeMismatch, match="不合规"):
+    with pytest.raises(TypeMismatch, match=r"不合规：只能是 a、b$"):
         await config.set(f"{prefix}.mode", "c", expected_version=1, by="ops")
     await config.set(f"{prefix}.limit", 128, expected_version=2, by="ops")
     await config.set(f"{prefix}.pool", 20, expected_version=2, by="ops")
@@ -443,3 +443,28 @@ async def test_seed_writes_only_what_nobody_changed_yet(
     values = {f"{prefix}.n{i}": i for i in range(3)}
     wrote = await asyncio.gather(*(config.seed(values) for _ in range(4)))
     assert sorted(map(len, wrote)) == [0, 0, 0, 3]
+
+
+def _even(value: int) -> int:
+    if value % 2:
+        raise ValueError("必须是偶数")
+    return value
+
+
+@pytest.mark.parametrize(
+    ("annotation", "value", "text"),
+    [
+        (Annotated[int, Field(gt=0)], 0, "必须大于 0"),
+        (Annotated[int, Field(le=100)], 101, "不能大于 100"),
+        (Annotated[str, Field(min_length=2)], "a", "至少 2 个字符"),
+        (Annotated[str, Field(pattern="^a+$")], "b", "格式不正确"),
+        (Annotated[list[str], Field(max_length=1)], ["a", "b"], "最多 1 项"),
+        (list[Annotated[int, Field(ge=1)]], [1, 0], "第 2 项不能小于 1"),
+        (int, "x", "类型或格式不正确"),
+        (Annotated[int, AfterValidator(_even)], 3, "必须是偶数"),
+    ],
+)
+def test_reasons_are_told_in_chinese(annotation: Any, value: Any, text: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        TypeAdapter(annotation).validate_python(value)
+    assert explain(caught.value) == text

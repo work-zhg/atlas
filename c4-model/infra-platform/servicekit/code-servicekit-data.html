@@ -220,7 +220,7 @@
           "get_credentials()：现读"
         ]
       ],
-      "responsibility": "Redis 的同一个做法：每次建连接现读账号口令。知识库的任务队列也用它。"
+      "responsibility": "Redis 的同一个做法：每次建连接现读账号口令；读不到就算这条连接没建成，不会把没登录的连接放回池里。知识库的任务队列也用它。"
     }
   ],
   "relationships": [

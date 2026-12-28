@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from atlas_redis import CommandForbidden, RedisConfig, RedisRuntime
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 
 class _LockFakeRaw:
@@ -118,3 +119,28 @@ def test_without_an_account_the_address_is_used_as_is() -> None:
     pool = RedisRuntime(config, enable_otel=False).commands.raw.connection_pool
     assert pool.connection_kwargs["username"] == "u"
     assert "credential_provider" not in pool.connection_kwargs
+
+
+async def test_a_password_that_cannot_be_read_once_does_not_spoil_the_connection() -> None:
+    admin = Redis.from_url("redis://localhost:6380/15")
+    name = f"login-test-{secrets.token_hex(4)}"
+    failures: list[OSError] = []
+
+    def login() -> tuple[str, str]:
+        if failures:
+            raise failures.pop()
+        return name, "p1"
+
+    config = RedisConfig(url="redis://localhost:6380/15", service="demo", login=login)
+    runtime = RedisRuntime(config, enable_otel=False)
+    try:
+        await admin.execute_command("ACL", "SETUSER", name, "on", "+@all", "allkeys", ">p1")
+        failures.append(OSError(24, "Too many open files"))
+        with pytest.raises(RedisConnectionError):
+            await runtime.commands.raw.execute_command("ACL", "WHOAMI")
+        for _ in range(3):
+            assert await runtime.commands.raw.execute_command("ACL", "WHOAMI") == name
+    finally:
+        await runtime.commands.raw.aclose()
+        await admin.execute_command("ACL", "DELUSER", name)
+        await admin.aclose()

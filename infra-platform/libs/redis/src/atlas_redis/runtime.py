@@ -7,6 +7,7 @@ from typing import Any
 import redis.asyncio as aioredis
 from atlas_redislock import RedisLock
 from redis.credentials import CredentialProvider
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from .client import RedisClient
 from .config import RedisConfig
@@ -32,7 +33,10 @@ class FreshLogin(CredentialProvider):
         self._login = login
 
     def get_credentials(self) -> tuple[str, str]:
-        return self._login() or ("", "")
+        try:
+            return self._login() or ("", "")
+        except OSError as exc:
+            raise RedisConnectionError(f"读不到 Redis 的账号：{exc}") from exc
 
 
 def _login_options(config: RedisConfig) -> dict[str, Any]:

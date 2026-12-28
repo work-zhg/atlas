@@ -10,7 +10,7 @@ from typing import Any
 
 from atlas_appconfig import ConfigFileError, ConfigKey, deploy_fields, params_command, preload
 from atlas_base import AppError
-from atlas_lifecycle import SchemaBehind, ServiceSchema
+from atlas_lifecycle import SchemaBehind, ServiceSchema, raise_open_files
 from atlas_lifecycle import serve as run_server
 from pydantic import ValidationError
 from sqlalchemy import make_url
@@ -159,7 +159,13 @@ class Service[S: ServiceSettings]:
             stream=sys.stdout if command.resident else sys.stderr,
         )
         if command.resident:
-            logger.info("启动：%s %s，版本 %s", self.name, name, identity.version)
+            logger.info(
+                "启动：%s %s，版本 %s，最多同时打开 %d 个文件",
+                self.name,
+                name,
+                identity.version,
+                raise_open_files(),
+            )
             self.schema.require_current(settings.database_dsn())
         if command.params:
             preload(settings, settings.database_dsn())

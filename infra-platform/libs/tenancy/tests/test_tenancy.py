@@ -18,6 +18,7 @@ from atlas_tenancy import (
     tenant_dependency,
     tenant_headers,
 )
+from atlas_tenancy import filter as tenant_filter
 from fastapi import Depends, FastAPI, Request
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import NullPool
@@ -130,6 +131,65 @@ def test_forms_with_tenant_table_only_in_from_are_filtered(session: Session, for
     }
     with TenantScope.enter(A):
         assert session.scalar(_count_forms()[form]) == expected.get(form, 1)
+
+
+def _joined_forms() -> dict[str, tuple[sa.Select, bool]]:
+    from sqlalchemy.orm import aliased
+
+    on = Agent.id == Thread.agent_id
+    ag, th = aliased(Agent), Thread.__table__
+    last = (
+        sa.select(Thread.agent_id, sa.func.max(Thread.id).label("at"))
+        .group_by(Thread.agent_id)
+        .subquery()
+    )
+    said = sa.select(Thread.id).where(on).exists()
+    return {
+        "实体": (sa.select(Thread, Agent).join(Agent, on), True),
+        "右侧只出现在 join 里": (sa.select(Thread.id).join(Agent, on), True),
+        "左连接": (sa.select(Agent, Thread).outerjoin(Thread, on), True),
+        "先写了右侧": (sa.select(Agent.name, Thread.id).select_from(Thread).join(Agent, on), True),
+        "join_from": (sa.select(Agent.name).join_from(Thread, Agent, on), True),
+        "连着 join": (
+            sa.select(Thread.id).join(Agent, on).join(Catalog, Catalog.id == Agent.id),
+            True,
+        ),
+        "再加一张没有 join 的表": (
+            sa.select(Catalog.model, Agent.name).join(Thread, on).where(Catalog.id == Agent.id),
+            True,
+        ),
+        "条件里有子查询": (
+            sa.select(Agent).join(Catalog, Catalog.id == Agent.id).where(said),
+            True,
+        ),
+        "join 子查询": (sa.select(Thread.id).join(last, Thread.id == last.c.at), True),
+        "core 的表": (sa.select(Agent.id).join(th, th.c.agent_id == Agent.id), True),
+        "没有 join": (sa.select(Agent.id, Thread.id).where(on), True),
+        "主表是子查询": (sa.select(last.c.at).join(Agent, Agent.id == last.c.agent_id), False),
+        "主表是别名": (sa.select(ag.id).join(Thread, Thread.agent_id == ag.id), False),
+        "手写的 Join 对象": (sa.select(Thread.id).select_from(sa.join(Thread, Agent, on)), False),
+    }
+
+
+@pytest.mark.parametrize("form", list(_joined_forms()))
+def test_shortcut_filters_exactly_like_the_compiled_way(
+    form: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query, direct = _joined_forms()[form]
+    names = tenant_filter._tenant_table_names()
+    slow: list[object] = []
+    compiled = tenant_filter._compiled_leading_tables
+
+    def spy(select: sa.Select) -> object:
+        slow.append(select)
+        return compiled(select)
+
+    monkeypatch.setattr(tenant_filter, "_compiled_leading_tables", spy)
+    got = str(tenant_filter._scope_every_from(query, A, names))
+    assert bool(slow) is not direct
+    monkeypatch.setattr(tenant_filter, "_leading_tables", compiled)
+    assert got == str(tenant_filter._scope_every_from(query, A, names))
+    assert got.count("tenant_uuid = ") >= 1
 
 
 def test_outer_join_keeps_its_meaning(session: Session) -> None:

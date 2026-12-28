@@ -1,4 +1,5 @@
 from .config_file import ConfigFileError, config_dir, local_only_default, read_config
+from .explain import explain
 from .key import ConfigKey, ConfigScope
 from .live import (
     AppSettings,
@@ -46,6 +47,7 @@ __all__ = [
     "config_dir",
     "deploy_fields",
     "downgrade",
+    "explain",
     "local_only_default",
     "param",
     "param_keys",
