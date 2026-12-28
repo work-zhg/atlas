@@ -1,3 +1,5 @@
+"use client";
+
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 const PHONE = "(max-width: 760px)";
