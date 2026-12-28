@@ -33,7 +33,8 @@ def test_tpl_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     team = lab.team("编排")
     page = ui(LEAD, f"/projects/{lab.project(team)}")
     watch(page)
-    expect(page.locator('header button[class*="shell_team"]').first).to_contain_text(lab.named("编排"))
+    picker = page.locator('header button[class*="shell_team"]').first
+    expect(picker).to_contain_text(lab.named("编排"))
     goto(lab, page, "/team/templates")
     button(page, "空白新建").click()
     box = dialog(page, "空白新建流程模板")

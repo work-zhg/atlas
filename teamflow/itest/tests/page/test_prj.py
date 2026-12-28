@@ -39,9 +39,8 @@ def test_prj_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     first = lab.project(team, "先有的项目")
     page = ui(LEAD, f"/projects/{first}")
     watch(page)
-    expect(page.locator('header button[class*="shell_team"]').first).to_contain_text(
-        lab.named("研发一部")
-    )
+    picker = page.locator('header button[class*="shell_team"]').first
+    expect(picker).to_contain_text(lab.named("研发一部"))
     page.get_by_title("新建项目").first.click()
     box = dialog(page, "新建项目 ·")
     name = lab.named("登录改造")
