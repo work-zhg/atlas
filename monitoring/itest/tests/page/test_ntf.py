@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 
 import pytest
-from atlas_itest.browser import PageProblems, Screens, button, row, row_action
+from atlas_itest.browser import PageProblems, Screens, button, row
 from atlas_itest.kit import until
 from atlas_itest.walk import quiet
 from conftest import PROXY, UI, Alarm, drawer, shut

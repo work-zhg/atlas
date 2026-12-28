@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 
 import pytest
-from atlas_itest.browser import PageProblems, Screens, button, dialog, row_action, toast
+from atlas_itest.browser import PageProblems, Screens, button, dialog, row_action
 from atlas_itest.kit import until
 from conftest import API, DEV, LEAD, PM, VIEWER, Lab, goto, hand_in, status
 from playwright.sync_api import Locator, Page, expect
@@ -39,7 +39,9 @@ def test_prj_p01(lab: Lab, ui: Ui, watch: Watch, screens: Screens) -> None:
     first = lab.project(team, "先有的项目")
     page = ui(LEAD, f"/projects/{first}")
     watch(page)
-    expect(page.locator('header button[class*="shell_team"]').first).to_contain_text(lab.named("研发一部"))
+    expect(page.locator('header button[class*="shell_team"]').first).to_contain_text(
+        lab.named("研发一部")
+    )
     page.get_by_title("新建项目").first.click()
     box = dialog(page, "新建项目 ·")
     name = lab.named("登录改造")
