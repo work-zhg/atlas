@@ -476,10 +476,20 @@ async def test_a_disabled_person_is_told_so_right_away(
         assert (await m.get("/v1/me")).status_code == 401
 
         fake.users["member"]["status"] = "active"
-        snapshot_cache.clear()
         assert (await m.get("/v1/me")).status_code == 200
         fake.users["member"]["status"] = "disabled"
         assert (await m.get("/v1/me")).status_code == 401
+        assert (await m.get("/v1/me")).status_code == 401
+
+
+async def test_access_works_as_soon_as_it_is_granted(uc_app: tuple[Any, FakeUC]) -> None:
+    app, fake = uc_app
+    member = fake.add("member", ["chat:use"])
+    fake.snapshots[member]["can_access"] = False
+    async with _client(app, member) as m:
+        assert (await m.get("/v1/me")).status_code == 403
+        fake.snapshots[member]["can_access"] = True
+        assert (await m.get("/v1/me")).status_code == 200
 
 
 async def test_an_archived_agent_takes_no_new_messages(uc_app: tuple[Any, FakeUC]) -> None:

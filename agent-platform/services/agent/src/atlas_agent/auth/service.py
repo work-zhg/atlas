@@ -125,6 +125,7 @@ class AuthService:
             _key(user_id),
             self.settings.authz_snapshot_ttl_s,
             lambda: self._load_snapshot(user_id),
+            keep=lambda snap: snap.can_access and not snap.disabled,
         )
 
     async def _load_snapshot(self, user_id: UUID) -> AuthzSnapshot:

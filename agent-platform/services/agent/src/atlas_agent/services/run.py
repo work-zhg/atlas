@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID, uuid4
 
+from atlas_engine.runtime.translator import extract_text
 from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from ..schemas.run import RunAccepted, RunCreate, RunOut, RunTraceOut
 from ..settings import Settings
 from ..stream.relay import EventRelay, event_from_row
 from .thread_serial import ThreadSerial
+from .title import fallback_title
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +115,8 @@ class RunService:
             message = await self._threads.add_message(
                 thread_id=thread_id, role="user", content=payload.content
             )
+            if (question := extract_text(payload.content)).strip():
+                await self._threads.set_placeholder_title(thread_id, title=fallback_title(question))
             if payload.approval_mode is not None:
                 thread.remember_mode(payload.approval_mode)
             if payload.model is not None:

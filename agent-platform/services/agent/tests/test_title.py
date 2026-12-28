@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 import httpx
 import pytest
 from atlas_agent.api.app import create_app
@@ -113,6 +115,35 @@ async def test_failed_turn_leaves_a_placeholder_title() -> None:
         await _run_once(client, thread_id)
         after = (await client.get(f"/v1/threads/{thread_id}")).json()
         assert (after["title"], after["title_source"]) == ("生成的标题", "generated")
+
+
+class IdleExecutor:
+    async def dispatch(self, run_id: UUID) -> None:
+        return None
+
+
+@pytest.mark.parametrize("kind", ["native", "cli"])
+async def test_the_question_is_the_title_until_the_turn_ends(kind: str) -> None:
+    app = create_app()
+    app.state.executor = IdleExecutor()
+    spec = {"model": {"model": "claude-opus-5"}}
+    spec |= {"system_prompt": "p"} if kind == "native" else {"cli": {"cli_type": "claude-code"}}
+    async with httpx.AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=AS_USER
+    ) as client:
+        r = await client.post(
+            "/v1/agents", json={"slug": "waits", "name": "等批准", "spec": {"kind": kind, **spec}}
+        )
+        assert r.status_code == 201, r.text
+        r = await client.post("/v1/threads", json={"agent_id": r.json()["id"]})
+        thread_id = r.json()["id"]
+        r = await client.post(
+            f"/v1/threads/{thread_id}/runs",
+            json={"content": [{"type": "text", "text": "删掉临时文件"}]},
+        )
+        assert r.status_code == 202, r.text
+        thread = (await client.get(f"/v1/threads/{thread_id}")).json()
+    assert (thread["title"], thread["title_source"]) == ("删掉临时文件", "pending")
 
 
 def test_clean_strips_quotes_and_trailing_punctuation() -> None:

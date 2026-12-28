@@ -32,7 +32,6 @@ from ..repositories.thread import ThreadRepository
 from ..repositories.thread_context import ThreadContextRepository
 from ..schemas.agent import AgentSpecIn
 from ..services.subagent import SubAgentResult
-from ..services.title import fallback_title
 from ..settings import Settings
 from ..stream.relay import EventRelay
 from ..telemetry.run_trace import RunTrace
@@ -201,13 +200,6 @@ class SegmentLoader:
         decisions |= {t: {"status": "replay"} for t in tokens.get("replay", [])}
         decisions |= await SubAgentResult.of(session, tokens.get("subagent", []))
         return waits, decisions
-
-
-def _fallback_title(segment: Segment) -> dict[str, Any] | None:
-    if segment.thread.title_source != "pending" or segment.thread.title:
-        return None
-    question = extract_text(segment.question)
-    return {"title": fallback_title(question), "placeholder": True} if question.strip() else None
 
 
 class EventPipeline:
@@ -439,8 +431,6 @@ class SegmentExecution:
                 return SegmentOutcome("handed_off")
 
             suspended = events.end is not None and events.end.type is EventType.RUN_SUSPENDED
-            if title is None:
-                title = _fallback_title(segment)
 
             slot.settled = True
             await self._persist(
@@ -524,9 +514,7 @@ class SegmentExecution:
                     run_id=run_id,
                 )
             await checkpointer.save_changes(session)
-            if title is not None and title.get("placeholder"):
-                await threads.set_placeholder_title(thread_id, title=str(title.get("title", "")))
-            elif title is not None:
+            if title is not None:
                 await threads.set_generated_title(
                     thread_id,
                     title=str(title.get("title", "")),
