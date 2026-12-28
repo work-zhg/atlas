@@ -65,9 +65,12 @@ class GrantService:
         self.repo = AccessRepository(session)
 
     async def granted_on(
-        self, key_uuids: Collection[UUID], caller: str, op: Operation
-    ) -> set[UUID]:
-        return await self.repo.granted_on(key_uuids, caller, op.value)
+        self, key_uuids: Collection[UUID], callers: Collection[str]
+    ) -> dict[tuple[str, Operation], set[UUID]]:
+        out: dict[tuple[str, Operation], set[UUID]] = {}
+        for key_uuid, caller, op in await self.repo.granted_on(key_uuids, callers):
+            out.setdefault((caller, Operation(op)), set()).add(key_uuid)
+        return out
 
     async def by_key(self, key_uuid: UUID) -> dict[str, list[Operation]]:
         return (await self.by_keys([key_uuid])).get(key_uuid, {})

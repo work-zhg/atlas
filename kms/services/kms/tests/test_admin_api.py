@@ -175,6 +175,11 @@ async def test_audit_query_and_usage(env: Env) -> None:
         "model-gateway",
     ]
 
+    assert (await env.http.get("/v1/keys", headers=h)).json()["items"] == []
+    assert (await env.http.get("/v1/audit/keys", headers=h)).json() == ["model.account"]
+    r = await env.http.get("/v1/audit/keys", headers=env.as_(env.reader))
+    assert r.status_code == 403, "看不了审计的人，也看不到别的密钥的编码"
+
     listing = (await env.http.get("/v1/keys", headers=env.as_(env.reader))).json()
     assert listing["items"][0]["last24h"] == {
         "encrypt": 1,

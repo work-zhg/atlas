@@ -75,6 +75,7 @@ CATALOG = ErrorCatalog(
         "RESERVED_CALLER": (422, "gateway 是保留编码"),
         "ROOT_KEYRING": (500, "根密钥文件错误"),
         "ROOT_KEY_MISSING": (503, "缺少对应的根密钥"),
+        "ROOT_KEY_OUTDATED": (409, "处理请求的副本还没加载页面上显示的当前根密钥；重启完再试"),
         "TOO_LARGE": (413, "明文超过 32 KB，请使用数据密钥"),
         "UC_REGISTER_FAILED": (400, "在用户中心登记密钥失败"),
         "UC_REJECTED": (400, "用户中心拒绝了请求"),

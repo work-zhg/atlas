@@ -17,18 +17,16 @@ class AccessRepository:
         self._session = session
 
     async def granted_on(
-        self, key_uuids: Collection[UUID], caller: str, operation: str
-    ) -> set[UUID]:
-        if not key_uuids:
-            return set()
-        rows = await self._session.scalars(
-            select(Grant.key_uuid).where(
-                Grant.key_uuid.in_(key_uuids),
-                Grant.caller_code == caller,
-                Grant.operation == operation,
+        self, key_uuids: Collection[UUID], callers: Collection[str]
+    ) -> builtins.list[tuple[UUID, str, str]]:
+        if not key_uuids or not callers:
+            return []
+        rows = await self._session.execute(
+            select(Grant.key_uuid, Grant.caller_code, Grant.operation).where(
+                Grant.key_uuid.in_(key_uuids), Grant.caller_code.in_(callers)
             )
         )
-        return set(rows)
+        return [(key, caller, op) for key, caller, op in rows]
 
     async def list(self, key_uuids: Collection[UUID]) -> list[tuple[UUID, str, str]]:
         rows = await self._session.execute(

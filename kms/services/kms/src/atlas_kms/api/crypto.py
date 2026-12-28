@@ -2,22 +2,18 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
 from typing import Annotated, Any, TypedDict
-from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from pydantic import AfterValidator, BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..access import CallerDenied, Operation
-from ..audit import AuditAction, AuditLog, Outcome, RequestMeta
-from ..crypto import Ciphertext, CryptoFailure, CryptoService, MalformedCiphertext
-from ..errors import Forbidden, KmsError, TooLarge, Unavailable
+from ..access import Operation
+from ..audit import AuditAction
+from ..crypto import Ciphertext, CryptoService, MalformedCiphertext
+from ..errors import KmsError
 from ..keys import Key
-from ..wiring import Kms
-from .deps import request_id, uuid_header
+from .desk import CryptoDesk, Done, Item
 
 router = APIRouter(prefix="/v1", tags=["crypto"])
 
@@ -64,19 +60,6 @@ def _b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
-def _public(f: CryptoFailure) -> KmsError:
-    if f.code == "TOO_LARGE":
-        return TooLarge(f.code, f.message)
-    if f.code == "DECRYPT_FAILED":
-        return KmsError(f.code, f.message)
-    details: dict[str, Any] = {}
-    if f.version is not None:
-        details["version"] = f.version
-    if f.state:
-        details["state"] = f.state
-    return Forbidden(f.code, f.message, **details)
-
-
 class EncryptedOut(TypedDict):
     ciphertext: str
     key: str
@@ -118,101 +101,11 @@ class BatchOut[T](TypedDict):
     items: list[T | ItemFailedOut]
 
 
-type _Done[T] = tuple[T, int | None, dict[str, Any] | None]
-type Work[T] = Callable[[CryptoService, Key], Awaitable[_Done[T]]]
-
-
-@dataclass(frozen=True)
-class _Item[T]:
-    code: str | None
-    version: int | None
-    work: Work[T]
-
-
 async def _handle[T](
-    request: Request, *, op: Operation, action: AuditAction, items: Sequence[_Item[T]]
+    request: Request, *, op: Operation, action: AuditAction, items: Sequence[Item[T]]
 ) -> list[T | KmsError]:
-    kms: Kms = request.app.state.kms
-    meta = RequestMeta(
-        caller_code=(request.headers.get("x-caller-app") or "").strip()[:64] or None,
-        actor_uid=uuid_header(request, "x-uid"),
-        tenant_uuid=uuid_header(request, "x-tenant-id"),
-        request_id=request_id(),
-        instance=kms.settings.instance,
-    )
-    async with kms.sessions() as session:
-        audit = AuditLog(session)
-        access = kms.access(session)
-        try:
-            caller = access.caller(request.headers)
-        except CallerDenied as d:
-            for item in items:
-                audit.record(
-                    meta,
-                    action,
-                    key_code=item.code[:64] if item.code else None,
-                    version=item.version,
-                    outcome=Outcome.DENIED,
-                    reason=d.reason,
-                )
-            await _commit(session)
-            raise d.error from None
-        meta = replace(meta, caller_code=caller)
-        keys = await kms.keys(session).by_codes(item.code for item in items if item.code)
-        granted = await access.granted(caller, [k.key_uuid for k in keys.values()], op)
-        await kms.vault(session).prefetch(_versions(items, keys, granted))
-        crypto = kms.crypto(session)
-        out: list[T | KmsError] = []
-        # 逐个：密钥、授权、材料上面已经一次取齐，这里只在内存里加解密
-        for item in items:
-            key = keys.get(item.code) if item.code else None
-            used, params, outcome, reason = item.version, None, Outcome.OK, None
-            result: T | KmsError
-            try:
-                if item.code is None:
-                    raise CryptoFailure(
-                        "DECRYPT_FAILED",
-                        "malformed",
-                        "解密失败：密文格式错误、不完整或已被修改",
-                    )
-                access.authorize(caller, key.key_uuid if key else None, item.code, op, granted)
-                assert key is not None
-                result, used, params = await item.work(crypto, key)
-            except CallerDenied as d:
-                result, outcome, reason = d.error, Outcome.DENIED, d.reason
-            except CryptoFailure as f:
-                denied = f.code in ("KEY_DISABLED", "VERSION_UNUSABLE")
-                result, reason = _public(f), f.reason
-                outcome = Outcome.DENIED if denied else Outcome.FAILED
-                used = f.version if f.version is not None else item.version
-            except Unavailable as e:
-                result, outcome, reason = e, Outcome.FAILED, e.code.lower()[:64]
-            audit.record(
-                meta,
-                action,
-                key_uuid=key.key_uuid if key else None,
-                key_code=key.code if key else (item.code[:64] if item.code else None),
-                version=used,
-                outcome=outcome,
-                reason=reason,
-                params=params,
-            )
-            out.append(result)
-        await _commit(session)
-        return out
-
-
-def _versions(
-    items: Sequence[_Item[Any]], keys: Mapping[str, Key], granted: Collection[UUID]
-) -> Iterator[tuple[UUID, int]]:
-    for item in items:
-        key = keys.get(item.code) if item.code else None
-        if key is None or key.key_uuid not in granted:
-            continue
-        yield key.key_uuid, key.primary_version
-        written = key.version(item.version) if item.version is not None else None
-        if written is not None and written.can_decrypt():
-            yield key.key_uuid, written.version
+    desk: CryptoDesk = request.app.state.crypto
+    return await desk.handle(request, op=op, action=action, items=items)
 
 
 def _only[T](results: list[T | KmsError]) -> T:
@@ -237,14 +130,6 @@ def _failed(exc: KmsError) -> ItemFailedOut:
     }
 
 
-async def _commit(session: AsyncSession) -> None:
-    try:
-        await session.commit()
-    except Exception as exc:
-        await session.rollback()
-        raise Unavailable("AUDIT_FAILED", "审计写入失败，请求未执行") from exc
-
-
 def _parse(text: str) -> Ciphertext | None:
     try:
         return Ciphertext.parse(text)
@@ -252,21 +137,21 @@ def _parse(text: str) -> Ciphertext | None:
         return None
 
 
-def _decrypt(text: str) -> _Item[DecryptedOut]:
+def _decrypt(text: str) -> Item[DecryptedOut]:
     ct = _parse(text)
 
-    async def work(c: CryptoService, key: Key) -> _Done[DecryptedOut]:
+    async def work(c: CryptoService, key: Key) -> Done[DecryptedOut]:
         assert ct is not None
         plain = await c.decrypt(key, ct)
         return {"plaintext": _b64(plain), "key": key.code, "version": ct.version}, ct.version, None
 
-    return _Item(ct.code if ct else None, ct.version if ct else None, work)
+    return Item(ct.code if ct else None, ct.version if ct else None, work)
 
 
-def _rewrap(text: str) -> _Item[RewrappedOut]:
+def _rewrap(text: str) -> Item[RewrappedOut]:
     ct = _parse(text)
 
-    async def work(c: CryptoService, key: Key) -> _Done[RewrappedOut]:
+    async def work(c: CryptoService, key: Key) -> Done[RewrappedOut]:
         assert ct is not None
         sealed, changed = await c.rewrap(key, ct)
         out: RewrappedOut = {
@@ -276,13 +161,13 @@ def _rewrap(text: str) -> _Item[RewrappedOut]:
         }
         return out, ct.version, ({"to": sealed.version} if changed else None)
 
-    return _Item(ct.code if ct else None, ct.version if ct else None, work)
+    return Item(ct.code if ct else None, ct.version if ct else None, work)
 
 
-def _encrypt(code: str, text: str) -> _Item[EncryptedOut]:
+def _encrypt(code: str, text: str) -> Item[EncryptedOut]:
     plain = base64.b64decode(text)
 
-    async def work(c: CryptoService, key: Key) -> _Done[EncryptedOut]:
+    async def work(c: CryptoService, key: Key) -> Done[EncryptedOut]:
         sealed = await c.encrypt(key, plain)
         return (
             {"ciphertext": str(sealed.ciphertext), "key": key.code, "version": sealed.version},
@@ -290,7 +175,7 @@ def _encrypt(code: str, text: str) -> _Item[EncryptedOut]:
             None,
         )
 
-    return _Item(code, None, work)
+    return Item(code, None, work)
 
 
 @router.post("/encrypt")
@@ -352,7 +237,7 @@ async def rewrap_batch(body: CiphertextsIn, request: Request) -> BatchOut[Rewrap
 async def data_key(body: DataKeyIn, request: Request, response: Response) -> DataKeyOut:
     response.headers.update(_NO_STORE)
 
-    async def work(c: CryptoService, key: Key) -> _Done[DataKeyOut]:
+    async def work(c: CryptoService, key: Key) -> Done[DataKeyOut]:
         dk = await c.data_key(key)
         return (
             {
@@ -364,7 +249,7 @@ async def data_key(body: DataKeyIn, request: Request, response: Response) -> Dat
             None,
         )
 
-    item = _Item(body.key, None, work)
+    item = Item(body.key, None, work)
     return _only(
         await _handle(request, op=Operation.DATA_KEY, action=AuditAction.DATA_KEY, items=[item])
     )

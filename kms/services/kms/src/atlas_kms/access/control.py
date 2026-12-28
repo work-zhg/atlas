@@ -38,8 +38,10 @@ class AccessControl:
             raise CallerDenied(Forbidden("INVALID_CALLER", "应用编码格式错误"), "invalid_caller")
         return CallerCode(raw)
 
-    async def granted(self, caller: str, key_uuids: Collection[UUID], op: Operation) -> set[UUID]:
-        return await self.grants.granted_on(key_uuids, caller, op)
+    async def granted(
+        self, callers: Collection[str], key_uuids: Collection[UUID]
+    ) -> dict[tuple[str, Operation], set[UUID]]:
+        return await self.grants.granted_on(key_uuids, callers)
 
     @staticmethod
     def authorize(

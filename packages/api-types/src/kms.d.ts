@@ -870,6 +870,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 按密钥筛选的选项：全部密钥的编码，不看有没有这把密钥的权限。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": string[];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/root": {
         parameters: {
             query?: never;
@@ -914,6 +950,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description 用当前根密钥重新加密。to = 页面显示的当前根密钥；落到还没重启的副本时回 409，可以重试。 */
         post: {
             parameters: {
                 query?: never;
@@ -921,7 +958,11 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RewrapRootIn"] | null;
+                };
+            };
             responses: {
                 /** @description Successful Response */
                 200: {
@@ -1351,6 +1392,9 @@ export interface components {
             key: string;
             plaintexts: string[];
         };
+        RewrapRootIn: {
+            to?: string;
+        };
         RewrapRootOut: {
             rewrapped: number;
             current: string;
@@ -1445,6 +1489,7 @@ export type MeOut = components['schemas']['MeOut'];
 export type Operation = components['schemas']['Operation'];
 export type Outcome = components['schemas']['Outcome'];
 export type PlaintextsIn = components['schemas']['PlaintextsIn'];
+export type RewrapRootIn = components['schemas']['RewrapRootIn'];
 export type RewrapRootOut = components['schemas']['RewrapRootOut'];
 export type RewrappedOut = components['schemas']['RewrappedOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];

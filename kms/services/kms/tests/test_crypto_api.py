@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+from typing import Any
 
+import pytest
 from atlas_kms.audit import AuditEvent
 from atlas_kms.db.session import get_sessionmaker
 from atlas_kms.material import KeyMaterial
@@ -219,6 +222,96 @@ async def test_batch_decrypt_and_rewrap(env: Env) -> None:
     assert (await post("/v1/decrypt/batch", []))[1] == {"items": []}
 
 
+async def test_calls_arriving_together_share_one_round(env: Env) -> None:
+    from atlas_kms.db.session import get_engine
+    from sqlalchemy import event
+
+    await env.create_key("model.account", MODEL)
+    await env.create_key("uc.webhook", {"usercenter": ["encrypt", "decrypt"]})
+    texts = [f"机密 {i}" for i in range(20)]
+    sealed = [
+        (await env.encrypt("model-gateway", "model.account", t)).json()["ciphertext"] for t in texts
+    ]
+    before = len(await _events())
+    seen: list[str] = []
+
+    def count(_c: object, _cur: object, statement: str, *_: object) -> None:
+        seen.append(statement)
+
+    engine = get_engine().sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        results = await asyncio.gather(
+            *(env.decrypt("llm" if i % 2 else "model-gateway", ct) for i, ct in enumerate(sealed)),
+            env.decrypt("uc-other", sealed[0]),
+            env.encrypt("llm", "model.account", "x"),
+            env.decrypt("gateway", sealed[0]),
+            env.decrypt("llm", "不是密文"),
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert [_plain(r) for r in results[:20]] == texts
+    assert [(r.status_code, r.json()["code"]) for r in results[20:]] == [
+        (403, "NOT_GRANTED"),
+        (403, "NOT_GRANTED"),
+        (403, "GATEWAY_CANNOT_CRYPT"),
+        (400, "DECRYPT_FAILED"),
+    ]
+    assert len(seen) <= 20, "一起到的 24 个请求没有合起来查库"
+    events = (await _events())[before:]
+    assert len(events) == 24, "合起来做，审计还是一个请求一条"
+    assert {e.caller_code for e in events if e.outcome == "ok"} == {"llm", "model-gateway"}
+    assert len({e.request_id for e in events}) == 24
+
+
+async def test_audit_failure_refuses_everyone_in_the_round(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    await env.create_key("model.account", MODEL)
+    ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
+
+    async def broken(_self: AsyncSession) -> None:
+        raise OSError("库断了")
+
+    with monkeypatch.context() as m:
+        m.setattr(AsyncSession, "commit", broken)
+        results = await asyncio.gather(*(env.decrypt("llm", ct) for _ in range(5)))
+    assert {(r.status_code, r.json()["code"]) for r in results} == {(503, "AUDIT_FAILED")}
+    assert _plain(await env.decrypt("llm", ct)) == "k"
+
+
+async def test_one_broken_call_does_not_hurt_the_others(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from atlas_kms.crypto import CryptoService
+
+    await env.create_key("model.account", MODEL)
+    good, bad = [
+        (await env.encrypt("model-gateway", "model.account", t)).json()["ciphertext"]
+        for t in ("好的", "坏的")
+    ]
+    real = CryptoService.decrypt
+
+    async def decrypt(self: CryptoService, key: Any, ct: Any) -> bytes:
+        plain = await real(self, key, ct)
+        if plain.decode() == "坏的":
+            raise RuntimeError("意外")
+        return plain
+
+    monkeypatch.setattr(CryptoService, "decrypt", decrypt)
+
+    async def one(ct: str) -> str:
+        try:
+            r = await env.decrypt("llm", ct)
+        except RuntimeError:
+            return "500"
+        return _plain(r) if r.status_code == 200 else str(r.status_code)
+
+    assert await asyncio.gather(one(good), one(bad), one(good)) == ["好的", "500", "好的"]
+
+
 async def test_batch_encrypt(env: Env) -> None:
     ops = {"atlas": ["encrypt", "decrypt"], "llm": ["decrypt"]}
     await env.create_key("atlas.credential", ops)
@@ -344,7 +437,9 @@ async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  
         assert r.status_code == 201
         r = await http2.post("/v1/root/rewrap", headers=Env.as_(env.writer))
         assert r.status_code == 403
-        r = await http2.post("/v1/root/rewrap", headers=owner)
+        r = await env.http.post("/v1/root/rewrap", json={"to": "r2"}, headers=owner)
+        assert (r.status_code, r.json()["code"]) == (409, "ROOT_KEY_OUTDATED"), "落到了旧副本"
+        r = await http2.post("/v1/root/rewrap", json={"to": "r2"}, headers=owner)
         assert r.json() == {"rewrapped": 1, "current": "r2", "remaining": 0}
 
     app3 = make_app(uc, roots=R2)

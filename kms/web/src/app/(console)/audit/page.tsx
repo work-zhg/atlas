@@ -52,7 +52,7 @@ function Audit() {
     enabled: can,
   });
   const callers = useQuery({ queryKey: ["audit-callers"], queryFn: () => api.get("/audit/callers"), enabled: can });
-  const keys = useQuery({ queryKey: ["keys"], queryFn: () => api.get("/keys"), enabled: can });
+  const keys = useQuery({ queryKey: ["audit-keys"], queryFn: () => api.get("/audit/keys"), enabled: can });
 
   if (!can) return <Result status="403" title="无访问权限" subTitle="请联系管理员授权" />;
 
@@ -63,7 +63,7 @@ function Audit() {
         <SearchInput placeholder="搜索操作人、请求 ID、企业 ID" width={260} value={search} onChange={setSearch} />
         <Select allowClear aria-label="类型" placeholder="全部类型" style={{ width: 120 }} value={category} onChange={setCategory} options={CATEGORY} />
         <Select allowClear aria-label="结果" placeholder="全部结果" style={{ width: 130 }} value={outcome} onChange={setOutcome} options={RESULT} />
-        <Select allowClear showSearch aria-label="密钥" placeholder="全部密钥" style={{ width: 190 }} value={key} onChange={setKey} options={keys.data?.items.map((k) => ({ value: k.code, label: k.code }))} />
+        <Select allowClear showSearch aria-label="密钥" placeholder="全部密钥" style={{ width: 190 }} value={key} onChange={setKey} options={keys.data?.map((k) => ({ value: k, label: k }))} />
         <Select allowClear showSearch aria-label="应用" placeholder="全部应用" style={{ width: 150 }} value={caller} onChange={setCaller} options={callers.data?.map((c) => ({ value: c, label: c }))} />
         <Select aria-label="时间范围" style={{ width: 130 }} value={days} onChange={setDays} options={DAYS} />
       </ListToolbar>

@@ -64,7 +64,7 @@
       "kind": "component",
       "name": "加解密接口",
       "technology": "FastAPI Router",
-      "description": "/v1/encrypt、/v1/decrypt、/v1/rewrap、/v1/data-keys：先认调用方、查授权，再交给加解密；成功、被拒都记审计。网关不登记，只在集群内。",
+      "description": "/v1/encrypt、/v1/decrypt、/v1/rewrap、/v1/data-keys：先认调用方、查授权，再交给加解密；成功、被拒都记审计。同时到的请求合成一批（最多 100 条，同时跑 2 批）：密钥、授权、材料各查一次，审计一次提交；每条各算各的，一条被拒不影响别的。网关不登记，只在集群内。",
       "at": [
         1.85,
         1.3

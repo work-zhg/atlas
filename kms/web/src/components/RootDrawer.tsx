@@ -1,6 +1,7 @@
 "use client";
 
 import { DataTable, ErrorBox } from "@atlas/ui";
+import { ApiError } from "@atlas/web-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Descriptions, Drawer, Skeleton, Tag } from "antd";
 
@@ -20,7 +21,9 @@ export function RootDrawer({ onClose }: { onClose: () => void }) {
   const { message } = App.useApp();
   const q = useQuery({ queryKey: ["root"], queryFn: () => api.get("/root") });
   const rewrap = useMutation({
-    mutationFn: () => api.post("/root/rewrap"),
+    mutationFn: () => api.post("/root/rewrap", { to: q.data?.current }),
+    retry: (times, error) => times < 8 && error instanceof ApiError && error.code === "ROOT_KEY_OUTDATED",
+    retryDelay: 2000,
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["root"] });
       if (r.remaining) message.warning(`已重新加密 ${r.rewrapped} 个密钥版本，剩余 ${r.remaining} 个，请再次执行`);

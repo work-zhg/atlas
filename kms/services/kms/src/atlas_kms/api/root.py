@@ -3,9 +3,11 @@ from __future__ import annotations
 from typing import TypedDict
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
 
 from ..access import Level
 from ..audit import AuditAction, AuditLog
+from ..errors import Conflict
 from .deps import AdminDep, KmsDep, SessionDep, admin_meta
 
 router = APIRouter(prefix="/v1/root", tags=["root"])
@@ -53,11 +55,22 @@ class RewrapRootOut(TypedDict):
     remaining: int
 
 
+class RewrapRootIn(BaseModel):
+    to: str = Field("", max_length=16)
+
+
 @router.post("/rewrap")
 async def rewrap_root(
-    request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    request: Request,
+    p: AdminDep,
+    kms: KmsDep,
+    session: SessionDep,
+    body: RewrapRootIn | None = None,
 ) -> RewrapRootOut:
+    """用当前根密钥重新加密。to = 页面显示的当前根密钥；落到还没重启的副本时回 409，可以重试。"""
     p.require(Level.OWNER, what="更换根密钥")
+    if body and body.to and body.to != kms.keyring.current().root_id:
+        raise Conflict("ROOT_KEY_OUTDATED", "服务正在重启，请稍后重试")
     vault = kms.vault(session)
     total = 0
     for _ in range(_MAX_BATCHES):

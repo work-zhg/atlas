@@ -7,6 +7,7 @@ from atlas_base import utcnow
 from fastapi import APIRouter, Query
 
 from ..audit import AuditFilter, AuditLog
+from ..keys import KeyRepository
 from .deps import AdminDep, SessionDep
 from .views import AuditEventOut, audit_view, parse_uuid
 
@@ -62,3 +63,10 @@ async def audit_callers(
 ) -> list[str]:
     p.require_audit()
     return await AuditLog(session).callers_seen(utcnow() - timedelta(days=days))
+
+
+@router.get("/keys")
+async def audit_keys(p: AdminDep, session: SessionDep) -> list[str]:
+    """按密钥筛选的选项：全部密钥的编码，不看有没有这把密钥的权限。"""
+    p.require_audit()
+    return await KeyRepository(session).codes()

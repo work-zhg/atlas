@@ -174,11 +174,11 @@
         1.9
       ],
       "stereotype": "仓储",
-      "responsibility": "存取授权（表 kms_grant）；按（密钥，调用方编码，操作）查有没有这一条。",
+      "responsibility": "存取授权（表 kms_grant）；按（密钥，调用方编码，操作）查有没有这一条；一批请求里的几个调用方一次查齐。",
       "methods": [
         [
           "+",
-          "granted_on(key_uuids, caller, operation) -> set[UUID]"
+          "granted_on(key_uuids, callers) -> [(key_uuid, 调用方, 操作)]"
         ],
         [
           "+",

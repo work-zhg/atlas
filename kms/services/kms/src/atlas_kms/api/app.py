@@ -18,6 +18,7 @@ from ..settings import KmsSettings, get_settings
 from ..wiring import Kms
 from . import audit, crypto, keys, me, root
 from .configs import config_router
+from .desk import CryptoDesk
 
 __all__ = ["create_app"]
 
@@ -66,6 +67,7 @@ def create_app(
 
     app = FastAPI(title="Atlas KMS", version="0.1.0", lifespan=lifespan)
     app.state.kms = kms
+    app.state.crypto = CryptoDesk(kms)
     app.state.jobs = jobs
     if settings.cors_origins:
         app.add_middleware(
