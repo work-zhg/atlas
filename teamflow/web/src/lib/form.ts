@@ -1,5 +1,5 @@
 import { ApiError } from "@atlas/web-core";
-import { t } from "@/i18n";
+import { t } from "../i18n";
 import type { FieldType, FormDef, FormField, FormRule, FormStage, FormViolation, Structure } from "./types";
 
 export const FIELD_TYPES: Record<FieldType, { name: string; icon: string; fit: string }> = {

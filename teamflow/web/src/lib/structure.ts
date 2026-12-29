@@ -1,4 +1,4 @@
-import { t } from "@/i18n";
+import { t } from "../i18n";
 import type { NodeSpec, ReviewSpec, Step, Structure } from "./types";
 
 export function nodeIds(s: Structure): string[] {

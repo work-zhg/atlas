@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import tomllib
+from collections.abc import Iterator
 from importlib import resources
 from pathlib import Path
 
@@ -18,10 +20,16 @@ SLOT = re.compile(r"{\w+}")
 
 
 @pytest.fixture
-def computer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> pytest.MonkeyPatch:
+def home() -> Iterator[Path]:
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="cn-") as tmp:
+        yield Path(tmp)
+
+
+@pytest.fixture
+def computer(monkeypatch: pytest.MonkeyPatch, home: Path) -> pytest.MonkeyPatch:
     for name in NAMES:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ATLAS_CONNECT_HOME", str(tmp_path / ".atlas"))
+    monkeypatch.setenv("ATLAS_CONNECT_HOME", str(home / ".atlas"))
     return monkeypatch
 
 
@@ -63,12 +71,12 @@ def test_commands_speak_the_language_of_the_computer(
 
 
 def test_the_first_policy_is_written_in_the_language_of_the_computer(
-    computer: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    computer: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], home: Path
 ) -> None:
     computer.setenv("LANG", "en_US.UTF-8")
     assert main(["config"]) == 0
     assert "How many sessions can run at the same time" in capsys.readouterr().out
-    english = (tmp_path / ".atlas" / "connect.toml").read_text(encoding="utf-8")
+    english = (home / ".atlas" / "connect.toml").read_text(encoding="utf-8")
     assert not re.search("[一-鿿]", english)
     assert tomllib.loads(english) == tomllib.loads(default_toml())
 
