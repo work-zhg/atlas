@@ -90,7 +90,7 @@ class SignupLimitsOut(TypedDict):
 
 
 class SignupPlanOut(TypedDict):
-    apps: list[str]
+    blocked_apps: list[str]
     max_users: int | None
     valid_days: int | None
     quotas: dict[str, Quota]
@@ -126,7 +126,7 @@ class SignupLimits:
 
 @dataclass(frozen=True)
 class SignupPlan:
-    apps: tuple[str, ...] = ("atlas",)
+    blocked_apps: tuple[str, ...] = ()
     max_users: int | None = 5
     valid_days: int | None = 30
     quotas: dict[str, Quota] = field(default_factory=dict)
@@ -135,9 +135,9 @@ class SignupPlan:
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> SignupPlan:
         d = cls()
-        apps = raw.get("apps", list(d.apps))
-        if not isinstance(apps, list) or not all(isinstance(a, str) for a in apps):
-            raise Invalid("VALIDATION_FAILED", "开通的应用要是应用编码的列表", field="apps")
+        blocked = raw.get("blocked_apps") or []
+        if not isinstance(blocked, list) or not all(isinstance(a, str) for a in blocked):
+            raise Invalid("VALIDATION_FAILED", "停用的应用要是应用编码的列表", field="blocked_apps")
         quotas = raw.get("quotas") or {}
         if not isinstance(quotas, dict) or not all(isinstance(q, dict) for q in quotas.values()):
             raise Invalid("VALIDATION_FAILED", "配额必须按系统编码设置", field="quotas")
@@ -146,7 +146,7 @@ class SignupPlan:
                 if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
                     raise Invalid("VALIDATION_FAILED", f"配额 {k} 必须为非负整数或留空", field=k)
         return cls(
-            apps=tuple(dict.fromkeys(a.strip() for a in apps if a.strip())),
+            blocked_apps=tuple(dict.fromkeys(a.strip() for a in blocked if a.strip())),
             max_users=_opt_int(raw.get("max_users", d.max_users), "max_users", low=1, high=100_000),
             valid_days=_opt_int(
                 raw.get("valid_days", d.valid_days), "valid_days", low=1, high=3650
@@ -157,7 +157,7 @@ class SignupPlan:
 
     def dump(self) -> SignupPlanOut:
         return {
-            "apps": list(self.apps),
+            "blocked_apps": list(self.blocked_apps),
             "max_users": self.max_users,
             "valid_days": self.valid_days,
             "quotas": self.quotas,
@@ -171,7 +171,7 @@ class SignupPlan:
             admin={"account": form.account, "name": form.admin_name},
             max_users=self.max_users,
             expires_at=now + timedelta(days=self.valid_days) if self.valid_days else None,
-            apps=list(self.apps),
+            blocked_apps=list(self.blocked_apps),
             quotas={k: dict(v) for k, v in self.quotas.items()},
             setup={k: dict(v) for k, v in self.setup.items()},
             initiator=Initiator.SIGNUP,
@@ -501,24 +501,16 @@ class SignupService:
             entry = registry.get(code)
             if entry is None or not entry.has(Capability.CAPACITY):
                 raise Invalid("VALIDATION_FAILED", f"系统 {code} 不支持配额", field="quotas")
-        if not plan.apps:
+        if not plan.blocked_apps:
             return
         stamp = stamp_of(by.operator_uuid, by.name)
         apps = await OpsGateway(self.client).user_center(stamp).apps()
-        usable = {
-            a["code"]
-            for a in apps
-            if a.get("code")
-            and not a.get("is_builtin")
-            and not a.get("system_only")
-            and a.get("status") == "active"
-        }
-        missing = [a for a in plan.apps if a not in usable]
-        if missing:
+        known = {a["code"] for a in apps if not a.get("is_builtin") and not a.get("system_only")}
+        if missing := [a for a in plan.blocked_apps if a not in known]:
             raise Invalid(
                 "VALIDATION_FAILED",
-                f"应用 {'、'.join(missing)} 不存在、已停用或只能开给系统租户",
-                field="apps",
+                f"应用 {'、'.join(missing)} 不存在，或只给平台企业用",
+                field="blocked_apps",
             )
 
     async def records(

@@ -1,6 +1,6 @@
 "use client";
 
-import { dateTime, NO_WRITE, uc } from "@atlas/ops-ui";
+import { NO_WRITE, uc } from "@atlas/ops-ui";
 import { DataTable, errorText, NameCell } from "@atlas/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Switch, Tag } from "antd";
@@ -29,14 +29,13 @@ export function AppsTab({ tenantId, admin }: { tenantId: string; admin: boolean 
       error={q.error}
       onRetry={() => void q.refetch()}
       dataSource={q.data}
-      empty="暂无可选应用"
+      empty="暂无应用"
       columns={[
         {
           title: "应用",
           minWidth: 200,
           render: (_, r) => <NameCell name={r.app.name} sub={r.app.code} mono tags={r.app.status !== "active" && <Tag>应用已停用</Tag>} />,
         },
-        { title: "启用时间", width: 190, render: (_, r) => (r.enabled ? dateTime(r.enabled_at) : "—") },
         {
           title: "启用",
           width: 90,

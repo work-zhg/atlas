@@ -58,7 +58,6 @@ async def _open_signup(boss: Console, **changes: Any) -> dict[str, Any]:
     body = {
         "enabled": True,
         "plan": {
-            "apps": ["atlas"],
             "max_users": 5,
             "valid_days": 30,
             "quotas": {"alpha": {"storage_bytes": 1024}},
@@ -261,13 +260,13 @@ async def test_settings_need_tenant_module_levels_and_the_current_version(world:
     r = await viewer.send("PUT", "/api/signup/settings", {"enabled": True, "version": s["version"]})
     assert (r.status_code, r.json()["code"]) == (403, "MODULE_FORBIDDEN")
     r = await boss.send(
-        "PUT", "/api/signup/settings", {"plan": {"apps": ["nope"]}, "version": s["version"]}
+        "PUT", "/api/signup/settings", {"plan": {"blocked_apps": ["nope"]}, "version": s["version"]}
     )
-    assert r.status_code == 422 and r.json()["details"]["field"] == "apps", r.text
+    assert r.status_code == 422 and r.json()["details"]["field"] == "blocked_apps", r.text
     r = await boss.send(
         "PUT",
         "/api/signup/settings",
-        {"plan": {"apps": [], "quotas": {"beta": {"x": 1}}}, "version": s["version"]},
+        {"plan": {"quotas": {"beta": {"x": 1}}}, "version": s["version"]},
     )
     assert r.status_code == 422 and r.json()["details"]["field"] == "quotas", r.text
     ok = await boss.send(
@@ -285,6 +284,36 @@ async def test_settings_need_tenant_module_levels_and_the_current_version(world:
             )
         )
     assert actions == ["signup.settings"]
+
+
+async def test_signup_can_leave_out_some_apps(world: World) -> None:
+    boss = await admin_console(world.ops)
+    made = await boss.post(
+        "/api/systems/usercenter/proxy/apps", {"name": "代码仓库", "code": "coderepo"}
+    )
+    assert made.status_code == 201, made.text
+    settings = await _open_signup(boss, plan={"apps": ["atlas"]})
+    assert settings["plan"]["blocked_apps"] == [] and "apps" not in settings["plan"]
+
+    async def signed_up(ip: str, code: str) -> dict[str, bool]:
+        async with _public(world, ip) as c:
+            r = await c.post("/api/v1/signup", json=_form(code))
+            assert r.status_code == 201, r.text
+        tenants = (await boss.get("/api/tenants")).json()["data"]
+        tid = next(t["id"] for t in tenants if t["code"] == code)
+        apps = (await boss.get(f"/api/systems/usercenter/proxy/tenants/{tid}/apps")).json()
+        return {a["app"]["code"]: a["enabled"] for a in apps}
+
+    got = await signed_up("203.0.113.8", "xinghe")
+    assert got["atlas"] and got["coderepo"]
+    r = await boss.send(
+        "PUT",
+        "/api/signup/settings",
+        {"plan": {"blocked_apps": ["coderepo"]}, "version": settings["version"]},
+    )
+    assert r.status_code == 200 and r.json()["plan"]["blocked_apps"] == ["coderepo"], r.text
+    got = await signed_up("203.0.113.9", "lanhai")
+    assert got["atlas"] and not got["coderepo"]
 
 
 def test_old_skill_switches_in_a_plan_become_atlas_skills() -> None:

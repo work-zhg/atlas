@@ -70,7 +70,7 @@ class OpenRequest:
     admin: dict[str, Any]
     max_users: int | None = None
     expires_at: datetime | None = None
-    apps: list[str] = field(default_factory=list)
+    blocked_apps: list[str] = field(default_factory=list)
     params: dict[str, dict[str, Any]] = field(default_factory=dict)
     quotas: dict[str, Quota] = field(default_factory=dict)
     setup: Selection = field(default_factory=dict)
@@ -308,7 +308,6 @@ class StepRunner:
         params = op.params or {}
         if params.get("basics"):
             return dict(params["basics"])
-        apps = (params.get("create") or {}).get("apps") or []
         first = next(
             (
                 s
@@ -319,13 +318,9 @@ class StepRunner:
         )
         if first is not None and (first.result or {}).get("admin_uuid"):
             r = first.result or {}
-            return {
-                "admin_uuid": r["admin_uuid"],
-                "admin_account": r.get("admin_account"),
-                "apps": apps,
-            }
+            return {"admin_uuid": r["admin_uuid"], "admin_account": r.get("admin_account")}
         got = await OpsGateway(self.client).user_center(stamp).tenant(op.tenant_uuid)
-        return {"admin_uuid": got["admin_id"], "apps": apps}
+        return {"admin_uuid": got["admin_id"]}
 
 
 def _admin_result(out: TenantCreated) -> dict[str, Any]:
@@ -475,7 +470,7 @@ class TenantOps:
             "admin": req.admin,
             "max_users": req.max_users,
             "expires_at": req.expires_at.isoformat() if req.expires_at else None,
-            "apps": req.apps,
+            "blocked_apps": req.blocked_apps,
         }
         setup = await SetupCatalog(self.client).check(req.setup, complete=True)
         params = {"create": create, "params": self._create_params(req), "setup": setup}
@@ -558,10 +553,7 @@ class TenantOps:
         selection = {k: v for k, v in selection.items() if any(v.values())}
         if not selection:
             raise Invalid("VALIDATION_FAILED", "至少选一项要补做的初始化", field="setup")
-        params = {
-            "setup": selection,
-            "basics": {"admin_uuid": t["admin_id"], "apps": []},
-        }
+        params = {"setup": selection, "basics": {"admin_uuid": t["admin_id"]}}
         op, steps = await self._start(tenant_uuid, t["code"], "SETUP", by, params, None)
         return operation_view(op, steps)
 
@@ -764,7 +756,7 @@ def _audit_detail(params: dict[str, Any], reason: str | None) -> dict[str, Any] 
                 "admin": (create.get("admin") or {}).get("account"),
                 "max_users": create.get("max_users"),
                 "expires_at": create.get("expires_at"),
-                "apps": create.get("apps"),
+                "blocked_apps": create.get("blocked_apps") or None,
             }
         )
     if params.get("params"):

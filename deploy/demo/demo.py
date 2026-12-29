@@ -124,18 +124,11 @@ class Platform:
             raise RuntimeError(f"企业 {kind} 没有成功：{last}")
 
     def open(self) -> Api:
-        apps = self.api.get(f"{OPS}/systems/usercenter/proxy/apps")
-        wanted = [
-            a["code"]
-            for a in apps
-            if a["status"] == "active" and not a["system_only"] and not a["is_builtin"]
-        ]
         admin = {"account": "admin", "name": CONTENT["admin"], "email": "admin@example.com"}
         body = {
             "code": self.args.code,
             "name": CONTENT["company"],
             "admin": admin,
-            "apps": wanted,
             "quotas": CONTENT["quotas"],
         }
         made = self.api.post(f"{OPS}/tenants", body)

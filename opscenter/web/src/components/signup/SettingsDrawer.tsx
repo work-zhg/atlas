@@ -4,7 +4,7 @@ import { api, NO_WRITE, type Quota, QuotaEditor, quotasBody, quotasForm, TENANT_
 import { ErrorBox, FormDrawer } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
-import { App, Checkbox, Collapse, Form, Input, InputNumber, Select } from "antd";
+import { App, Collapse, Form, Input, InputNumber, Select } from "antd";
 import { useState } from "react";
 
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
@@ -12,7 +12,7 @@ import { useApps, useDefaultQuotas } from "@/lib/hooks";
 import type { SignupSettings } from "@/lib/types";
 
 interface SettingsForm {
-  apps: string[];
+  blocked_apps: string[];
   max_users: number | null;
   valid_days: number | null;
   checks_per_ip_minute: number;
@@ -44,7 +44,7 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
     try {
       await api.put("/signup/settings", {
         enabled: s.enabled,
-        plan: { apps: v.apps ?? [], max_users: v.max_users ?? null, valid_days: v.valid_days ?? null, quotas: quotasBody(custom), setup },
+        plan: { blocked_apps: v.blocked_apps ?? [], max_users: v.max_users ?? null, valid_days: v.valid_days ?? null, quotas: quotasBody(custom), setup },
         limits: { checks_per_ip_minute: v.checks_per_ip_minute, submits_per_ip_hour: v.submits_per_ip_hour, signups_per_day: v.signups_per_day },
         reserved_codes: v.reserved_codes ?? [],
         terms_url: v.terms_url?.trim() || null,
@@ -80,7 +80,7 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
         layout="vertical"
         disabled={!admin}
         initialValues={{
-          apps: s.plan.apps,
+          blocked_apps: s.plan.blocked_apps,
           max_users: s.plan.max_users,
           valid_days: s.plan.valid_days,
           ...s.limits,
@@ -89,12 +89,14 @@ export function SettingsDrawer({ settings: s, onClose }: { settings: SignupSetti
         }}
         onFinish={(v) => void save(v)}
       >
-        <Form.Item name="apps" label="开通应用">
-          {optional.length ? (
-            <Checkbox.Group className="ops-checks" options={optional.map((a) => ({ value: a.code!, label: a.name }))} />
-          ) : (
-            <Select mode="tags" placeholder="输入应用编码" />
-          )}
+        <Form.Item name="blocked_apps" label="停用的应用">
+          <Select
+            mode={optional.length ? "multiple" : "tags"}
+            allowClear
+            optionFilterProp="label"
+            placeholder="不选则全部可用"
+            options={optional.map((a) => ({ value: a.code!, label: a.name }))}
+          />
         </Form.Item>
         <div className="ops-cols-2">
           <Form.Item name="valid_days" label="试用期">

@@ -4,7 +4,7 @@ import { api, CopyAll, OnceBox, type Quota, QuotaEditor, quotasBody } from "@atl
 import { ErrorBox, FormDrawer } from "@atlas/ui";
 import { ApiError } from "@atlas/web-core";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Collapse, Form, Input, InputNumber, Modal } from "antd";
+import { Button, Collapse, Form, Input, InputNumber, Modal, Select } from "antd";
 import { useState } from "react";
 
 import { type SetupSelection, SetupSwitches, useSetupItems } from "@/components/setup";
@@ -19,7 +19,7 @@ interface OpenForm {
   admin_email: string;
   max_users?: number | null;
   expires_on?: string;
-  apps: string[];
+  blocked_apps: string[];
 }
 
 export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpened: (id: string) => void }) {
@@ -44,7 +44,7 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
         admin: { account: v.admin_account, name: v.admin_name, email: v.admin_email },
         max_users: v.max_users || null,
         expires_at: v.expires_on ? new Date(`${v.expires_on}T23:59:59`).toISOString() : null,
-        apps: v.apps ?? [],
+        blocked_apps: v.blocked_apps ?? [],
         quotas: quotasBody(custom),
         setup,
       });
@@ -63,7 +63,7 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
   return (
     <FormDrawer title="开通企业" okText="开通" width={680} busy={busy} onClose={onClose} onSubmit={() => form.submit()}>
       <ErrorBox error={error} />
-      <Form<OpenForm> form={form} layout="vertical" initialValues={{ apps: [] }} onFinish={(v) => void submit(v)}>
+      <Form<OpenForm> form={form} layout="vertical" initialValues={{ blocked_apps: [] }} onFinish={(v) => void submit(v)}>
         <div className="ops-cols-2">
           <Form.Item name="name" label="企业名称" rules={[{ required: true, whitespace: true, message: "请输入企业名称" }]}>
             <Input placeholder="例如：北辰制造" />
@@ -108,8 +108,14 @@ export function OpenTenant({ onClose, onOpened }: { onClose: () => void; onOpene
               children: (
                 <>
                   {apps.optional.length > 0 && (
-                    <Form.Item name="apps" label="应用">
-                      <Checkbox.Group options={apps.optional.map((a) => ({ value: a.code!, label: a.name }))} />
+                    <Form.Item name="blocked_apps" label="停用的应用">
+                      <Select
+                        mode="multiple"
+                        allowClear
+                        optionFilterProp="label"
+                        placeholder="不选则全部可用"
+                        options={apps.optional.map((a) => ({ value: a.code!, label: a.name }))}
+                      />
                     </Form.Item>
                   )}
                   <Form.Item label="配额">

@@ -1300,7 +1300,7 @@ export interface components {
             admin: components["schemas"]["AdminIn"];
             max_users?: number | null;
             expires_at?: string | null;
-            apps?: string[];
+            blocked_apps?: string[];
             params?: {
                 [key: string]: {
                     [key: string]: unknown;
@@ -1410,7 +1410,7 @@ export interface components {
             signups_per_day: number;
         };
         SignupPlanOut: {
-            apps: string[];
+            blocked_apps: string[];
             max_users: number | null;
             valid_days: number | null;
             quotas: {

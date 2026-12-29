@@ -84,7 +84,6 @@ class AppBrief(TypedDict):
 class TenantAppInfo(TypedDict):
     app: AppBrief
     enabled: bool
-    enabled_at: str | None
 
 
 class UserCenterOpsApi:

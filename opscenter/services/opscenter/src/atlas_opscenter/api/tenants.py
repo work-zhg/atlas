@@ -34,7 +34,7 @@ class OpenIn(BaseModel):
     admin: AdminIn
     max_users: int | None = Field(default=None, ge=1)
     expires_at: datetime | None = None
-    apps: list[str] = []
+    blocked_apps: list[str] = []
     params: dict[str, dict[str, Any]] = {}
     quotas: dict[str, Quota] = {}
     setup: dict[str, dict[str, bool]] = {}
@@ -89,7 +89,7 @@ async def open_tenant(
         admin=body.admin.model_dump(),
         max_users=body.max_users,
         expires_at=body.expires_at,
-        apps=body.apps,
+        blocked_apps=body.blocked_apps,
         params=body.params,
         quotas=body.quotas,
         setup=parse_selection(body.setup),
