@@ -11,12 +11,19 @@ from .model import Health, Instance
 
 __all__ = ["InstanceRepository"]
 
+_CONNECTED = Instance.provided.is_(False)
+
 
 class InstanceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
     async def get(self, instance_uuid: UUID) -> Instance | None:
+        return await self.session.scalar(
+            select(Instance).where(Instance.instance_uuid == instance_uuid, _CONNECTED)
+        )
+
+    async def reachable(self, instance_uuid: UUID) -> Instance | None:
         return await self.session.scalar(
             select(Instance).where(Instance.instance_uuid == instance_uuid)
         )
@@ -25,15 +32,22 @@ class InstanceRepository:
         if not instance_uuids:
             return {}
         rows = await self.session.scalars(
-            select(Instance).where(Instance.instance_uuid.in_(instance_uuids))
+            select(Instance).where(Instance.instance_uuid.in_(instance_uuids), _CONNECTED)
         )
         return {i.instance_uuid: i for i in rows}
 
     async def list(self) -> list[Instance]:
-        return list(await self.session.scalars(select(Instance).order_by(Instance.id)))
+        return list(
+            await self.session.scalars(select(Instance).where(_CONNECTED).order_by(Instance.id))
+        )
 
     async def by_url(self, base_url: str) -> Instance | None:
-        return await self.session.scalar(select(Instance).where(Instance.base_url == base_url))
+        return await self.session.scalar(
+            select(Instance).where(Instance.base_url == base_url, _CONNECTED)
+        )
+
+    async def provided(self) -> Instance | None:
+        return await self.session.scalar(select(Instance).where(Instance.provided.is_(True)))
 
     def add(self, instance: Instance) -> None:
         self.session.add(instance)

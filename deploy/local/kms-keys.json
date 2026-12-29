@@ -50,6 +50,11 @@
     "callers": {"coderepo": ["encrypt", "decrypt", "rewrap"]}
   },
   {
+    "code": "coderepo.account-token",
+    "purpose": "代码仓库：平台给每个用户、数字员工的 Git 账号分配的访问令牌",
+    "callers": {"coderepo": ["encrypt", "decrypt", "rewrap"]}
+  },
+  {
     "code": "report.connection-password",
     "purpose": "报表平台：企业添加的分析库的登录密码",
     "callers": {"report": ["encrypt", "decrypt", "rewrap"]}

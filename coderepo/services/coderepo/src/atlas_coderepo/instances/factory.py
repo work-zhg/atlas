@@ -9,8 +9,17 @@ import httpx
 from atlas_kmsclient import KmsClient, KmsError, KmsErrorKind
 from atlas_netguard import AddressGuard, pin
 
-from ..errors import InstanceFailed, Invalid, Unavailable
-from .adapters import GiteaHost, GitHubHost, GitHubTokenCache, GitLabHost
+from ..errors import InstanceFailed, Invalid, NotSupported, Unavailable
+from .adapters import (
+    GiteaFiles,
+    GiteaHost,
+    GitHubHost,
+    GitHubTokenCache,
+    GitLabHost,
+    HealthReport,
+    PlatformGitea,
+)
+from .files import FileHost
 from .host import CodeHost
 from .kinds import HostKind
 from .model import Health, Instance
@@ -36,17 +45,18 @@ class HostFactory:
         self._http = httpx.AsyncClient(
             timeout=timeout, transport=transport or pin(httpx.AsyncHTTPTransport(), guard)
         )
+        self._platform_http = httpx.AsyncClient(timeout=timeout, transport=transport)
         self._max_pages = max_pages
         self._tokens = GitHubTokenCache()
         self.health_sink: HealthSink | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
+        await self._platform_http.aclose()
 
-    async def build(self, instance: Instance) -> CodeHost:
+    async def _secret(self, instance: Instance) -> str:
         try:
-            credential = instance.credential
-            secret = (await self._kms.decrypt(credential.secret_kms)).get_secret_value()
+            return (await self._kms.decrypt(instance.credential_kms)).get_secret_value()
         except KmsError as exc:
             if exc.kind is KmsErrorKind.UNAVAILABLE:
                 raise Unavailable("KMS_UNAVAILABLE", "密钥管理服务暂时连不上，请稍后重试") from exc
@@ -54,15 +64,44 @@ class HostFactory:
             raise InstanceFailed(
                 "KMS_REJECTED", "解不开这个实例的凭据，请实例管理员重新填一次令牌"
             ) from exc
+
+    def _reporter(self, instance: Instance) -> HealthReport | None:
         sink = self.health_sink
+        return partial(sink, instance.instance_uuid) if sink else None
+
+    async def build(self, instance: Instance) -> CodeHost:
         return self.build_raw(
             instance.host_kind,
             instance.base_url,
-            secret,
-            github_app_id=credential.github_app_id,
-            github_installation_id=credential.github_installation_id,
+            await self._secret(instance),
+            github_app_id=instance.github_app_id,
+            github_installation_id=instance.github_installation_id,
             health=instance.health_state,
-            on_health=partial(sink, instance.instance_uuid) if sink else None,
+            on_health=self._reporter(instance),
+        )
+
+    async def platform(self, instance: Instance) -> PlatformGitea:
+        return PlatformGitea(
+            self._platform_http,
+            base_url=instance.base_url,
+            token=await self._secret(instance),
+            health=instance.health_state,
+            on_health=self._reporter(instance),
+            max_pages=self._max_pages,
+        )
+
+    async def files(self, instance: Instance) -> FileHost:
+        if instance.provided:
+            return await self.platform(instance)
+        if instance.host_kind is not HostKind.GITEA:
+            raise NotSupported(f"还不能读写 {instance.host_kind.label} 上的文件")
+        return GiteaFiles(
+            self._http,
+            base_url=instance.base_url,
+            token=await self._secret(instance),
+            health=instance.health_state,
+            on_health=self._reporter(instance),
+            max_pages=self._max_pages,
         )
 
     def build_raw(

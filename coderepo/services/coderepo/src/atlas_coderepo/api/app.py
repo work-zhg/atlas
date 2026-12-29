@@ -15,7 +15,7 @@ from ..errors import CATALOG
 from ..params import coderepo_config
 from ..settings import CodeRepoSettings, get_settings
 from ..wiring import CodeRepo
-from . import admin, internal
+from . import admin, internal, repos
 from .ops import mount_ops
 
 __all__ = ["create_app"]
@@ -60,6 +60,7 @@ def create_app(
 
     app.include_router(admin.router)
     app.include_router(internal.router)
+    app.include_router(repos.router)
     mount_ops(app)
     install(app, catalog=CATALOG)
     app.add_middleware(TenantIsolation)

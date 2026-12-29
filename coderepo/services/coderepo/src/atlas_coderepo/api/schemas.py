@@ -25,6 +25,7 @@ from ..instances import (
     ProjectKind,
 )
 from ..keys import RemoteKey
+from ..platform import Outcome
 
 
 class RoleOut(BaseModel):
@@ -481,3 +482,30 @@ class InternalKeyOut(BaseModel):
     remote_key_id: str
     title: str
     fingerprint: str | None
+
+
+class GitSubjectIn(BaseModel):
+    uid: UUID
+    account: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=100)
+    active: bool
+
+
+class GitAccountsIn(BaseModel):
+    tenant_code: str = Field(min_length=1, max_length=32)
+    tenant_name: str = Field(min_length=1, max_length=100)
+    subjects: list[GitSubjectIn] = Field(min_length=1, max_length=50)
+
+
+class GitAccountOut(BaseModel):
+    uid: UUID
+    outcome: Outcome
+    reason: str | None
+
+
+class GitTokenOut(BaseModel):
+    instance_id: UUID
+    base_url: str
+    path_prefix: str
+    username: str
+    token: str = Field(repr=False)

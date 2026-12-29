@@ -285,7 +285,7 @@
       "kind": "class",
       "name": "GiteaHost",
       "stereotype": "适配器",
-      "responsibility": "Gitea API、管理员令牌：建用户、给用户加公钥（管理员接口）、仓库协作者；没有到期。",
+      "responsibility": "Gitea API、管理员令牌：建用户、给用户加公钥（管理员接口）、仓库协作者；没有到期。平台 Git 服务用它的子类 PlatformGitea，多出组织、团队、令牌几样，见 code-platform.html。",
       "at": [
         2.0,
         4.1
@@ -311,6 +311,10 @@
         [
           "+",
           "build(instance) -> CodeHost"
+        ],
+        [
+          "+",
+          "platform(instance) -> PlatformGitea"
         ]
       ]
     },
@@ -319,7 +323,7 @@
       "kind": "class",
       "name": "InstanceRepository",
       "stereotype": "仓储",
-      "responsibility": "读写表 cr_instance；保存时比对行版本号。",
+      "responsibility": "读写表 cr_instance；保存时比对行版本号。查询都只看企业自己接入的，平台提供的那条只能用 provided() 取。",
       "at": [
         2.3,
         -1.4
@@ -328,6 +332,10 @@
         [
           "+",
           "get(instance_uuid) · many(uuids) · list() · add(i) · save(i) · delete(i)"
+        ],
+        [
+          "+",
+          "provided() -> Instance?"
         ]
       ]
     },
@@ -644,6 +652,24 @@
           "description": "接入的人"
         },
         {
+          "name": "provided",
+          "type": "boolean",
+          "default": "false",
+          "description": "平台提供的（平台 Git 服务），一家企业最多一条；管理页面和 Agent 平台的实例列表里都不出现，见 code-platform.html"
+        },
+        {
+          "name": "org",
+          "type": "text",
+          "nullable": true,
+          "description": "本企业在平台 Git 服务上的组织，如 xinghe；只有平台提供的有"
+        },
+        {
+          "name": "everyone_team",
+          "type": "text",
+          "nullable": true,
+          "description": "组织里「全体成员」团队的 id；只有平台提供的有"
+        },
+        {
           "name": "created_at",
           "type": "timestamptz",
           "default": "now()"
@@ -663,7 +689,15 @@
             "base_url"
           ],
           "unique": true,
-          "description": "同一租户里一个地址只接一次"
+          "description": "部分唯一：企业自己接入的，同一租户里一个地址只接一次"
+        },
+        {
+          "name": "uk_cr_instance_provided",
+          "columns": [
+            "tenant_uuid"
+          ],
+          "unique": true,
+          "description": "部分唯一：平台提供的，一家企业最多一条"
         }
       ]
     }

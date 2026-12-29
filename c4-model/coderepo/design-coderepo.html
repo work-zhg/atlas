@@ -64,7 +64,7 @@
   
   <h1>代码仓库（coderepo）设计：先选实例，统一管账号、公钥和项目角色，以实例为准</h1>
   <p class="lead">一句话：<b>新建一个独立应用 coderepo，把公司里几台代码托管服务（自建 GitLab、Gitea，GitHub 组织）上的「谁有账号、账号是谁的、他有哪些 SSH 公钥、在哪些项目上是什么角色」放在一处管。人和数字员工都以用户中心的 uid 为主体。库里只存两样实例给不了的东西：接入了哪些实例、实例账号是平台上的谁；项目、成员角色、公钥每次从实例现取，改动直接写到实例。只管公钥，不碰私钥。</b></p>
-  <p>这份设计回答七个问题：为什么一切按实例分；库里存什么、其余怎么取；实例上的账号怎么对上平台成员；谁能管一个项目的成员；公钥从哪来、谁记着它；数字员工的账号怎么建；现取的代价是什么、哪些页面这一期不做。Agent 平台这边怎么用（凭据管理里的代码仓库账号、SSH 公钥登记）见原型。</p>
+  <p>这份设计回答九个问题：为什么一切按实例分；库里存什么、其余怎么取；实例上的账号怎么对上平台成员；谁能管一个项目的成员；公钥从哪来、谁记着它；数字员工的账号怎么建；现取的代价是什么、哪些页面这一期不做；平台自己提供的 Gitea 怎么给每个用户开通账号和令牌；别的系统怎么把内容存在仓库里。Agent 平台这边怎么用（凭据管理里的代码仓库账号、SSH 公钥登记）见原型。</p>
 
   <h2>先认识几个词</h2>
   <table>
@@ -150,7 +150,7 @@
   </table>
 
   <h2>原理 2　库里只存两样东西，其余每次现取</h2>
-  <p>项目、群组、成员角色、公钥、实例上有哪些账号，实例自己都有，而且有人会直接在 GitLab 上改。本系统要是存一份，就得定时同步、会过时、还要处理两边不一致。所以只存实例给不了的两样：接入了哪些实例（地址、加密后的令牌、新账号规则），以及每个实例账号是平台上的谁。打开页面时从实例现取，再用库里的对应关系把「101 号用户」翻译成「周景行」；改动直接写到实例。不同步，也不缓存。</p>
+  <p>项目、群组、成员角色、公钥、实例上有哪些账号，实例自己都有，而且有人会直接在 GitLab 上改。本系统要是存一份，就得定时同步、会过时、还要处理两边不一致。所以只存实例给不了的两样：接入了哪些实例（地址、加密后的令牌、新账号规则），以及每个实例账号是平台上的谁。打开页面时从实例现取，再用库里的对应关系把「101 号用户」翻译成「周景行」；改动直接写到实例。不同步，也不缓存。平台自己提供的那台 Gitea 也是这两样，只是账号由平台开通，所以对应那一行上多存一份分配给它的访问令牌（KMS 密文，原理 8）。</p>
   <svg viewBox="0 0 1100 400" width="1100">
 <rect class="band-b" x="20" y="30" width="330" height="340" rx="10"/>
 <text class="t-name" x="185" y="58">代码仓库库（atlas_coderepo）</text>
@@ -390,6 +390,14 @@
 </svg>
   <p class="muted" style="color:#888;font-size:13px">图 7　按公司 GitLab 342 个项目估算。橙色两行要逐个项目调接口，这一期不做。</p>
 
+  <h2>原理 8　平台提供的 Gitea：用户一建好就有账号和令牌</h2>
+  <p>前面说的都是企业自己接入的实例。平台另外给每家企业准备了一台 Git 服务：共用一台 Gitea，一家企业一个组织。用户中心新建人或数字员工以后，在后台调本服务，本服务在 Gitea 上建账号、加进团队「everyone」、分配一份访问令牌；令牌用 KMS 加密，存在账号对应那一行上。智能体每轮开始时，Agent 平台按身份来取：个人助手用使用者本人的，数字员工用它自己的。令牌交给沙箱的出口，只加在这家企业的仓库地址上，沙箱里看不到。</p>
+  <p>停用用户就停用 Gitea 上的账号，它的令牌和 SSH 公钥一起失效；重新启用以后原来的令牌接着用。Gitea 连不上时用户照常建好，用户中心隔一会儿再送来。这台 Gitea 不出现在管理页面的实例列表里，管理员令牌由部署时放进 Secret，不在页面上填。</p>
+
+  <h2>原理 9　别的系统把内容存在仓库里：用自己的编号，不碰仓库编号</h2>
+  <p>Wiki 的每个项目是一个 Git 仓库，但它不想管背后是哪一家 Git。它用自己的项目编号来建仓库，本服务在平台的 Gitea 上建好，记一行「哪个系统、什么编号、对应哪个仓库」；之后读目录、读文件、提交、设成员，都只说这个编号。平台的 Gitea 几家企业共用，管理员令牌看得到所有组织的仓库，所以仓库在 Gitea 上的编号从不接受外面传进来的，只在当前企业、当前系统登记过的里面找。</p>
+  <p>提交一组改动时，每个文件都附着操作的人看到的内容编号，和最新的对不上就拒绝，不会把别人刚改的盖掉。这一组接口不出现「Wiki」，别的系统以后也能用。现在只实现了 Gitea。</p>
+
   <h2>设计决策</h2>
   <table>
     <thead><tr><th style="width: 30%">决策</th><th>理由</th><th style="width: 16%">详见</th></tr></thead>
@@ -405,6 +413,8 @@
       <tr><td>只管公钥，公钥也不存；谁登记谁记公钥 id</td><td>私钥在用户电脑或 Agent 平台（KMS 加密）；公钥在实例上，列表现取；Agent 平台删凭据时带着 id 来删（原理 5）。</td><td><a href="code-keys.html" target="_blank" rel="noopener">公钥</a></td></tr>
       <tr><td>数字员工的账号建成外部用户；归属由 coderepo 向用户中心核对</td><td>外部用户只看得到被授权的项目；不靠 Agent 平台担保，它写错了操作人也替不了别人的数字员工建账号（原理 6）。</td><td><a href="dynamic/dynamic-agent-account.html" target="_blank" rel="noopener">建数字员工账号</a></td></tr>
       <tr><td>实例凭据只以 KMS 密文存；GitLab 令牌带 api 和 sudo；GitHub 用组织安装的 App</td><td>令牌权限极大，库被拖走也解不开；sudo 用来按某人身份筛出他能管的项目；App 令牌不挂在某个人身上。</td><td><a href="code-instances.html" target="_blank" rel="noopener">实例</a></td></tr>
+      <tr><td>平台 Gitea 的账号由用户中心触发，令牌存在本服务</td><td>账号和令牌是一起建的，也一起停；放在一处，停用时不会漏掉。用的人只有 Agent 平台，按身份来取，不经过页面（原理 8）。</td><td><a href="code-platform.html" target="_blank" rel="noopener">平台 Git 服务</a></td></tr>
+      <tr><td>别的系统用自己的编号指仓库，登记过才能用</td><td>共用的 Gitea 上，令牌看得到所有企业的仓库，编号传错一位就读到别家的（原理 9）。</td><td><a href="code-repos.html" target="_blank" rel="noopener">仓库文件</a></td></tr>
     </tbody>
   </table>
 
@@ -414,8 +424,8 @@
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="system-context.html" target="_blank" rel="noopener">coderepo · 系统上下文</a></td><td>实例管理员、项目维护者；代码托管实例、Agent 平台、用户中心、KMS、运营中心。</td></tr>
-      <tr><td><a href="container.html" target="_blank" rel="noopener">coderepo · 容器</a></td><td>coderepo-ui、代码仓库服务（两个副本，无定时任务、无缓存）、独立库 atlas_coderepo（只有实例和账号对应）。</td></tr>
-      <tr><td><a href="component-server.html" target="_blank" rel="noopener">代码仓库服务 · 组件</a></td><td>三个接口；五个领域：身份与权限、实例、账号、公钥、项目权限。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">coderepo · 容器</a></td><td>coderepo-ui、代码仓库服务（两个副本，无定时任务、无缓存）、独立库 atlas_coderepo（只有实例、账号对应和仓库登记）。</td></tr>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">代码仓库服务 · 组件</a></td><td>三个接口；七个领域：身份与权限、实例、账号、公钥、项目权限、平台 Git 服务、仓库文件。</td></tr>
     </tbody>
   </table>
   <h3>时序图</h3>
@@ -426,18 +436,21 @@
       <tr><td><a href="dynamic/dynamic-members.html" target="_blank" rel="noopener">打开一个项目的成员页</a></td><td>原理 2、4：项目和有效成员从 GitLab 现取，标来源（直接、继承、共享），用账号对应翻译成平台成员，对不上的单列。</td></tr>
       <tr><td><a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">维护者把没有账号的人加进项目</a></td><td>原理 4：按 GitLab 算好的有效角色判能不能管；陈晨没账号当场建、写一条对应；成员直接写 GitLab。</td></tr>
       <tr><td><a href="dynamic/dynamic-agent-account.html" target="_blank" rel="noopener">为数字员工建账号并登记公钥</a></td><td>原理 5、6：coderepo 核对所有者，建外部用户、写对应，公钥加到 GitLab，把公钥 id 交回 Agent 平台。</td></tr>
+      <tr><td><a href="../wiki/dynamic/dynamic-git-account.html" target="_blank" rel="noopener">新建用户时开通 Git 账号和令牌</a></td><td>原理 8：用户中心对比出要开通的人，本服务在平台 Gitea 上建账号、分配令牌；Agent 平台每轮按身份取。</td></tr>
     </tbody>
   </table>
   <h3>类图</h3>
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>五个领域和依赖方向；库里只有两张表；对各托管平台的适配器是唯一的扩展点。</td></tr>
+      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>七个领域和依赖方向；库里只有三张表；对各托管平台的适配器是唯一的扩展点。</td></tr>
       <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>原理 4：AccessControl、SubjectGuard、Level、MemberDirectory；不建表。</td></tr>
       <tr><td><a href="code-instances.html" target="_blank" rel="noopener">实例</a></td><td>原理 1：Instance、HostKind 能力表、AccountRule、HostCredential、CodeHost 与三个适配器；表 cr_instance。</td></tr>
       <tr><td><a href="code-accounts.html" target="_blank" rel="noopener">账号</a></td><td>原理 3：Account（对应）、LinkState、EmailMatcher（现算）、AccountNaming、AccountProvisioner；表 cr_account。</td></tr>
       <tr><td><a href="code-keys.html" target="_blank" rel="noopener">公钥</a></td><td>原理 5：KeyService、OpenSshPublicKey、RemoteKey、KeyPolicy；不建表。</td></tr>
       <tr><td><a href="code-grants.html" target="_blank" rel="noopener">项目权限</a></td><td>原理 4、7：ProjectRef、MemberView、MemberSource、SourceResolver、ManagePolicy、RoleSet；不建表。</td></tr>
+      <tr><td><a href="code-platform.html" target="_blank" rel="noopener">平台 Git 服务</a></td><td>原理 8：PlatformAccounts、PlatformGitea；开通、停用、恢复账号，分配令牌，按身份取令牌；不另外建表。</td></tr>
+      <tr><td><a href="code-repos.html" target="_blank" rel="noopener">仓库文件</a></td><td>原理 9：Repos、FileHost；登记、读目录和文件、历史、提交、成员；表 cr_repo。</td></tr>
     </tbody>
   </table>
   <h3>原型</h3>

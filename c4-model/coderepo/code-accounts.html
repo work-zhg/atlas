@@ -135,6 +135,10 @@
         [
           "+",
           "linked_by · linked_at"
+        ],
+        [
+          "-",
+          "token_kms? · token_at? · suspended（平台 Git 服务的账号）"
         ]
       ],
       "methods": [
@@ -263,6 +267,10 @@
         [
           "+",
           "of_instance(instance_uuid) · of_subject(subject_uid)"
+        ],
+        [
+          "+",
+          "tokens_of(subject_uid) -> 有令牌、没停用的"
         ],
         [
           "+",
@@ -512,6 +520,24 @@
           "name": "linked_at",
           "type": "timestamptz",
           "nullable": true
+        },
+        {
+          "name": "token_kms",
+          "type": "text",
+          "nullable": true,
+          "description": "平台给这个账号分配的访问令牌，KMS 密文；只有平台 Git 服务上的账号有，见 code-platform.html"
+        },
+        {
+          "name": "token_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "description": "令牌是什么时候分配的"
+        },
+        {
+          "name": "suspended",
+          "type": "boolean",
+          "default": "false",
+          "description": "用户停用了，账号在 Gitea 上也停了；重新启用时恢复"
         },
         {
           "name": "created_at",

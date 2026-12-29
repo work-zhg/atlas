@@ -1,11 +1,11 @@
 [project]
 name = "atlas-coderepo"
 version = "0.1.0"
-description = "代码仓库（coderepo）—— 把几台代码托管实例上的账号、SSH 公钥、项目角色放在一处管；库里只存实例和账号对应，其余每次现取。"
+description = "代码仓库（coderepo）—— 把几台代码托管实例上的账号、SSH 公钥、项目角色放在一处管；库里只存实例、账号对应和给账号分配的令牌，其余每次现取。"
 requires-python = ">=3.13"
 
 # ★ 独立应用（c4-model/coderepo/design-coderepo.html）：人和数字员工都以用户中心 uid 为主体；Agent 平台只经
-#   内部接口调它（为数字员工建账号、登记公钥）。与 atlas 其它服务包互不 import（根 pyproject 的 import-linter 守着）。
+#   内部接口调它（为数字员工建账号、登记公钥、按身份取令牌），用户中心经内部接口让它开通 Git 账号。与 atlas 其它服务包互不 import（根 pyproject 的 import-linter 守着）。
 # ★ 不依赖 Redis、没有定时任务、不缓存实例数据：项目、成员、公钥每次从实例现取现写。
 dependencies = [
   "fastapi>=0.115",

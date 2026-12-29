@@ -8,7 +8,7 @@ from uuid import UUID
 from atlas_base import uuid7
 from atlas_servicekit import UTCDateTime, UUIDType
 from atlas_tenancy import TenantOwned
-from sqlalchemy import BigInteger, CheckConstraint, Integer, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db.base import Base, Timestamps, pk
@@ -64,9 +64,26 @@ class Instance(TenantOwned, Timestamps, Base):
     health_since: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    provided: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    org: Mapped[str | None] = mapped_column(Text, nullable=True)
+    everyone_team: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("tenant_uuid", "base_url", name="uk_cr_instance_url"),
+        Index(
+            "uk_cr_instance_url",
+            "tenant_uuid",
+            "base_url",
+            unique=True,
+            postgresql_where=text("NOT provided"),
+        ),
+        Index(
+            "uk_cr_instance_provided",
+            "tenant_uuid",
+            unique=True,
+            postgresql_where=text("provided"),
+        ),
         CheckConstraint("kind IN ('gitlab','github','gitea')", name="kind_enum"),
         CheckConstraint("health IN ('ok','unauthorized','unreachable')", name="health_enum"),
         CheckConstraint(

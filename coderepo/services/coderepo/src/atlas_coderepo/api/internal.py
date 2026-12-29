@@ -9,8 +9,12 @@ from ..access import Basis, Level
 from ..accounts import LinkState
 from ..errors import CodeRepoError, Forbidden
 from ..instances import Capability, Instance
-from .deps import CodeRepoDep, InternalActorDep, SessionDep
+from ..platform import Subject, Tenant
+from .deps import AgentPlatformDep, CodeRepoDep, InternalActorDep, SessionDep, UserCenterDep
 from .schemas import (
+    GitAccountOut,
+    GitAccountsIn,
+    GitTokenOut,
     InternalAccountOut,
     InternalAddKeyIn,
     InternalCreateAccountIn,
@@ -150,3 +154,39 @@ async def remove_key(
     inst = await keys.registry.get(instance_id)
     await keys.remove(inst, uid, remote_key_id)
     return Response(status_code=204)
+
+
+@router.post("/git-accounts/sync", response_model=list[GitAccountOut])
+async def sync_git_accounts(
+    body: GitAccountsIn, tenant: UserCenterDep, cr: CodeRepoDep, session: SessionDep
+) -> list[GitAccountOut]:
+    """用户中心新建、停用、重新启用用户以后调：在平台 Gitea 上开通、停用、恢复账号。
+
+    可以重复调。一个用户没成不影响别的，各自的结果在返回里。
+    """
+    results = await cr.platform(session).sync(
+        Tenant(body.tenant_code, body.tenant_name),
+        [Subject(str(s.uid), s.account, s.name, s.active) for s in body.subjects],
+    )
+    return [GitAccountOut(uid=UUID(r.uid), outcome=r.outcome, reason=r.reason) for r in results]
+
+
+@router.get("/subjects/{uid}/git-tokens", response_model=list[GitTokenOut])
+async def git_tokens(
+    uid: UUID, tenant: AgentPlatformDep, cr: CodeRepoDep, session: SessionDep, response: Response
+) -> list[GitTokenOut]:
+    """智能体每轮开始时，Agent 平台按身份（使用者本人或数字员工）取平台分配的令牌。
+
+    只在 path_prefix 开头的地址上使用。还没开通、已停用时返回空列表。
+    """
+    response.headers["Cache-Control"] = "no-store"
+    return [
+        GitTokenOut(
+            instance_id=t.instance_uuid,
+            base_url=t.base_url,
+            path_prefix=t.path_prefix,
+            username=t.username,
+            token=t.token.get_secret_value(),
+        )
+        for t in await cr.platform(session).tokens_of(str(uid))
+    ]

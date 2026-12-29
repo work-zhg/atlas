@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：代码仓库（coderepo）- 代码仓库服务",
-  "description": "组件按领域拆：身份与权限、实例、账号、公钥、项目权限，前面是三个接口；运维命令（migrate）不画。库 atlas_coderepo 里只有实例和账号对应两张表（图中不画数据库），项目、成员、公钥都由各领域经实例组件现取现写，没有定时任务、不缓存。依赖只往一个方向：入口 → 项目权限、公钥 → 账号 → 实例、身份与权限（领域之间的类级依赖见 code-domains.html）。代码按领域分包：access/、instances/、accounts/、keys/、grants/，api/ 是入口。整体设计见 design-coderepo.html",
+  "description": "组件按领域拆：身份与权限、实例、账号、平台 Git 账号、公钥、项目权限，前面是三个接口；运维命令（migrate）不画。库 atlas_coderepo 里只有实例和账号对应两张表（图中不画数据库），项目、成员、公钥都由各领域经实例组件现取现写，没有定时任务、不缓存。依赖只往一个方向：入口 → 项目权限、公钥、平台 Git 账号 → 账号 → 实例、身份与权限（领域之间的类级依赖见 code-domains.html）。代码按领域分包：access/、instances/、accounts/、platform/、keys/、grants/，api/ 是入口。整体设计见 design-coderepo.html",
   "system": "代码仓库（coderepo）",
   "container": "代码仓库服务",
   "elements": [
@@ -42,7 +42,7 @@
       "kind": "system",
       "name": "Agent 平台",
       "color": "#ed8609",
-      "description": "凭据管理里登记公钥、为数字员工建账号，经内部接口调用；X-Uid 写操作人。",
+      "description": "凭据管理里登记公钥、为数字员工建账号；每轮开始时按智能体的身份取 Git 令牌。都经内部接口。",
       "at": [
         0.0,
         -1.45
@@ -64,7 +64,7 @@
       "kind": "component",
       "name": "内部接口",
       "technology": "FastAPI Router",
-      "description": "/internal/v1：给 Agent 平台为数字员工建账号、查某人的账号，登记、删除公钥。只认调用方 atlas，先判能否替这个主体操作。",
+      "description": "/internal/v1：给 Agent 平台建数字员工账号、查账号、登记公钥、取 Git 令牌；给用户中心开通、停用 Git 账号；给 Wiki 读写仓库。每个接口只认指定的调用方。",
       "at": [
         0.0,
         1.2
@@ -99,8 +99,8 @@
       "technology": "FastAPI 依赖 + httpx",
       "description": "成员目录（人、数字员工及其所有者、邮箱、是否离职）；实例级别取自「代码仓库实例」数据权限；能否替某个主体操作：本人、数字员工的所有者、实例读写。",
       "at": [
-        -1.4,
-        2.5
+        -2.6,
+        2.8
       ]
     },
     {
@@ -122,7 +122,7 @@
       "description": "把公钥加到实例账号上、删掉、列出来；实例返回的公钥 id 交回调用方；误贴私钥拒收。不存。",
       "at": [
         1.5,
-        2.5
+        2.7
       ]
     },
     {
@@ -154,7 +154,7 @@
       "color": "#bf101d",
       "description": "成员目录（人、数字员工及其所有者）、授权快照。",
       "at": [
-        -1.4,
+        -2.6,
         6.3
       ]
     },
@@ -174,10 +174,53 @@
       "kind": "system",
       "name": "密钥管理服务（KMS）",
       "color": "#8411bd",
-      "description": "加密、解密各实例的管理员令牌。",
+      "description": "加密、解密各实例的管理员令牌和分配给账号的令牌。",
       "at": [
         3.4,
         6.3
+      ]
+    },
+    {
+      "id": "platform",
+      "kind": "component",
+      "name": "平台 Git 账号",
+      "technology": "SQLAlchemy 异步 + httpx",
+      "description": "平台 Git 服务上：给企业建组织和「全体成员」团队，给每个用户开通账号、分配令牌，停用、恢复；按身份交出令牌。",
+      "at": [
+        -1.4,
+        4.1
+      ]
+    },
+    {
+      "id": "ucin",
+      "kind": "system",
+      "name": "用户中心（后台任务）",
+      "color": "#bf101d",
+      "description": "新建、停用、重新启用用户以后调内部接口。",
+      "at": [
+        -1.5,
+        -1.45
+      ]
+    },
+    {
+      "id": "wiki",
+      "kind": "system",
+      "name": "Wiki 服务",
+      "description": "用自己的项目编号建仓库、读写文件、设成员。",
+      "at": [
+        -3.0,
+        -1.45
+      ]
+    },
+    {
+      "id": "repos",
+      "kind": "component",
+      "name": "仓库文件",
+      "technology": "SQLAlchemy 异步 + httpx",
+      "description": "别的系统用自己的编号登记的仓库（表 cr_repo）：读目录、文件、历史，提交一组改动，按名单设成员。仓库里的内容不存。",
+      "at": [
+        4.5,
+        3.3
       ]
     }
   ],
@@ -302,6 +345,45 @@
       "to": "kms",
       "description": "加密、解密令牌",
       "technology": "JSON/HTTP"
+    },
+    {
+      "from": "ucin",
+      "to": "internal",
+      "description": "开通、停用、恢复 Git 账号",
+      "technology": "JSON/HTTP（集群内）"
+    },
+    {
+      "from": "internal",
+      "to": "platform",
+      "description": "开通账号、取令牌",
+      "labelAt": 0.5
+    },
+    {
+      "from": "platform",
+      "to": "accounts",
+      "description": "存账号和令牌密文"
+    },
+    {
+      "from": "platform",
+      "to": "instances",
+      "description": "组织、账号、令牌",
+      "labelAt": 0.35
+    },
+    {
+      "from": "wiki",
+      "to": "internal",
+      "description": "建仓库、读写文件、设成员",
+      "technology": "JSON/HTTP（集群内）"
+    },
+    {
+      "from": "internal",
+      "to": "repos",
+      "description": "按编号读写"
+    },
+    {
+      "from": "repos",
+      "to": "instances",
+      "description": "读写实例上的仓库"
     }
   ]
 }

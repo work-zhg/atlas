@@ -53,6 +53,20 @@ class AccountRepository:
             )
         )
 
+    async def by_remotes(
+        self, instance_uuid: UUID, remote_user_ids: Collection[str]
+    ) -> dict[str, Account]:
+        if not remote_user_ids:
+            return {}
+        rows = await self.session.scalars(
+            select(Account).where(
+                Account.instance_uuid == instance_uuid,
+                Account.remote_user_id.in_(remote_user_ids),
+                Account.state.in_(ACTIVE_STATES),
+            )
+        )
+        return {a.remote_user_id: a for a in rows}
+
     async def linked_remotes(
         self, instance_uuid: UUID, remote_user_ids: Collection[str]
     ) -> set[str]:
@@ -93,6 +107,20 @@ class AccountRepository:
             await self.session.scalars(
                 select(Account)
                 .where(Account.subject_uid == subject_uid, Account.state.in_(ACTIVE_STATES))
+                .order_by(Account.id)
+            )
+        )
+
+    async def tokens_of(self, subject_uid: str) -> list[Account]:
+        return list(
+            await self.session.scalars(
+                select(Account)
+                .where(
+                    Account.subject_uid == subject_uid,
+                    Account.state == LinkState.LINKED.value,
+                    Account.token_kms.is_not(None),
+                    Account.suspended.is_(False),
+                )
                 .order_by(Account.id)
             )
         )

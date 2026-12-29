@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：代码仓库（coderepo）",
-  "description": "coderepo-ui 和管理接口经 API 网关（/coderepo-ui/、/coderepo/v1）；给 Agent 平台的内部接口、给运营中心的运营接口只在集群内。服务两个副本、无状态，没有定时任务，不用 Redis，也不做缓存：库里只存实例和账号对应，其余每次请求都从实例现取。各实例的管理员令牌只以 KMS 密文存库。整体设计见 design-coderepo.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "coderepo-ui 和管理接口经 API 网关（/coderepo-ui/、/coderepo/v1）；给 Agent 平台和用户中心的内部接口、给运营中心的运营接口只在集群内。服务两个副本、无状态，没有定时任务，不用 Redis，也不做缓存：库里只存实例、账号对应和分配给账号的令牌，其余每次请求都从实例现取。各实例的管理员令牌、分配给账号的令牌只以 KMS 密文存库。整体设计见 design-coderepo.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "代码仓库（coderepo）",
   "elements": [
     {
@@ -66,7 +66,7 @@
       "shape": "server",
       "technology": "Python / FastAPI（2 个副本）",
       "name": "代码仓库服务",
-      "description": "管理接口：实例、项目成员、账号、公钥；内部接口：给 Agent 平台为数字员工建账号、查账号、登记和删除公钥；运营接口：租户创建、删除。项目、成员、公钥都现取现写；运维命令做迁移。",
+      "description": "管理接口：实例、项目成员、账号、公钥；内部接口：给 Agent 平台建账号、查账号、登记公钥、按身份取 Git 令牌，给用户中心开通和停用 Git 账号，给 Wiki 建仓库、读写文件、设成员；运营接口：租户创建、删除。项目、成员、公钥都现取现写；运维命令做迁移。",
       "at": [
         0.55,
         1.25
@@ -78,7 +78,7 @@
       "shape": "database",
       "technology": "PostgreSQL（独立库 atlas_coderepo）",
       "name": "代码仓库库",
-      "description": "只有两样：接入的实例（令牌只存 KMS 密文）、实例账号和用户中心 uid 的对应。项目、成员角色、公钥都不存。每行带租户；没有私钥。",
+      "description": "只有三张表：实例（管理员令牌只存 KMS 密文）；实例账号和用户中心 uid 的对应，平台 Git 服务上的账号还带分配的令牌（KMS 密文）；别的系统登记的仓库。项目、文件、成员角色、公钥都不存。每行带租户；没有私钥。",
       "at": [
         0.55,
         2.5
@@ -133,7 +133,7 @@
       "kind": "system",
       "name": "密钥管理服务（KMS）",
       "color": "#8411bd",
-      "description": "替各应用加密、解密要取回原文的机密；本系统用它保管各实例的管理员令牌。",
+      "description": "替各应用加密、解密要取回原文的机密；本系统用它保管各实例的管理员令牌、分配给账号的令牌。",
       "at": [
         2.15,
         2.6
@@ -162,7 +162,7 @@
     {
       "from": "atlas",
       "to": "server",
-      "description": "为数字员工建账号、查账号；登记、删除公钥。X-Uid 写操作人",
+      "description": "为数字员工建账号、查账号；登记、删除公钥；取 Git 令牌。X-Uid 写操作人",
       "technology": "JSON/HTTP（内部接口，集群内）"
     },
     {
@@ -188,14 +188,22 @@
       "from": "server",
       "to": "uc",
       "description": "成员目录、授权快照（缓存 30 秒）",
-      "technology": "JSON/HTTP（开放接口）"
+      "technology": "JSON/HTTP（开放接口）",
+      "labelAt": 0.3
     },
     {
       "from": "server",
       "to": "kms",
-      "description": "加密、解密实例令牌",
+      "description": "加密、解密令牌",
       "technology": "JSON/HTTP（atlas_kmsclient，集群内）",
       "labelAt": 0.55
+    },
+    {
+      "from": "uc",
+      "to": "server",
+      "description": "开通、停用、恢复 Git 账号",
+      "technology": "JSON/HTTP（内部接口，集群内）",
+      "labelAt": 0.2
     }
   ]
 }

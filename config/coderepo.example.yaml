@@ -40,3 +40,6 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_coderepo"
 
 # 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
 # ops_api_key:
+
+# 平台 Gitea 的管理员令牌（部署 Secret）：给每家企业建组织、建账号、分配令牌
+# platform_gitea_token:

@@ -38,6 +38,11 @@ class Account(TenantOwned, Timestamps, Base):
     created_by_platform: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     linked_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     linked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    token_kms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    suspended: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     __table_args__ = (
         Index(

@@ -20,4 +20,14 @@ if ! gitea admin user list --admin | awk 'NR > 1 {print $2}' | grep -qx "$ADMIN"
   fi
   echo "已建管理员 ${ADMIN}（密码在 .env 的 GITEA_ADMIN_PASSWORD）"
 fi
+if ! kubectl -n atlas-system get secret atlas-coderepo-gitea >/dev/null 2>&1; then
+  TOKEN="$(gitea admin user generate-access-token --username "$ADMIN" \
+    --token-name "coderepo-$(date +%Y%m%d%H%M%S)" --scopes all --raw | tail -n 1 | tr -d '\r\n')"
+  [ -n "$TOKEN" ] || { echo "没拿到 Gitea 的管理员令牌" >&2; exit 1; }
+  printf '%s' "$TOKEN" | kubectl -n atlas-system create secret generic atlas-coderepo-gitea --from-file=token=/dev/stdin
+  unset TOKEN
+  echo "已把管理员令牌放进 Secret atlas-coderepo-gitea。还要两步才会给用户开通 Git 账号："
+  echo "  1. 运营中心「系统 → 系统参数」，代码仓库的 platform_gitea.url 填 https://${ATLAS_GITEA_HOST}"
+  echo "  2. kubectl -n atlas-system rollout restart deploy/atlas-coderepo"
+fi
 echo "Gitea → https://${ATLAS_GITEA_HOST}/   SSH → ssh://git@${SSH_DOMAIN}:2222/<用户>/<仓库>.git（集群内网）"

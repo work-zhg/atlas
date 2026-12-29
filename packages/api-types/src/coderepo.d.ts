@@ -1302,6 +1302,540 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/git-accounts/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 用户中心新建、停用、重新启用用户以后调：在平台 Gitea 上开通、停用、恢复账号。
+         *
+         *     可以重复调。一个用户没成不影响别的，各自的结果在返回里。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GitAccountsIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitAccountOut"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/subjects/{uid}/git-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 智能体每轮开始时，Agent 平台按身份（使用者本人或数字员工）取平台分配的令牌。
+         *
+         *     只在 path_prefix 开头的地址上使用。还没开通、已停用时返回空列表。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GitTokenOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 在平台提供的 Git 服务上新建仓库，登记成由调用方管。
+         *
+         *     key 由调用方定，之后都用它指这个仓库。同一个 key 再调一次，返回同一个仓库。
+         *     重名的自动加数字后缀。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateRepoIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RepoOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/heads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 一次问多个仓库默认分支的最新提交。
+         *
+         *     commit 为空、error 也为空，是还没有任何提交；error 是问不到的原因（错误码），不影响别的仓库。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HeadsIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HeadOut"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 仓库的路径和拉取地址。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RepoOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** @description 不再管这个仓库。只删登记，仓库和里面的文件不动。 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 某次提交里的全部文件。用 Git LFS 存的，给真正那一份的内容编号和大小。 */
+        get: {
+            parameters: {
+                query: {
+                    commit: string;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FileOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 某次提交里一个文件的原文，按字节流给。 */
+        get: {
+            parameters: {
+                query: {
+                    commit: string;
+                    path: string;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 两次提交之间变了哪些文件。内容没变、只换了位置的算改名。 */
+        get: {
+            parameters: {
+                query: {
+                    old: string;
+                    new: string;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangeOut"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/commits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 从 start 往前的提交，新的在前，一页 50 条；给了 path 就只要改过这个文件的。
+         *
+         *     翻页时 start 不变，中间有人提交也不会错位。
+         */
+        get: {
+            parameters: {
+                query: {
+                    start: string;
+                    path?: string | null;
+                    page?: number;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HistoryOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * @description 把一组改动提交到默认分支，全部成功或全部不做。
+         *
+         *     expected 是操作的人看到的那一份的内容编号，新文件不填；对不上回 409 FILE_STALE。
+         *     content 不填：有 from_path 是改名，没有是删除。同一个 request_id 再调一次，返回同一次提交。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CommitIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommitDoneOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 仓库现在的直接成员。uid 为空的是对不上平台成员的账号。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RepoMemberOut"][];
+                    };
+                };
+            };
+        };
+        /** @description 按名单设成员的级别，NONE 是移除；没列出来的人不动。各人的结果分开给。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetMembersIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SetMemberOut"][];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description 给不给「全体成员」只读。企业自己接入的代码仓库没有这个团队，回 409 NOT_SUPPORTED。 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ShareIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ops/v1/tenants/{tenant_uuid}": {
         parameters: {
             query?: never;
@@ -1600,6 +2134,10 @@ export interface components {
             username: string;
             created_account: boolean;
         };
+        AuthorIn: {
+            name: string;
+            email: string;
+        };
         BlockResultOut: {
             /** Format: uuid */
             instance_uuid: string;
@@ -1621,9 +2159,38 @@ export interface components {
             supported: boolean;
             reason: string | null;
         };
+        /** @enum {string} */
+        ChangeKind: "added" | "modified" | "renamed" | "deleted";
         ChangeMemberIn: {
             role: string;
             expires_on?: string | null;
+        };
+        ChangeOut: {
+            kind: components["schemas"]["ChangeKind"];
+            path: string;
+            blob_id: string | null;
+            old_path: string | null;
+            old_blob_id: string | null;
+        };
+        CommitDoneOut: {
+            commit: string;
+        };
+        CommitIn: {
+            /** Format: uuid */
+            request_id: string;
+            author: components["schemas"]["AuthorIn"];
+            message: string;
+            writes: components["schemas"]["WriteIn"][];
+        };
+        CommitOut: {
+            commit: string;
+            parents: string[];
+            author_name: string;
+            author_email: string;
+            /** Format: date-time */
+            at: string;
+            message: string;
+            request_id: string | null;
         };
         ConfigOut: {
             key: string;
@@ -1675,6 +2242,11 @@ export interface components {
         CreateAccountIn: {
             username?: string | null;
         };
+        CreateRepoIn: {
+            key: components["schemas"]["Key"];
+            name: string;
+            description?: string;
+        };
         CredentialIn: {
             /** Format: password */
             secret: string;
@@ -1689,12 +2261,56 @@ export interface components {
             subject: components["schemas"]["SubjectOut"];
             account: components["schemas"]["AccountOut"] | null;
         };
+        FileOut: {
+            path: string;
+            blob_id: string;
+            size: number;
+        };
+        FilePath: string;
+        GitAccountOut: {
+            /** Format: uuid */
+            uid: string;
+            outcome: components["schemas"]["Outcome"];
+            reason: string | null;
+        };
+        GitAccountsIn: {
+            tenant_code: string;
+            tenant_name: string;
+            subjects: components["schemas"]["GitSubjectIn"][];
+        };
+        GitSubjectIn: {
+            /** Format: uuid */
+            uid: string;
+            account: string;
+            name: string;
+            active: boolean;
+        };
+        GitTokenOut: {
+            /** Format: uuid */
+            instance_id: string;
+            base_url: string;
+            path_prefix: string;
+            username: string;
+            token: string;
+        };
         GroupRefOut: {
             path: string;
             max_role: string | null;
         };
+        HeadOut: {
+            key: string;
+            commit: string | null;
+            error: string | null;
+        };
+        HeadsIn: {
+            keys: components["schemas"]["Key"][];
+        };
         /** @enum {string} */
         Health: "ok" | "unauthorized" | "unreachable";
+        HistoryOut: {
+            items: components["schemas"]["CommitOut"][];
+            has_more: boolean;
+        };
         HostInfoOut: {
             kind: components["schemas"]["HostKind"];
             version: string;
@@ -1781,6 +2397,7 @@ export interface components {
         InviteIn: {
             username: string;
         };
+        Key: string;
         KeyOut: {
             id: string;
             title: string;
@@ -1815,6 +2432,8 @@ export interface components {
         };
         /** @enum {string} */
         MemberKind: "human" | "digital";
+        /** @enum {string} */
+        MemberOutcome: "done" | "no_account" | "failed";
         MemberRowOut: {
             remote_user_id: string;
             username: string;
@@ -1838,6 +2457,8 @@ export interface components {
             roles: components["schemas"]["RoleOut"][];
             manage_role: string;
         };
+        /** @enum {string} */
+        Outcome: "ready" | "suspended" | "failed";
         PairIn: {
             remote_user_id: string;
             subject_uid: string;
@@ -1883,6 +2504,26 @@ export interface components {
             blocked: boolean;
             external: boolean;
         };
+        RepoMemberOut: {
+            uid: string | null;
+            username: string;
+            level: components["schemas"]["LevelName"];
+            role: string;
+        };
+        RepoOut: {
+            key: string;
+            /** Format: uuid */
+            instance_id: string;
+            kind: components["schemas"]["HostKind"];
+            provided: boolean;
+            path: string;
+            default_branch: string;
+            web_url: string;
+            clone_url: string;
+            ssh_url: string;
+            empty: boolean;
+            archived: boolean;
+        };
         RoleOut: {
             key: string;
             name: string;
@@ -1899,6 +2540,19 @@ export interface components {
             expected_version: number;
             note?: string;
         };
+        SetMemberIn: {
+            /** Format: uuid */
+            uid: string;
+            level: components["schemas"]["LevelName"];
+        };
+        SetMemberOut: {
+            uid: string;
+            outcome: components["schemas"]["MemberOutcome"];
+            reason: string | null;
+        };
+        SetMembersIn: {
+            members: components["schemas"]["SetMemberIn"][];
+        };
         SetupItemOut: {
             code: string;
             name: string;
@@ -1912,6 +2566,9 @@ export interface components {
         };
         /** @enum {string} */
         SetupStatus: "DONE" | "SKIPPED" | "ALREADY";
+        ShareIn: {
+            on: boolean;
+        };
         /** @description 平台成员。 */
         SubjectOut: {
             uid: string;
@@ -1946,6 +2603,12 @@ export interface components {
             items: components["schemas"]["RemoteUserOut"][];
             next_cursor: number | null;
         };
+        WriteIn: {
+            path: components["schemas"]["FilePath"];
+            content?: string | null;
+            expected?: string | null;
+            from_path?: components["schemas"]["FilePath"] | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1957,21 +2620,37 @@ export type AccountOut = components['schemas']['AccountOut'];
 export type AddKeyIn = components['schemas']['AddKeyIn'];
 export type AddMembersIn = components['schemas']['AddMembersIn'];
 export type AddResultOut = components['schemas']['AddResultOut'];
+export type AuthorIn = components['schemas']['AuthorIn'];
 export type BlockResultOut = components['schemas']['BlockResultOut'];
 export type CandidateOut = components['schemas']['CandidateOut'];
 export type Capability = components['schemas']['Capability'];
 export type CapabilityOut = components['schemas']['CapabilityOut'];
+export type ChangeKind = components['schemas']['ChangeKind'];
 export type ChangeMemberIn = components['schemas']['ChangeMemberIn'];
+export type ChangeOut = components['schemas']['ChangeOut'];
+export type CommitDoneOut = components['schemas']['CommitDoneOut'];
+export type CommitIn = components['schemas']['CommitIn'];
+export type CommitOut = components['schemas']['CommitOut'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type ConfirmIn = components['schemas']['ConfirmIn'];
 export type ConnectIn = components['schemas']['ConnectIn'];
 export type CreateAccountIn = components['schemas']['CreateAccountIn'];
+export type CreateRepoIn = components['schemas']['CreateRepoIn'];
 export type CredentialIn = components['schemas']['CredentialIn'];
 export type DirectoryPageOut = components['schemas']['DirectoryPageOut'];
 export type DirectoryRowOut = components['schemas']['DirectoryRowOut'];
+export type FileOut = components['schemas']['FileOut'];
+export type FilePath = components['schemas']['FilePath'];
+export type GitAccountOut = components['schemas']['GitAccountOut'];
+export type GitAccountsIn = components['schemas']['GitAccountsIn'];
+export type GitSubjectIn = components['schemas']['GitSubjectIn'];
+export type GitTokenOut = components['schemas']['GitTokenOut'];
 export type GroupRefOut = components['schemas']['GroupRefOut'];
+export type HeadOut = components['schemas']['HeadOut'];
+export type HeadsIn = components['schemas']['HeadsIn'];
 export type Health = components['schemas']['Health'];
+export type HistoryOut = components['schemas']['HistoryOut'];
 export type HostInfoOut = components['schemas']['HostInfoOut'];
 export type HostKind = components['schemas']['HostKind'];
 export type HumanUsernameRule = components['schemas']['HumanUsernameRule'];
@@ -1982,6 +2661,7 @@ export type InternalCreateAccountIn = components['schemas']['InternalCreateAccou
 export type InternalInstanceOut = components['schemas']['InternalInstanceOut'];
 export type InternalKeyOut = components['schemas']['InternalKeyOut'];
 export type InviteIn = components['schemas']['InviteIn'];
+export type Key = components['schemas']['Key'];
 export type KeyOut = components['schemas']['KeyOut'];
 export type LevelName = components['schemas']['LevelName'];
 export type LinkIn = components['schemas']['LinkIn'];
@@ -1990,9 +2670,11 @@ export type LinkSubjectIn = components['schemas']['LinkSubjectIn'];
 export type MeOut = components['schemas']['MeOut'];
 export type MemberDetailOut = components['schemas']['MemberDetailOut'];
 export type MemberKind = components['schemas']['MemberKind'];
+export type MemberOutcome = components['schemas']['MemberOutcome'];
 export type MemberRowOut = components['schemas']['MemberRowOut'];
 export type MemberSource = components['schemas']['MemberSource'];
 export type MembersOut = components['schemas']['MembersOut'];
+export type Outcome = components['schemas']['Outcome'];
 export type PairIn = components['schemas']['PairIn'];
 export type PatchIn = components['schemas']['PatchIn'];
 export type ProjectDetailOut = components['schemas']['ProjectDetailOut'];
@@ -2000,16 +2682,23 @@ export type ProjectKind = components['schemas']['ProjectKind'];
 export type ProjectOut = components['schemas']['ProjectOut'];
 export type ProjectsOut = components['schemas']['ProjectsOut'];
 export type RemoteUserOut = components['schemas']['RemoteUserOut'];
+export type RepoMemberOut = components['schemas']['RepoMemberOut'];
+export type RepoOut = components['schemas']['RepoOut'];
 export type RoleOut = components['schemas']['RoleOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
 export type SetIn = components['schemas']['SetIn'];
+export type SetMemberIn = components['schemas']['SetMemberIn'];
+export type SetMemberOut = components['schemas']['SetMemberOut'];
+export type SetMembersIn = components['schemas']['SetMembersIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
 export type SetupOutcomeOut = components['schemas']['SetupOutcomeOut'];
 export type SetupStatus = components['schemas']['SetupStatus'];
+export type ShareIn = components['schemas']['ShareIn'];
 export type SubjectOut = components['schemas']['SubjectOut'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
 export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
 export type TestIn = components['schemas']['TestIn'];
 export type UnmatchedPageOut = components['schemas']['UnmatchedPageOut'];
+export type WriteIn = components['schemas']['WriteIn'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

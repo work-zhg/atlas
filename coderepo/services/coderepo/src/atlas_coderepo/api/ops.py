@@ -6,7 +6,7 @@ from uuid import UUID
 from atlas_opsapi import OpsGuard, OpsRoutes, TenantLifecycle
 from fastapi import FastAPI
 
-from ..db.models import Account, Base, Instance
+from ..db.models import Account, Base, Instance, ManagedRepo
 from ..db.session import get_sessionmaker
 from ..params import coderepo_config
 from ..settings import get_settings
@@ -15,7 +15,7 @@ __all__ = ["CodeRepoTenantLifecycle", "mount_ops"]
 
 
 class CodeRepoTenantLifecycle(TenantLifecycle):
-    purge_order = (Account, Instance)
+    purge_order = (ManagedRepo, Account, Instance)
 
     def __init__(self) -> None:
         super().__init__(get_sessionmaker(), base=Base)

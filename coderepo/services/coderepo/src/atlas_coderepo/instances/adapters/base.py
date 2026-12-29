@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -60,19 +61,23 @@ class HttpHost:
         headers: dict[str, str] | None = None,
         forbidden_is_token: bool = True,
         auth: dict[str, str] | None = None,
+        stream: bool = False,
     ) -> httpx.Response:
         title = self.kind.label
+        built = self._http.build_request(
+            method,
+            self._url(path),
+            params={k: v for k, v in (params or {}).items() if v is not None},
+            json=json,
+            headers={
+                **(auth if auth is not None else await self._auth_headers()),
+                **(headers or {}),
+            },
+        )
         try:
-            r = await self._http.request(
-                method,
-                self._url(path),
-                params={k: v for k, v in (params or {}).items() if v is not None},
-                json=json,
-                headers={
-                    **(auth if auth is not None else await self._auth_headers()),
-                    **(headers or {}),
-                },
-            )
+            r = await self._http.send(built, stream=stream)
+            if stream and r.status_code >= 400:
+                await r.aread()
         except AddressBlocked as exc:
             logger.warning("%s 的地址不许连：%s", title, exc)
             await self._report(Health.UNREACHABLE, "地址在平台内部网络里，不能连接")
@@ -99,9 +104,21 @@ class HttpHost:
                 "INSTANCE_UNAUTHORIZED",
                 f"{title} 拒绝了本系统的令牌（{reason}）：请实例管理员更新令牌",
             )
+        if r.has_redirect_location:
+            raise NotFound("NOT_FOUND_ON_INSTANCE", f"{title} 上的这个对象已经改名或搬走了")
         if r.status_code < 400:
             await self._report(Health.OK, None)
         return r
+
+    @asynccontextmanager
+    async def stream(
+        self, path: str, *, params: dict[str, Any] | None = None
+    ) -> AsyncIterator[httpx.Response]:
+        r = await self.request("GET", path, params=params, stream=True)
+        try:
+            yield r
+        finally:
+            await r.aclose()
 
     async def _report(self, health: Health, reason: str | None) -> None:
         if health is Health.OK and self._health is Health.OK:

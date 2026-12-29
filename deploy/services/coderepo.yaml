@@ -1,7 +1,7 @@
 # 代码仓库 coderepo（c4-model/coderepo/design-coderepo.html）：统一管几台代码托管实例上的账号、SSH 公钥和项目角色。
 #
-# ★ 库里只有实例（管理员令牌只存 KMS 密文）和账号对应两张表；项目、成员、公钥每次从实例现取。
-# ★ 内部接口 /internal/v1/… 给 Agent 平台在集群内调，只收 X-Caller-App = atlas；运营接口 /ops/v1/… 验运营中心的签名。
+# ★ 库里只有实例、账号对应、别的系统登记的仓库三张表（管理员令牌、给账号分配的令牌只存 KMS 密文）；项目、文件、成员、公钥每次从实例现取。
+# ★ 内部接口 /internal/v1/… 给 Agent 平台（X-Caller-App = atlas）、用户中心（usercenter，开通 Git 账号）和 Wiki（wiki，读写仓库）在集群内调；运营接口 /ops/v1/… 验运营中心的签名。
 service: coderepo
 workloads:
   coderepo:
@@ -11,3 +11,4 @@ workloads:
     memory: {request: 128Mi, limit: 384Mi}
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: coderepo}
+  platform_gitea_token: {secret: atlas-coderepo-gitea, key: token, optional: true}   # deploy/server/gitea.sh 建

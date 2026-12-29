@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from enum import StrEnum
 from uuid import UUID
 
@@ -30,13 +30,32 @@ class AccessControl:
         self._cache.pop((uid, tenant), None)
 
     def require_internal_caller(self, headers: Mapping[str, str]) -> None:
+        self.require_caller(headers, self.internal_caller)
+
+    @staticmethod
+    def require_caller(headers: Mapping[str, str], expected: str) -> None:
         caller = (headers.get("x-caller-app") or "").strip()
-        if caller != self.internal_caller:
+        if caller != expected:
+            raise Forbidden(
+                "INTERNAL_ONLY", f"内部接口只收 {expected} 的调用", caller=caller or None
+            )
+
+    def known_app(self, headers: Mapping[str, str], expected: Collection[str]) -> tuple[str, UUID]:
+        caller = (headers.get("x-caller-app") or "").strip()
+        if caller not in expected:
             raise Forbidden(
                 "INTERNAL_ONLY",
-                f"内部接口只收 {self.internal_caller} 的调用",
+                f"内部接口只收 {'、'.join(expected)} 的调用",
                 caller=caller or None,
             )
+        return caller, self.app_tenant(headers, caller)
+
+    def app_tenant(self, headers: Mapping[str, str], expected: str) -> UUID:
+        self.require_caller(headers, expected)
+        tenant = parse_tenant(headers.get("x-tenant-id"))
+        if tenant is None:
+            raise Unauthorized("NOT_LOGGED_IN", "请求头里没有租户")
+        return tenant
 
     async def actor(self, headers: Mapping[str, str], *, via: Via, require_app: bool) -> Actor:
         uid = (headers.get("x-uid") or "").strip()

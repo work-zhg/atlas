@@ -15,6 +15,8 @@ from .db.session import get_sessionmaker
 from .grants import GrantService
 from .instances import Health, HostFactory, InstanceRegistry, InstanceRepository
 from .keys import KeyService
+from .platform import PlatformAccounts, PlatformHost
+from .repos import Repos
 from .settings import CodeRepoSettings
 
 __all__ = ["CodeRepo"]
@@ -96,7 +98,10 @@ class CodeRepo:
             self.factory,
             self.kms,
             kms_key=self.settings.kms_key,
-            on_disconnect=[AccountService.on_instance_disconnected],
+            on_disconnect=[
+                AccountService.on_instance_disconnected,
+                Repos.on_instance_disconnected,
+            ],
         )
 
     def accounts(self, session: AsyncSession) -> AccountService:
@@ -109,6 +114,28 @@ class CodeRepo:
     def grants(self, session: AsyncSession) -> GrantService:
         accounts = self.accounts(session)
         return GrantService(accounts.registry, accounts, self.directory)
+
+    def platform(self, session: AsyncSession) -> PlatformAccounts:
+        s = self.settings
+        url, token = s.platform_gitea_url.strip().rstrip("/"), s.platform_gitea_token
+        return PlatformAccounts(
+            session,
+            self.factory,
+            self.kms,
+            platform=PlatformHost(url, token, s.platform_gitea_mail_domain)
+            if url and token
+            else None,
+            instance_key=s.kms_key,
+            account_key=s.kms_account_key,
+        )
+
+    def repos(self, session: AsyncSession) -> Repos:
+        return Repos(
+            session,
+            self.factory,
+            max_files=self.settings.repo_max_files,
+            max_commit_bytes=self.settings.repo_commit_max_bytes,
+        )
 
     def guard(self) -> SubjectGuard:
         return SubjectGuard(self.directory)
