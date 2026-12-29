@@ -5,7 +5,7 @@ redis_url: "redis://__HOST_IP__:6380"
 storage_url: "http://__HOST_IP__:9000"
 storage_bucket: "atlas-dev"
 # 不归这里管、也不许服务账号连的库
-closed_databases: ["postgres", "langfuse"]
+closed_databases: ["postgres", "langfuse", "gitea"]
 
 # connections：每个运行账号最多几个连接 =（连接池 + 忙时多开）×（副本 + 滚动更新时多出来的 1 个），往上取整。
 #   一个服务漏连接，只会用完它自己的，不会把别人挤到连不上。PostgreSQL 一共 300 个

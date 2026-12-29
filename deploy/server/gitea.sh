@@ -1,10 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+
+if [ "${1:-}" = backup ]; then
+  to="${2:?用法：deploy/server/gitea.sh backup <目录>}"
+  umask 077; mkdir -p "$to"
+  kubectl -n atlas-infra exec statefulset/postgres -- pg_dump -U atlas -Fc gitea > "$to/gitea.dump"
+  kubectl -n gitea exec deploy/gitea -- tar -C / -czf - \
+    etc/gitea var/lib/gitea/custom var/lib/gitea/data var/lib/gitea/git var/lib/gitea/jwt var/lib/gitea/ssh > "$to/gitea-files.tgz"
+  tar -tzf "$to/gitea-files.tgz" > /dev/null
+  echo "已备份 Gitea 的库和文件到 $to"
+  exit
+fi
+[ $# -eq 0 ] || { echo "用法：deploy/server/gitea.sh [backup <目录>]" >&2; exit 1; }
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 : "${ATLAS_GITEA_HOST:?.env 里要有 ATLAS_GITEA_HOST（Gitea 的域名）}"
 SSH_DOMAIN="${GITEA_SSH_DOMAIN:-$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')}"
 ADMIN="${GITEA_ADMIN_USER:-gitea-admin}"
+
+kubectl create namespace gitea --dry-run=client -o yaml | kubectl apply -f -
+if ! kubectl -n gitea get secret gitea-db >/dev/null 2>&1; then
+  openssl rand -hex 24 | tr -d '\n' | kubectl -n gitea create secret generic gitea-db --from-file=password=/dev/stdin
+fi
+kubectl -n atlas-infra exec -i statefulset/postgres -- psql -U atlas -d postgres -v ON_ERROR_STOP=1 -qtA <<SQL
+SELECT 'CREATE ROLE gitea' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gitea') \gexec
+ALTER ROLE gitea LOGIN CONNECTION LIMIT 30
+  PASSWORD '$(kubectl -n gitea get secret gitea-db -o jsonpath='{.data.password}' | base64 --decode)';
+SELECT 'CREATE DATABASE gitea OWNER gitea' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'gitea') \gexec
+REVOKE ALL ON DATABASE gitea FROM PUBLIC;
+SQL
 
 sed -e "s#\${ATLAS_GITEA_HOST}#${ATLAS_GITEA_HOST}#g" -e "s#\${GITEA_SSH_DOMAIN}#${SSH_DOMAIN}#g" \
   deploy/server/12-gitea.yaml | kubectl apply -f -

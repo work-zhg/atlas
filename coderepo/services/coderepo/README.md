@@ -74,6 +74,8 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 | 企业停用了代码仓库（运营中心「企业 → 应用」） | 全企业的账号一起停用，恢复后账号也恢复 |
 
 - 平台 Gitea 不出现在管理页面的实例列表里，也不能在那里改。
+- 账号、权限这些数据在平台的 PostgreSQL（库 `gitea`），Git 仓库文件在数据卷 `gitea-data`。平台的数据库备份不含仓库文件，
+  两处一起备份用 `deploy/server/gitea.sh backup <目录>`。
 - 换管理员令牌：删掉 Secret `atlas-coderepo-gitea`，重跑 `gitea.sh`，再重启本服务。
 - 关闭或删除企业时，Gitea 上的组织、仓库和账号都不动。
 

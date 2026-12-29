@@ -61,6 +61,7 @@ deploy/local/accounts.sh seal --undo        # 放开：退回用公用账号的�
 - **退回旧版本**之前先 `seal --undo`，不然旧版本连不上。
 - **向量库**只有知识库在用，所以只有一个口令（Secret `atlas-qdrant`），不跟着每季度换：它同一时间只认一个，换的时候检索会停几秒。要换就删掉这个 Secret，再跑一次 `deploy/server/deploy.sh app`，然后重启知识库。
 - **Langfuse** 还在用数据库管理员账号，由 `deploy/server/deploy.sh` 把口令交给它。
+- **Gitea** 用自己的账号 `gitea`，由 `deploy/server/gitea.sh` 建，口令在命名空间 `gitea` 的 Secret `gitea-db` 里，不跟着每季度换：它自己建表、改表，口令只在启动时读一次。要换就删掉这个 Secret，再跑一次 `gitea.sh`，然后重启 Gitea。
 
 ## 对象存储的目录怎么分
 
