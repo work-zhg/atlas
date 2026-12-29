@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from ..access import EditRefusal, decide
+from ..access import decide
 from ..content import FileKind
 from .deps import CallerDep, SessionDep, WikiDep
 
@@ -53,7 +53,7 @@ async def search(
 ) -> SearchOut:
     """搜项目名、文件名和文件里的文字，只搜看得到的项目。
 
-    页面、输入框的「引用 Wiki」、智能体的「查找」用同一个接口。agent_uid 是数字员工时，
+    Wiki 的页面、对话页的 Wiki 目录、智能体的「查找」用同一个接口。agent_uid 是数字员工时，
     只给本人和它都看得到的。editable 按 30 秒内的权限判断，真正修改之前再用 checkout 确认。
     q 为空时只列项目。写了 project_id 时，indexing 为真表示这个项目的搜索还没建好，结果不全；
     已归档的项目只有写了 project_id 才搜得到。
@@ -68,10 +68,7 @@ async def search(
     known = await wiki.projects(session).repo.many(
         {*(p.project_uuid for p in projects), *(h.project_uuid for h in hits)}
     )
-    editable = {
-        i: decide(p, visible.level(i)).reason in (None, EditRefusal.GIT_DOWN)
-        for i, p in known.items()
-    }
+    editable = {i: decide(p, visible.level(i)).allowed for i, p in known.items()}
     return {
         "projects": [
             {

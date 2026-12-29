@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 from ..content import Tree, extension_of
 from ..errors import Conflict, Invalid, NotFound
 from ..params import Limits
-from ..repo import RepoFault, TreeEntry, repo_error
+from ..repo import TreeEntry
 
 __all__ = ["FilePolicy"]
 
@@ -43,8 +43,15 @@ class FilePolicy:
         if entry is None:
             raise NotFound("FILE_NOT_FOUND", "没有这个文件，可能已经改名或删除")
         if entry.blob_id != expected:
-            raise repo_error(RepoFault.STALE)
+            name = PurePosixPath(path).name
+            raise Conflict("FILE_STALE", f"「{name}」已更新，请重试", path=path)
         return entry
+
+    @staticmethod
+    def free(tree: Tree, path: str) -> None:
+        if tree.find(path) is not None:
+            name = PurePosixPath(path).name
+            raise Conflict("FILE_EXISTS", f"已有同名文件「{name}」", path=path)
 
     @staticmethod
     def not_home(tree: Tree, entry: TreeEntry, action: str) -> None:

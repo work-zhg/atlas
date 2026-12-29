@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -323,6 +324,7 @@ class FakeHost:
     reads: list[str] = field(default_factory=list)
     refuse_members: set[UUID] = field(default_factory=set)
     down: bool = False
+    meanwhile: list[Callable[[], object]] = field(default_factory=list)
     ticks: int = 0
 
     def _repo(self, project: UUID) -> FakeRepo:
@@ -549,6 +551,12 @@ class FakeHost:
                 del after[w.path]
             else:
                 after[w.path] = w.content
+        seen = len(repo.commits)
+        await asyncio.sleep(0.001)
+        if self.meanwhile:
+            self.meanwhile.pop(0)()
+        if len(repo.commits) != seen:
+            raise repo_error(RepoFault.STALE)
         changed = {p: after.get(p) for p in {*now, *after} if now.get(p) != after.get(p)}
         return self.push(
             project, changed, request.message, request.author.name, str(request.request_id)

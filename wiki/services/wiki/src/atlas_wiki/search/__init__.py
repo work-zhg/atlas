@@ -2,6 +2,7 @@ from .jobs import PollHeadsJob, UpdateIndexJob
 from .model import Document, Hit, ProjectFigures, ProjectHit, ProjectIndex, SearchQuery
 from .repository import DocumentRepository, IndexRepository
 from .service import SearchService
+from .snippet import MarkdownText
 from .tokenizer import Tokenizer
 from .updater import IndexUpdater
 
@@ -11,6 +12,7 @@ __all__ = [
     "Hit",
     "IndexRepository",
     "IndexUpdater",
+    "MarkdownText",
     "PollHeadsJob",
     "ProjectFigures",
     "ProjectHit",

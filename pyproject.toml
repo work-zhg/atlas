@@ -1118,7 +1118,7 @@ forbidden_modules = ["atlas_wiki"]
 name = "Wiki 的领域分层"
 type = "layers"
 containers = ["atlas_wiki"]
-layers = ["api", "wiring", "ops", "changes", "search", "projects | preview", "members | content", "repo", "access", "db"]
+layers = ["api", "wiring", "ops", "conversations", "changes", "search", "projects | preview", "members | content", "repo", "access", "db"]
 ignore_imports = ["atlas_wiki.db.models -> atlas_wiki.**"]
 
 [[tool.importlinter.contracts]]

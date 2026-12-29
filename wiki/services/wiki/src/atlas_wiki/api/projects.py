@@ -5,10 +5,19 @@ from typing import Annotated, Literal, TypedDict
 from uuid import UUID
 
 from atlas_ucclient import LevelName
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Header, Query, Response
 from pydantic import BaseModel, Field
 
-from ..access import Caller, EditDecision, Level, ProjectStatus, PushRule, Visibility
+from ..access import (
+    Caller,
+    EditDecision,
+    Level,
+    ProjectStatus,
+    PushRule,
+    Visibility,
+    decide,
+)
+from ..conversations import thread_of
 from ..projects import Project
 from ..repo import RepoRef
 from ..search import ProjectFigures
@@ -62,6 +71,7 @@ class ProjectOut(TypedDict):
     archived: bool
     push_rule: PushRule
     level: LevelName
+    editable: bool
     created_by_me: bool
     adopted: bool
     removable: bool
@@ -118,6 +128,7 @@ def project_view(
         "archived": p.archived_at is not None,
         "push_rule": PushRule(p.push_rule),
         "level": level.code,
+        "editable": decide(p, level).allowed,
         "created_by_me": str(p.created_by) == caller.auth_uid,
         "adopted": p.adopted,
         "removable": p.removable,
@@ -153,15 +164,22 @@ async def list_projects(
     session: SessionDep,
     scope: Literal["all", "mine", "archived"] = "all",
     q: Annotated[str, Query(max_length=100)] = "",
+    ids: Annotated[list[UUID] | None, Query(max_length=100)] = None,
+    agent_uid: Annotated[str | None, Query(max_length=64)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ProjectsOut:
-    """能看到的项目。mine 只列单独授过权的和自己新建的；archived 只列自己是 Owner 的。"""
-    visible = await wiki.access.visible(c)
+    """能看到的项目。mine 只列单独授过权的和自己新建的；archived 只列自己是 Owner 的。
+
+    写了 ids 就只取这几个。agent_uid 是数字员工时，只列本人和它都看得到的，level、editable
+    也按两边都有的算。editable 按 30 秒内的权限判断，真正修改之前再用 checkout 确认。
+    """
+    visible = await wiki.access.visible(c, agent_uid=agent_uid)
     rows, total = await wiki.projects(session).repo.page(
         visible,
-        UUID(c.auth_uid),
+        c.creator(agent_uid),
         q=q,
+        only=ids,
         archived=scope == "archived",
         mine=scope == "mine",
         offset=offset,
@@ -244,15 +262,26 @@ async def remove_project(target: OwnedDep, wiki: WikiDep, session: SessionDep) -
     """仓库已经不存在的、使用已有仓库没成的才能移除：只删 Wiki 和用户中心里的记录。"""
     await target.projects.remove(target.project)
     await wiki.search(session).forget(target.id)
+    await wiki.conversations(session).forget(target.id)
     return Response(status_code=204)
 
 
 @router.post("/projects/{project_id}/checkout")
-async def prepare_edit(target: EditableDep, wiki: WikiDep) -> PreparedOut:
+async def prepare_edit(
+    target: EditableDep,
+    wiki: WikiDep,
+    session: SessionDep,
+    x_thread_id: Annotated[str | None, Header(include_in_schema=False)] = None,
+) -> PreparedOut:
     """准备修改：当场确认本人能改这个项目，给出仓库地址和分支。不能改时说明原因。
 
     signature 是提交时的署名：作者是提出要求的人；以数字员工为权限的智能体，edited_by 是它的名字。
+    从对话里来的，记下是哪段对话，之后按对话列出它改了什么。
     """
+    thread = thread_of(x_thread_id)
+    if thread is not None:
+        head = await target.projects.head(target.project)
+        await wiki.conversations(session).prepare(thread, target.id, head.commit_id)
     at = await target.projects.checkout(target.caller, target.project, target.level)
     signed = await wiki.authors.on_behalf(target.caller)
     return {

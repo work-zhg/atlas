@@ -18,3 +18,6 @@ class Caller:
     @property
     def name(self) -> str:
         return self.snapshot.name or self.snapshot.account or self.auth_uid
+
+    def creator(self, agent_uid: str | None) -> UUID | None:
+        return UUID(self.auth_uid) if agent_uid in (None, self.auth_uid) else None

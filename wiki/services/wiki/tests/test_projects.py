@@ -63,6 +63,21 @@ async def test_public_is_seen_by_all_private_only_by_members(env: Env) -> None:
     assert counts == {"all": 2, "mine": 1, "archived": 0}
 
 
+async def test_listing_some_projects_and_what_an_agent_shares(env: Env) -> None:
+    shown = await env.project("订单后台")
+    hidden = await env.project("薪酬制度", visibility="private")
+    robot = env.uc.add("数据助手", "robot", kind="digital")
+    env.uc.give(str(shown), "READ", robot)
+
+    async def listed(**params: str) -> list[tuple[str, bool]]:
+        found = await env.call(env.lin, "GET", "/projects", params=params)
+        return [(p["name"], p["editable"]) for p in found["items"]]
+
+    assert await listed() == [("薪酬制度", True), ("订单后台", True)]
+    assert await listed(ids=str(hidden)) == [("薪酬制度", True)]
+    assert await listed(agent_uid=robot.uid) == [("订单后台", False)]
+
+
 async def test_one_company_never_sees_another(env: Env) -> None:
     from fakes import OTHER_TENANT
 

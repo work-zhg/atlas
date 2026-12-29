@@ -13,8 +13,9 @@ from atlas_servicekit import Sessions
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .access import AccessControl, UserCenterGateway
-from .changes import Authors, ChangeService, CleanStagedJob
+from .changes import Authors, ChangeService, CleanStagedJob, Saver
 from .content import ContentService, ContentStore, S3ContentStore
+from .conversations import ConversationService
 from .db.redis_keys import RedisKeys
 from .db.session import get_sessionmaker
 from .locks import Locks
@@ -38,6 +39,7 @@ class Wiki:
     settings: WikiSettings
     sessions: Sessions
     redis_rt: RedisRuntime | None
+    locks: Locks
     uc: UserCenterGateway
     access: AccessControl
     host: RepoHost
@@ -116,6 +118,7 @@ class Wiki:
             settings=settings,
             sessions=sessions,
             redis_rt=redis_rt,
+            locks=locks,
             uc=uc,
             access=AccessControl(
                 uc, ttl_s=settings.authz_ttl_s, create_operation=settings.create_operation
@@ -179,11 +182,9 @@ class Wiki:
         return SearchService(session, self.access, self.updater, self.background)
 
     def changes(self, session: AsyncSession) -> ChangeService:
-        return ChangeService(
-            session,
-            self.content,
-            self.host,
-            self.search(session),
-            self.limits,
-            self.authors,
-        )
+        search = self.search(session)
+        saver = Saver(session, self.projects(session), self.host, search, self.authors, self.locks)
+        return ChangeService(self.content, self.host, search, self.limits, saver)
+
+    def conversations(self, session: AsyncSession) -> ConversationService:
+        return ConversationService(session, self.access, self.host, self.changes(session))

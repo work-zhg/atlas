@@ -32,9 +32,12 @@ class Undo:
         self._host = host
 
     async def commit(self, project: UUID, commit_id: str) -> Commit:
-        found = (await self._host.log(project, commit_id)).items
+        try:
+            found = (await self._host.log(project, commit_id)).items
+        except NotFound:
+            found = []
         if not found:
-            raise NotFound("COMMIT_NOT_FOUND", "没有这次修改")
+            raise NotFound("COMMIT_NOT_FOUND", "没有找到这次修改")
         return found[0]
 
     async def plan(self, project: UUID, commit_id: str, head: Tree) -> Undone:

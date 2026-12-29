@@ -15,6 +15,7 @@ from ..repo import ChangeKind, Commit
 
 __all__ = [
     "CellDiff",
+    "CommitDiff",
     "Cursor",
     "Done",
     "FileDiff",
@@ -22,6 +23,11 @@ __all__ = [
     "HistoryPage",
     "Hunk",
     "Line",
+    "Part",
+    "PartOp",
+    "RowDiff",
+    "RowOp",
+    "Sample",
     "Staged",
     "StagedUse",
     "Way",
@@ -110,9 +116,13 @@ class HistoryPage:
     next: str | None
 
 
+type PartOp = Literal[" ", "+", "-"]
+type RowOp = Literal["+", "-"]
+
+
 @dataclass(frozen=True)
 class Line:
-    op: Literal[" ", "+", "-"]
+    op: PartOp
     text: str
     marks: Sequence[tuple[int, int]] = ()
 
@@ -134,6 +144,26 @@ class CellDiff:
 
 
 @dataclass(frozen=True)
+class RowDiff:
+    sheet: str
+    op: RowOp
+    row: int
+    values: Sequence[str]
+
+
+@dataclass(frozen=True)
+class Part:
+    op: PartOp
+    text: str
+
+
+@dataclass(frozen=True)
+class Sample:
+    label: str | None
+    parts: Sequence[Part]
+
+
+@dataclass(frozen=True)
 class FileDiff:
     path: str
     old_path: str | None
@@ -146,5 +176,14 @@ class FileDiff:
     removed: int = 0
     hunks: Sequence[Hunk] = ()
     cells: Sequence[CellDiff] = ()
+    rows: Sequence[RowDiff] = ()
     truncated: bool = False
     format_only: bool = False
+
+
+@dataclass(frozen=True)
+class CommitDiff:
+    entry: HistoryEntry
+    parent: str | None
+    files: Sequence[FileDiff]
+    total: int

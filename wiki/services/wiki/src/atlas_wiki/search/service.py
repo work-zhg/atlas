@@ -54,7 +54,7 @@ class SearchService:
     ) -> tuple[list[ProjectHit], VisibleProjects]:
         visible = await self._access.visible(caller, agent_uid=agent_uid)
         rows, _ = await ProjectRepository(self.session).page(
-            visible, UUID(caller.auth_uid), q=q, limit=limit
+            visible, caller.creator(agent_uid), q=q, limit=limit
         )
         return (
             [ProjectHit(p.project_uuid, p.name, p.description) for p in rows if p.ready],

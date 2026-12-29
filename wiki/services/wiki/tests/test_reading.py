@@ -145,6 +145,19 @@ async def test_text_preview_and_content_is_fetched_once(env: Env) -> None:
     assert "sandbox" in r.headers["content-security-policy"]
 
 
+async def test_csv_is_shown_as_a_table(env: Env) -> None:
+    table = '城市\t上限\n北京\t"6,00"\n\t\n'.encode()
+    long = "行\n" + "\n".join(str(n) for n in range(3000))
+    project = await env.project(files={"表.tsv": table, "长.csv": long.encode()})
+    path = f"/projects/{project}/preview"
+    seen = await env.call(env.lin, "GET", path, params={"path": "表.tsv"})
+    assert (seen["kind"], seen["view"]) == ("csv", "sheets")
+    rows = [["城市", "上限"], ["北京", "6,00"]]
+    assert seen["sheets"] == [{"name": "", "rows": rows, "truncated": False}]
+    cut = (await env.call(env.lin, "GET", path, params={"path": "长.csv"}))["sheets"][0]
+    assert (len(cut["rows"]), cut["truncated"]) == (2000, True)
+
+
 async def test_sheet_preview_shows_values_formulas_and_cuts(env: Env) -> None:
     wide = [[f"列{i}" for i in range(120)], [1, 2.5, True, "=A2+B2"]]
     project = await env.project(files={"表.xlsx": workbook(wide)})

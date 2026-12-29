@@ -105,17 +105,33 @@ async def test_making_a_project_private_takes_it_back_from_everyone(env: Env) ->
     await env.call(env.wang, "GET", f"/projects/{project}/tree", 404)
 
 
+THREAD = "01a30000-0000-7000-8000-000000000001"
+
+
 async def test_closing_a_company_removes_only_its_own(env: Env) -> None:
     import mock_pg
 
     other = env.uc.add("张伟", "zhangwei", tenant=OTHER_TENANT)
     gone = await env.project(files={"a.md": b"1"})
     kept = await env.project("别家的", {"b.md": b"1"}, who=other)
+    for person, project in ((env.lin, gone), (other, kept)):
+        headers = {"X-Uid": person.uid, "X-Tenant-Id": str(person.tenant), "X-Thread-Id": THREAD}
+        await env.http.post(f"/v1/projects/{project}/checkout", headers=headers)
+        env.host.push(project, {"c.md": b"1"}, message=f"改\n\nConversation: {THREAD}\n")
+        assert (await env.call(person, "GET", f"/conversations/{THREAD}/changes"))["changes"]
     path = f"/ops/v1/tenants/{env.lin.tenant}"
     r = await ops(env.http, "DELETE", path)
     assert r.status_code == 200, r.text
     assert r.json()["remaining"] is False
-    for table in ("wk_project", "wk_document", "wk_index", "wk_role_sync", "wk_synced_member"):
+    for table in (
+        "wk_project",
+        "wk_document",
+        "wk_index",
+        "wk_role_sync",
+        "wk_synced_member",
+        "wk_conversation_project",
+        "wk_conversation_change",
+    ):
         rows = mock_pg.table(table, "atlas_wiki_test")
         assert {row["project_uuid"] for row in rows} == {kept}, table
     assert {k.split("/")[0] for k in env.store.objects} == {str(OTHER_TENANT)}

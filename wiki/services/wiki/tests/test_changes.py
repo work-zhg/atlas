@@ -204,6 +204,14 @@ async def test_first_commit_cannot_be_reverted(env: Env) -> None:
     )
 
 
+async def test_a_missing_commit_is_not_called_a_missing_file(env: Env) -> None:
+    project = await env.project(files={"a.md": b"1"})
+    path = f"/projects/{project}/commits/{'f' * 40}"
+    for method, action in (("GET", "diff"), ("POST", "revert")):
+        refused = await env.call(env.lin, method, f"{path}/{action}", 404)
+        assert refused["code"] == "COMMIT_NOT_FOUND"
+
+
 async def test_history_follows_renames_and_pages(env: Env) -> None:
     project = await env.project(files={"旧.md": b"0"})
     for i in range(1, 5):
@@ -255,6 +263,23 @@ async def test_diff_by_line_and_by_cell(env: Env) -> None:
     first = (await history(env, project))[-1]["commit"]
     shown = await env.call(env.lin, "GET", f"/projects/{project}/commits/{first}/diff")
     assert [f["path"] for f in shown["files"]] == ["首页.md"]
+
+
+async def test_rows_are_lined_up_before_cells_are_compared(env: Env) -> None:
+    before = "城市,上限,说明\n北京,600,一\n上海,500,二\n广州,400,三\n"
+    after = "城市,上限,说明\n天津,300,新\n北京,650,一\n广州,400,三\n"
+    project = await env.project(files={"表.csv": before.encode()})
+    parent = (await env.tree(project))["commit"]
+    commit = await env.push(project, {"表.csv": after.encode()})
+    seen = await env.call(env.lin, "GET", f"/projects/{project}/commits/{commit}/diff")
+    [found] = seen["files"]
+    assert seen["parent"] == parent
+    assert found["cells"] == [{"sheet": "", "cell": "B3", "old": "600", "new": "650"}]
+    assert [(r["op"], r["row"], r["values"]) for r in found["rows"]] == [
+        ("+", 2, ["天津", "300", "新"]),
+        ("-", 3, ["上海", "500", "二"]),
+    ]
+    assert (found["added"], found["removed"]) == (2, 2)
 
 
 def test_large_rules() -> None:

@@ -8,6 +8,7 @@ from atlas_servicekit import Sessions
 from atlas_tenancy import PurgeReport
 
 from ..content import ContentKeys, ContentStore
+from ..conversations import ConversationChange, ConversationProject
 from ..db.base import Base
 from ..members import RoleSync, SyncedMember
 from ..projects import Project
@@ -17,7 +18,15 @@ __all__ = ["WikiTenantLifecycle"]
 
 
 class WikiTenantLifecycle(TenantLifecycle):
-    purge_order = (Document, ProjectIndex, SyncedMember, RoleSync, Project)
+    purge_order = (
+        ConversationChange,
+        ConversationProject,
+        Document,
+        ProjectIndex,
+        SyncedMember,
+        RoleSync,
+        Project,
+    )
 
     def __init__(self, sessions: Sessions, store: ContentStore) -> None:
         super().__init__(sessions, base=Base)

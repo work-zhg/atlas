@@ -44,12 +44,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 能看到的项目。mine 只列单独授过权的和自己新建的；archived 只列自己是 Owner 的。 */
+        /**
+         * @description 能看到的项目。mine 只列单独授过权的和自己新建的；archived 只列自己是 Owner 的。
+         *
+         *     写了 ids 就只取这几个。agent_uid 是数字员工时，只列本人和它都看得到的，level、editable
+         *     也按两边都有的算。editable 按 30 秒内的权限判断，真正修改之前再用 checkout 确认。
+         */
         get: {
             parameters: {
                 query?: {
                     scope?: "all" | "mine" | "archived";
                     q?: string;
+                    ids?: string[] | null;
+                    agent_uid?: string | null;
                     offset?: number;
                     limit?: number;
                 };
@@ -314,6 +321,7 @@ export interface paths {
          * @description 准备修改：当场确认本人能改这个项目，给出仓库地址和分支。不能改时说明原因。
          *
          *     signature 是提交时的署名：作者是提出要求的人；以数字员工为权限的智能体，edited_by 是它的名字。
+         *     从对话里来的，记下是哪段对话，之后按对话列出它改了什么。
          */
         post: {
             parameters: {
@@ -964,7 +972,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 一次修改改了什么：文字按行，CSV、Excel 按单元格，Word 按段落，PPT 按页，其他只给大小。 */
+        /**
+         * @description 一次修改改了什么：文字按行，CSV、Excel 按单元格，Word 按段落，PPT 按页，其他只给大小。
+         *
+         *     CSV、Excel 先把两边的行对上：对得上的给改过的单元格（cell 是改以后的位置），对不上的在 rows 里，
+         *     是新增或删除的整行。parent 是修改之前的那次提交，看删除的文件用它。
+         */
         get: {
             parameters: {
                 query?: never;
@@ -984,6 +997,45 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["DiffOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/commits/{commit}/standing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 这次修改现在是不是已撤销。undone_by 是撤销它的那次提交，要恢复就撤销那一次。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    commit: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StandingOut"];
                     };
                 };
             };
@@ -1033,6 +1085,49 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{thread_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 一段对话改了哪些文件，旧的在前，最多最近 200 次修改。
+         *
+         *     projects 是它准备修改过的项目，最近的在前。改动来自仓库的提交记录，不经过智能体。
+         *     本人看不到的项目不给名称和内容，只在 hidden 里给改动的时间。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    thread_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationChangesOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1359,7 +1454,7 @@ export interface paths {
         /**
          * @description 搜项目名、文件名和文件里的文字，只搜看得到的项目。
          *
-         *     页面、输入框的「引用 Wiki」、智能体的「查找」用同一个接口。agent_uid 是数字员工时，
+         *     Wiki 的页面、对话页的 Wiki 目录、智能体的「查找」用同一个接口。agent_uid 是数字员工时，
          *     只给本人和它都看得到的。editable 按 30 秒内的权限判断，真正修改之前再用 checkout 确认。
          *     q 为空时只列项目。写了 project_id 时，indexing 为真表示这个项目的搜索还没建好，结果不全；
          *     已归档的项目只有写了 project_id 才搜得到。
@@ -1754,6 +1849,16 @@ export interface components {
         };
         /** @enum {string} */
         ChangeKind: "added" | "modified" | "renamed" | "deleted";
+        ChangedFile: {
+            path: string;
+            old_path: string | null;
+            kind: components["schemas"]["FileKind"];
+            change: components["schemas"]["ChangeKind"];
+            added: number;
+            removed: number;
+            label: string | null;
+            sample: components["schemas"]["SamplePart"][];
+        };
         CheckoutOut: {
             /** Format: uuid */
             project_id: string;
@@ -1795,6 +1900,26 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        ConversationChangeOut: {
+            /** Format: uuid */
+            project_id: string;
+            commit: string;
+            /** Format: date-time */
+            at: string;
+            title: string;
+            author: string;
+            edited_by: string | null;
+            source: string | null;
+            reverts: string | null;
+            undone_by: string | null;
+            files: components["schemas"]["ChangedFile"][];
+            total: number;
+        };
+        ConversationChangesOut: {
+            projects: components["schemas"]["TouchedProjectOut"][];
+            changes: components["schemas"]["ConversationChangeOut"][];
+            hidden: string[];
+        };
         CountsOut: {
             all: number;
             mine: number;
@@ -1811,6 +1936,7 @@ export interface components {
         };
         DiffOut: {
             commit: components["schemas"]["HistoryOut"];
+            parent: string | null;
             files: components["schemas"]["FileDiffOut"][];
             total: number;
         };
@@ -1839,6 +1965,7 @@ export interface components {
             removed: number;
             hunks: components["schemas"]["HunkOut"][];
             cells: components["schemas"]["CellOut"][];
+            rows: components["schemas"]["RowOut"][];
             truncated: boolean;
             format_only: boolean;
         };
@@ -1948,8 +2075,7 @@ export interface components {
         /** @enum {string} */
         LevelName: "NONE" | "READ" | "WRITE" | "OWNER";
         LineOut: {
-            /** @enum {string} */
-            op: " " | "+" | "-";
+            op: components["schemas"]["PartOp"];
             text: string;
             marks: [
                 number,
@@ -1989,6 +2115,8 @@ export interface components {
             level: components["schemas"]["LevelName"];
             inherited: boolean;
         };
+        /** @enum {string} */
+        PartOp: " " | "+" | "-";
         PersonOut: {
             id: string;
             name: string;
@@ -2044,6 +2172,7 @@ export interface components {
             archived: boolean;
             push_rule: components["schemas"]["PushRule"];
             level: components["schemas"]["LevelName"];
+            editable: boolean;
             created_by_me: boolean;
             adopted: boolean;
             removable: boolean;
@@ -2114,6 +2243,18 @@ export interface components {
             to_version: number;
             expected_version: number;
         };
+        /** @enum {string} */
+        RowOp: "+" | "-";
+        RowOut: {
+            sheet: string;
+            op: components["schemas"]["RowOp"];
+            row: number;
+            values: string[];
+        };
+        SamplePart: {
+            op: components["schemas"]["PartOp"];
+            text: string;
+        };
         SearchOut: {
             projects: components["schemas"]["ProjectHitOut"][];
             items: components["schemas"]["HitOut"][];
@@ -2153,6 +2294,9 @@ export interface components {
             name: string;
             size: number;
         };
+        StandingOut: {
+            undone_by: string | null;
+        };
         SubjectIn: {
             type: components["schemas"]["MemberType"];
             /** Format: uuid */
@@ -2177,6 +2321,12 @@ export interface components {
             text: string;
             offset: number;
             total: number;
+        };
+        TouchedProjectOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            editable: boolean;
         };
         TreeOut: {
             project: components["schemas"]["ProjectOut"];
@@ -2224,9 +2374,12 @@ export interface components {
 export type ArchiveIn = components['schemas']['ArchiveIn'];
 export type CellOut = components['schemas']['CellOut'];
 export type ChangeKind = components['schemas']['ChangeKind'];
+export type ChangedFile = components['schemas']['ChangedFile'];
 export type CheckoutOut = components['schemas']['CheckoutOut'];
 export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
+export type ConversationChangeOut = components['schemas']['ConversationChangeOut'];
+export type ConversationChangesOut = components['schemas']['ConversationChangesOut'];
 export type CountsOut = components['schemas']['CountsOut'];
 export type DeleteIn = components['schemas']['DeleteIn'];
 export type DeptOut = components['schemas']['DeptOut'];
@@ -2257,6 +2410,7 @@ export type MemberType = components['schemas']['MemberType'];
 export type MembersIn = components['schemas']['MembersIn'];
 export type MembersOut = components['schemas']['MembersOut'];
 export type NewcomerOut = components['schemas']['NewcomerOut'];
+export type PartOp = components['schemas']['PartOp'];
 export type PersonOut = components['schemas']['PersonOut'];
 export type PreparedOut = components['schemas']['PreparedOut'];
 export type PreviewOut = components['schemas']['PreviewOut'];
@@ -2276,6 +2430,9 @@ export type RepoChoicesOut = components['schemas']['RepoChoicesOut'];
 export type RepoIn = components['schemas']['RepoIn'];
 export type RepoPreviewOut = components['schemas']['RepoPreviewOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
+export type RowOp = components['schemas']['RowOp'];
+export type RowOut = components['schemas']['RowOut'];
+export type SamplePart = components['schemas']['SamplePart'];
 export type SearchOut = components['schemas']['SearchOut'];
 export type SetIn = components['schemas']['SetIn'];
 export type SetupItemOut = components['schemas']['SetupItemOut'];
@@ -2284,11 +2441,13 @@ export type SetupStatus = components['schemas']['SetupStatus'];
 export type SheetOut = components['schemas']['SheetOut'];
 export type SignatureOut = components['schemas']['SignatureOut'];
 export type StagedOut = components['schemas']['StagedOut'];
+export type StandingOut = components['schemas']['StandingOut'];
 export type SubjectIn = components['schemas']['SubjectIn'];
 export type TenantCreatedOut = components['schemas']['TenantCreatedOut'];
 export type TenantPurgeOut = components['schemas']['TenantPurgeOut'];
 export type Text = components['schemas']['Text'];
 export type TextOut = components['schemas']['TextOut'];
+export type TouchedProjectOut = components['schemas']['TouchedProjectOut'];
 export type TreeOut = components['schemas']['TreeOut'];
 export type UnlinkedAccountOut = components['schemas']['UnlinkedAccountOut'];
 export type UnlinkedOut = components['schemas']['UnlinkedOut'];

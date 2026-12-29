@@ -12,7 +12,16 @@ from ..locks import Locks
 from ..params import Limiter, Limits
 from ..repo import TreeEntry
 from .model import Preview, PreviewState, View
-from .previewers import Converter, OfficePdf, Previewer, RawFile, SheetReader, Source, SourceText
+from .previewers import (
+    Converter,
+    CsvReader,
+    OfficePdf,
+    Previewer,
+    RawFile,
+    SheetReader,
+    Source,
+    SourceText,
+)
 
 __all__ = ["PreviewService"]
 
@@ -35,7 +44,13 @@ class PreviewService:
         self._locks = locks
         self._limits = limits
         self._background = background
-        found: list[Previewer] = [SourceText(), RawFile(), SheetReader(), OfficePdf(converter)]
+        found: list[Previewer] = [
+            SourceText(),
+            RawFile(),
+            CsvReader(),
+            SheetReader(),
+            OfficePdf(converter),
+        ]
         self._previewers: dict[FileKind, Previewer] = {k: p for p in found for k in p.kinds}
 
     async def preview(self, project: UUID, commit: str, entry: TreeEntry) -> Preview:

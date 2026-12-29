@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, TypedDict
 
 from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from ..changes import Done, FileDiff, HistoryEntry, StagedUse, Way
+from ..changes import Done, FileDiff, HistoryEntry, PartOp, RowOp, StagedUse, Way
 from ..content import FileKind
 from ..repo import ChangeKind
 from .deps import CallerDep, EditableDep, OpenedDep, SessionDep, WikiDep
@@ -80,7 +80,7 @@ class HistoryPageOut(TypedDict):
 
 
 class LineOut(TypedDict):
-    op: Literal[" ", "+", "-"]
+    op: PartOp
     text: str
     marks: Sequence[tuple[int, int]]
 
@@ -99,6 +99,13 @@ class CellOut(TypedDict):
     new: str
 
 
+class RowOut(TypedDict):
+    sheet: str
+    op: RowOp
+    row: int
+    values: Sequence[str]
+
+
 class FileDiffOut(TypedDict):
     path: str
     old_path: str | None
@@ -111,14 +118,20 @@ class FileDiffOut(TypedDict):
     removed: int
     hunks: list[HunkOut]
     cells: list[CellOut]
+    rows: list[RowOut]
     truncated: bool
     format_only: bool
 
 
 class DiffOut(TypedDict):
     commit: HistoryOut
+    parent: str | None
     files: list[FileDiffOut]
     total: int
+
+
+class StandingOut(TypedDict):
+    undone_by: str | None
 
 
 def _done(done: Done) -> DoneOut:
@@ -159,6 +172,7 @@ def _file(d: FileDiff) -> FileDiffOut:
             for h in d.hunks
         ],
         "cells": [{"sheet": c.sheet, "cell": c.cell, "old": c.old, "new": c.new} for c in d.cells],
+        "rows": [{"sheet": r.sheet, "op": r.op, "row": r.row, "values": r.values} for r in d.rows],
         "truncated": d.truncated,
         "format_only": d.format_only,
     }
@@ -188,10 +202,9 @@ async def upload(
     target: EditableDep, body: UploadIn, wiki: WikiDep, session: SessionDep
 ) -> DoneOut:
     """几个文件算一次提交。同名的作为新版本，expected 写它现在的 blob_id；新文件不写。"""
-    _, tree = await target.projects.tree(target.project)
     files = [StagedUse(f.id, f.name, f.expected) for f in body.files]
     return _done(
-        await wiki.changes(session).upload(target.caller, target.project, tree, body.folder, files)
+        await wiki.changes(session).upload(target.caller, target.project, body.folder, files)
     )
 
 
@@ -200,10 +213,9 @@ async def replace(
     target: EditableDep, body: ReplaceIn, wiki: WikiDep, session: SessionDep
 ) -> DoneOut:
     """上传新版本：名称不变，扩展名要一致。"""
-    _, tree = await target.projects.tree(target.project)
     file = StagedUse(body.file.id, body.file.name, body.file.expected)
     return _done(
-        await wiki.changes(session).replace(target.caller, target.project, tree, body.path, file)
+        await wiki.changes(session).replace(target.caller, target.project, body.path, file)
     )
 
 
@@ -212,12 +224,9 @@ async def rename(
     target: EditableDep, body: RenameIn, wiki: WikiDep, session: SessionDep
 ) -> DoneOut:
     """只改文件名，不换文件夹；其他 Markdown 里指向它的链接一起改。"""
-    _, tree = await target.projects.tree(target.project)
     changes = wiki.changes(session)
     return _done(
-        await changes.rename(
-            target.caller, target.project, tree, body.path, body.expected, body.name
-        )
+        await changes.rename(target.caller, target.project, body.path, body.expected, body.name)
     )
 
 
@@ -226,11 +235,8 @@ async def delete(
     target: EditableDep, body: DeleteIn, wiki: WikiDep, session: SessionDep
 ) -> DoneOut:
     """其他 Markdown 里指向它的链接去掉，文字保留。"""
-    _, tree = await target.projects.tree(target.project)
     changes = wiki.changes(session)
-    return _done(
-        await changes.delete(target.caller, target.project, tree, body.path, body.expected)
-    )
+    return _done(await changes.delete(target.caller, target.project, body.path, body.expected))
 
 
 @router.get("/projects/{project_id}/history")
@@ -251,9 +257,30 @@ async def history(
 
 @router.get("/projects/{project_id}/commits/{commit}/diff")
 async def diff(target: OpenedDep, commit: CommitId, wiki: WikiDep, session: SessionDep) -> DiffOut:
-    """一次修改改了什么：文字按行，CSV、Excel 按单元格，Word 按段落，PPT 按页，其他只给大小。"""
-    entry, files, total = await wiki.changes(session).diff(target.id, commit)
-    return {"commit": _entry(entry), "files": [_file(f) for f in files], "total": total}
+    """一次修改改了什么：文字按行，CSV、Excel 按单元格，Word 按段落，PPT 按页，其他只给大小。
+
+    CSV、Excel 先把两边的行对上：对得上的给改过的单元格（cell 是改以后的位置），对不上的在 rows 里，
+    是新增或删除的整行。parent 是修改之前的那次提交，看删除的文件用它。
+    """
+    found = await wiki.changes(session).diff(target.id, commit)
+    return {
+        "commit": _entry(found.entry),
+        "parent": found.parent,
+        "files": [_file(f) for f in found.files],
+        "total": found.total,
+    }
+
+
+@router.get("/projects/{project_id}/commits/{commit}/standing")
+async def standing(
+    target: OpenedDep, commit: CommitId, wiki: WikiDep, session: SessionDep
+) -> StandingOut:
+    """这次修改现在是不是已撤销。undone_by 是撤销它的那次提交，要恢复就撤销那一次。"""
+    head = await target.projects.head(target.project)
+    if head.commit_id is None:
+        return {"undone_by": None}
+    now = await wiki.changes(session).standing(target.id, head.commit_id, commit)
+    return {"undone_by": now.undone_by}
 
 
 @router.post("/projects/{project_id}/commits/{commit}/revert")
@@ -264,5 +291,4 @@ async def revert(
 
     之后又改过同样内容的，回 409 REVERT_BLOCKED，details.blocked_by 是要先撤销的那几次。
     """
-    _, tree = await target.projects.tree(target.project)
-    return _done(await wiki.changes(session).revert(target.caller, target.project, tree, commit))
+    return _done(await wiki.changes(session).revert(target.caller, target.project, commit))

@@ -75,6 +75,7 @@ CATALOG = ErrorCatalog(
         "OWNER_ONLY": (403, "只有项目的 Owner 能做"),
         "PREVIEW_DOWN": (503, "预览服务暂不可用，稍后再试"),
         "PREVIEW_NOT_READY": (404, "预览还没有生成，先取一次预览"),
+        "PROJECT_BUSY": (409, "项目正在保存别的修改，稍后重试"),
         "PROJECT_NOT_FOUND": (404, "没有这个项目，或者没有权限查看"),
         "PROJECT_NOT_MISSING": (409, "仓库还在，不能移除项目；要停用就归档"),
         "PROJECT_NOT_READY": (409, "项目还没创建好"),

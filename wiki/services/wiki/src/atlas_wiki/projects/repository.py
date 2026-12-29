@@ -4,7 +4,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, false, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..access import Level, ProjectStatus, Visibility, VisibleProjects
@@ -54,16 +54,25 @@ class ProjectRepository:
 
     @staticmethod
     def _where(
-        visible: VisibleProjects, creator: UUID, *, q: str, archived: bool, mine: bool
+        visible: VisibleProjects,
+        creator: UUID | None,
+        *,
+        q: str,
+        only: Collection[UUID] | None,
+        archived: bool,
+        mine: bool,
     ) -> list[ColumnElement[bool]]:
         if archived:
             where = [Project.archived_at.is_not(None), _owned_by(visible)]
         else:
             seen = and_(Project.status != ProjectStatus.CREATING, visible_to(visible))
-            where = [Project.archived_at.is_(None), or_(seen, Project.created_by == creator)]
+            own = Project.created_by == creator if creator is not None else false()
+            where = [Project.archived_at.is_(None), or_(seen, own)]
         if mine:
             granted = Project.project_uuid.in_(list(visible.levels))
             where.append(or_(granted, Project.created_by == creator))
+        if only is not None:
+            where.append(Project.project_uuid.in_(list(only)))
         for word in q.split():
             like = _like(word)
             where.append(
@@ -77,28 +86,30 @@ class ProjectRepository:
     async def count(
         self,
         visible: VisibleProjects,
-        creator: UUID,
+        creator: UUID | None,
         *,
         q: str = "",
+        only: Collection[UUID] | None = None,
         archived: bool = False,
         mine: bool = False,
     ) -> int:
-        where = self._where(visible, creator, q=q, archived=archived, mine=mine)
+        where = self._where(visible, creator, q=q, only=only, archived=archived, mine=mine)
         total = await self.session.scalar(select(func.count()).select_from(Project).where(*where))
         return int(total or 0)
 
     async def page(
         self,
         visible: VisibleProjects,
-        creator: UUID,
+        creator: UUID | None,
         *,
         q: str = "",
+        only: Collection[UUID] | None = None,
         archived: bool = False,
         mine: bool = False,
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[list[Project], int]:
-        where = self._where(visible, creator, q=q, archived=archived, mine=mine)
+        where = self._where(visible, creator, q=q, only=only, archived=archived, mine=mine)
         rows = await self.session.scalars(
             select(Project)
             .where(*where)
@@ -106,7 +117,7 @@ class ProjectRepository:
             .offset(offset)
             .limit(limit)
         )
-        total = await self.count(visible, creator, q=q, archived=archived, mine=mine)
+        total = await self.count(visible, creator, q=q, only=only, archived=archived, mine=mine)
         return list(rows), total
 
     async def stuck(self, before: datetime, limit: int) -> list[tuple[UUID, UUID]]:

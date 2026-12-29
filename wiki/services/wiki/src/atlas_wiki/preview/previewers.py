@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -18,9 +19,18 @@ from ..content import FileKind, StoredFile, extension_of, kind_of
 from ..errors import Unavailable
 from ..params import Limits
 from .model import Preview, PreviewState, View
-from .sheets import read_sheets
+from .sheets import read_csv, read_sheets
 
-__all__ = ["Converter", "OfficePdf", "Previewer", "RawFile", "SheetReader", "Source", "SourceText"]
+__all__ = [
+    "Converter",
+    "CsvReader",
+    "OfficePdf",
+    "Previewer",
+    "RawFile",
+    "SheetReader",
+    "Source",
+    "SourceText",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +54,7 @@ class Source:
         found = await self.open()
         return b"".join([chunk async for chunk in found.chunks])
 
-    async def start(self, limit: int) -> bytes:
+    async def start(self, limit: int) -> tuple[bytes, bool]:
         found = await self.open()
         out = bytearray()
         async with aclosing(found.chunks) as chunks:
@@ -52,7 +62,10 @@ class Source:
                 out += chunk
                 if len(out) >= limit:
                     break
-        return bytes(out[:limit])
+        data = bytes(out[:limit])
+        if self.size <= len(data):
+            return data, False
+        return data[: data.rfind(b"\n") + 1] or _whole(data), True
 
 
 class Previewer(ABC):
@@ -84,15 +97,12 @@ def _whole(data: bytes) -> bytes:
 
 
 class SourceText(Previewer):
-    kinds = (FileKind.MARKDOWN, FileKind.CSV, FileKind.TEXT)
+    kinds = (FileKind.MARKDOWN, FileKind.TEXT)
     view = View.TEXT
     keep = False
 
     async def make(self, source: Source, limits: Limits) -> tuple[Preview, bytes | None]:
-        data = await source.start(limits.source_bytes)
-        cut = source.size > len(data)
-        if cut:
-            data = data[: data.rfind(b"\n") + 1] or _whole(data)
+        data, cut = await source.start(limits.source_bytes)
         text = doctext.decode_text(data)
         return Preview(PreviewState.READY, View.TEXT, text=text, truncated=cut), None
 
@@ -105,6 +115,21 @@ class RawFile(Previewer):
     async def make(self, source: Source, limits: Limits) -> tuple[Preview, bytes | None]:
         view = View.PDF if kind_of(source.path) is FileKind.PDF else View.IMAGE
         return Preview(PreviewState.READY, view), None
+
+
+class CsvReader(Previewer):
+    kinds = (FileKind.CSV,)
+    view = View.SHEETS
+    keep = False
+
+    async def make(self, source: Source, limits: Limits) -> tuple[Preview, bytes | None]:
+        data, cut = await source.start(limits.source_bytes)
+        try:
+            sheet = read_csv(data, limits.sheet_rows, limits.sheet_cols, cut=cut)
+        except csv.Error as exc:
+            logger.info("读不出这个 CSV：%r", exc)
+            return Preview.failed(View.SHEETS, BROKEN), None
+        return Preview(PreviewState.READY, View.SHEETS, sheets=[sheet]), None
 
 
 class SheetReader(Previewer):

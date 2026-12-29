@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import zip_longest
@@ -14,8 +12,8 @@ from openpyxl.utils import get_column_letter
 
 from ..content import FileKind
 from ..params import Limits
-from ..preview import read_sheets
-from .model import CellDiff, Hunk, Line, Way
+from ..preview import csv_rows, read_sheets
+from .model import CellDiff, Hunk, Line, RowDiff, Way
 
 __all__ = ["Compared", "compare"]
 
@@ -24,6 +22,7 @@ logger = logging.getLogger(__name__)
 CONTEXT = 3
 MAX_LINES = 2000
 MAX_CELLS = 500
+MAX_ROWS = 200
 _WORD = re.compile(r"[A-Za-z0-9_]+|\s+|.", re.DOTALL)
 _LONG_LINE = 2000
 _ALIKE = 0.3
@@ -36,13 +35,16 @@ class Compared:
     removed: int = 0
     hunks: Sequence[Hunk] = ()
     cells: Sequence[CellDiff] = ()
+    rows: Sequence[RowDiff] = ()
     truncated: bool = False
     format_only: bool = False
 
 
 type _Page = tuple[str | None, list[str]]
 type _Spans = list[tuple[int, int]]
-type _Grid = dict[str, dict[tuple[int, int], str]]
+type _Row = tuple[str, ...]
+type _Grid = dict[str, list[_Row]]
+type _Pair = tuple[int | None, int | None]
 
 
 def _marks(old: str, new: str) -> tuple[_Spans, _Spans]:
@@ -128,42 +130,78 @@ def _slides(data: bytes, limits: Limits) -> list[_Page]:
 
 
 def _csv(data: bytes, limits: Limits) -> tuple[_Grid, bool]:
-    text = doctext.decode_text(data)
-    dialect = "excel-tab" if "\t" in text.split("\n", 1)[0] else "excel"
-    rows = csv.reader(io.StringIO(text), dialect)
-    return {"": _filled(list(rows))}, False
+    return {"": [_row(r) for r in csv_rows(data)]}, False
 
 
 def _sheets(data: bytes, limits: Limits) -> tuple[_Grid, bool]:
     if not data:
         return {}, False
     sheets = read_sheets(data, limits.sheet_rows, limits.sheet_cols)
-    return {s.name: _filled(s.rows) for s in sheets}, any(s.truncated for s in sheets)
+    return {s.name: [_row(r) for r in s.rows] for s in sheets}, any(s.truncated for s in sheets)
 
 
-def _filled(rows: Sequence[Sequence[str]]) -> dict[tuple[int, int], str]:
-    return {(r, c): v for r, row in enumerate(rows) for c, v in enumerate(row) if v}
+def _row(cells: Sequence[str]) -> _Row:
+    filled = len(cells)
+    while filled and not cells[filled - 1]:
+        filled -= 1
+    return tuple(cells[:filled])
+
+
+def _paired(old: Sequence[_Row], new: Sequence[_Row]) -> list[_Pair]:
+    names = [[r[0] if r else "" for r in rows] for rows in (old, new)]
+    same = SequenceMatcher(None, names[0], names[1], autojunk=False)
+    pairs: list[_Pair] = []
+    at, to = 0, 0
+    for i, j, size in same.get_matching_blocks():
+        if i - at == j - to:
+            pairs += zip(range(at, i), range(to, j), strict=True)
+        else:
+            pairs += [(n, None) for n in range(at, i)] + [(None, n) for n in range(to, j)]
+        pairs += [(i + n, j + n) for n in range(size)]
+        at, to = i + size, j + size
+    return pairs
+
+
+def _aligned(old: Sequence[_Row], new: Sequence[_Row]) -> Iterator[_Pair]:
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag != "equal":
+            for i, j in _paired(old[i1:i2], new[j1:j2]):
+                yield i1 + i if i is not None else None, j1 + j if j is not None else None
 
 
 def _cells(old: tuple[_Grid, bool], new: tuple[_Grid, bool], *, office: bool) -> Compared:
     (before, cut), (after, cut_too) = old, new
-    out: list[CellDiff] = []
-    total = added = removed = 0
+    cells: list[CellDiff] = []
+    rows: list[RowDiff] = []
+    added = removed = 0
     for sheet in dict.fromkeys([*before, *after]):
-        a, b = before.get(sheet, {}), after.get(sheet, {})
-        for at in sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k)):
-            total, added, removed = total + 1, added + (at in b), removed + (at in a)
-            if total <= MAX_CELLS:
-                name = f"{get_column_letter(at[1] + 1)}{at[0] + 1}"
-                out.append(CellDiff(sheet, name, a.get(at, ""), b.get(at, "")))
+        a, b = before.get(sheet, []), after.get(sheet, [])
+        for i, j in _aligned(a, b):
+            left, right = a[i] if i is not None else (), b[j] if j is not None else ()
+            added, removed = added + bool(right), removed + bool(left)
+            if j is not None and i is not None:
+                cells += _changed_cells(sheet, j, left, right)
+            elif j is not None and right:
+                rows.append(RowDiff(sheet, "+", j + 1, right))
+            elif i is not None and left:
+                rows.append(RowDiff(sheet, "-", i + 1, left))
     return Compared(
         Way.CELLS,
         added=added,
         removed=removed,
-        cells=out,
-        truncated=cut or cut_too or total > MAX_CELLS,
-        format_only=office and not total and before.keys() == after.keys(),
+        cells=cells[:MAX_CELLS],
+        rows=rows[:MAX_ROWS],
+        truncated=cut or cut_too or len(cells) > MAX_CELLS or len(rows) > MAX_ROWS,
+        format_only=office and not cells and not rows and before.keys() == after.keys(),
     )
+
+
+def _changed_cells(sheet: str, row: int, old: _Row, new: _Row) -> list[CellDiff]:
+    return [
+        CellDiff(sheet, f"{get_column_letter(col + 1)}{row + 1}", was, now)
+        for col, (was, now) in enumerate(zip_longest(old, new, fillvalue=""))
+        if was != now
+    ]
 
 
 _PAGES: dict[FileKind, Callable[[bytes, Limits], list[_Page]]] = {

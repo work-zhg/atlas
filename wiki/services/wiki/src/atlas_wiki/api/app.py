@@ -14,7 +14,7 @@ from ..errors import CATALOG
 from ..ops import WikiTenantLifecycle
 from ..settings import WikiSettings, get_settings
 from ..wiring import Wiki
-from . import adoption, changes, files, internal, members, projects, search
+from . import adoption, changes, conversations, files, internal, members, projects, search
 
 __all__ = ["create_app"]
 
@@ -50,7 +50,7 @@ def create_app(*, settings: WikiSettings | None = None, wiki: Wiki | None = None
             allow_headers=["*"],
         )
     drain.mount(app)
-    for module in (projects, adoption, files, changes, members, search, internal):
+    for module in (projects, adoption, files, changes, conversations, members, search, internal):
         app.include_router(module.router)
     key = settings.ops_api_key.get_secret_value() if settings.ops_api_key else None
     OpsRoutes.mount(

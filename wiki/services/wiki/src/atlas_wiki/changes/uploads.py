@@ -4,13 +4,13 @@ import asyncio
 import hashlib
 import re
 import tempfile
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from uuid import UUID
 
 from atlas_base import uuid7
 
 from ..access import Caller
-from ..content import ContentKeys, ContentService, Tree
+from ..content import ContentKeys, ContentService, StoredFile, Tree
 from ..errors import NotFound
 from ..params import Limiter
 from ..repo import FileWrite, RepoHost
@@ -45,31 +45,53 @@ class Uploads:
             await self._content.store.put(ContentKeys.staged(caller.auth_uid, staged), spool)
         return Staged(staged, name, size)
 
-    async def writes(
+    async def store_large(
         self, caller: Caller, project: UUID, tree: Tree, files: Sequence[tuple[str, str]]
+    ) -> set[str]:
+        rules = await self._rules(project, tree)
+        large = [s for path, s in files if rules.covers(path) or self.size_of(s) > LARGE_BYTES]
+        # 逐个：一个文件传完再传下一个，几个大文件不会同时占着内存和带宽
+        for staged in large:
+            await self._store(caller, project, staged)
+        return set(large)
+
+    async def _store(self, caller: Caller, project: UUID, staged: str) -> None:
+        size, sha256 = self._parsed(staged)
+        found = await self._open(caller, staged)
+        await self._host.store_large(project, sha256, size, found.chunks)
+
+    async def _open(self, caller: Caller, staged: str) -> StoredFile:
+        found = await self._content.store.open(ContentKeys.staged(caller.auth_uid, staged))
+        if found is None:
+            raise _gone()
+        return found
+
+    async def writes(
+        self,
+        caller: Caller,
+        project: UUID,
+        tree: Tree,
+        files: Sequence[tuple[str, str]],
+        stored: Collection[str],
     ) -> list[FileWrite]:
         rules = await self._rules(project, tree)
         out: list[FileWrite] = []
         extra: list[str] = []
-        # 逐个：一个文件传完再传下一个，几个大文件不会同时占着内存和带宽
+        # 逐个：小文件一个一个读进来；大文件排队前都存好了，规则刚改过的才在这里补存
         for path, staged in files:
-            before = tree.find(path)
-            expected = before.blob_id if before is not None else None
-            size, sha256 = self._parsed(staged)
-            large = rules.covers(path)
-            if not large and size > LARGE_BYTES:
-                extra.append(path)
-                large = True
-            key = ContentKeys.staged(caller.auth_uid, staged)
-            found = await self._content.store.open(key)
-            if found is None:
-                raise _gone()
-            if large:
-                await self._host.store_large(project, sha256, size, found.chunks)
+            covered = rules.covers(path)
+            if covered and staged not in stored:
+                await self._store(caller, project, staged)
+            if covered or staged in stored:
+                size, sha256 = self._parsed(staged)
                 content = pointer(sha256, size)
             else:
+                found = await self._open(caller, staged)
                 content = b"".join([chunk async for chunk in found.chunks])
-            out.append(FileWrite(path, content, expected))
+            if staged in stored and not covered:
+                extra.append(path)
+            before = tree.find(path)
+            out.append(FileWrite(path, content, before.blob_id if before is not None else None))
         if extra:
             now = tree.find(ATTRIBUTES)
             text = rules.with_paths(extra).encode()
