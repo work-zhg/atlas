@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from atlas_itest.api import Api
 from atlas_itest.cluster import Cluster
-from atlas_itest.company import TENANTS, Company, sign_in
+from atlas_itest.company import TENANTS, Company, all_but, sign_in
 from atlas_itest.kit import until
 from atlas_itest.load import Server, Stats, lane, meanwhile, press
 from conftest import BASIC, BOSS, Desk
@@ -54,12 +54,13 @@ def test_tnt_l01(
     watching.start()
     began = time.time()
     codes = [desk.code() for _ in range(COUNT)]
+    blocked = all_but(desk.api, BASIC)
 
     def start(code: str) -> Company:
         body = {
             "code": code,
             "name": f"一起开的{code}",
-            "apps": list(BASIC),
+            "blocked_apps": blocked,
             "admin": {"account": "admin", "name": BOSS, "email": "admin@example.com"},
         }
         with stats.timed("提交开通"):

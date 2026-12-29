@@ -23,6 +23,7 @@ Console = Callable[..., Page]
 Watch = Callable[..., PageProblems]
 NewContext = Callable[..., BrowserContext]
 TENANT_LIST = "/opscenter-ui/tenants"
+UC_OPS = "/opscenter/api/systems/usercenter/proxy"
 SIGNED_OUT = (r"返回 401", r"auth/(refresh|login) 返回 403")
 CLOSED_OUT = "企业账号已停用或已到期"
 AGENTS = "SELECT agent_uuid, name, status FROM agent WHERE tenant_uuid = %(t)s ORDER BY id"
@@ -53,16 +54,11 @@ def test_env_p01(
     for label, value in values.items():
         field(box, label).fill(value)
     box.get_by_text("应用、配额与初始化内容").click()
-    apps = box.locator(".ant-form-item").filter(
-        has=page.locator(".ant-form-item-label").get_by_text("应用", exact=True)
+    blocked = box.locator(".ant-form-item").filter(
+        has=page.locator(".ant-form-item-label").get_by_text("停用的应用", exact=True)
     )
-    choices = apps.last.locator(".ant-checkbox-wrapper")
-    expect(choices.first).to_be_visible()
-    for choice in choices.all():
-        if "ant-checkbox-wrapper-checked" not in (choice.get_attribute("class") or ""):
-            choice.click()
-    picked = choices.count()
-    screens.take(page, "勾上全部应用")
+    expect(blocked).to_contain_text("不选则全部可用")
+    screens.take(page, "停用的应用留空")
     button(box, "开通").click()
     done = dialog(page, "企业已创建")
     expect(done).to_be_visible(timeout=60_000)
@@ -71,7 +67,9 @@ def test_env_p01(
     company = desk.keep(desk.find(code), temp)
     button(done, "完成").click()
     page.wait_for_url(re.compile(f"/tenants/{company.id}"))
-    print(f"勾了 {picked} 个应用，{desk.settled(company):.0f} 秒全部开通完")
+    print(f"{desk.settled(company):.0f} 秒全部开通完")
+    apps = desk.api.get(f"{UC_OPS}/tenants/{company.id}/apps")
+    assert apps and all(a["enabled"] for a in apps), apps
     page.reload()
     quiet(page)
     screens.take(page, "开通以后的企业")

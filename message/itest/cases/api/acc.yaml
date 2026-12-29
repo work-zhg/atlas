@@ -14,10 +14,10 @@
     - GET /message/v1/me/accounts: 200，只有自己的
   data: 不写数据库
 - id: ACC-A02
-  title: 没开通消息服务的企业
+  title: 停用了消息服务的企业
   p: P1
   kind: 反向
-  goal: 没开通就进不来，说清楚找谁
+  goal: 停用以后进不来，说清楚找谁
   who: 丙成员
   steps:
     - GET /message/v1/me: 403 APP_FORBIDDEN，写明请联系企业管理员开通

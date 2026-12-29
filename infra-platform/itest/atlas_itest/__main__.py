@@ -8,7 +8,7 @@ from .config import Config
 from .staff import dismiss, hire
 
 USAGE = """用法：
-  python -m atlas_itest open <标签> <企业代码> <管理员叫什么> <企业名> <应用编码，逗号分隔>
+  python -m atlas_itest open <标签> <企业代码> <管理员叫什么> <企业名> <能用的应用编码，逗号分隔>
   python -m atlas_itest close <标签>
   python -m atlas_itest hire <账号开头>
   python -m atlas_itest dismiss"""

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from .api import Api
-from .company import TENANTS, Company, Person, change_password, sign_in
+from .company import TENANTS, Company, Person, all_but, change_password, sign_in
 from .config import Config
 from .db import Database
 from .kit import until
@@ -37,7 +37,7 @@ class Desk:
         body = {
             "code": code,
             "name": f"{what}{self.mark}",
-            "apps": list(apps),
+            "blocked_apps": all_but(self.api, apps),
             "admin": {"account": "admin", "name": BOSS, "email": "admin@example.com"},
             "setup": setup or {},
         }

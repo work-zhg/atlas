@@ -427,9 +427,8 @@ def test_app_p01(
         screens.take(page, "应用详情")
         page.goto(f"{base}{UI}/tenants/{company.id}")
         pane = tab(page, "应用")
-        pane.get_by_role("switch", name=f"启用 {name}").click()
-        toast(page, "已启用")
-        screens.take(page, "开给企业")
+        expect(pane.get_by_role("switch", name=f"启用 {name}")).to_be_checked()
+        screens.take(page, "企业不用开通就能用")
 
         mine = page_as(company, "丙管理员", "/uc-ui/perm/grants")
         watch(mine)

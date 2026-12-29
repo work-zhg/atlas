@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 import time
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from .config import Config
 
 OPEN_LIMIT_S = 600
 TENANTS = "/opscenter/api/tenants"
+APPS = "/opscenter/api/systems/usercenter/proxy/apps"
 
 
 @dataclass
@@ -59,6 +61,14 @@ def new_password() -> str:
     return f"It-{secrets.token_urlsafe(14)}9a"
 
 
+def all_but(ops: Api, wanted: Collection[str]) -> list[str]:
+    return [
+        a["code"]
+        for a in ops.get(APPS)
+        if a["code"] and not a["is_builtin"] and not a["system_only"] and a["code"] not in wanted
+    ]
+
+
 def _wait(ops: Api, tenant_id: str, kind: str) -> dict[str, Any]:
     deadline = time.monotonic() + OPEN_LIMIT_S
     while time.monotonic() < deadline:
@@ -88,7 +98,7 @@ def open_company(
 ) -> Company:
     ops = platform_api(config)
     admin = {"account": "admin", "name": who, "email": "admin@example.com"}
-    body = {"code": code, "name": name, "apps": apps, "admin": admin}
+    body = {"code": code, "name": name, "blocked_apps": all_but(ops, apps), "admin": admin}
     created = ops.post(TENANTS, body)
     path = str(config.company_file(label))
     company = Company(created["tenant"]["id"], code, name, path)
