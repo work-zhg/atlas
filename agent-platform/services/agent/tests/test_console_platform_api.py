@@ -386,6 +386,11 @@ async def test_preview_thread_runs_on_draft_and_stays_out_of_history(
     r = await client.post(f"/v1/agents/{agent_id}/preview-thread")
     assert r.status_code == 201, r.text
     thread_id = r.json()["id"]
+    assert r.json()["title"] == "调试预览"
+    english = await client.post(
+        f"/v1/agents/{agent_id}/preview-thread", headers={"Accept-Language": "en-US"}
+    )
+    assert english.json()["title"] == "Test preview"
     listed = (await client.get("/v1/threads")).json()["data"]
     assert all(t["id"] != thread_id for t in listed)
 

@@ -8,7 +8,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 import httpx
-from atlas_base import Text
+from atlas_base import Text, spelled
 from atlas_servicekit import ErrorBody, internal_client
 from atlas_tenancy import TenantScope
 
@@ -214,7 +214,8 @@ class ModelPlatformClient:
         return r.json()
 
     async def ensure(self, client_type: str, client_code: str, name: str) -> ClientKey:
-        if await self._call("PUT", _path(client_type, client_code), json={"name": name[:200]}):
+        named = {"name": name[:200], "translations": spelled(name=name)}
+        if await self._call("PUT", _path(client_type, client_code), json=named):
             found = await self.get(client_type, client_code)
             if found is not None:
                 return found

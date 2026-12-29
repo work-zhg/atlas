@@ -2963,8 +2963,14 @@ export interface components {
             client_code: string;
             name?: string;
         };
+        /** @description translations：别的语言的名字，{"en-US": {"name": …}}；没有的显示 name。 */
         ClientKeyName: {
             name?: string;
+            translations?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /** @enum {string} */
         ClientKeyStatus: "pending_models" | "active" | "blocked" | "no_models";
@@ -3518,6 +3524,11 @@ export interface components {
             item: string;
             status: components["schemas"]["SetupStatus"];
             note: string;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /** @enum {string} */
         SetupStatus: "DONE" | "SKIPPED" | "ALREADY";

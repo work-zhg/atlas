@@ -119,7 +119,14 @@ class FakeSystem:
                     continue
                 status = "ALREADY" if item["code"] in done else "DONE"
                 done.add(item["code"])
-                outcomes.append({"item": item["code"], "status": status, "note": "好了"})
+                outcomes.append(
+                    {
+                        "item": item["code"],
+                        "status": status,
+                        "note": "好了",
+                        "translations": {"en-US": {"note": "All set"}},
+                    }
+                )
             return {"tenant_uuid": str(tenant), "setup": outcomes}
 
         @app.get("/ops/v1/tenant-setup")

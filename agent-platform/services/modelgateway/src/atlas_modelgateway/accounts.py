@@ -176,7 +176,7 @@ class AccountService:
                 raise Invalid(t("account.badAddress", url=url))
             reason = self.guard.validate_static(url.replace("{model}", "m"))
             if reason:
-                raise Invalid(f"{url}：{reason}")
+                raise Invalid(t("account.addressRefused", url=url, reason=reason))
         if creating and not data.secret and not spec.key_optional:
             raise Invalid(t("account.secretRequired"))
         return endpoints

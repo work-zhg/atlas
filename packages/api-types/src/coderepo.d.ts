@@ -2944,6 +2944,11 @@ export interface components {
             item: string;
             status: components["schemas"]["SetupStatus"];
             note: string;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /** @enum {string} */
         SetupStatus: "DONE" | "SKIPPED" | "ALREADY";

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
-from atlas_base import joined, said
+from atlas_base import heard, joined, said
 from atlas_engine.contracts import ApprovalMode, InvalidSpec
 from atlas_engine.contracts.mcp_naming import SERVER_NAME_PATTERN, parse_tool_id, tool_id
 from atlas_engine.runtime.tool_registry import BUILTIN_TOOLS
@@ -74,7 +74,7 @@ logger = logging.getLogger(__name__)
 
 GENERAL_SLUG = "general"
 SERVICE_CLIENT_CODE = "atlas-system"
-SERVICE_CLIENT_NAME = "Atlas 系统功能（会话标题、记忆补记、判断器）"
+SERVICE_CLIENT_NAME = t("setup.systemKey")
 
 _GENERAL_PROMPT = """你是一个通用的工作助手，帮助用户完成写作、编程、数据分析、资料查找等各类任务。
 
@@ -649,9 +649,8 @@ class ServiceModelItem(SetupItem):
                     actor=ctx.admin_uuid,
                 )
                 await session.commit()
-        return SetupOutcome.done(
-            self.code, f"{model}（{'、'.join(PURPOSES[p].name for p in missing)}）"
-        )
+        purposes = [PURPOSES[p].name for p in missing]
+        return SetupOutcome.done(self.code, t("setup.modelsSet", model=model, purposes=purposes))
 
 
 async def install_skills(settings: Settings, refs: list[str]) -> dict[str, Any]:
@@ -678,7 +677,8 @@ class SkillsItem(SetupItem):
         skill_directory(self._settings).forget()
         done = [f"{i['slug']} v{i['version']}" for i in report.get("installed") or ()]
         missed = [
-            t("setup.why", name=i["ref"], exc=i["reason"]) for i in report.get("skipped") or ()
+            t("setup.why", name=i["ref"], exc=heard(i, "reason"))
+            for i in report.get("skipped") or ()
         ]
         if not done:
             return SetupOutcome.skipped(self.code, t("setup.noneInstalled", missed=missed))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -25,6 +26,7 @@ from tests.ops_env import ops_call
 
 QWEN = "qwen4-35b-a3b"
 TEMPLATE = "/ops/v1/tenant-setup/general-agent"
+CJK = re.compile(r"[一-鿿]")
 
 
 @pytest.fixture
@@ -96,9 +98,12 @@ async def test_opening_builds_the_general_agent_and_service_models(
     r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin))
     assert r.status_code == 200, r.text
     got = _by_item(r.json())
-    assert got["general_agent"] == {"item": "general_agent", "status": "DONE", "note": QWEN}
+    assert (got["general_agent"]["status"], got["general_agent"]["note"]) == ("DONE", QWEN)
     assert got["service_models"]["status"] == "DONE"
-    assert got["service_models"]["note"].startswith(QWEN)
+    models = got["service_models"]
+    assert models["note"].startswith(QWEN)
+    english = models["translations"]["en-US"]["note"]
+    assert english.startswith(QWEN) and not CJK.search(english.removeprefix(QWEN))
 
     agent = await _general(tenant)
     assert agent is not None
@@ -153,11 +158,8 @@ async def test_switches_off_and_an_existing_default_are_respected(
     r = await ops_call(
         client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin, {"service_models": False})
     )
-    assert _by_item(r.json())["general_agent"] == {
-        "item": "general_agent",
-        "status": "SKIPPED",
-        "note": "已有首页默认智能体",
-    }
+    skipped = _by_item(r.json())["general_agent"]
+    assert (skipped["status"], skipped["note"]) == ("SKIPPED", "已有首页默认智能体")
     assert await _general(tenant) is None
 
 
@@ -386,7 +388,13 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
         fake.add("ui-ux-pro-max", 1)
         return {
             "installed": [{"slug": "ui-ux-pro-max", "version": 1, "copied": True}],
-            "skipped": [{"ref": "nope", "reason": "技能市场里没有已发布的 nope"}],
+            "skipped": [
+                {
+                    "ref": "nope",
+                    "reason": "技能市场里没有已发布的 nope",
+                    "translations": {"en-US": {"reason": "nope isn't published"}},
+                }
+            ],
         }
 
     provisioned: list[tuple[dict[str, Any], str]] = []
@@ -420,6 +428,9 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
             "item": "skills",
             "status": "DONE",
             "note": "ui-ux-pro-max v1；没装上：nope（技能市场里没有已发布的 nope）",
+            "translations": {
+                "en-US": {"note": "ui-ux-pro-max v1. Not installed: nope (nope isn't published)"}
+            },
         }
         assert got["mcp_services"]["note"] == "登记了 serpapi"
         assert installs == [(str(tenant), ["ui-ux-pro-max", "nope"])]
@@ -437,8 +448,8 @@ async def test_opening_installs_skills_registers_mcp_and_the_general_agent_uses_
         assert found is not None and found[1].spec["skills"] == [
             {"slug": "ui-ux-pro-max", "version": 1}
         ]
-        r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin))
-        assert _by_item(r.json())["skills"]["status"] == "ALREADY"
+        r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin), locale="en-US")
+        assert _by_item(r.json())["skills"] == {**got["skills"], "status": "ALREADY"}
         assert len(installs) == 1 and len(provisioned) == 1
     finally:
         override_skill_directory(None)
@@ -469,11 +480,10 @@ async def test_a_tenant_without_the_mcp_app_skips_mcp_and_still_gets_the_general
     r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", opening)
     assert r.status_code == 200, r.text
     got = _by_item(r.json())
-    assert got["mcp_services"] == {
-        "item": "mcp_services",
-        "status": "SKIPPED",
-        "note": "都没登记上：serpapi（这个企业没有开通 MCP 网关）",
-    }
+    assert (got["mcp_services"]["status"], got["mcp_services"]["note"]) == (
+        "SKIPPED",
+        "都没登记上：serpapi（这个企业没有开通 MCP 网关）",
+    )
     assert got["general_agent"]["status"] == "DONE"
     assert got["general_agent"]["note"] == (
         f"{QWEN}；没带上：MCP 工具 mcp:serpapi:google_search（这个企业没有开通 MCP 网关）"
@@ -510,11 +520,11 @@ async def test_general_agent_waits_until_the_admin_can_use_atlas(
     admin = UUID(fake_user_center.add("first-admin", [], can_access=False, tenant=str(tenant)))
     r = await ops_call(client, "PUT", f"/ops/v1/tenants/{tenant}", _open(admin, _NO_SKILLS_MCP))
     assert r.status_code == 200, r.text
-    assert _by_item(r.json())["general_agent"] == {
-        "item": "general_agent",
-        "status": "SKIPPED",
-        "note": "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）",
-    }
+    general = _by_item(r.json())["general_agent"]
+    assert (general["status"], general["note"]) == (
+        "SKIPPED",
+        "首个管理员还不能使用 Atlas（企业还没配应用的使用范围）",
+    )
     assert await _general(tenant) is None
 
 

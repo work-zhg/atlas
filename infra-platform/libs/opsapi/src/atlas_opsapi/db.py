@@ -18,6 +18,7 @@ setup_table = sa.Table(
     sa.Column("item", sa.String(64), nullable=False),
     sa.Column("ref", sa.String(200), nullable=True),
     sa.Column("note", sa.String(500), nullable=False, server_default=""),
+    sa.Column("note_text", JSONType, nullable=True),
     sa.Column("operation_uuid", UUIDType, nullable=True),
     sa.Column("done_at", UTCDateTime(), nullable=False),
     sa.PrimaryKeyConstraint("id", name="pk_app_tenant_setup"),

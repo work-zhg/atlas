@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from uuid import UUID
 
@@ -190,7 +191,12 @@ async def test_atlas_installs_a_list_from_the_market(  # type: ignore[no-untyped
     got = resp.json()
     assert got["installed"] == [{"slug": "browser", "version": 1, "copied": True}]
     assert [s["ref"] for s in got["skipped"]] == ["song-download", "nope", "browser@9"]
-    again = (await client.post("/internal/market/install", json=body, headers=atlas)).json()
+    english = atlas | {"Accept-Language": "en-US"}
+    again = (await client.post("/internal/market/install", json=body, headers=english)).json()
+    assert again["skipped"] == got["skipped"]
+    for skipped in got["skipped"]:
+        said = skipped["translations"]["en-US"]["reason"]
+        assert re.search("[一-鿿]", skipped["reason"]) and not re.search("[一-鿿]", said)
     assert again["installed"] == [{"slug": "browser", "version": 1, "copied": False}]
     catalog = (await client.get("/internal/skills/catalog")).json()
     assert {(c["slug"], c["source"]) for c in catalog} == {

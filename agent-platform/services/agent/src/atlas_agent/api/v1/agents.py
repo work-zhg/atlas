@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypedDict
 from uuid import UUID
 
+from atlas_base import localize
 from atlas_ucclient import GrantInfo, Level, LevelName
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
@@ -240,7 +241,9 @@ async def create_preview_thread(
     agent = await service.agent(agent_id)
     await service.access.require(principal, agent, edit_level(agent))
     return await threads.create(
-        ThreadCreate(agent_id=agent_id, title="调试预览"), principal=principal, preview=True
+        ThreadCreate(agent_id=agent_id, title=localize(t("agent.testPreview"))),
+        principal=principal,
+        preview=True,
     )
 
 

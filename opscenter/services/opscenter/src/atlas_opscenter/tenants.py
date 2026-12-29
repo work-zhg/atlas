@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
-from atlas_base import iso, localize, said, utcnow
+from atlas_base import heard, iso, localize, said, utcnow
 from atlas_jobs import Job, JobContext, NoParams
 from atlas_opsapi import OperatorStamp
 from sqlalchemy.exc import IntegrityError
@@ -282,7 +282,7 @@ class StepRunner:
                     "basics": await self._basics(op, steps, stamp),
                 }
                 out = await gateway.lifecycle(step.system, stamp).create(tenant, body)
-                return True, {"setup": out.get("setup") or []}
+                return True, {"setup": [_outcome(o) for o in out.get("setup") or []]}
             case StepAction.BLOCK | StepAction.UNBLOCK:
                 blocked = step.action == StepAction.BLOCK
                 await gateway.user_center(stamp).set_blocked(tenant, blocked)
@@ -322,6 +322,10 @@ class StepRunner:
             return {"admin_uuid": r["admin_uuid"], "admin_account": r.get("admin_account")}
         got = await OpsGateway(self.client).user_center(stamp).tenant(op.tenant_uuid)
         return {"admin_uuid": got["admin_id"]}
+
+
+def _outcome(answer: Mapping[str, Any]) -> dict[str, Any]:
+    return {"item": answer["item"], "status": answer["status"], "note": heard(answer, "note")}
 
 
 def _admin_result(out: TenantCreated) -> dict[str, Any]:

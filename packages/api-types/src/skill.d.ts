@@ -1132,6 +1132,11 @@ export interface components {
         MarketSkipped: {
             ref: string;
             reason: string;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /** @description 技能市场里的一个版本。 */
         MarketVersionOut: {
@@ -1191,6 +1196,11 @@ export interface components {
             item: string;
             status: components["schemas"]["SetupStatus"];
             note: string;
+            translations: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /** @enum {string} */
         SetupStatus: "DONE" | "SKIPPED" | "ALREADY";

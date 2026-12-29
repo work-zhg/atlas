@@ -12,7 +12,7 @@ from atlas_modelgateway.settings import get_settings
 from atlas_modelgateway.shared.kernel import GatewayError
 from atlas_modelgateway.shared.months import month_start
 from gw_testkit import TENANT_A, FakeUpstream, RouteSpec, error, seed
-from modelgw_testkit import ADMIN, BOB, as_user
+from modelgw_testkit import ADMIN, BOB, as_app, as_user
 
 EN = {"Accept-Language": "en-US"}
 A = as_user(ADMIN)
@@ -115,3 +115,37 @@ def test_the_month_starts_at_midnight_of_the_platform_timezone() -> None:
     assert month_start(datetime(2026, 12, 31, 15, 30, tzinfo=UTC)).astimezone(UTC) == datetime(
         2026, 11, 30, 16, tzinfo=UTC
     )
+
+
+async def test_why_an_address_is_refused_is_said_in_the_language_of_the_reader(
+    app: Any, client: httpx.AsyncClient
+) -> None:
+    app.state.guard = AddressGuard()
+    body = {
+        "name": "inner",
+        "provider": "custom_anthropic",
+        "endpoints": {"anthropic": "http://10.0.0.1/v1"},
+        "secret": "k-1234",
+    }
+    zh = (await client.post("/api/v1/accounts", headers=A, json=body)).json()["message"]
+    en = (await client.post("/api/v1/accounts", headers=A | EN, json=body)).json()["message"]
+    assert zh.startswith("http://10.0.0.1/v1：") and CJK.search(zh.partition("：")[2])
+    assert en.startswith("http://10.0.0.1/v1: ") and not CJK.search(en)
+
+
+async def test_the_key_of_a_system_client_is_named_in_the_language_of_each_reader(
+    client: httpx.AsyncClient,
+) -> None:
+    path = "/api/v1/keys/clients/Service/atlas-system"
+
+    async def shown(headers: dict[str, str]) -> str:
+        r = await client.get("/api/v1/keys", headers=headers, params={"key_type": "client"})
+        [key] = r.json()["data"]
+        return str(key["name"])
+
+    named = {"name": "系统功能", "translations": {"en-US": {"name": "System features"}}}
+    r = await client.put(path, headers=as_app() | EN, json=named)
+    assert r.status_code == 200, r.text
+    assert (await shown(A), await shown(A | EN)) == ("系统功能", "System features")
+    await client.patch(path, headers=as_app(), json={"name": "改过的名字"})
+    assert (await shown(A), await shown(A | EN)) == ("改过的名字", "改过的名字")

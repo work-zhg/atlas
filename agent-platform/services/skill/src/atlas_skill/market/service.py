@@ -4,7 +4,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from atlas_base import utcnow, uuid7
+from atlas_base import said, spelled, utcnow, uuid7
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -204,7 +204,10 @@ class MarketService:
                     done = await self._install(*key, found.get(key), actor=actor)
                 report.installed.append(done)
             except (NotFound, Conflict) as exc:
-                report.skipped.append(MarketSkipped(ref=ref, reason=str(exc)))
+                why = said(exc)
+                report.skipped.append(
+                    MarketSkipped(ref=ref, reason=str(why), translations=spelled(reason=why))
+                )
         return report
 
     async def _version(self, slug: str, version: int) -> MarketSkillVersion:

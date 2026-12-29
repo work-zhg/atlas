@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from atlas_appconfig import AppConfig, ConfigKey
 from atlas_appconfig import upgrade as appconfig_upgrade
 from atlas_appconfig.db import config_table, revision_table
+from atlas_base import Versions
 from atlas_jobs import InstanceMetrics, Job, JobScheduler
 from atlas_opsapi import (
     OperatorStamp,
@@ -287,7 +288,7 @@ class Defaults(SetupItem):
         if self.fail_once:
             self.fail_once = False
             raise RuntimeError("依赖的服务暂时连不上")
-        return SetupOutcome.done(self.code, "1 份", ref="900")
+        return SetupOutcome.done(self.code, Versions("1 份", {"en-US": "1 copy"}), ref="900")
 
 
 class Model(SetupItem):
@@ -297,7 +298,9 @@ class Model(SetupItem):
 
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         if not self.available:
-            return SetupOutcome.skipped(self.code, "没有可用的模型")
+            return SetupOutcome.skipped(
+                self.code, Versions("没有可用的模型", {"en-US": "No model available"})
+            )
         return SetupOutcome.done(self.code, "qwen")
 
 
@@ -308,6 +311,10 @@ class Extra(SetupItem):
 
     async def run(self, ctx: SetupContext) -> SetupOutcome:
         return SetupOutcome.done(self.code)
+
+
+def _shown(item: str, status: str, words: str, **english: str) -> dict[str, object]:
+    return {"item": item, "status": status, "note": words, "translations": {"en-US": english}}
 
 
 async def test_setup_items_run_by_switch_and_are_recorded(
@@ -340,8 +347,8 @@ async def test_setup_items_run_by_switch_and_are_recorded(
         r = await ops.call("PUT", path, {"setup": {"nope": True}, "basics": basics})
         assert r.status_code == 200, r.text
         assert r.json()["setup"] == [
-            {"item": "defaults", "status": "DONE", "note": "1 份"},
-            {"item": "model", "status": "SKIPPED", "note": "没有可用的模型"},
+            _shown("defaults", "DONE", "1 份", note="1 copy"),
+            _shown("model", "SKIPPED", "没有可用的模型", note="No model available"),
         ]
         assert defaults.runs == [admin, admin]
         async with sessions() as s:
@@ -354,8 +361,8 @@ async def test_setup_items_run_by_switch_and_are_recorded(
         model.available = True
         r = await ops.call("PUT", path, {"setup": {"extra": False}})
         assert r.json()["setup"] == [
-            {"item": "defaults", "status": "ALREADY", "note": "1 份"},
-            {"item": "model", "status": "DONE", "note": "qwen"},
+            _shown("defaults", "ALREADY", "1 份", note="1 copy"),
+            _shown("model", "DONE", "qwen"),
         ]
         assert len(defaults.runs) == 2
         r = await ops.call("PUT", path, {"setup": {"defaults": False, "model": False}})

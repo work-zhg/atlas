@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from atlas_base import Text, localize, uuid7
+from atlas_base import Text, load_text, localize, uuid7
 from sqlalchemy import ColumnElement, func, or_, select, true, type_coerce
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
@@ -191,9 +191,15 @@ class KeyService:
 
     async def names(self, uuids: Collection[UUID]) -> dict[UUID, str]:
         rows = await self.session.execute(
-            select(GwApiKey.uuid, GwApiKey.name, GwApiKey.label).where(GwApiKey.uuid.in_(uuids))
+            select(GwApiKey.uuid, GwApiKey.name, GwApiKey.name_text, GwApiKey.label).where(
+                GwApiKey.uuid.in_(uuids)
+            )
         )
-        return {uuid: f"{name} · {label}" if label else name for uuid, name, label in rows}
+        titles = {uuid: (load_text(saved, name) or "", label) for uuid, name, saved, label in rows}
+        return {
+            uuid: t("key.named", name=title, label=label) if label else title
+            for uuid, (title, label) in titles.items()
+        }
 
     async def counts_by_model(self) -> dict[str, int]:
         model = func.jsonb_array_elements_text(
@@ -327,15 +333,15 @@ class KeyService:
             raise Invalid(t("key.badClientCode", count=_CODE_MAX))
         found = await self.client_key(client_type, client_code)
         if found is not None:
-            if name and name != found.name:
-                found.name = name[:200]
+            if name:
+                found.title = name
             return found, False
         key = GwApiKey(
             uuid=uuid7(),
             key_type="client",
             client_type=client_type,
             client_code=client_code,
-            name=(name or client_code)[:200],
+            title=name or client_code,
             models=[],
             status="pending",
             created_by=actor,
@@ -379,7 +385,7 @@ class KeyService:
         return key, True
 
     async def rename_client(self, key: GwApiKey, name: str) -> None:
-        key.name = name[:200]
+        key.title = name
 
     async def assign(self, key: GwApiKey, models: Sequence[str], *, actor: str) -> str | None:
         key.models = await self._validate_models(key, models)

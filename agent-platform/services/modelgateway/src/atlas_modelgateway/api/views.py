@@ -349,7 +349,7 @@ def key_out(
         id=key.uuid,
         key_type=key.key_type,
         label=key.label,
-        name=key.name,
+        name=key.title,
         user_id=key.user_uuid,
         client_type=key.client_type,
         client_code=key.client_code,

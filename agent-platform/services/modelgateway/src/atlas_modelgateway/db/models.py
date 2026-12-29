@@ -137,6 +137,9 @@ class GwApiKey(TenantOwned, _Row, Base):
     client_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     client_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
     name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    name_text: Mapped[dict[str, Any] | None] = mapped_column(JSONTypeNullable, nullable=True)
+    title = SpokenText("name", "name_text", most=200)
+
     label: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     models: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)
     effective_models: Mapped[list[str]] = mapped_column(JSONType, default=list, nullable=False)

@@ -11,7 +11,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from atlas_appconfig.db import affected
-from atlas_base import uuid7
+from atlas_base import clipped, dump_text, load_text, spelled, uuid7
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .db import setup_table
@@ -30,6 +30,8 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+_NOTE_MAX = 500
+
 
 class SetupStatus(StrEnum):
     DONE = "DONE"
@@ -41,6 +43,7 @@ class SetupOutcomeOut(TypedDict):
     item: str
     status: SetupStatus
     note: str
+    translations: dict[str, dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -52,14 +55,19 @@ class SetupOutcome:
 
     @classmethod
     def done(cls, item: str, note: str = "", *, ref: str | None = None) -> SetupOutcome:
-        return cls(item, SetupStatus.DONE, note[:500], ref)
+        return cls(item, SetupStatus.DONE, clipped(note, _NOTE_MAX), ref)
 
     @classmethod
     def skipped(cls, item: str, reason: str) -> SetupOutcome:
-        return cls(item, SetupStatus.SKIPPED, reason[:500])
+        return cls(item, SetupStatus.SKIPPED, clipped(reason, _NOTE_MAX))
 
     def view(self) -> SetupOutcomeOut:
-        return {"item": self.item, "status": self.status, "note": self.note}
+        return {
+            "item": self.item,
+            "status": self.status,
+            "note": str(self.note),
+            "translations": spelled(note=self.note),
+        }
 
 
 @dataclass(frozen=True)
@@ -142,13 +150,17 @@ class SetupLedger:
                         setup_table.c.item,
                         setup_table.c.ref,
                         setup_table.c.note,
+                        setup_table.c.note_text,
                         setup_table.c.done_at,
                     )
                     .where(setup_table.c.tenant_uuid == tenant_uuid)
                     .order_by(setup_table.c.done_at)
                 )
             ).all()
-        return [SetupRecord(r.item, r.ref, r.note, r.done_at) for r in rows]
+        return [
+            SetupRecord(r.item, r.ref, load_text(r.note_text, r.note) or "", r.done_at)
+            for r in rows
+        ]
 
     async def record(
         self, tenant_uuid: UUID, outcome: SetupOutcome, operation: UUID | None
@@ -166,7 +178,8 @@ class SetupLedger:
                         tenant_uuid=tenant_uuid,
                         item=outcome.item,
                         ref=outcome.ref,
-                        note=outcome.note,
+                        note=outcome.note[:_NOTE_MAX],
+                        note_text=dump_text(outcome.note),
                         operation_uuid=operation,
                         done_at=datetime.now(UTC),
                     )

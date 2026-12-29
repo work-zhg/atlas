@@ -353,7 +353,7 @@ class KeyOut(BaseModel):
     id: UUID
     key_type: KeyType
     label: str
-    name: str
+    name: Said
     user_id: UUID | None = None
     client_type: str | None = None
     client_code: str | None = None

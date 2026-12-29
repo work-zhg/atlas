@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
+from atlas_base import heard
 from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, Field
 
@@ -44,7 +45,14 @@ ClientCode = Annotated[str, Path(min_length=1, max_length=128)]
 
 
 class ClientKeyName(BaseModel):
+    """translations：别的语言的名字，{"en-US": {"name": …}}；没有的显示 name。"""
+
     name: str = Field(default="", max_length=200)
+    translations: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+    @property
+    def title(self) -> str:
+        return heard({"name": self.name.strip(), "translations": self.translations}, "name")
 
 
 BLOCKED_BY_SELF = t("key.blockedBySelf")
@@ -311,7 +319,7 @@ async def ensure_client(
     await keys.ensure_client(
         client_type=client_type,
         client_code=client_code,
-        name=body.name.strip(),
+        name=body.title,
         actor=app.actor,
         default_public=client_type in settings.client_key_default_public,
     )
@@ -331,7 +339,7 @@ async def rename_client(
     key = await keys.client_key(client_type, client_code)
     if key is None:
         raise NotFound(t("key.clientNotFound"), code="CLIENT_KEY_NOT_FOUND")
-    await keys.rename_client(key, body.name.strip() or client_code)
+    await keys.rename_client(key, body.title or client_code)
     return await client_view(keys, health, client_type, client_code)
 
 

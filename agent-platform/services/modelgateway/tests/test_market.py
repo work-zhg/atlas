@@ -179,6 +179,12 @@ async def test_default_models_setup_item(platform: httpx.AsyncClient) -> None:
             "item": "default_models",
             "status": "SKIPPED",
             "note": "模型市场里没有开通时默认添加的模型",
+            "translations": {
+                "en-US": {
+                    "note": "The model market has no models that are added by default for new "
+                    "organizations"
+                }
+            },
         }
     ]
     listed = (await ops(c, "GET", "/ops/v1/tenant-setup")).json()
@@ -187,9 +193,12 @@ async def test_default_models_setup_item(platform: httpx.AsyncClient) -> None:
     await ops(c, "POST", "/ops/v1/market/models", _model(default_adopt=True))
     await ops(c, "POST", "/ops/v1/market/models", _model("other", display_name="另一个"))
     r = await ops(c, "PUT", f"/ops/v1/tenants/{t2}", {"setup": {"default_models": True}})
-    assert r.json()["setup"] == [
-        {"item": "default_models", "status": "DONE", "note": "Qwen4 35B-A3B"}
-    ]
+    [done] = r.json()["setup"]
+    assert (done["item"], done["status"], done["note"]) == (
+        "default_models",
+        "DONE",
+        "Qwen4 35B-A3B",
+    )
     with TenantScope.enter(UUID(t2)):
         async with get_sessionmaker()() as s:
             rows = list(await s.scalars(select(GwMarketAdoption)))

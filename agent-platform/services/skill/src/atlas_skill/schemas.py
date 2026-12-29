@@ -233,6 +233,7 @@ class MarketInstalled(BaseModel):
 class MarketSkipped(BaseModel):
     ref: str
     reason: str
+    translations: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 class MarketInstallReport(BaseModel):

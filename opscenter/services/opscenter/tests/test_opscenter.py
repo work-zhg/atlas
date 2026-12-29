@@ -34,8 +34,8 @@ async def _open(c: Console, code: str = "xinghe", **extra: Any) -> dict[str, Any
     return r.json()  # type: ignore[no-any-return]
 
 
-async def _uc_tenant(c: Console, tenant_id: str) -> dict[str, Any]:
-    r = await c.get(f"/api/tenants/{tenant_id}")
+async def _uc_tenant(c: Console, tenant_id: str, *, locale: str = "zh-CN") -> dict[str, Any]:
+    r = await c.get(f"/api/tenants/{tenant_id}", headers={"Accept-Language": locale})
     assert r.status_code == 200, r.text
     return r.json()  # type: ignore[no-any-return]
 
@@ -582,6 +582,9 @@ async def test_open_passes_setup_switches_and_keeps_each_items_result(world: Wor
         {"item": "defaults", "status": "DONE", "note": "好了"},
         {"item": "extra", "status": "DONE", "note": "好了"},
     ]
+    english = (await _uc_tenant(c, tid, locale="en-US"))["operations"][0]
+    shown = next(s for s in english["steps"] if s["system"] == "beta")["result"]["setup"]
+    assert [o["note"] for o in shown] == ["All set", "All set"]
 
     world.alpha.calls.clear()
     r = await c.post(f"/api/tenants/{tid}/setup", {"setup": {"beta": {"defaults": True}}})

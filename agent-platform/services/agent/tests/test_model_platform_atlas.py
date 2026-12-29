@@ -3,21 +3,24 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 from atlas_agent.api.app import create_app
 from atlas_agent.db.session import get_sessionmaker
 from atlas_agent.executor.compose import build_executor
+from atlas_agent.ops.setup import SERVICE_CLIENT_CODE, SERVICE_CLIENT_NAME
 from atlas_agent.providers.llm.model_platform import (
     ModelPlatformClient,
     reset_model_platform_cache,
 )
 from atlas_agent.services.service_models import reset_service_model_cache
 from atlas_agent.settings import get_settings
+from atlas_tenancy import TenantScope
 from httpx import ASGITransport
 
-from tests.fake_uc import AS_USER
+from tests.fake_uc import AS_USER, TEST_TENANT
 from tests.fakes import text_model
 from tests.test_runs_api import wait_for_status
 
@@ -277,3 +280,14 @@ async def test_model_calls_carry_the_session_header() -> None:
     resolved = await assembly.with_models(segment)
     assert resolved.models is not None
     assert resolved.models.endpoint.headers["X-Session-Id"] == str(thread.thread_uuid)
+
+
+async def test_the_key_for_system_features_is_named_in_every_language(
+    platform: FakePlatform,
+) -> None:
+    with TenantScope.enter(UUID(TEST_TENANT)):
+        client = ModelPlatformClient(get_settings())
+        await client.ensure("Service", SERVICE_CLIENT_CODE, SERVICE_CLIENT_NAME)
+    [named] = [body for method, _, body in platform.calls if method == "PUT"]
+    assert named["name"].startswith("Atlas 系统功能")
+    assert named["translations"]["en-US"]["name"].startswith("Atlas system features")

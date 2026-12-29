@@ -30,6 +30,7 @@ async def ops_call(
     *,
     idempotency_key: UUID | None = None,
     key: str = OPS_KEY,
+    locale: str | None = None,
 ) -> httpx.Response:
     raw = b"" if body is None else json.dumps(body).encode()
     stamp = OperatorStamp(
@@ -40,4 +41,6 @@ async def ops_call(
     headers = sign(key.encode(), method, path, raw, stamp=stamp)
     if body is not None:
         headers["Content-Type"] = "application/json"
+    if locale is not None:
+        headers["Accept-Language"] = locale
     return await client.request(method, path, content=raw, headers=headers)
