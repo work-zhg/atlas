@@ -7,7 +7,6 @@ workloads:
   coderepo:
     replicas: 2   # 无状态：没有定时任务、不用 Redis、不缓存实例数据
     port: 8080
-    oldPort: 8120
     ingress: {host: coderepo, paths: [/v1]}   # 只放管理接口：内部接口、运营接口经网关进不来
     memory: {request: 128Mi, limit: 384Mi}
 secrets:

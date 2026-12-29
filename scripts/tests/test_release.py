@@ -268,8 +268,7 @@ def test_every_service_answers_on_the_same_port(
     services = {o["metadata"]["name"]: o["spec"]["ports"] for o in made if o["kind"] == "Service"}
     assert services
     for ports in services.values():
-        assert ports[0]["port"] == 8080
-        assert {p["targetPort"] for p in ports} == {"http"}
+        assert [(p["port"], p["targetPort"]) for p in ports] == [(8080, "http")]
     rules = [r for o in made if o["kind"] == "Ingress" for r in o["spec"]["rules"]]
     to = [p["backend"]["service"]["port"]["number"] for r in rules for p in r["http"]["paths"]]
     assert set(to) == {8080}

@@ -14,7 +14,6 @@ redis: true
 workloads:
   modelgateway:
     port: 8080
-    oldPort: 8090
     ingress: {host: model}
     cpu: 100m
     memory: {request: 160Mi, limit: 384Mi}
@@ -24,7 +23,6 @@ workloads:
     container: gateway
     args: [gateway]
     port: 8080
-    oldPort: 8091
     ingress: {host: llm}
     cpu: 200m
     memory: {request: 256Mi, limit: 768Mi}

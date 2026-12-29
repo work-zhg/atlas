@@ -58,9 +58,6 @@ spec:
   selector: {app: atlas-{{ $name }}}
   ports:
     - {name: http, port: {{ $load.port }}, targetPort: http}
-    {{- with $load.oldPort }}
-    - {name: old, port: {{ . }}, targetPort: http}
-    {{- end }}
 {{- end }}
 {{- with $load.ingress }}
 ---

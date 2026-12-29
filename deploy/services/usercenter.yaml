@@ -8,7 +8,6 @@ workloads:
   usercenter:
     replicas: 2
     port: 8080
-    oldPort: 8030
     ingress: {host: uc}
     memory: {request: 128Mi, limit: 384Mi}
 secrets:

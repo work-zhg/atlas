@@ -11,7 +11,6 @@ workloads:
   mcpgateway:
     replicas: 2   # 单进程时每秒只能转约 45 次调用、处理器占满 1 个核（压测 2026-12-27）；判权缓存在进程内，改了授权另一个副本最多晚 30 秒
     port: 8080
-    oldPort: 8070
     ingress: {host: mcp}
     memory: {request: 128Mi, limit: 384Mi}
     grace: 150   # 停机时等手上的工具调用结束，最多 120 秒（__main__.py 的 CALL_GRACE_S），要比它长

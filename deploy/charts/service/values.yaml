@@ -26,7 +26,6 @@ workloads: {}
 #     args: [serve]               python -m atlas_<服务> 后面的参数
 #     replicas: 1
 #     port: 8080                  都是 8080，要和配置里的 http_port 一样；没有就不建 Service，也没有探针（知识库的 worker）
-#     oldPort: 8130               过渡用：Service 上多开的旧端口，转到同一个容器端口。没人再连旧地址就删掉，新服务不写
 #     listed: true                要不要建 Service；没人来连、只有探针用这个端口的写 false
 #     ingress: {host: report}     经 API 网关对外：Host 是 <host>.internal.techstz.com
 #                                 paths：只放这些开头的，默认全部；exact：只放一模一样的

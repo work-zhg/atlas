@@ -12,7 +12,6 @@ service: opscenter
 workloads:
   opscenter:
     port: 8080
-    oldPort: 8100
     ingress: {host: opscenter}
     memory: {request: 128Mi, limit: 384Mi}
 secrets:

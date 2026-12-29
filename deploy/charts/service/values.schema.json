@@ -54,7 +54,6 @@
           "args": {"type": "array", "items": {"type": "string"}, "minItems": 1},
           "replicas": {"type": "integer", "minimum": 0},
           "port": {"const": 8080},
-          "oldPort": {"type": "integer"},
           "listed": {"type": "boolean"},
           "ingress": {
             "type": "object",

@@ -8,7 +8,6 @@ workloads:
   message:
     replicas: 2
     port: 8080
-    oldPort: 8170
     ingress: {host: message, paths: [/v1]}   # 运营接口经网关进不来
     memory: {request: 160Mi, limit: 384Mi}
   # 守长连接、处理收到的、投递、发送。每个副本都连全部机器人：一条消息渠道只送给其中一条连接，挂一个不影响收

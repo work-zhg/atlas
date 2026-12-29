@@ -52,11 +52,11 @@ spec:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
           podSelector: {matchLabels: {app: atlas-llmgateway}}
-      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8091}]   # 8091、下面的 8070 是旧端口，过渡用
+      ports: [{protocol: TCP, port: 8080}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: atlas-system}}
           podSelector: {matchLabels: {app: atlas-mcpgateway}}
-      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8070}]
+      ports: [{protocol: TCP, port: 8080}]
     # 自建 Gitea 的 SSH（deploy/server/12-gitea.yaml，节点内网 IP:2222 的 hostPort）：hostPort 也是换成 Pod
     # 地址之后才按策略判，下面「集群外」那条放不进来，单独放行。没装 Gitea 时这条不起作用
     - to:

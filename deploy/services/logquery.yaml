@@ -6,7 +6,6 @@ service: logquery
 workloads:
   logquery:
     port: 8080
-    oldPort: 8160
     memory: {request: 128Mi, limit: 384Mi}
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: logquery}
