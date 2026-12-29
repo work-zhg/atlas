@@ -11,6 +11,7 @@ from atlas_engine.runtime import TAKEOVER_DESCRIPTION, TakeoverAsk
 from ..browser.plan import BrowserPlan, browser_hint
 from ..charts import ChartTool
 from ..credentials.delivery import CredentialDelivery, TurnCredentials
+from ..credentials.repo import make_client
 from ..domain.cli_adapters import CliModel, UnknownCli, cli_adapter
 from ..errors import CapabilityUnavailable
 from ..params import RuntimeConfig
@@ -48,7 +49,11 @@ class CliCapabilityAssembly:
         self._settings = settings
         self._sessionmaker = sessionmaker
         self._handoff = CliToolHandoff(settings)
-        self._delivery = CredentialDelivery(sessionmaker) if sessionmaker is not None else None
+        self._delivery = (
+            CredentialDelivery(sessionmaker, git=make_client(settings))
+            if sessionmaker is not None
+            else None
+        )
 
     async def resolve(self, segment: Segment, redis: RedisClient) -> CliCapabilities:
         servers, notices, catalog = await self._handoff.mcp_servers(segment, redis)

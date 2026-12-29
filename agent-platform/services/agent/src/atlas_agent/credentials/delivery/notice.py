@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..kinds import CredentialKind, Slot
 from ..sites.values import SshEndpoint
@@ -29,6 +29,7 @@ def _quoted(items: Sequence[_Item]) -> str:
 @dataclass(frozen=True)
 class CredentialNotice:
     items: tuple[_Item, ...] = ()
+    git: tuple[str, ...] = ()
 
     @classmethod
     def build(cls, opened: Sequence[Opened], ssh_usable: set[SshEndpoint]) -> CredentialNotice:
@@ -52,17 +53,20 @@ class CredentialNotice:
                 out.append(_Item(kind, c.name, targets))
         return cls(tuple(out))
 
+    def with_git(self, urls: Sequence[str]) -> CredentialNotice:
+        return replace(self, git=tuple(urls))
+
     def empty(self) -> bool:
-        return not self.items
+        return not self.items and not self.git
 
     def render(self, *, egress: bool, masked: bool) -> str | None:
-        if not self.items:
+        if not self.items and not (self.git and egress):
             return None
 
         def of(*kinds: CredentialKind) -> list[_Item]:
             return [i for i in self.items if i.kind in kinds]
 
-        lines = ["平台按「凭据管理」里的配置，这一轮已把下面的凭据放进沙箱（这里只有名字和用途）："]
+        lines = ["这一轮沙箱里能用下面的凭据（这里只有名字和用途）："]
         for i in of(CredentialKind.SSH):
             hosts = "、".join(i.targets)
             lines.append(
@@ -86,6 +90,12 @@ class CredentialNotice:
                 "（它带浏览器，平台不在出口代带认证）："
                 f"访问 {hosts} 时不会自动带上；需要写权限时改用 SSH，或请用户换不带浏览器的智能体"
             )
+        if egress:
+            for url in self.git:
+                lines.append(
+                    f"- 平台的 Git 仓库 {url}：用 HTTPS 地址直接 git clone / git pull / git push，"
+                    "平台在出口自动带上本次身份的 Git 账号；调它的其他接口时不带"
+                )
         envs = of(CredentialKind.ENV)
         if envs:
             names = "、".join(t for i in envs for t in i.targets)

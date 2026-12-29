@@ -210,6 +210,7 @@ async def running(tmp_path: Path, **policy_kw: Any) -> AsyncIterator[Env]:
         cli_prompt_idle_timeout_s=120.0,
         cli_tool_idle_timeout_s=600.0,
         model_platform_url=None,
+        coderepo_url="",
         device_gateway_url=gw,
         device_gateway_token=SecretStr(INTERNAL),
         device_gateway_timeout_s=5.0,

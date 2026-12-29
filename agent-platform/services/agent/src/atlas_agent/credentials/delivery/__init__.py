@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from atlas_tenancy import TenantScope
@@ -12,12 +12,13 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from ...db.models import CredentialUsage
+from ...errors import AppError
 from ...sandbox.base.execution.values import HomeSecrets, SandboxEnv
 from ...sandbox.base.network.vault import CredentialBinding
-from ..effective import EffectiveCredentials, EffectiveSet
+from ..effective import CredentialSubject, EffectiveCredentials, EffectiveSet
 from ..kinds import CredentialKind, CredentialKinds, DeliveryRoute, Slot
 from ..sites.service import SiteCatalog
-from ..sites.values import HostKeys, SshEndpoint
+from ..sites.values import GitToken, HostKeys, SshEndpoint
 from ..store.service import CredentialService
 from .layouts import (
     CREDENTIAL_FILES,
@@ -40,6 +41,7 @@ __all__ = [
     "REDACTED",
     "CredentialDelivery",
     "CredentialNotice",
+    "GitTokenSource",
     "SecretMask",
     "TurnCredentials",
     "UsageLog",
@@ -127,11 +129,20 @@ class UsageLog:
         return list((await self._session.scalars(stmt)).all())
 
 
+class GitTokenSource(Protocol):
+    async def git_tokens(self, subject: UUID) -> list[GitToken]: ...
+
+
 class CredentialDelivery:
     def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], *, kms: KmsClient | None = None
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        *,
+        git: GitTokenSource | None = None,
+        kms: KmsClient | None = None,
     ) -> None:
         self._sessions = sessions
+        self._git = git
         self._kms = kms
 
     async def for_turn(self, thread: Any) -> TurnCredentials:
@@ -150,7 +161,25 @@ class CredentialDelivery:
                     await session.commit()
                 except Exception:
                     logger.warning("记凭据的使用记录失败", exc_info=True)
-        return turn
+        return await self._with_platform_git(turn, CredentialSubject.of(thread).owner.uuid)
+
+    async def _with_platform_git(self, turn: TurnCredentials, subject: UUID) -> TurnCredentials:
+        if self._git is None:
+            return turn
+        try:
+            tokens = await self._git.git_tokens(subject)
+        except AppError as exc:
+            logger.warning("取 %s 的平台 Git 令牌失败，这一轮不带：%s", subject, exc.message)
+            return turn
+        taken = {host for binding in turn.egress for host in binding.hosts}
+        added = EgressBindings.platform_git(tokens, taken)
+        if not added:
+            return turn
+        return replace(
+            turn,
+            egress=(*turn.egress, *(binding for binding, _ in added)),
+            notice=turn.notice.with_git([url for _, url in added]),
+        )
 
     async def _open(self, session: AsyncSession, effective: EffectiveSet) -> list[Opened]:
         if effective.empty():

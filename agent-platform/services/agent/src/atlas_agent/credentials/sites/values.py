@@ -5,14 +5,17 @@ import binascii
 import hashlib
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from urllib.parse import urlsplit
+
+from pydantic import SecretStr
 
 from ...errors import AppError, NotFound
 
 __all__ = [
     "CodeHost",
+    "GitToken",
     "HostKeys",
     "HostUnreachable",
     "InvalidSite",
@@ -174,6 +177,15 @@ class HostKeys:
 
     def empty(self) -> bool:
         return not self.lines
+
+
+@dataclass(frozen=True)
+class GitToken:
+    instance_id: str
+    base_url: str
+    path_prefix: str
+    username: str
+    token: SecretStr = field(repr=False)
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -8,7 +9,8 @@ from uuid import uuid4
 import httpx
 import pytest
 from atlas_agent.api.app import create_app
-from atlas_agent.credentials.repo import CodeRepoClient, sweep_pending
+from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
+from atlas_agent.credentials.repo import CodeRepoClient, make_client, sweep_pending
 from atlas_agent.credentials.sites.scanner import HostKeyScanner
 from atlas_agent.db.models import KeyRegistration
 from atlas_agent.db.session import get_sessionmaker
@@ -18,7 +20,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 
 from tests.fake_uc import FakeUC
-from tests.test_credential_store import FakeScanner, _host_line
+from tests.test_credential_store import FakeScanner, H, _add, _host_line, _thread
 
 HOST = "gitlab.test"
 INSTANCE = "01a2c0de-0000-7000-8000-000000000001"
@@ -33,6 +35,8 @@ class FakeCodeRepo:
     keys: dict[str, dict[str, Any]] = field(default_factory=dict)
     down: bool = False
     reject_add: str | None = None
+    git: dict[str, str] = field(default_factory=dict)
+    git_url: str = "https://git.platform.test"
     seen: list[dict[str, str | None]] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
     next_id: int = 9000
@@ -78,6 +82,22 @@ class FakeCodeRepo:
                     "external": cr.owner_of(uid) is not None,
                 }
                 for iid, u in cr.accounts.get(uid, {}).items()
+            ]
+
+        @app.get("/internal/v1/subjects/{uid}/git-tokens")
+        async def git_tokens(uid: str, request: Request) -> Any:
+            if (bad := guard(request)) is not None:
+                return bad
+            if uid not in cr.git:
+                return []
+            return [
+                {
+                    "instance_id": INSTANCE,
+                    "base_url": cr.git_url,
+                    "path_prefix": "/xinghe/",
+                    "username": f"xinghe-{uid[-4:]}",
+                    "token": cr.git[uid],
+                }
             ]
 
         @app.post("/internal/v1/subjects/{uid}/accounts")
@@ -438,3 +458,74 @@ async def test_repo_down_does_not_break_credentials_page(
         assert (await c.get("/v1/credentials?owner=me")).status_code == 200
         sites = await c.get("/v1/credential-sites")
         assert sites.status_code == 200 and sites.json()["error"]
+
+
+GIT_HOST = "git.platform.test"
+
+
+async def _turn(thread: Any) -> TurnCredentials:
+    git = make_client(get_settings())
+    return await CredentialDelivery(get_sessionmaker(), git=git).for_turn(thread)
+
+
+def _git_auth(turn: TurnCredentials) -> list[tuple[tuple[str, ...], tuple[str, ...], str]]:
+    return [
+        (b.hosts, b.paths, base64.b64decode(b.secret.get_secret_value()).decode())
+        for b in turn.egress
+        if GIT_HOST in b.hosts
+    ]
+
+
+async def test_each_kind_of_agent_uses_its_own_git_token(
+    app: Any, coderepo: FakeCodeRepo, fake_user_center: FakeUC
+) -> None:
+    li = fake_user_center.add("li", ["chat:use", "agent:create"])
+    async with _client(app, li) as c:
+        personal = await _thread(c)
+        digital = await _thread(c, agent_subject="agent")
+    bot = str(digital.owner_uuid)
+    assert str(personal.owner_uuid) == li and bot in fake_user_center.digital
+    coderepo.git = {li: "demo_token_of_li", bot: "demo_token_of_bot"}
+
+    turn = await _turn(personal)
+    assert _git_auth(turn) == [((GIT_HOST,), ("/xinghe/*",), f"xinghe-{li[-4:]}:demo_token_of_li")]
+    [binding] = [b for b in turn.egress if GIT_HOST in b.hosts]
+    assert binding.binding_json()["match"] == {"hosts": [GIT_HOST], "paths": ["/xinghe/*"]}
+    assert "demo_token_of_li" not in repr(turn)
+    hint = turn.hint(egress=True, masked=True) or ""
+    assert f"https://{GIT_HOST}/xinghe/" in hint and "demo_token_of_li" not in hint
+    assert turn.hint(egress=False, masked=True) is None
+
+    assert _git_auth(await _turn(digital)) == [
+        ((GIT_HOST,), ("/xinghe/*",), f"xinghe-{bot[-4:]}:demo_token_of_bot")
+    ]
+
+
+async def test_a_credential_the_user_added_wins_over_the_platform_one(
+    app: Any, coderepo: FakeCodeRepo, fake_user_center: FakeUC, scanner: FakeScanner
+) -> None:
+    li = fake_user_center.add("li", ["chat:use", "agent:create"])
+    coderepo.git = {li: "demo_token_of_li"}
+    async with _client(app, li) as c:
+        r = await _add(c, kind="token", name="我的", sites=[H(GIT_HOST)], secret="demo_mine")
+        assert r.is_success, r.text
+        turn = await _turn(await _thread(c))
+    [binding] = turn.egress
+    assert binding.hosts == (GIT_HOST,) and binding.paths == ()
+    assert binding.secret.get_secret_value() == "demo_mine"
+
+
+@pytest.mark.parametrize("why", ["down", "not_opened", "plain_http"])
+async def test_other_credentials_still_arrive_without_a_git_token(
+    app: Any, coderepo: FakeCodeRepo, fake_user_center: FakeUC, scanner: FakeScanner, why: str
+) -> None:
+    li = fake_user_center.add("li", ["chat:use", "agent:create"])
+    async with _client(app, li) as c:
+        await _add(c, kind="env", name="GIT_AUTHOR_NAME", secret="李四")
+        thread = await _thread(c)
+    if why == "down":
+        coderepo.down = True
+    if why == "plain_http":
+        coderepo.git, coderepo.git_url = {li: "demo_token_of_li"}, f"http://{GIT_HOST}"
+    turn = await _turn(thread)
+    assert turn.egress == () and set(turn.env.vars) == {"GIT_AUTHOR_NAME"}

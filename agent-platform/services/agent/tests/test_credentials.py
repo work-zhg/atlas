@@ -496,7 +496,7 @@ async def test_native_system_prompt_carries_the_notice_only_with_a_sandbox() -> 
         async def aexecute(self, command: str, **kw: Any) -> Any:
             raise NotImplementedError
 
-    hint = "平台按「凭据管理」里的配置，这一轮已把下面的凭据放进沙箱"
+    hint = "这一轮沙箱里能用下面的凭据"
     for sandbox, tools in ((_Box(), ("bash",)), (None, ())):
         spec = AgentSpec(
             slug="c",
@@ -551,7 +551,7 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
     segment = SimpleNamespace(spec=SimpleNamespace(model=SimpleNamespace(model="m"), tool_names=()))
 
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
-    assert text is not None and text.startswith("## 可查的知识\n\n平台按「凭据管理」")
+    assert text is not None and text.startswith("## 可查的知识\n\n这一轮沙箱里能用下面的凭据")
     assert "令牌「Gitea 令牌」：HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
     assert REDACTED not in text, "CLI 的模型看到的是原始输出：不说打码"
     browser[0] = object()

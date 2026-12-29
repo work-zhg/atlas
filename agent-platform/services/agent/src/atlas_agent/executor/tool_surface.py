@@ -14,6 +14,7 @@ from atlas_engine.runtime.tools import estimate_tokens
 from atlas_redis import RedisClient
 
 from atlas_agent.credentials.delivery import CredentialDelivery, TurnCredentials
+from atlas_agent.credentials.repo import make_client
 from atlas_agent.errors import CapabilityUnavailable
 from atlas_agent.executor.segment_data import Segment
 from atlas_agent.sandbox.component import SandboxComponent
@@ -62,7 +63,11 @@ class ToolSurface:
         self, settings: Settings, sessions: async_sessionmaker[AsyncSession] | None = None
     ) -> None:
         self._settings = settings
-        self._credentials = CredentialDelivery(sessions) if sessions is not None else None
+        self._credentials = (
+            CredentialDelivery(sessions, git=make_client(settings))
+            if sessions is not None
+            else None
+        )
         self._charts = ChartTool()
         self._catalog = ToolCatalog(settings)
 

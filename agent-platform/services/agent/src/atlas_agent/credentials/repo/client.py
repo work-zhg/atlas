@@ -7,10 +7,11 @@ from uuid import UUID
 
 import httpx
 from atlas_servicekit import ErrorBody, internal_client
+from pydantic import SecretStr
 
 from ...errors import AppError, DependencyUnavailable
 from ...outbound import outbound_headers
-from ..sites.values import RepoInstance
+from ..sites.values import GitToken, RepoInstance
 
 __all__ = [
     "CodeRepoClient",
@@ -137,6 +138,18 @@ class CodeRepoClient:
             json={"instance_id": instance_id, "username": username or None},
         )
         return _account(body)
+
+    async def git_tokens(self, subject: UUID) -> list[GitToken]:
+        return [
+            GitToken(
+                instance_id=str(t["instance_id"]),
+                base_url=str(t["base_url"]),
+                path_prefix=str(t["path_prefix"]),
+                username=str(t["username"]),
+                token=SecretStr(str(t["token"])),
+            )
+            for t in await self._call("GET", f"/subjects/{subject}/git-tokens") or []
+        ]
 
     async def add_key(
         self, subject: UUID, instance_id: str, public_key: str, title: str

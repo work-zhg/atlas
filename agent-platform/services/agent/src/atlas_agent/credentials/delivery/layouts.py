@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 
 from ...sandbox.base.execution.values import ACCOUNT_HOME, SandboxEnv, SecretFile
 from ...sandbox.base.network.vault import CredentialBinding
 from ..kinds import Slot
-from ..sites.values import CodeHost, HostKeys, SshEndpoint
+from ..sites.values import CodeHost, GitToken, HostKeys, SshEndpoint
 from ..store.values import OpenCredential
 
 __all__ = [
@@ -125,6 +126,20 @@ class EgressBindings:
             groups = _token_groups(c, hosts)
             for i, (auth, group) in enumerate(groups.items()):
                 out.append(_token_binding(f"{prefix}-{i}", auth, group, c, secret))
+        return out
+
+    @staticmethod
+    def platform_git(
+        tokens: Sequence[GitToken], taken: Collection[str]
+    ) -> list[tuple[CredentialBinding, str]]:
+        out: list[tuple[CredentialBinding, str]] = []
+        for t in tokens:
+            url = urlsplit(t.base_url)
+            host = url.hostname
+            if url.scheme != "https" or not host or host in taken:
+                continue
+            binding = CredentialBinding.basic(f"git-{t.instance_id}", [host], t.username, t.token)
+            out.append((binding.only(f"{t.path_prefix}*"), f"https://{host}{t.path_prefix}"))
         return out
 
 

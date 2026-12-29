@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from pydantic import SecretStr
@@ -19,6 +19,7 @@ class CredentialBinding:
     secret: SecretStr = field(repr=False)
     header: str | None = None
     headers: tuple[tuple[str, SecretStr], ...] = field(default=(), repr=False)
+    paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.hosts:
@@ -50,6 +51,9 @@ class CredentialBinding:
     ) -> CredentialBinding:
         return cls(name, tuple(hosts), "custom_headers", headers[0][1], headers=tuple(headers))
 
+    def only(self, *paths: str) -> CredentialBinding:
+        return replace(self, paths=paths)
+
     @staticmethod
     def basic_value(username: str, token: SecretStr) -> SecretStr:
         return SecretStr(f"Basic {_basic(username, token)}")
@@ -75,7 +79,10 @@ class CredentialBinding:
             auth = {"type": "apiKey", "name": self.header, "credential": self.name}
         else:
             auth = {"type": self.auth, "credential": self.name}
-        return {"name": self.name, "match": {"hosts": list(self.hosts)}, "auth": auth}
+        match = {"hosts": list(self.hosts)}
+        if self.paths:
+            match["paths"] = list(self.paths)
+        return {"name": self.name, "match": match, "auth": auth}
 
 
 def _basic(username: str, token: SecretStr) -> str:
