@@ -39,7 +39,7 @@ from fastapi.responses import JSONResponse
 TENANT = UUID("00000000-0000-0000-0000-0000000e0001")
 OTHER_TENANT = UUID("00000000-0000-0000-0000-0000000e0002")
 DATA_CODE = "WikiProject"
-CREATE = "wiki:project:create"
+CREATE = "project:create"
 START = datetime(2026, 12, 28, 10, 0, tzinfo=UTC)
 PAGE = 3
 INSTANCE = UUID("00000000-0000-7000-8000-00000000c0de")

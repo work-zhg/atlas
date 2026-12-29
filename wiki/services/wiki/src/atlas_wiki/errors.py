@@ -50,7 +50,7 @@ CATALOG = ErrorCatalog(
         **FORWARDED_CODES,
         "ACCOUNT_DISABLED": (401, "账号已停用"),
         "APP_FORBIDDEN": (403, "没有使用 Wiki 的权限"),
-        "CREATE_FORBIDDEN": (403, "没有新建 Wiki 项目的权限（操作码 wiki:project:create）"),
+        "CREATE_FORBIDDEN": (403, "没有新建 Wiki 项目的权限（操作码 project:create）"),
         "COMMIT_NOT_FOUND": (404, "项目里没有这次修改"),
         "CURSOR_INVALID": (422, "翻页的位置不对"),
         "FILE_EXISTS": (409, "已有同名文件"),

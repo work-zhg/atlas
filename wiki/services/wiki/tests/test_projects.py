@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+
+from atlas_wiki.settings import WikiSettings
 from conftest import Env
 
 
@@ -31,6 +34,11 @@ async def test_create_resumes_where_it_stopped(env: Env) -> None:
     await env.settle()
     assert (await env.call(env.lin, "GET", f"/projects/{made['id']}"))["status"] == "ready"
     assert len(env.uc.grants) == 1
+
+
+def test_user_center_accepts_the_operation_code() -> None:
+    code = WikiSettings.model_fields["create_operation"].default
+    assert re.fullmatch(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*", code)
 
 
 async def test_who_can_create(env: Env) -> None:

@@ -86,7 +86,7 @@ pnpm --filter atlas-wiki-web dev        # http://localhost:3800
 
 | 操作码 | 角色（建议） | 能做什么 |
 |---|---|---|
-| `wiki:project:create` | 全体员工 | 新建项目 |
+| `project:create` | 全体员工 | 新建项目 |
 
 ## 运营中心登记
 

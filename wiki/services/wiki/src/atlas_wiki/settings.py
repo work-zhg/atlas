@@ -36,7 +36,7 @@ class WikiSettings(ServiceSettings):
     #: 「Wiki 项目」数据编码：数据 id = 项目编号
     uc_data_code: str = code_default("WikiProject")
     #: 「新建 Wiki 项目」的操作码
-    create_operation: str = code_default("wiki:project:create")
+    create_operation: str = code_default("project:create")
 
     uc_base_url: str = param(
         "http://127.0.0.1:8030",
