@@ -33,6 +33,9 @@ class CodeRepoSettings(ServiceSettings):
     #: 平台 Gitea 的管理员令牌（部署 Secret）：给每家企业建组织、建账号、分配令牌
     platform_gitea_token: SecretStr | None = None
 
+    #: 推送通知的签名密钥（部署 Secret）：每个仓库的密钥由它算出来。空 = 不登记、不收推送通知
+    push_key: SecretStr | None = None
+
     #: KMS 里的密钥编码（调用方 coderepo：加密、解密、换新；deploy/local/kms-keys.json 建）
     kms_key: str = code_default("coderepo.instance-credential")
 
@@ -104,6 +107,37 @@ class CodeRepoSettings(ServiceSettings):
         restart=True,
         gt=0,
         description="一次提交里文件内容加起来最多多少字节",
+    )
+
+    repo_large_max_bytes: int = param(
+        100 * 1024 * 1024,
+        name="repo.large_max_bytes",
+        restart=True,
+        gt=0,
+        description="用 Git LFS 存的单个大文件最多多少字节",
+    )
+    repo_total_max_gb: int = param(
+        10,
+        name="repo.total_max_gb",
+        restart=True,
+        ge=0,
+        description="一家企业在平台 Gitea 上的仓库一共最多多少 GB，写入前检查；0 = 不限",
+    )
+
+    push_callback_url: str = param(
+        "",
+        name="push.callback_url",
+        restart=True,
+        description=(
+            "代码托管实例把推送通知发到这个地址（本服务的地址，要从实例那边连得到）。"
+            "空 = 不登记，用仓库的系统要自己来问有没有新提交"
+        ),
+    )
+    push_targets: dict[str, str] = param(
+        {"wiki": "http://127.0.0.1:8180/internal/v1/pushes"},
+        name="push.targets",
+        restart=True,
+        description="收到推送通知以后转给谁：登记仓库的系统 → 它的接收地址（集群内）",
     )
 
     platform_gitea_url: str = param(

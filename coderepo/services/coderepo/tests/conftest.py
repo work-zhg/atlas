@@ -121,7 +121,9 @@ def ed25519() -> str:
     return new_keypair()[0]
 
 
-def make_app(uc: FakeUserCenter, hosts: Hosts) -> FastAPI:
+def make_app(
+    uc: FakeUserCenter, hosts: Hosts, push_transport: httpx.AsyncBaseTransport | None = None
+) -> FastAPI:
     from atlas_coderepo.api.app import create_app
     from atlas_coderepo.settings import get_settings
 
@@ -129,6 +131,7 @@ def make_app(uc: FakeUserCenter, hosts: Hosts) -> FastAPI:
         settings=get_settings(),
         uc_transport=httpx.ASGITransport(app=uc.app()),
         host_transport=hosts,
+        push_transport=push_transport,
         kms=KmsClient(LOCAL_KMS),
     )
 

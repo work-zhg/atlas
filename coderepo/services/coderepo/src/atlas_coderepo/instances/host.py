@@ -108,6 +108,7 @@ class HostProject:
     name: str = ""
     description: str = ""
     web_url: str = ""
+    open_to_all: bool = False
     ancestors: list[HostGroup] = field(default_factory=list)
     shares: list[HostShare] = field(default_factory=list)
 

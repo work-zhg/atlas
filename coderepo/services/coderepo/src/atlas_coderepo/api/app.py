@@ -15,7 +15,7 @@ from ..errors import CATALOG
 from ..params import coderepo_config
 from ..settings import CodeRepoSettings, get_settings
 from ..wiring import CodeRepo
-from . import admin, internal, repos
+from . import admin, hooks, internal, repos
 from .ops import mount_ops
 
 __all__ = ["create_app"]
@@ -26,11 +26,18 @@ def create_app(
     settings: CodeRepoSettings | None = None,
     uc_transport: httpx.AsyncBaseTransport | None = None,
     host_transport: httpx.AsyncBaseTransport | None = None,
+    push_transport: httpx.AsyncBaseTransport | None = None,
     kms: KmsClient | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     drain = Drain()
-    cr = CodeRepo.build(settings, uc_transport=uc_transport, host_transport=host_transport, kms=kms)
+    cr = CodeRepo.build(
+        settings,
+        uc_transport=uc_transport,
+        host_transport=host_transport,
+        push_transport=push_transport,
+        kms=kms,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -61,6 +68,7 @@ def create_app(
     app.include_router(admin.router)
     app.include_router(internal.router)
     app.include_router(repos.router)
+    app.include_router(hooks.router)
     mount_ops(app)
     install(app, catalog=CATALOG)
     app.add_middleware(TenantIsolation)

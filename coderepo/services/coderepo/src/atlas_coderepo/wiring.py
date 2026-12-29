@@ -16,7 +16,7 @@ from .grants import GrantService
 from .instances import Health, HostFactory, InstanceRegistry, InstanceRepository
 from .keys import KeyService
 from .platform import PlatformAccounts, PlatformHost
-from .repos import Repos
+from .repos import Adoption, Pushes, RepoLimits, Repos
 from .settings import CodeRepoSettings
 
 __all__ = ["CodeRepo"]
@@ -35,6 +35,7 @@ class CodeRepo:
     directory: MemberDirectory
     kms: KmsClient
     factory: HostFactory
+    pushes: Pushes
 
     @classmethod
     def build(
@@ -43,6 +44,7 @@ class CodeRepo:
         *,
         uc_transport: httpx.AsyncBaseTransport | None = None,
         host_transport: httpx.AsyncBaseTransport | None = None,
+        push_transport: httpx.AsyncBaseTransport | None = None,
         kms: KmsClient | None = None,
         sessions: async_sessionmaker[AsyncSession] | None = None,
     ) -> CodeRepo:
@@ -78,11 +80,19 @@ class CodeRepo:
                 ),
                 transport=host_transport,
             ),
+            pushes=Pushes(
+                callback_url=settings.push_callback_url,
+                key=settings.push_key,
+                targets=settings.push_targets,
+                caller=settings.uc_app_code,
+                transport=push_transport,
+            ),
         )
         repo.factory.health_sink = repo.report_health
         return repo
 
     async def aclose(self) -> None:
+        await self.pushes.aclose()
         await self.uc.aclose()
         await self.factory.aclose()
         await self.kms.aclose()
@@ -129,13 +139,20 @@ class CodeRepo:
             account_key=s.kms_account_key,
         )
 
-    def repos(self, session: AsyncSession) -> Repos:
-        return Repos(
-            session,
-            self.factory,
-            max_files=self.settings.repo_max_files,
-            max_commit_bytes=self.settings.repo_commit_max_bytes,
+    def _repo_limits(self) -> RepoLimits:
+        s = self.settings
+        return RepoLimits(
+            max_files=s.repo_max_files,
+            max_commit_bytes=s.repo_commit_max_bytes,
+            max_large_bytes=s.repo_large_max_bytes,
+            max_total_bytes=s.repo_total_max_gb * 1024**3,
         )
+
+    def repos(self, session: AsyncSession) -> Repos:
+        return Repos(session, self.factory, self._repo_limits(), self.pushes)
+
+    def adoption(self, session: AsyncSession) -> Adoption:
+        return Adoption(session, self.factory, self._repo_limits(), self.pushes)
 
     def guard(self) -> SubjectGuard:
         return SubjectGuard(self.directory)

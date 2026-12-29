@@ -25,10 +25,14 @@ from ..instances import (
     InstanceRepository,
     ProjectKind,
     ProjectRef,
+    PushRule,
 )
 from .changes import Change, Write, diff, plan
-from .levels import level_of, role_for
+from .levels import role_for
+from .limits import RepoLimits, exactly
+from .members import RepoMember, members_of
 from .model import ManagedRepo
+from .pushes import Pushes
 from .repository import RepoRepository
 
 __all__ = [
@@ -36,7 +40,6 @@ __all__ = [
     "History",
     "MemberOutcome",
     "MemberResult",
-    "RepoMember",
     "Repos",
     "Revision",
 ]
@@ -87,25 +90,17 @@ class MemberResult:
     reason: str | None = None
 
 
-@dataclass(frozen=True)
-class RepoMember:
-    uid: str | None
-    username: str
-    level: Level
-    role: str
-
-
 class Repos:
     def __init__(
-        self, session: AsyncSession, factory: HostFactory, *, max_files: int, max_commit_bytes: int
+        self, session: AsyncSession, factory: HostFactory, limits: RepoLimits, pushes: Pushes
     ) -> None:
         self.session = session
         self.rows = RepoRepository(session)
         self.instances = InstanceRepository(session)
         self.accounts = AccountRepository(session)
         self._factory = factory
-        self._max_files = max_files
-        self._max_commit_bytes = max_commit_bytes
+        self._limits = limits
+        self._pushes = pushes
 
     @staticmethod
     async def on_instance_disconnected(session: AsyncSession, event: InstanceDisconnected) -> None:
@@ -117,7 +112,7 @@ class Repos:
         if row is not None and row.remote_id is not None:
             there = await self._host(row)
             known = await there.repo(row.remote_id)
-            await there.protect_history(known.path, known.default_branch)
+            await self._prepare(row, there, known)
             return known
         instance, org = await self._home()
         host = await self._factory.platform(instance)
@@ -141,15 +136,37 @@ class Repos:
                 continue
             row.remote_id, row.path, row.branch = made.id, made.path, made.default_branch
             await self.session.commit()
-            await host.protect_history(made.path, made.default_branch)
+            await self._prepare(row, host, made)
             return made
         raise Conflict("REPO_NAME_TAKEN", f"仓库名 {base} 和加了数字后缀的都被占用了")
+
+    async def _prepare(self, row: ManagedRepo, host: FileHost, repo: HostRepo) -> None:
+        await host.protect_history(repo.path, repo.default_branch)
+        await self._pushes.subscribe(host, row)
 
     async def get(self, app: str, key: str) -> tuple[HostRepo, Instance]:
         row = await self._row(app, key)
         instance = await self._instance(row)
         host = await self._factory.files(instance)
         return await host.repo(_remote(row)), instance
+
+    async def push_rule(self, app: str, key: str) -> PushRule:
+        row = await self._row(app, key)
+        return await (await self._host(row)).push_rule(row.path, row.branch)
+
+    async def instance_of(self, app: str, key: str) -> Instance:
+        return await self._instance(await self._row(app, key))
+
+    async def drop_unlinked(self, app: str, key: str, username: str) -> None:
+        row = await self._row(app, key)
+        host = await self._host(row)
+        found = await host.members(_ref(row), effective=False)
+        member = next((m for m in found if m.username == username), None)
+        if member is None:
+            raise Conflict("NOT_DIRECT_MEMBER", "仓库里没有直接加这个账号，可能来自上级群组")
+        if await self.accounts.by_remotes(row.instance_uuid, [member.user_id]):
+            raise Conflict("ACCOUNT_LINKED", "这个账号已经关联了成员，请在成员里移除")
+        await host.remove_member(_ref(row), member.user_id)
 
     async def forget(self, app: str, key: str) -> None:
         await self.rows.delete(await self._row(app, key))
@@ -203,22 +220,21 @@ class Repos:
         writes: Sequence[Write],
     ) -> str:
         size = sum(len(w.content or b"") for w in writes)
-        if size > self._max_commit_bytes:
-            raise Invalid(
-                "COMMIT_TOO_LARGE",
-                f"这次提交的内容有 {size} 字节，最多 {self._max_commit_bytes} 字节",
-            )
+        self._limits.commit(size)
         row = await self._row(app, key)
-        host = await self._host(row)
+        instance = await self._instance(row)
+        host = await self._factory.files(instance)
         head = await self._head(row, host)
         files: Mapping[str, HostFile] = {}
         if head is not None:
-            recent = [Revision.of(c) for c in (await host.commits(row.path, head)).items]
-            done = next((r for r in recent if r.request_id == request_id), None)
+            done = await self._done(row, host, head, request_id)
             if done is not None:
-                return done.commit.id
+                return done
             files = {f.path: f for f in await self._tree(row, host, head)}
         planned = plan(files, writes)
+        if head is None and any(w.large for w in planned):
+            raise NotSupported("仓库里还什么都没有，第一次提交不能带大文件")
+        await self._limits.room(self._factory, instance, size)
         try:
             return await host.commit(
                 row.path,
@@ -228,25 +244,35 @@ class Repos:
                 writes=planned,
             )
         except CodeRepoError as exc:
-            if exc.status_code < 500 and await self._head(row, host) != head:
-                raise Conflict("FILE_STALE", "仓库刚有新的提交，请按最新的内容重做") from exc
-            raise
+            now = await self._head(row, host)
+            if now is None or now == head:
+                raise
+            done = await self._done(row, host, now, request_id)
+            if done is not None:
+                return done
+            raise Conflict("FILE_STALE", "仓库刚有新的提交，请按最新的内容重做") from exc
 
-    async def members(self, app: str, key: str) -> list[RepoMember]:
+    @staticmethod
+    async def _done(row: ManagedRepo, host: FileHost, head: str, request_id: str) -> str | None:
+        recent = [Revision.of(c) for c in (await host.commits(row.path, head)).items]
+        return next((r.commit.id for r in recent if r.request_id == request_id), None)
+
+    async def store_large(
+        self, app: str, key: str, sha256: str, size: int, chunks: AsyncIterator[bytes]
+    ) -> None:
+        self._limits.large(size)
         row = await self._row(app, key)
         instance = await self._instance(row)
         host = await self._factory.files(instance)
-        found = await host.members(_ref(row), effective=False)
-        known = await self.accounts.by_remotes(row.instance_uuid, [m.user_id for m in found])
-        return [
-            RepoMember(
-                uid=known[m.user_id].subject_uid if m.user_id in known else None,
-                username=m.username,
-                level=level_of(instance.host_kind, m.role),
-                role=m.role,
-            )
-            for m in found
-        ]
+        await self._limits.room(self._factory, instance, size)
+        repo = await host.repo(_remote(row))
+        await host.store_large(repo, sha256, size, exactly(sha256, size, chunks))
+
+    async def members(self, app: str, key: str, *, inherited: bool = False) -> list[RepoMember]:
+        row = await self._row(app, key)
+        instance = await self._instance(row)
+        host = await self._factory.files(instance)
+        return await members_of(self.accounts, instance, host, _ref(row), inherited=inherited)
 
     async def set_members(
         self, app: str, key: str, wanted: Mapping[str, Level]
@@ -321,12 +347,12 @@ class Repos:
         return await host.head(row.path, row.branch)
 
     async def _tree(self, row: ManagedRepo, host: FileHost, commit: str) -> list[HostFile]:
-        files = await host.tree(row.path, commit, limit=self._max_files)
+        files = await host.tree(row.path, commit, limit=self._limits.max_files)
         if files is None:
             raise Invalid(
                 "REPO_TOO_LARGE",
-                f"仓库里的文件超过 {self._max_files} 个，读不了目录",
-                limit=self._max_files,
+                f"仓库里的文件超过 {self._limits.max_files} 个，读不了目录",
+                limit=self._limits.max_files,
             )
         return files
 

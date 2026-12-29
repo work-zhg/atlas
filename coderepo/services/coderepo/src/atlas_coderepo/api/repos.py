@@ -6,13 +6,24 @@ from typing import Annotated
 from uuid import UUID
 
 from atlas_ucclient import Level, LevelName
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import Base64Bytes, BaseModel, Field
 from starlette.types import Receive, Scope, Send
 
-from ..instances import HostAuthor, HostKind, HostRepo, HostStream, Instance
-from ..repos import Change, ChangeKind, MemberOutcome, Revision, Write
+from ..errors import CodeRepoError
+from ..instances import HostAuthor, HostKind, HostRepo, HostStream, Instance, PushRule
+from ..repos import (
+    AdoptionPlan,
+    Change,
+    ChangeKind,
+    ManagedRepo,
+    MemberOutcome,
+    RepoChoice,
+    RepoMember,
+    Revision,
+    Write,
+)
 from .deps import CodeRepoDep, RepoCallerDep, SessionDep
 
 __all__ = ["router"]
@@ -42,6 +53,8 @@ class RepoOut(BaseModel):
     ssh_url: str
     empty: bool
     archived: bool
+    open_to_all: bool
+    rules_url: str
 
     @classmethod
     def of(cls, key: str, repo: HostRepo, instance: Instance) -> RepoOut:
@@ -57,7 +70,82 @@ class RepoOut(BaseModel):
             ssh_url=repo.ssh_url,
             empty=repo.empty,
             archived=repo.archived,
+            open_to_all=repo.open_to_all,
+            rules_url=repo.rules_url,
         )
+
+
+class ChoiceOut(BaseModel):
+    instance_id: UUID
+    instance_name: str
+    remote_id: str
+    path: str
+    name: str
+    description: str
+    open_to_all: bool
+    used_by_key: str | None
+
+    @classmethod
+    def of(cls, c: RepoChoice, app: str) -> ChoiceOut:
+        return cls(
+            instance_id=c.instance.instance_uuid,
+            instance_name=c.instance.name,
+            remote_id=c.project.ref.id,
+            path=c.project.path,
+            name=c.project.name,
+            description=c.project.description,
+            open_to_all=c.project.open_to_all,
+            used_by_key=_used(c.used_by, app),
+        )
+
+
+class ChoicesOut(BaseModel):
+    items: list[ChoiceOut]
+    has_more: bool
+    notices: list[str]
+
+
+class RepoMemberOut(BaseModel):
+    uid: str | None
+    username: str
+    level: LevelName
+    role: str
+    inherited: bool
+
+    @classmethod
+    def of(cls, m: RepoMember) -> RepoMemberOut:
+        return cls(
+            uid=m.uid, username=m.username, level=m.level.code, role=m.role, inherited=m.inherited
+        )
+
+
+class PlanOut(BaseModel):
+    path: str
+    name: str
+    open_to_all: bool
+    push_rule: PushRule
+    too_many_files: bool
+    used_by_key: str | None
+    members: list[RepoMemberOut]
+
+    @classmethod
+    def of(cls, plan: AdoptionPlan, app: str) -> PlanOut:
+        return cls(
+            path=plan.repo.path,
+            name=plan.repo.name,
+            open_to_all=plan.repo.open_to_all,
+            push_rule=plan.push_rule,
+            too_many_files=plan.too_many_files,
+            used_by_key=_used(plan.used_by, app),
+            members=[RepoMemberOut.of(m) for m in plan.members],
+        )
+
+
+class AdoptIn(BaseModel):
+    key: Key
+    uid: UUID
+    instance_id: UUID
+    remote_id: str = Field(min_length=1, max_length=64)
 
 
 class HeadsIn(BaseModel):
@@ -144,13 +232,6 @@ class HistoryOut(BaseModel):
     has_more: bool
 
 
-class RepoMemberOut(BaseModel):
-    uid: str | None
-    username: str
-    level: LevelName
-    role: str
-
-
 class SetMemberIn(BaseModel):
     uid: UUID
     level: LevelName
@@ -166,8 +247,18 @@ class SetMemberOut(BaseModel):
     reason: str | None
 
 
+class PushRuleOut(BaseModel):
+    push_rule: PushRule
+
+
 class ShareIn(BaseModel):
     on: bool
+
+
+def _used(row: ManagedRepo | None, app: str) -> str | None:
+    if row is None:
+        return None
+    return row.app_key if row.app == app else ""
 
 
 class HeldStream(StreamingResponse):
@@ -200,6 +291,57 @@ async def create_repo(
     return RepoOut.of(body.key, *await repos.get(app, body.key))
 
 
+@router.get("/choices", response_model=ChoicesOut)
+async def choices(
+    uid: UUID,
+    app: RepoCallerDep,
+    cr: CodeRepoDep,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=100)] = "",
+    page: Annotated[int, Query(ge=1)] = 1,
+) -> ChoicesOut:
+    """企业自己接入的代码仓库里，这个人是 Owner 的仓库，看的是仓库里现在的角色。
+
+    used_by_key 是占用它的登记：自己登记的给 key，别的系统登记的给空字符串，没被占用是 null。
+    notices 是哪些实例没列出来、为什么。
+    """
+    found = await cr.adoption(session).choices(str(uid), q.strip() or None, page)
+    return ChoicesOut(
+        items=[ChoiceOut.of(c, app) for c in found.items],
+        has_more=found.more,
+        notices=found.notices,
+    )
+
+
+@router.get("/plan", response_model=PlanOut)
+async def adoption_plan(
+    uid: UUID,
+    instance_id: UUID,
+    remote_id: Annotated[str, Query(min_length=1, max_length=64)],
+    app: RepoCallerDep,
+    cr: CodeRepoDep,
+    session: SessionDep,
+) -> PlanOut:
+    """登记一个已有的仓库之前看一眼：现在有哪些成员、默认分支能不能直接推送、文件是不是太多。
+
+    成员带上从上级群组来的，uid 为空的是对不上平台成员的账号。这个人不是 Owner 时回 403。
+    """
+    found = await cr.adoption(session).plan(str(uid), instance_id, remote_id)
+    return PlanOut.of(found, app)
+
+
+@router.post("/adopt", response_model=RepoOut, status_code=201)
+async def adopt_repo(
+    body: AdoptIn, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep
+) -> RepoOut:
+    """登记一个已有的仓库，之后和新建的一样用。不改仓库里的任何东西。
+
+    同一个 key 和仓库再调一次，返回同一条登记；仓库已经被占用回 409 REPO_USED。
+    """
+    await cr.adoption(session).adopt(app, body.key, str(body.uid), body.instance_id, body.remote_id)
+    return RepoOut.of(body.key, *await cr.repos(session).get(app, body.key))
+
+
 @router.post("/heads", response_model=list[HeadOut])
 async def heads(
     body: HeadsIn, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep
@@ -216,6 +358,45 @@ async def heads(
 async def get_repo(key: str, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep) -> RepoOut:
     """仓库的路径和拉取地址。"""
     return RepoOut.of(key, *await cr.repos(session).get(app, key))
+
+
+@router.get("/{key}/push-rule", response_model=PushRuleOut)
+async def push_rule(
+    key: str, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep
+) -> PushRuleOut:
+    """默认分支能不能直接推送：write 有读写权限就行，owner 要 Owner，blocked 谁都不行。"""
+    return PushRuleOut(push_rule=await cr.repos(session).push_rule(app, key))
+
+
+@router.put("/{key}/accounts/{uid}", response_model=SetMemberOut)
+async def open_account(
+    key: str, uid: UUID, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep
+) -> SetMemberOut:
+    """这个人第一次要拉取时调：他在仓库所在的实例上还没有账号，就建一个。
+
+    没建成时 reason 说明原因，例如邮箱已经被另一个账号用了，要找管理员关联。
+    平台提供的实例上，账号随用户开通，这里不建。
+    """
+    instance = await cr.repos(session).instance_of(app, key)
+    accounts = cr.accounts(session)
+    try:
+        if instance.provided:
+            there = await accounts.account_of(instance.instance_uuid, str(uid))
+            outcome = MemberOutcome.DONE if there is not None else MemberOutcome.NO_ACCOUNT
+            return SetMemberOut(uid=str(uid), outcome=outcome, reason=None)
+        await accounts.ensure(instance, str(uid), str(uid))
+    except CodeRepoError as exc:
+        return SetMemberOut(uid=str(uid), outcome=MemberOutcome.FAILED, reason=exc.message)
+    return SetMemberOut(uid=str(uid), outcome=MemberOutcome.DONE, reason=None)
+
+
+@router.delete("/{key}/unlinked/{username}", status_code=204)
+async def drop_unlinked(
+    key: str, username: str, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep
+) -> Response:
+    """把一个对不上平台成员的账号从仓库里移除。从上级群组来的移除不了，回 409。"""
+    await cr.repos(session).drop_unlinked(app, key, username)
+    return Response(status_code=204)
 
 
 @router.delete("/{key}", status_code=204)
@@ -302,15 +483,31 @@ async def commit(
     return CommitDoneOut(commit=done)
 
 
+@router.put("/{key}/large-files/{sha256}", status_code=204)
+async def store_large(
+    key: str,
+    sha256: Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")],
+    size: Annotated[int, Query(gt=0)],
+    request: Request,
+    app: RepoCallerDep,
+    cr: CodeRepoDep,
+    session: SessionDep,
+) -> Response:
+    """存一个大文件（Git LFS），请求体就是文件内容，边收边转。
+
+    只是存下来，要让它出现在仓库里，还要提交指向它的指针文件。已经存过的直接返回。
+    """
+    await cr.repos(session).store_large(app, key, sha256, size, request.stream())
+    return Response(status_code=204)
+
+
 @router.get("/{key}/members", response_model=list[RepoMemberOut])
 async def members(
-    key: str, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep
+    key: str, app: RepoCallerDep, cr: CodeRepoDep, session: SessionDep, inherited: bool = False
 ) -> list[RepoMemberOut]:
-    """仓库现在的直接成员。uid 为空的是对不上平台成员的账号。"""
-    return [
-        RepoMemberOut(uid=m.uid, username=m.username, level=m.level.code, role=m.role)
-        for m in await cr.repos(session).members(app, key)
-    ]
+    """仓库现在的直接成员；inherited 时也带上从上级群组来的。uid 为空的是对不上平台成员的账号。"""
+    found = await cr.repos(session).members(app, key, inherited=inherited)
+    return [RepoMemberOut.of(m) for m in found]
 
 
 @router.put("/{key}/members", response_model=list[SetMemberOut])

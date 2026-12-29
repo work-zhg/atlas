@@ -64,7 +64,7 @@
       "kind": "component",
       "name": "内部接口",
       "technology": "FastAPI Router",
-      "description": "/internal/v1：给 Agent 平台建数字员工账号、查账号、登记公钥、取 Git 令牌；给用户中心开通、停用 Git 账号；给 Wiki 读写仓库。每个接口只认指定的调用方。",
+      "description": "/internal/v1：给 Agent 平台建数字员工账号、查账号、登记公钥、取 Git 令牌；给用户中心开通、停用 Git 账号；给 Wiki 读写仓库。每个接口只认指定的调用方。/hooks/v1 收实例的推送通知，认签名。",
       "at": [
         0.0,
         1.2
@@ -217,7 +217,7 @@
       "kind": "component",
       "name": "仓库文件",
       "technology": "SQLAlchemy 异步 + httpx",
-      "description": "别的系统用自己的编号登记的仓库（表 cr_repo）：读目录、文件、历史，提交一组改动，按名单设成员。仓库里的内容不存。",
+      "description": "别的系统用自己的编号登记的仓库（表 cr_repo），新建的或已有的：读目录、文件、历史，提交一组改动，存大文件，按名单设成员，转推送通知。仓库里的内容不存。",
       "at": [
         4.5,
         3.3

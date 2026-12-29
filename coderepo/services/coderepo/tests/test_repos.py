@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,14 +21,16 @@ from conftest import make_app
 from fakes import OTHER_TENANT, TENANT, FakeUserCenter, Hosts
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from git_apply import git_apply
 from pydantic import SecretStr
 from test_platform import ADMIN_TOKEN, BOT, HOST, LIN, FakePlatform
 
+POINTER = b"version https://git-lfs.github.com/spec/v1\n"
 STRANGER = "00000000-0000-7000-8000-000000000099"
 
 
 def _id(raw: bytes) -> str:
-    return hashlib.sha1(raw).hexdigest()
+    return hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()
 
 
 @dataclass
@@ -37,6 +41,8 @@ class Repo:
     commits: list[dict[str, Any]] = field(default_factory=list)
     rules: list[dict[str, Any]] = field(default_factory=list)
     people: dict[str, str] = field(default_factory=dict)
+    hooks: list[dict[str, Any]] = field(default_factory=list)
+    kb: int = 1
 
     def out(self) -> dict[str, Any]:
         return {
@@ -49,6 +55,7 @@ class Repo:
             "ssh_url": f"git@{HOST}:{self.path}.git",
             "empty": not self.commits,
             "archived": False,
+            "size": self.kb,
         }
 
     def files(self, commit: str) -> dict[str, bytes] | None:
@@ -70,6 +77,9 @@ class FakeRepos(FakePlatform):
     refuse_commit: int = 0
     pushed_meanwhile: bool = False
     refuse_rules: bool = False
+    stored: dict[str, bytes] = field(default_factory=dict)
+    lfs_on: bool = True
+    lost_answer: bool = False
 
     def app(self) -> FastAPI:
         app = super().app()
@@ -85,6 +95,38 @@ class FakeRepos(FakePlatform):
             assert body["private"] is True
             gt.repos[path] = Repo(gt.new_id(), path)
             return JSONResponse(gt.repos[path].out(), status_code=201)
+
+        @app.get("/api/v1/orgs/{org}/repos")
+        async def of_org(org: str, page: int, limit: int) -> Any:
+            rows = [r.out() for r in gt.repos.values() if r.path.startswith(f"{org}/")]
+            return rows[(page - 1) * limit : page * limit]
+
+        @app.get("/api/v1/repos/{org}/{name}/hooks")
+        async def hooks(org: str, name: str) -> Any:
+            return gt.repos[f"{org}/{name}"].hooks
+
+        @app.post("/api/v1/repos/{org}/{name}/hooks")
+        async def add_hook(org: str, name: str, request: Request) -> Any:
+            gt.repos[f"{org}/{name}"].hooks.append(await request.json())
+            return JSONResponse({}, status_code=201)
+
+        @app.post("/{org}/{name}.git/info/lfs/objects/batch")
+        async def batch(org: str, name: str, request: Request) -> Any:
+            if not gt.lfs_on:
+                return missing
+            assert request.headers["content-type"] == "application/vnd.git-lfs+json"
+            [want] = (await request.json())["objects"]
+            if want["oid"] in gt.stored:
+                return {"objects": [want]}
+            href = f"https://{HOST}/{org}/{name}.git/info/lfs/objects/{want['oid']}/{want['size']}"
+            header = {"Authorization": request.headers["authorization"]}
+            return {"objects": [want | {"actions": {"upload": {"href": href, "header": header}}}]}
+
+        @app.put("/{org}/{name}.git/info/lfs/objects/{oid}/{size}")
+        async def upload(org: str, name: str, oid: str, size: int, request: Request) -> Any:
+            assert int(request.headers["content-length"]) == size
+            gt.stored[oid] = await request.body()
+            return Response()
 
         @app.get("/api/v1/repositories/{repo_id}")
         async def by_id(repo_id: int) -> Any:
@@ -173,9 +215,24 @@ class FakeRepos(FakePlatform):
                 assert f.get("sha") == (_id(old) if old is not None else None)
                 if f["operation"] == "delete":
                     continue
-                files[f["path"]] = base64.b64decode(f["content"]) if "content" in f else old
+                new = base64.b64decode(f["content"]) if "content" in f else old
+                assert new is None or not new.startswith(POINTER), "Gitea 会把指针再包成一个大文件"
+                files[f["path"]] = new
             sha = repo.push(files, body["message"], body["author"])
             return JSONResponse({"commit": {"sha": sha}}, status_code=201)
+
+        @app.post("/api/v1/repos/{org}/{name}/diffpatch")
+        async def patch(org: str, name: str, request: Request) -> Any:
+            repo, body = gt.repos[f"{org}/{name}"], await request.json()
+            if gt.pushed_meanwhile:
+                repo.push({}, "别人推送", {"name": "x", "email": "x@x"})
+            files = git_apply(repo.commits[-1]["files"], body["content"])
+            if isinstance(files, str):
+                return JSONResponse({"message": files}, status_code=500)
+            sha = repo.push(files, body["message"], body["author"])
+            if gt.lost_answer:
+                return JSONResponse({"message": "timeout"}, status_code=500)
+            return {"commit": {"sha": sha}}
 
         @app.get("/api/v1/repos/{org}/{name}/collaborators")
         async def people(org: str, name: str) -> Any:
@@ -216,9 +273,24 @@ class FakeRepos(FakePlatform):
 
 
 @dataclass
+class Listener:
+    down: bool = False
+    heard: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("连不上", request=request)
+        body = json.loads(request.content)
+        self.heard.append((body["key"], body["commit"], dict(request.headers)))
+        return httpx.Response(204)
+
+
+@dataclass
 class Wiki:
     http: httpx.AsyncClient
     gitea: FakeRepos
+    listener: Listener
+    app: FastAPI
 
     async def call(
         self, method: str, path: str = "", *, tenant: Any = TENANT, app: str = "wiki", **kw: Any
@@ -266,12 +338,15 @@ async def wiki(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Wiki]:
     settings = get_settings()
     monkeypatch.setattr(settings, "platform_gitea_url", f"https://{HOST}")
     monkeypatch.setattr(settings, "platform_gitea_token", SecretStr(ADMIN_TOKEN))
-    gitea = FakeRepos()
-    app = make_app(FakeUserCenter(), Hosts({HOST: gitea.app()}))
+    monkeypatch.setattr(settings, "push_callback_url", "http://coderepo")
+    monkeypatch.setattr(settings, "push_key", SecretStr("demo-push-key"))
+    gitea, listener = FakeRepos(), Listener()
+    hosts, transport = Hosts({HOST: gitea.app()}), httpx.MockTransport(listener)
+    app = make_app(FakeUserCenter(), hosts, push_transport=transport)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://coderepo"
     ) as http:
-        yield Wiki(http, gitea)
+        yield Wiki(http, gitea, listener, app)
 
 
 async def test_a_new_repo_is_private_and_its_history_is_protected(wiki: Wiki) -> None:
@@ -540,3 +615,179 @@ def test_levels_and_roles_map_both_ways(kind: HostKind) -> None:
         assert level_of(kind, role_for(kind, level)) is level
     assert level_of(HostKind.GITLAB, "guest") is Level.NONE
     assert level_of(HostKind.GITHUB, "maintain") is Level.WRITE
+
+
+async def store(
+    wiki: Wiki, raw: bytes, *, size: int | None = None, sent: bytes | None = None
+) -> Any:
+    sha = hashlib.sha256(raw).hexdigest()
+    return await wiki.call(
+        "PUT",
+        f"/p1/large-files/{sha}",
+        params={"size": len(raw) if size is None else size},
+        content=raw if sent is None else sent,
+    )
+
+
+async def test_large_files_are_stored_once(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    raw = b"video" * 1000
+    for _ in range(2):
+        r = await store(wiki, raw)
+        assert r.status_code == 204, r.text
+    assert list(wiki.gitea.stored.values()) == [raw]
+
+
+async def test_a_large_file_that_arrives_broken_is_not_stored(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    raw = b"0123456789"
+    for size, sent in ((10, b"012345678x"), (10, b"01234"), (10, raw + b"more"), (9, raw)):
+        r = await store(wiki, raw, size=size, sent=sent)
+        assert r.status_code == 422 and r.json()["code"] == "LARGE_FILE_BROKEN", r.text
+    assert wiki.gitea.stored == {}
+
+
+async def test_large_files_have_a_size_limit_and_need_lfs(
+    wiki: Wiki, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    r = await store(wiki, b"x", size=101 * 1024 * 1024)
+    assert r.status_code == 422 and r.json()["code"] == "FILE_TOO_LARGE"
+    wiki.gitea.lfs_on = False
+    r = await store(wiki, b"x")
+    assert r.status_code == 409 and r.json()["code"] == "NOT_SUPPORTED"
+
+
+async def test_a_company_cannot_fill_the_shared_disk(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.open_company(OTHER_TENANT, "lanhai")
+    await wiki.create()
+    await wiki.create(tenant=OTHER_TENANT)
+    first = (await wiki.commit(put("a.md", "一"))).json()["commit"]
+    wiki.gitea.repos["xinghe/dingdan-houtai"].kb = 10 * 1024 * 1024
+    for r in (await wiki.commit(put("b.md", "二")), await store(wiki, b"x")):
+        assert r.status_code == 409 and r.json()["code"] == "NO_ROOM", r.text
+    blob = (await wiki.tree(first))["a.md"]["blob_id"]
+    r = await wiki.commit({"path": "a.md", "expected": blob})
+    assert r.status_code == 201, "满了以后还能删"
+
+
+def _pushed(ref: str = "refs/heads/main", commit: str = "c" * 40) -> bytes:
+    said = {"ref": ref, "after": commit, "repository": {"default_branch": "main"}}
+    return json.dumps(said).encode()
+
+
+async def _hear(wiki: Wiki, body: bytes, *, secret: str | None = None, url: str = "") -> int:
+    [hook] = wiki.gitea.repos["xinghe/dingdan-houtai"].hooks
+    key = hook["config"]["secret"] if secret is None else secret
+    signature = hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
+    headers = {"X-Gitea-Signature": signature}
+    r = await wiki.http.post(url or hook["config"]["url"], content=body, headers=headers)
+    await wiki.app.state.coderepo.pushes.settle()
+    return r.status_code
+
+
+async def test_a_push_is_passed_on_to_whoever_owns_the_repo(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    await wiki.create()
+    [hook] = wiki.gitea.repos["xinghe/dingdan-houtai"].hooks
+    assert (hook["events"], hook["active"]) == (["push"], True)
+    assert await _hear(wiki, _pushed()) == 204
+    [(key, commit, headers)] = wiki.listener.heard
+    assert (key, commit) == ("p1", "c" * 40)
+    assert (headers["x-caller-app"], headers["x-tenant-id"]) == ("coderepo", str(TENANT))
+
+
+async def test_only_the_default_branch_matters(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    assert await _hear(wiki, _pushed("refs/heads/draft")) == 204
+    assert await _hear(wiki, _pushed("refs/tags/v1")) == 204
+    assert await _hear(wiki, _pushed(commit="0" * 40)) == 204
+    assert await _hear(wiki, b"{}") == 422
+    assert wiki.listener.heard == []
+
+
+async def test_a_push_with_the_wrong_signature_is_refused(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    await wiki.create("p2", "Another")
+    other = wiki.gitea.repos["xinghe/another"].hooks[0]["config"]
+    assert await _hear(wiki, _pushed(), secret="demo-guess") == 401
+    assert await _hear(wiki, _pushed(), url=other["url"]) == 401
+    [mine] = wiki.gitea.repos["xinghe/dingdan-houtai"].hooks
+    elsewhere = mine["config"]["url"].replace(str(TENANT), str(OTHER_TENANT))
+    assert await _hear(wiki, _pushed(), url=elsewhere) == 401
+    assert wiki.listener.heard == []
+
+
+async def test_a_listener_that_is_down_does_not_fail_the_push(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    wiki.listener.down = True
+    assert await _hear(wiki, _pushed()) == 204
+
+
+def pointer(raw: bytes) -> bytes:
+    return POINTER + f"oid sha256:{hashlib.sha256(raw).hexdigest()}\nsize {len(raw)}\n".encode()
+
+
+async def _with_video(wiki: Wiki, raw: bytes) -> dict[str, dict[str, Any]]:
+    await wiki.open_company()
+    await wiki.create()
+    await wiki.commit(put("说明.md", "hi  \n"))
+    wiki.gitea.lfs[pointer(raw)] = (hashlib.sha256(raw).hexdigest(), len(raw))
+    r = await wiki.commit(
+        put("演示.mp4", pointer(raw).decode()), put(".gitattributes", "*.mp4 filter=lfs\n")
+    )
+    assert r.status_code == 201, r.text
+    return await wiki.tree(r.json()["commit"])
+
+
+async def test_pointers_are_committed_as_they_are(wiki: Wiki) -> None:
+    raw = b"v" * 5000
+    tree = await _with_video(wiki, raw)
+    assert (tree["演示.mp4"]["blob_id"], tree["演示.mp4"]["size"]) == (
+        hashlib.sha256(raw).hexdigest(),
+        5000,
+    )
+    r = await wiki.commit(
+        {
+            "path": "视频/演示 2.mp4",
+            "from_path": "演示.mp4",
+            "expected": tree["演示.mp4"]["blob_id"],
+        },
+        put("说明.md", "改了\n", expected=tree["说明.md"]["blob_id"]),
+    )
+    assert r.status_code == 201, r.text
+    [repo] = wiki.gitea.repos.values()
+    now = repo.commits[-1]["files"]
+    assert now["视频/演示 2.mp4"] == pointer(raw) and "演示.mp4" not in now
+    assert now["说明.md"] == "改了\n".encode()
+    assert repo.commits[-1]["commit"]["author"]["name"] == "林晓"
+
+
+async def test_a_commit_whose_answer_was_lost_is_not_an_error(wiki: Wiki) -> None:
+    tree = await _with_video(wiki, b"v" * 5000)
+    wiki.gitea.lost_answer = True
+    r = await wiki.commit({"path": "演示.mp4", "expected": tree["演示.mp4"]["blob_id"]})
+    [repo] = wiki.gitea.repos.values()
+    assert r.status_code == 201 and r.json()["commit"] == repo.commits[-1]["sha"]
+
+
+async def test_large_files_and_someone_elses_push(wiki: Wiki) -> None:
+    tree = await _with_video(wiki, b"v" * 5000)
+    wiki.gitea.pushed_meanwhile = True
+    r = await wiki.commit({"path": "演示.mp4", "expected": tree["演示.mp4"]["blob_id"]})
+    assert r.status_code == 409 and r.json()["code"] == "FILE_STALE", r.text
+
+
+async def test_an_empty_repo_cannot_start_with_a_large_file(wiki: Wiki) -> None:
+    await wiki.open_company()
+    await wiki.create()
+    r = await wiki.commit(put("a.mp4", pointer(b"x").decode()))
+    assert r.status_code == 409 and r.json()["code"] == "NOT_SUPPORTED"

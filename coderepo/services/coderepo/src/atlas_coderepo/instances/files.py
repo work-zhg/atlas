@@ -18,6 +18,7 @@ __all__ = [
     "HostRepo",
     "HostStream",
     "HostWrite",
+    "PushRule",
     "WriteKind",
 ]
 
@@ -33,6 +34,14 @@ class HostRepo:
     ssh_url: str
     empty: bool
     archived: bool
+    open_to_all: bool = False
+    rules_url: str = ""
+
+
+class PushRule(StrEnum):
+    WRITE = "write"
+    OWNER = "owner"
+    BLOCKED = "blocked"
 
 
 @dataclass(frozen=True)
@@ -78,6 +87,7 @@ class HostWrite:
     content: bytes | None = field(default=None, repr=False)
     git_id: str | None = None
     from_path: str | None = None
+    large: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,3 +126,11 @@ class FileHost(CodeHost, Protocol):
     ) -> str: ...
 
     async def protect_history(self, path: str, branch: str) -> None: ...
+
+    async def push_rule(self, path: str, branch: str) -> PushRule: ...
+
+    async def store_large(
+        self, repo: HostRepo, sha256: str, size: int, chunks: AsyncIterator[bytes]
+    ) -> None: ...
+
+    async def notify_pushes(self, path: str, url: str, secret: str) -> None: ...

@@ -43,3 +43,6 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_coderepo"
 
 # 平台 Gitea 的管理员令牌（部署 Secret）：给每家企业建组织、建账号、分配令牌
 # platform_gitea_token:
+
+# 推送通知的签名密钥（部署 Secret）：每个仓库的密钥由它算出来。空 = 不登记、不收推送通知
+# push_key:

@@ -5,7 +5,7 @@
 #   SSH 克隆           ${GITEA_SSH_DOMAIN}:2222（节点内网 IP 的 hostPort）：智能体的沙箱、会话 Pod 走这里。
 #                      ★ 不对公网开：宿主机 22 是 sshd，GCP 防火墙只开 22/80/443；本机用 HTTPS 克隆
 #
-# ★ 数据分两处：账号、权限、合并请求在平台的 PostgreSQL（库 gitea，账号和口令由 gitea.sh 建）；Git 仓库、头像、
+# ★ 数据分两处：账号、权限、合并请求在平台的 PostgreSQL（库 gitea，账号和口令由 gitea.sh 建）；Git 仓库、大文件、头像、
 #   app.ini 在一个 PVC 里（local-path-retain：误删 PVC 数据还在节点上）。两处要一起备份：gitea.sh backup <目录>。
 # ★ 关掉自助注册、看什么都要登录：账号由管理员或代码仓库（coderepo，用管理员令牌）建。
 # ★ 用 rootless 镜像：进程是 UID 1000，SSH 用 Gitea 自带的服务端（不起 sshd）。
@@ -51,7 +51,15 @@ spec:
             - {name: GITEA__server__SSH_PORT, value: "2222"}
             - {name: GITEA__server__SSH_LISTEN_PORT, value: "2222"}
             - {name: GITEA__server__START_SSH_SERVER, value: "true"}
-            - {name: GITEA__server__LFS_START_SERVER, value: "false"}
+            # 大文件（Git LFS）：Wiki 上传的视频、压缩包这些。和仓库放在同一个 PVC 里
+            - {name: GITEA__server__LFS_START_SERVER, value: "true"}
+            - {name: GITEA__lfs__PATH, value: /var/lib/gitea/data/lfs}
+            # 有人推送时通知代码仓库服务。默认只许发到公网，集群里的地址要点名
+            - {name: GITEA__webhook__ALLOWED_HOST_LIST, value: "external,atlas-coderepo.atlas-system.svc.cluster.local"}
+            # 用户、组织的列表页不给看：几家企业共用这一台
+            - {name: GITEA__service_0X2E_explore__REQUIRE_SIGNIN_VIEW, value: "true"}
+            - {name: GITEA__service_0X2E_explore__DISABLE_USERS_PAGE, value: "true"}
+            - {name: GITEA__service_0X2E_explore__DISABLE_ORGANIZATIONS_PAGE, value: "true"}
             - {name: GITEA__database__DB_TYPE, value: postgres}
             - {name: GITEA__database__HOST, value: "postgres.atlas-infra.svc.cluster.local:5432"}
             - {name: GITEA__database__NAME, value: gitea}

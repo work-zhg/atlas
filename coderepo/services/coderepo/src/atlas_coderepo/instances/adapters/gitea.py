@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import secrets
 from datetime import date, datetime
 from typing import Any
@@ -54,6 +55,15 @@ def _datetime(value: Any) -> datetime | None:
 def _role(permission: str | None) -> str | None:
     p = (permission or "").lower()
     return p if p in _RANK else None
+
+
+def _team_role(team: dict[str, Any]) -> str | None:
+    return _role(team.get("permission")) or _role((team.get("units_map") or {}).get("repo.code"))
+
+
+def _basic(login: str, password: str) -> dict[str, str]:
+    raw = base64.b64encode(f"{login}:{password}".encode()).decode()
+    return {"Authorization": f"Basic {raw}"}
 
 
 class GiteaHost(HttpHost):
@@ -245,6 +255,7 @@ class GiteaHost(HttpHost):
             name=str(p.get("name") or ""),
             description=str(p.get("description") or ""),
             web_url=str(p.get("html_url") or ""),
+            open_to_all=p.get("private") is False,
         )
 
     async def project(self, ref: ProjectRef) -> HostProject:
@@ -256,7 +267,7 @@ class GiteaHost(HttpHost):
         r = await self.request("GET", f"/repos/{full}/teams")
         if r.status_code < 400:
             for t in r.json() or []:
-                role = _role(t.get("permission"))
+                role = _team_role(t)
                 if role:
                     shares.append(
                         HostShare(
@@ -313,7 +324,7 @@ class GiteaHost(HttpHost):
         kind, _, ident = group_id.partition(":")
         if kind == "team":
             team = await self.get_json(f"/teams/{quote(ident, safe='')}")
-            role = _role(team.get("permission")) or "read"
+            role = _team_role(team) or "read"
             rows = await self.all_pages(f"/teams/{quote(ident, safe='')}/members")
             return [HostMember(str(u["id"]), str(u.get("login") or ""), role) for u in rows]
         if kind == "owner":

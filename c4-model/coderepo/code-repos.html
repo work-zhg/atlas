@@ -33,7 +33,7 @@
   "description": "别的系统（现在是 Wiki）用自己的编号登记一个仓库，之后按编号读目录、读文件、看历史、提交改动、按名单设成员；领域总览见 code-domains.html",
   "component": "仓库文件",
   "package": "atlas_coderepo.repos",
-  "overview": "有的系统把内容存在 Git 仓库里，自己又不想管是哪一家 Git。它们都经这里：用自己的编号建一个仓库（Wiki 用项目编号），之后的每个接口都用这个编号。一行 cr_repo 就是「哪个系统、什么编号、对应哪台实例上的哪个仓库」。仓库里有什么，每次从实例现取，不存。\n\n编号这一层也是隔离：平台的 Gitea 几家企业共用，管理员令牌看得到所有组织。调用方拿不到仓库在 Gitea 上的编号，只能用自己登记过的，别家企业、别的系统的一律回「没有登记过」。\n\n新建分两步记：先占好名字存一行，再到 Gitea 上建，建好补上仓库编号。中间断了，同一个编号再调一次就接着建；名字已经在、又是空的，认作上次没记完的那个，不会多建。新仓库一律私有，默认分支不许改写历史、不许删除。\n\n提交是一组改动，全部成功或全部不做。每个文件附着操作的人看到的内容编号，先和最新的目录比，对不上就回 FILE_STALE；比完到写入之间又有人推送，由 Gitea 拒绝，再看一眼最新提交变了没有，变了也按 FILE_STALE 回。请求号写在提交说明的最后一行：网络断了、不知道成没成，再调一次，最近的提交里有同一个请求号就返回那一次。\n\n两次提交之间变了什么，由两份目录比出来，不用各家的比较接口：路径没了、同样内容出现在别处算改名。所以有人改写过历史也比得出来，只要旧的那次提交还在。用 Git LFS 存的大文件，仓库里只有一百多字节的取件单，目录里换成真正那一份的编号和大小。",
+  "overview": "有的系统把内容存在 Git 仓库里，自己又不想管是哪一家 Git。它们都经这里：用自己的编号建一个仓库（Wiki 用项目编号），之后的每个接口都用这个编号。一行 cr_repo 就是「哪个系统、什么编号、对应哪台实例上的哪个仓库」。仓库里有什么，每次从实例现取，不存。\n\n编号这一层也是隔离：平台的 Gitea 几家企业共用，管理员令牌看得到所有组织。调用方拿不到仓库在 Gitea 上的编号，只能用自己登记过的，别家企业、别的系统的一律回「没有登记过」。\n\n新建分两步记：先占好名字存一行，再到 Gitea 上建，建好补上仓库编号。中间断了，同一个编号再调一次就接着建；名字已经在、又是空的，认作上次没记完的那个，不会多建。也可以登记实例上已有的仓库：只有本人在那台实例上是 Owner 才行，一个仓库只能登记一次，仓库里的东西一个不动。新仓库一律私有，默认分支不许改写历史、不许删除。\n\n提交是一组改动，全部成功或全部不做。每个文件附着操作的人看到的内容编号，先和最新的目录比，对不上就回 FILE_STALE；比完到写入之间又有人推送，由 Gitea 拒绝，再看一眼最新提交变了没有，变了也按 FILE_STALE 回。请求号写在提交说明的最后一行：网络断了、不知道成没成，再调一次，最近的提交里有同一个请求号就返回那一次。\n\n两次提交之间变了什么，由两份目录比出来，不用各家的比较接口：路径没了、同样内容出现在别处算改名。所以有人改写过历史也比得出来，只要旧的那次提交还在。用 Git LFS 存的大文件，仓库里只有一百多字节的取件单，目录里换成真正那一份的编号和大小。\n\n大文件分两步存：先边收边转存进 LFS，核对大小和校验值；再提交指向它的取件单。Gitea 的普通提交接口会把取件单当成内容再包一层，所以带大文件的提交改用它的补丁接口。\n\n有人推送时，实例通知这里，这里按仓库找到登记它的系统，把编号和提交号转过去。每个仓库的签名密钥由一把总钥匙算出来，不用存。登记不上、转不到都不算失败：对方会定时用 heads 来问。",
   "elements": [
     {
       "id": "entry",
@@ -41,13 +41,17 @@
       "name": "入口组件",
       "external": true,
       "at": [
-        0.0,
-        -3.8
+        0.3,
+        -5.6
       ],
       "methods": [
         [
           "+",
           "/internal/v1/repos：只收登记过的调用方"
+        ],
+        [
+          "+",
+          "/hooks/v1：实例的推送通知，核对签名"
         ]
       ]
     },
@@ -58,13 +62,13 @@
       "stereotype": "应用服务",
       "responsibility": "唯一入口。每个方法都先按「调用方 + 编号」找到登记的那一行，再到那台实例上读写。",
       "at": [
-        0.0,
+        0.3,
         0.0
       ],
       "methods": [
         [
           "+",
-          "create(app, key, name, description)"
+          "create · get · forget"
         ],
         [
           "+",
@@ -80,11 +84,15 @@
         ],
         [
           "+",
-          "members · set_members · share"
+          "store_large(app, key, sha256, size, chunks)"
         ],
         [
           "+",
-          "forget(app, key)"
+          "members · set_members · share · push_rule"
+        ],
+        [
+          "+",
+          "drop_unlinked(app, key, username)"
         ]
       ]
     },
@@ -95,8 +103,8 @@
       "stereotype": "聚合根",
       "responsibility": "一个由别的系统管的仓库。路径和默认分支是上次看到的；在 Gitea 上改了名，按 remote_id 找到新的再记下来。",
       "at": [
-        -3.0,
-        -0.9
+        -6.4,
+        0.4
       ],
       "attributes": [
         [
@@ -120,17 +128,21 @@
       "stereotype": "仓储",
       "responsibility": "按调用方和编号查，自动只看当前企业的。",
       "at": [
-        -3.0,
-        0.9
+        -3.1,
+        0.4
       ],
       "methods": [
         [
           "+",
-          "of_app(app, keys)"
+          "of_app(app, keys) · by_uuid"
         ],
         [
           "+",
           "at(instance_uuid, path)"
+        ],
+        [
+          "+",
+          "by_remotes(instance_uuid, ids)"
         ]
       ]
     },
@@ -141,8 +153,8 @@
       "stereotype": "值对象",
       "responsibility": "一处改动。没有 content：有 from_path 是改名，没有是删除。expected 是操作的人看到的内容编号，新文件不填。",
       "at": [
-        3.0,
-        -1.7
+        3.6,
+        -1.6
       ],
       "attributes": [
         [
@@ -162,8 +174,8 @@
       "stereotype": "值对象",
       "responsibility": "两份目录比出来的一处变化。",
       "at": [
-        3.0,
-        -0.2
+        3.6,
+        -0.1
       ],
       "attributes": [
         [
@@ -187,8 +199,8 @@
       "stereotype": "值对象",
       "responsibility": "仓库现有的成员，对不上平台成员的 uid 为空；设成员时各人的结果分开给。级别和各家角色的对应在 levels.py。",
       "at": [
-        3.0,
-        1.3
+        3.6,
+        1.4
       ],
       "attributes": [
         [
@@ -208,8 +220,8 @@
       "external": true,
       "source": "实例领域（instances/files.py），现在只有 Gitea 实现",
       "at": [
-        0.0,
-        2.7
+        0.3,
+        3.1
       ],
       "methods": [
         [
@@ -222,7 +234,11 @@
         ],
         [
           "+",
-          "commit(writes) · protect_history"
+          "commit(writes) · store_large"
+        ],
+        [
+          "+",
+          "protect_history · push_rule · notify_pushes"
         ]
       ]
     },
@@ -233,8 +249,8 @@
       "external": true,
       "source": "账号领域",
       "at": [
-        3.0,
-        2.9
+        3.6,
+        3.1
       ],
       "methods": [
         [
@@ -250,13 +266,84 @@
       "external": true,
       "source": "实例领域",
       "at": [
-        -3.0,
-        2.7
+        -3.1,
+        3.1
       ],
       "methods": [
         [
           "+",
           "provided() · reachable(uuid)"
+        ]
+      ]
+    },
+    {
+      "id": "adopt",
+      "kind": "class",
+      "name": "Adoption",
+      "stereotype": "应用服务",
+      "responsibility": "登记实例上已有的仓库：列出本人是 Owner 的；先看一眼有哪些成员、推送规则、文件是不是太多；确认以后登记。",
+      "at": [
+        -3.1,
+        -2.6
+      ],
+      "methods": [
+        [
+          "+",
+          "choices(uid, q, page) -> Choices"
+        ],
+        [
+          "+",
+          "plan(uid, instance_uuid, remote_id) -> AdoptionPlan"
+        ],
+        [
+          "+",
+          "adopt(app, key, uid, instance_uuid, remote_id)"
+        ]
+      ]
+    },
+    {
+      "id": "push",
+      "kind": "class",
+      "name": "Pushes",
+      "stereotype": "领域服务",
+      "responsibility": "在实例上登记推送通知；收到以后核对签名，在后台转给登记仓库的系统，不让实例等。",
+      "at": [
+        -6.4,
+        -2.6
+      ],
+      "methods": [
+        [
+          "+",
+          "subscribe(host, row)"
+        ],
+        [
+          "+",
+          "signed(tenant, repo_uuid, body, signature)"
+        ],
+        [
+          "+",
+          "forward(session, repo_uuid, commit)"
+        ]
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "class",
+      "name": "RepoLimits",
+      "stereotype": "策略",
+      "responsibility": "一次提交、单个大文件、一家企业在平台 Gitea 上一共最多多少；写入之前查，超过就拒绝。企业自己的实例不限总量。",
+      "at": [
+        3.6,
+        -3.2
+      ],
+      "methods": [
+        [
+          "+",
+          "commit(size) · large(size)"
+        ],
+        [
+          "+",
+          "room(factory, instance, adding)"
         ]
       ]
     }
@@ -306,6 +393,31 @@
       "from": "svc",
       "to": "inst",
       "description": "在哪台实例上"
+    },
+    {
+      "from": "entry",
+      "to": "adopt",
+      "description": "使用已有仓库"
+    },
+    {
+      "from": "entry",
+      "to": "push",
+      "description": "推送通知"
+    },
+    {
+      "from": "adopt",
+      "to": "rows",
+      "description": "登记"
+    },
+    {
+      "from": "svc",
+      "to": "limits",
+      "description": "写入之前"
+    },
+    {
+      "from": "push",
+      "to": "rows",
+      "description": "转给谁"
     }
   ],
   "capabilities": [
@@ -332,6 +444,24 @@
       "entry": "Repos.members · set_members · share",
       "callers": "内部接口（Wiki）",
       "description": "按名单设级别；公开就把仓库给「全体成员」团队只读"
+    },
+    {
+      "name": "使用已有仓库",
+      "entry": "Adoption.choices · plan · adopt",
+      "callers": "内部接口（Wiki）",
+      "description": "只列本人是 Owner 的；文件、成员、设置都不改；现在只支持 Gitea"
+    },
+    {
+      "name": "存大文件",
+      "entry": "Repos.store_large",
+      "callers": "内部接口（Wiki）",
+      "description": "内容按流转存，不整份读进内存；大小、校验值不对就不收"
+    },
+    {
+      "name": "转推送通知",
+      "entry": "Pushes.forward",
+      "callers": "代码托管实例",
+      "description": "转不到不重试：用仓库的系统自己会来问"
     }
   ],
   "decisions": [
@@ -350,6 +480,14 @@
     {
       "decision": "现在只实现 Gitea",
       "reason": "先让没有代码仓库的企业用起来。GitLab、GitHub 照 FileHost 再各写一个，这里的代码不用动；没实现的回 NOT_SUPPORTED。"
+    },
+    {
+      "decision": "总容量在这里限制，不交给 Gitea",
+      "reason": "Gitea 的配额按用户或组织设，默认关闭，超过时的报错也看不出是容量不够。平台的实例几家企业共用一块磁盘，写入之前先问用了多少，满了的那家写不进去，不影响别家。"
+    },
+    {
+      "decision": "接入时当场看 Git 里的角色",
+      "reason": "别的地方都以用户中心为准，但这时用户中心里还没有这个仓库。公开项目会让全企业看到内容，只有仓库的 Owner 能作这个决定。"
     }
   ],
   "schemaNote": "主键约定：id 是自增主键，只在库内使用；repo_uuid 是逻辑主键（Python 侧生成 uuid7）。表间不建外键约束，instance_uuid 引用实例领域的 cr_instance，由代码维护；实例断开时一起删掉。",

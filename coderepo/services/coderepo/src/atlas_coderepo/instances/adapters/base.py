@@ -58,10 +58,12 @@ class HttpHost:
         *,
         params: dict[str, Any] | None = None,
         json: Any = None,
+        content: AsyncIterator[bytes] | None = None,
         headers: dict[str, str] | None = None,
         forbidden_is_token: bool = True,
         auth: dict[str, str] | None = None,
         stream: bool = False,
+        timeout: httpx.Timeout | None = None,
     ) -> httpx.Response:
         title = self.kind.label
         built = self._http.build_request(
@@ -69,6 +71,8 @@ class HttpHost:
             self._url(path),
             params={k: v for k, v in (params or {}).items() if v is not None},
             json=json,
+            content=content,
+            timeout=timeout or self._http.timeout,
             headers={
                 **(auth if auth is not None else await self._auth_headers()),
                 **(headers or {}),

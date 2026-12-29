@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import secrets
 from typing import Any
 from urllib.parse import quote
@@ -9,17 +8,12 @@ import httpx
 from pydantic import SecretStr
 
 from ..host import HostUser
-from .gitea import _user
+from .gitea import _basic, _user
 from .gitea_files import GiteaFiles
 
 __all__ = ["PlatformGitea"]
 
 _TAKEN = (409, 422)
-
-
-def _basic(login: str, password: str) -> dict[str, str]:
-    raw = base64.b64encode(f"{login}:{password}".encode()).decode()
-    return {"Authorization": f"Basic {raw}"}
 
 
 class PlatformGitea(GiteaFiles):
@@ -77,6 +71,10 @@ class PlatformGitea(GiteaFiles):
         )
         if on or r.status_code != 404:
             self._ok(r)
+
+    async def used_bytes(self, org: str) -> int:
+        repos = await self.all_pages(f"/orgs/{quote(org, safe='')}/repos")
+        return sum(int(r.get("size") or 0) for r in repos) * 1024
 
     async def open_user(self, username: str, email: str, name: str) -> HostUser | None:
         r = await self.request(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -62,6 +63,9 @@ def diff(old: Iterable[HostFile], new: Iterable[HostFile]) -> list[Change]:
     return sorted(out, key=lambda c: c.path)
 
 
+_POINTER = re.compile(rb"version https://git-lfs\.github\.com/spec/v1\n")
+
+
 def _checked(path: str) -> str:
     parts = PurePosixPath(path).parts
     clean = "/".join(parts)
@@ -80,17 +84,20 @@ def _planned(files: Mapping[str, HostFile], w: Write) -> HostWrite:
     now = files.get(source)
     if (now.blob_id if now else None) != w.expected:
         raise _stale(source)
+    large = bool(w.content and _POINTER.match(w.content)) or (
+        now is not None and now.blob_id != now.git_id
+    )
     if source != path:
         if now is None or path in files:
             raise _stale(path)
-        return HostWrite(WriteKind.RENAME, path, w.content, now.git_id, source)
+        return HostWrite(WriteKind.RENAME, path, w.content, now.git_id, source, large)
     if now is None:
         if w.content is None:
             raise _stale(path)
-        return HostWrite(WriteKind.CREATE, path, w.content)
+        return HostWrite(WriteKind.CREATE, path, w.content, large=large)
     if w.content is None:
-        return HostWrite(WriteKind.DELETE, path, None, now.git_id)
-    return HostWrite(WriteKind.UPDATE, path, w.content, now.git_id)
+        return HostWrite(WriteKind.DELETE, path, None, now.git_id, large=large)
+    return HostWrite(WriteKind.UPDATE, path, w.content, now.git_id, large=large)
 
 
 def _stale(path: str) -> Conflict:

@@ -33,7 +33,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 |---|---|
 | 启动配置（库的地址、端口） | 本机 `config/coderepo.yaml`，照 `config/coderepo.example.yaml` 写；集群里 `deploy/local/config/coderepo.yaml` |
 | 系统参数（KMS、用户中心的地址，调实例的超时） | 本机 `python -m atlas_coderepo params list` 看有哪些，`params seed -` 从标准输入写；部署后在运营中心「系统 → 系统参数」改。初始值 `deploy/local/params/coderepo.json` |
-| 机密 | 数据库账号、运营接口的签名密钥、平台 Gitea 的管理员令牌：`deploy/services/coderepo.yaml` 的 `secrets`。企业接入的实例，令牌在页面里填，交 KMS 加密存库 |
+| 机密 | 数据库账号、运营接口的签名密钥、推送通知的签名密钥、平台 Gitea 的管理员令牌：`deploy/services/coderepo.yaml` 的 `secrets`。企业接入的实例，令牌在页面里填，交 KMS 加密存库 |
 
 ## 出事先看哪里
 
@@ -47,6 +47,9 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 | `INSTANCE_RATE_LIMITED` | 实例限流了，过一会儿再试 |
 | 新用户一直没有 Git 账号 | 用户中心的表 `uc_git_account`：`error` 是上一次失败的原因，`retry_at` 是下一次重试的时间。整家企业都没有的，看运营中心里这家企业的「代码仓库」是不是停用了，再看下面「平台提供的 Gitea」配了没有 |
 | `ORG_TAKEN` | 平台 Gitea 上和企业编码同名的组织不是本服务建的，加数字后缀的也都被占用了。看那几个组织是谁的 |
+| `NO_ROOM` | 这家企业在平台 Gitea 上的仓库加起来超过了系统参数 `repo.total_max_gb` |
+| 推送以后别的系统过几分钟才更新 | 通知没到：看 Gitea 上那个仓库的 Webhook 最近一次的结果，要连得上 `push.callback_url`；再看本服务日志里「推送通知没有转到」 |
+| `NOT_SUPPORTED`，说没有打开大文件存储 | 那台 Gitea 的 `LFS_START_SERVER` 是关的 |
 | `REPO_TOO_LARGE`、`COMMIT_TOO_LARGE` | 仓库的文件数、一次提交的大小超过了系统参数 `repo.max_files`、`repo.commit_max_bytes` |
 | 智能体拉代码要密码 | 先看这个人（或数字员工）有没有开通；用户自己给这台 Gitea 配了令牌时用他自己的那份 |
 | 页面慢 | 每次都从实例现取，实例慢它就慢：看指标 `http_client_duration_seconds` |
@@ -100,11 +103,19 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 | 接口 | 做什么 |
 |---|---|
 | `POST /repos` | 在平台的 Gitea 上新建私有仓库，默认分支不许改写历史。同一个 `key` 再调一次返回同一个 |
+| `GET /repos/choices`、`/repos/plan`，`POST /repos/adopt` | 使用企业自己接入的仓库：列出这个人是 Owner 的，看一眼有哪些成员、默认分支能不能推送，再登记。不改仓库里的任何东西。只支持 Gitea，GitLab、GitHub 会在 `notices` 里说明 |
 | `GET`、`DELETE /repos/{key}` | 路径和拉取地址；不再管（只删登记，仓库不动） |
 | `POST /repos/heads` | 一次问最多 100 个仓库的最新提交，一个连不上不影响别的 |
 | `GET /repos/{key}/tree`、`/file`、`/commits`、`/changes` | 目录、一个文件的原文（字节流）、历史（一页 50 条）、两次提交之间变了什么 |
 | `POST /repos/{key}/commits` | 提交一组改动，全部成功或全部不做；看到的不是最新的回 409 `FILE_STALE`；同一个 `request_id` 不会提交两次 |
-| `GET`、`PUT /repos/{key}/members`，`PUT /repos/{key}/everyone` | 读成员、按名单设级别（`NONE` 是移除）；给不给「全体成员」只读 |
+| `PUT /repos/{key}/large-files/{sha256}?size=` | 存一个大文件（Git LFS），请求体就是内容，边收边转。只是存下来，还要提交指向它的指针文件；提交里有指针时改用 Gitea 的补丁接口，普通的提交接口会把指针再包一层 |
+| `GET`、`PUT /repos/{key}/members`，`PUT /repos/{key}/everyone` | 读成员（`inherited=true` 带上从上级群组来的）、按名单设级别（`NONE` 是移除）；给不给「全体成员」只读，只有平台的 Gitea 有这个团队 |
+| `PUT /repos/{key}/accounts/{uid}` | 企业自己接入的仓库，这个人第一次要拉取时建账号；没建成在 `reason` 里说明 |
+| `GET /repos/{key}/push-rule`，`DELETE /repos/{key}/unlinked/{username}` | 默认分支能不能直接推送；移除一个对不上平台成员的账号 |
+
+**推送通知**：新建仓库时在 Gitea 上登记通知，有人推送就发到 `POST /hooks/v1/{企业}/{仓库}`（集群内，网关不登记）。
+本服务核对签名，只看默认分支，再转给系统参数 `push.targets` 里那个系统的地址：`{key, commit}`。只转一次，没送到不重试，
+用仓库的系统要自己隔一阵问一次 `/repos/heads`。`push.callback_url` 空着就不登记；每个仓库的签名密钥由 `push_key` 算出来，不存库。
 
 参数和返回见 `python -m atlas_coderepo openapi`。现在只有 Gitea 能用，GitLab、GitHub 回 409 `NOT_SUPPORTED`。
 

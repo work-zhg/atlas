@@ -1433,6 +1433,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/repos/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 企业自己接入的代码仓库里，这个人是 Owner 的仓库，看的是仓库里现在的角色。
+         *
+         *     used_by_key 是占用它的登记：自己登记的给 key，别的系统登记的给空字符串，没被占用是 null。
+         *     notices 是哪些实例没列出来、为什么。
+         */
+        get: {
+            parameters: {
+                query: {
+                    uid: string;
+                    q?: string;
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChoicesOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 登记一个已有的仓库之前看一眼：现在有哪些成员、默认分支能不能直接推送、文件是不是太多。
+         *
+         *     成员带上从上级群组来的，uid 为空的是对不上平台成员的账号。这个人不是 Owner 时回 403。
+         */
+        get: {
+            parameters: {
+                query: {
+                    uid: string;
+                    instance_id: string;
+                    remote_id: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlanOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 登记一个已有的仓库，之后和新建的一样用。不改仓库里的任何东西。
+         *
+         *     同一个 key 和仓库再调一次，返回同一条登记；仓库已经被占用回 409 REPO_USED。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdoptIn"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RepoOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/repos/heads": {
         parameters: {
             query?: never;
@@ -1516,6 +1649,125 @@ export interface paths {
                 header?: never;
                 path: {
                     key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/push-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 默认分支能不能直接推送：write 有读写权限就行，owner 要 Owner，blocked 谁都不行。 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PushRuleOut"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/accounts/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description 这个人第一次要拉取时调：他在仓库所在的实例上还没有账号，就建一个。
+         *
+         *     没建成时 reason 说明原因，例如邮箱已经被另一个账号用了，要找管理员关联。
+         *     平台提供的实例上，账号随用户开通，这里不建。
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                    uid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SetMemberOut"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/repos/{key}/unlinked/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description 把一个对不上平台成员的账号从仓库里移除。从上级群组来的移除不了，回 409。 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    key: string;
+                    username: string;
                 };
                 cookie?: never;
             };
@@ -1732,6 +1984,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/repos/{key}/large-files/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description 存一个大文件（Git LFS），请求体就是文件内容，边收边转。
+         *
+         *     只是存下来，要让它出现在仓库里，还要提交指向它的指针文件。已经存过的直接返回。
+         */
+        put: {
+            parameters: {
+                query: {
+                    size: number;
+                };
+                header?: never;
+                path: {
+                    key: string;
+                    sha256: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/repos/{key}/members": {
         parameters: {
             query?: never;
@@ -1739,10 +2034,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 仓库现在的直接成员。uid 为空的是对不上平台成员的账号。 */
+        /** @description 仓库现在的直接成员；inherited 时也带上从上级群组来的。uid 为空的是对不上平台成员的账号。 */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    inherited?: boolean;
+                };
                 header?: never;
                 path: {
                     key: string;
@@ -1830,6 +2127,49 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks/v1/{tenant}/{repo_uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 代码托管实例在有人推送时调。先核对签名，再把默认分支的最新提交转给登记这个仓库的系统。
+         *
+         *     只在集群内。转没转到都回 204：通知丢了，对方会自己来问。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "x-gitea-signature"?: string;
+                };
+                path: {
+                    tenant: string;
+                    repo_uuid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2134,6 +2474,14 @@ export interface components {
             username: string;
             created_account: boolean;
         };
+        AdoptIn: {
+            key: components["schemas"]["Key"];
+            /** Format: uuid */
+            uid: string;
+            /** Format: uuid */
+            instance_id: string;
+            remote_id: string;
+        };
         AuthorIn: {
             name: string;
             email: string;
@@ -2171,6 +2519,22 @@ export interface components {
             blob_id: string | null;
             old_path: string | null;
             old_blob_id: string | null;
+        };
+        ChoiceOut: {
+            /** Format: uuid */
+            instance_id: string;
+            instance_name: string;
+            remote_id: string;
+            path: string;
+            name: string;
+            description: string;
+            open_to_all: boolean;
+            used_by_key: string | null;
+        };
+        ChoicesOut: {
+            items: components["schemas"]["ChoiceOut"][];
+            has_more: boolean;
+            notices: string[];
         };
         CommitDoneOut: {
             commit: string;
@@ -2469,6 +2833,15 @@ export interface components {
             agent_prefix?: string | null;
             agent_mail_domain?: string | null;
         };
+        PlanOut: {
+            path: string;
+            name: string;
+            open_to_all: boolean;
+            push_rule: components["schemas"]["PushRule"];
+            too_many_files: boolean;
+            used_by_key: string | null;
+            members: components["schemas"]["RepoMemberOut"][];
+        };
         ProjectDetailOut: {
             kind: components["schemas"]["ProjectKind"];
             id: string;
@@ -2496,6 +2869,11 @@ export interface components {
             filtered: boolean;
             notice: string | null;
         };
+        /** @enum {string} */
+        PushRule: "write" | "owner" | "blocked";
+        PushRuleOut: {
+            push_rule: components["schemas"]["PushRule"];
+        };
         RemoteUserOut: {
             id: string;
             username: string;
@@ -2509,6 +2887,7 @@ export interface components {
             username: string;
             level: components["schemas"]["LevelName"];
             role: string;
+            inherited: boolean;
         };
         RepoOut: {
             key: string;
@@ -2523,6 +2902,8 @@ export interface components {
             ssh_url: string;
             empty: boolean;
             archived: boolean;
+            open_to_all: boolean;
+            rules_url: string;
         };
         RoleOut: {
             key: string;
@@ -2620,6 +3001,7 @@ export type AccountOut = components['schemas']['AccountOut'];
 export type AddKeyIn = components['schemas']['AddKeyIn'];
 export type AddMembersIn = components['schemas']['AddMembersIn'];
 export type AddResultOut = components['schemas']['AddResultOut'];
+export type AdoptIn = components['schemas']['AdoptIn'];
 export type AuthorIn = components['schemas']['AuthorIn'];
 export type BlockResultOut = components['schemas']['BlockResultOut'];
 export type CandidateOut = components['schemas']['CandidateOut'];
@@ -2628,6 +3010,8 @@ export type CapabilityOut = components['schemas']['CapabilityOut'];
 export type ChangeKind = components['schemas']['ChangeKind'];
 export type ChangeMemberIn = components['schemas']['ChangeMemberIn'];
 export type ChangeOut = components['schemas']['ChangeOut'];
+export type ChoiceOut = components['schemas']['ChoiceOut'];
+export type ChoicesOut = components['schemas']['ChoicesOut'];
 export type CommitDoneOut = components['schemas']['CommitDoneOut'];
 export type CommitIn = components['schemas']['CommitIn'];
 export type CommitOut = components['schemas']['CommitOut'];
@@ -2677,10 +3061,13 @@ export type MembersOut = components['schemas']['MembersOut'];
 export type Outcome = components['schemas']['Outcome'];
 export type PairIn = components['schemas']['PairIn'];
 export type PatchIn = components['schemas']['PatchIn'];
+export type PlanOut = components['schemas']['PlanOut'];
 export type ProjectDetailOut = components['schemas']['ProjectDetailOut'];
 export type ProjectKind = components['schemas']['ProjectKind'];
 export type ProjectOut = components['schemas']['ProjectOut'];
 export type ProjectsOut = components['schemas']['ProjectsOut'];
+export type PushRule = components['schemas']['PushRule'];
+export type PushRuleOut = components['schemas']['PushRuleOut'];
 export type RemoteUserOut = components['schemas']['RemoteUserOut'];
 export type RepoMemberOut = components['schemas']['RepoMemberOut'];
 export type RepoOut = components['schemas']['RepoOut'];

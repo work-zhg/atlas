@@ -3,11 +3,14 @@ from __future__ import annotations
 import base64
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from fnmatch import fnmatchcase
 from itertools import batched
 from typing import Any
 from urllib.parse import quote
 
-from ...errors import Invalid, NotFound
+import httpx
+
+from ...errors import Invalid, NotFound, NotSupported
 from ..files import (
     HostAuthor,
     HostCommit,
@@ -16,8 +19,10 @@ from ..files import (
     HostRepo,
     HostStream,
     HostWrite,
+    PushRule,
 )
-from .gitea import GiteaHost, _datetime
+from .git_patch import git_patch
+from .gitea import GiteaHost, _basic, _datetime
 
 __all__ = ["GiteaFiles"]
 
@@ -26,19 +31,24 @@ COMMITS_PAGE = 50
 POINTER_BATCH = 30
 POINTER_SIZES = range(126, 140)
 _REGULAR = {"100644", "100755"}
+LFS_JSON = "application/vnd.git-lfs+json"
+LFS_TIMEOUT = httpx.Timeout(60.0, read=300.0, connect=10.0)
 
 
 def _repo(r: dict[str, Any]) -> HostRepo:
+    page = str(r.get("html_url") or "")
     return HostRepo(
         id=str(r["id"]),
         path=str(r["full_name"]),
         name=str(r["name"]),
         default_branch=str(r.get("default_branch") or "main"),
-        web_url=str(r.get("html_url") or ""),
+        web_url=page,
         clone_url=str(r.get("clone_url") or ""),
         ssh_url=str(r.get("ssh_url") or ""),
         empty=bool(r.get("empty")),
         archived=bool(r.get("archived")),
+        open_to_all=r.get("private") is False,
+        rules_url=f"{page}/settings/branches" if page else "",
     )
 
 
@@ -195,6 +205,8 @@ class GiteaFiles(GiteaHost):
         message: str,
         writes: Sequence[HostWrite],
     ) -> str:
+        if any(w.large for w in writes):
+            return await self._apply(path, branch, author, message, writes)
         files = []
         for w in writes:
             one: dict[str, Any] = {"operation": w.kind.value, "path": w.path}
@@ -220,6 +232,26 @@ class GiteaFiles(GiteaHost):
             raise self.rejected(r)
         return str(r.json()["commit"]["sha"])
 
+    async def _apply(
+        self, path: str, branch: str, author: HostAuthor, message: str, writes: Sequence[HostWrite]
+    ) -> str:
+        who = {"name": author.name, "email": author.email}
+        r = await self.request(
+            "POST",
+            f"/repos/{path}/diffpatch",
+            json={
+                "branch": branch,
+                "message": message,
+                "author": who,
+                "committer": who,
+                "content": git_patch(writes),
+            },
+            forbidden_is_token=False,
+        )
+        if r.status_code >= 400:
+            raise self.rejected(r)
+        return str(r.json()["commit"]["sha"])
+
     async def protect_history(self, path: str, branch: str) -> None:
         rules = await self.get_json(f"/repos/{path}/branch_protections")
         if any(rule.get("rule_name") == branch for rule in rules or []):
@@ -228,6 +260,67 @@ class GiteaFiles(GiteaHost):
             "POST",
             f"/repos/{path}/branch_protections",
             json={"rule_name": branch, "enable_push": True, "enable_force_push": False},
+        )
+        if r.status_code >= 400:
+            raise self.rejected(r)
+
+    async def push_rule(self, path: str, branch: str) -> PushRule:
+        rules = await self.get_json(f"/repos/{path}/branch_protections") or []
+        rules.sort(key=lambda r: (int(r.get("priority") or 0), r.get("rule_name") != branch))
+        rule = next((r for r in rules if fnmatchcase(branch, str(r.get("rule_name")))), None)
+        if rule is None:
+            return PushRule.WRITE
+        limited = rule.get("enable_push_whitelist") or rule.get("require_signed_commits")
+        return PushRule.WRITE if rule.get("enable_push") and not limited else PushRule.BLOCKED
+
+    async def store_large(
+        self, repo: HostRepo, sha256: str, size: int, chunks: AsyncIterator[bytes]
+    ) -> None:
+        r = await self.request(
+            "POST",
+            f"{self.base_url}/{repo.path}.git/info/lfs/objects/batch",
+            json={
+                "operation": "upload",
+                "transfers": ["basic"],
+                "objects": [{"oid": sha256, "size": size}],
+            },
+            auth=_basic("token", self._token),
+            headers={"Accept": LFS_JSON, "Content-Type": LFS_JSON},
+        )
+        if r.status_code == 404:
+            raise NotSupported("这台 Gitea 没有打开大文件存储（Git LFS）")
+        if r.status_code >= 400:
+            raise self.rejected(r)
+        [told] = r.json()["objects"]
+        if error := told.get("error"):
+            raise Invalid("INSTANCE_REJECTED", f"Gitea 不收这个大文件：{error.get('message')}")
+        upload = (told.get("actions") or {}).get("upload")
+        if upload is None:
+            return
+        r = await self.request(
+            "PUT",
+            str(upload["href"]),
+            content=chunks,
+            auth=upload.get("header") or {},
+            headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)},
+            timeout=LFS_TIMEOUT,
+        )
+        if r.status_code >= 400:
+            raise self.rejected(r)
+
+    async def notify_pushes(self, path: str, url: str, secret: str) -> None:
+        hooks = await self.all_pages(f"/repos/{path}/hooks")
+        if any((h.get("config") or {}).get("url") == url for h in hooks):
+            return
+        r = await self.request(
+            "POST",
+            f"/repos/{path}/hooks",
+            json={
+                "type": "gitea",
+                "active": True,
+                "events": ["push"],
+                "config": {"url": url, "content_type": "json", "secret": secret},
+            },
         )
         if r.status_code >= 400:
             raise self.rejected(r)

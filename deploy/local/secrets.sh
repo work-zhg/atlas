@@ -27,7 +27,7 @@ put atlas-mcp-identity-grant \
 OPS_ARGS=()
 OPS_JSON=""
 for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory teamflow coderepo report \
-    dataplatform devicegw monitoring logquery message kms opscenter; do
+    dataplatform devicegw monitoring logquery message kms wiki opscenter; do
   key="$(secret_value atlas-ops-keys "$sys_code")"
   [ -n "$key" ] || key="$(openssl rand -hex 32)"
   OPS_ARGS+=(--from-literal="${sys_code}=${key}")
@@ -35,6 +35,11 @@ for sys_code in usercenter atlas knowledge skill mcpgateway modelgateway memory 
 done
 put atlas-ops-keys "${OPS_ARGS[@]}" \
   --from-literal=system_keys="{${OPS_JSON}}"
+
+PUSH_KEY="$(secret_value atlas-coderepo-push key)"
+[ -n "$PUSH_KEY" ] || PUSH_KEY="$(openssl rand -hex 32)"
+put atlas-coderepo-push \
+  --from-literal=key="${PUSH_KEY}"
 
 READER_KEY="$(secret_value atlas-report-providers dataplatform)"
 [ -n "$READER_KEY" ] || READER_KEY="$(openssl rand -hex 32)"

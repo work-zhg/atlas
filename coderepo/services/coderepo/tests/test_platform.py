@@ -69,6 +69,10 @@ class FakePlatform:
                 own = base64.b64encode(f"{login}:{gt.passwords.get(login)}".encode()).decode()
                 if sent != f"Basic {own}":
                     return JSONResponse({"message": "auth required"}, status_code=401)
+            elif "/info/lfs/" in request.url.path:
+                own = base64.b64encode(f"token:{gt.token}".encode()).decode()
+                if sent != f"Basic {own}":
+                    return JSONResponse({"Message": "Unauthorized"}, status_code=401)
             elif sent != f"token {gt.token}":
                 return JSONResponse({"message": "invalid token"}, status_code=401)
             return await call_next(request)

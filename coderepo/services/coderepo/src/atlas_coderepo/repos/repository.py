@@ -24,12 +24,29 @@ class RepoRepository:
         )
         return {r.app_key: r for r in rows}
 
+    async def by_uuid(self, repo_uuid: UUID) -> ManagedRepo | None:
+        return await self.session.scalar(
+            select(ManagedRepo).where(ManagedRepo.repo_uuid == repo_uuid)
+        )
+
     async def at(self, instance_uuid: UUID, path: str) -> ManagedRepo | None:
         return await self.session.scalar(
             select(ManagedRepo).where(
                 ManagedRepo.instance_uuid == instance_uuid, ManagedRepo.path == path
             )
         )
+
+    async def by_remotes(
+        self, instance_uuid: UUID, remote_ids: Collection[str]
+    ) -> dict[str, ManagedRepo]:
+        if not remote_ids:
+            return {}
+        rows = await self.session.scalars(
+            select(ManagedRepo).where(
+                ManagedRepo.instance_uuid == instance_uuid, ManagedRepo.remote_id.in_(remote_ids)
+            )
+        )
+        return {r.remote_id: r for r in rows if r.remote_id is not None}
 
     def add(self, row: ManagedRepo) -> None:
         self.session.add(row)

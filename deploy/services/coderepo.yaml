@@ -2,6 +2,7 @@
 #
 # ★ 库里只有实例、账号对应、别的系统登记的仓库三张表（管理员令牌、给账号分配的令牌只存 KMS 密文）；项目、文件、成员、公钥每次从实例现取。
 # ★ 内部接口 /internal/v1/… 给 Agent 平台（X-Caller-App = atlas）、用户中心（usercenter，开通 Git 账号）和 Wiki（wiki，读写仓库）在集群内调；运营接口 /ops/v1/… 验运营中心的签名。
+# ★ 推送通知 /hooks/v1/… 给平台的 Gitea 在集群内调，每个仓库一把签名密钥；同样不经过网关。
 service: coderepo
 workloads:
   coderepo:
@@ -11,4 +12,5 @@ workloads:
     memory: {request: 128Mi, limit: 384Mi}
 secrets:
   ops_api_key: {secret: atlas-ops-keys, key: coderepo}
+  push_key: {secret: atlas-coderepo-push, key: key}   # 推送通知的签名密钥（secrets.sh 建）
   platform_gitea_token: {secret: atlas-coderepo-gitea, key: token, optional: true}   # deploy/server/gitea.sh 建

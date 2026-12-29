@@ -30,6 +30,7 @@ class Hosts(httpx.AsyncBaseTransport):
         host = request.url.host
         if host in self.down or host not in self.apps:
             raise httpx.ConnectError(f"连不上 {host}", request=request)
+        await request.aread()
         return await self.apps[host].handle_async_request(request)
 
 

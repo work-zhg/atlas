@@ -9,6 +9,7 @@ from .files import (
     HostRepo,
     HostStream,
     HostWrite,
+    PushRule,
     WriteKind,
 )
 from .host import (
@@ -75,6 +76,7 @@ __all__ = [
     "PlatformGitea",
     "ProjectKind",
     "ProjectRef",
+    "PushRule",
     "UserSpec",
     "WriteKind",
 ]

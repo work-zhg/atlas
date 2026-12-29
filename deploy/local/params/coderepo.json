@@ -1,4 +1,6 @@
 {
   "uc.base_url": "http://atlas-usercenter.atlas-system.svc.cluster.local:8080",
-  "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8080"
+  "kms.url": "http://atlas-kms.atlas-system.svc.cluster.local:8080",
+  "push.callback_url": "http://atlas-coderepo.atlas-system.svc.cluster.local:8080",
+  "push.targets": {"wiki": "http://atlas-wiki.atlas-system.svc.cluster.local:8080/internal/v1/pushes"}
 }
