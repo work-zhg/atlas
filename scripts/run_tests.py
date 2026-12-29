@@ -63,7 +63,10 @@ READS: dict[str, tuple[str, ...]] = {
         "agent-platform/libs/engine/src/atlas_engine/contracts",
         "agent-platform/services/agent/src/atlas_agent/sandbox/exec",
     ),
-    "agent-platform/device/connector/tests": ("packages/chat-ui/src/lib/labels.ts",),
+    "agent-platform/device/connector/tests": (
+        "packages/chat-ui/src/lib/labels.ts",
+        "packages/chat-ui/src/locales",
+    ),
     "agent-platform/services/agent/tests": (
         "deploy/local/config/accounts.yaml",
         "deploy/local/otel",
