@@ -182,7 +182,7 @@ a.chip:hover { background: var(--hover); color: var(--ink); }
 .drawer-mask { position: fixed; inset: 0; background: rgba(15,23,42,.2); z-index: 70; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 600px; max-width: 92vw; background: var(--surface); z-index: 71; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; }
 .drawer-b { flex: 1; overflow-y: auto; padding: 18px 20px; }
-.toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 13.5px; z-index: 100; box-shadow: var(--shadow-md); }
+.toast .bk { margin-left: 12px; color: #a5b4fc; } .toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 13.5px; z-index: 100; box-shadow: var(--shadow-md); }
 .form { display: flex; flex-direction: column; gap: 14px; }
 .form-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 
@@ -409,9 +409,32 @@ mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; 
 .chip.ref { max-width: 100%; min-width: 0; } .chip.ref > .cut { max-width: 180px; } .chip.ref .rq { max-width: 240px; padding-left: 7px; border-left: 2px solid var(--primary-2); color: var(--ink-3); font-weight: 400; } a.chip.ref { color: inherit; }
 .chat .u .row { justify-content: flex-end; } .did { margin: 0; padding-left: 20px; } .did li { margin: 3px 0; } .did a, .chat .a .sm a { color: var(--primary); cursor: pointer; } .did a b { font-weight: 600; }
 .tipr { max-width: 780px; margin: 0 auto 10px; }
-.refp { width: 380px; max-width: calc(100vw - 20px); padding: 0; } .refp .rh { padding: 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line-2); } .refp .rb { max-height: 300px; overflow-y: auto; padding: 6px; } .refp .mi .cut + .cut { flex: none; max-width: 150px; } .back { transform: rotate(180deg); }
 .side-mask { display: none; } .nbtn { white-space: nowrap; }
 @media (max-width: 760px) { .side-mask { display: block; position: fixed; inset: var(--top-h) 0 0 0; background: rgba(15,23,42,.3); z-index: 55; } .nbtn span { display: none; } }
+
+/* 对话 */
+.wb .main { display: flex; flex-direction: column; } .wb .chat { flex: 1 0 auto; width: 100%; max-width: 828px; min-height: 0; }
+.tb { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; background: var(--bg); border-bottom: 1px solid var(--line-2); } .tb b { min-width: 0; } .tb .n { color: var(--ink-4); font-weight: 500; margin-left: 2px; } .tb .chip { flex: none; }
+.cs .btn { width: 100%; margin-bottom: 4px; } .cs .hist .tn { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; max-width: 620px; } .cg-h { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 6px 4px 14px; font-size: 13px; } .cg-h svg { width: 15px; height: 15px; color: var(--ink-3); } .cg-h b { font-weight: 600; min-width: 0; }
+.cf { display: grid; gap: 3px; width: 100%; padding: 9px 14px; border-top: 1px solid var(--line-2); color: inherit; } .cf:hover { background: var(--hover); } .cf .r { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; } .cf .r .pm { margin-left: auto; font: 12px var(--mono); flex: none; } .cf .r .pm + svg, .cf .r > svg.go { width: 13px; height: 13px; color: var(--ink-4); } .cf .r > svg.go:not(.pm + svg) { margin-left: auto; } .cf .s { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 24px; } .cf .s b { font: 600 12px var(--mono); margin-right: 6px; } .cf .s svg { width: 12px; height: 12px; vertical-align: -1px; } .cf.un { opacity: .6; } .cg .all { display: block; padding: 8px 14px; border-top: 1px solid var(--line-2); font-size: 13px; }
+.chip.ref { cursor: pointer; } .chip.ref > .rt { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: inherit; } .chip.ref > .rt > .cut { max-width: 180px; } .chip.ref > .rt > .rq { max-width: 240px; }
+
+/* 对话里的 Wiki 目录抽屉：大小和工作空间的「文件」抽屉一样 */
+.drawer.sm { width: 460px; } .drawer .modal-h .lnk { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; margin-right: 6px; } .drawer .modal-h .lnk svg { width: 14px; height: 14px; }
+.drawer.sm .drawer-b { padding: 14px 16px; } .wt { margin-bottom: 8px; }
+.fr { display: flex; align-items: center; gap: 7px; min-height: 36px; width: 100%; padding: 2px 6px; border: none; border-radius: 8px; background: none; text-align: left; font-size: 13.5px; color: var(--ink-2); } button.fr { cursor: pointer; } .fr:hover { background: var(--hover); } .fr > svg { width: 14px; height: 14px; color: var(--ink-4); } .fr .car { transition: transform .12s; } .fr .car.o { transform: rotate(90deg); } .fr .fn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: inherit; min-height: 32px; } .fr .fn:hover .cut { color: var(--primary); } .fr .meta { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-4); } .fr .meta .pm { font: 12px var(--mono); } .fr .fn .faint { font-size: 12px; } .fr .ibtn svg { width: 14px; height: 14px; }
+.fr.hitr { align-items: flex-start; padding: 7px 6px; } .fr.hitr .fn { display: grid; gap: 3px; } .fr.hitr .fn b { display: flex; align-items: center; gap: 8px; font-weight: 600; } .fr.hitr .s { font-size: 12.5px; color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary-2); flex: none; }
+
+.fr .fn { border: none; background: none; text-align: left; cursor: pointer; padding: 0; } .fr .fn > svg { width: 14px; height: 14px; color: var(--ink-4); flex: none; } .fr .fn .car { width: 12px; height: 12px; } .fr.p { font-weight: 600; color: var(--ink); } .fr.p .fn > svg.pi { width: 15px; height: 15px; color: var(--primary); } .fr.sel { background: var(--primary-weak); }
+.qt { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ink-3); font-size: 12.5px; font-weight: 500; cursor: pointer; } .fr:hover .qt:not(.in) { border-color: var(--line); background: var(--surface); color: var(--primary); } .qt.on, .fr:hover .qt.on { color: var(--primary-ink); border-color: transparent; background: none; font-weight: 600; } .fr:hover .qt.on { background: var(--surface); } .qt svg { width: 13px; height: 13px; } .qt.in { color: var(--ink-4); cursor: default; }
+
+/* Wiki 文件页：查看某一次改动 */
+.chs { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; padding: 9px 10px 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); } .chs .grow { min-width: 0; } .chs .row { margin-top: 3px; } .chs .av { width: 18px; height: 18px; } .chs .av svg { width: 11px; height: 11px; } .chs .seg { flex: none; } .chs .pgr { display: inline-flex; align-items: center; color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+.dv del, .cg del, .ttl del { background: #fee2e2; color: #991b1b; border-radius: 3px; padding: 0 2px; } .dv ins, .cg ins, .ttl ins { background: #d1fae5; color: #065f46; border-radius: 3px; padding: 0 2px; text-decoration: none; } .chg.d { border-color: #f87171; background: #fef2f2; padding-top: 6px; padding-bottom: 1px; margin-bottom: 10px; border-radius: 0 8px 8px 0; } .codev .rm { background: #fee2e2; } .grid-w td del { margin-right: 6px; font-size: 12px; } .chl { margin-bottom: 20px; }
+.cite { background: #fef3c7; box-shadow: 0 0 0 5px #fef3c7; border-radius: 2px; } tr.cite, .codev .cite { box-shadow: none; } tr.cite td { background: #fef3c7; }
+@media (max-width: 760px) { .tb { padding: 0 14px; } .chs { flex-wrap: wrap; } .chs .grow { flex-basis: 100%; } .drawer.sm { width: 100%; } }
 </style>
 </head>
 <body>
@@ -419,10 +442,10 @@ mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; 
 <button class="sel-pop" id="sel"></button>
 <script>
 const ICONS = {
-  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="M4 18l5-5 4 4 3-3 4 4"/>', zip: '<path d="M6 3h9l4 4v14H6z"/><path d="M10 3v2M12 5v2M10 7v2M12 9v2M10 11v2"/>', down2: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', up: '<path d="M12 20V9M7 13l5-5 5 5M5 4h14"/>',
+  out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="M4 18l5-5 4 4 3-3 4 4"/>', zip: '<path d="M6 3h9l4 4v14H6z"/><path d="M10 3v2M12 5v2M10 7v2M12 9v2M10 11v2"/>', down2: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', up: '<path d="M12 20V9M7 13l5-5 5 5M5 4h14"/>',
   spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15v4M17 17h4"/>', book: '<path d="M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2z"/><path d="M4 19a2 2 0 0 1 2-2h14"/>', wiki: '<path d="M12 6c-2-1.500-5-2-9-2v14c4 0 7 .5 9 2 2-1.500 5-2 9-2V4c-4 0-7 .5-9 2z"/><path d="M12 6v14"/>', star: '<path d="M12 3l2.700 5.700 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.8z"/>', plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>', layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>', key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>', sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', stamp: '<path d="M9 12l2 2 4-4"/><path d="M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', shield: '<path d="M12 3l8 3v6c0 4.500-3.200 7.800-8 9-4.800-1.200-8-4.500-8-9V6z"/><path d="M9 12l2 2 4-4"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>', right: '<path d="M9 6l6 6-6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
-  search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4 4"/>', alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>', refresh: '<path d="M20 12a8 8 0 1 1-2.500-5.800"/><path d="M20 4v4h-4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', send: '<path d="M4 12l16-8-6 16-3-7z"/>', undo: '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/>', check: '<path d="M5 12l5 5 9-10"/>', arrowRight: '<path d="M4 12h16M14 6l6 6-6 6"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>', term: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>', code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', bot: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01"/>', users: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-3.500 2.700-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c1.900.9 3 2.800 3 5.500"/>', git: '<circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="8" r="2.500"/><path d="M6 8.500v7M18 10.500c0 3-6 2.500-10.500 5.500"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4 4"/>', alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>', refresh: '<path d="M20 12a8 8 0 1 1-2.500-5.800"/><path d="M20 4v4h-4"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', send: '<path d="M4 12l16-8-6 16-3-7z"/>', undo: '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/>', check: '<path d="M5 12l5 5 9-10"/>', arrowRight: '<path d="M4 12h16M14 6l6 6-6 6"/>', folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>', term: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>', code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', bot: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01"/>', users: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-3.500 2.700-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c1.900.9 3 2.800 3 5.500"/>', git: '<circle cx="6" cy="6" r="2.500"/><circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="8" r="2.500"/><path d="M6 8.500v7M18 10.500c0 3-6 2.500-10.500 5.500"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -690,7 +713,7 @@ A[客户申请] --> B[客服核对] --> C[财务退款] --> D[通知客户]
 ];
 const CH = [
   { id: 'c11', p: 'handbook', msg: '其他城市住宿标准改为 450 元', who: '@wen', by: 'tang', via: '对话', at: '12-28 14:20', st: 'done', h: [{ path: '制度/报销', loc: '住宿标准', o: '| 其他城市 | 400 元 |', n: '| 其他城市 | 450 元 |' }, { path: '制度/差旅标准.xlsx', loc: '差旅标准', at: [3, 3], o: '其他城市\t400\t100\t60', n: '其他城市\t450\t100\t60' }] },
-  { id: 'c10', p: 'orders', msg: '到账时间改为工作日', who: '@gen', by: 'he', via: '页面', at: '12-28 13:36', st: 'done', h: [{ path: '运营/退款处理流程', loc: '时限', o: '3. 到账时间以支付渠道为准，一般 1 到 3 天', n: '3. 到账时间以支付渠道为准，一般 1 到 3 个工作日' }] },
+  { id: 'c10', p: 'orders', msg: '到账时间改为工作日', who: '@gen', by: 'lin', via: '对话', at: '12-28 13:36', st: 'done', h: [{ path: '运营/退款处理流程', loc: '时限', o: '3. 到账时间以支付渠道为准，一般 1 到 3 天', n: '3. 到账时间以支付渠道为准，一般 1 到 3 个工作日' }] },
   { id: 'c9', p: 'service', msg: '导出话术同步保留时间', who: '@wen', by: 'he', via: '对话', at: '12-28 11:05', st: 'done', h: [{ path: '常见问题/导出相关', loc: '文件找不到', o: '回答：文件过期后需要重新导出。', n: '回答：文件保留 7 天，过期后需要重新导出。' }] },
   { id: 'c8', p: 'orders', msg: '更新渠道部 12 月退款数据', who: '@wen', by: 'he', via: '对话', at: '12-28 09:40', st: 'done', src: ['渠道部对账单 12-27.xlsx'], h: [{ path: '运营/退款登记表.xlsx', loc: '12 月', at: [4, 4], o: '渠道部\t51\t24300\t2.8\t', n: '渠道部\t58\t27900\t2.8\t两家渠道延迟到账' }] },
   { id: 'c7', p: 'orders', msg: '补充按部门导出的规则', who: '@wen', by: 'chen', via: '对话', at: '12-27 17:40', st: 'done', h: [{ path: '产品/订单导出', loc: '按部门导出', o: '勾选「按部门分开」以后，每个部门一个工作表。', n: '勾选「按部门分开」以后，每个部门一个工作表，表名是部门名。不选部门等于全部部门。' }, { path: '首页', loc: '常用文件', o: '- [订单导出](产品/订单导出.md)：导出上限、保留时间', n: '- [订单导出](产品/订单导出.md)：导出上限、保留时间、按部门导出' }] },
@@ -701,7 +724,7 @@ const CH = [
 for (const h of CH.find((c) => c.id === 'c5').h) { h.g = PROJ[0].pages[h.path]; h.n = h.g.t || ''; }
 
 const NOW = '12-28 16:30';
-const S = { role: 'lin', many: 'no', scene: 'ok', notes: false, q: '', sq: '', seg: 'all', page: 1, refs: [], rp: '', rq: '', at: -1, fresh: false, want: '', tick: 420, scope: 'file', logs: {}, job: null, mark: null, exp: {}, pop: null, modal: null, drawer: null, toast: '', open: {}, side: false, git: 'https', form: {}, files: [], up: [], ask: null, chat: [], only: '', sheet: 0, slide: 0, cells: null };
+const S = { role: 'lin', many: 'no', scene: 'ok', notes: false, q: '', sq: '', seg: 'all', page: 1, refs: [], fresh: false, fq: '', rv: 'diff', host: '', tick: 420, scope: 'file', logs: {}, job: null, exp: {}, pop: null, modal: null, drawer: null, toast: '', open: {}, side: false, git: 'https', form: {}, files: [], up: [], ask: null, chat: [], only: '', sheet: 0, slide: 0, cells: null };
 const ROLES = ['只读', '读写', 'Owner'];
 const NAVS = [['chat', 'spark', '智能平台'], ['kb', 'book', '知识库'], ['list', 'wiki', 'Wiki'], ['skill', 'star', '技能'], ['mcp', 'plug', 'MCP'], ['model', 'layers', '模型'], ['cred', 'key', '凭据管理'], ['set', 'sliders', '设置']];
 const EXTRA = Array.from({ length: 55 }, (_, i) => ({ id: 'x' + i, name: ['华东', '华南', '华北', '西南', '海外'][i % 5] + ['门店运营', '仓储流程', '采购规范', '售后手册', '培训资料', '合规要求', '财务制度', '设备维护', '供应商管理', '活动策划', '数据口径'][i % 11], desc: '示例数据，用于查看项目较多时的页面', open: i % 4 !== 0, repo: 'xinghe/x' + i, mem: { [i % 2 ? 'lin' : 'zhao']: 'Owner' }, pages: { 首页: { t: '# 首页\n\n示例文件。' } } }));
@@ -732,7 +755,7 @@ const size = (kb) => (kb == null ? '' : kb < 1000 ? `${Math.max(1, Math.round(kb
 const FT = { md: '', doc: 'W', sheet: 'X', slides: 'P', pdf: 'PDF', img: '', code: '', none: '' }, FI = { md: 'file', img: 'image', code: 'code', none: 'zip' };
 const ft = (k) => `<span class="ft ${view(k)}" title="${type(k)[0]}">${FT[view(k)] || ic(k === '首页' ? 'home' : FI[view(k)])}</span>`;
 const dir = (k) => k.split('/').slice(0, -1).join('/');
-const url = (p, path) => `#/p/${p.id}/${path.split('/').map(encodeURIComponent).join('/')}`;
+const url = (p, path, c = '', q = '') => `#/p/${p.id}/${path.split('/').map(encodeURIComponent).join('/')}${c ? `?c=${c}` : q ? `?q=${encodeURIComponent(q)}` : ''}`;
 const who = (k) => (!k ? '' : k[0] === '@' ? BOTS[k.slice(1)] : k[0] === '#' ? DEPTS[k.slice(1)][0] : PEOPLE[k]?.[0] || '');
 const kind = (k) => ({ '@': '数字员工', '#': '部门' })[k[0]] || '用户';
 const av = (k) => (k[0] === '@' ? `<span class="av b">${ic('bot')}</span>` : k[0] === '#' ? `<span class="av" style="background:#64748b">${ic('users')}</span>` : `<span class="av" style="background:${PEOPLE[k]?.[1] || '#94a3b8'}">${esc((who(k) || ' ').slice(-1))}</span>`);
@@ -742,11 +765,12 @@ const tag = (t, c = '') => `<span class="tag ${c}">${t}</span>`;
 const seg = (k, cur, a, act = 'set') => `<div class="seg">${a.map(([v, n, c]) => `<a tabindex="0" role="button" class="${cur === v ? 'on' : ''}" data-act="${act}" data-k="${k}" data-v="${v}">${n}${c ? `<span class="n">${c}</span>` : ''}</a>`).join('')}</div>`;
 
 const home = (id) => { const p = proj(id), a = p ? names(p) : []; return a.includes('首页') ? '首页' : a.find((k) => ext(k) === 'md') || a[0] || ''; };
-function route() {
-  let h = location.hash.slice(2); try { h = decodeURIComponent(h); } catch { h = ''; }
+function route(at = location.hash) {
+  let [h, x = ''] = at.slice(2).split('?'); try { h = decodeURIComponent(h); } catch { h = ''; } const g = new URLSearchParams(x);
   const [a, id, ...r] = h.split('/');
-  return a === 'p' ? { p: 'read', id, path: r.join('/') || home(id) } : { p: a === 'chat' ? 'chat' : 'list' };
+  return a === 'p' ? { p: 'read', id, path: r.join('/') || home(id), c: g.get('c') || '', q: g.get('q') || '' } : { p: a === 'chat' ? 'chat' : 'list' };
 }
+const here = () => route();
 const resolve = (from, l) => { const b = from.split('/').slice(0, -1); for (const x of l.replace(/\.md(#.*)?$/, '').split('/')) { if (x === '..') b.pop(); else if (x !== '.') b.push(x); } return b.join('/'); };
 const relative = (from, to) => { const a = from.split('/').slice(0, -1), b = to.split('/'); while (a.length && b.length > 1 && a[0] === b[0]) { a.shift(); b.shift(); } return '../'.repeat(a.length) + b.join('/') + (ext(to) === 'md' ? '.md' : ''); };
 
@@ -768,7 +792,7 @@ function md(src, p, path) {
     if (/^> /.test(l)) { out.push(`<blockquote>${take(/^> /).map((x) => inl(x.slice(2))).join('<br>')}</blockquote>`); continue; }
     out.push(`<p>${inl(l)}</p>`); i++;
   }
-  return out.join('').replace(/\x03/g, '<ins>').replace(/\x04/g, '</ins>');
+  return out.join('').replace(/[\x03-\x06]/g, (c) => ({ '\x03': '<ins>', '\x04': '</ins>', '\x05': '<del>', '\x06': '</del>' }[c]));
 }
 
 /* ---------- 比较 ---------- */
@@ -836,15 +860,18 @@ function diff(p, hs) {
 /* 正文内标出最近一次修改 */
 function blocks(t) { const out = []; let c = [], f = false; const cut = () => { if (c.length) out.push(c.join('\n')); c = []; }; for (const l of t.split('\n')) { if (/^```/.test(l)) { if (!f) cut(); c.push(l); if (f) cut(); f = !f; } else if (f) c.push(l); else if (!l.trim()) cut(); else if (heading(l)) { cut(); out.push(l); } else c.push(l); } cut(); return out; }
 function wrapLine(l) { if (/^\|[\s|:-]+\|$/.test(l)) return l; if (/^\|/.test(l)) return '|' + l.slice(1, -1).split('|').map((c) => ` \x03${c.trim()}\x04 `).join('|') + '|'; const m = l.match(/^(- |\d+\. |#{1,3} |> )?(.*)$/); return `${m[1] || ''}\x03${m[2]}\x04`; }
+let DEL = false;
+const strike = (l) => wrapLine(l).replace(/\x03/g, '\x05').replace(/\x04/g, '\x06');
 function mergeBlock(o, n) {
   if (/^```/.test(o + n)) return n;
-  return groups(rows(o, n)).flatMap((g) => (g.same != null ? [g.same] : g.a.map((t, i) => {
-    const w = g.d[i] != null && pairDiff(g.d[i], t); if (!w) return wrapLine(t);
-    const s = w.map((x) => (x.same != null ? x.same : x.a.length ? `\x03${x.a.join('')}\x04` : '')).join('');
-    return w.some((x) => x.same == null && /[[\]()|`*#]/.test(x.a.join(''))) || /\]\([^)]*[\x03\x04]/.test(s) ? wrapLine(t) : s;
-  }))).join('\n');
+  return groups(rows(o, n)).flatMap((g) => (g.same != null ? [g.same] : [...g.a.flatMap((t, i) => {
+    const whole = () => [...(DEL && g.d[i] != null ? [strike(g.d[i])] : []), wrapLine(t)], w = g.d[i] != null && pairDiff(g.d[i], t); if (!w) return whole();
+    const s = w.map((x) => (x.same != null ? x.same : (DEL && x.d.length ? `\x05${x.d.join('')}\x06` : '') + (x.a.length ? `\x03${x.a.join('')}\x04` : ''))).join('');
+    return w.some((x) => x.same == null && /[[\]()|`*#]/.test(x.a.join('') + (DEL ? x.d.join('') : ''))) || /\]\([^)]*[\x03-\x06]/.test(s) ? whole() : [s];
+  }), ...(DEL ? g.d.slice(g.a.length).map(strike) : [])])).join('\n');
 }
-const mdMark = (o, n, p, path) => groups(lcs(blocks(o), blocks(n))).map((g) => (g.same != null ? md(g.same, p, path) : g.a.map((x, i) => `<div class="chg ${g.d[i] == null ? 'a' : ''}">${md(g.d[i] == null ? x : mergeBlock(g.d[i], x), p, path)}</div>`).join(''))).join('');
+const gone = (x, p, path) => `<div class="chg d">${md(/^```/.test(x) ? x : x.split('\n').map(strike).join('\n'), p, path)}</div>`;
+const mdMark = (o, n, p, path) => groups(lcs(blocks(o), blocks(n))).map((g) => (g.same != null ? md(g.same, p, path) : g.a.map((x, i) => `<div class="chg ${g.d[i] == null ? 'a' : ''}">${md(g.d[i] == null ? x : mergeBlock(g.d[i], x), p, path)}</div>`).join('') + (DEL ? g.d.slice(g.a.length).map((x) => gone(x, p, path)).join('') : ''))).join('');
 
 /* ---------- 表格、幻灯片 ---------- */
 function sheets(t) { const out = []; t.split('\n').forEach((l, i) => { const h = l.match(/^## (.+)/); if (h || !out.length) out.push({ name: h?.[1] || '', rows: [], at: h ? i + 1 : i }); if (!h) out.at(-1).rows.push(l.split('\t')); }); return out; }
@@ -857,9 +884,7 @@ const num = (v) => /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v);
 const shown = (v) => (num(v) && +v >= 1000 ? (+v).toLocaleString('en-US') : v);
 const slides = (t) => t.split(/\n(?=# )/);
 function marks(o, n) { const m = {}; let i = 0; for (const g of groups(rows(o, n))) { if (g.same != null) { i++; continue; } pairs(g.d, g.a).filter((x) => x[1] != null).forEach(([d]) => { m[i++] = d; }); } return m; }
-const wasAt = (p, path) => { const o = S.mark?.p === p.id && S.mark.b[path]; const t = p.pages[path]?.t; return o && o.t != null && t != null && o.t !== t ? o.t : null; };
-function focusMark(p, path) {
-  const o = wasAt(p, path), t = p.pages[path]?.t; if (o == null) return; S.cells = null;
+function focusOn(path, o, t) {
   if (view(path) === 'sheet') { const i = +Object.keys(marks(o, t))[0], a = sheets(t), k = a.findLastIndex((x) => x.at <= i); if (k >= 0) S.sheet = k; }
   if (view(path) === 'slides') { const a = slides(o), k = slides(t).findIndex((x) => !a.includes(x)); if (k >= 0) S.slide = k; }
 }
@@ -884,8 +909,8 @@ function hunks(b, n) {
   return out.sort((x, y) => !!y.mv - !!x.mv);
 }
 function change(p, text, via, fn) {
-  const b = { ...p.pages }; moved = {}; const r = fn() || {}, hs = hunks(b, p.pages), own = r.of || r.own; S.mark = null; if (!hs.length) return r;
-  const c = { id: 'c' + seq++, p: p.id, msg: r.msg || text, who: own ? S.role : '@gen', by: own ? '' : S.role, via, at: NOW, st: 'done', h: hs, b, of: r.of, src: r.src }; CH.unshift(c); if (!r.of) S.mark = { p: p.id, b };
+  const b = { ...p.pages }; moved = {}; const r = fn() || {}, hs = hunks(b, p.pages), own = r.of || r.own; if (!hs.length) return r;
+  const c = { id: 'c' + seq++, p: p.id, msg: r.msg || text, who: own ? S.role : '@gen', by: own ? '' : S.role, via, at: NOW, st: 'done', h: hs, b, a: { ...p.pages }, of: r.of, src: r.src }; CH.unshift(c); setTimeout(tell);
   return { ...r, c: c.id };
 }
 const later = (p, c) => { const ks = pathsOf(c).filter((k) => ['doc', 'sheet', 'slides', 'pdf', 'img'].includes(view(k)) && ext(k) !== 'csv'); return CH.slice(0, CH.indexOf(c)).filter((x) => x.p === p.id && x.st === 'done' && !x.of).flatMap((x) => ks.filter((k) => touch(x, k)))[0]; };
@@ -1001,8 +1026,8 @@ const kit = {
   md: (p, k, g, o) => { const body = (t) => t.replace(/^# .+\n?/, ''), b = body(g.t); return `<div class="article" id="art">${!b.trim() ? '<p class="faint">暂无内容</p>' : o != null ? mdMark(body(o), b, p, k) : md(b, p, k)}</div>`; },
   doc: (p, k, g, o) => `<div class="desk"><div class="paper article" id="art">${o != null ? mdMark(o, g.t, p, k) : md(g.t, p, k)}</div></div>`,
   sheet: (p, k, g, o) => {
-    const a = sheets(g.t), n = Math.min(S.sheet, a.length - 1), s = a[n], R = s.rows, mk = o != null ? marks(o, g.t) : {}, w = Math.max(6, ...R.map((r) => r.length)), c = S.cells, one = c && (R[c.r1]?.[c.c1] ?? '');
-    const td = (r, i) => { const v = R[r]?.[i] ?? '', x = calc(R, v), was = mk[s.at + r], hl = was !== undefined && v && (was === null || (was.split('\t')[i] ?? '') !== v); return `<td data-r="${r}" data-c="${i}" class="${num(x) ? 'num' : ''} ${hl ? 'hl' : ''} ${c && r >= c.r1 && r <= c.r2 && i >= c.c1 && i <= c.c2 ? 'pick' : ''}">${esc(shown(x))}</td>`; };
+    const a = sheets(g.t), n = Math.min(S.sheet, a.length - 1), s = a[n], R = s.rows, mk = o != null ? marks(o, g.t) : {}, B = DEL && o != null ? sheets(o).find((x) => x.name === s.name)?.rows : null, w = Math.max(6, ...R.map((r) => r.length)), c = S.cells, one = c && (R[c.r1]?.[c.c1] ?? '');
+    const td = (r, i) => { const v = R[r]?.[i] ?? '', x = calc(R, v), was = mk[s.at + r], before = B && was !== null ? shown(calc(B, was === undefined ? v : was.split('\t')[i] ?? '')) : '', hl = B ? before !== shown(x) : was !== undefined && v && (was === null || (was.split('\t')[i] ?? '') !== v); return `<td data-r="${r}" data-c="${i}" class="${num(x) ? 'num' : ''} ${hl ? 'hl' : ''} ${c && r >= c.r1 && r <= c.r2 && i >= c.c1 && i <= c.c2 ? 'pick' : ''}">${B && hl && before ? `<del>${esc(before)}</del>` : ''}${esc(shown(x))}</td>`; };
     return `<div class="xl"><div class="fx"><span class="ad">${c ? addr(c) : ''}</span><span class="v">${esc(one || '')}</span></div><div class="grid-w" id="cells"><table><tr><th></th>${Array.from({ length: w }, (_, i) => `<th>${col(i)}</th>`).join('')}</tr>${Array.from({ length: Math.max(R.length + 4, 10) }, (_, r) => `<tr class="${r === 0 ? 'hd' : R[r]?.some((v) => v.startsWith('=')) ? 'sum' : ''}"><th>${r + 1}</th>${Array.from({ length: w }, (_, i) => td(r, i)).join('')}</tr>`).join('')}</table></div>${a[0].name ? `<div class="stabs" role="tablist">${a.map((x, i) => `<button role="tab" aria-selected="${i === n}" class="${i === n ? 'on' : ''}" data-act="sheet" data-v="${i}">${esc(x.name)}</button>`).join('')}</div>` : ''}</div>`;
   },
   slides: (p, k, g, o) => {
@@ -1010,47 +1035,106 @@ const kit = {
     const one = (t, i, big) => `<div class="slide ${i ? '' : 'cover'}" ${big ? 'id="art"' : ''}><div class="in">${big && was[i] != null ? mdMark(was[i], t, p, k) : md(t, p, k)}</div><span class="no">${i + 1}</span></div>`;
     return `<div class="deck">${one(a[n], n, true)}<div class="thumbs">${a.map((t, i) => `<button class="th-s ${i === n ? 'on' : ''} ${was[i] != null ? 'hl' : ''}" data-act="slide" data-v="${i}" aria-label="第 ${i + 1} 页">${one(t, i)}</button>`).join('')}</div></div>`;
   },
-  code: (p, k, g, o) => { const mk = o != null ? marks(o, g.t) : {}; return `<div class="codev" id="art">${g.t.split('\n').map((l, i) => `<div class="${i in mk ? 'hl' : ''}"><i>${i + 1}</i><span>${/^ya?ml$/.test(ext(k)) ? esc(l).replace(/^(\s*)([\w.]+)(:)/, '$1<b>$2</b>$3') : esc(l) || ' '}</span></div>`).join('')}</div>`; },
+  code: (p, k, g, o) => {
+    const mk = o != null ? marks(o, g.t) : {}, text = (l) => (/^ya?ml$/.test(ext(k)) ? esc(l).replace(/^(\s*)([\w.]+)(:)/, '$1<b>$2</b>$3') : esc(l) || ' ');
+    if (DEL && o != null) { let i = 0; return `<div class="codev" id="art">${rows(o, g.t).map(([x, l]) => `<div class="${x === '-' ? 'rm' : x === '+' ? 'hl' : ''}"><i>${x === '-' ? '−' : ++i}</i><span>${text(l)}</span></div>`).join('')}</div>`; }
+    return `<div class="codev" id="art">${g.t.split('\n').map((l, i) => `<div class="${i in mk ? 'hl' : ''}"><i>${i + 1}</i><span>${text(l)}</span></div>`).join('')}</div>`;
+  },
   pdf: (p, k, g) => `<div class="desk">${g.pdf.map((t, i) => `<div class="paper article">${md(t, p, k)}<div class="pn">第 ${i + 1} 页，共 ${g.pdf.length} 页</div></div>`).join('')}</div>`,
   img: (p, k, g) => `<div class="desk"><img class="pic" src="${g.url}" alt="${esc(base(k))}"></div>`,
 };
 const addr = (c) => `${col(c.c1)}${c.r1 + 1}${c.r1 === c.r2 && c.c1 === c.c2 ? '' : `:${col(c.c2)}${c.r2 + 1}`}`;
 const noview = (h, t) => `<div class="empty card" style="padding:64px 20px"><div class="ill">${ic('zip')}</div><h3>${h}</h3><p style="margin-bottom:16px">${t}</p>${btn('下载', 'down', '', {}, 'down2')}</div>`;
+const shownChange = (p, r) => { const c = r.c && byId(r.c); return c && c.p === p.id && c.b && touch(c, r.path) ? c : null; };
+const sides = (c, path) => [c.b[c.h.find((h) => h.mv === path)?.path || path], c.a[path]];
+function diffBody(p, c, path) {
+  const [o, n] = sides(c, path), v = view(path), hs = c.h.filter((h) => (h.mv || h.path) === path || (h.path === path && !h.mv)), page = (g) => (v === 'none' || (g.t == null && !g.pdf && !g.url) ? noview('该类型不支持预览', `${type(path)[0]}　${size(g.kb)}`) : kit[v](p, path, g, null));
+  if (!n) return `<div class="alert plain" style="margin-bottom:14px">${ic('trash')}<span>文件已删除，以下为删除前的内容</span></div>${o ? page(o) : ''}`; if (!o) return page(n);
+  if (o.t == null || n.t == null || ['doc', 'slides', 'none', 'pdf', 'img'].includes(v)) return `<div class="chl">${diff(p, hs)}</div>${v === 'none' ? '' : page(n)}`;
+  DEL = true; const html = kit[v](p, path, n, o.t); DEL = false; const rm = v === 'sheet' ? hs.map((h) => (h.o == null ? '' : cellHunk(h))).join('').match(/<div class="cl d">[\s\S]*?<\/div>/g) : null;
+  return html + (rm ? `<div class="diff" style="margin-top:12px"><div class="loc">删除的行</div>${rm.join('')}</div>` : '');
+}
+function changeBar(p, c, path) {
+  const ks = pathsOf(c), i = ks.indexOf(path), to = (j, t, cls) => (ks[j] ? `<a class="ibtn sm" href="${url(p, ks[j], c.id)}" aria-label="${t}" title="${t}">${ic('right', cls)}</a>` : `<button class="ibtn sm" disabled aria-label="${t}">${ic('right', cls)}</button>`);
+  return `<div class="chs"><div class="grow"><div class="cut"><b>${esc(c.msg)}</b>${c.st === 'undone' ? ` ${tag('已撤销', 'xs')}` : ''}</div><div class="row xs muted">${author(c)}<span>${c.at}</span></div></div>${ks.length > 1 && i >= 0 ? `<span class="pgr">${to(i - 1, '上一个文件', 'back')}${i + 1} / ${ks.length} 个文件${to(i + 1, '下一个文件', '')}</span>` : ''}${c.a[path] && p.pages[path] ? seg('rv', S.rv, [['page', '内容'], ['diff', '改动']]) : ''}${flip(c)}</div>`;
+}
 function read(p, r) {
-  const path = r.path, g = p.pages[path], w = canWrite(p);
+  const path = r.path, ch = shownChange(p, r), dif = ch && (S.rv === 'diff' || !p.pages[path]), g = p.pages[path] || (ch && (ch.b[path] || ch.a[path])), live = !!p.pages[path], w = canWrite(p);
   if (!names(p).length) return blank('file', '暂无文件', w ? '在对话中新建，或上传已有文件' : '项目中还没有文件', w ? `<div class="row" style="justify-content:center">${btn('在对话中新建', 'newchat', 'primary', {}, 'spark')}${btn('上传文件', 'upload', '', {}, 'up')}</div>` : '');
   if (!g) return blank('file', '文件不存在', '文件可能已重命名或删除', `<a class="btn" href="#/p/${p.id}">返回首页</a>`);
-  hn = 0; const v = view(path), isMd = v === 'md', bad = v !== 'none' && g.t == null && !g.pdf && !g.url, o = wasAt(p, path);
-  const html = v === 'none' ? noview('该类型不支持预览', `${type(path)[0]}　${size(g.kb)}`) : bad ? noview('无法预览', '原型不解析上传文件的内容') : kit[v](p, path, g, o);
-  const c = lastOf(p, path), hs = ['md', 'doc'].includes(v) && !bad ? g.t.split('\n').filter((l) => /^#{2,3} /.test(l)) : [], toc = hs.length > 1;
+  hn = 0; const v = view(path), isMd = v === 'md', bad = v !== 'none' && g.t == null && !g.pdf && !g.url, h0 = dif && isMd && ch.b[path]?.t != null && ch.a[path] ? heading(ch.b[path].t) : '', h1 = isMd ? heading(g.t) || base(path) : '';
+  const html = dif ? `<div class="dv">${diffBody(p, ch, path)}</div>` : v === 'none' ? noview('该类型不支持预览', `${type(path)[0]}　${size(g.kb)}`) : bad ? noview('无法预览', '原型不解析上传文件的内容') : kit[v](p, path, g, null);
+  const c = lastOf(p, path), hs = !dif && ['md', 'doc'].includes(v) && !bad ? g.t.split('\n').filter((l) => /^#{2,3} /.test(l)) : [], toc = hs.length > 1;
   const crumb = [p.name, ...path.split('/')].map((x, i, a) => `<span class="c" ${i === a.length - 1 ? 'style="color:var(--ink-2)"' : ''}>${esc(x)}</span>`).join(ic('right'));
-  return `<div class="reader ${toc ? '' : 'solo'} ${isMd ? '' : 'wide'}"><article>${down()}<div class="crumb">${crumb}${p.arch ? tag('已归档') : ''}<span class="sp"></span>${p.arch ? '' : btn(w ? '在对话中修改' : '在对话中提问', 'tochat', w ? 'primary' : '', {}, 'spark')}${isMd ? '' : `<button class="ibtn" data-act="down" aria-label="下载" title="下载">${ic('down2')}</button>`}<button class="ibtn" data-act="pop" data-k="more" aria-label="更多操作" aria-haspopup="true">${ic('more')}</button></div><h1 class="ttl">${isMd ? esc(heading(g.t) || base(path)) : `${ft(path)}${esc(base(path))}`}</h1><div class="byline">${c ? `<span class="who2">${author(c)}</span><a tabindex="0" role="button" data-act="hist">${c.at} 更新</a>` : ''}${isMd ? '' : `<span>${type(path)[0]}</span><span>${size(g.kb)}</span>`}</div>${html}</article>${toc ? `<aside class="aside"><h4>本文件目录</h4><div class="ol">${hs.map((l, i) => `<a tabindex="0" role="button" class="${/^###/.test(l) ? 's' : ''}" data-act="jump" data-i="${i}">${esc(plain(l))}</a>`).join('')}</div></aside>` : ''}</div>`;
+  return `<div class="reader ${toc ? '' : 'solo'} ${isMd ? '' : 'wide'}"><article>${down()}<div class="crumb">${crumb}${p.arch ? tag('已归档') : ''}<span class="sp"></span>${p.arch || !live ? '' : btn(hosted() ? '引用到对话' : w ? '在对话中修改' : '在对话中提问', 'tochat', w ? 'primary' : '', {}, 'spark')}${isMd || !live ? '' : `<button class="ibtn" data-act="down" aria-label="下载" title="下载">${ic('down2')}</button>`}${live ? `<button class="ibtn" data-act="pop" data-k="more" aria-label="更多操作" aria-haspopup="true">${ic('more')}</button>` : ''}</div>${ch ? changeBar(p, ch, path) : ''}<h1 class="ttl">${isMd ? (h0 && h0 !== h1 ? `<del>${esc(h0)}</del> <ins>${esc(h1)}</ins>` : esc(h1)) : `${ft(path)}${esc(base(path))}`}</h1>${ch ? '' : `<div class="byline">${c ? `<span class="who2">${author(c)}</span><a tabindex="0" role="button" data-act="hist">${c.at} 更新</a>` : ''}${isMd ? '' : `<span>${type(path)[0]}</span><span>${size(g.kb)}</span>`}</div>`}${html}</article>${toc ? `<aside class="aside"><h4>本文件目录</h4><div class="ol">${hs.map((l, i) => `<a tabindex="0" role="button" class="${/^###/.test(l) ? 's' : ''}" data-act="jump" data-i="${i}">${esc(plain(l))}</a>`).join('')}</div></aside>` : ''}</div>`;
+}
+function land() {
+  const r = route(), p = r.p === 'read' && proj(r.id); if (!p) return; const c = shownChange(p, r), t = p.pages[r.path]?.t; S.rv = 'diff';
+  if (c) { const [o, n] = sides(c, r.path); if (o?.t != null && n?.t != null) focusOn(r.path, o.t, n.t); S.see = true; }
+  if (r.q && t) { if (view(r.path) === 'slides') S.slide = Math.max(0, slides(t).findIndex((x) => x.includes(r.q))); if (view(r.path) === 'sheet') S.sheet = Math.max(0, sheets(t).findIndex((x) => x.rows.some((y) => y.join('\t') === r.q))); S.cite = true; }
 }
 const popMore = (path, w) => { const mi = ([a, i, t, c = '']) => `<a class="mi ${c}" tabindex="0" role="button" data-act="${a}">${ic(i)}${t}</a>`, raw = view(path) === 'md' || ext(path) === 'csv'; return `<div class="pop" style="position:fixed">${[['hist', 'clock', '修改记录'], ['down', 'down2', '下载'], ...(raw ? [['raw', 'code', '查看源文件']] : []), ['copy', 'link', '复制链接'], ['local', 'term', '本地编辑']].map(mi).join('')}${w ? `<div class="sep"></div>${[['ver', 'up', '上传新版本'], ...(path === '首页' ? [] : [['mv', 'file', '重命名'], ['del', 'trash', '删除文件', 'danger']])].map(mi).join('')}` : ''}</div>`; };
 
 /* ---------- 智能平台对话 ---------- */
 const refName = (v) => (v.path ? base(v.path) : proj(v.p)?.name || '');
-const refIn = (v) => `${v.path ? ft(v.path) : ic('wiki')}<span class="cut">${esc(refName(v))}</span>${v.path ? `<span class="faint cut">${esc(proj(v.p)?.name || '')}</span>` : ''}${v.q ? `<span class="rq cut">${esc(v.q)}</span>` : ''}`;
-const did = (id) => { const c = byId(id), p = proj(c.p), a = pathsOf(c); return `<li><a href="#/p/${p.id}"><b>${esc(p.name)}</b></a>：${a.map((k) => (p.pages[k] ? `<a href="${url(p, k)}">${esc(base(k))}</a>` : esc(base(k)))).join('、')}　${c.st === 'undone' ? tag('已撤销') : `<a tabindex="0" role="button" data-act="see" data-id="${id}">查看改动</a>`}</li>`; };
-const said = (x, i) => `<div>${esc(x.say)}</div>${x.ids?.length ? `<ul class="did">${x.ids.map(did).join('')}</ul>` : ''}${x.from ? `<div class="sm muted">依据：<a href="${url(proj(x.from[0]), x.from[1])}">${esc(proj(x.from[0]).name)} / ${esc(base(x.from[1]))}</a></div>` : ''}${x.opts?.length && !x.used ? `<div class="row wrap">${x.opts.map((o, j) => btn(o.t, 'opt', 'sm', { i, j })).join('')}</div>` : ''}`;
+const refIn = (v) => { const p = proj(v.p), d = p && isDir(p, v.path); return `${!v.path ? ic('wiki') : d ? ic('folder') : ft(v.path)}<span class="cut">${esc(refName(v))}</span>${v.path ? `<span class="faint cut">${esc(p?.name || '')}</span>` : ''}${v.q ? `<span class="rq cut">${esc(v.q)}</span>` : ''}`; };
+const OPEN = (p, k, c = '', q = '') => `href="${url({ id: p }, k || '', c, q)}" target="_blank" data-act="open" title="在 Wiki 中查看${k ? ` ${esc(k)}` : ''}"`;
+const old9 = () => !S.fresh && S.scene !== 'none';
+const OLDC = 'c10';
+const turnIds = () => [...(old9() ? [OLDC] : []), ...S.chat.flatMap((x) => x.ids || [])];
+const used = () => new Set([...[...S.refs, ...S.chat.flatMap((x) => x.refs)].map((v) => v.p), ...turnIds().map((i) => byId(i).p)]);
+const isDir = (p, k) => !!k && !p.pages[k] && names(p).some((x) => x.startsWith(k + '/'));
+const inside = (p, k) => names(p).filter((x) => x.startsWith(k + '/'));
+const covers = (a, b) => !a || a === b || b.startsWith(a + '/');
+const held = (p, k) => { const v = S.refs.find((x) => x.p === p.id && !x.q && covers(x.path, k)); return v ? (v.path === k ? 'on' : 'in') : ''; };
+const touched = (p) => { const m = new Map(); turnIds().map(byId).filter((c) => c.p === p.id).forEach((c) => c.h.forEach((h) => { if (h.mv) m.delete(h.path); m.set(h.mv || h.path, c); })); return [...m].map(([path, c]) => ({ path, c })); };
+const scope = () => (S.refs.length ? S.refs : [...S.chat].reverse().find((x) => x.refs.length)?.refs || []);
+
+/* 回复里的改动 */
+const inline = (w) => w.map((x, i) => { if (x.same == null) return `${x.d.length ? `<del>${esc(x.d.join(''))}</del>` : ''}${x.a.length ? `<ins>${esc(x.a.join(''))}</ins>` : ''}`; return esc(!i && x.same.length > 18 ? '…' + x.same.slice(-14) : x.same); }).join('');
+function brief(path, hs) {
+  const mv = hs.find((h) => h.mv), h = hs.find((x) => !x.mv); if (mv) return `原名称：${esc(base(mv.path))}`; if (h.n == null || (h.o == null && !h.n)) return ''; if (h.ver) return `${h.o || '未知'} ${ic('arrowRight')} ${h.n || '未知'}`;
+  if (view(path) === 'sheet' && h.o != null) return (cellHunk(h).match(/<div class="cl[^"]*">([\s\S]*?)<\/div>/)?.[1] || '').replace(/<\/?span>/g, '');
+  const g = groups(rows(h.o ?? '', h.n)).find((x) => x.same == null && [...x.a, ...x.d].some((t) => t.trim() && !heading(t))) || { a: [h.n], d: [] }, t = g.a.find((x) => x.trim() && !heading(x)), o = g.d.find((x) => x.trim() && !heading(x)), A = t && plain(t), O = o && plain(o), w = A && O && pairDiff(O, A);
+  return A && A === O ? '链接已更新' : w ? inline(w) : t ? `<ins>${esc(plain(t))}</ins>` : o ? `<del>${esc(plain(o))}</del>` : '';
+}
+const SHOW = 3;
+const flip = (c) => (canWrite(proj(c.p)) ? btn(c.st === 'undone' ? '恢复' : '撤销', c.st === 'undone' ? 'redo' : 'undo', 'sm ghost', { id: c.id }) : '');
+function card(id) {
+  const c = byId(id), p = proj(c.p); if (!p || !myRole(p)) return `<div class="cg"><div class="cg-h muted">${ic('lock')}没有权限查看该项目的改动</div></div>`;
+  const ks = pathsOf(c), un = c.st === 'undone', all = S.exp['k' + id] || ks.length <= SHOW + 1;
+  const file = (k) => { const hs = c.h.filter((h) => (h.mv || h.path) === k || (h.path === k && !h.mv)), b = brief(k, hs); return `<a class="cf ${un ? 'un' : ''}" ${OPEN(c.p, k, id)}><span class="r">${ft(k)}<span class="cut">${esc(base(k))}</span>${kindOf(hs)}${pm(count(hs))}${ic('out', 'go')}</span>${b ? `<span class="s">${b}</span>` : ''}</a>`; };
+  return `<div class="cg"><div class="cg-h">${ic('wiki')}<b class="cut">${esc(p.name)}</b>${un ? tag('已撤销', 'xs') : tag('已保存', 'success xs')}<span class="sp"></span>${flip(c)}</div>${(all ? ks : ks.slice(0, SHOW)).map(file).join('')}${all ? '' : `<a class="all" tabindex="0" role="button" data-act="exp" data-id="k${id}">显示全部 ${ks.length} 个文件</a>`}</div>`;
+}
+const said = (x, i) => `<div>${esc(x.say)}</div>${(x.ids || []).map(card).join('')}${x.from ? `<div class="sm muted">依据：<a ${OPEN(...x.from.slice(0, 2), '', x.from[2])}>${esc(proj(x.from[0]).name)} / ${esc(base(x.from[1]))}</a></div>` : ''}${x.opts?.length && !x.used ? `<div class="row wrap">${x.opts.map((o, j) => btn(o.t, 'opt', 'sm', { i, j })).join('')}</div>` : ''}`;
+const rchip = (v, cls, tail = '') => `<span class="chip ref ${cls}" title="${esc(refName(v))}"><a class="rt" ${OPEN(v.p, proj(v.p) && isDir(proj(v.p), v.path) ? inside(proj(v.p), v.path)[0] : v.path)}>${refIn(v)}</a>${tail}</span>`;
 function chat() {
-  const old = S.fresh || S.scene === 'none' ? '' : `<div class="u">将导出文件的保留时间补充到客服话术</div><div class="a"><div>已在「导出相关」中补充：文件保留 7 天。</div><ul class="did">${did('c9')}</ul></div>`;
-  const turns = S.chat.map((x, i) => `<div class="u">${x.refs.length || x.files.length ? `<div class="row wrap" style="margin-bottom:6px">${x.refs.map((v) => `<a class="chip sm ref" href="${v.path ? url(proj(v.p), v.path) : `#/p/${v.p}`}">${refIn(v)}</a>`).join('')}${x.files.map((f) => `<span class="chip sm">${ft(f)}${esc(f)}</span>`).join('')}</div>` : ''}${esc(x.text)}</div><div class="a">${x.say ? said(x, i) : S.job ? steps(S.job) : ''}</div>`).join('');
-  const one = S.refs.length === 1 && S.refs[0], P = one && proj(one.p), tips = S.chat.length || S.scene === 'none' ? [] : one ? (one.path && !one.q && canWrite(P) ? tipsOf(P, one.path) : []) : S.fresh ? [] : ['将导出上限从 5 万行改为 10 万行', '单次最多导出多少行？'];
-  return `<div class="chat">${S.chat.length || S.fresh ? `<div class="row"><span class="sp"></span>${S.chat.length ? btn('新对话', 'fresh', 'sm ghost', {}, 'plus') : ''}</div>` : ''}${old}${turns}</div><div class="comp">${tips.length ? `<div class="row wrap tipr">${tips.map((t) => `<a class="chip" tabindex="0" role="button" data-act="ctip" data-t="${esc(t)}">${esc(t)}</a>`).join('')}</div>` : ''}<div class="bx">${S.refs.length || S.files.length ? `<div class="row wrap">${S.refs.map((v, i) => `<span class="chip ref" title="${esc(refName(v))}">${refIn(v)}<a class="x" tabindex="0" role="button" data-act="unref" data-i="${i}" aria-label="移除引用">${ic('x')}</a></span>`).join('')}${S.files.map((f, i) => `<span class="chip">${ft(f)}${esc(f)}<a class="x" tabindex="0" role="button" data-act="unfile" data-i="${i}" aria-label="移除文件">${ic('x')}</a></span>`).join('')}</div>` : ''}<textarea id="csay" aria-label="消息" placeholder="${S.refs.length ? '输入修改要求或问题' : '输入消息，@ 引用 Wiki'}">${esc(S.form.csay || '')}</textarea><div class="row"><button class="ibtn" data-act="pop" data-k="plus" aria-haspopup="true" aria-label="添加" title="添加文件或引用">${ic('plus')}</button><span class="chip">${ic('bot')}通用助手</span><span class="sp"></span>${S.job ? btn('停止', 'stop', 'sm', {}, 'stop') : `<button class="btn primary sm" data-act="csend">${ic('send')}<span>发送</span></button>`}</div></div></div>`;
+  const old = old9() ? `<div class="u"><div class="row wrap" style="margin-bottom:6px">${rchip({ p: 'orders', path: '运营/退款处理流程', q: '' }, 'sm')}</div>到账时间改为工作日</div><div class="a"><div>已将「1 到 3 天」改为「1 到 3 个工作日」。</div>${card(OLDC)}</div>` : '';
+  const turns = S.chat.map((x, i) => `<div class="u">${x.refs.length || x.files.length ? `<div class="row wrap" style="margin-bottom:6px">${x.refs.map((v) => rchip(v, 'sm')).join('')}${x.files.map((f) => `<span class="chip sm">${ft(f)}${esc(f)}</span>`).join('')}</div>` : ''}${esc(x.text)}</div><div class="a">${x.say ? said(x, i) : S.job ? steps(S.job) : ''}</div>`).join('');
+  const n = visible().reduce((x, p) => x + touched(p).filter((t) => t.c.st !== 'undone').length, 0), one = S.refs.length === 1 && S.refs[0], P = one && proj(one.p), tips = S.form.csay || S.chat.length || S.scene === 'none' ? [] : one ? (one.path && !one.q && canWrite(P) ? tipsOf(P, one.path) : []) : !S.fresh ? ['将导出上限从 5 万行改为 10 万行', '单次最多导出多少行？'] : [];
+  const title = old9() ? '到账时间改为工作日' : S.chat[0]?.text || '新对话';
+  return `<div class="tb"><b class="cut">${esc(title)}</b><span class="chip">${ic('bot')}通用助手</span><span class="sp"></span><button class="btn sm ghost" data-act="toast" data-m="原型不包含工作目录的文件">${ic('folder')}文件</button><button class="btn sm ghost" data-act="wiki" aria-haspopup="dialog">${ic('wiki')}Wiki${n ? `<span class="n" title="这次对话改了 ${n} 个文件">${n}</span>` : ''}</button></div><div class="chat">${old}${turns}</div><div class="comp">${tips.length ? `<div class="row wrap tipr">${tips.map((t) => `<a class="chip" tabindex="0" role="button" data-act="ctip" data-t="${esc(t)}">${esc(t)}</a>`).join('')}</div>` : ''}<div class="bx">${S.refs.length || S.files.length ? `<div class="row wrap">${S.refs.map((v, i) => rchip(v, '', `<a class="x" tabindex="0" role="button" data-act="unref" data-i="${i}" aria-label="移除引用">${ic('x')}</a>`)).join('')}${S.files.map((f, i) => `<span class="chip">${ft(f)}${esc(f)}<a class="x" tabindex="0" role="button" data-act="unfile" data-i="${i}" aria-label="移除文件">${ic('x')}</a></span>`).join('')}</div>` : ''}<textarea id="csay" aria-label="消息" placeholder="${S.refs.length ? '输入修改要求或问题' : '输入消息'}">${esc(S.form.csay || '')}</textarea><div class="row"><button class="ibtn" data-act="pop" data-k="plus" aria-haspopup="true" aria-label="添加文件" title="添加文件">${ic('plus')}</button><span class="sp"></span>${S.job ? btn('停止', 'stop', 'sm', {}, 'stop') : `<button class="btn primary sm" data-act="csend">${ic('send')}<span>发送</span></button>`}</div></div></div>`;
 }
-const popPlus = () => `<div class="pop" style="position:fixed;width:240px"><a class="mi" tabindex="0" role="button" data-act="toref">${ic('wiki')}<span class="grow">引用 Wiki</span><span class="xs faint">@</span></a><a class="mi" tabindex="0" role="button" data-act="toast" data-m="原型不支持上传，请选择示例文件">${ic('up')}上传文件</a><div class="sep"></div><div class="ph">示例文件</div>${FILES.map((f) => `<a class="mi" tabindex="0" role="button" data-act="file" data-f="${f}">${ft(f)}<span class="grow cut">${f}</span></a>`).join('')}</div>`;
-function popRef() {
-  const q = S.rq.trim(), low = q.toLowerCase(), P = S.rp && proj(S.rp), all = visible(), has2 = (t) => t.toLowerCase().includes(low);
-  const row = (p, k, t, s) => `<a class="mi" tabindex="0" role="button" data-act="ref" data-p="${p.id}" data-f="${esc(k)}">${k ? ft(k) : ic('wiki')}<span class="grow cut">${mark(t, q)}</span><span class="xs faint cut">${esc(s)}</span></a>`;
-  let b;
-  if (q) {
-    const ps = P ? [] : all.filter((p) => has2(p.name)), fs = (P ? [P] : all).flatMap((p) => find(p, q).map(([k]) => [p, k])).sort((x, y) => has2(base(y[1])) - has2(base(x[1]))).slice(0, 30);
-    b = ps.map((p) => row(p, '', p.name, '整个项目')).join('') + fs.map(([p, k]) => row(p, k, base(k), `${p.name}${dir(k) ? ` / ${dir(k)}` : ''}`)).join('') || '<div class="muted sm" style="padding:18px 10px;text-align:center">没有符合条件的文件</div>';
-  } else if (P) b = `${row(P, '', '整个项目', `${names(P).length} 个文件`)}<div class="sep"></div>${names(P).slice(0, 200).map((k) => row(P, k, base(k), dir(k))).join('')}`;
-  else b = all.map((p) => `<a class="mi" tabindex="0" role="button" data-act="rproj" data-id="${p.id}">${ic(p.open ? 'wiki' : 'lock')}<span class="grow cut">${esc(p.name)}</span>${canWrite(p) ? '' : '<span class="xs faint">只读</span>'}${ic('right')}</a>`).join('') || '<div class="muted sm" style="padding:18px 10px;text-align:center">暂无 Wiki 项目</div>';
-  return `<div class="pop refp" style="position:fixed" role="dialog" aria-label="引用 Wiki"><div class="rh">${P ? `<div class="row"><button class="ibtn sm" data-act="rproj" data-id="" aria-label="返回">${ic('right', 'back')}</button><b class="cut">${esc(P.name)}</b></div>` : ''}<div class="search">${ic('search')}<input class="input" id="rq" placeholder="${P ? '搜索文件' : '搜索项目、文件'}" aria-label="搜索项目、文件" value="${esc(S.rq)}"></div></div><div class="rb" id="rb">${b}</div></div>`;
+const HIST = [['今天', ['到账时间改为工作日', '整理 12 月退款数据']], ['昨天', ['客服排班表', '接口约定核对']], ['近 7 天', ['新人培训大纲', '发布周报']]];
+const hist = () => `<aside class="sider cs"><div class="sider-top"><button class="btn" data-act="fresh">${ic('plus')}新对话</button>${[['bot', '智能体'], ['sliders', '个性化']].map(([i, t]) => `<a class="tn" tabindex="0" role="button" data-act="toast" data-m="原型仅包含 Wiki 和对话">${ic(i)}${t}</a>`).join('')}</div><div class="hist">${HIST.map(([d, a]) => `<div class="hist-group">${d}</div>${a.map((t) => `<a class="tn ${old9() && t === HIST[0][1][0] ? 'on' : ''}" tabindex="0" role="button" data-act="toast" data-m="原型仅包含当前对话">${t}</a>`).join('')}`).join('')}</div></aside>`;
+
+/* ---------- 对话里的 Wiki 目录 ---------- */
+const citeBtn = (p, k) => { const h = held(p, k), n = esc(k ? base(k) : p.name); return h === 'in' ? '<span class="qt in">已包含</span>' : `<button class="qt ${h}" data-act="cite" data-p="${p.id}" data-f="${esc(k)}" aria-pressed="${!!h}" aria-label="${h ? '取消引用' : '引用'} ${n}" title="${h ? '取消引用' : `引用${k ? (isDir(p, k) ? '整个文件夹' : '文件') : '整个项目'}`}">${h ? `${ic('check')}已引用` : '引用'}</button>`; };
+function wikiBody() {
+  const q = S.fq.trim(), top = S.drawer.top, all = visible().sort((a, b) => top.includes(b.id) - top.includes(a.id)), none = (t) => `<div class="empty" style="padding:48px 10px"><p>${t}</p></div>`, pad = (l) => `style="padding-left:${6 + l * 18}px"`;
+  const tree1 = (p) => {
+    const keys = names(p), live = touched(p).filter((x) => x.c.st !== 'undone'), root = { d: {}, f: [] }, dot = (k) => (live.some((x) => covers(k, x.path)) ? '<i class="dot" title="这次对话改过"></i>' : '');
+    for (const k of keys) { let n = root; const a = k.split('/'); a.slice(0, -1).forEach((x, i) => { n = n.d[x] ||= { d: {}, f: [], k: a.slice(0, i + 1).join('/') }; }); n.f.push(k); }
+    const file = (k, l) => { const t = live.find((x) => x.path === k), hs = t && t.c.h.filter((h) => (h.mv || h.path) === k); return `<div class="fr ${held(p, k) === 'on' ? 'sel' : ''}" ${pad(l)}><a class="fn" ${OPEN(p.id, k, t?.c.id)}>${ft(k)}<span class="cut">${esc(base(k))}</span></a>${t ? `<span class="meta">${kindOf(hs)}${pm(count(hs))}</span>` : ''}${citeBtn(p, k)}</div>`; };
+    const fold = (id, o, icon, name, cls, k, l, extra = '') => `<div class="fr ${cls} ${held(p, k) === 'on' ? 'sel' : ''}" ${pad(l)}><button class="fn" data-act="fold" data-k="${esc(id)}" data-o="${o}" aria-expanded="${o}">${ic('right', 'car' + (o ? ' o' : ''))}${icon}<span class="cut">${esc(name)}</span></button><span class="meta">${o ? '' : dot(k)}${extra}</span>${citeBtn(p, k)}</div>`;
+    const draw = (n, l) => Object.entries(n.d).map(([name, c]) => { const id = 'w' + p.id + ':' + c.k, o = S.open[id] ?? (keys.length < 30 || !!dot(c.k)); return fold(id, o, ic('folder'), name, '', c.k, l) + (o ? draw(c, l + 1) : ''); }).join('') + n.f.filter((k) => k !== '首页').map((k) => file(k, l + 1)).join('');
+    const id = 'w' + p.id, o = S.open[id] ?? (top.includes(p.id) || all.length === 1); return fold(id, o, ic(p.open ? 'wiki' : 'lock', 'pi'), p.name, 'p', '', 0, canWrite(p) ? '' : '<span>只读</span>') + (o ? (keys.length ? (p.pages.首页 ? file('首页', 1) : '') + draw(root, 1) : '<div class="muted sm" style="padding:6px 0 8px 42px">暂无文件</div>') : '');
+  };
+  const low = q.toLowerCase(), hit = (p, k, sub, cite) => `<div class="fr hitr"><a class="fn" ${OPEN(p.id, k)}><b>${k ? ft(k) : ic('wiki')}<span class="cut">${mark(k ? base(k) : p.name, q)}</span>${sub}</b>${k ? `<span class="s">${cut(content(p.pages[k]), q)}</span>` : ''}</a>${cite}</div>`;
+  const found = () => [...all.filter((p) => p.name.toLowerCase().includes(low)).map((p) => hit(p, '', '<span class="faint xs">项目</span>', citeBtn(p, ''))), ...all.flatMap((p) => find(p, q).map(([k]) => [p, k])).sort((x, y) => base(y[1]).toLowerCase().includes(low) - base(x[1]).toLowerCase().includes(low)).slice(0, 30).map(([p, k]) => hit(p, k, `<span class="faint xs cut">${esc([p.name, ...dir(k).split('/')].filter(Boolean).join(' / '))}</span>`, citeBtn(p, k)))].join('');
+  return `${down()}${visible().length ? `<div class="wt"><div class="search">${ic('search')}<input class="input" id="fq" placeholder="搜索项目、文件" aria-label="搜索项目、文件" value="${esc(S.fq)}"></div></div>` : ''}<div class="wl" aria-label="Wiki 目录">${q ? found() || none('没有符合条件的文件') : all.map(tree1).join('') || none('暂无 Wiki 项目')}</div>`;
 }
+const popPlus = () => `<div class="pop" style="position:fixed;width:240px"><a class="mi" tabindex="0" role="button" data-act="toast" data-m="原型不支持上传，请选择示例文件">${ic('up')}上传文件</a><div class="sep"></div><div class="ph">示例文件</div>${FILES.map((f) => `<a class="mi" tabindex="0" role="button" data-act="file" data-f="${f}">${ft(f)}<span class="grow cut">${f}</span></a>`).join('')}</div>`;
 
 /* ---------- 抽屉、弹窗 ---------- */
 const radio = (k, v, cur, t, d) => `<div class="radio-card ${cur === v ? 'on' : ''}" tabindex="0" role="radio" aria-checked="${cur === v}" data-act="pick" data-k="${k}" data-v="${v}"><span class="r"></span><div><b>${t}</b><div class="help" style="margin-top:2px">${d}</div></div></div>`;
@@ -1060,6 +1144,7 @@ const REPOS = { '公司 Gitea / backend/docs': [5, 1], '公司 Gitea / product/h
 const repoOf = (x) => x.repo || Object.keys(REPOS)[0], wide = (x) => x.src === 'old' && x.open === 'no' && !!REPOS[repoOf(x)][2];
 const imp = (x) => { const [n, m] = REPOS[repoOf(x)]; return `现有的 ${n} 名成员按 Git 角色导入${m ? `，${m} 个未关联用户的账号不导入` : ''}`; };
 const VIEW = {
+  wiki: () => ['Wiki', wikiBody(), S.refs.length ? `<span class="grow muted">已引用 ${S.refs.length} 项</span>${btn('完成', 'cited', 'primary')}` : '', `<a class="lnk" href="#/" target="_blank" data-act="open">${ic('out')}打开 Wiki</a>`],
   create: () => { const x = S.form; return ['新建项目', `<div class="form"><label><span class="label">名称</span><input class="input" id="f-name" value="${esc(x.name || '')}" placeholder="例如：采购制度"></label><label><span class="label">描述</span><textarea class="input" id="f-desc" rows="2" placeholder="AI 根据描述判断内容所属的项目">${esc(x.desc || '')}</textarea></label><div><span class="label">可见范围</span>${optOpen(x.open)}</div><div><span class="label">仓库</span><div class="form-2" role="radiogroup" aria-label="仓库">${radio('src', 'new', x.src, '新建仓库', '在平台 Git 服务中创建')}${radio('src', 'old', x.src, '已有仓库', '使用已接入的代码仓库')}</div></div>${x.src === 'old' ? `<label><span class="label">选择仓库</span><select class="select" id="f-repo" data-form="repo">${Object.keys(REPOS).map((t) => `<option ${x.repo === t ? 'selected' : ''}>${t}</option>`).join('')}</select><span class="help">${imp(x)}</span></label>${wide(x) ? `<div class="alert warning">${ic('alert')}<span>该仓库对全部登录用户可见，不能作为私有项目。请先在 GitLab 中改为私有</span></div>` : ''}` : ''}</div>`, btn('取消', 'close') + btn('创建', 'docreate', 'primary').replace('<button', `<button ${wide(x) ? 'disabled' : ''}`)]; },
   settings: (p) => {
     const f = S.form, L = [...Object.keys(PEOPLE), ...Object.keys(DEPTS).map((k) => '#' + k), ...Object.keys(BOTS).filter((k) => k !== 'gen').map((k) => '@' + k)].filter((k) => !p.mem[k]), t = S.drawer.tab;
@@ -1070,8 +1155,8 @@ const VIEW = {
   hist: (p) => { const r = route(), path = S.drawer.v === 'file' ? r.path : '', a = CH.filter((c) => c.p === p.id && (!path || touch(c, path))), n = S.exp.hist ? 999 : 20; return ['修改记录', `<div style="margin-bottom:14px">${seg('v', S.drawer.v, [['file', '本文件'], ['all', '整个项目']], 'hseg')}</div>${a.length ? `<div class="box">${a.slice(0, n).map((c) => `<div class="it"><div class="row"><b class="grow">${esc(c.msg)}</b>${c.st === 'undone' ? tag('已撤销') : pm(count(c.h))}</div><div class="row wrap xs muted">${author(c)}<span>${c.at}</span><span>${c.via}</span>${c.src?.length ? `<span>资料：${c.src.map(esc).join('、')}</span>` : ''}</div>${path ? '' : `<div class="xs muted">${pathsOf(c).map((k) => esc(base(k))).join('、')}</div>`}${S.exp['h' + c.id] ? diff(p, c.h) : ''}<div class="row">${btn(S.exp['h' + c.id] ? '收起改动' : '查看改动', 'exp', 'sm', { id: 'h' + c.id })}${c.st === 'done' && canWrite(p) ? btn(c.msg.startsWith('撤销：') ? '恢复' : '撤销', 'undo', 'sm ghost', { id: c.id }) : ''}</div></div>`).join('')}</div>${a.length > n ? `<div style="padding:12px;text-align:center">${btn('加载更多', 'exp', 'sm', { id: 'hist' })}</div>` : ''}` : '<div class="empty"><h3>暂无修改记录</h3></div>'}`, '']; },
 };
 function drawer() {
-  const D = S.drawer; if (!D) return ''; const [h, b, f] = VIEW[D.k](proj(D.id || route().id));
-  return `<div class="drawer-mask" data-act="close"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="${esc(h)}"><div class="modal-h"><h2 class="grow">${esc(h)}</h2><button class="ibtn" data-act="close" aria-label="关闭">${ic('x')}</button></div><div class="drawer-b">${b}</div>${f ? `<div class="modal-f">${f}</div>` : ''}</aside>`;
+  const D = S.drawer; if (!D) return ''; const [h, b, f, x = ''] = VIEW[D.k](proj(D.id || route().id));
+  return `<div class="drawer-mask" data-act="close"></div><aside class="drawer ${D.k === 'wiki' ? 'sm' : ''}" role="dialog" aria-modal="true" aria-label="${esc(h)}"><div class="modal-h"><h2 class="grow">${esc(h)}</h2>${x}<button class="ibtn" data-act="close" aria-label="关闭">${ic('x')}</button></div><div class="drawer-b">${b}</div>${f ? `<div class="modal-f">${f}</div>` : ''}</aside>`;
 }
 function modal(r) {
   const m = S.modal; if (!m) return ''; const p = proj(S.drawer?.id || r.id), g = p && r.path && p.pages[r.path];
@@ -1091,40 +1176,45 @@ function modal(r) {
 /* ---------- 设计说明 ---------- */
 const NOTES = {
   list: ['项目列表', ['点卡片直接进入阅读，卡片上只有「设置」，仅 Owner 可见，用抽屉打开。', '搜索框同时搜项目名和文件内容，Word、Excel、PPT、PDF 按提取的文字搜索。', '一个项目对应一个 Git 仓库，权限只到项目：公开项目全企业可查看和拉取，私有项目仅成员可查看，修改都需要读写或 Owner。', '成员以用户中心的数据权限为准，可添加用户、部门和数字员工；保存后同步为 Git 仓库的角色（读写对应 GitLab 的 Developer，Owner 对应 Maintainer）。', '成员列表只在同步中或同步失败时显示状态，平时不显示。', '接入已有仓库时，把现有成员导入用户中心，之后以用户中心为准。', '每家企业都有平台提供的 Gitea，目前共用一台，每家一个组织；在用户中心新建用户时自动开通 Git 账号。']],
-  read: ['阅读与管理', ['仓库里是什么文件就显示什么文件，左侧用图标区分类型。', '可预览：Markdown、Word、Excel、CSV、PPT、PDF、图片、文本和配置文件；其他类型只提供下载。', '页面上没有编辑器。「在对话中修改」打开智能平台的新对话，并引用当前文件。', '选中文字或单元格后可「引用到对话」，同时带上所选内容。', '上传、上传新版本、重命名、删除直接生效，提示中可撤销；重命名和删除会同步更新其他文件中的链接。', '所有修改都有记录，可查看改动、撤销。', '文本文件只恢复该次改动的内容；Word、Excel、PPT 按整个文件恢复，之后又有修改的须先撤销后续修改。', '图片、PDF 和 Office 文件通过 Git LFS 存储，避免仓库过大。', '只读成员仅可阅读、下载、拉取和在对话中提问，不显示上传、重命名、删除和撤销。', 'Git 服务连接失败时显示上次读到的内容，收起修改入口。']],
-  chat: ['在对话中引用和修改', ['点「+」或输入 @ 打开「引用 Wiki」，可引用整个项目或单个文件，最多 10 项。', '引用的是位置，不是内容：智能体运行时读取最新内容。', '有引用时直接处理引用的文件；没有引用时先在 Wiki 中查找。', '智能体把项目拉取到沙箱，修改后提交并推送，直接生效。', '能否修改直接查用户中心，以本人身份推送；内容相同但没有权限的项目会在回复中列出。', '回复中列出改动的文件，「查看改动」打开 Wiki 的修改记录，可撤销；也可以直接在对话中说「撤销」。', '缺少依据时先询问，不自行编写。']],
+  read: ['阅读与管理', ['仓库里是什么文件就显示什么文件，左侧用图标区分类型。', '可预览：Markdown、Word、Excel、CSV、PPT、PDF、图片、文本和配置文件；其他类型只提供下载。', '页面上没有编辑器。「在对话中修改」打开智能平台的新对话，并引用当前文件；从对话打开的文件页，按钮是「引用到对话」，加到原来的对话里。', '选中文字或单元格后可「引用到对话」，同时带上所选内容。', '从对话打开改过的文件时，顶部显示这次改动的说明、操作人、时间和「撤销」，正文直接标出改动；Word 和 PPT 预览的是转换后的页面，无法在页面里标注，所以先列出改动的文字。', '上传、上传新版本、重命名、删除直接生效，提示中可撤销；重命名和删除会同步更新其他文件中的链接。', '所有修改都有记录，可查看改动、撤销。', '文本文件只恢复该次改动的内容；Word、Excel、PPT 按整个文件恢复，之后又有修改的须先撤销后续修改。', '图片、PDF 和 Office 文件通过 Git LFS 存储，避免仓库过大。', '只读成员仅可阅读、下载、拉取和在对话中提问，不显示上传、重命名、删除和撤销。', 'Git 服务连接失败时显示上次读到的内容，收起修改入口。']],
+  chat: ['在对话中使用 Wiki', ['对话页右上角的「Wiki」打开目录，大小与「文件」（工作目录）抽屉一致。引用、找文件、看改动都在这一棵目录树上完成，输入框里不再有选择入口，只显示已引用的内容。', '目录列出能查看的全部项目，这次对话用到的项目排在最前并展开。项目、文件夹、文件都可以引用；引用了上级，下级显示「已包含」。', '点「引用」立即生效，可以连续选几项，选完点「完成」回到输入框。', '引用决定范围：引用文件只针对该文件，引用文件夹或项目则针对其中全部文件；没有引用时，由智能体在能查看的项目中查找。', '点文件名在新标签页打开 Wiki 的文件页，对话留在原处。', '这次对话改过的文件在目录上直接标出增减，点开后文件页标出改动：删除的标红，新增的标绿，可撤销，改了多个文件时可以前后翻看。', '回复里的卡片列出每个文件改了什么，一般不用打开就能核对；撤销和恢复直接执行，不经过模型。已删除的文件从卡片打开，显示删除前的内容。', '要指定某一段或某几个单元格，在文件页选中后点「引用到对话」，内容加到原来的对话里，不会新开对话。', '目录用打开人自己的身份读取，能看到什么与 Wiki 一致；只读的项目同样可以引用和提问。', '原型里两个标签页会互相同步，在文件页撤销后，对话里的卡片也会变为「已撤销」。']],
 };
+const DEMOS = { link: '新对话：在目录中引用', doc: '修改 Markdown', xls: '修改 Excel', word: '修改 Word', yaml: '修改配置文件', many: '修改整个项目', two: '同时修改两个项目', del: '删除文件', ask: '提问并查看依据' };
+const DEMO = { link: () => { ACT.fresh(); ACT.wiki(); }, doc: () => toChat({ p: 'orders', path: '产品/订单导出' }, '将 5 万行改为 10 万行'), xls: () => toChat({ p: 'orders', path: '运营/退款登记表.xlsx' }, '将客服部的退款单数改为 52'), word: () => toChat({ p: 'orders', path: '运营/退款管理制度.docx' }, '将 5 年改为 10 年'), yaml: () => toChat({ p: 'orders', path: '技术/导出任务配置.yaml' }, '将 batch_size 改为 5000'), many: () => toChat({ p: 'orders' }, '将 7 天改为 30 天'), two: () => toChat({ p: 'orders', also: 'service' }, '将 7 天改为 30 天'), del: () => toChat({ p: 'orders', path: '技术/接口约定' }, '删除文件'), ask: () => toChat({ p: 'orders' }, '单次最多导出多少行？') };
 function notes(r) {
   const [t, l] = NOTES[r.p], opt = (k, a) => `<div class="opts">${a.map(([v, n]) => `<a tabindex="0" role="button" class="${S[k] === v ? 'on' : ''}" data-act="set" data-k="${k}" data-v="${v}">${n}</a>`).join('')}</div>`;
-  return `<aside class="notes"><div class="row"><b class="grow">设计说明 · ${t}</b><button class="ibtn sm" data-act="notes" aria-label="关闭设计说明">${ic('x')}</button></div><div class="demo"><div class="dl">查看身份（订单后台的角色）</div>${opt('role', [['lin', '林晓 Owner'], ['he', '何敏 读写'], ['wang', '王磊 只读']])}<div class="dl">数据量</div>${opt('many', [['no', '5 个项目'], ['yes', '60 个项目']])}<div class="dl">场景</div>${opt('scene', [['ok', '正常'], ['none', '无项目'], ['down', 'Git 连接失败']])}</div><h4>设计依据</h4><ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul><h4>可操作的流程</h4><div class="nav"><a href="#/p/orders/产品/订单导出">文档：选中文字引用到对话</a><a href="#/p/orders/运营/退款登记表.xlsx">Excel：选中单元格引用到对话</a><a href="#/p/orders/运营/退款管理制度.docx">Word</a><a href="#/p/orders/产品/订单后台培训.pptx">PPT</a><a href="#/p/orders/运营/支付渠道退款说明.pdf">PDF：整理为文档</a><a href="#/p/orders/产品/导出页面.png">图片</a><a href="#/p/orders/技术/导出任务配置.yaml">配置文件</a><a href="#/p/orders/技术/压测结果.zip">不支持预览的类型</a><a href="#/chat">对话：@ 引用 Wiki、修改多个项目</a><a href="#/p/pay">无权限的项目（切换到何敏）</a></div></aside>`;
+  return `<aside class="notes"><div class="row"><b class="grow">设计说明 · ${t}</b><button class="ibtn sm" data-act="notes" aria-label="关闭设计说明">${ic('x')}</button></div><div class="demo"><div class="dl">查看身份（订单后台的角色）</div>${opt('role', [['lin', '林晓 Owner'], ['he', '何敏 读写'], ['wang', '王磊 只读']])}<div class="dl">数据量</div>${opt('many', [['no', '5 个项目'], ['yes', '60 个项目']])}<div class="dl">场景</div>${opt('scene', [['ok', '正常'], ['none', '无项目'], ['down', 'Git 连接失败']])}</div><h4>设计依据</h4><ul>${l.map((x) => `<li>${x}</li>`).join('')}</ul>${r.p === 'chat' ? `<h4>示例</h4><div class="nav">${Object.entries(DEMOS).map(([k, t]) => `<a tabindex="0" role="button" data-act="demo" data-k="${k}">${t}</a>`).join('')}</div>` : ''}<h4>可操作的流程</h4><div class="nav"><a href="#/p/orders/产品/订单导出">文档：选中文字引用到对话</a><a href="#/p/orders/运营/退款登记表.xlsx">Excel：选中单元格引用到对话</a><a href="#/p/orders/运营/退款管理制度.docx">Word</a><a href="#/p/orders/产品/订单后台培训.pptx">PPT</a><a href="#/p/orders/运营/支付渠道退款说明.pdf">PDF：整理为文档</a><a href="#/p/orders/产品/导出页面.png">图片</a><a href="#/p/orders/技术/导出任务配置.yaml">配置文件</a><a href="#/p/orders/技术/压测结果.zip">不支持预览的类型</a><a href="#/chat">对话：在 Wiki 目录中引用</a><a href="#/p/pay">无权限的项目（切换到何敏）</a></div></aside>`;
 }
 
 /* ---------- 渲染 ---------- */
 function render() {
   const r = route(), a = document.activeElement, keep = a?.id && /INPUT|TEXTAREA/.test(a.tagName) ? [a.id, a.selectionStart, a.selectionEnd] : null;
-  const y = Object.fromEntries(['.main', '#tree', '#rb', '#cells', '.drawer-b', '.modal-b'].map((k) => [k, document.querySelector(k)?.scrollTop]));
+  const y = Object.fromEntries(['.main', '#tree', '#cells', '.drawer-b', '.modal-b'].map((k) => [k, document.querySelector(k)?.scrollTop]));
   const p = r.id && proj(r.id), ok = p && myRole(p);
   const body = r.p === 'chat' ? chat() : !r.id ? list() : !ok ? denied(p) : read(p, r);
-  document.getElementById('app').innerHTML = `${top_(r)}<div class="body">${ok ? sider(p, r) : ''}<main class="main">${body}</main>${S.notes ? notes(r) : ''}</div>${S.side && ok ? '<div class="side-mask" data-act="side"></div>' : ''}${S.pop === 'proj' && ok ? popProj(p) : S.pop === 'more' ? popMore(r.path, canWrite(p)) : S.pop === 'plus' ? popPlus() : S.pop === 'ref' ? popRef() : S.pop === 'add' ? popAdd() : ''}${drawer()}${S.modal ? modal(r) : ''}${S.toast ? `<div class="toast" role="status">${esc(S.toast.m)}${S.toast.id ? `<a tabindex="0" role="button" data-act="undo" data-id="${S.toast.id}">撤销</a>` : ''}</div>` : ''}`;
+  document.getElementById('app').innerHTML = `${top_(r)}<div class="body ${r.p === 'chat' ? 'wb' : ''}">${r.p === 'chat' ? hist() : ok ? sider(p, r) : ''}<main class="main">${body}</main>${S.notes ? notes(r) : ''}</div>${S.side && ok ? '<div class="side-mask" data-act="side"></div>' : ''}${S.pop === 'proj' && ok ? popProj(p) : S.pop === 'more' ? popMore(r.path, canWrite(p)) : S.pop === 'plus' ? popPlus() : S.pop === 'add' ? popAdd() : ''}${drawer()}${S.modal ? modal(r) : ''}${S.toast ? `<div class="toast" role="status">${esc(S.toast.m)}${S.toast.id ? `<a tabindex="0" role="button" data-act="undo" data-id="${S.toast.id}">撤销</a>` : ''}${S.toast.back ? '<a class="bk" tabindex="0" role="button" data-act="back">返回对话</a>' : ''}</div>` : ''}`;
   for (const [k, v] of Object.entries(y)) { const el = document.querySelector(k); if (el && v && (!['.main', '#cells'].includes(k) || render.last === location.hash)) el.scrollTop = v; }
   render.last = location.hash;
-  const at = S.pop && document.querySelector(`[data-act="pop"][data-k="${S.pop === 'ref' ? 'plus' : S.pop}"]`), box = document.querySelector('.pop');
+  const at = S.pop && document.querySelector(`[data-act="pop"][data-k="${S.pop}"]`), box = document.querySelector('.pop');
   if (at && box) { const b = at.getBoundingClientRect(), up = b.bottom + box.offsetHeight + 12 > innerHeight; box.style.top = (up ? b.top - box.offsetHeight - 6 : b.bottom + 6) + 'px'; box.style.left = Math.max(10, Math.min(b.left, innerWidth - box.offsetWidth - 12)) + 'px'; }
   if (r.p === 'chat' && (S.job || S.end)) { const m = document.querySelector('.main'); m.scrollTop = m.scrollHeight; if (!S.job) S.end = false; }
-  if (S.see) { document.querySelector('#art .chg, #cells .hl, .codev .hl')?.scrollIntoView({ block: 'center' }); S.see = false; }
+  if (S.see) { document.querySelector('#art .chg, #cells .hl, .codev .hl, .codev .rm')?.scrollIntoView({ block: 'center' }); S.see = false; }
+  if (r.q && p && (S.rv = 'page')) { const flat = (t) => t.replace(/[\s|]/g, ''), k = flat(plain(r.q)), el = [...document.querySelectorAll('.reader article :is(p, li, tr, .codev > div)')].find((x) => flat(x.textContent).includes(k)); el?.classList.add('cite'); if (S.cite) el?.scrollIntoView({ block: 'center' }); } S.cite = false;
   if (S.focus) { document.getElementById(S.focus)?.focus(); S.focus = ''; } else if (keep) { const el = document.getElementById(keep[0]); el?.focus(); try { el?.setSelectionRange(keep[1], keep[2]); } catch { /* 有的控件没有光标位置 */ } }
-  document.getElementById('sel').style.display = 'none'; if (S.cells && ok && !p.arch && !S.modal && !S.drawer && !S.pop) floatCells(p, r.path);
+  document.getElementById('sel').style.display = 'none'; const h = here(), hp = h.id && proj(h.id); if (S.cells && hp && !hp.arch && !S.modal && !S.drawer && !S.pop) floatCells(hp, h.path); was = h;
 }
 const go = (h) => { if (location.hash === h) render(); else location.hash = h; };
-function toast(m, id) { S.toast = { m, id }; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, id ? 8000 : 2600); }
+function toast(m, id, back) { S.toast = { m, id, back }; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, id || back ? 8000 : 2600); }
 const copy = (t) => navigator.clipboard?.writeText(t).then(() => toast('已复制'), () => toast('复制失败，请手动复制')) ?? toast('复制失败，请手动复制');
-const cur = () => proj(S.drawer?.id || route().id), byId = (id) => CH.find((c) => c.id === id);
+const cur = () => proj(S.drawer?.id || here().id), byId = (id) => CH.find((c) => c.id === id);
 const openModal = (k, f = {}, focus = '') => { S.pop = null; S.modal = { k }; Object.assign(S.form, f); S.focus = focus; render(); };
-const reset = () => Object.assign(S, { logs: {}, mark: null, refs: [], chat: [], fresh: false, ask: null, cells: null, files: [], up: [], form: {}, drawer: null, modal: null, exp: {} });
+const reset = () => Object.assign(S, { logs: {}, refs: [], chat: [], fresh: false, ask: null, cells: null, files: [], up: [], form: {}, drawer: null, modal: null, exp: {}, fq: '' });
 
-const toChat = (refs, say = '') => { Object.assign(S, { chat: [], fresh: true, refs, files: [], logs: {}, ask: null, cells: null, drawer: null, pop: null, focus: 'csay' }); S.form = { csay: say }; go('#/chat'); };
-function showChange(r) { const c = byId(S.want); S.want = ''; if (!c || c.p !== r.id) return; S.mark = c.b ? { p: c.p, b: c.b } : null; focusMark(proj(r.id), r.path); S.drawer = { k: 'hist', v: 'all' }; S.exp = { ['h' + c.id]: true }; }
-function direct(p, text, msg) { S.scope = 'file'; const r = change(p, msg, '页面', () => ({ ...reply(p, route().path, text, '', []), own: true, msg })); S.mark = null; toast(r.say, r.c); if (r.go) go(r.go); }
+const refold = () => Object.keys(S.open).filter((k) => k[0] === 'w' && proj(k.slice(1).split(':')[0])).forEach((k) => delete S.open[k]);
+const hosted = () => !!S.host && !!window.opener && !window.opener.closed;
+const toHost = (v) => { window.opener.postMessage({ atlas: 'ref', ref: v }, '*'); toast('已引用到对话', '', true); };
+const toChat = (at, say = '') => { const { p, path = '', q = '', also } = at; refold(); Object.assign(S, { chat: [], fresh: true, refs: [{ p, path, q }, ...(also ? [{ p: also, path: '', q: '' }] : [])], files: [], logs: {}, ask: null, cells: null, drawer: null, pop: null, focus: 'csay', fq: '' }); S.form = { csay: say }; go('#/chat'); };
+function direct(p, text, msg) { S.scope = 'file'; const r = change(p, msg, '页面', () => ({ ...reply(p, route().path, text, '', []), own: true, msg })); toast(r.say, r.c); if (r.go) go(r.go); }
 const isAsk = (t) => !S.ask && !SWAP.test(t) && /[?？]$|多少|什么|怎么|是否|哪|吗$/.test(t);
 const grams = (t) => [...new Set(t.replace(/[^\u4e00-\u9fff\w]/g, '').split('').map((c, i, a) => c + (a[i + 1] || '')).filter((x) => x.length > 1))];
 function answer({ text, files }, use) {
@@ -1133,20 +1223,20 @@ function answer({ text, files }, use) {
     return { say: v.ids.map(byId).filter((c) => c.st === 'done').reverse().map((c) => change(proj(c.p), '', '对话', () => undo(proj(c.p), c)).say).join('') };
   }
   if (isAsk(text)) {
-    const g = grams(text), at = use.length ? use.flatMap((v) => (v.path ? [[proj(v.p), v.path]] : names(proj(v.p)).map((k) => [proj(v.p), k]))) : visible().flatMap((p) => names(p).map((k) => [p, k]));
+    const g = grams(text), at = use.length ? use.flatMap((v) => (v.path && !isDir(proj(v.p), v.path) ? [[proj(v.p), v.path]] : (v.path ? inside(proj(v.p), v.path) : names(proj(v.p))).map((k) => [proj(v.p), k]))) : visible().flatMap((p) => names(p).map((k) => [p, k]));
     const a = at.flatMap(([p, k]) => content(p.pages[k] || {}).split('\n').filter((l) => l.trim() && !/^#/.test(l)).map((l) => [g.filter((x) => l.includes(x)).length, p, k, l])).sort((x, y) => y[0] - x[0])[0];
-    return a && a[0] > 1 ? { say: plain(a[3]), from: [a[1].id, a[2]] } : { say: use.length ? '引用的内容中没有找到答案。' : 'Wiki 中没有找到相关内容。' };
+    return a && a[0] > 1 ? { say: plain(a[3]), from: [a[1].id, a[2], a[3]] } : { say: use.length ? '引用的内容中没有找到答案。' : 'Wiki 中没有找到相关内容。' };
   }
   if (S.scene === 'down') return { say: 'Git 服务连接失败，未作修改，请稍后重试。' };
   const nf = text.match(/^新建(?:文件)?[：:]\s*([^，,：:\n]+)[，,：:]?\s*([\s\S]*)$/), ask = S.ask; S.ask = null;
   if ((nf || ask) && use[0]) {
-    const p = proj(ask ? ask.p : use[0].p), name = ask ? ask.name : nf[1].trim().replace(/\.md$/, ''), body = ask ? text : nf[2].trim(); if (p.pages[name]) return { say: `已有同名文件「${name}」。` }; if (!canWrite(p)) return { say: `没有「${p.name}」的修改权限，未作修改。` };
+    const p = proj(ask ? ask.p : use[0].p), at0 = !ask && isDir(p, use[0].path) ? use[0].path + '/' : '', name = ask ? ask.name : at0 + nf[1].trim().replace(/\.md$/, ''), body = ask ? text : nf[2].trim(); if (p.pages[name]) return { say: `已有同名文件「${name}」。` }; if (!canWrite(p)) return { say: `没有「${p.name}」的修改权限，未作修改。` };
     if (!body) { S.ask = { p: p.id, name }; return { say: '请提供内容要点，或添加资料。' }; }
-    const r = change(p, `新建：${name}`, '对话', () => { put(p, name, { t: `# ${name.replace(/\.\w+$/, '')}\n\n${body.split(/[\n；;]/).filter(Boolean).map((l) => `- ${l.trim()}`).join('\n')}` }); return {}; }); return { say: `已新建「${name}」。`, ids: [r.c] };
+    const r = change(p, `新建：${name}`, '对话', () => { put(p, name, { t: `# ${base(name).replace(/\.\w+$/, '')}\n\n${body.split(/[\n；;]/).filter(Boolean).map((l) => `- ${l.trim()}`).join('\n')}` }); return {}; }); return { say: `已新建「${base(name)}」。`, ids: [r.c] };
   }
   const m = text.match(SWAP);
   if (!use.length) {
-    if (!m) return { say: '没有找到对应的文件，请引用 Wiki 中的项目或文件。' };
+    if (!m) return { say: '没有找到对应的文件，请在 Wiki 目录中引用项目或文件。', opts: [{ k: 'wiki', t: '打开 Wiki 目录' }] };
     const all = visible().filter((p) => names(p).some((k) => has(p, k, m[1]))), no = all.filter((p) => !canWrite(p)), yes = all.filter(canWrite), ids = yes.map((p) => change(p, short(text), '对话', () => names(p).forEach((k) => edit(p, k, (t) => swapIn(t, m[1], m[2], '')))).c);
     const n = ids.reduce((s, i) => s + pathsOf(byId(i)).length, 0);
     return { ids, say: !all.length ? `没有文件包含「${m[1]}」，未作修改。` : `${yes.length ? `已将 ${n} 个文件中的「${m[1]}」改为「${m[2]}」。` : '未作修改。'}${no.length ? `以下项目包含相同内容，但没有修改权限：${no.map((p) => p.name).join('、')}。` : ''}` };
@@ -1156,6 +1246,7 @@ function answer({ text, files }, use) {
     const pre = ps.length > 1 ? `${p.name}：` : ''; if (!canWrite(p)) { out.say += `没有「${p.name}」的修改权限，未作修改。`; continue; }
     const says = [], r = change(p, short(text), '对话', () => {
       let z = {}; for (const v of use.filter((x) => x.p === p.id)) {
+        if (isDir(p, v.path)) { const w = text.match(SWAP), ks = w ? inside(p, v.path).filter((k) => has(p, k, w[1])) : []; ks.forEach((k) => edit(p, k, (t) => swapIn(t, w[1], w[2], ''))); says.push(ks.length ? `已将「${base(v.path)}」文件夹中 ${ks.length} 个文件的「${w[1]}」改为「${w[2]}」。` : w ? `「${base(v.path)}」文件夹中没有文件包含「${w[1]}」，未作修改。` : '请说明要改成什么。'); continue; }
         if (v.path && !p.pages[v.path]) { says.push(`「${base(v.path)}」已不存在。`); continue; } S.scope = v.path ? 'file' : 'all'; const a = reply(p, v.path || '首页', text, v.q, files); says.push(a.say);
         out.opts.push(...(a.opts || []).filter((o) => o.k !== 'ver').map((o) => ({ ...o, p: p.id, path: v.path }))); z = { ...z, src: a.src || z.src }; if (files.length) break;
       } return z;
@@ -1177,7 +1268,7 @@ async function load(f) {
 const addUp = async (fs) => { const a = await Promise.all(fs.map(async (f) => ({ name: f.name, g: await load(f) }))); S.up = [...S.up.filter((x) => !a.some((y) => y.name === x.name)), ...a]; render(); };
 const ACT = {
   none: () => {}, toast: (d) => { S.pop = null; toast(d.m); }, notes: () => { S.notes = !S.notes; render(); }, side: () => { S.side = !S.side; render(); }, pg: (d) => { S.page = +d.v; render(); },
-  pop: (d) => { S.pop = S.pop === d.k ? null : d.k; render(); }, close: () => { if (S.pop) { if (S.pop === 'ref') S.focus = 'csay'; S.pop = null; S.at = -1; } else if (S.modal) S.modal = null; else S.drawer = null; S.side = false; render(); },
+  pop: (d) => { S.pop = S.pop === d.k ? null : d.k; render(); }, close: () => { if (S.pop) { S.pop = null; } else if (S.modal) S.modal = null; else S.drawer = null; S.side = false; render(); },
   set: (d) => {
     S[d.k] = d.v; S.page = 1;
     if (d.k === 'many') { const o = PROJ.find((p) => p.id === 'orders'); if (d.v === 'yes') Object.assign(o.pages, OLD); else Object.keys(OLD).forEach((k) => delete o.pages[k]); }
@@ -1186,14 +1277,14 @@ const ACT = {
   },
   fold: (d) => { S.open[d.k] = d.o !== 'true'; render(); }, jump: (d) => document.getElementById('h-' + d.i)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), exp: (d) => { S.exp[d.id] = d.o ? d.o !== 'true' : !S.exp[d.id]; render(); },
   /* 修改记录 */
-  hist: () => { S.pop = null; S.drawer = { k: 'hist', v: 'file' }; render(); }, hseg: (d) => { S.drawer.v = d.v; render(); }, undo: (d) => { const c = byId(d.id), p = proj(c.p), r = change(p, '', '页面', () => undo(p, c)); toast(r.done ? (r.msg.startsWith('恢复：') ? '已恢复' : '已撤销') : r.say); if (route().id && !p.pages[route().path]) go(`#/p/${p.id}`); },
+  hist: () => { S.pop = null; S.drawer = { k: 'hist', v: 'file' }; render(); }, hseg: (d) => { S.drawer.v = d.v; render(); }, undo: (d) => { const c = byId(d.id), p = proj(c.p), r = change(p, '', '页面', () => undo(p, c)); toast(r.done ? (r.msg.startsWith('恢复：') ? '已恢复' : '已撤销') : r.say); if (route().id && !route().c && !p.pages[route().path]) go(`#/p/${p.id}`); },
   /* 文件操作 */
   sheet: (d) => { S.sheet = +d.v; S.cells = null; render(); }, slide: (d) => { S.slide = +d.v; render(); }, down: () => { S.pop = null; toast('原型不提供文件下载'); },
   copy: () => { S.pop = null; copy(location.href); }, copyt: (d) => copy(d.t), local: () => openModal('local'), raw: () => openModal('raw'), mv: () => openModal('mv', { mt: stem(route().path) }, 'mt'),
   upload: () => { S.up = []; openModal('up', { nn: '', nd: undefined }); }, choose: () => pick('', true, addUp), unup: (d) => { S.up.splice(d.i, 1); render(); },
   doup: () => {
     const p = cur(), a = S.up; if (S.form.nd === '+' && !(S.form.nn || '').trim()) return toast('请填写目录名称'); const ks = a.map((x) => target(p, x.name));
-    change(p, a.length > 1 ? `上传 ${a.length} 个文件` : `上传：${a[0].name}`, '页面', () => { a.forEach((x, i) => put(p, ks[i], x.g)); return { own: true }; }); S.mark = null; S.modal = null; S.up = []; S.form = {}; toast(`已上传 ${a.length} 个文件`); go(url(p, ks[0]));
+    change(p, a.length > 1 ? `上传 ${a.length} 个文件` : `上传：${a[0].name}`, '页面', () => { a.forEach((x, i) => put(p, ks[i], x.g)); return { own: true }; }); S.modal = null; S.up = []; S.form = {}; toast(`已上传 ${a.length} 个文件`); go(url(p, ks[0]));
   },
   ver: () => { S.pop = null; render(); const p = cur(), k = route().path, e = ext(k); pick(e === 'md' ? '.md' : `.${e}`, false, async ([f]) => { if (!f) return; if (ext(f.name) !== e) return toast(`请选择 ${type(k)[0]} 文件`); const g = await load(f); change(p, `上传新版本：${base(k)}`, '页面', () => { put(p, k, g); return { own: true }; }); S.cells = null; toast('已更新为新版本'); }); },
   del: () => { S.pop = null; direct(cur(), '删除本文件', `删除：${base(route().path)}`); },
@@ -1206,39 +1297,38 @@ const ACT = {
   arch: () => { S.modal = { k: 'arch' }; render(); }, doarch: () => { cur().arch = true; S.modal = S.drawer = null; toast('项目已归档'); }, unarch: () => { cur().arch = false; S.drawer = null; S.seg = 'all'; toast('已取消归档'); },
   addm: () => { const p = cur(), k = document.getElementById('am').value; p.mem[k] = document.getElementById('ar').value; sync(p, k); toast('成员已添加'); }, rmm: (d) => { const p = cur(); delete p.mem[d.k]; delete p.sync?.[d.k]; toast('成员已移除'); }, rmloose: (d) => { cur().loose.splice(d.i, 1); toast('账号已从仓库移除'); }, resync: (d) => { sync(cur(), d.k); render(); },
   /* 对话 */
-  tochat: () => toChat([{ p: cur().id, path: route().path, q: '' }]), newchat: () => toChat([{ p: cur().id, path: '', q: '' }], '新建文件：'),
-  fresh: () => { Object.assign(S, { chat: [], fresh: true, refs: [], files: [], logs: {}, ask: null, focus: 'csay' }); render(); },
-  toref: () => { Object.assign(S, { pop: 'ref', rp: '', rq: '', focus: 'rq' }); render(); }, rproj: (d) => { Object.assign(S, { rp: d.id, rq: '', focus: 'rq' }); render(); },
-  ref: (d) => {
-    if (S.refs.length >= 10) return toast('最多引用 10 项'); if (S.at >= 0) { const t = S.form.csay || ''; S.form.csay = t.slice(0, S.at) + t.slice(S.at + 1); }
-    if (!S.refs.some((v) => v.p === d.p && v.path === d.f && !v.q)) S.refs.push({ p: d.p, path: d.f, q: '' }); Object.assign(S, { pop: null, at: -1, focus: 'csay' }); render();
-  },
+  tochat: () => (hosted() ? toHost : toChat)({ p: cur().id, path: route().path, q: '' }), back: () => window.close(), newchat: () => toChat({ p: cur().id }, '新建文件：'),
+  fresh: () => { refold(); Object.assign(S, { chat: [], fresh: true, refs: [], files: [], logs: {}, ask: null, focus: 'csay', fq: '', pop: null }); S.form.csay = ''; render(); }, demo: (d) => DEMO[d.k](),
+  /* 对话里的 Wiki 项目 */
+  wiki: () => { S.fq = ''; S.pop = null; S.drawer = { k: 'wiki', top: [...used()] }; render(); }, cited: () => { S.drawer = null; S.focus = 'csay'; render(); },
+  open: (d, el) => { const w = window.open(el.getAttribute('href')); if (w) peers.add(w); else go(el.getAttribute('href')); },
+  cite: (d) => { const same = (v) => v.p === d.p && !v.q, i = S.refs.findIndex((v) => same(v) && v.path === d.f), rest = S.refs.filter((v) => !(same(v) && covers(d.f, v.path))); if (i >= 0) S.refs.splice(i, 1); else if (rest.length >= 10) return toast('最多引用 10 项'); else S.refs = [...rest, { p: d.p, path: d.f, q: '' }]; render(); },
+  redo: (d) => { const u = CH.find((x) => x.of === d.id && x.st === 'done'); if (u) ACT.undo({ id: u.id }); },
   unref: (d) => { S.refs.splice(d.i, 1); S.focus = 'csay'; render(); }, file: (d) => { S.pop = null; if (!S.files.includes(d.f)) S.files.push(d.f); S.focus = 'csay'; render(); }, unfile: (d) => { S.files.splice(d.i, 1); render(); },
   ctip: (d) => { S.form.csay = d.t; ACT.csend(); },
   csend: () => {
     const text = (S.form.csay || '').trim() || (S.files.length ? '按资料更新文件' : ''); if (S.job) return; if (!text) { S.focus = 'csay'; return toast('请输入消息'); }
-    const x = { text, refs: S.refs, files: S.files }, use = x.refs.length ? x.refs : [...S.chat].reverse().find((v) => v.refs.length)?.refs || [];
+    const x = { text, refs: S.refs, files: S.files }, use = scope();
     S.chat.push(x); Object.assign(S, { refs: [], files: [], focus: 'csay', end: true }); S.form.csay = '';
     const names = /^撤销/.test(text) ? ['恢复内容', '保存并推送'] : isAsk(text) ? [...(use.length ? [] : ['查找 Wiki']), '读取文件'] : [...(x.files.length ? ['读取资料'] : []), ...(use.length ? [] : ['查找 Wiki']), '拉取项目', '修改文件', '保存并推送'];
     work({ names }, () => { Object.assign(x, answer(x, use)); S.end = true; });
   },
   stop: () => { if (!S.job) return; clearInterval(work.t); S.job = null; S.chat.at(-1).say = '已停止，未作修改。'; S.end = true; render(); },
   opt: (d) => {
-    const x = S.chat[d.i], o = x.opts[d.j]; if (o.k === 'file') { S.pop = 'plus'; return render(); } if (S.job) return; x.used = true; const p = proj(o.p), y = { text: o.t, refs: [], files: [] }; S.chat.push(y); S.end = true;
-    work({ names: ['修改文件', '保存并推送'] }, () => { const r = change(p, short(o.v || o.t), '对话', () => OPT[o.k](p, o)); Object.assign(y, { say: r.say, ids: r.c ? [r.c] : [] }); if (r.go) y.refs = []; S.end = true; });
+    const x = S.chat[d.i], o = x.opts[d.j]; if (o.k === 'file') { S.pop = 'plus'; return render(); } if (o.k === 'wiki') return ACT.wiki(); if (S.job) return; x.used = true; const p = proj(o.p), y = { text: o.t, refs: [], files: [] }; S.chat.push(y); S.end = true;
+    work({ names: ['修改文件', '保存并推送'] }, () => { const r = change(p, short(o.v || o.t), '对话', () => OPT[o.k](p, o)); Object.assign(y, { say: r.say, ids: r.c ? [r.c] : [] }); S.end = true; });
   },
-  see: (d) => { const c = byId(d.id), p = proj(c.p), h = url(p, pathsOf(c).find((k) => p.pages[k]) || '首页'); S.want = d.id; if (location.hash === h) { showChange(route()); render(); } else go(h); },
 };
 
 const sync = (p, k) => { p.sync = { ...p.sync, [k]: 'wait' }; setTimeout(() => { delete p.sync[k]; if (S.drawer?.k === 'settings') render(); }, 900); };
 
 /* ---------- 事件 ---------- */
-document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el) { if (!el.disabled) ACT[el.dataset.act](el.dataset); } else if (S.pop && !e.target.closest('.pop')) { S.pop = null; render(); } });
+document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el) { if (!el.disabled) { if (el.target === '_blank') e.preventDefault(); ACT[el.dataset.act](el.dataset, el); } } else if (S.pop && !e.target.closest('.pop')) { S.pop = null; render(); } });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (S.drawer || S.modal || S.pop || S.side) ACT.close(); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && ['csay', 'mt', 'rq'].includes(e.target.id)) { e.preventDefault(); if (e.target.id === 'rq') document.querySelector('#rb .mi')?.click(); else ACT[{ csay: 'csend', mt: 'domv' }[e.target.id]](); } else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[tabindex][data-act]')) { e.preventDefault(); e.target.click(); }
+  if (e.key === 'Escape') { if (S.drawer || S.modal || S.pop || S.side) ACT.close(); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && ['csay', 'mt'].includes(e.target.id)) { e.preventDefault(); ACT[{ csay: 'csend', mt: 'domv' }[e.target.id]](); } else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[tabindex][data-act]')) { e.preventDefault(); e.target.click(); }
 });
-const LIVE = ['q', 'sq', 'rq'];
-document.addEventListener('input', (e) => { const { id, value } = e.target; if (LIVE.includes(id)) { S[id] = value; S.page = 1; if (!e.isComposing) render(); } else if (id) S.form[id.replace(/^f-/, '')] = value; if (id === 'csay' && e.data === '@' && /(^|[\s\u4e00-\u9fff，。、：])@$/.test(value.slice(0, e.target.selectionStart))) { S.at = e.target.selectionStart - 1; ACT.toref(); } });
+const LIVE = ['q', 'sq', 'fq'];
+document.addEventListener('input', (e) => { const { id, value } = e.target; if (LIVE.includes(id)) { S[id] = value; S.page = 1; if (!e.isComposing) render(); } else if (id) S.form[id.replace(/^f-/, '')] = value; });
 document.addEventListener('compositionend', (e) => { if (LIVE.includes(e.target.id)) { S[e.target.id] = e.target.value; render(); } });
 document.addEventListener('change', (e) => { const k = e.target.dataset?.role; if (k) { cur().mem[k] = e.target.value; sync(cur(), k); toast('角色已更新'); } const m = e.target.dataset?.form; if (m) { S.form[m] = e.target.value; render(); } const v = e.target.dataset?.set; if (v) { S[v] = e.target.value; render(); } if (e.target.id === 'nd') { S.form.nd = e.target.value; if (e.target.value === '+') S.focus = 'nn'; render(); } });
 for (const k of ['dragover', 'drop']) document.addEventListener(k, (e) => { if (!e.target.closest?.('.dropz')) return; e.preventDefault(); if (k === 'drop') addUp([...e.dataTransfer.files]); });
@@ -1249,7 +1339,7 @@ function floatCells(p, path) {
   const s = sheets(p.pages[path].t), n = s[Math.min(S.sheet, s.length - 1)], v = n.rows[S.cells.r1]?.[S.cells.c1]; float({ left: x.left, width: y.right - x.left, top: x.top, bottom: y.bottom }, `${n.name ? `${n.name} ` : ''}${addr(S.cells)}${a.length === 1 && v ? `：${v}` : ''}`);
 }
 document.addEventListener('selectionchange', () => { clearTimeout(sel.t); sel.t = setTimeout(() => {
-  const s = getSelection(), t = s.toString().trim(), art = document.querySelector('#art, .desk'), r = route(); if (S.cells) return;
+  const s = getSelection(), art = document.querySelector('#art, .desk, .dv .diff'), r = here(); let t = s.toString().trim(); if (S.cells) return; if (s.rangeCount) { const f = s.getRangeAt(0).cloneContents(), d = [...f.querySelectorAll('del')]; if (d.length) { d.forEach((x) => x.remove()); t = f.textContent.trim(); } }
   if (!art || !r.id || t.length < 2 || !s.rangeCount || !art.contains(s.getRangeAt(0).commonAncestorContainer) || cur().arch) { sel.style.display = 'none'; return; }
   float(s.getRangeAt(0).getBoundingClientRect(), t);
 }, 120); });
@@ -1261,11 +1351,29 @@ document.addEventListener('mouseover', (e) => { const c = from && cellAt(e); if 
 document.addEventListener('mouseup', () => { if (from) { from = null; render(); } });
 const paint = () => document.querySelectorAll('#cells td').forEach((t) => { const c = S.cells, r = +t.dataset.r, k = +t.dataset.c; t.classList.toggle('pick', r >= c.r1 && r <= c.r2 && k >= c.c1 && k <= c.c2); });
 sel.addEventListener('mousedown', (e) => e.preventDefault());
-sel.addEventListener('click', () => { const v = { p: cur().id, path: route().path, q: sel.q }; getSelection().removeAllRanges(); toChat([v]); });
+sel.addEventListener('click', () => { const h = here(); getSelection().removeAllRanges(); S.cells = null; (hosted() ? toHost : toChat)({ p: h.id, path: h.path, q: sel.q }); });
 addEventListener('scroll', (e) => { if (S.cells && e.target.closest?.('.main, #cells')) sel.style.display = 'none'; }, true);
-let was = route();
-addEventListener('hashchange', () => { const r = route(); if (S.job) finish(); if (r.id !== was.id) { S.sq = ''; S.form = { csay: S.form.csay }; } if (r.id !== was.id || r.path !== was.path || r.p !== was.p) { if (S.mark && !(S.mark.p === r.id && S.mark.b[r.path]?.t !== proj(r.id)?.pages[r.path]?.t)) S.mark = null; Object.assign(S, { sheet: 0, slide: 0 }); if (r.id && proj(r.id)) focusMark(proj(r.id), r.path); Object.assign(S, { cells: null, up: [], drawer: null, modal: null, pop: null, side: false }); if (r.p !== was.p) S.page = 1; } if (S.want && r.id) showChange(r); was = r; render(); });
-render();
+let was = here();
+addEventListener('hashchange', () => {
+  const r = here(), file = r.id !== was.id || r.path !== was.path || r.c !== was.c || r.q !== was.q; if (S.job) finish(); if (r.id !== was.id) { S.sq = ''; S.form = { csay: S.form.csay }; }
+  if (file || r.p !== was.p) {
+    if (file) Object.assign(S, { sheet: 0, slide: 0 }); land();
+    Object.assign(S, { cells: null, up: [], drawer: null, modal: null, pop: null, side: false }); if (r.p !== was.p) S.page = 1;
+  } render();
+});
+{ const c = byId(OLDC), p = proj(c.p); c.a = { ...p.pages }; c.b = trial(p, reverse(c)); moved = {}; }
+const peers = new Set();
+const snap = () => ({ atlas: 'wiki', proj: PROJ, ch: CH, seq, role: S.role, many: S.many, scene: S.scene, host: route().p === 'chat' });
+function tell(skip) { for (const w of peers) { if (w.closed) peers.delete(w); else if (w !== skip) w.postMessage(snap(), '*'); } }
+let ready = !window.opener;
+const begin = () => { ready = true; land(); render(); };
+addEventListener('message', (e) => {
+  if (e.data === 'wiki:hi') { peers.add(e.source); e.source.postMessage(snap(), '*'); return; }
+  if (e.data?.atlas === 'ref') { const v = e.data.ref, i = S.refs.findIndex((x) => x.p === v.p && x.path === v.path && x.q === v.q); if (i < 0) S.refs = [...S.refs.filter((x) => !(v.q && !x.q && x.p === v.p && x.path === v.path)), v].slice(0, 10); S.drawer = null; S.focus = 'csay'; return route().p === 'chat' ? render() : go('#/chat'); }
+  if (e.data?.atlas !== 'wiki') return;
+  const d = e.data; PROJ.splice(0, PROJ.length, ...d.proj); CH.splice(0, CH.length, ...d.ch); seq = d.seq; Object.assign(S, { role: d.role, many: d.many, scene: d.scene }); if (e.source === window.opener) S.host = d.host; tell(e.source); if (ready) render(); else begin();
+});
+if (ready) begin(); else { peers.add(window.opener); window.opener.postMessage('wiki:hi', '*'); setTimeout(() => { if (!ready) begin(); }, 400); }
 </script>
 </body>
 </html>

@@ -154,7 +154,7 @@
   <p class="cap">图 3　改了一个文件，只有这一个的内容编号变了</p>
 
   <h2>原理 4　改完由 Git 把最后一关</h2>
-  <p>智能体打开文件到保存，中间可能隔了几十秒，也可能因为等用户回答隔了一天，别人可能已经改过。保存脚本先接上别人的改动再推送；Git 只接受接在最新提交后面的推送，不是最新的就拒绝，脚本从头再来。所以不会用旧内容盖掉别人刚改的。</p>
+  <p>智能体打开文件到保存，中间可能隔了几十秒，也可能因为等用户回答隔了一天，别人可能已经改过。保存脚本先接上别人的改动再推送；Git 只接受接在最新提交后面的推送，不是最新的就拒绝，脚本从头再来。所以不会用旧内容盖掉别人刚改的。在网页上改的先排队，一个项目一次保存一个，轮到时按最新的内容重新算；最后同样由 Git 把关。</p>
   <p>推送用谁的令牌，沿用所有智能体的通用规则：个人助手类型用使用者本人的，数字员工类型用数字员工自己的。令牌在创建用户时就由代码仓库服务分配好，Wiki 不参与。令牌也不进沙箱：脚本照常发请求，沙箱的出口在路上把令牌加进去，而且只对拉取、推送的地址加，不能拿它去删仓库、改成员。只开放 SSH 的仓库做不到这一点，密钥要放进沙箱，所以能用令牌的都用令牌。</p>
   <svg viewBox="0 0 1100 300" width="1100" role="img" aria-label="图 4　上面一条由脚本处理，不用模型参与；下面一条把别人的最新内容交给智能体重新改">
 <rect class="node" x="20" y="112" width="150" height="62" rx="8"/><text class="t-name" x="95.0" y="138" text-anchor="middle">保存</text><text class="t-sub" x="95.0" y="158">只收该收的改动</text>
@@ -210,6 +210,7 @@
       <tr><td>预览的办法做成扩展点，转换组件单独运行</td><td>加一种类型只加一个类。上传的文件最容易拿来攻击，所以不给转换组件网络和凭据。</td><td><a href="code-preview.html" target="_blank" rel="noopener">预览</a></td></tr>
       <tr><td>智能体用 Git 改文件，不用工具写回</td><td>用工具写，整篇内容要经过模型抄一遍，长文档会漏字，Word、Excel 抄不了（原理 4）。</td><td><a href="code-skill.html" target="_blank" rel="noopener">Wiki 技能</a></td></tr>
       <tr><td>撤销是再提交一次；页面和技能共用同一套规则</td><td>历史不删除，才查得到谁做过什么；两边各写一遍，结果早晚不一样。</td><td><a href="code-changes.html" target="_blank" rel="noopener">修改与记录</a></td></tr>
+      <tr><td>对话里改了什么，从提交记录里取，不听智能体的</td><td>模型可能忘了说、说错。提交说明末尾写着是哪段对话，和文件在同一次提交里，不会对不上。</td><td><a href="code-conversations.html" target="_blank" rel="noopener">对话的改动</a></td></tr>
       <tr><td>搜索先划定范围再查，用自己的数据库</td><td>先查后滤会泄露看不到的项目里有什么；18 万个文件以内，数据库的全文检索够用。</td><td><a href="code-search.html" target="_blank" rel="noopener">搜索</a></td></tr>
     </tbody>
   </table>
@@ -221,7 +222,7 @@
     <tbody>
       <tr><td>代码仓库服务</td><td>建仓库、读目录和文件、比较两次提交、提交一组改动、存取大文件；接收推送通知再转给登记过的系统；按名单设成员；创建用户时建 Git 账号并分配访问令牌、加密保管，按身份交给 Agent 平台；停用用户时一起失效。</td><td><a href="dynamic/dynamic-create-project.html" target="_blank" rel="noopener">新建项目</a>、<a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">加成员</a>、<a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">开通 Git 账号</a></td></tr>
       <tr><td>用户中心</td><td>登记数据权限「Wiki 项目」和操作码「新建 Wiki 项目」；一次查多个项目各有哪些人；新建、停用用户时调用代码仓库服务，失败自动重试。</td><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a>、<a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">开通 Git 账号</a></td></tr>
-      <tr><td>Agent 平台</td><td>输入框的「引用」和消息里的引用；按智能体的身份向代码仓库服务取令牌（按身份下发凭据已经有）；沙箱出口只对指定的地址加令牌。</td><td><a href="dynamic/dynamic-chat-edit.html" target="_blank" rel="noopener">在对话中修改</a></td></tr>
+      <tr><td>Agent 平台</td><td>对话页的 Wiki 目录、消息里的引用、回复下面的改动；每次调用工具带上是哪段对话；按智能体的身份向代码仓库服务取令牌（按身份下发凭据已经有）；沙箱出口只对指定的地址加令牌。</td><td><a href="dynamic/dynamic-chat-edit.html" target="_blank" rel="noopener">在对话中修改</a></td></tr>
       <tr><td>沙箱镜像、文档转换</td><td>镜像预装 Git LFS、读写 Office 的程序；部署开源组件 Gotenberg。</td><td><a href="dynamic/dynamic-read-file.html" target="_blank" rel="noopener">打开 Word 文件</a></td></tr>
       <tr><td>知识库</td><td>把提取文字的部分抽成公共库，两边共用。</td><td><a href="code-content.html" target="_blank" rel="noopener">内容</a></td></tr>
     </tbody>
@@ -235,7 +236,7 @@
     <tbody>
       <tr><td><a href="system-context.html" target="_blank" rel="noopener">Wiki · 系统上下文</a></td><td>谁在用：员工、项目 Owner；和 Agent 平台、MCP 网关、用户中心、代码仓库、Git 服务、文档转换、运营中心怎么配合。</td></tr>
       <tr><td><a href="container.html" target="_blank" rel="noopener">Wiki · 容器</a></td><td>Wiki 前端、Wiki 服务、Wiki 技能三个要写的东西；库、内容缓存各放什么，Redis 用来做什么。</td></tr>
-      <tr><td><a href="component-server.html" target="_blank" rel="noopener">Wiki 服务 · 组件</a></td><td>三个接口和八个领域；智能体的工具、页面、推送通知分别从哪里进来。</td></tr>
+      <tr><td><a href="component-server.html" target="_blank" rel="noopener">Wiki 服务 · 组件</a></td><td>三个接口和九个领域；智能体的工具、页面、推送通知分别从哪里进来。</td></tr>
     </tbody>
   </table>
 
@@ -245,7 +246,7 @@
     <tbody>
       <tr><td><a href="dynamic/dynamic-create-project.html" target="_blank" rel="noopener">新建项目</a></td><td>原理 5：四步，每一步先记下；断了接着做，不会建出两个仓库。</td></tr>
       <tr><td><a href="dynamic/dynamic-read-file.html" target="_blank" rel="noopener">打开一个 Word 文件</a></td><td>原理 3：现查提交号，按内容编号找；没有转好的才转，同时最多 2 个。</td></tr>
-      <tr><td><a href="dynamic/dynamic-chat-edit.html" target="_blank" rel="noopener">在对话中修改</a></td><td>原理 1、4：按身份取令牌、准备修改、打开、改、保存、更新搜索。令牌不进沙箱。</td></tr>
+      <tr><td><a href="dynamic/dynamic-chat-edit.html" target="_blank" rel="noopener">在对话中修改</a></td><td>原理 1、4：按身份取令牌、准备修改、打开、改、保存、更新搜索、在回复下面显示改动。令牌不进沙箱。</td></tr>
       <tr><td><a href="dynamic/dynamic-save.html" target="_blank" rel="noopener">保存时别人也改了</a></td><td>原理 4：同一行改过就重新改；推送时又被抢先，由 Git 拒绝后再来一遍。</td></tr>
       <tr><td><a href="dynamic/dynamic-grant.html" target="_blank" rel="noopener">加成员并同步到 Git</a></td><td>原理 2：先写用户中心，再同步；一个人失败怎么重试，被人改过怎么改回来。</td></tr>
       <tr><td><a href="dynamic/dynamic-git-account.html" target="_blank" rel="noopener">新建用户时开通 Git 账号和令牌</a></td><td>用户中心建好用户，马上调代码仓库建 Gitea 账号并分配令牌；停用时一起失效。开不开账号看企业能不能用代码仓库，Wiki 不参与。</td></tr>
@@ -258,13 +259,14 @@
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>八个领域、依赖方向，五张表里哪张丢不起。先看这一张。</td></tr>
+      <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>九个领域、依赖方向，七张表里哪张丢不起。先看这一张。</td></tr>
       <tr><td><a href="code-access.html" target="_blank" rel="noopener">身份与权限</a></td><td>原理 2：能不能看、能不能改、能看到哪些项目；查看用 30 秒前的级别，修改当场问。不建表。</td></tr>
       <tr><td><a href="code-projects.html" target="_blank" rel="noopener">项目</a></td><td>原理 5：分步新建、接入检查、推送规则；表 wk_project。</td></tr>
       <tr><td><a href="code-members.html" target="_blank" rel="noopener">成员同步</a></td><td>原理 2：名单怎么比、怎么推、怎么核对；表 wk_role_sync、wk_synced_member。</td></tr>
       <tr><td><a href="code-content.html" target="_blank" rel="noopener">内容</a></td><td>原理 3：提交号、目录、文件、文字怎么存；不建表。</td></tr>
       <tr><td><a href="code-preview.html" target="_blank" rel="noopener">预览</a></td><td>每种文件怎么看，转换名额和上限；不建表。</td></tr>
       <tr><td><a href="code-changes.html" target="_blank" rel="noopener">修改与记录</a></td><td>上传、重命名、删除、历史、对比、撤销；不建表。</td></tr>
+      <tr><td><a href="code-conversations.html" target="_blank" rel="noopener">对话的改动</a></td><td>一段对话改了哪些文件、撤销了没有，怎么从提交记录里取；表 wk_conversation_project、wk_conversation_change。</td></tr>
       <tr><td><a href="code-search.html" target="_blank" rel="noopener">搜索</a></td><td>原理 5：切词、范围、更新到哪次提交；表 wk_index、wk_document。</td></tr>
       <tr><td><a href="code-repo.html" target="_blank" rel="noopener">代码仓库客户端</a></td><td>Wiki 对仓库的全部要求，由代码仓库服务实现；不建表。</td></tr>
       <tr><td><a href="code-skill.html" target="_blank" rel="noopener">Wiki 技能</a></td><td>原理 4：沙箱里的三个脚本，怎么只收该收的改动、怎么合并。</td></tr>
@@ -276,7 +278,7 @@
     <thead><tr><th style="width: 28%">页面</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="../../agent-platform/doc/design/wiki-design.html" target="_blank" rel="noopener">Wiki 方案设计</a></td><td>目标、不做什么、每条功能规则、安全、分期。</td></tr>
-      <tr><td><a href="../../agent-platform/doc/prototype/wiki.html" target="_blank" rel="noopener">Wiki 原型</a></td><td>项目列表、阅读、设置、修改记录，以及智能平台输入框里的引用。</td></tr>
+      <tr><td><a href="../../agent-platform/doc/prototype/wiki.html" target="_blank" rel="noopener">Wiki 原型</a></td><td>项目列表、阅读、设置、修改记录，以及智能平台对话页里的目录、引用和改动。</td></tr>
     </tbody>
   </table>
 </main>

@@ -5,17 +5,19 @@
   goal: 从 Wiki 页面到对话，改完、推送、能查看改动，整条链路是通的
   who: 甲编辑
   given: 用本人权限的智能体，已启用「Wiki」技能
-  model: 依次读取「Wiki」技能，调用 wiki_prepare_edit，运行 open.py，把「5 万行」改成「10 万行」，运行 save.py，最后回答改了什么并附「查看改动」的链接
+  model: 依次读取「Wiki」技能，调用 wiki_prepare_edit，运行 open.py，把「5 万行」改成「10 万行」，运行 save.py，最后回答改了什么
   steps:
     - 在 Markdown 文件上点「在对话中修改」: 打开对话，输入框里有这个文件的引用
-    - 输入「导出上限改成 10 万行」并发送: 回答里写明改了哪个文件、从什么改成什么
-    - 点「查看改动」: 打开 Wiki，只有这一处变了
+    - 输入「导出上限改成 10 万行」并发送: 回复下面列出这个文件，写着「5 万行」改成「10 万行」，右上角有「撤销」
+    - 点这个文件: 新标签页打开 Wiki，全文里只有这一处标出改动
     - 看「修改记录」: 作者是甲编辑
   api:
+    - GET /wiki/v1/conversations/{thread_id}/changes: 200，只有 1 次修改、1 个文件
     - GET /wiki/v1/projects/{project_id}/commits/{commit}/diff: 200，只有 1 个文件
   upstream: 发给模型的消息里有引用的项目编号和文件路径；沙箱里的 Git 配置和环境变量里没有访问令牌
   data:
     - wiki.wk_document 这个文件: {行数: 1, body: 有「10 万行」，没有「5 万行」}
+    - wiki.wk_conversation_change 这段对话: {行数: 1, undone_by: 空, total: 1}
     - 沙箱: 工作目录里没有没提交的改动
 - id: CHT-P02
   title: 引用 Excel 里选中的单元格
@@ -43,7 +45,7 @@
   steps:
     - 引用一个文件，要求修改: 修改成功
     - 看「修改记录」: 作者是甲编辑，写着由甲数字员工代改
-    - 引用一个甲编辑能看、数字员工不能看的项目: 选择引用时没有列出这个项目
+    - 打开「Wiki」目录，找一个甲编辑能看、数字员工不能看的项目: 目录里没有，搜索也搜不到
   api:
     - GET /wiki/v1/search 带数字员工的编号: 200，只有两边都看得到的项目
   data:
@@ -86,6 +88,57 @@
   model: 运行 open.py，再用刚才的提交号运行 revert.py
   steps:
     - 输入「撤销刚才的修改」: 回答说明已撤销哪一次
+    - 看原来那一次修改的回复: 下面标着「已撤销」，按钮变成「恢复」
     - 回到 Wiki: 内容和修改前一样；修改记录里原来那一次标着「已撤销」
   data:
+    - wiki.wk_conversation_change 这段对话: {行数: 2, undone_by: 原来那一次是撤销它的提交号}
     - wiki.wk_document 这个文件: {行数: 1, body: 有「5 万行」}
+- id: CHT-P07
+  title: 在目录里引用，从文件页引用回来
+  p: P0
+  kind: 正向
+  goal: 不离开对话就能找到要引用的内容；在文件页选中的一段能回到同一个对话
+  who: 甲编辑
+  given: 对话里的智能体已启用「Wiki」技能；测试项目里有一个文件夹，里面有几个文件
+  model: 回答一句话
+  steps:
+    - 点页面右上角「Wiki」: 打开一棵目录树，列出能看的项目，每一行有「引用」
+    - 点一个文件夹的「引用」: 输入框上方出现这个文件夹；它下面的文件都显示「已包含」
+    - 点一个 Markdown 文件的名称: 新标签页打开 Wiki 的这个文件，按钮是「引用到对话」
+    - 选中一段文字，点「引用到对话」: 提示「已引用到对话」；点「返回对话」回到原来的标签页，输入框上方多了这一段
+    - 发送: 消息上显示两个引用，输入框上方清空
+  upstream: 发给模型的消息里有文件夹的路径，和选中的那一段原文
+  data:
+    - wiki.wk_conversation_project 这段对话: {行数: 0}
+- id: CHT-P08
+  title: 在回复下面撤销和恢复
+  p: P0
+  kind: 正向
+  goal: 不用跳到 Wiki 就能撤销；两边看到的状态一样
+  who: 甲编辑
+  given: 刚用 CHT-P01 改过一次
+  steps:
+    - 点回复下面的「撤销」: 标记变成「已撤销」，按钮变成「恢复」
+    - 点这个文件，在打开的页面上看: 上方写着这次修改的说明和「已撤销」；切到「内容」，是修改前的样子
+    - 在这个页面点「恢复」，回到对话: 标记变回「已保存」
+    - 换甲读者打开这个文件的同一个地址: 能看到改动，没有「撤销」
+  api:
+    - GET /wiki/v1/projects/{project_id}/commits/{commit}/standing: 200，恢复以后 undone_by 是空
+  data:
+    - wiki.wk_document 这个文件: {行数: 1, body: 有「10 万行」}
+- id: CHT-P09
+  title: 看表格、Word 和删除的文件改了哪里
+  p: P1
+  kind: 正向
+  goal: 每种文件都看得出改了哪里
+  who: 甲编辑
+  given: 一次修改里改了 Excel 的一个单元格、加了一行，改了 Word 的一段，删了一个 Markdown 文件
+  model: 改好以后用 save.py 保存
+  steps:
+    - 看回复下面: 三个文件都在，Excel 写着单元格的位置和前后的值，删除的写着「删除」
+    - 点 Excel: 表格里那个单元格同时显示原来的值和新的值，新加的一行是绿色
+    - 点「下一个文件」: 依次看到 Word 改动的段落、删除之前的 Markdown 内容
+  api:
+    - GET /wiki/v1/projects/{project_id}/commits/{commit}/diff: 200，3 个文件
+  data:
+    - wiki.wk_conversation_change 这段对话: {行数: 1, total: 3, undone_by: 空}

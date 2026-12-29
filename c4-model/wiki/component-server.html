@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "组件图：Wiki - Wiki 服务",
-  "description": "组件按领域拆，前面是三个接口。所有请求先经身份与权限认人、进入企业；图上只画 Wiki 接口这一条。各领域读写自己的表，图中不画数据库和 Redis。依赖只往一个方向：入口 → 项目、修改与记录、搜索、预览 → 成员同步、内容 → 代码仓库客户端、身份与权限（类级依赖见 code-domains.html）。代码按领域分包：access/、projects/、members/、content/、preview/、changes/、search/、repo/。整体设计见 design-wiki.html，方案见 wiki-design.html",
+  "description": "组件按领域拆，前面是三个接口。所有请求先经身份与权限认人、进入企业；图上只画 Wiki 接口这一条。各领域读写自己的表，图中不画数据库和 Redis。依赖只往一个方向：入口 → 对话的改动 → 项目、修改与记录、搜索、预览 → 成员同步、内容 → 代码仓库客户端、身份与权限（类级依赖见 code-domains.html）。代码按领域分包：access/、projects/、members/、content/、preview/、changes/、conversations/、search/、repo/。整体设计见 design-wiki.html，方案见 wiki-design.html",
   "system": "Wiki",
   "container": "Wiki 服务",
   "elements": [
@@ -30,7 +30,7 @@
       "kind": "system",
       "name": "Agent 平台",
       "color": "#ed8609",
-      "description": "输入框的「引用 Wiki」：搜能引用的项目和文件。",
+      "description": "对话页的 Wiki 目录：列项目和文件、搜索；回复里的改动、撤销。",
       "at": [
         -0.5,
         -1.35
@@ -97,7 +97,7 @@
       "kind": "component",
       "technology": "FastAPI Router",
       "name": "Wiki 接口",
-      "description": "/v1：项目、使用已有仓库、成员、文件、预览、修改、历史、搜索、准备修改。页面、输入框、MCP 工具用同一套，按功能分，不按谁来调分。",
+      "description": "/v1：项目、使用已有仓库、成员、文件、预览、修改、历史、搜索、准备修改、对话的改动。页面、对话页、MCP 工具用同一套，按功能分，不按谁来调分。",
       "at": [
         0.7,
         1.2
@@ -152,7 +152,7 @@
       "kind": "component",
       "technology": "Python + httpx",
       "name": "预览",
-      "description": "按文件类型决定怎么看：文字直接给、Office 转 PDF、Excel 读成表格、其他只下载；限同时转换数和时间。",
+      "description": "按文件类型决定怎么看：文字直接给、Office 转 PDF、CSV、Excel 读成表格、其他只下载；限同时转换数和时间。",
       "at": [
         3.4,
         2.5
@@ -235,13 +235,24 @@
         2.0,
         6.5
       ]
+    },
+    {
+      "id": "conv_c",
+      "kind": "component",
+      "technology": "SQLAlchemy 异步",
+      "name": "对话的改动",
+      "description": "准备修改时记下哪段对话、哪个项目；对话页来看时翻新的提交，记下改了哪些文件、撤销了没有。",
+      "at": [
+        2.05,
+        1.2
+      ]
     }
   ],
   "relationships": [
     {
       "from": "agent",
       "to": "api",
-      "description": "搜能引用的项目和文件",
+      "description": "列项目和文件；对话的改动",
       "technology": "JSON/HTTPS（经 API 网关）",
       "labelAt": 0.3
     },
@@ -298,7 +309,7 @@
     {
       "from": "api",
       "to": "search",
-      "description": "搜索、引用列表",
+      "description": "搜索",
       "labelAt": 0.62
     },
     {
@@ -415,6 +426,17 @@
       "description": "有人推送了",
       "technology": "JSON/HTTP",
       "labelAt": 0.5
+    },
+    {
+      "from": "api",
+      "to": "conv_c",
+      "description": "记下、来看"
+    },
+    {
+      "from": "conv_c",
+      "to": "changes",
+      "description": "对比、撤销了没有",
+      "labelAt": 0.6
     }
   ]
 }

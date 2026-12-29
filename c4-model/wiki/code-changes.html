@@ -33,7 +33,7 @@
   "description": "网页上的上传、重命名、删除、历史、对比和撤销；一个操作一次提交，不经过智能体；不建表。领域总览见 code-domains.html，整体设计见 design-wiki.html，方案见 wiki-design.html",
   "component": "修改与记录",
   "package": "atlas_wiki.changes",
-  "overview": "网页上的每个操作都是一次提交：先把要改的文件算出来，再一起交给仓库，要么全部生效，要么什么都没变。提交时附上操作的人看到的那一份的内容编号，仓库里已经换了就提示「文件已更新，请重试」，不覆盖别人的。\n\n上传分两步：文件先传到临时位置，全部传完再提交，中途取消不留痕迹。重命名和删除会牵连别的文件：别的 Markdown 里指向它的链接要跟着改，算作同一次提交，撤销时一起恢复。\n\n修改记录就是仓库的提交历史，Wiki 不另外记一本账。提交说明末尾有固定格式的几行，写着是哪个智能体改的、资料是什么、撤销的是哪一次，页面据此显示「通用助手 代 林晓」。\n\n撤销不删除历史，而是再提交一次，内容是把那一次的改动反过来。能不能撤销，看之后有没有人改过同样的地方：文字文件比到行，其他文件比整份。一次修改涉及几个文件，有一个不能恢复就都不动，并列出是被哪几次修改挡住的。",
+  "overview": "网页上的每个操作都是一次提交：先把要改的文件算出来，再一起交给仓库，要么全部生效，要么什么都没变。提交时附上操作的人看到的那一份的内容编号，仓库里已经换了就提示「文件已更新，请重试」，不覆盖别人的。\n\n几个人同时保存同一个项目时排队，一次做一个；轮到时取最新的目录，重新核对、重新算要改哪些文件，再提交。所以改的是不同文件就都能成功，重命名牵连到同一个首页也不会互相冲突。从本机和对话里推送的不经过这个队，提交前被它们抢先了就按最新的内容重做，最多 3 次。大文件在排队之前就存好，排队时不占数据库连接；等了 30 秒还没轮到，提示「项目正在保存其他修改，请稍后重试」。\n\n上传分两步：文件先传到临时位置，全部传完再提交，中途取消不留痕迹。重命名和删除会牵连别的文件：别的 Markdown 里指向它的链接要跟着改，算作同一次提交，撤销时一起恢复。\n\n修改记录就是仓库的提交历史，Wiki 不另外记一本账。提交说明末尾有固定格式的几行，写着是哪个智能体改的、资料是什么、撤销的是哪一次，页面据此显示「通用助手 代 林晓」。\n\n撤销不删除历史，而是再提交一次，内容是把那一次的改动反过来。能不能撤销，看之后有没有人改过同样的地方：文字文件比到行，其他文件比整份。一次修改涉及几个文件，有一个不能恢复就都不动，并列出是被哪几次修改挡住的。",
   "elements": [
     {
       "id": "entry",
@@ -57,7 +57,7 @@
       "kind": "class",
       "name": "ChangeService",
       "stereotype": "应用服务",
-      "responsibility": "唯一入口。算出要改哪些文件 → 一次提交 → 更新搜索。以平台账号提交，作者写操作的人。",
+      "responsibility": "唯一入口。核对要改的文件，算出一次提交里要写哪些内容；怎么排队、怎么提交交给 Saver。",
       "at": [
         0.0,
         0.2
@@ -81,11 +81,15 @@
         ],
         [
           "+",
-          "diff(project, commit) -> [FileDiff]"
+          "diff(project, commit) -> CommitDiff"
         ],
         [
           "+",
-          "revert(caller, project, tree, commit) -> Done"
+          "revert(caller, project, commit) -> Done"
+        ],
+        [
+          "+",
+          "standing(project, head, commit) -> Standing"
         ]
       ]
     },
@@ -119,15 +123,15 @@
       "kind": "class",
       "name": "CommitMessage",
       "stereotype": "值对象",
-      "responsibility": "提交说明的写法，写和读在同一处：第一行是要求或操作，末尾是 Edited-By、Source、Reverts。Wiki 技能用的是同一份。",
+      "responsibility": "提交说明的写法，写和读在同一处：第一行是要求或操作，末尾是 Edited-By、Source、Reverts、Conversation。Wiki 技能用的是同一份。",
       "at": [
         2.4,
-        1.2
+        1.0
       ],
       "attributes": [
         [
           "+",
-          "title · edited_by? · source? · reverts?"
+          "title · edited_by? · source? · reverts? · conversation?"
         ]
       ],
       "methods": [
@@ -159,7 +163,7 @@
         ],
         [
           "+",
-          "current(path, expected)"
+          "current(path, expected) · free(path)"
         ],
         [
           "+",
@@ -172,7 +176,7 @@
       "kind": "class",
       "name": "FileDiff",
       "stereotype": "值对象",
-      "responsibility": "一个文件改了什么。按类型有四种比法：文字按行；CSV、Excel 按单元格；Word 按段落、PPT 按页；其他只比大小。比不出内容的说明「格式有调整」。",
+      "responsibility": "一个文件改了什么。按类型有四种比法：文字按行；CSV、Excel 先把行对上，再比单元格，对不上的是新增或删除的整行；Word 按段落、PPT 按页；其他只比大小。比不出内容的说明「格式有调整」。",
       "at": [
         4.4,
         0.2
@@ -184,7 +188,7 @@
         ],
         [
           "+",
-          "added · removed · hunks · cells"
+          "added · removed · hunks · cells · rows"
         ],
         [
           "+",
@@ -255,6 +259,27 @@
       "source": "infra-platform/libs/gitdoc 的 revert.py"
     },
     {
+      "id": "sav",
+      "kind": "class",
+      "name": "Saver",
+      "stereotype": "领域服务",
+      "responsibility": "一个项目同一时间只保存一个修改。轮到时把最新的目录交给 ChangeService 重新算，再提交；被 Git 推送抢先了就重来，最多 3 次。以平台账号提交，作者写操作的人；提交以后更新搜索。",
+      "at": [
+        4.4,
+        2.9
+      ],
+      "methods": [
+        [
+          "+",
+          "latest(project) -> Tree"
+        ],
+        [
+          "+",
+          "save(caller, project, plan) -> Done"
+        ]
+      ]
+    },
+    {
       "id": "con",
       "kind": "class",
       "name": "ContentService",
@@ -278,7 +303,7 @@
       "external": true,
       "source": "代码仓库客户端领域",
       "at": [
-        1.2,
+        1.8,
         5.0
       ],
       "methods": [
@@ -295,13 +320,36 @@
       "external": true,
       "source": "搜索领域",
       "at": [
-        -2.3,
-        -2.1
+        4.4,
+        5.0
       ],
       "methods": [
         [
           "+",
           "want"
+        ]
+      ]
+    },
+    {
+      "id": "sta",
+      "kind": "class",
+      "name": "Standing",
+      "stereotype": "值对象",
+      "responsibility": "一次修改现在是有效、已撤销，还是撤销以后又恢复了。把它之后的提交按顺序过一遍算出来，对话的改动和文件页用同一套。",
+      "at": [
+        1.2,
+        1.95
+      ],
+      "attributes": [
+        [
+          "+",
+          "commit_id · undone_by? · restored_by?"
+        ]
+      ],
+      "methods": [
+        [
+          "+",
+          "after(later) -> Standing"
         ]
       ]
     }
@@ -351,8 +399,9 @@
     },
     {
       "from": "svc",
-      "to": "sea",
-      "description": "提交后更新"
+      "to": "sav",
+      "description": "排队保存",
+      "labelAt": 0.7
     },
     {
       "from": "rev",
@@ -376,8 +425,24 @@
     },
     {
       "from": "pln",
-      "to": "host",
+      "to": "sav",
       "description": "作为一次提交"
+    },
+    {
+      "from": "svc",
+      "to": "sta",
+      "description": "撤销了没有",
+      "labelAt": 0.55
+    },
+    {
+      "from": "sav",
+      "to": "host",
+      "description": "最新的目录、提交"
+    },
+    {
+      "from": "sav",
+      "to": "sea",
+      "description": "提交后更新"
     }
   ],
   "capabilities": [
@@ -385,7 +450,7 @@
       "name": "上传、新版本",
       "entry": "ChangeService.stage → upload · replace",
       "callers": "Wiki 接口",
-      "description": "多个文件算一次提交；不需要本人有 Git 账号"
+      "description": "多个文件算一次提交；不需要本人有 Git 账号；几个人同时上传不同的文件都能成功"
     },
     {
       "name": "重命名、删除",
@@ -403,7 +468,13 @@
       "name": "查看改动",
       "entry": "diff",
       "callers": "Wiki 接口",
-      "description": "按文件类型比；比不出内容的说明「格式有调整」或只显示大小"
+      "description": "按文件类型比；比不出内容的说明「格式有调整」或只显示大小。文件页据此在全文里标出改了哪里"
+    },
+    {
+      "name": "是不是已撤销",
+      "entry": "standing",
+      "callers": "Wiki 接口（文件页看某一次改动时）",
+      "description": "给出撤销它的那次提交，要恢复就撤销那一次"
     },
     {
       "name": "撤销、恢复",
@@ -420,6 +491,14 @@
     {
       "decision": "撤销是再提交一次",
       "reason": "删掉历史就查不到谁做过什么，也撤不回「撤销」。"
+    },
+    {
+      "decision": "排队以后重新算一遍，不是把原来的改动再交一次",
+      "reason": "重命名会改别的文件里的链接，大文件要登记到 .gitattributes，两个人改的可能是同一个文件。只有按最新的目录重新算，两边的改动才都在。"
+    },
+    {
+      "decision": "排队之外仍然靠 Git 把关",
+      "reason": "本机和沙箱直接推送到仓库，不经过 Wiki，队列管不到它们。锁失效时也不会盖掉别人的内容。"
     },
     {
       "decision": "有一个文件不能恢复就都不动",

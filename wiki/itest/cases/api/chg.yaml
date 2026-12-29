@@ -37,3 +37,17 @@
     - POST /wiki/v1/projects/{project_id}/files/upload 用别人的临时文件编号: 404 UPLOAD_NOT_FOUND
   data:
     - wiki.wk_project 这个项目: {行数: 1, last_commit: 和之前一样}
+- id: CHG-A04
+  title: 同时改同一个文件，或牵连到同一个文件
+  p: P1
+  kind: 边界
+  goal: 同一个文件只有先到的成功；牵连到的文件两边的改动都在
+  who: 甲编辑
+  given: 项目里有 a.md、b.md 和表.xlsx，目录.md 里链接了 a.md 和 b.md；记下它们的 blob_id
+  steps:
+    - POST /wiki/v1/projects/{project_id}/files/replace 同时发 2 个，都给表.xlsx 传新版本，带同一个 expected: 一个 200，另一个 409 FILE_STALE，details.path 是表.xlsx
+    - POST /wiki/v1/projects/{project_id}/files/upload 同时发 2 个，都传同名的新文件: 一个 200，另一个 409 FILE_EXISTS
+    - POST /wiki/v1/projects/{project_id}/files/rename 同时发 2 个，一个改 a.md 的名称，一个改 b.md 的: 都是 200
+    - GET /wiki/v1/projects/{project_id}/raw 取目录.md: 两处链接都是新的名称
+  data:
+    - wiki.wk_document 这个项目 path 是 a.md、b.md 的: {行数: 0}
