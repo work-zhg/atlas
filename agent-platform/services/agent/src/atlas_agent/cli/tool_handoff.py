@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ..errors import CapabilityUnavailable
+from ..executor.segment_data import attached_services
 from ..providers.knowledge import KnowledgeService, cli_tool_names
 from ..providers.mcp import GatewayUnavailable, McpToolset, mcp_agent_access
 from ..providers.mcp.grant import identity_grant
@@ -28,7 +29,7 @@ class CliToolHandoff:
         grant = identity_grant(self._settings, thread=segment.thread_id)
         user_id = segment.thread.created_by_uuid
         agent_id = segment.thread.agent_uuid
-        attached = segment.thread.platform_services or ()
+        attached = attached_services(segment, self._settings.skill_platform_services)
         toolset = McpToolset(self._settings, redis)
         spec, skipped = await toolset.attach(spec, attached, agent_id=agent_id)
         servers, notices = await toolset.cli_servers(

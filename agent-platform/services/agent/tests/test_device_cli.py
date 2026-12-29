@@ -206,6 +206,7 @@ async def running(tmp_path: Path, **policy_kw: Any) -> AsyncIterator[Env]:
     assert connector.state == "online"
 
     settings = SimpleNamespace(
+        skill_platform_services={},
         cli_ws_connect_timeout_s=5.0,
         cli_prompt_idle_timeout_s=120.0,
         cli_tool_idle_timeout_s=600.0,

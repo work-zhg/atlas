@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -48,3 +49,9 @@ class Segment:
     @property
     def thread_id(self) -> UUID:
         return self.thread.thread_uuid
+
+
+def attached_services(segment: Segment, by_skill: Mapping[str, str]) -> tuple[str, ...]:
+    own = segment.thread.platform_services or ()
+    brought = (by_skill[ref.slug] for ref in segment.spec.skills if ref.slug in by_skill)
+    return tuple(dict.fromkeys((*own, *brought)))

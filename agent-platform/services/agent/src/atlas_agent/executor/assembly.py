@@ -18,7 +18,7 @@ from atlas_redis import RedisClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from atlas_agent.errors import CapabilityUnavailable
-from atlas_agent.executor.segment_data import Segment
+from atlas_agent.executor.segment_data import Segment, attached_services
 from atlas_agent.providers.knowledge import KnowledgeService
 from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.sandbox.component import SandboxComponent
@@ -208,7 +208,7 @@ class CapabilityAssembly:
         redis: RedisClient,
         notices: list[tuple[EventType, dict[str, Any]]] | None = None,
     ) -> Segment:
-        services = segment.thread.platform_services or ()
+        services = attached_services(segment, self._settings.skill_platform_services)
         spec, skipped = await McpToolset(self._settings, redis).attach(
             segment.spec, services, agent_id=segment.thread.agent_uuid
         )

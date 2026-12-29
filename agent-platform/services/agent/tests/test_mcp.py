@@ -141,7 +141,7 @@ async def _segment_context(
 
     monkeypatch.setattr(McpToolset, "tools", tools)
     segment: Any = SimpleNamespace(
-        spec=None,
+        spec=SimpleNamespace(skills=()),
         knowledge=None,
         thread_id=uuid4(),
         thread=SimpleNamespace(

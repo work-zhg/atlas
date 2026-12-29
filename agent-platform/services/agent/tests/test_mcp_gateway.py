@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import dataclasses
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
+from atlas_agent.db.session import get_sessionmaker
+from atlas_agent.executor.assembly import CapabilityAssembly
+from atlas_agent.executor.segment_data import Segment
 from atlas_agent.providers.mcp import McpToolset
 from atlas_agent.providers.mcp.cli import cli_mcp_servers
 from atlas_agent.providers.mcp.gateway import (
@@ -15,7 +20,7 @@ from atlas_agent.providers.mcp.gateway import (
 )
 from atlas_agent.settings import get_settings
 from atlas_engine.contracts.events import EventType
-from atlas_engine.contracts.spec import AgentSpec, ModelSpec
+from atlas_engine.contracts.spec import AgentSpec, ModelSpec, SkillRefSpec
 
 from tests.gateway_env import (
     ADMIN,
@@ -260,6 +265,30 @@ async def test_attached_platform_service_is_installed_without_configuring_the_ag
         assert [s["name"] for s in servers] == ["teamflow", *(["weather"] if own else [])]
         headers = {h["name"]: h["value"] for h in servers[0]["headers"]}
         assert headers["X-Identity-Grant"] == "g" and headers["Authorization"].startswith("Bearer ")
+
+
+async def test_an_enabled_skill_brings_its_own_platform_service(env: Any) -> None:
+    await register_platform("teamflow")
+    settings = get_settings().model_copy(
+        update={"mcp_gateway_url": GATEWAY, "skill_platform_services": {"flow": "teamflow"}}
+    )
+    spec = dataclasses.replace(
+        _spec("mcp:weather:get_weather"), skills=(SkillRefSpec("flow", 1), SkillRefSpec("other", 1))
+    )
+    thread = SimpleNamespace(agent_uuid=AGENT, created_by_uuid=ALICE, platform_services=None)
+    segment: Any = Segment(spec=spec, input_content="", thread=cast(Any, thread))
+    assembly = CapabilityAssembly(get_sessionmaker(), settings, cast(Any, None))
+    notices: list[Any] = []
+    ready = await assembly.with_platform_services(segment, redis=cast(Any, None), notices=notices)
+    assert notices == []
+    assert ready.spec.tool_names == (
+        "mcp:weather:get_weather",
+        "mcp:teamflow:get_form",
+        "mcp:teamflow:update_form",
+    )
+    plain = dataclasses.replace(segment, spec=dataclasses.replace(spec, skills=()))
+    same = await assembly.with_platform_services(plain, redis=cast(Any, None), notices=notices)
+    assert same.spec.tool_names == plain.spec.tool_names
 
 
 async def test_attached_service_that_is_not_registered_only_warns(env: Any) -> None:

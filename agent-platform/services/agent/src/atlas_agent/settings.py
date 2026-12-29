@@ -653,6 +653,14 @@ class Settings(ServiceSettings):
         description="一个智能体所挂技能描述的总长上限（字符）—— 描述常驻每一轮上下文",
         ge=100,
     )
+    skill_platform_services: dict[str, str] = param(
+        {"wiki": "wiki"},
+        name="skill.platform_services",
+        description=(
+            "技能要用的平台 MCP 服务：启用了这个技能的智能体自动装上它们的工具，"
+            "不用再到智能体里勾选。键是技能的标识，值是 MCP 网关上登记的服务名"
+        ),
+    )
     knowledge_base_url: str = param(
         "",
         name="knowledge.base_url",

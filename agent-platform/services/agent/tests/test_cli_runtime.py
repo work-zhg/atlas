@@ -165,6 +165,7 @@ class Env:
             model_platform_timeout_s=5.0,
             model_gateway_url="http://gw.test/universal",
             mcp_identity_grant_secret=None,
+            skill_platform_services={},
         )
         self.settings = settings
         self.runtime = CliRuntime(

@@ -12,6 +12,7 @@ from ..providers.knowledge import KnowledgeService
 from ..providers.mcp import CallContext, McpToolset
 from ..providers.mcp.grant import identity_grant
 from ..providers.mcp.toolset import Notice
+from .segment_data import attached_services
 
 if TYPE_CHECKING:
     from atlas_redis import RedisClient
@@ -49,7 +50,7 @@ class ToolCatalog:
             segment.spec,
             ctx,
             agent_id=segment.thread.agent_uuid,
-            attached=segment.thread.platform_services or (),
+            attached=attached_services(segment, self._settings.skill_platform_services),
         )
         out = SegmentTools(tools, notices=notices, closers=[closer] if closer else [])
         if segment.knowledge is not None:
