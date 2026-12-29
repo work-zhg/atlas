@@ -319,6 +319,7 @@ class FakeHost:
     company: dict[str, FakeRepo] = field(default_factory=dict)
     accounts: set[UUID] = field(default_factory=set)
     refuse_accounts: set[UUID] = field(default_factory=set)
+    staff: set[UUID] = field(default_factory=set)
     sets: int = 0
     large: dict[str, bytes] = field(default_factory=dict)
     reads: list[str] = field(default_factory=list)
@@ -562,16 +563,20 @@ class FakeHost:
             project, changed, request.message, request.author.name, str(request.request_id)
         )
 
-    @staticmethod
-    def _everyone_in(repo: FakeRepo) -> list[RepoMember]:
+    def _everyone_in(self, repo: FakeRepo) -> list[RepoMember]:
+        group = dict.fromkeys(self.staff if repo.everyone else (), Level.READ) | repo.from_group
         both = {
-            u: max(repo.members.get(u, Level.NONE), repo.from_group.get(u, Level.NONE))
-            for u in {**repo.members, **repo.from_group}
+            u: max(repo.members.get(u, Level.NONE), group.get(u, Level.NONE))
+            for u in {**repo.members, **group}
         }
+        platform = RepoMember(None, "gitea-admin", Level.OWNER, "owner", True)
         return [
             RepoMember(u, str(u)[-4:], level, level.code, repo.members.get(u) != level)
             for u, level in both.items()
-        ] + [RepoMember(None, name, Level.WRITE, role) for name, role in repo.unlinked.items()]
+        ] + [
+            *([platform] if repo.remote_id is None else []),
+            *(RepoMember(None, name, Level.WRITE, role) for name, role in repo.unlinked.items()),
+        ]
 
     async def members(self, project: UUID, *, inherited: bool = False) -> list[RepoMember]:
         repo = self._repo(project)

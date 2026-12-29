@@ -52,15 +52,21 @@ class MemberService:
         at = await self._host.info(project)
         there = await self._host.members(project, inherited=True)
         roster = (await self._uc.rosters([project])).get(project, {})
+        async with self._sessions() as session:
+            sync = await SyncRepository(session).get(project)
+        everyone = sync.level_for_everyone if sync is not None else Level.NONE
+        ours = sync is not None and not sync.one_by_one
         above = {
             m.uid: m.level
             for m in there
-            if m.uid is not None and m.inherited and m.level > roster.get(m.uid, Level.NONE)
+            if m.uid is not None
+            and m.inherited
+            and m.level > max(roster.get(m.uid, Level.NONE), everyone)
         }
         people = await self._uc.users([str(uid) for uid in above])
         return GitMembers(
             at.rules_url,
-            [m for m in there if m.uid is None],
+            [m for m in there if m.uid is None and not (ours and m.inherited)],
             [
                 InheritedRole(uid, people[str(uid)]["name"], level)
                 for uid, level in above.items()

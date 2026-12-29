@@ -96,6 +96,21 @@ async def test_changes_made_in_the_user_center_and_in_git_are_followed(env: Env)
     await RetryFailedJob(wiki.sessions, wiki.syncer).execute(CTX, NoParams())
 
 
+async def test_a_public_project_does_not_list_the_whole_company(env: Env) -> None:
+    project = await env.project()
+    repo = env.host.repos[project]
+    env.host.staff = {UUID(p.uid) for p in (env.lin, env.wang, env.zhao)}
+    path = f"/projects/{project}/members/git"
+    assert len(env.host._everyone_in(repo)) == 4
+    seen = await env.call(env.lin, "GET", path)
+    assert (seen["inherited"], seen["unlinked"]) == ([], [])
+    repo.from_group[UUID(env.zhao.uid)] = Level.WRITE
+    repo.unlinked["ci-bot"] = "write"
+    seen = await env.call(env.lin, "GET", path)
+    assert [(m["name"], m["level"]) for m in seen["inherited"]] == [("赵工", "WRITE")]
+    assert [m["username"] for m in seen["unlinked"]] == ["ci-bot"]
+
+
 async def test_making_a_project_private_takes_it_back_from_everyone(env: Env) -> None:
     project = await env.project()
     assert env.host.repos[project].everyone is True

@@ -40,6 +40,10 @@ class RoleSync(TenantOwned, _Updated, Base):
         Index("ix_wk_role_sync_checked", "checked_at"),
     )
 
+    @property
+    def level_for_everyone(self) -> Level:
+        return Level.READ if self.everyone_wanted or self.everyone_applied else Level.NONE
+
 
 class SyncedMember(TenantOwned, _Updated, Base):
     __tablename__ = "wk_synced_member"
