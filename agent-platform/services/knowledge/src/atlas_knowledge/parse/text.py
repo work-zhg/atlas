@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import re
 
+from atlas_doctext import decode_text, extract_html
+
 from .docir import Block, DocIR
-from .extractor.builtin import decode_text, extract_html
 
 __all__ = ["TextParser"]
 
@@ -35,7 +36,7 @@ class TextParser:
     @staticmethod
     def html(data: bytes, filename: str = "") -> DocIR:
         docs = extract_html(data)
-        text = "\n\n".join(d.page_content for d in docs)
+        text = "\n\n".join(d.text for d in docs)
         return DocIR(blocks=[Block(type="text", text=text)], meta={"parser": "html"})
 
 

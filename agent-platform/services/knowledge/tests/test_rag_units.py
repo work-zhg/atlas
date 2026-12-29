@@ -237,6 +237,13 @@ async def test_new_dataset_defaults_to_hybrid_with_calibrated_threshold() -> Non
     }
 
 
+def test_web_page_is_read_as_text() -> None:
+    from atlas_knowledge.parse import ParserRouter
+
+    ir = ParserRouter.parse("a.html", "<h1>标题</h1><p>正文</p><script>x</script>".encode())
+    assert ir.blocks[0].text == "# 标题\n\n正文" and ir.meta["parser"] == "html"
+
+
 def test_markdown_frontmatter_and_html_comments() -> None:
     from atlas_knowledge.parse import ParserRouter
 

@@ -732,6 +732,15 @@ def _contains(value: Any, part: Any, escape: str | None) -> bool:
     return text.lower() in str(value).lower()
 
 
+def _ts_match(terms: str, query: list[str]) -> bool:
+    return bool(query) and set(query) <= set(terms.split())
+
+
+def _ts_rank(terms: str, query: list[str]) -> float:
+    words = terms.split()
+    return sum(words.count(q) for q in query) / (1 + len(words))
+
+
 _COMPARE: dict[Any, Callable[[Any, Any], Any]] = {
     operators.eq: operator.eq,
     operators.ne: operator.ne,
@@ -754,6 +763,10 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "concat": lambda *a: "".join(str(x) for x in a if x is not None),
     "substr": lambda s, start, n=None: s[start - 1 :][: n if n is not None else None],
     "length": len,
+    "strpos": lambda s, part: s.find(part) + 1,
+    "to_tsvector": lambda _config, text: " ".join(text.lower().split()),
+    "plainto_tsquery": lambda _config, text: text.lower().split(),
+    "ts_rank": _ts_rank,
     "now": lambda: datetime.now(UTC),
     "date_trunc": _date_trunc,
     "pg_try_advisory_xact_lock": lambda *_: True,
@@ -1062,6 +1075,8 @@ class _Eval:
         right = self.value(e.right, env, group)
         if e.operator in (operators.is_, operators.is_not):
             return (left == right) == (e.operator is operators.is_)
+        if e.operator in (operators.is_distinct_from, operators.is_not_distinct_from):
+            return (left != right) == (e.operator is operators.is_distinct_from)
         if left is None or right is None:
             return None
         if e.operator is operators.icontains_op:
@@ -1074,6 +1089,8 @@ class _Eval:
                 return _dig(left, right, as_text=True)
             if sign == "@>":
                 return _json_contains(left, right)
+            if sign == "@@":
+                return _ts_match(left, right)
         if e.operator is operators.contains_op and isinstance(left, list | dict):
             return _json_contains(left, right)
         if e.operator is operators.startswith_op:

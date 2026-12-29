@@ -55,6 +55,8 @@ USES: dict[str, tuple[str, ...]] = {
     "kms/services/kms/tests": ("atlas-kmsclient",),
     "opscenter/services/opscenter/tests": ("atlas-usercenter",),
     "usercenter/services/usercenter/tests": ("atlas-knowledge",),
+    "wiki/services/wiki/tests": ("atlas-mcpgateway",),
+    "wiki/skill/tests": ("atlas-gitdoc", "atlas-skill"),
 }
 READS: dict[str, tuple[str, ...]] = {
     "agent-platform/bench/tests": (
@@ -71,6 +73,7 @@ READS: dict[str, tuple[str, ...]] = {
         "report/testdata",
     ),
     "teamflow/services/teamflow/tests": ("teamflow/testdata",),
+    "wiki/services/wiki/tests": ("deploy/server/mcp-wiki.yaml", "wiki/skill/package/SKILL.md"),
 }
 
 

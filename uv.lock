@@ -27,8 +27,10 @@ members = [
     "atlas-dataplatform",
     "atlas-devicegw",
     "atlas-devicelink",
+    "atlas-doctext",
     "atlas-engine",
     "atlas-gateway",
+    "atlas-gitdoc",
     "atlas-host",
     "atlas-jobs",
     "atlas-jsonrpc",
@@ -57,6 +59,7 @@ members = [
     "atlas-tenancy",
     "atlas-ucclient",
     "atlas-usercenter",
+    "atlas-wiki",
 ]
 overrides = [{ name = "pillow", specifier = ">=13" }]
 
@@ -447,8 +450,10 @@ dependencies = [
     { name = "atlas-dataplatform" },
     { name = "atlas-devicegw" },
     { name = "atlas-devicelink" },
+    { name = "atlas-doctext" },
     { name = "atlas-engine" },
     { name = "atlas-gateway" },
+    { name = "atlas-gitdoc" },
     { name = "atlas-host" },
     { name = "atlas-jobs" },
     { name = "atlas-jsonrpc" },
@@ -476,6 +481,7 @@ dependencies = [
     { name = "atlas-tenancy" },
     { name = "atlas-ucclient" },
     { name = "atlas-usercenter" },
+    { name = "atlas-wiki" },
 ]
 
 [package.dev-dependencies]
@@ -508,8 +514,10 @@ requires-dist = [
     { name = "atlas-dataplatform", editable = "dataplatform/services/dataplatform" },
     { name = "atlas-devicegw", editable = "agent-platform/services/devicegw" },
     { name = "atlas-devicelink", editable = "agent-platform/libs/devicelink" },
+    { name = "atlas-doctext", editable = "infra-platform/libs/doctext" },
     { name = "atlas-engine", editable = "agent-platform/libs/engine" },
     { name = "atlas-gateway", editable = "infra-platform/gateway" },
+    { name = "atlas-gitdoc", editable = "infra-platform/libs/gitdoc" },
     { name = "atlas-host", editable = "agent-platform/libs/host" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-jsonrpc", editable = "agent-platform/libs/jsonrpc" },
@@ -537,6 +545,7 @@ requires-dist = [
     { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
     { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
     { name = "atlas-usercenter", editable = "usercenter/services/usercenter" },
+    { name = "atlas-wiki", editable = "wiki/services/wiki" },
 ]
 
 [package.metadata.requires-dev]
@@ -935,6 +944,29 @@ version = "0.1.0"
 source = { editable = "agent-platform/libs/devicelink" }
 
 [[package]]
+name = "atlas-doctext"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/doctext" }
+dependencies = [
+    { name = "beautifulsoup4" },
+    { name = "charset-normalizer" },
+    { name = "openpyxl" },
+    { name = "pypdfium2" },
+    { name = "python-docx" },
+    { name = "python-pptx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "beautifulsoup4", specifier = ">=4.12" },
+    { name = "charset-normalizer", specifier = ">=3.3" },
+    { name = "openpyxl", specifier = ">=3.1" },
+    { name = "pypdfium2", specifier = ">=4.30" },
+    { name = "python-docx", specifier = ">=1.1" },
+    { name = "python-pptx", specifier = ">=1.0" },
+]
+
+[[package]]
 name = "atlas-engine"
 version = "0.1.0"
 source = { editable = "agent-platform/libs/engine" }
@@ -977,6 +1009,11 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
+
+[[package]]
+name = "atlas-gitdoc"
+version = "0.1.0"
+source = { editable = "infra-platform/libs/gitdoc" }
 
 [[package]]
 name = "atlas-host"
@@ -1076,6 +1113,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "atlas-appconfig" },
     { name = "atlas-base" },
+    { name = "atlas-doctext" },
     { name = "atlas-jobs" },
     { name = "atlas-lifecycle" },
     { name = "atlas-objectstore" },
@@ -1115,6 +1153,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
     { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-doctext", editable = "infra-platform/libs/doctext" },
     { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
     { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
     { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
@@ -1842,6 +1881,65 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
+name = "atlas-wiki"
+version = "0.1.0"
+source = { editable = "wiki/services/wiki" }
+dependencies = [
+    { name = "alembic" },
+    { name = "asyncpg" },
+    { name = "atlas-appconfig" },
+    { name = "atlas-base" },
+    { name = "atlas-doctext" },
+    { name = "atlas-gitdoc" },
+    { name = "atlas-jobs" },
+    { name = "atlas-lifecycle" },
+    { name = "atlas-objectstore" },
+    { name = "atlas-opsapi" },
+    { name = "atlas-redis" },
+    { name = "atlas-redislock" },
+    { name = "atlas-servicekit" },
+    { name = "atlas-tenancy" },
+    { name = "atlas-ucclient" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "jieba" },
+    { name = "openpyxl" },
+    { name = "pydantic-settings" },
+    { name = "pypinyin" },
+    { name = "python-multipart" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.14" },
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "atlas-appconfig", editable = "infra-platform/libs/appconfig" },
+    { name = "atlas-base", editable = "infra-platform/libs/base" },
+    { name = "atlas-doctext", editable = "infra-platform/libs/doctext" },
+    { name = "atlas-gitdoc", editable = "infra-platform/libs/gitdoc" },
+    { name = "atlas-jobs", editable = "infra-platform/libs/jobs" },
+    { name = "atlas-lifecycle", editable = "infra-platform/libs/lifecycle" },
+    { name = "atlas-objectstore", editable = "infra-platform/libs/objectstore" },
+    { name = "atlas-opsapi", editable = "infra-platform/libs/opsapi" },
+    { name = "atlas-redis", editable = "infra-platform/libs/redis" },
+    { name = "atlas-redislock", editable = "infra-platform/libs/redislock" },
+    { name = "atlas-servicekit", editable = "infra-platform/libs/servicekit" },
+    { name = "atlas-tenancy", editable = "infra-platform/libs/tenancy" },
+    { name = "atlas-ucclient", editable = "infra-platform/libs/ucclient" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "jieba", specifier = ">=0.42.1" },
+    { name = "openpyxl", specifier = ">=3.1" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "pypinyin", specifier = ">=0.53" },
+    { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
@@ -5858,6 +5956,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7f/0c/6c21f68a57d0c4c506b9e5f72506ba91d8dde47eef699f3fd9561f7bff0e/pypdfium2-5.14.0-py3-none-win32.whl", hash = "sha256:9fd5cc94a389d50298e4d8cb79af6b9b8e0d785606e2a937725dc6e271c9c6e6", size = 3805374, upload-time = "2026-10-04T15:19:14.357Z" },
     { url = "https://files.pythonhosted.org/packages/00/dc/ca7874924c9cfd701ad53f89529968523790e70473e0b71e834668316148/pypdfium2-5.14.0-py3-none-win_amd64.whl", hash = "sha256:149fd5c6397b8df8bf7911a93506eff0be874f877afe7ac936cf5d37d21a6a06", size = 3947280, upload-time = "2026-10-04T15:19:16.302Z" },
     { url = "https://files.pythonhosted.org/packages/46/ab/35f2276deeeebb781925e2647dd88a39f8ea1a910104a0dbb28218473502/pypdfium2-5.14.0-py3-none-win_arm64.whl", hash = "sha256:eb8aeca157808f323e39ea298cc6d6c8e080c192ea2efb1ca81daa0f0ff4d095", size = 3745021, upload-time = "2026-10-04T15:19:18.276Z" },
+]
+
+[[package]]
+name = "pypinyin"
+version = "0.56.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ea/26/85f263a1111ab9adda8ef9fe99f3046e7d4a3f6946d857600d3c02986b06/pypinyin-0.56.0.tar.gz", hash = "sha256:777702eddb51da64b32872c21690df48cbfbdacc1f0bb574881f589628e79a67", size = 859221, upload-time = "2026-12-20T13:36:16.119Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/56/b3/22faa9366922669d356cb01edf1daae4d7bc8cdbe9738c4e3c8d6eb6bc03/pypinyin-0.56.0-py2.py3-none-any.whl", hash = "sha256:6b7d286e06e362ad8a099112e0b53ab0159fb9e6239940f50b27b2873eba24fa", size = 855311, upload-time = "2026-12-20T13:35:59.069Z" },
 ]
 
 [[package]]

@@ -3,8 +3,9 @@ from __future__ import annotations
 import csv
 import io
 
+from atlas_doctext import decode_text
+
 from .docir import Block, DocIR
-from .extractor.builtin import decode_text
 
 __all__ = ["TabularParser"]
 

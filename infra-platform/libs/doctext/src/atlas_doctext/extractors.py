@@ -2,18 +2,28 @@ from __future__ import annotations
 
 import csv
 import io
-
-from ...ragdoc import Document
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import Any
 
 __all__ = [
+    "Section",
     "decode_text",
     "extract_csv",
     "extract_docx",
     "extract_html",
     "extract_pdf",
+    "extract_pptx",
     "extract_text",
     "extract_xlsx",
 ]
+
+
+@dataclass(frozen=True)
+class Section:
+    text: str
+    page: int | None = None
+    sheet: str | None = None
 
 
 def decode_text(data: bytes) -> str:
@@ -28,15 +38,15 @@ def decode_text(data: bytes) -> str:
         return str(best) if best is not None else data.decode("utf-8", errors="replace")
 
 
-def extract_text(data: bytes) -> list[Document]:
-    return [Document(page_content=decode_text(data))]
+def extract_text(data: bytes) -> list[Section]:
+    return [Section(decode_text(data))]
 
 
-def extract_pdf(data: bytes) -> list[Document]:
+def extract_pdf(data: bytes) -> list[Section]:
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(data)
-    docs: list[Document] = []
+    docs: list[Section] = []
     try:
         for index in range(len(pdf)):
             page = pdf[index]
@@ -47,7 +57,7 @@ def extract_pdf(data: bytes) -> list[Document]:
                 textpage.close()
                 page.close()
             text = text.replace("\r\n", "\n").replace("\r", "\n")
-            docs.append(Document(page_content=text, metadata={"page": index + 1}))
+            docs.append(Section(text, page=index + 1))
     finally:
         pdf.close()
     return docs
@@ -64,7 +74,7 @@ def _md_table(rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def extract_docx(data: bytes) -> list[Document]:
+def extract_docx(data: bytes) -> list[Section]:
     import docx
     from docx.table import Table
     from docx.text.paragraph import Paragraph
@@ -89,7 +99,33 @@ def extract_docx(data: bytes) -> list[Document]:
             rows = [[cell.text for cell in row.cells] for row in table.rows]
             if rows:
                 parts.append(_md_table(rows))
-    return [Document(page_content="\n\n".join(parts))]
+    return [Section("\n\n".join(parts))]
+
+
+def _slide_texts(shapes: Iterable[Any]) -> Iterator[str]:
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _slide_texts(shape.shapes)
+        elif shape.has_text_frame:
+            yield shape.text_frame.text.strip()
+        elif getattr(shape, "has_table", False):
+            yield _md_table([[c.text for c in row.cells] for row in shape.table.rows])
+
+
+def extract_pptx(data: bytes) -> list[Section]:
+    from pptx import Presentation
+
+    sections: list[Section] = []
+    for number, slide in enumerate(Presentation(io.BytesIO(data)).slides, start=1):
+        texts = [t for t in _slide_texts(slide.shapes) if t]
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            texts += [f"备注：{notes}"] if notes else []
+        if texts:
+            sections.append(Section("\n".join(texts), page=number))
+    return sections
 
 
 def _row_text(header: list[str], row: list[object]) -> str:
@@ -101,11 +137,11 @@ def _row_text(header: list[str], row: list[object]) -> str:
     return ";".join(pairs)
 
 
-def extract_xlsx(data: bytes) -> list[Document]:
+def extract_xlsx(data: bytes) -> list[Section]:
     import openpyxl
 
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    docs: list[Document] = []
+    docs: list[Section] = []
     try:
         for ws in wb.worksheets:
             rows = ws.iter_rows(values_only=True)
@@ -117,20 +153,20 @@ def extract_xlsx(data: bytes) -> list[Document]:
             ]
             lines = [t for r in rows if (t := _row_text(header, list(r)))]
             if lines:
-                docs.append(Document(page_content="\n".join(lines), metadata={"sheet": ws.title}))
+                docs.append(Section("\n".join(lines), sheet=ws.title))
     finally:
         wb.close()
     return docs
 
 
-def extract_csv(data: bytes) -> list[Document]:
+def extract_csv(data: bytes) -> list[Section]:
     reader = csv.reader(io.StringIO(decode_text(data)))
     header = next(reader, None)
     if not header:
         return []
     header = [h.strip() or f"列{i + 1}" for i, h in enumerate(header)]
     lines = [t for r in reader if (t := _row_text(header, list(r)))]
-    return [Document(page_content="\n".join(lines))]
+    return [Section("\n".join(lines))]
 
 
 _BLOCK_TAGS = {
@@ -150,7 +186,7 @@ _BLOCK_TAGS = {
 }
 
 
-def _html_inline(node) -> str:
+def _html_inline(node: Any) -> str:
     from bs4 import NavigableString
 
     if isinstance(node, NavigableString):
@@ -160,7 +196,7 @@ def _html_inline(node) -> str:
     return "".join(_html_inline(c) for c in node.children)
 
 
-def _html_blocks(node, out: list[str]) -> None:
+def _html_blocks(node: Any, out: list[str]) -> None:
     from bs4 import NavigableString
 
     for child in node.children:
@@ -225,11 +261,11 @@ def _html_blocks(node, out: list[str]) -> None:
                 out.append(text)
 
 
-def extract_html(data: bytes) -> list[Document]:
+def extract_html(data: bytes) -> list[Section]:
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(decode_text(data), "html.parser")
     root = soup.body or soup
     blocks: list[str] = []
     _html_blocks(root, blocks)
-    return [Document(page_content="\n\n".join(blocks))]
+    return [Section("\n\n".join(blocks))]

@@ -1,28 +1,30 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from typing import Any
+
+import atlas_doctext as doctext
 
 from ...errors import Invalid
 from ...ragdoc import Document
-from . import builtin
 
 __all__ = ["SUPPORTED_EXTENSIONS", "extension_of", "extract"]
 
 _HANDLERS = {
-    "pdf": builtin.extract_pdf,
-    "docx": builtin.extract_docx,
-    "xlsx": builtin.extract_xlsx,
-    "csv": builtin.extract_csv,
-    "md": builtin.extract_text,
-    "markdown": builtin.extract_text,
-    "mdx": builtin.extract_text,
-    "txt": builtin.extract_text,
-    "text": builtin.extract_text,
-    "json": builtin.extract_text,
-    "yaml": builtin.extract_text,
-    "yml": builtin.extract_text,
-    "html": builtin.extract_html,
-    "htm": builtin.extract_html,
+    "pdf": doctext.extract_pdf,
+    "docx": doctext.extract_docx,
+    "xlsx": doctext.extract_xlsx,
+    "csv": doctext.extract_csv,
+    "md": doctext.extract_text,
+    "markdown": doctext.extract_text,
+    "mdx": doctext.extract_text,
+    "txt": doctext.extract_text,
+    "text": doctext.extract_text,
+    "json": doctext.extract_text,
+    "yaml": doctext.extract_text,
+    "yml": doctext.extract_text,
+    "html": doctext.extract_html,
+    "htm": doctext.extract_html,
 }
 
 SUPPORTED_EXTENSIONS = frozenset(_HANDLERS)
@@ -37,7 +39,13 @@ def extract(filename: str, data: bytes) -> list[Document]:
     handler = _HANDLERS.get(ext)
     if handler is None:
         raise Invalid(f"不支持的文件类型：.{ext}", supported=sorted(SUPPORTED_EXTENSIONS))
-    docs = handler(data)
-    for doc in docs:
-        doc.metadata.setdefault("source", filename)
-    return [d for d in docs if d.page_content.strip()]
+    return [
+        Document(page_content=s.text, metadata=_metadata(s, filename))
+        for s in handler(data)
+        if s.text.strip()
+    ]
+
+
+def _metadata(section: doctext.Section, filename: str) -> dict[str, Any]:
+    known = {"page": section.page, "sheet": section.sheet, "source": filename}
+    return {k: v for k, v in known.items() if v is not None}
