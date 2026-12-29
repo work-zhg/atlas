@@ -36,7 +36,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "动态图：代码仓库 - 新建用户时开通 Git 账号和令牌",
-  "description": "用户中心建好用户（数字员工一样），后台任务调代码仓库在平台 Git 服务上建账号、分配令牌，Gitea 停了也不影响建用户。这是所有智能体用 Git 的通用做法，Wiki 只是沿用。代码见 ../../usercenter/code-gitaccounts.html、../../coderepo/code-platform.html；整体设计见 ../design-wiki.html，方案见 wiki-design.html",
+  "description": "用户中心新增用户（数字员工一样）以后，马上调代码仓库在平台 Git 服务上建账号、分配令牌，Gitea 停了也不影响建用户。开不开账号只看这家企业能不能用代码仓库；这是所有智能体用 Git 的通用做法，Wiki 只是沿用。代码见 ../../usercenter/code-gitaccounts.html、../../coderepo/code-platform.html；整体设计见 ../design-wiki.html，方案见 wiki-design.html",
   "participants": [
     {
       "id": "admin",
@@ -85,9 +85,9 @@
     {
       "from": "uc",
       "to": "uc",
-      "description": "后台：找出没开通过的、状态对不上的",
+      "description": "提交后马上处理林晓",
       "details": {
-        "note": "每 5 秒对比 uc_user 和 uc_git_account（代码仓库确认过的状态）。先占住 5 分钟再去调，几个副本不会同时处理同一个人。上线之前就有的用户没有记录，一样会被找出来补上。"
+        "note": "新增用户一提交就处理，不管从哪个入口建的。先看这家企业能不能用代码仓库（默认能用，运营人员停用了就不开）。再占住 5 分钟才去调，几个副本不会同时处理同一个人。没来得及处理的，后台每 5 秒对比 uc_user 和 uc_git_account（代码仓库确认过的状态）找出来补上，上线之前就有的用户也是这样补的。"
       }
     },
     {
@@ -195,10 +195,10 @@
     {
       "from": "uc",
       "to": "cr",
-      "description": "后台：停用账号",
+      "description": "马上停用账号",
       "technology": "JSON/HTTP（内部接口）",
       "details": {
-        "note": "和开通是同一个任务、同一个接口，停用的排在前面。"
+        "note": "和开通走同一条路、同一个接口，停用的排在前面。运营人员停用这家企业的代码仓库时，全企业的账号也这样停用。"
       }
     },
     {

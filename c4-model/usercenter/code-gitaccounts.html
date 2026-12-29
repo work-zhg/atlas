@@ -30,18 +30,36 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：用户中心 - 用户中心服务 - Git 账号开通",
-  "description": "新建、停用、重新启用用户（人和数字员工）以后，在后台让代码仓库开通、停用、恢复平台 Git 服务上的账号。领域总览见 code-domains.html；代码仓库那一侧见 ../coderepo/code-platform.html；一次开通的完整过程见 ../wiki/dynamic/dynamic-git-account.html。",
+  "description": "新增、停用、重新启用用户（人和数字员工）以后，马上让代码仓库开通、停用、恢复平台 Git 服务上的账号。领域总览见 code-domains.html；代码仓库那一侧见 ../coderepo/code-platform.html；一次开通的完整过程见 ../wiki/dynamic/dynamic-git-account.html。",
   "component": "Git 账号开通",
   "package": "atlas_usercenter.gitaccounts",
-  "overview": "建用户的入口有好几个：管理员新建、自助注册、开通企业时的首个管理员、业务系统建数字员工。在每个入口里各调一次代码仓库，漏一个就少一个人；代码仓库一停，建用户也跟着失败。所以这里不挂在入口上，而是后台每 5 秒对比两张表：uc_user 是现在的状态，uc_git_account 是代码仓库确认过的状态。没有记录的、两边不一样的，就是要去通知的。上线之前就有的用户也没有记录，自然会被补上。\n\n找出来以后先占住：把下次重试的时间往后推 5 分钟再提交，几个副本不会同时处理同一个人，占住以后进程停了，5 分钟后别的副本接着做。调代码仓库在事务外面，一次一家企业、最多 10 个人。停用的排在前面。\n\n成功就记下确认过的状态；没成的记下原因，隔 15 秒、30 秒……最长 10 分钟再试，直到成功。代码仓库说还没有配置平台的 Gitea，就整个停 10 分钟再问。系统租户的运营人员不开通。",
+  "overview": "Git 账号跟着代码仓库这个应用走：企业能用代码仓库，它的每个用户就有 Git 账号，系统租户也一样；企业停用了代码仓库，账号跟着停用，恢复后账号也恢复。\n\n建用户的入口有好几个：管理员新建、自助注册、开通企业时的首个管理员、业务系统建数字员工。在每个入口里各调一次代码仓库，漏一个就少一个人；代码仓库一停，建用户也跟着失败。所以只在一个地方听：用户的新增、停用、启用一提交进数据库，GitAccountFollower 就叫醒本进程里的任务，马上为这几个人调代码仓库，不占用建用户的请求。\n\n没成的、进程正好重启没来得及调的，由后台每 5 秒对比两张表补上：uc_user 是现在的状态，uc_git_account 是代码仓库确认过的状态。没有记录的、两边不一样的，就是要去通知的。上线之前就有的用户、企业停用或恢复代码仓库，也是这样处理的。\n\n找出来以后先占住：把下次重试的时间往后推 5 分钟再提交，几个副本不会同时处理同一个人，占住以后进程停了，5 分钟后别的副本接着做。调代码仓库在事务外面，一次一家企业、最多 10 个人。停用的排在前面。\n\n成功就记下确认过的状态；没成的记下原因，隔 15 秒、30 秒……最长 10 分钟再试，直到成功。代码仓库说还没有配置平台的 Gitea，就整个停 10 分钟再问。",
   "elements": [
+    {
+      "id": "follower",
+      "kind": "class",
+      "name": "GitAccountFollower",
+      "source": "gitaccounts/follow.py",
+      "stereotype": "事件监听",
+      "responsibility": "听用户的新增、停用、启用：事务提交后马上为这几个人处理；回滚了就不处理。",
+      "at": [
+        -2.6,
+        2.2
+      ],
+      "methods": [
+        [
+          "+",
+          "start() · stop()"
+        ]
+      ]
+    },
     {
       "id": "job",
       "kind": "class",
       "name": "GitAccountJob",
       "source": "gitaccounts/job.py",
       "stereotype": "定时任务",
-      "responsibility": "每 5 秒一次，每个副本都跑；没配代码仓库的地址就什么也不做。",
+      "responsibility": "每 5 秒一次，每个副本都跑，补上没成的；没配代码仓库的地址就什么也不做。",
       "at": [
         -2.6,
         0.0
@@ -67,7 +85,11 @@
       "methods": [
         [
           "+",
-          "run_once() -> 处理了几个"
+          "run_for(users)"
+        ],
+        [
+          "+",
+          "run_once(only?) -> 处理了几个"
         ]
       ]
     },
@@ -127,9 +149,41 @@
           "account · name · status"
         ]
       ]
+    },
+    {
+      "id": "en",
+      "kind": "class",
+      "name": "AppEnablement",
+      "source": "应用目录（code-catalog.html）",
+      "external": true,
+      "at": [
+        2.8,
+        4.6
+      ],
+      "methods": [
+        [
+          "+",
+          "企业能不能用代码仓库"
+        ]
+      ]
     }
   ],
   "relationships": [
+    {
+      "from": "follower",
+      "to": "sync",
+      "description": "提交后马上"
+    },
+    {
+      "from": "follower",
+      "to": "user",
+      "description": "听新增、停用、启用"
+    },
+    {
+      "from": "sync",
+      "to": "en",
+      "description": "只给能用的企业开通"
+    },
     {
       "from": "job",
       "to": "sync",
@@ -154,15 +208,23 @@
   "capabilities": [
     {
       "name": "开通、停用、恢复 Git 账号",
-      "entry": "GitAccountSync.run_once",
-      "callers": "定时任务",
-      "description": "最多晚几秒；代码仓库停了不影响建用户，恢复后自动补上"
+      "entry": "GitAccountSync.run_for · run_once",
+      "callers": "用户变更的监听、定时任务",
+      "description": "新增用户后马上开通；代码仓库停了不影响建用户，恢复后自动补上"
     }
   ],
   "decisions": [
     {
-      "decision": "对比两张表，不在建用户时另记一条待办",
-      "reason": "建用户的入口有好几个，以后还会加；对比用户表就不会漏，上线前的用户也不用另外补。代价是每 5 秒查一次，查的是有索引的两张表。"
+      "decision": "开不开账号看企业能不能用代码仓库，不看 Wiki",
+      "reason": "Git 账号是代码仓库的东西，Wiki、智能体拉代码都只是在用它。跟着某一个用它的应用走，别的应用要用时就没有账号。"
+    },
+    {
+      "decision": "提交后马上调，不在建用户的事务里调",
+      "reason": "代码仓库慢或停了，不能让建用户跟着慢、跟着失败；事务要是回滚了，也不会多出一个没人用的 Git 账号。"
+    },
+    {
+      "decision": "没成的靠对比两张表补，不另记一条待办",
+      "reason": "监听只在这个进程里，进程停了就丢了；对比用户表就不会漏，上线前的用户也不用另外补。代价是每 5 秒查一次，查的是有索引的两张表。"
     },
     {
       "decision": "账号和令牌不存在用户中心",

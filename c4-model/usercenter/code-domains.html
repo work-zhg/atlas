@@ -86,7 +86,7 @@
       ],
       "stereotype": "应用服务",
       "source": "provisioning/service.py",
-      "responsibility": "【租户开通】建企业（根部门、首个管理员、开通应用），补发临时密码，删企业。详见 code-provisioning.html。",
+      "responsibility": "【租户开通】建企业（根部门、首个管理员、停用哪些应用），补发临时密码，删企业。详见 code-provisioning.html。",
       "attributes": [
         [
           "",
@@ -254,7 +254,7 @@
       ],
       "stereotype": "应用服务",
       "source": "catalog/apps.py",
-      "responsibility": "【应用目录】应用、操作码、菜单、数据编码、角色；同领域的 AppEnablement 管给企业开通应用。详见 code-catalog.html。",
+      "responsibility": "【应用目录】应用、操作码、菜单、数据编码、角色；同领域的 AppEnablement 管企业能不能用一个应用：默认能用，按企业停用。详见 code-catalog.html。",
       "attributes": [
         [
           "",
@@ -350,7 +350,7 @@
       ],
       "stereotype": "应用服务",
       "source": "gitaccounts/sync.py",
-      "responsibility": "【Git 账号开通】对比人员和开通记录，没开通、没通知到的去调代码仓库。详见 code-gitaccounts.html。",
+      "responsibility": "【Git 账号开通】能用代码仓库的企业，每个用户都有 Git 账号。新增用户后马上调代码仓库；没成的由后台对比人员和开通记录补上。详见 code-gitaccounts.html。",
       "attributes": [
         [
           "",
@@ -501,7 +501,7 @@
       "name": "应用目录与开通",
       "entry": "AppCatalog · AppEnablement",
       "callers": "运营接口、管理接口（自定义角色）",
-      "description": "应用声明自己的操作码、菜单、数据编码和内置角色；按企业开通"
+      "description": "应用声明自己的操作码、菜单、数据编码和内置角色；默认每个企业都能用，按企业停用"
     },
     {
       "name": "企业的开通与删除",

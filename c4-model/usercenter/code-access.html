@@ -247,7 +247,7 @@
         ],
         [
           "+",
-          "require_enabled(app, tenant)"
+          "require(app, tenant)"
         ]
       ],
       "external": true
@@ -330,13 +330,13 @@
       "name": "认应用",
       "entry": "app(request, read_only)",
       "callers": "开放接口",
-      "description": "X-Caller-App 对应的应用要存在、启用、开给了这个企业；企业停用时默认 403，只读的权限查询答「无权限」",
+      "description": "X-Caller-App 对应的应用要存在、启用、没有对这个企业停用；企业停用时默认 403，只读的权限查询答「无权限」",
       "source": "CallerResolver.app"
     },
     {
       "name": "只认应用，不要企业",
       "entry": "calling_app(request)",
-      "callers": "开放接口（只有「开通了本应用的企业有哪些」）",
+      "callers": "开放接口（只有「能用本应用的企业有哪些」）",
       "description": "后台任务、部署命令问的时候手上还没有企业；不建立企业作用域，查不到任何企业内的数据",
       "source": "CallerResolver.calling_app"
     },

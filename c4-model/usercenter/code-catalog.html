@@ -158,19 +158,19 @@
       ],
       "stereotype": "应用服务",
       "source": "catalog/enablement.py",
-      "responsibility": "给企业开通、关闭应用；答「这个企业能不能用这个应用」。标了「仅系统租户」的应用只能开给系统租户。",
+      "responsibility": "按企业停用、恢复应用；答「这个企业能不能用这个应用」。默认都能用，只有停用过的不能用；标了「仅系统租户」的应用只有系统租户能用。",
       "methods": [
         [
           "+",
-          "enable(tenant, apps) · disable"
+          "disable(tenant, apps) · enable"
         ],
         [
           "+",
-          "require_enabled(app, tenant)"
+          "require(app, tenant)"
         ],
         [
           "+",
-          "enabled(tenant) -> {app}"
+          "usable(tenant, apps) -> {app}"
         ]
       ]
     },
@@ -304,7 +304,7 @@
       ],
       "stereotype": "实体",
       "source": "db/models.py",
-      "responsibility": "一个企业开通了一个应用。关闭只改状态，角色和授权留着。",
+      "responsibility": "黑名单里的一行：status 是 disabled，这个企业就不能用这个应用。没有行、或改回了 active，都是能用。停用只改状态，角色和授权留着。",
       "attributes": [
         [
           "+",
@@ -441,21 +441,25 @@
       "source": "RoleService"
     },
     {
-      "name": "开通应用",
-      "entry": "AppEnablement.enable",
+      "name": "停用、恢复应用",
+      "entry": "AppEnablement.disable · enable",
       "callers": "租户开通、运营接口",
-      "description": "开通即全员可用；首个管理员的角色由租户开通授",
+      "description": "停用后这个企业的人都用不了，恢复后全员可用；首个管理员的角色由租户开通授",
       "source": "AppEnablement.enable、disable"
     },
     {
       "name": "能不能用",
-      "entry": "AppEnablement.require_enabled",
-      "callers": "调用身份、角色授权",
-      "description": "没开通 → 403 APP_NOT_ENABLED",
-      "source": "AppEnablement.require、can_use"
+      "entry": "AppEnablement.require · accessible",
+      "callers": "调用身份、角色授权、Git 账号开通",
+      "description": "停用了 → 403 APP_NOT_ENABLED",
+      "source": "AppEnablement.require、accessible、tenant_can_use"
     }
   ],
   "decisions": [
+    {
+      "decision": "企业能用哪些应用按黑名单记：没有记录就能用",
+      "reason": "平台上了新应用，所有企业马上能用，不用给每家补一条开通记录；要限制某一家，才给它记一条停用。代价是新应用上线就对所有企业开放，不想开放的要先停用；只给平台自己用的应用标「仅系统租户」，不受这条影响。"
+    },
     {
       "decision": "1186 行的 AppService 按职责拆开",
       "reason": "应用、角色、开通、令牌、同步都在一个类里，改角色也要回归应用接入。拆成目录、角色、开通三个服务。"
@@ -623,7 +627,7 @@
     },
     {
       "name": "uc_tenant_app",
-      "description": "对应实体 TenantApp",
+      "description": "对应实体 TenantApp：应用的黑名单，没有行就是能用",
       "at": [
         0,
         0
@@ -657,16 +661,18 @@
           "name": "status",
           "type": "varchar(16)",
           "default": "active",
-          "description": "active | disabled"
+          "description": "disabled = 不能用；active 和没有行一样"
         },
         {
           "name": "enabled_by",
           "type": "uuid",
-          "nullable": true
+          "nullable": true,
+          "description": "以前按开通记时用的，现在不用"
         },
         {
           "name": "enabled_at",
-          "type": "timestamptz"
+          "type": "timestamptz",
+          "description": "以前按开通记时用的，现在不用"
         }
       ],
       "indexes": [

@@ -139,7 +139,7 @@
       "description": "第一步的结果：首个管理员的 uuid 和账号",
       "technology": "SQL/TCP",
       "details": {
-        "note": "后面每个系统的「创建」都从这里取企业基本信息（TenantBasics）：首个管理员、开通的应用。根部门不带，要用的系统自己问用户中心。"
+        "note": "后面每个系统的「创建」都从这里取企业基本信息（TenantBasics）：首个管理员。根部门不带，要用的系统自己问用户中心。"
       }
     },
     {
@@ -160,7 +160,7 @@
       "description": "模型平台创建：PUT /ops/v1/tenants/{星河科技}",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "example": "{\n  \"setup\": {\n    \"default_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\",\n    \"apps\": [\n      \"atlas\"\n    ]\n  }\n}"
+        "example": "{\n  \"setup\": {\n    \"default_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\"\n  }\n}"
       }
     },
     {
@@ -179,7 +179,7 @@
       "description": "Atlas 创建（配额 + 四个初始化项的开关 + 基本信息）",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
-        "example": "{\n  \"params\": {\n    \"running_runs\": 5,\n    \"sandboxes\": 5\n  },\n  \"setup\": {\n    \"skills\": true,\n    \"mcp_services\": true,\n    \"general_agent\": true,\n    \"service_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\",\n    \"apps\": [\n      \"atlas\"\n    ]\n  }\n}",
+        "example": "{\n  \"params\": {\n    \"running_runs\": 5,\n    \"sandboxes\": 5\n  },\n  \"setup\": {\n    \"skills\": true,\n    \"mcp_services\": true,\n    \"general_agent\": true,\n    \"service_models\": true\n  },\n  \"basics\": {\n    \"admin_uuid\": \"<张三>\",\n    \"admin_account\": \"zhangsan\"\n  }\n}",
         "note": "Atlas 内部怎么建通用助手见 ../../agent/dynamic/dynamic-tenant-setup-atlas.html。"
       }
     },

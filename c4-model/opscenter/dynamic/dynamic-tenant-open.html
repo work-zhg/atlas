@@ -137,7 +137,7 @@
             "X-Uid: <小周>、X-Tenant-Id: <系统租户>"
           ]
         ],
-        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\n    \"account\": \"admin\",\n    \"name\": \"王五\",\n    \"email\": \"wangwu@xinghe.example\"\n  },\n  \"max_users\": 200,\n  \"expires_at\": \"2027-11-30T00:00:00Z\",\n  \"apps\": [\n    \"atlas\",\n    \"skill\",\n    \"mcp-gateway\",\n    \"model-gateway\"\n  ],\n  \"params\": {\n    \"atlas\": {\n      \"running_runs\": 20,\n      \"sandboxes\": 30,\n      \"storage_bytes\": 214748364800\n    },\n    \"knowledge\": {\n      \"storage_bytes\": 107374182400\n    }\n  },\n  \"setup\": {\n    \"modelgateway\": {\n      \"default_models\": true\n    },\n    \"atlas\": {\n      \"skills\": true,\n      \"mcp_services\": true,\n      \"general_agent\": true,\n      \"service_models\": true\n    }\n  }\n}"
+        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\n    \"account\": \"admin\",\n    \"name\": \"王五\",\n    \"email\": \"wangwu@xinghe.example\"\n  },\n  \"max_users\": 200,\n  \"expires_at\": \"2027-11-30T00:00:00Z\",\n  \"blocked_apps\": [\n    \"report\"\n  ],\n  \"params\": {\n    \"atlas\": {\n      \"running_runs\": 20,\n      \"sandboxes\": 30,\n      \"storage_bytes\": 214748364800\n    },\n    \"knowledge\": {\n      \"storage_bytes\": 107374182400\n    }\n  },\n  \"setup\": {\n    \"modelgateway\": {\n      \"default_models\": true\n    },\n    \"atlas\": {\n      \"skills\": true,\n      \"mcp_services\": true,\n      \"general_agent\": true,\n      \"service_models\": true\n    }\n  }\n}"
       }
     },
     {
@@ -153,7 +153,7 @@
       "to": "tenants",
       "description": "生成租户 uuid，按「开通」排步骤",
       "details": {
-        "note": "OperationPlanner：① 用户中心建租户（含根部门、首个管理员、开通的应用）② 之后各系统创建，先后按系统登记里的依赖排（Atlas 依赖模型平台、技能、MCP 网关，排在它们后面），没有依赖关系的按登记顺序。每一步带上开通时给这个系统填的参数和初始化开关（开通单里每一项都写明）。租户 uuid 由运营中心先生成，用户中心按它幂等建。"
+        "note": "OperationPlanner：① 用户中心建租户（含根部门、首个管理员、停用哪些应用）② 之后各系统创建，先后按系统登记里的依赖排（Atlas 依赖模型平台、技能、MCP 网关，排在它们后面），没有依赖关系的按登记顺序。每一步带上开通时给这个系统填的参数和初始化开关（开通单里每一项都写明）。租户 uuid 由运营中心先生成，用户中心按它幂等建。"
       }
     },
     {
@@ -176,7 +176,7 @@
     {
       "from": "gateway",
       "to": "uc",
-      "description": "按租户 uuid 建租户、根部门、首个管理员，开通应用",
+      "description": "按租户 uuid 建租户、根部门、首个管理员，停掉不给用的应用",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
         "items": [

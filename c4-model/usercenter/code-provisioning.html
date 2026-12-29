@@ -33,7 +33,7 @@
   "description": "每个元素下方的「现状」是承担它的代码（路径相对 atlas_usercenter/）。运营中心那一侧的步骤编排见 ../opscenter/code-tenants.html；领域总览见 code-domains.html。",
   "component": "租户开通",
   "package": "atlas_usercenter.provisioning",
-  "overview": "租户开通把「建一个能用的企业」和「把一个企业删干净」各做成一次调用。建企业在一个事务里做完：企业、根部门、首个管理员（授超级管理员、任根部门负责人）、开通应用，并把每个应用登记的「租户管理员角色」授给他。运营中心超时后会拿同一个 uuid 再来一次，已经建好的部分不会重复。\n\n首个管理员的密码有两种来历：运营人员开通的，给一个临时密码，只在这次响应里出现；自助注册的，用注册人自己设的，之后谁也不能补发。这个领域自己没有表，只按顺序调别的领域。命令行建第一个企业和系统租户也走这里。",
+  "overview": "租户开通把「建一个能用的企业」和「把一个企业删干净」各做成一次调用。建企业在一个事务里做完：企业、根部门、首个管理员（授超级管理员、任根部门负责人），停掉不给它用的应用，再把其余每个应用登记的「租户管理员角色」授给他。运营中心超时后会拿同一个 uuid 再来一次，已经建好的部分不会重复。\n\n首个管理员的密码有两种来历：运营人员开通的，给一个临时密码，只在这次响应里出现；自助注册的，用注册人自己设的，之后谁也不能补发。这个领域自己没有表，只按顺序调别的领域。命令行建第一个企业和系统租户也走这里。",
   "elements": [
     {
       "id": "entry",
@@ -62,7 +62,7 @@
       ],
       "stereotype": "应用服务",
       "source": "provisioning/service.py",
-      "responsibility": "按 uuid 幂等建企业；补发首个管理员的临时密码（登录过、或密码是自己设的就拒绝）；删已停用的企业；给已有企业开通应用时补授管理员角色。",
+      "responsibility": "按 uuid 幂等建企业；补发首个管理员的临时密码（登录过、或密码是自己设的就拒绝）；删已停用的企业；给企业恢复一个应用、给应用设定管理员角色时，把角色补授给首个管理员。",
       "methods": [
         [
           "+",
@@ -74,7 +74,7 @@
         ],
         [
           "+",
-          "enable_apps(tenant, codes)"
+          "switch_app(tenant, app, enabled) · grant_admins(app)"
         ],
         [
           "+",
@@ -108,7 +108,7 @@
         ],
         [
           "+",
-          "max_users · expires_at · apps"
+          "max_users · expires_at · blocked_apps"
         ]
       ]
     },
@@ -122,7 +122,7 @@
       ],
       "stereotype": "领域服务",
       "source": "provisioning/first_admin.py",
-      "responsibility": "首个管理员的规则只在这里：授超级管理员、任根部门负责人、每开通一个应用授它登记的管理员角色；人已经停用就不授，授过不重复。",
+      "responsibility": "首个管理员的规则只在这里：授超级管理员、任根部门负责人、企业能用的每个应用授它登记的管理员角色；人已经停用就不授，授过不重复。",
       "methods": [
         [
           "+",
@@ -219,7 +219,7 @@
       "methods": [
         [
           "+",
-          "enable(tenant, apps)"
+          "disable(tenant, apps) · enable"
         ]
       ],
       "external": true
@@ -266,7 +266,7 @@
     {
       "from": "svc",
       "to": "en",
-      "description": "开通应用",
+      "description": "停用、恢复应用",
       "labelAt": 0.6
     },
     {
@@ -295,7 +295,7 @@
       "name": "建企业",
       "entry": "open(spec)",
       "callers": "运营接口（运营人员开通、自助注册）",
-      "description": "一个事务；同一个 uuid 重做时补开通应用，管理员没登录过就换发临时密码；uuid 相同、代码不同则拒绝",
+      "description": "一个事务；同一个 uuid 重做时补停应用、补授角色，管理员没登录过就换发临时密码；uuid 相同、代码不同则拒绝",
       "source": "TenantProvisioning.open"
     },
     {
@@ -309,15 +309,22 @@
       "name": "换系统租户",
       "entry": "move_system(code)",
       "callers": "运维命令行",
-      "description": "标记和「仅系统租户」的应用从原来的企业搬到一个已有的企业；人和授权不搬。停用了、设了到期时间的企业不行；已经是它就什么都不做",
+      "description": "把系统租户的标记搬到一个已有的企业，「仅系统租户」的应用跟着标记走；人和授权不搬。停用了、设了到期时间的企业不行；已经是它就什么都不做",
       "source": "TenantProvisioning.move_system"
     },
     {
-      "name": "开通、关闭应用",
-      "entry": "enable_apps",
+      "name": "停用、恢复应用",
+      "entry": "switch_app",
       "callers": "运营接口",
-      "description": "开通后全员可用，首个管理员得到该应用的管理员角色",
+      "description": "默认都能用；停用后这个企业谁都用不了，恢复后全员可用，首个管理员得到该应用的管理员角色",
       "source": "TenantProvisioning.switch_app"
+    },
+    {
+      "name": "给新应用授管理员",
+      "entry": "grant_admins",
+      "callers": "运营接口（给应用设定管理员角色时）",
+      "description": "一次授给所有能用它的企业的首个管理员；已经有的不重复",
+      "source": "TenantProvisioning.grant_admins"
     },
     {
       "name": "删企业",

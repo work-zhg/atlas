@@ -215,7 +215,7 @@
       "to": "tenants",
       "description": "按注册方案开通，发起人是「自助注册」",
       "details": {
-        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\"account\": \"zhangsan\", \"name\": \"张三\", \"password\": \"********\"},\n  \"apps\": [\"atlas\", \"teamflow\"],\n  \"apps_for_everyone\": true,\n  \"max_users\": 5,\n  \"expires_at\": \"2026-12-30T08:00:00Z\",\n  \"params\": {\n    \"atlas\": {\"running_runs\": 2, \"sandboxes\": 2, \"storage_bytes\": 2147483648},\n    \"knowledge\": {\"storage_bytes\": 1073741824}\n  },\n  \"setup\": {\n    \"modelgateway\": {\"default_models\": true},\n    \"atlas\": {\"skills\": true, \"mcp_services\": true, \"general_agent\": true, \"service_models\": true}\n  },\n  \"initiator\": \"SIGNUP\"\n}",
+        "example": "{\n  \"code\": \"xinghe\",\n  \"name\": \"星河科技\",\n  \"admin\": {\"account\": \"zhangsan\", \"name\": \"张三\", \"password\": \"********\"},\n  \"blocked_apps\": [],\n  \"max_users\": 5,\n  \"expires_at\": \"2026-12-30T08:00:00Z\",\n  \"params\": {\n    \"atlas\": {\"running_runs\": 2, \"sandboxes\": 2, \"storage_bytes\": 2147483648},\n    \"knowledge\": {\"storage_bytes\": 1073741824}\n  },\n  \"setup\": {\n    \"modelgateway\": {\"default_models\": true},\n    \"atlas\": {\"skills\": true, \"mcp_services\": true, \"general_agent\": true, \"service_models\": true}\n  },\n  \"initiator\": \"SIGNUP\"\n}",
         "note": "SignupPlan.open_request：企业和首个管理员来自表单，其余全部来自注册方案，到期时间 = 现在 + 有效期（30 天）。"
       }
     },
@@ -236,7 +236,7 @@
     {
       "from": "gateway",
       "to": "uc",
-      "description": "按租户 uuid 建租户、根部门、首个管理员，开通应用",
+      "description": "按租户 uuid 建租户、根部门、首个管理员，停掉不给用的应用",
       "technology": "JSON/HTTP（运营接口，签名）",
       "details": {
         "items": [
@@ -256,7 +256,7 @@
             "Idempotency-Key: <step_uuid>"
           ]
         ],
-        "note": "用户中心按自己的规则查账号和密码，不合规回 422，这次注册整个作废。首个管理员：用户中心超级管理员 + 每个开通应用登记的「租户管理员角色」；开通的应用全员可用；用的是注册人的密码，登录时不要求改密，所以不生成临时密码。"
+        "note": "用户中心按自己的规则查账号和密码，不合规回 422，这次注册整个作废。首个管理员：用户中心超级管理员 + 每个能用的应用登记的「租户管理员角色」；没停用的应用全员可用；用的是注册人的密码，登录时不要求改密，所以不生成临时密码。"
       }
     },
     {

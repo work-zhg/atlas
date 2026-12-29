@@ -148,7 +148,7 @@
   <table>
     <thead><tr><th style="width: 16%">模块</th><th style="width: 24%">只读：看</th><th style="width: 34%">读写：日常变更</th><th>Owner：再加不可恢复的操作</th></tr></thead>
     <tbody>
-      <tr><td>租户</td><td>租户列表、详情、操作进度</td><td>开通、停用、恢复租户；给租户开通或关闭应用；给新登记的系统补建；立即重试</td><td>关闭租户（删掉它在所有系统里的数据）；补发首个管理员的临时密码</td></tr>
+      <tr><td>租户</td><td>租户列表、详情、操作进度</td><td>开通、停用、恢复租户；按租户停用、恢复应用（默认都能用）；给新登记的系统补建；立即重试</td><td>关闭租户（删掉它在所有系统里的数据）；补发首个管理员的临时密码</td></tr>
       <tr><td>用户中心</td><td>应用目录</td><td>接入应用、启停；维护应用的操作码、菜单、数据编码、内置角色</td><td>轮换应用凭据（接入方会立刻断开）；删除应用</td></tr>
       <tr><td>每个业务系统</td><td>配额与用量、系统参数、系统任务、运行资源</td><td>改配额和系统参数；修订、发布沙箱模板；上架、下架市场技能；改记忆作用域</td><td>目前没有</td></tr>
       <tr><td>数据平台（OpsDataPlatform，上图没画）</td><td>批次、运行、失败原因、每张表更新到哪天；系统参数。只有行数和状态，看不到数据</td><td>重跑、补数；改系统参数</td><td>目前没有</td></tr>
@@ -292,7 +292,7 @@
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="code-access.html" target="_blank" rel="noopener">运营中心 · 权限与审计</a></td><td>原理 1–4 的实现：解析运营人员、模块目录、级别判断、同步自己的应用目录、只追加的运营审计；一张表。</td></tr>
-      <tr><td><a href="code-tenants.html" target="_blank" rel="noopener">运营中心 · 租户</a></td><td>租户模块：每个入口要的级别、系统租户的保护、给租户开通应用。</td></tr>
+      <tr><td><a href="code-tenants.html" target="_blank" rel="noopener">运营中心 · 租户</a></td><td>租户模块：每个入口要的级别、系统租户的保护、按租户停用应用。</td></tr>
       <tr><td><a href="code-gateway.html" target="_blank" rel="noopener">运营中心 · 系统接入</a></td><td>系统登记里每个系统的模块数据编码；用户中心运营接口里的系统租户规则；OperatorStamp 里的运营人员。</td></tr>
     </tbody>
   </table>

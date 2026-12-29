@@ -72,7 +72,7 @@
     <tbody>
       <tr><td>初始化项</td><td>一个系统为新企业准备的一件事：编码、名字、说明、默认开不开、怎么做。由这个系统定义（运营接口库的 SetupItem）。</td><td>Atlas 的 general_agent「通用助手」</td></tr>
       <tr><td>初始化开关</td><td>开通单、注册方案、补做里每一项开不开。开通时补全成每一项都写明，存进操作参数。</td><td>{"atlas": {"general_agent": true}}</td></tr>
-      <tr><td>企业基本信息</td><td>初始化时要的：首个管理员的 uuid 和账号、开通的应用。来自用户中心建企业那一步。</td><td>首个管理员张三</td></tr>
+      <tr><td>企业基本信息</td><td>初始化时要的：首个管理员的 uuid 和账号。来自用户中心建企业那一步。</td><td>首个管理员张三</td></tr>
       <tr><td>依赖</td><td>系统登记里写明一个系统的初始化要等哪些系统先做完。</td><td>atlas.after = [modelgateway, skill, mcpgateway]</td></tr>
       <tr><td>结果</td><td>每一项：做了（附说明）、跳过（附原因）、做过。</td><td>通用助手：跳过（没有可用的对话模型）</td></tr>
       <tr><td>初始化记录</td><td>每个系统自己的表 app_tenant_setup：哪个企业的哪一项做过了、做出了什么。只记做了的。</td><td>星河科技 · general_agent · 智能体 uuid</td></tr>
