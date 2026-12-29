@@ -1,0 +1,39 @@
+- id: CHG-A01
+  title: 按旧的内容提交
+  p: P0
+  kind: 反向
+  goal: 页面开着没刷新，不会盖掉别人刚改的
+  who: 甲编辑
+  given: 记下一个文件的 blob_id 以后，甲作者又改了它
+  steps:
+    - POST /wiki/v1/projects/{project_id}/files/replace 带旧的 expected: 409 FILE_STALE
+    - POST /wiki/v1/projects/{project_id}/files/delete 带旧的 expected: 409 FILE_STALE
+    - POST /wiki/v1/projects/{project_id}/files/upload 同名文件不带 expected: 409 FILE_EXISTS
+  data:
+    - wiki.wk_document 这个文件: {行数: 1, body: 是甲作者改的内容}
+- id: CHG-A02
+  title: 几个人同时提交
+  p: P1
+  kind: 边界
+  goal: 改的是不同的文件，都要成功，谁的都不丢
+  who: 甲编辑
+  steps:
+    - POST /wiki/v1/projects/{project_id}/files/upload 同时发 10 个，每个传一个不同的新文件: 全部 200
+    - GET /wiki/v1/projects/{project_id}/tree: 200，10 个文件都在
+    - GET /wiki/v1/projects/{project_id}/history: 200，多了 10 条
+  data:
+    - wiki.wk_document 这 10 个文件，1 分钟以后: {行数: 10}
+- id: CHG-A03
+  title: 不能用的文件名和首页
+  p: P1
+  kind: 反向
+  goal: 不能写到仓库外面，也不能弄丢首页
+  who: 甲编辑
+  steps:
+    - POST /wiki/v1/projects/{project_id}/files/upload 文件夹写成 ../x: 422 FILE_NAME_INVALID
+    - POST /wiki/v1/projects/{project_id}/files/upload 文件夹写成 .git: 422 FILE_NAME_INVALID
+    - POST /wiki/v1/projects/{project_id}/files/rename 改首页的名称: 409 HOME_FIXED
+    - POST /wiki/v1/projects/{project_id}/files/delete 删首页: 409 HOME_FIXED
+    - POST /wiki/v1/projects/{project_id}/files/upload 用别人的临时文件编号: 404 UPLOAD_NOT_FOUND
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, last_commit: 和之前一样}

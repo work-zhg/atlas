@@ -1,0 +1,67 @@
+- id: DOC-P01
+  title: 从首页读到文档
+  p: P0
+  kind: 正向
+  goal: 打开就能看懂，链接能跳到对的地方
+  who: 甲读者
+  steps:
+    - 打开测试项目: 显示首页，左边是目录，文件夹在前，「第 2 章」在「第 10 章」前面
+    - 点首页里的相对链接: 打开那篇文档，目录里选中它
+    - 点带位置的链接: 滚动到对应的标题
+    - 看有流程图、表格、图片的文档: 都画出来了，没有显示成代码
+  data: 只读，不改数据
+- id: DOC-P02
+  title: 每种文件的预览
+  p: P0
+  kind: 正向
+  goal: 企业常用的文件都能直接看
+  who: 甲读者
+  steps:
+    - 打开 Word: 先显示「正在生成预览」，再显示第 1 页，共 3 页，中文没有变成方块
+    - 打开 PPT、PDF: 能翻页，能选中文字
+    - 打开 Excel: 按工作表显示，公式显示的是结果
+    - 打开 CSV、YAML、图片: 分别是表格、带行号的文字、图片
+    - 打开 zip: 说明该类型不支持预览，能下载
+    - 再打开一次那个 Word: 马上显示，不再转换
+  api:
+    - GET /wiki/v1/projects/{project_id}/preview: 200，state 是 ready，view 是 pdf
+    - GET /wiki/v1/projects/{project_id}/converted: 200，内容类型是 application/pdf
+  data:
+    - 对象存储: 这个企业的 _wiki/blob 下面，这个 Word 只有一份转好的 PDF
+- id: DOC-P03
+  title: 打不开的 Office 文件
+  p: P1
+  kind: 异常
+  goal: 说清楚原因，不一直转圈，也不反复转换
+  who: 甲读者
+  given: 项目里有一个加了密码的 Word
+  steps:
+    - 打开它: 显示「无法预览：文件已加密或损坏，请下载后查看」
+    - 刷新: 马上显示同样的说明
+  data: 只读，不改数据
+- id: DOC-P04
+  title: Git 服务停了
+  p: P1
+  round: 3
+  hold: 要停掉平台的 Gitea，会影响别人拉取代码，选没人用的时间跑
+  kind: 异常
+  goal: 看过的内容还能看，不能改的说明原因，恢复以后自动正常
+  who: 甲编辑
+  given: 先把测试项目的几个文件打开一遍，再停 Gitea
+  steps:
+    - 刷新项目: 内容还在，顶部写着服务连接失败、当前是什么时间的内容、暂时不能修改
+    - 看文件的操作: 没有上传、重命名、删除
+    - 恢复 Gitea，等 1 分钟后刷新: 提示消失，可以修改
+  api:
+    - GET /wiki/v1/projects/{project_id}/tree 停着的时候: 200，stale 是 true，edit 的原因是 git_down
+  data: 只读，不改数据
+- id: DOC-P05
+  title: 找不到的文件和项目
+  p: P2
+  kind: 反向
+  goal: 链接失效时知道是怎么回事，能回去
+  who: 甲读者
+  steps:
+    - 打开已经删除的文件的地址: 说明文件不存在，可能已重命名或删除，能返回首页
+    - 打开不存在的项目编号: 显示「没有访问权限」，能返回项目列表
+  data: 只读，不改数据

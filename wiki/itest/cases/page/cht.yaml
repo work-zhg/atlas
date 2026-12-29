@@ -1,0 +1,91 @@
+- id: CHT-P01
+  title: 引用一个文件并修改
+  p: P0
+  kind: 正向
+  goal: 从 Wiki 页面到对话，改完、推送、能查看改动，整条链路是通的
+  who: 甲编辑
+  given: 用本人权限的智能体，已启用「Wiki」技能
+  model: 依次读取「Wiki」技能，调用 wiki_prepare_edit，运行 open.py，把「5 万行」改成「10 万行」，运行 save.py，最后回答改了什么并附「查看改动」的链接
+  steps:
+    - 在 Markdown 文件上点「在对话中修改」: 打开对话，输入框里有这个文件的引用
+    - 输入「导出上限改成 10 万行」并发送: 回答里写明改了哪个文件、从什么改成什么
+    - 点「查看改动」: 打开 Wiki，只有这一处变了
+    - 看「修改记录」: 作者是甲编辑
+  api:
+    - GET /wiki/v1/projects/{project_id}/commits/{commit}/diff: 200，只有 1 个文件
+  upstream: 发给模型的消息里有引用的项目编号和文件路径；沙箱里的 Git 配置和环境变量里没有访问令牌
+  data:
+    - wiki.wk_document 这个文件: {行数: 1, body: 有「10 万行」，没有「5 万行」}
+    - 沙箱: 工作目录里没有没提交的改动
+- id: CHT-P02
+  title: 引用 Excel 里选中的单元格
+  p: P0
+  kind: 正向
+  goal: 只改选中的地方，公式重新计算，图表不丢
+  who: 甲编辑
+  given: Excel 里有合计公式和一个图表
+  model: 按引用的工作表和单元格改一个数，用 save.py 保存
+  steps:
+    - 在 Excel 里选中几个单元格，点「引用到对话」: 引用上写着工作表和范围
+    - 要求把其中一个数改掉: 回答写明改了哪个单元格
+    - 回到 Wiki 打开这个 Excel: 数变了，合计也变了
+    - 下载后用 Excel 打开: 图表还在，不提示修复
+  data:
+    - wiki.wk_document 这个文件: {行数: 1, body: 有新的数和新的合计}
+- id: CHT-P03
+  title: 以数字员工为权限的智能体
+  p: P0
+  kind: 正向
+  goal: 按数字员工的权限改，留下的记录写着谁要求的、谁改的
+  who: 甲编辑
+  given: 智能体以甲数字员工为权限，对测试项目读写
+  model: 同 CHT-P01
+  steps:
+    - 引用一个文件，要求修改: 修改成功
+    - 看「修改记录」: 作者是甲编辑，写着由甲数字员工代改
+    - 引用一个甲编辑能看、数字员工不能看的项目: 选择引用时没有列出这个项目
+  api:
+    - GET /wiki/v1/search 带数字员工的编号: 200，只有两边都看得到的项目
+  data:
+    - wiki.wk_index 这个项目: {行数: 1, error: 空}
+- id: CHT-P04
+  title: 没有权限的项目
+  p: P0
+  kind: 反向
+  goal: 只读的人让智能体改，也改不了
+  who: 甲读者
+  given: 用本人权限的智能体
+  model: 调用 wiki_prepare_edit，收到拒绝以后把原因告诉用户
+  steps:
+    - 在文件上点「在对话中提问」，要求修改内容: 回答说明是只读，要联系项目的 Owner
+    - 看 Wiki: 内容没有变，没有新的修改记录
+  api:
+    - POST /wiki/v1/projects/{project_id}/checkout: 409 NOT_EDITABLE
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, last_commit: 和之前一样}
+- id: CHT-P05
+  title: 改的时候别人也改了
+  p: P1
+  kind: 边界
+  goal: 两个人的修改都留下来；同一处的重新改，不覆盖别人的
+  who: 甲编辑
+  given: 智能体打开项目以后、保存之前，甲作者从网页上传了新版本
+  model: open.py 之后停 30 秒再改、再运行 save.py；提示别人也改了同样的内容时，按最新的重新改一次再保存
+  steps:
+    - 甲作者改的是另一段: 智能体保存成功，两处修改都在
+    - 甲作者改的是同一行: 智能体按新内容重新改，最后两个人的要求都在
+  data:
+    - wiki.wk_index 这个项目: {行数: 1, indexed_commit: 和 Gitea 上最新的提交一样}
+- id: CHT-P06
+  title: 在对话里撤销
+  p: P1
+  kind: 正向
+  goal: 说一句「撤销」就回到修改之前
+  who: 甲编辑
+  given: 刚用 CHT-P01 改过一次
+  model: 运行 open.py，再用刚才的提交号运行 revert.py
+  steps:
+    - 输入「撤销刚才的修改」: 回答说明已撤销哪一次
+    - 回到 Wiki: 内容和修改前一样；修改记录里原来那一次标着「已撤销」
+  data:
+    - wiki.wk_document 这个文件: {行数: 1, body: 有「5 万行」}

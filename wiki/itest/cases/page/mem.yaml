@@ -1,0 +1,70 @@
+- id: MEM-P01
+  title: 添加成员，本机能推送
+  p: P0
+  kind: 正向
+  goal: 加进来马上能在网页上改，几秒内在本机也能推送
+  who: 甲作者
+  given: 甲同事不是成员
+  steps:
+    - 在「项目设置」的「成员」点「添加」，搜甲同事，角色选读写: 名单里有甲同事
+    - 用甲同事打开项目: 能上传、能重命名
+    - 用甲同事点「更多操作」的「本地编辑」，照着命令拉取、改一个文件、推送: 都成功
+    - 移除甲同事，等 1 分钟，甲同事在本机再推送: 被仓库拒绝
+  api:
+    - POST /wiki/v1/projects/{project_id}/members: 204
+    - DELETE /wiki/v1/projects/{project_id}/members/{member_id}: 204
+  data:
+    - wiki.wk_synced_member 甲同事，添加以后: {行数: 1, applied: write, error: 空}
+    - wiki.wk_synced_member 甲同事，移除以后: {行数: 0}
+- id: MEM-P02
+  title: 按部门授权
+  p: P1
+  kind: 正向
+  goal: 部门的人都有权限；有人换了部门，不用再改项目
+  who: 甲作者
+  given: 部门里有甲同事
+  steps:
+    - 添加这个部门，角色选只读: 名单里是部门，不是一个个人
+    - 用甲同事打开私有项目: 能看，不能改
+    - 在用户中心把甲同事移出部门，等 6 分钟: 甲同事打不开项目，本机也拉取不了
+  data:
+    - wiki.wk_synced_member 甲同事，最后: {行数: 0}
+- id: MEM-P03
+  title: 同步不到 Git 的人
+  p: P1
+  kind: 异常
+  goal: 能看出是谁、为什么，修好以后自动恢复
+  who: 甲作者
+  given: 甲同事在用户中心里没有邮箱，代码仓库里没有账号
+  steps:
+    - 添加甲同事为读写: 名单里标着同步失败和原因；网页上甲同事已经能改
+    - 补上邮箱，点「重试」: 标记消失
+  api:
+    - POST /wiki/v1/projects/{project_id}/members/sync: 204
+  data:
+    - wiki.wk_synced_member 甲同事，补上邮箱以后: {行数: 1, wanted: write, applied: write, error: 空}
+- id: MEM-P04
+  title: 有人在 Git 里改了角色
+  p: P1
+  kind: 边界
+  goal: 以用户中心为准，被改过的会改回来
+  who: 甲作者
+  given: 在 Gitea 上把甲读者改成可写，再手工加一个不是成员的人
+  steps:
+    - 等 1 小时的核对，或由运营人员触发一次，在 Gitea 上看: 甲读者变回只读，不是成员的人被移除
+  data:
+    - wiki.wk_role_sync 这个项目: {行数: 1, checked_at: 比改之前新}
+- id: MEM-P05
+  title: 最后一个 Owner
+  p: P1
+  kind: 反向
+  goal: 不会出现没人能管的项目
+  who: 甲作者
+  given: 只有甲作者是 Owner
+  steps:
+    - 把自己改成读写: 被拒绝，说明项目至少要有一个 Owner
+    - 移除自己: 同样被拒绝
+  api:
+    - PATCH /wiki/v1/projects/{project_id}/members/{member_id}: 409 LAST_OWNER
+  data:
+    - wiki.wk_synced_member 甲作者: {行数: 1, applied: owner}

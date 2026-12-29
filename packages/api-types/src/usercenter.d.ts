@@ -3623,6 +3623,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/open/v1/data-permissions/rosters/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 多条数据各有哪些人 → {rosters: {data_id: {用户 id: 级别}}}。
+         *
+         *     部门授权展开到人，对整类数据有权限的人也算在内，一个人有几处授权取最高的；停用的人不在里面。
+         *     ★ 没登记过的数据不在结果里，和「登记过但没有人」（空的）分开。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AclBatch"];
+                };
+            };
+            responses: {
+                /** @description Successful Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RostersOut"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/open/v1/data-objects": {
         parameters: {
             query?: never;
@@ -6606,6 +6651,13 @@ export interface components {
             to_version: number;
             expected_version: number;
         };
+        RostersOut: {
+            rosters: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["GrantLevel"];
+                };
+            };
+        };
         SetIn: {
             value?: unknown | null;
             expected_version: number;
@@ -7001,6 +7053,7 @@ export type RoleUsageNumbers = components['schemas']['RoleUsageNumbers'];
 export type RoleUsageOut = components['schemas']['RoleUsageOut'];
 export type RolesAffectedOut = components['schemas']['RolesAffectedOut'];
 export type RollbackIn = components['schemas']['RollbackIn'];
+export type RostersOut = components['schemas']['RostersOut'];
 export type SetIn = components['schemas']['SetIn'];
 export type SoleTenant = components['schemas']['SoleTenant'];
 export type SourceAppOut = components['schemas']['SourceAppOut'];

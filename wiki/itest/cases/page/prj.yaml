@@ -1,0 +1,66 @@
+- id: PRJ-P01
+  title: 新建项目
+  p: P0
+  kind: 正向
+  goal: 填名称就能建好，仓库、首页、Owner 都到位
+  who: 甲作者
+  steps:
+    - 在项目列表点「新建项目」，填名称和描述，选「私有」，点「创建」: 显示「正在创建项目」，完成后自动打开首页
+    - 看首页: 标题是项目名，下面有描述
+    - 回到项目列表，选「我参与的」: 有这个项目
+    - 在 Gitea 上看: 甲企业的组织下多了一个私有仓库，仓库名是项目名的拼音，只有一次提交
+  api:
+    - POST /wiki/v1/projects: 202，status 是 creating
+    - GET /wiki/v1/projects/{project_id}: 200，status 是 ready
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, status: ready, origin: created, visibility: private, push_rule: write, step: 空, error: 空}
+    - coderepo.cr_repo 这个项目: {行数: 1}
+- id: PRJ-P02
+  title: 改名称、描述、可见范围
+  p: P1
+  kind: 正向
+  goal: 改名不影响仓库地址；公开、私有切换马上生效
+  who: 甲作者
+  given: 一个私有项目，甲同事没有授权
+  steps:
+    - 在「项目设置」的「常规」改名称和描述并保存: 提示已保存，左上角的名称跟着变
+    - 把可见范围改成「公开」: 先说明企业全部成员可查看全部文件和历史版本，确认后保存
+    - 用甲同事打开项目: 能看，没有「新建或上传」
+    - 改回「私有」，甲同事刷新: 显示「没有访问权限」
+  api:
+    - PATCH /wiki/v1/projects/{project_id}: 200
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, visibility: private, repo_path: 和之前一样}
+    - wiki.wk_role_sync 这个项目: {everyone_wanted: false, everyone_applied: false}
+- id: PRJ-P03
+  title: 归档和取消归档
+  p: P1
+  kind: 正向
+  goal: 归档以后谁都不能改，内容还在，随时能恢复
+  who: 甲作者
+  steps:
+    - 在「项目设置」点「归档」并确认: 页面上标着「已归档」，没有上传、重命名、删除
+    - 回到项目列表: 「全部」里没有它，「已归档」里有
+    - 打开项目，点「取消归档」: 恢复成可以修改
+  api:
+    - POST /wiki/v1/projects/{project_id}/archive: 200
+    - POST /wiki/v1/projects/{project_id}/files/upload 归档时直接上传: 409 NOT_EDITABLE
+  data:
+    - wiki.wk_project 归档以后: {archived_at: 有值}
+    - wiki.wk_project 取消归档以后: {archived_at: 空}
+- id: PRJ-P04
+  title: 新建时代码仓库连不上
+  p: P0
+  round: 3
+  hold: 要停掉代码仓库服务，别的产品会受影响，选没人用的时间跑
+  kind: 异常
+  goal: 断在半路能接着做，不会建出两个仓库
+  who: 甲作者
+  given: 点「创建」之前把代码仓库服务的副本数改成 0
+  steps:
+    - 新建一个项目: 一直显示「正在创建项目」
+    - 恢复代码仓库服务，等 1 分钟: 自动完成并打开
+    - 在 Gitea 上看: 只有一个仓库
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, status: ready, step: 空}
+    - coderepo.cr_repo 这个项目: {行数: 1}

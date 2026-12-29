@@ -1,0 +1,52 @@
+- id: ACC-A01
+  title: 别的企业拿不到
+  p: P0
+  kind: 反向
+  goal: 知道编号也没有用，看不出项目存在
+  who: 乙作者
+  given: 甲企业一个公开项目、一个私有项目的编号
+  steps:
+    - GET /wiki/v1/projects/{project_id} 两个编号各一次: 404 PROJECT_NOT_FOUND
+    - GET /wiki/v1/projects/{project_id}/raw 甲企业的文件: 404 PROJECT_NOT_FOUND
+    - POST /wiki/v1/projects/{project_id}/checkout: 404 PROJECT_NOT_FOUND
+    - GET /wiki/v1/search 搜甲企业文件里的词: 200，items 是空的，total 是 0
+  data:
+    - wiki.wk_project 甲企业的这两个项目: {行数: 2, last_commit: 和之前一样}
+- id: ACC-A02
+  title: 私有项目里没有的人
+  p: P0
+  kind: 反向
+  goal: 列表、搜索、数量里都不透露有这个项目
+  who: 甲同事
+  steps:
+    - GET /wiki/v1/projects/{project_id}: 404 PROJECT_NOT_FOUND
+    - GET /wiki/v1/projects/{project_id}/text: 404 PROJECT_NOT_FOUND
+    - GET /wiki/v1/projects 搜项目的名称: 200，total 是 0
+    - GET /wiki/v1/search 搜项目里独有的词: 200，total 是 0
+  data: 只读，不改数据
+- id: ACC-A03
+  title: 只读的人绕开页面直接改
+  p: P0
+  kind: 反向
+  goal: 修改的接口每个都当场判断权限
+  who: 甲读者
+  steps:
+    - POST /wiki/v1/projects/{project_id}/files/upload: 409 NOT_EDITABLE
+    - POST /wiki/v1/projects/{project_id}/files/rename: 409 NOT_EDITABLE
+    - POST /wiki/v1/projects/{project_id}/files/delete: 409 NOT_EDITABLE
+    - POST /wiki/v1/projects/{project_id}/commits/{commit}/revert: 409 NOT_EDITABLE
+    - PATCH /wiki/v1/projects/{project_id}: 403 OWNER_ONLY
+    - POST /wiki/v1/projects/{project_id}/members: 403 OWNER_ONLY
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, last_commit: 和之前一样}
+- id: ACC-A04
+  title: 没有新建权限
+  p: P1
+  kind: 反向
+  goal: 操作码管能不能新建，不靠页面藏按钮
+  who: 甲同事
+  steps:
+    - GET /wiki/v1/me: 200，can_create 是 false
+    - POST /wiki/v1/projects: 403 CREATE_FORBIDDEN
+  data:
+    - wiki.wk_project 甲同事建的: {行数: 0}

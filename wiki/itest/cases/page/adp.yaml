@@ -1,0 +1,57 @@
+- id: ADP-P01
+  title: 用已有的仓库建项目
+  p: P0
+  kind: 正向
+  goal: 仓库里的文件不动，原来的成员按角色进来，对不上的说清楚
+  who: 甲作者
+  given: 企业自己的 Gitea 上有一个私有仓库；甲作者是管理员，甲编辑可写，甲读者只读，还有一个没关联用户的账号
+  steps:
+    - 新建项目，选「已有仓库」，点开仓库: 只列出甲作者是 Owner 的
+    - 选中这个仓库: 写着现有的 3 名成员按 Git 角色导入，1 个未关联用户的账号不导入
+    - 点「创建」: 完成后打开，首页是仓库的 README
+    - 看「项目设置」的「成员」: 三个人的角色和仓库里的一样；「未关联的账号」里有那一个
+    - 在 Gitea 上看: 没有多出提交，成员没有少
+  api:
+    - GET /wiki/v1/repo-choices: 200，不含甲作者没有权限的仓库
+    - GET /wiki/v1/repo-choices/{instance_id}/{remote_id}: 200
+  data:
+    - wiki.wk_project 这个项目: {行数: 1, status: ready, origin: adopted, adopting: 空}
+    - wiki.wk_role_sync 这个项目: {行数: 1, one_by_one: true}
+    - coderepo.cr_repo 这个项目: {行数: 1}
+- id: ADP-P02
+  title: 已经被使用的仓库
+  p: P1
+  kind: 反向
+  goal: 一个仓库只能当一个项目
+  who: 甲作者
+  given: ADP-P01 的仓库已经用了
+  steps:
+    - 再新建一个项目，选「已有仓库」并点开: 这个仓库标着已用于哪个项目，不能选
+  data:
+    - coderepo.cr_repo 这个仓库: {行数: 1}
+- id: ADP-P03
+  title: 仓库对所有登录用户可见
+  p: P1
+  kind: 反向
+  goal: 不会出现「项目是私有的，仓库却人人能看」
+  who: 甲作者
+  given: 第二个仓库对所有登录用户可见
+  steps:
+    - 选中它，可见范围选「私有」: 说明不能作为私有项目，要先在代码仓库中改，「创建」不能点
+    - 改成「公开」: 可以创建
+  data:
+    - wiki.wk_project 没点「创建」之前: {行数: 0}
+- id: ADP-P04
+  title: 默认分支不允许直接推送
+  p: P1
+  kind: 边界
+  goal: 仓库自己的规则在网页和对话里也算数
+  who: 甲编辑
+  given: 在 Gitea 上把 ADP-P01 仓库的默认分支设成不允许推送，等 1 小时的核对，或由运营人员触发一次
+  steps:
+    - 打开项目: 能看，没有「新建或上传」
+    - 用甲作者打开「项目设置」的「成员」: 写着默认分支不允许直接推送，有「仓库设置」的链接
+  api:
+    - POST /wiki/v1/projects/{project_id}/checkout: 409 NOT_EDITABLE，reason 是 push_rule
+  data:
+    - wiki.wk_project 这个项目: {push_rule: blocked}

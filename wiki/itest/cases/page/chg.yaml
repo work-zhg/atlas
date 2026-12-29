@@ -1,0 +1,88 @@
+- id: CHG-P01
+  title: 上传文件
+  p: P0
+  kind: 正向
+  goal: 几个文件算一次修改，同名的成为新版本
+  who: 甲编辑
+  steps:
+    - 点「新建或上传」里的「上传文件」，选一个新文件和一个同名文件: 同名的标着「作为新版本」
+    - 点「上传」: 提示已上传，目录里有新文件，同名文件是新内容
+    - 看「修改记录」: 只多了一条，作者是甲编辑，里面有 2 个文件
+    - 在 Gitea 上看: 只多了一次提交，作者是甲编辑
+  api:
+    - PUT /wiki/v1/uploads: 201
+    - POST /wiki/v1/projects/{project_id}/files/upload: 200
+  data:
+    - wiki.wk_document 新文件: {行数: 1, body: 是文件里的文字}
+    - 对象存储: 这个企业的 _wiki/staged 下面，这次上传的临时文件已经删掉
+- id: CHG-P02
+  title: 上传大文件
+  p: P1
+  kind: 边界
+  goal: 大文件用 Git LFS 存；超过上限的在选文件时就说明
+  who: 甲编辑
+  given: 一个 60 MB 的 PDF，一个比「单个文件上限」大 1 MB 的文件
+  steps:
+    - 上传 60 MB 的 PDF: 成功，能预览、能下载，下载的和原来的一样
+    - 选超过上限的文件: 说明超过多少，不能上传
+    - 在本机不装 Git LFS 拉取: 这个 PDF 只有几行文字，仓库没有变大 60 MB
+  data:
+    - wiki.wk_document 这个 PDF: {行数: 1, kind: pdf}
+- id: CHG-P03
+  title: 重命名，更新链接
+  p: P0
+  kind: 正向
+  goal: 改名以后别的文档里的链接不会断
+  who: 甲编辑
+  given: 有 2 个 Markdown 链接到这篇文档
+  steps:
+    - 在「更多操作」点「重命名」，改名后保存: 提示更新了 2 个文件里的链接
+    - 打开这 2 个文档，点链接: 能打开改名后的文档，正文其他地方没有变
+    - 点提示里的「撤销」: 名称和 2 个链接都恢复
+  api:
+    - POST /wiki/v1/projects/{project_id}/files/rename: 200
+  data:
+    - wiki.wk_document 旧的路径，撤销以后: {行数: 1}
+    - wiki.wk_document 新的路径，撤销以后: {行数: 0}
+- id: CHG-P04
+  title: 删除后撤销
+  p: P0
+  kind: 正向
+  goal: 删错了能找回来
+  who: 甲编辑
+  steps:
+    - 在「更多操作」点「删除文件」并确认: 先说明其他文件里的链接会一并移除；删除后目录里没有它
+    - 在「修改记录」里找到这一次，点「撤销」: 文件和链接都回来了，内容和删除前一样
+    - 对「撤销」的那一次点「恢复」: 又变成删除以后的样子
+  api:
+    - POST /wiki/v1/projects/{project_id}/files/delete: 200
+    - POST /wiki/v1/projects/{project_id}/commits/{commit}/revert: 200
+  data:
+    - wiki.wk_document 这个文件，最后: {行数: 0}
+- id: CHG-P05
+  title: 查看改动
+  p: P1
+  kind: 正向
+  goal: 不懂 Git 的人也看得出改了什么
+  who: 甲读者
+  given: 分别改过一次 Markdown、Excel、Word
+  steps:
+    - 在 Markdown 的「修改记录」点「查看改动」: 删掉的和新增的字有区别地标出来
+    - 看 Excel 的: 写明哪个工作表、哪个单元格、从什么改成什么
+    - 看 Word 的: 按段落列出改动
+    - 找「撤销」: 点不了，写着需要读写权限
+  data: 只读，不改数据
+- id: CHG-P06
+  title: 之后又被改过，撤销不了
+  p: P1
+  kind: 反向
+  goal: 不会把别人后来的修改冲掉
+  who: 甲编辑
+  given: 同一行先后被改过两次
+  steps:
+    - 撤销第一次: 说明之后已有涉及相同内容的修改，列出要先撤销的那一次
+    - 先撤销第二次，再撤销第一次: 都成功，内容回到最早的样子
+  api:
+    - POST /wiki/v1/projects/{project_id}/commits/{commit}/revert 直接撤销第一次: 409 REVERT_BLOCKED
+  data:
+    - wiki.wk_document 这个文件: {行数: 1, body: 和最早的一样}
