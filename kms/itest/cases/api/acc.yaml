@@ -15,31 +15,31 @@
   title: 不同级别能做什么
   p: P0
   kind: 反向
-  goal: 按单把密钥授权的人，动不了别的密钥，也做不了 Owner 的事
-  who: 平台编辑员
+  goal: 读写的人做不了 Owner 的事，只读的人什么都改不了；按钮是灰的不算数
+  who: 平台编辑员、平台值班员
   steps:
-    - GET /kms/v1/keys: 200，只有测试密钥
-    - GET /kms/v1/keys/{key_uuid} 平台自己的密钥: 403 KEY_LEVEL_FORBIDDEN
-    - POST /kms/v1/keys/{key_uuid}/rotate 平台自己的密钥: 403 KEY_LEVEL_FORBIDDEN
-    - POST /kms/v1/keys: 403 KEY_LEVEL_FORBIDDEN
-    - POST /kms/v1/keys/{key_uuid}/disable 测试密钥: 403 KEY_LEVEL_FORBIDDEN
-    - POST /kms/v1/keys/{key_uuid}/versions/{n}/schedule-destroy 测试密钥: 403 KEY_LEVEL_FORBIDDEN
-    - POST /kms/v1/root/rewrap: 403 KEY_LEVEL_FORBIDDEN
-    - GET /kms/v1/audit: 403 PERMISSION_DENIED
+    - GET /opscenter/api/systems/{system}/proxy/{path} 平台编辑员看密钥列表: 200
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台编辑员停用测试密钥: 403 MODULE_FORBIDDEN
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台编辑员计划销毁测试密钥的旧版本: 403 MODULE_FORBIDDEN
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台编辑员用当前根密钥重新加密: 403 MODULE_FORBIDDEN
+    - PUT /opscenter/api/systems/{system}/proxy/{path} 平台编辑员改密钥管理的参数: 403 MODULE_FORBIDDEN
+    - GET /opscenter/api/systems/{system}/proxy/{path} 平台值班员看测试密钥: 200
+    - POST /opscenter/api/systems/{system}/proxy/{path} 平台值班员轮换测试密钥: 403 MODULE_FORBIDDEN
+    - PUT /opscenter/api/systems/{system}/proxy/{path} 平台值班员改测试密钥的授权应用: 403 MODULE_FORBIDDEN
   data:
-    - kms.kms_key 平台自己的那把: {primary_version: 不变, status: enabled}
+    - kms.kms_key 测试密钥: {primary_version: 不变, status: enabled}
+    - kms.kms_audit_event 这几次请求: {行数: 0}
 - id: ACC-A03
   title: 没有权限的人和别的企业
   p: P0
   kind: 反向
   goal: 进不来，也看不到有哪些密钥
-  who: 平台员工、乙管理员
+  who: 平台运营员、乙管理员
   steps:
-    - GET /kms/v1/me 平台员工: 403 NOT_KMS_ADMIN
-    - GET /kms/v1/keys 乙管理员: 403 NOT_KMS_ADMIN
-    - GET /kms/v1/keys/{key_uuid} 乙管理员: 403 NOT_KMS_ADMIN
-    - GET /kms/v1/root 乙管理员: 403 NOT_KMS_ADMIN
-    - 平台员工打开密钥管理的页面: 写着无访问权限，请联系管理员授权
+    - GET /opscenter/api/systems/{system}/proxy/{path} 平台运营员看密钥列表: 403 MODULE_FORBIDDEN
+    - GET /opscenter/api/systems/{system}/proxy/{path} 平台运营员看根密钥: 403 MODULE_FORBIDDEN
+    - GET /opscenter/api/systems/{system}/proxy/{path} 乙管理员看密钥列表: 403 NOT_OPERATOR
+    - 平台运营员打开运营中心: 菜单里没有「密钥管理」
   data: 不写数据库
 - id: ACC-A04
   title: 不写应用编码、冒充网关

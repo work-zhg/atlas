@@ -48,6 +48,7 @@ class Capability(StrEnum):
     DATA_PIPELINE = "data_pipeline"
     ALERTING = "alerting"
     LOG_QUERY = "log_query"
+    KEYS = "keys"
 
 
 class SystemOut(TypedDict):
@@ -305,6 +306,7 @@ _RULES: dict[Capability, list[ProxyRule]] = {
     Capability.DATA_PIPELINE: [_rule(frozenset({"GET", "POST"}), r"^/pipeline(/.*)?$")],
     Capability.ALERTING: [_rule(_ANY, r"^/monitoring/.+$")],
     Capability.LOG_QUERY: [_rule(_READ, r"^/logs/[a-z]+$")],
+    Capability.KEYS: [_rule(_ANY, r"^/(keys|root)(/.*)?$")],
 }
 
 
@@ -322,6 +324,15 @@ _OWNER_RULES: dict[Capability, list[tuple[frozenset[str], re.Pattern[str]]]] = {
             frozenset({"POST", "PUT", "DELETE"}),
             re.compile(r"^/monitoring/(configs|channels|messengers|preview|check)(/.*)?$"),
         )
+    ],
+    Capability.KEYS: [
+        (frozenset({"POST"}), re.compile(rf"^/keys/{_UUID}/(enable|disable)$")),
+        (
+            frozenset({"POST"}),
+            re.compile(rf"^/keys/{_UUID}/versions/\d+/(schedule|cancel)-destroy$"),
+        ),
+        (frozenset({"POST"}), re.compile(r"^/root/rewrap$")),
+        (frozenset({"POST", "PUT"}), re.compile(r"^/configs/.+$")),
     ],
 }
 

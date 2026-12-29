@@ -1213,7 +1213,7 @@ export interface components {
             skipped: string[];
         };
         /** @enum {string} */
-        Capability: "user_center" | "lifecycle" | "capacity" | "settings" | "jobs" | "runtime_env" | "skill_market" | "model_market" | "memory_scopes" | "data_pipeline" | "alerting" | "log_query";
+        Capability: "user_center" | "lifecycle" | "capacity" | "settings" | "jobs" | "runtime_env" | "skill_market" | "model_market" | "memory_scopes" | "data_pipeline" | "alerting" | "log_query" | "keys";
         /**
          * @description 审计页按它筛。label 是显示的名字。
          * @enum {string}
@@ -1270,6 +1270,7 @@ export interface components {
             module: string;
             after: string[];
             key_configured: boolean;
+            settings_level: components["schemas"]["LevelName"];
         };
         /**
          * @description 谁发起的操作。

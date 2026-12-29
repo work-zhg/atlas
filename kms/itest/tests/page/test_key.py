@@ -11,9 +11,11 @@ from atlas_itest.browser import labelled as select
 from atlas_itest.walk import quiet
 from conftest import (
     APP,
+    EDITOR,
     KMS,
     SECRET,
     TEST_KEY,
+    UI,
     TestKey,
     asked,
     drawer,
@@ -44,7 +46,7 @@ def test_key_p01(
     if find_key():
         pytest.skip(f"{TEST_KEY} 今天已经建过，密钥删不掉")
     page = ui("/keys")
-    watch(page, r"/kms/v1/keys 返回 409")
+    watch(page, rf"{KMS}/keys 返回 409")
     button(page, "新建密钥").click()
     form = drawer(page, "新建密钥")
     fill_new(form, TEST_KEY.upper(), "页面集成测试用，测完停用")
@@ -54,7 +56,7 @@ def test_key_p01(
     expect(form).not_to_contain_text(ONLY_LOWER)
     button(form, "创建").click()
     expect(page.locator("h1")).to_contain_text(TEST_KEY)
-    expect(page).to_have_url(re.compile(r"/kms-ui/keys/[0-9a-f-]{36}"))
+    expect(page).to_have_url(re.compile(rf"{UI}/keys/[0-9a-f-]{{36}}"))
     expect(line(page, "v1")).to_contain_text("主版本")
     screens.take(page, "建好以后")
     page.get_by_role("tab", name="基本信息").click()
@@ -104,12 +106,12 @@ def test_key_p01(
 
 
 @pytest.mark.case("KEY-P02")
-def test_key_p02(ui_as: UiAs, key: TestKey, editor: str, watch: Watch, screens: Screens) -> None:
+def test_key_p02(ui_as: UiAs, key: TestKey, watch: Watch, screens: Screens) -> None:
     key.allow({APP: ["encrypt", "decrypt", "rewrap"]})
     before = key.now()
     old, new = before["primary_version"], before["primary_version"] + 1
     sealed = key.encrypt().body["ciphertext"]
-    page = ui_as(editor, f"/keys/{key.id}")
+    page = ui_as(EDITOR, f"/keys/{key.id}")
     watch(page)
     button(page, "轮换").click()
     box = asked(page, f"轮换「{key.code}」？")

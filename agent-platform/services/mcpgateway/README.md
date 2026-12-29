@@ -72,7 +72,7 @@ MCP 管理员要给不是自己的服务授权，还要在租户的用户中心�
 ## KMS 里的密钥
 
 上游凭据、智能体 Key 原文交 KMS 加解密（`atlas_mcpgateway/kms.py`，c4-model/kms/design-kms.html 接入 4）。
-密钥和调用方由 `deploy/local/apply.sh` 按 `deploy/local/kms-keys.json` 建好（只加不减）；也可以在 kms-ui 里建。
+密钥和调用方由 `deploy/local/apply.sh` 按 `deploy/local/kms-keys.json` 建好（只加不减）；也可以在运营中心「系统 → 密钥管理」里建。
 
 | 密钥 | 存什么 | 调用方与操作 |
 |---|---|---|

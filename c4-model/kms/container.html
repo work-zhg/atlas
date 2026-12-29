@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "容器图：密钥管理服务（KMS）",
-  "description": "kms-ui 和管理接口经 API 网关（/kms-ui/、/kms/v1 的管理路径）；加解密接口只在集群内，网关不登记。KMS 服务两个副本、无状态，每个请求查库取授权和版本状态，只把解开的版本材料缓存在内存；根密钥是 K8s Secret 挂进来的只读文件，只有 KMS 的 Pod 挂。整体设计见 design-kms.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
+  "description": "页面在运营中心的菜单里，管理接口经运营中心转发，登录、权限、操作审计在那里做；加解密接口只在集群内，API 网关上什么都不登记。KMS 服务两个副本、无状态，每个请求查库取授权和版本状态，只把解开的版本材料缓存在内存；根密钥是 K8s Secret 挂进来的只读文件，只有 KMS 的 Pod 挂。整体设计见 design-kms.html。启动配置、日志与请求号、指标、错误格式、数据库账号都由服务底座统一，见 ../infra-platform/design-service-foundation.html",
   "system": "密钥管理服务（KMS）",
   "elements": [
     {
@@ -30,21 +30,9 @@
       "tag": "密钥管理员",
       "name": "密钥管理员",
       "color": "#297e06",
-      "description": "系统租户里有「密钥」数据权限的人：建密钥并写上调用方、增删调用方、轮换；停用密钥和销毁版本要 Owner。",
+      "description": "平台企业里有「密钥管理运营」权限的人：读写能建密钥、改授权应用、轮换；停用密钥、销毁版本、换根要 Owner。",
       "at": [
-        0.0,
-        -1.25
-      ]
-    },
-    {
-      "id": "auditor",
-      "kind": "person",
-      "tag": "安全审计员",
-      "name": "安全审计员",
-      "color": "#1a849c",
-      "description": "有操作码 kms:audit 的人：查加密、解密和管理操作的记录与用量。",
-      "at": [
-        1.15,
+        0.55,
         -1.25
       ]
     },
@@ -52,9 +40,9 @@
       "id": "web",
       "kind": "container",
       "shape": "browser",
-      "technology": "Next.js / React（antd），basePath /kms-ui",
-      "name": "KMS 前端（kms-ui）",
-      "description": "密钥列表与详情（版本、授权应用）、审计；接入示例、根密钥、参数设置在抽屉里；没有级别的按钮置灰。",
+      "technology": "Next.js / React（antd），basePath /kms-ops-ui",
+      "name": "KMS 前端",
+      "description": "运营中心「系统 → 密钥管理」，单独部署：密钥列表与详情（版本、授权应用），接入示例、根密钥在抽屉里；没有权限的按钮置灰。系统参数在运营中心的「系统参数」页改。",
       "at": [
         0.55,
         0.0
@@ -66,7 +54,7 @@
       "shape": "server",
       "technology": "Python / FastAPI（2 个副本）",
       "name": "KMS 服务",
-      "description": "加解密接口：加密、解密、换新、数据密钥；管理接口：密钥（含上面的调用方）、版本、审计、根密钥。每个请求查库取授权和版本状态；定时任务做到期轮换、到期销毁和审计清理。",
+      "description": "加解密接口：加密、解密、换新、数据密钥；管理接口：密钥（含上面的调用方）、版本、根密钥、系统参数，只认运营中心的签名。每个请求查库取授权和版本状态；定时任务做到期轮换、到期销毁和审计清理。",
       "at": [
         0.55,
         1.25
@@ -123,11 +111,22 @@
       "kind": "system",
       "name": "用户中心",
       "color": "#bf101d",
-      "description": "提供管理员的授权快照；它的 Webhook 签名密钥也交 KMS 加密。",
+      "description": "它的 Webhook 签名密钥也交 KMS 加密。",
       "at": [
         2.15,
         1.25
       ]
+    },
+    {
+      "id": "oc",
+      "kind": "system",
+      "name": "运营中心",
+      "color": "#8a6d00",
+      "at": [
+        2.15,
+        0.0
+      ],
+      "description": "管平台本身的独立系统。管理接口由它转发：登录、权限（按「密钥管理运营」的级别）、操作审计都在它那里做；系统参数也经它改。"
     }
   ],
   "relationships": [
@@ -138,16 +137,16 @@
       "technology": "HTTPS（经 API 网关）"
     },
     {
-      "from": "auditor",
-      "to": "web",
-      "description": "查审计和用量",
-      "technology": "HTTPS（经 API 网关）"
+      "from": "web",
+      "to": "oc",
+      "description": "调接口",
+      "technology": "JSON/HTTPS（经 API 网关）"
     },
     {
-      "from": "web",
+      "from": "oc",
       "to": "server",
-      "description": "调管理接口；网关写好 X-Uid、X-Tenant-Id",
-      "technology": "JSON/HTTPS（经 API 网关 /kms/v1）"
+      "description": "转发页面的请求，改系统参数",
+      "technology": "JSON/HTTP（运营接口 /ops/v1，签名）"
     },
     {
       "from": "model",
@@ -174,18 +173,10 @@
       "technology": "文件"
     },
     {
-      "from": "server",
-      "to": "uc",
-      "description": "取管理员的授权快照（缓存 30 秒）",
-      "technology": "JSON/HTTP（开放接口）",
-      "labelAt": 0.27
-    },
-    {
       "from": "uc",
       "to": "server",
       "description": "加密、解密 Webhook 签名密钥",
-      "technology": "JSON/HTTP（集群内）",
-      "labelAt": 0.27
+      "technology": "JSON/HTTP（集群内）"
     }
   ]
 }

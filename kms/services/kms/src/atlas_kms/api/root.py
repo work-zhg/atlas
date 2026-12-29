@@ -2,15 +2,14 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ..access import Level
 from ..audit import AuditAction, AuditLog
 from ..errors import Conflict
-from .deps import AdminDep, KmsDep, SessionDep, admin_meta
+from .deps import KmsDep, Operator, SessionDep, operator, operator_meta
 
-router = APIRouter(prefix="/v1/root", tags=["root"])
+router = APIRouter(prefix="/root", tags=["root"], dependencies=[Depends(operator)])
 
 _MAX_BATCHES = 40
 
@@ -29,11 +28,10 @@ class RootStatusOut(TypedDict):
     current: str
     materials: int
     roots: list[RootStatusRoot]
-    can_rewrap: bool
 
 
 @router.get("")
-async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> RootStatusOut:
+async def root_status(kms: KmsDep, session: SessionDep) -> RootStatusOut:
     usage = await kms.vault(session).root_status()
     return {
         "source": kms.settings.root_keys_source,
@@ -45,7 +43,6 @@ async def root_status(p: AdminDep, kms: KmsDep, session: SessionDep) -> RootStat
             {"id": u.root_id, "current": u.current, "materials": u.materials, "missing": u.missing}
             for u in usage
         ],
-        "can_rewrap": p.level() >= Level.OWNER,
     }
 
 
@@ -61,14 +58,12 @@ class RewrapRootIn(BaseModel):
 
 @router.post("/rewrap")
 async def rewrap_root(
-    request: Request,
-    p: AdminDep,
+    op: Operator,
     kms: KmsDep,
     session: SessionDep,
     body: RewrapRootIn | None = None,
 ) -> RewrapRootOut:
     """用当前根密钥重新加密。to = 页面显示的当前根密钥；落到还没重启的副本时回 409，可以重试。"""
-    p.require(Level.OWNER, what="更换根密钥")
     if body and body.to and body.to != kms.keyring.current().root_id:
         raise Conflict("ROOT_KEY_OUTDATED", "服务正在重启，请稍后重试")
     vault = kms.vault(session)
@@ -80,7 +75,7 @@ async def rewrap_root(
             break
     current = kms.keyring.current().root_id
     AuditLog(session).record(
-        admin_meta(request, kms, p),
+        operator_meta(kms, op),
         AuditAction.ROOT_REWRAP,
         params={"to": current, "count": total},
     )

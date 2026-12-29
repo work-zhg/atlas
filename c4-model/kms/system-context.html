@@ -21,7 +21,7 @@
 <script type="application/json" id="c4-model">
 {
   "title": "系统上下文图：密钥管理服务（KMS）",
-  "description": "KMS 是平台统一的钥匙柜。各应用把要取回原文的机密交给它加密，密文仍存在应用自己的库里；用的时候再请它解密。调用方按请求头 X-Caller-App 认、不单独登记，授权写在密钥上（密钥 × 调用方 × 操作）；KMS 不认识应用，接新应用不用改 KMS；管理员是用户中心系统租户里有「密钥」数据权限的人，经 API 网关打开 kms-ui。整体设计见 design-kms.html",
+  "description": "KMS 是平台统一的钥匙柜。各应用把要取回原文的机密交给它加密，密文仍存在应用自己的库里；用的时候再请它解密。调用方按请求头 X-Caller-App 认、不单独登记，授权写在密钥上（密钥 × 调用方 × 操作）；KMS 不认识应用，接新应用不用改 KMS；密钥在运营中心的「系统 → 密钥管理」里管，权限由运营中心判断。整体设计见 design-kms.html",
   "elements": [
     {
       "id": "admin",
@@ -29,23 +29,22 @@
       "tag": "密钥管理员",
       "name": "密钥管理员",
       "color": "#297e06",
-      "description": "系统租户里有「密钥」数据权限的人：建密钥并写上调用方、轮换；停用密钥和销毁版本要 Owner。",
+      "description": "平台企业里有「密钥管理运营」权限的人：建密钥并写上调用方、轮换；停用密钥和销毁版本要 Owner。",
       "at": [
         -0.75,
         0
       ]
     },
     {
-      "id": "auditor",
-      "kind": "person",
-      "tag": "安全审计员",
-      "name": "安全审计员",
-      "color": "#1a849c",
-      "description": "有操作码 kms:audit 的人：查每一次加密、解密和管理操作的记录，看哪把密钥被谁用了多少次。",
+      "id": "oc",
+      "kind": "system",
+      "name": "运营中心",
+      "color": "#8a6d00",
       "at": [
         0.75,
         0
-      ]
+      ],
+      "description": "平台方的管理界面，「密钥管理」是它的一个菜单。登录、权限、操作审计都在它那里做，再把请求转给 KMS。"
     },
     {
       "id": "kms",
@@ -85,7 +84,7 @@
       "kind": "system",
       "name": "用户中心",
       "color": "#bf101d",
-      "description": "人、租户与权限的唯一事实源：给 KMS 提供管理员的授权快照（是否系统租户、「密钥」级别、操作码）；它自己的 Webhook 签名密钥也交 KMS 加密。",
+      "description": "人、租户与权限的唯一事实源；它自己的 Webhook 签名密钥也交 KMS 加密。",
       "at": [
         1.6,
         2.4
@@ -96,12 +95,12 @@
     {
       "from": "admin",
       "to": "kms",
-      "description": "经 API 网关打开 kms-ui：建密钥并写上调用方、轮换、停用与销毁"
+      "description": "在运营中心的「密钥管理」里建密钥并写上调用方、轮换、停用与销毁"
     },
     {
-      "from": "auditor",
+      "from": "oc",
       "to": "kms",
-      "description": "经 API 网关查审计记录和用量"
+      "description": "判过权限，转发管理操作；改系统参数"
     },
     {
       "from": "model",
@@ -112,11 +111,6 @@
       "from": "apps",
       "to": "kms",
       "description": "加密、解密、换新；X-Caller-App 写自己的应用编码"
-    },
-    {
-      "from": "kms",
-      "to": "uc",
-      "description": "取管理员的授权快照"
     },
     {
       "from": "uc",

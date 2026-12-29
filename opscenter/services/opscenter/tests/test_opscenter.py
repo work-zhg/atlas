@@ -697,6 +697,45 @@ def test_log_query_is_read_only() -> None:
     assert not proxy_rule(entry, "GET", "/monitoring/alerts")
 
 
+def test_only_owners_stop_a_key_destroy_it_or_change_the_params_of_kms() -> None:
+    from atlas_opscenter.access import required_level
+    from atlas_opscenter.gateway import Capability, owner_only, proxy_rule
+    from atlas_opscenter.settings import OpsSettings
+    from atlas_opscenter.systems import system_registry
+
+    registry = system_registry(OpsSettings(database_url=mock_pg.URL))
+    kms, skill = registry.get("kms"), registry.get("skill")
+    assert kms is not None and skill is not None and not kms.has(Capability.LIFECYCLE)
+    key = "/keys/0197c1a0-0000-7000-8000-000000000001"
+
+    editors = [
+        ("POST", "/keys"),
+        ("PATCH", key),
+        ("PUT", f"{key}/callers"),
+        ("POST", f"{key}/rotate"),
+        ("POST", f"{key}/versions/1/disable"),
+        ("POST", f"{key}/versions/1/enable"),
+    ]
+    owners = [
+        ("POST", f"{key}/disable"),
+        ("POST", f"{key}/enable"),
+        ("POST", f"{key}/versions/1/schedule-destroy"),
+        ("POST", f"{key}/versions/1/cancel-destroy"),
+        ("POST", "/root/rewrap"),
+        ("PUT", "/configs/key.rotation_days"),
+        ("POST", "/configs/key.rotation_days/rollback"),
+    ]
+    for method, path in editors + owners:
+        assert proxy_rule(kms, method, path), path
+        assert owner_only(kms, method, path) == ((method, path) in owners), path
+    for path in ("/keys", key, "/root", "/configs"):
+        assert proxy_rule(kms, "GET", path) and not proxy_rule(skill, "GET", "/keys")
+    for path in ("/encrypt", "/decrypt", "/audit", "/keysx"):
+        assert not proxy_rule(kms, "POST", path), path
+    assert required_level(kms, "PUT", "/configs/x").code == "OWNER"
+    assert required_level(skill, "PUT", "/configs/x").code == "WRITE"
+
+
 def test_registry_comes_from_code_and_addresses_from_params() -> None:
     from atlas_opscenter.settings import OpsSettings
     from atlas_opscenter.systems import SYSTEMS, system_registry

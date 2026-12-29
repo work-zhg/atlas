@@ -41,7 +41,7 @@ export function ParamsPage() {
       <PageHead title="系统参数" />
       <PickSystem capability="settings">
         {(s, picker) => (
-          <AppConfigPanel key={s.code} lead={picker} endpoint={`${opsEndpoint(s.code)}/configs`} readOnly={!acc.write(s.module)} />
+          <AppConfigPanel key={s.code} lead={picker} endpoint={`${opsEndpoint(s.code)}/configs`} readOnly={!acc.has(s.module, s.settings_level)} />
         )}
       </PickSystem>
     </Suspense>

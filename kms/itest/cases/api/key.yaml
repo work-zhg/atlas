@@ -6,8 +6,8 @@
   goal: 版本号不重复，始终只有一个主版本
   who: 平台管理员
   steps:
-    - POST /kms/v1/keys/{key_uuid}/rotate 同时发两个: 都有明确的结果，没有 5xx
-    - GET /kms/v1/keys/{key_uuid}: 只有一个主版本，版本号连着
+    - POST /opscenter/api/systems/{system}/proxy/{path} 同时发两个轮换: 都有明确的结果，没有 5xx
+    - GET /opscenter/api/systems/{system}/proxy/{path} 看测试密钥: 只有一个主版本，版本号连着
     - POST /kms/v1/decrypt 轮换之前的密文: 200
   data:
     - kms.kms_key_version 测试密钥的主版本: {行数: 1, state: primary}
@@ -18,10 +18,10 @@
   goal: 正在用来加密的版本不能停，也不能跳过停用直接销毁
   who: 平台管理员
   steps:
-    - POST /kms/v1/keys/{key_uuid}/versions/{n}/disable 主版本: 409 PRIMARY_VERSION
-    - POST /kms/v1/keys/{key_uuid}/versions/{n}/schedule-destroy 主版本: 409 PRIMARY_VERSION
-    - POST /kms/v1/keys/{key_uuid}/versions/{n}/schedule-destroy 还没停用的旧版本: 409 VERSION_STATE
-    - POST /kms/v1/keys/{key_uuid}/versions/{n}/enable 不存在的版本: 404 VERSION_NOT_FOUND
+    - POST /opscenter/api/systems/{system}/proxy/{path} 停用主版本: 409 PRIMARY_VERSION
+    - POST /opscenter/api/systems/{system}/proxy/{path} 计划销毁主版本: 409 PRIMARY_VERSION
+    - POST /opscenter/api/systems/{system}/proxy/{path} 计划销毁还没停用的旧版本: 409 VERSION_STATE
+    - POST /opscenter/api/systems/{system}/proxy/{path} 启用不存在的版本: 404 VERSION_NOT_FOUND
   data:
     - kms.kms_key_version 测试密钥: {state: 不变}
 - id: KEY-A03
@@ -31,8 +31,8 @@
   goal: 建不出谁都用不了的密钥
   who: 平台管理员
   steps:
-    - POST /kms/v1/keys 不写应用: 422 NO_CALLERS
-    - POST /kms/v1/keys 应用写 gateway: 422 RESERVED_CALLER
-    - POST /kms/v1/keys 编码以点开头: 422 INVALID_KEY_CODE
+    - POST /opscenter/api/systems/{system}/proxy/{path} 新建时不写应用: 422 NO_CALLERS
+    - POST /opscenter/api/systems/{system}/proxy/{path} 新建时应用写 gateway: 422 RESERVED_CALLER
+    - POST /opscenter/api/systems/{system}/proxy/{path} 新建时编码以点开头: 422 INVALID_KEY_CODE
   data:
     - kms.kms_key 这三个编码: {行数: 0}

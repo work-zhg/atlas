@@ -6,10 +6,10 @@ from typing import Any
 from uuid import UUID
 
 from atlas_servicekit import affected
-from sqlalchemy import String, and_, cast, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import READS, AuditAction, AuditEvent, AuditFilter, Outcome
+from .models import READS, AuditAction, AuditEvent, Outcome
 
 __all__ = ["AuditRepository"]
 
@@ -20,65 +20,6 @@ class AuditRepository:
 
     def append(self, event: AuditEvent) -> None:
         self._session.add(event)
-
-    def _where(self, f: AuditFilter) -> list[Any]:
-        w: list[Any] = []
-        if f.key_uuid:
-            w.append(AuditEvent.key_uuid == f.key_uuid)
-        if f.key_code:
-            w.append(AuditEvent.key_code == f.key_code)
-        if f.caller:
-            w.append(AuditEvent.caller_code == f.caller)
-        if f.actor_uid:
-            w.append(AuditEvent.actor_uid == f.actor_uid)
-        if f.action:
-            w.append(AuditEvent.action == f.action)
-        if f.category:
-            w.append(AuditEvent.category == f.category)
-        if f.outcome == "bad":
-            w.append(AuditEvent.outcome != Outcome.OK.value)
-        elif f.outcome:
-            w.append(AuditEvent.outcome == f.outcome)
-        if f.tenant_uuid:
-            w.append(AuditEvent.tenant_uuid == f.tenant_uuid)
-        if f.since:
-            w.append(AuditEvent.created_at >= f.since)
-        if f.until:
-            w.append(AuditEvent.created_at < f.until)
-        if f.q and (q := f.q.strip()):
-            like = f"%{q}%"
-            w.append(
-                or_(
-                    AuditEvent.request_id.ilike(like),
-                    AuditEvent.actor_name.ilike(like),
-                    cast(AuditEvent.tenant_uuid, String).ilike(like),
-                )
-            )
-        return w
-
-    async def find(self, f: AuditFilter, *, page: int, size: int) -> tuple[list[AuditEvent], int]:
-        w = self._where(f)
-        total = int(
-            await self._session.scalar(select(func.count()).select_from(AuditEvent).where(*w)) or 0
-        )
-        rows = await self._session.scalars(
-            select(AuditEvent)
-            .where(*w)
-            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
-            .offset((page - 1) * size)
-            .limit(size)
-        )
-        return list(rows), total
-
-    async def callers_seen(self, since: datetime) -> list[str]:
-        return list(
-            await self._session.scalars(
-                select(AuditEvent.caller_code)
-                .where(AuditEvent.caller_code.is_not(None), AuditEvent.created_at >= since)
-                .distinct()
-                .order_by(AuditEvent.caller_code)
-            )
-        )
 
     async def counts(self, key_uuids: Collection[UUID], since: datetime) -> Sequence[Any]:
         return (
@@ -160,21 +101,6 @@ class AuditRepository:
                     AuditEvent.caller_code.is_not(None),
                 )
                 .group_by(AuditEvent.caller_code)
-            )
-        ).all()
-
-    async def count_by_day(self, key_uuid: UUID, start: datetime) -> Sequence[Any]:
-        day = func.date_trunc("day", AuditEvent.created_at)
-        return (
-            await self._session.execute(
-                select(day, AuditEvent.action, func.count())
-                .where(
-                    AuditEvent.key_uuid == key_uuid,
-                    AuditEvent.category == "crypto",
-                    AuditEvent.outcome == Outcome.OK.value,
-                    AuditEvent.created_at >= start,
-                )
-                .group_by(day, AuditEvent.action)
             )
         ).all()
 

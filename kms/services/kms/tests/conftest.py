@@ -2,20 +2,20 @@ from __future__ import annotations
 
 import base64
 import os
-from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Generator, Iterator
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from atlas_opsapi import PREFIX, OperatorStamp, sign
+from fastapi import FastAPI
 
 KMS_DB = "atlas_kms_test"
 KMS_URL = f"postgresql+asyncpg://unit-test.invalid/{KMS_DB}"
 
-SYSTEM_TENANT = UUID("00000000-0000-0000-0000-00000000a001")
+OPS_KEY = "ops-test-key"
 OTHER_TENANT = UUID("00000000-0000-0000-0000-00000000b002")
 
 
@@ -29,8 +29,9 @@ R2 = root_line("r2", 2)
 
 @pytest.fixture(scope="session", autouse=True)
 def _database() -> Iterator[None]:
-    saved = os.environ.get("ATLAS_KMS_DATABASE_URL")
-    os.environ["ATLAS_KMS_DATABASE_URL"] = KMS_URL
+    ours = {"ATLAS_KMS_DATABASE_URL": KMS_URL, "ATLAS_KMS_OPS_API_KEY": OPS_KEY}
+    saved = {name: os.environ.get(name) for name in ours}
+    os.environ.update(ours)
 
     from atlas_kms.settings import get_settings
 
@@ -38,10 +39,11 @@ def _database() -> Iterator[None]:
     try:
         yield
     finally:
-        if saved is None:
-            os.environ.pop("ATLAS_KMS_DATABASE_URL", None)
-        else:
-            os.environ["ATLAS_KMS_DATABASE_URL"] = saved
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
         get_settings.cache_clear()
 
 
@@ -57,113 +59,34 @@ async def _clean() -> AsyncIterator[None]:
     await get_engine().dispose()
 
 
-@dataclass
-class Person:
-    uid: UUID
-    name: str
-    tenant: UUID = SYSTEM_TENANT
-    key_all: str = "NONE"
-    keys: dict[str, str] = field(default_factory=dict)
-    ops: set[str] = field(default_factory=set)
+class SignedByOps(httpx.Auth):
+    requires_request_body = True
 
+    def __init__(self, name: str = "周岚", *, key: str = OPS_KEY) -> None:
+        self.stamp = OperatorStamp(operator_uuid=uuid4(), operator_name=name)
+        self._key = key
 
-@dataclass
-class FakeUserCenter:
-    people: dict[UUID, Person] = field(default_factory=dict)
-    registered: dict[str, tuple[str, str]] = field(default_factory=dict)
-    calls: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
-    fail_register: bool = False
-
-    def add(self, name: str, **kw: Any) -> Person:
-        p = Person(uuid4(), name, **kw)
-        self.people[p.uid] = p
-        return p
-
-    def app(self) -> FastAPI:
-        app = FastAPI()
-
-        def _who(request: Request) -> None:
-            self.calls.append((request.method, request.url.path, dict(request.headers)))
-            assert request.headers["x-caller-app"] == "kms"
-
-        @app.get("/open/v1/users/{uid}/authz")
-        async def authz(uid: UUID, request: Request) -> Any:
-            _who(request)
-            p = self.people.get(uid)
-            if p is None:
-                return JSONResponse({"code": "USER_NOT_FOUND"}, status_code=404)
-            system = p.tenant == SYSTEM_TENANT
-            return {
-                "user": {
-                    "id": str(uid),
-                    "name": p.name,
-                    "account": p.name.lower(),
-                    "tenant_id": str(p.tenant),
-                },
-                "can_access": system,
-                "permissions": sorted(p.ops) if system else [],
-                "roles": [],
-                "menus": [],
-            }
-
-        @app.post("/open/v1/data-permissions/accessible/batch")
-        async def accessible(request: Request) -> Any:
-            _who(request)
-            body = await request.json()
-            assert body["data_codes"] == ["KmsKey"]
-            people = [self.people[UUID(u)] for u in body["user_ids"]]
-            return {
-                "users": {
-                    str(p.uid): {"KmsKey": {"items": p.keys, "type_permission": p.key_all}}
-                    for p in people
-                }
-            }
-
-        @app.post("/open/v1/data-permissions/objects/batch")
-        async def batch(request: Request) -> Any:
-            _who(request)
-            if self.fail_register:
-                return JSONResponse({"code": "X", "message": "坏了"}, status_code=422)
-            [obj] = (await request.json())["objects"]
-            owner = obj["grants"][0]["subject_id"]
-            assert obj["grants"][0]["permission"] == "OWNER"
-            self.registered[obj["data_id"]] = (obj["data_name"], owner)
-            self.people[UUID(owner)].keys[obj["data_id"]] = "OWNER"
-            return {}
-
-        return app
-
-
-@pytest.fixture
-def uc() -> FakeUserCenter:
-    return FakeUserCenter()
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
+        path = request.url.raw_path.decode()
+        request.headers.update(
+            sign(self._key.encode(), request.method, path, request.content, stamp=self.stamp)
+        )
+        yield request
 
 
 @dataclass
 class Env:
     app: FastAPI
     http: httpx.AsyncClient
-    uc: FakeUserCenter
-    owner: Person
-    writer: Person
-    reader: Person
-    auditor: Person
-
-    @staticmethod
-    def as_(p: Person) -> dict[str, str]:
-        return {"X-Uid": str(p.uid), "X-Tenant-Id": str(p.tenant), "X-Caller-App": "gateway"}
+    ops: httpx.AsyncClient
 
     @staticmethod
     def caller(code: str, **extra: str) -> dict[str, str]:
         return {"X-Caller-App": code, **extra}
 
-    async def create_key(
-        self, code: str, callers: dict[str, list[str]], *, by: Person | None = None
-    ) -> dict[str, Any]:
-        r = await self.http.post(
-            "/v1/keys",
-            json={"code": code, "purpose": f"{code} 的用途", "callers": callers},
-            headers=self.as_(by or self.owner),
+    async def create_key(self, code: str, callers: dict[str, list[str]]) -> dict[str, Any]:
+        r = await self.ops.post(
+            "/keys", json={"code": code, "purpose": f"{code} 的用途", "callers": callers}
         )
         assert r.status_code == 201, r.text
         return r.json()
@@ -187,33 +110,28 @@ class Env:
         )
 
 
-def make_app(uc: FakeUserCenter, roots: str = R1) -> FastAPI:
+def make_app(roots: str = R1) -> FastAPI:
     from atlas_kms.api.app import create_app
     from atlas_kms.material import StaticRootKeyring
     from atlas_kms.settings import get_settings
 
-    return create_app(
-        settings=get_settings(),
-        keyring=StaticRootKeyring(roots),
-        uc_transport=httpx.ASGITransport(app=uc.app()),
-        background=False,
-    )
+    return create_app(settings=get_settings(), keyring=StaticRootKeyring(roots), background=False)
 
 
 def client_of(app: FastAPI) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kms")
 
 
+def ops_of(app: FastAPI, auth: httpx.Auth | None = None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url=f"http://kms{PREFIX}",
+        auth=auth or SignedByOps(),
+    )
+
+
 @pytest.fixture
-async def env(uc: FakeUserCenter) -> AsyncIterator[Env]:
-    app = make_app(uc)
-    async with client_of(app) as http:
-        yield Env(
-            app=app,
-            http=http,
-            uc=uc,
-            owner=uc.add("周岚", key_all="OWNER", ops={"kms:audit"}),
-            writer=uc.add("刘洋", key_all="WRITE"),
-            reader=uc.add("陈默", key_all="READ"),
-            auditor=uc.add("审计员", ops={"kms:audit"}),
-        )
+async def env() -> AsyncIterator[Env]:
+    app = make_app()
+    async with client_of(app) as http, ops_of(app) as ops:
+        yield Env(app=app, http=http, ops=ops)

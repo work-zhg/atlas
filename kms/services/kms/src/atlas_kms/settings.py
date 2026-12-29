@@ -3,9 +3,9 @@ from __future__ import annotations
 import socket
 from functools import lru_cache
 
-from atlas_appconfig import code_default, param
+from atlas_appconfig import param
 from atlas_servicekit import ServiceSettings
-from pydantic import Field
+from pydantic import SecretStr
 from pydantic_settings import SettingsConfigDict
 
 __all__ = ["KmsSettings", "get_settings"]
@@ -18,17 +18,14 @@ class KmsSettings(ServiceSettings):
     http_port: int = 8110
 
     database_url: str = "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_kms"
-    cors_origins: list[str] = Field(default_factory=list)
 
     #: 一行一把：<编号>=<32 字节的 base64>，第一把是当前的（包新材料），其余只用来解旧的
     root_keys_file: str = "/var/run/kms/root-keys"
     #: 给页面看的来源说明
     root_keys_source: str = "K8s Secret atlas-kms-root"
 
-    #: 「密钥」的数据编码：按单把密钥（数据 id = key_uuid）或「全部密钥」授只读、读写、Owner
-    uc_data_code: str = code_default("KmsKey")
-    #: 看审计的操作码
-    audit_operation: str = code_default("kms:audit")
+    #: 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
+    ops_api_key: SecretStr | None = None
 
     rotation_days: int = param(
         365,
@@ -52,29 +49,6 @@ class KmsSettings(ServiceSettings):
 
     audit_retention_days: int = param(
         180, name="audit.retention_days", ge=1, description="审计记录保留天数"
-    )
-
-    uc_base_url: str = param(
-        "http://127.0.0.1:8030",
-        name="uc.base_url",
-        restart=True,
-        description="用户中心的地址（管理员的授权快照）",
-    )
-    uc_app_code: str = param(
-        "kms",
-        name="uc.app_code",
-        restart=True,
-        description="KMS 在用户中心的应用编码（仅系统租户的应用）：调开放接口时 X-Caller-App 写它",
-    )
-    authz_cache_s: float = param(
-        30.0,
-        name="uc.authz_cache_s",
-        restart=True,
-        ge=0,
-        description="管理员权限的缓存时间（秒）",
-    )
-    uc_timeout_s: float = param(
-        10.0, name="uc.timeout_s", restart=True, gt=0, description="调用户中心的超时（秒）"
     )
 
     rotate_interval_s: float = param(

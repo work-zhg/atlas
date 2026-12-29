@@ -33,7 +33,7 @@ REPORT = "/report/v1"
 WAIT_S = 600
 WORK_S = 900
 ENDED = {"succeeded", "failed", "cancelled", "interrupted"}
-OPS_ROLES = {"OPS_AUDITOR", "KMS_AUDITOR"}
+OPS_ROLES = {"OPS_AUDITOR"}
 OPS_HIDDEN = {"OpsAtlas"}
 
 
@@ -174,7 +174,7 @@ class Platform:
             self.api,
             subject,
             "READ",
-            lambda code: code.startswith(("Ops", "Kms")) and code not in OPS_HIDDEN,
+            lambda code: code.startswith("Ops") and code not in OPS_HIDDEN,
         )
 
     def close_viewer(self) -> None:

@@ -5,7 +5,7 @@ from collections.abc import Callable
 import pytest
 from atlas_itest.browser import PageProblems, Screens, button, dialog, field, row_action
 from atlas_itest.walk import quiet
-from conftest import APP, OTHER, SECRET, TestKey, asked, line, opened_text
+from conftest import APP, EDITOR, OTHER, SECRET, TestKey, asked, line, opened_text
 from playwright.sync_api import Locator, Page, expect
 
 UiAs = Callable[[str, str], Page]
@@ -26,13 +26,13 @@ def drop_op(box: Locator, name: str) -> None:
 
 
 @pytest.mark.case("GRT-P01")
-def test_grt_p01(ui_as: UiAs, key: TestKey, editor: str, watch: Watch, screens: Screens) -> None:
+def test_grt_p01(ui_as: UiAs, key: TestKey, watch: Watch, screens: Screens) -> None:
     key.allow({APP: ["encrypt", "decrypt"]})
     refused = key.encrypt(OTHER)
     print("没授权：", refused.status, refused.code, refused.message)
     assert (refused.status, refused.code) == (403, "NOT_GRANTED")
     assert OTHER in refused.message and "加密" in refused.message
-    page = ui_as(editor, f"/keys/{key.id}")
+    page = ui_as(EDITOR, f"/keys/{key.id}")
     watch(page)
     callers(page)
     notice = page.locator(".ant-alert").filter(has_text=OTHER)
@@ -74,12 +74,12 @@ def test_grt_p01(ui_as: UiAs, key: TestKey, editor: str, watch: Watch, screens: 
 
 
 @pytest.mark.case("GRT-P02")
-def test_grt_p02(ui_as: UiAs, key: TestKey, editor: str, watch: Watch, screens: Screens) -> None:
+def test_grt_p02(ui_as: UiAs, key: TestKey, watch: Watch, screens: Screens) -> None:
     both = ["encrypt", "decrypt"]
     key.allow({APP: both, OTHER: both})
     sealed = key.encrypt().body["ciphertext"]
     assert key.decrypt(sealed, OTHER).status == 200
-    page = ui_as(editor, f"/keys/{key.id}")
+    page = ui_as(EDITOR, f"/keys/{key.id}")
     watch(page)
     callers(page)
     row_action(page, line(page, OTHER), "取消授权")

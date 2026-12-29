@@ -86,7 +86,7 @@
     {
       "id": "web",
       "kind": "container",
-      "name": "KMS 前端（kms-ui）",
+      "name": "KMS 前端",
       "technology": "Next.js",
       "in": "kmsb"
     },
@@ -185,7 +185,7 @@
       "from": "web",
       "to": "adminapi",
       "description": "GET 版本和各版本最近一次解密",
-      "technology": "JSON/HTTPS（经 API 网关）"
+      "technology": "JSON/HTTPS（经 API 网关、运营中心转发）"
     },
     {
       "from": "adminapi",
@@ -195,20 +195,20 @@
     {
       "from": "admin",
       "to": "web",
-      "description": "停用 v2（「密钥」读写）"
+      "description": "停用 v2（读写）"
     },
     {
       "from": "web",
       "to": "adminapi",
       "description": "POST …/versions/2/disable",
-      "technology": "JSON/HTTPS（经 API 网关）"
+      "technology": "JSON/HTTPS（经 API 网关、运营中心转发）"
     },
     {
       "from": "adminapi",
       "to": "keys",
       "description": "disable(v2)：之后用 v2 的解密一律拒、记审计并告警",
       "details": {
-        "note": "停用可以恢复。真有漏网的密文，用它的应用会报错，kms-ui 的版本页签上也看得到「停用后被拒 N 次」。"
+        "note": "停用可以恢复。真有漏网的密文，用它的应用会报错，页面的「版本」页签上也看得到「停用后被拒 N 次」。"
       }
     },
     {
@@ -220,7 +220,7 @@
       "from": "web",
       "to": "adminapi",
       "description": "POST …/versions/2/schedule-destroy {days: 30}",
-      "technology": "JSON/HTTPS（经 API 网关）"
+      "technology": "JSON/HTTPS（经 API 网关、运营中心转发）"
     },
     {
       "from": "adminapi",

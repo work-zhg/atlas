@@ -29,7 +29,7 @@ import { AppConfigPanel } from "@atlas/appconfig-ui";
 
 - 宿主要有 antd 5 与 @tanstack/react-query 5（`QueryClientProvider`）；提示与确认弹窗用组件自己的 holder，不要求宿主套 `<App>`。
 - 样式只用 antd 主题变量，跟着宿主的主题走；页面标题、导航由宿主画。
-- 现在的宿主：运营中心「系统 → 系统参数」（`packages/ops-ui/src/pages/system.tsx`，先选系统）、Atlas 设置里的参数页（`agent-platform/web/src/app/settings/configs/page.tsx`）、KMS 的「参数设置」抽屉（`kms/web/src/components/SettingsDrawer.tsx`）。
+- 现在的宿主：运营中心「系统 → 系统参数」（`packages/ops-ui/src/pages/system.tsx`，先选系统）、Atlas 设置里的参数页（`agent-platform/web/src/app/settings/configs/page.tsx`）。
 
 ## 约定
 

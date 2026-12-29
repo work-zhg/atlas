@@ -54,6 +54,7 @@ SYSTEMS: tuple[SystemSpec, ...] = (
         optional=True,
     ),
     SystemSpec("devicegw", "设备网关", (C.SETTINGS,), "OpsDevice"),
+    SystemSpec("kms", "密钥管理", (C.SETTINGS, C.KEYS), "OpsKms"),
     SystemSpec(
         "monitoring",
         "监控告警",

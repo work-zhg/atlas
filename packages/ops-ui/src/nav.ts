@@ -74,6 +74,7 @@ export const CONSOLES: OpsConsole[] = [
         icon: "sliders",
         pages: [
           { system: "usercenter", href: "/apps", label: "应用管理", icon: "grid" },
+          { system: "kms", href: "/keys", label: "密钥管理", icon: "key" },
           { system: "opscenter", href: "/params", label: "系统参数", icon: "sliders", allowed: anySystem("settings") },
           { system: "opscenter", href: "/jobs", label: "系统任务", icon: "timer", allowed: anySystem("jobs") },
           { system: "opscenter", href: "/audit", label: "操作审计", icon: "scroll", allowed: audit },

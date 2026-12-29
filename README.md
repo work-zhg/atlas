@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/5eb70f21-fed7-4550-ae41-092f46537028
 | 用户中心 | `usercenter/` · `atlas_usercenter` | 8030，前端 3100 | 用户、组织、租户与权限的唯一数据源，也是统一登录的地方；各应用经开放接口 `/open/v1` 取授权。见 [usercenter/README.md](usercenter/README.md) |
 | AI TeamFlow | `teamflow/` · `atlas_teamflow` | 8040，前端 3200 | 让智能体作为团队成员参与研发流程。见 [teamflow/README.md](teamflow/README.md) |
 | 运营中心 | `opscenter/` · `atlas_opscenter` | 8100，前端 3300 | 平台方用：开通和关闭企业、自助注册、开通模板，各系统的参数、任务和操作审计。模型市场、技能市场这类只属于一个系统的页面，代码在各产品的 `ops-web/`，也在它的菜单里 |
-| 密钥管理 | `kms/` · `atlas_kms` | 8110，前端 3400 | 替各应用加密、解密要取回原文的机密（模型供应商的 Key、智能体的凭据） |
+| 密钥管理 | `kms/` · `atlas_kms` | 8110 | 替各应用加密、解密要取回原文的机密（模型供应商的 Key、智能体的凭据）；页面在运营中心「系统 → 密钥管理」，代码是 `kms/ops-web/`，端口 3324 |
 | 代码仓库 | `coderepo/` · `atlas_coderepo` | 8120，前端 3500 | 统一管理各代码托管实例上的账号、SSH 公钥和项目角色 |
 | 报表平台 | `report/` · `atlas_report` | 8130，前端 3600 | 接企业的数据源，做数据集、图表和看板 |
 | 消息服务 | `message/` · `atlas_message` | 8170，前端 3700 | 机器人在这里创建，别的系统选用它来收发消息，不用各自接钉钉；员工在它的页面上验证自己的渠道账号 |
@@ -186,7 +186,7 @@ agent-platform/            Agent 平台（Atlas）
 ├── doc/                   设计文档与原型（design/、prototype/、principles/）
 └── tests/                 Agent 服务、engine、bridge 的测试
 usercenter/  teamflow/  opscenter/  kms/  coderepo/  report/  message/  dataplatform/  monitoring/  logquery/
-                           其他产品：services/<名>（后端）、web/（前端；数据平台、监控告警、日志查询没有）、ops-web/（给平台运营人员的页面，有的才有）
+                           其他产品：services/<名>（后端）、web/（前端；密钥管理、数据平台、监控告警、日志查询没有）、ops-web/（给平台运营人员的页面，有的才有）
 infra-platform/
 ├── gateway/               API 网关：路由表、Lua、配置生成器
 ├── accounts/              部署时跑的一次性任务：给每个服务建库、建账号、换口令

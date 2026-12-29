@@ -72,7 +72,7 @@
     {
       "id": "web",
       "kind": "container",
-      "name": "KMS 前端（kms-ui）",
+      "name": "KMS 前端",
       "technology": "Next.js",
       "in": "kmsb"
     },
@@ -142,8 +142,8 @@
     {
       "from": "web",
       "to": "adminapi",
-      "description": "POST /v1/keys",
-      "technology": "JSON/HTTPS（经 API 网关，带 X-Uid、X-Tenant-Id）",
+      "description": "POST /ops/v1/keys",
+      "technology": "JSON/HTTPS（经 API 网关、运营中心转发）",
       "details": {
         "example": "{\n  \"code\": \"mcp.upstream\",\n  \"purpose\": \"上游服务的凭据\",\n  \"callers\": {\n    \"mcp-gateway\": [\"encrypt\", \"decrypt\", \"rewrap\"]\n  }\n}"
       }
@@ -151,9 +151,9 @@
     {
       "from": "adminapi",
       "to": "access",
-      "description": "require(「全部密钥」≥ 读写)",
+      "description": "检查调用方编码：写法合法、不是 gateway",
       "details": {
-        "note": "管理员必须是系统租户里的人。每一步管理操作都记审计（图中省略）。"
+        "note": "人的权限运营中心已经判过（「密钥管理运营」读写）。每一步管理操作都记审计（图中省略）。"
       }
     },
     {

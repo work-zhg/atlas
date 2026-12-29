@@ -1,14 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, TypedDict
-from uuid import UUID
+from typing import TypedDict
 
 from atlas_base import iso
-from atlas_ucclient import LevelName
 
-from ..access import AdminPrincipal, Operation
-from ..audit import AuditEvent, Outcome
-from ..audit.models import AuditCategory
+from ..access import Operation
 from ..audit.usage import UsageCounts, UsageStats, usage_counts
 from ..keys import Key, KeyStatus, RotationPolicy, VersionState
 
@@ -32,13 +28,11 @@ class KeySummaryOut(TypedDict):
     pending_destroy: list[KeySummaryPendingDestroy]
     callers: dict[str, list[Operation]]
     last24h: UsageCounts
-    level: LevelName
 
 
 def key_summary(
     key: Key,
     *,
-    p: AdminPrincipal,
     policy: RotationPolicy,
     callers: dict[str, list[Operation]],
     last24h: UsageCounts,
@@ -63,7 +57,6 @@ def key_summary(
         ],
         "callers": callers,
         "last24h": last24h,
-        "level": p.level(key.key_uuid).code,
     }
 
 
@@ -94,6 +87,7 @@ class KeyDetailDeniedCaller(TypedDict):
 
 class KeyDetailOut(KeySummaryOut):
     rotation_days: int
+    destroy_days: tuple[int, int]
     versions: list[KeyDetailVersion]
     caller_stats: list[KeyDetailCallerStat]
     denied_callers: list[KeyDetailDeniedCaller]
@@ -105,11 +99,13 @@ def key_detail(
     summary: KeySummaryOut,
     usage: UsageStats,
     rotation_days: int,
+    destroy_days: tuple[int, int],
 ) -> KeyDetailOut:
     callers = summary["callers"]
     return {
         **summary,
         "rotation_days": rotation_days,
+        "destroy_days": destroy_days,
         "versions": [
             {
                 "version": v.version,
@@ -142,72 +138,3 @@ def key_detail(
             for c, s in usage.denied_callers(callers)
         ],
     }
-
-
-class AuditEventOut(TypedDict):
-    id: str
-    at: str
-    category: AuditCategory
-    action: str
-    key_id: str | None
-    key_code: str | None
-    version: int | None
-    caller: str | None
-    actor_id: str | None
-    actor_name: str | None
-    tenant_id: str | None
-    params: dict[str, Any] | None
-    outcome: Outcome
-    reason: str | None
-    request_id: str | None
-    instance: str | None
-
-
-def audit_view(e: AuditEvent) -> AuditEventOut:
-    return {
-        "id": str(e.event_uuid),
-        "at": iso(e.created_at),
-        "category": e.category,
-        "action": e.action,
-        "key_id": str(e.key_uuid) if e.key_uuid else None,
-        "key_code": e.key_code,
-        "version": e.version,
-        "caller": e.caller_code,
-        "actor_id": str(e.actor_uid) if e.actor_uid else None,
-        "actor_name": e.actor_name,
-        "tenant_id": str(e.tenant_uuid) if e.tenant_uuid else None,
-        "params": e.params,
-        "outcome": Outcome(e.outcome),
-        "reason": e.reason,
-        "request_id": e.request_id,
-        "instance": e.instance,
-    }
-
-
-class AdminOut(TypedDict):
-    id: str
-    name: str
-    account: str
-    tenant_id: str
-    key_all: LevelName
-    key_levels: dict[str, LevelName]
-    can_audit: bool
-
-
-def me_view(p: AdminPrincipal) -> AdminOut:
-    return {
-        "id": str(p.uid),
-        "name": p.name,
-        "account": p.account,
-        "tenant_id": str(p.tenant_uuid),
-        "key_all": p.key_all.code,
-        "key_levels": {str(k): v.code for k, v in p.key_levels.items()},
-        "can_audit": p.can_audit,
-    }
-
-
-def parse_uuid(raw: str | None) -> UUID | None:
-    try:
-        return UUID(raw) if raw else None
-    except ValueError:
-        return None

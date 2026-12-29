@@ -7,13 +7,12 @@ from .config import Config
 UC = "/uc/api/v1"
 LABEL = "platform"
 EVERY = "全部运营模块"
-ROLES = {"平台值班员": {"opscenter": "OPS_AUDITOR"}, "平台审计员": {"kms": "KMS_AUDITOR"}}
+ROLES = {"平台值班员": {"opscenter": "OPS_AUDITOR"}}
 LEVELS = {
     "平台运营员": {"OpsTenant": "WRITE"},
     "平台值班员": {EVERY: "READ"},
     "监控运营员": {"OpsMonitoring": "WRITE"},
-    "平台编辑员": {},
-    "平台审计员": {},
+    "平台编辑员": {"OpsKms": "WRITE"},
 }
 
 

@@ -74,7 +74,7 @@ make modelgw-gateway    # 另开一个终端：模型网关 http://localhost:809
 ## KMS 里的密钥
 
 账号密钥、客户端 Key 原文交 KMS 加解密（`atlas_modelgateway/kms.py`，c4-model/kms/design-kms.html 接入 4）。
-密钥和调用方由 `deploy/local/apply.sh` 按 `deploy/local/kms-keys.json` 建好（只加不减）；也可以在 kms-ui 里建。
+密钥和调用方由 `deploy/local/apply.sh` 按 `deploy/local/kms-keys.json` 建好（只加不减）；也可以在运营中心「系统 → 密钥管理」里建。
 
 | 密钥 | 存什么 | 调用方与操作 |
 |---|---|---|

@@ -18,8 +18,6 @@
 # 【必填】
 database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_kms"
 
-# cors_origins: []
-
 # 一行一把：<编号>=<32 字节的 base64>，第一把是当前的（包新材料），其余只用来解旧的
 # root_keys_file: "/var/run/kms/root-keys"
 
@@ -38,3 +36,6 @@ database_url: "postgresql+asyncpg://atlas:atlas@localhost:5433/atlas_kms"
 # redis_user:
 
 # redis_password:
+
+# 运营接口（/ops/v1）的签名密钥，和运营中心里登记本服务时的一致。空 = 没启用（一律 403）
+# ops_api_key:

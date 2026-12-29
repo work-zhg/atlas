@@ -5,18 +5,18 @@ from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
-from fastapi import APIRouter, Query, Request
+from atlas_opsapi import OperatorStamp
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ..access import AdminPrincipal, GrantService, Level, Operation
+from ..access import GrantService, Operation
 from ..audit import AuditAction, AuditLog
-from ..audit.log import DayUsage
 from ..errors import Invalid, NotFound
 from ..keys import Key
-from .deps import AdminDep, KmsDep, SessionDep, admin_meta
+from .deps import KmsDep, Operator, SessionDep, operator, operator_meta
 from .views import KeyDetailOut, KeySummaryOut, key_detail, key_summary
 
-router = APIRouter(prefix="/v1/keys", tags=["keys"])
+router = APIRouter(prefix="/keys", tags=["keys"], dependencies=[Depends(operator)])
 
 Callers = dict[str, list[Operation]]
 
@@ -51,7 +51,7 @@ async def _load(kms: KmsDep, session: SessionDep, key_uuid: UUID) -> Key:
     return key
 
 
-async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key) -> KeyDetailOut:
+async def _detail(kms: KmsDep, session: SessionDep, key: Key) -> KeyDetailOut:
     audit = AuditLog(session)
     now = utcnow()
     since = now - timedelta(hours=24)
@@ -60,7 +60,6 @@ async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key)
     creators = await audit.creators([key.key_uuid])
     summary = key_summary(
         key,
-        p=p,
         policy=kms.policy,
         callers=callers,
         last24h=counts[key.key_uuid],
@@ -80,6 +79,7 @@ async def _detail(kms: KmsDep, session: SessionDep, p: AdminPrincipal, key: Key)
             disabled_at=disabled_at,
         ),
         rotation_days=kms.settings.rotation_days,
+        destroy_days=(kms.settings.destroy_min_days, kms.settings.destroy_max_days),
     )
 
 
@@ -90,8 +90,8 @@ class KeysOut(TypedDict):
 
 
 @router.get("")
-async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
-    keys = [k for k in await kms.keys(session).all() if p.level(k.key_uuid) >= Level.READ]
+async def list_keys(kms: KmsDep, session: SessionDep) -> KeysOut:
+    keys = await kms.keys(session).all()
     ids = [k.key_uuid for k in keys]
     audit = AuditLog(session)
     grants = await GrantService(session).by_keys(ids)
@@ -100,7 +100,6 @@ async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
     items = [
         key_summary(
             k,
-            p=p,
             policy=kms.policy,
             callers=grants.get(k.key_uuid, {}),
             last24h=counts[k.key_uuid],
@@ -117,17 +116,16 @@ async def list_keys(p: AdminDep, kms: KmsDep, session: SessionDep) -> KeysOut:
 
 @router.post("", status_code=201)
 async def create_key(
-    body: KeyCreate, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    body: KeyCreate, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, what="新建密钥")
     callers = {c: ops for c, ops in body.callers.items() if ops}
     if not callers:
         raise Invalid("NO_CALLERS", "请至少授权一个应用")
     now = utcnow()
-    key = await kms.lifecycle(session).create(body.code, body.purpose, p.uid, now)
-    added, _ = await GrantService(session).replace(key.key_uuid, callers, p.uid)
+    key = await kms.lifecycle(session).create(body.code, body.purpose, op.operator_uuid, now)
+    added, _ = await GrantService(session).replace(key.key_uuid, callers, op.operator_uuid)
     AuditLog(session).record(
-        admin_meta(request, kms, p),
+        operator_meta(kms, op),
         AuditAction.KEY_CREATE,
         key_uuid=key.key_uuid,
         key_code=key.code,
@@ -135,43 +133,38 @@ async def create_key(
         params={"purpose": key.purpose, "callers": added},
         at=now,
     )
-    await kms.uc.register_key(p.uid, p.tenant_uuid, key.key_uuid, key.code)
-    kms.authz.forget(p.uid, p.tenant_uuid)
-    return await _detail(kms, session, p, key)
+    return await _detail(kms, session, key)
 
 
 @router.get("/{key_uuid}")
-async def get_key(key_uuid: UUID, p: AdminDep, kms: KmsDep, session: SessionDep) -> KeyDetailOut:
-    p.require(Level.READ, key_uuid, what="查看密钥")
-    return await _detail(kms, session, p, await _load(kms, session, key_uuid))
+async def get_key(key_uuid: UUID, kms: KmsDep, session: SessionDep) -> KeyDetailOut:
+    return await _detail(kms, session, await _load(kms, session, key_uuid))
 
 
 @router.patch("/{key_uuid}")
 async def patch_key(
-    key_uuid: UUID, body: KeyPatch, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, body: KeyPatch, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, key_uuid, what="编辑密钥")
     old = (await _load(kms, session, key_uuid)).purpose
     key = await kms.lifecycle(session).set_purpose(key_uuid, body.purpose)
     AuditLog(session).record(
-        admin_meta(request, kms, p),
+        operator_meta(kms, op),
         AuditAction.KEY_UPDATE,
         key_uuid=key.key_uuid,
         key_code=key.code,
         params={"purpose": {"from": old, "to": key.purpose}},
     )
-    return await _detail(kms, session, p, key)
+    return await _detail(kms, session, key)
 
 
 @router.post("/{key_uuid}/rotate")
 async def rotate_key(
-    key_uuid: UUID, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, key_uuid, what="轮换")
     now = utcnow()
     key, old, new = await kms.lifecycle(session).rotate(key_uuid, now)
     AuditLog(session).record(
-        admin_meta(request, kms, p),
+        operator_meta(kms, op),
         AuditAction.KEY_ROTATE,
         key_uuid=key.key_uuid,
         key_code=key.code,
@@ -179,61 +172,59 @@ async def rotate_key(
         params={"by": "手动", "from": old, "to": new.version},
         at=now,
     )
-    return await _detail(kms, session, p, key)
+    return await _detail(kms, session, key)
 
 
 async def _set_status(
     key_uuid: UUID,
     enabled: bool,
     body: StatusIn,
-    request: Request,
-    p: AdminPrincipal,
+    op: OperatorStamp,
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(Level.OWNER, key_uuid, what="启用、停用密钥")
     current = await _load(kms, session, key_uuid)
     if not enabled and body.confirm.strip() != current.code:
         raise Invalid("CONFIRM_MISMATCH", "输入的编码与密钥编码不一致")
     key = await kms.lifecycle(session).set_key_status(key_uuid, enabled)
     AuditLog(session).record(
-        admin_meta(request, kms, p),
+        operator_meta(kms, op),
         AuditAction.KEY_STATUS,
         key_uuid=key.key_uuid,
         key_code=key.code,
         params={"status": key.status},
     )
-    return await _detail(kms, session, p, key)
+    return await _detail(kms, session, key)
 
 
 @router.post("/{key_uuid}/disable")
 async def disable_key(
-    key_uuid: UUID, body: StatusIn, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, body: StatusIn, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    return await _set_status(key_uuid, False, body, request, p, kms, session)
+    return await _set_status(key_uuid, False, body, op, kms, session)
 
 
 @router.post("/{key_uuid}/enable")
 async def enable_key(
-    key_uuid: UUID, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    return await _set_status(key_uuid, True, StatusIn(), request, p, kms, session)
+    return await _set_status(key_uuid, True, StatusIn(), op, kms, session)
 
 
 @router.put("/{key_uuid}/callers")
 async def put_callers(
     key_uuid: UUID,
     body: CallersPut,
-    request: Request,
-    p: AdminDep,
+    op: Operator,
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(Level.WRITE, key_uuid, what="修改授权应用")
     key = await _load(kms, session, key_uuid)
-    added, removed = await GrantService(session).replace(key.key_uuid, body.callers, p.uid)
+    added, removed = await GrantService(session).replace(
+        key.key_uuid, body.callers, op.operator_uuid
+    )
     audit = AuditLog(session)
-    meta = admin_meta(request, kms, p)
+    meta = operator_meta(kms, op)
     for caller, ops in removed.items():
         audit.record(
             meta,
@@ -250,38 +241,35 @@ async def put_callers(
             key_code=key.code,
             params={"caller": caller, "ops": ops},
         )
-    return await _detail(kms, session, p, key)
+    return await _detail(kms, session, key)
 
 
 async def _version_op(
     key_uuid: UUID,
     n: int,
     action: AuditAction,
-    need: Level,
-    request: Request,
-    p: AdminPrincipal,
+    op: OperatorStamp,
     kms: KmsDep,
     session: SessionDep,
     *,
     days: int | None = None,
 ) -> KeyDetailOut:
-    p.require(need, key_uuid, what="版本操作")
     now = utcnow()
     life = kms.lifecycle(session)
     if action is AuditAction.VERSION_DISABLE:
-        key, v = await life.disable(key_uuid, n, p.uid, now)
+        key, v = await life.disable(key_uuid, n, op.operator_uuid, now)
     elif action is AuditAction.VERSION_ENABLE:
-        key, v = await life.enable(key_uuid, n, p.uid, now)
+        key, v = await life.enable(key_uuid, n, op.operator_uuid, now)
     elif action is AuditAction.SCHEDULE_DESTROY:
         assert days is not None
-        key, v = await life.schedule_destroy(key_uuid, n, days, p.uid, now)
+        key, v = await life.schedule_destroy(key_uuid, n, days, op.operator_uuid, now)
     else:
-        key, v = await life.cancel_destroy(key_uuid, n, p.uid, now)
+        key, v = await life.cancel_destroy(key_uuid, n, op.operator_uuid, now)
     params: dict[str, Any] = {}
     if v.destroy_after:
         params = {"days": days, "destroy_after": v.destroy_after.isoformat()}
     AuditLog(session).record(
-        admin_meta(request, kms, p),
+        operator_meta(kms, op),
         action,
         key_uuid=key.key_uuid,
         key_code=key.code,
@@ -289,25 +277,21 @@ async def _version_op(
         params=params,
         at=now,
     )
-    return await _detail(kms, session, p, key)
+    return await _detail(kms, session, key)
 
 
 @router.post("/{key_uuid}/versions/{n}/disable")
 async def disable_version(
-    key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, n: int, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    return await _version_op(
-        key_uuid, n, AuditAction.VERSION_DISABLE, Level.WRITE, request, p, kms, session
-    )
+    return await _version_op(key_uuid, n, AuditAction.VERSION_DISABLE, op, kms, session)
 
 
 @router.post("/{key_uuid}/versions/{n}/enable")
 async def enable_version(
-    key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, n: int, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    return await _version_op(
-        key_uuid, n, AuditAction.VERSION_ENABLE, Level.WRITE, request, p, kms, session
-    )
+    return await _version_op(key_uuid, n, AuditAction.VERSION_ENABLE, op, kms, session)
 
 
 @router.post("/{key_uuid}/versions/{n}/schedule-destroy")
@@ -315,12 +299,10 @@ async def schedule_destroy(
     key_uuid: UUID,
     n: int,
     body: DestroyIn,
-    request: Request,
-    p: AdminDep,
+    op: Operator,
     kms: KmsDep,
     session: SessionDep,
 ) -> KeyDetailOut:
-    p.require(Level.OWNER, key_uuid, what="计划销毁")
     key = await _load(kms, session, key_uuid)
     if body.confirm.strip() != key.code:
         raise Invalid("CONFIRM_MISMATCH", "输入的编码与密钥编码不一致")
@@ -328,9 +310,7 @@ async def schedule_destroy(
         key_uuid,
         n,
         AuditAction.SCHEDULE_DESTROY,
-        Level.OWNER,
-        request,
-        p,
+        op,
         kms,
         session,
         days=body.days,
@@ -339,28 +319,6 @@ async def schedule_destroy(
 
 @router.post("/{key_uuid}/versions/{n}/cancel-destroy")
 async def cancel_destroy(
-    key_uuid: UUID, n: int, request: Request, p: AdminDep, kms: KmsDep, session: SessionDep
+    key_uuid: UUID, n: int, op: Operator, kms: KmsDep, session: SessionDep
 ) -> KeyDetailOut:
-    return await _version_op(
-        key_uuid, n, AuditAction.CANCEL_DESTROY, Level.OWNER, request, p, kms, session
-    )
-
-
-class UsageOut(TypedDict):
-    key_id: str
-    days: list[DayUsage]
-
-
-@router.get("/{key_uuid}/usage")
-async def usage(
-    key_uuid: UUID,
-    p: AdminDep,
-    kms: KmsDep,
-    session: SessionDep,
-    days: int = Query(14, ge=1, le=90),
-) -> UsageOut:
-    p.require(Level.READ, key_uuid, what="查看用量")
-    key = await _load(kms, session, key_uuid)
-    audit = AuditLog(session)
-    now = utcnow()
-    return {"key_id": str(key.key_uuid), "days": await audit.daily(key.key_uuid, days, now)}
+    return await _version_op(key_uuid, n, AuditAction.CANCEL_DESTROY, op, kms, session)

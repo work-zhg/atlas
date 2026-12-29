@@ -278,42 +278,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MeOut"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/keys": {
+    "/ops/v1/keys": {
         parameters: {
             query?: never;
             header?: never;
@@ -371,7 +336,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}": {
+    "/ops/v1/keys/{key_uuid}": {
         parameters: {
             query?: never;
             header?: never;
@@ -433,7 +398,7 @@ export interface paths {
         };
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/rotate": {
+    "/ops/v1/keys/{key_uuid}/rotate": {
         parameters: {
             query?: never;
             header?: never;
@@ -470,7 +435,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/disable": {
+    "/ops/v1/keys/{key_uuid}/disable": {
         parameters: {
             query?: never;
             header?: never;
@@ -511,7 +476,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/enable": {
+    "/ops/v1/keys/{key_uuid}/enable": {
         parameters: {
             query?: never;
             header?: never;
@@ -548,7 +513,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/callers": {
+    "/ops/v1/keys/{key_uuid}/callers": {
         parameters: {
             query?: never;
             header?: never;
@@ -589,7 +554,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/versions/{n}/disable": {
+    "/ops/v1/keys/{key_uuid}/versions/{n}/disable": {
         parameters: {
             query?: never;
             header?: never;
@@ -627,7 +592,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/versions/{n}/enable": {
+    "/ops/v1/keys/{key_uuid}/versions/{n}/enable": {
         parameters: {
             query?: never;
             header?: never;
@@ -665,7 +630,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/versions/{n}/schedule-destroy": {
+    "/ops/v1/keys/{key_uuid}/versions/{n}/schedule-destroy": {
         parameters: {
             query?: never;
             header?: never;
@@ -707,7 +672,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/versions/{n}/cancel-destroy": {
+    "/ops/v1/keys/{key_uuid}/versions/{n}/cancel-destroy": {
         parameters: {
             query?: never;
             header?: never;
@@ -745,168 +710,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/keys/{key_uuid}/usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    days?: number;
-                };
-                header?: never;
-                path: {
-                    key_uuid: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["UsageOut"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/audit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    key?: string | null;
-                    key_id?: string | null;
-                    caller?: string | null;
-                    actor_id?: string | null;
-                    action?: string | null;
-                    category?: string | null;
-                    outcome?: string | null;
-                    tenant_id?: string | null;
-                    since?: string | null;
-                    until?: string | null;
-                    q?: string | null;
-                    page?: number;
-                    size?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AuditPageOut"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/audit/callers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    days?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": string[];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/audit/keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description 按密钥筛选的选项：全部密钥的编码，不看有没有这把密钥的权限。 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Successful Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": string[];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/root": {
+    "/ops/v1/root": {
         parameters: {
             query?: never;
             header?: never;
@@ -941,7 +745,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/root/rewrap": {
+    "/ops/v1/root/rewrap": {
         parameters: {
             query?: never;
             header?: never;
@@ -981,7 +785,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/configs": {
+    "/ops/v1/configs": {
         parameters: {
             query?: never;
             header?: never;
@@ -1016,7 +820,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/configs/{key}": {
+    "/ops/v1/configs/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1078,7 +882,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/configs/{key}/revisions": {
+    "/ops/v1/configs/{key}/revisions": {
         parameters: {
             query?: never;
             header?: never;
@@ -1115,7 +919,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/configs/{key}/rollback": {
+    "/ops/v1/configs/{key}/rollback": {
         parameters: {
             query?: never;
             header?: never;
@@ -1160,33 +964,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @enum {string} */
-        AuditCategory: "crypto" | "admin";
-        AuditEventOut: {
-            id: string;
-            at: string;
-            category: components["schemas"]["AuditCategory"];
-            action: string;
-            key_id: string | null;
-            key_code: string | null;
-            version: number | null;
-            caller: string | null;
-            actor_id: string | null;
-            actor_name: string | null;
-            tenant_id: string | null;
-            params: {
-                [key: string]: unknown;
-            } | null;
-            outcome: components["schemas"]["Outcome"];
-            reason: string | null;
-            request_id: string | null;
-            instance: string | null;
-        };
-        AuditPageOut: {
-            items: components["schemas"]["AuditEventOut"][];
-            total: number;
-            since: string;
-        };
         /** @description 和请求里的条目一一对应：每条要么是单条接口的响应，要么是 error。 */
         BatchOut_DecryptedOut_: {
             items: (components["schemas"]["DecryptedOut"] | components["schemas"]["ItemFailedOut"])[];
@@ -1249,14 +1026,6 @@ export interface components {
             plaintext: string;
             ciphertext: string;
             version: number;
-        };
-        /** @description 一天里成功的次数。 */
-        DayUsage: {
-            date: string;
-            encrypt: number;
-            decrypt: number;
-            rewrap: number;
-            data_key: number;
         };
         DecryptedOut: {
             plaintext: string;
@@ -1322,8 +1091,11 @@ export interface components {
                 [key: string]: components["schemas"]["Operation"][];
             };
             last24h: components["schemas"]["UsageCounts"];
-            level: components["schemas"]["LevelName"];
             rotation_days: number;
+            destroy_days: [
+                number,
+                number
+            ];
             versions: components["schemas"]["KeyDetailVersion"][];
             caller_stats: components["schemas"]["KeyDetailCallerStat"][];
             denied_callers: components["schemas"]["KeyDetailDeniedCaller"][];
@@ -1359,7 +1131,6 @@ export interface components {
                 [key: string]: components["schemas"]["Operation"][];
             };
             last24h: components["schemas"]["UsageCounts"];
-            level: components["schemas"]["LevelName"];
         };
         KeySummaryPendingDestroy: {
             version: number;
@@ -1371,28 +1142,7 @@ export interface components {
             rotation_days: number;
         };
         /** @enum {string} */
-        LevelName: "NONE" | "READ" | "WRITE" | "OWNER";
-        MeOut: {
-            id: string;
-            name: string;
-            account: string;
-            tenant_id: string;
-            key_all: components["schemas"]["LevelName"];
-            key_levels: {
-                [key: string]: components["schemas"]["LevelName"];
-            };
-            can_audit: boolean;
-            rotation_days: number;
-            destroy_days: [
-                number,
-                number
-            ];
-            max_plaintext: number;
-        };
-        /** @enum {string} */
         Operation: "encrypt" | "decrypt" | "rewrap" | "data_key";
-        /** @enum {string} */
-        Outcome: "ok" | "denied" | "failed";
         PlaintextsIn: {
             key: string;
             plaintexts: string[];
@@ -1421,7 +1171,6 @@ export interface components {
             current: string;
             materials: number;
             roots: components["schemas"]["RootStatusRoot"][];
-            can_rewrap: boolean;
         };
         RootStatusRoot: {
             id: string;
@@ -1446,10 +1195,6 @@ export interface components {
             denied: number;
             failed: number;
         };
-        UsageOut: {
-            key_id: string;
-            days: components["schemas"]["DayUsage"][];
-        };
         /** @enum {string} */
         VersionState: "primary" | "enabled" | "disabled" | "pending_destroy" | "destroyed";
     };
@@ -1459,9 +1204,6 @@ export interface components {
     headers: never;
     pathItems: never;
 }
-export type AuditCategory = components['schemas']['AuditCategory'];
-export type AuditEventOut = components['schemas']['AuditEventOut'];
-export type AuditPageOut = components['schemas']['AuditPageOut'];
 export type BatchOut_DecryptedOut_ = components['schemas']['BatchOut_DecryptedOut_'];
 export type BatchOut_EncryptedOut_ = components['schemas']['BatchOut_EncryptedOut_'];
 export type BatchOut_RewrappedOut_ = components['schemas']['BatchOut_RewrappedOut_'];
@@ -1472,7 +1214,6 @@ export type ConfigOut = components['schemas']['ConfigOut'];
 export type ConfigRevisionOut = components['schemas']['ConfigRevisionOut'];
 export type DataKeyIn = components['schemas']['DataKeyIn'];
 export type DataKeyOut = components['schemas']['DataKeyOut'];
-export type DayUsage = components['schemas']['DayUsage'];
 export type DecryptedOut = components['schemas']['DecryptedOut'];
 export type DestroyIn = components['schemas']['DestroyIn'];
 export type EncryptIn = components['schemas']['EncryptIn'];
@@ -1489,10 +1230,7 @@ export type KeyStatus = components['schemas']['KeyStatus'];
 export type KeySummaryOut = components['schemas']['KeySummaryOut'];
 export type KeySummaryPendingDestroy = components['schemas']['KeySummaryPendingDestroy'];
 export type KeysOut = components['schemas']['KeysOut'];
-export type LevelName = components['schemas']['LevelName'];
-export type MeOut = components['schemas']['MeOut'];
 export type Operation = components['schemas']['Operation'];
-export type Outcome = components['schemas']['Outcome'];
 export type PlaintextsIn = components['schemas']['PlaintextsIn'];
 export type RewrapRootIn = components['schemas']['RewrapRootIn'];
 export type RewrapRootOut = components['schemas']['RewrapRootOut'];
@@ -1503,7 +1241,6 @@ export type RootStatusRoot = components['schemas']['RootStatusRoot'];
 export type SetIn = components['schemas']['SetIn'];
 export type StatusIn = components['schemas']['StatusIn'];
 export type UsageCounts = components['schemas']['UsageCounts'];
-export type UsageOut = components['schemas']['UsageOut'];
 export type VersionState = components['schemas']['VersionState'];
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

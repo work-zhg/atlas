@@ -110,7 +110,7 @@ async def test_rotate_rewrap_and_version_states(env: Env) -> None:
     kid = key["id"]
     v1 = (await env.encrypt("model-gateway", "model.account", "old")).json()["ciphertext"]
 
-    r = await env.http.post(f"/v1/keys/{kid}/rotate", headers=env.as_(env.writer))
+    r = await env.ops.post(f"/keys/{kid}/rotate")
     assert r.status_code == 200 and r.json()["primary_version"] == 2
     states = {v["version"]: v["state"] for v in r.json()["versions"]}
     assert states == {2: "primary", 1: "enabled"}
@@ -127,19 +127,19 @@ async def test_rotate_rewrap_and_version_states(env: Env) -> None:
     assert r.json() == {"ciphertext": v2, "version": 2, "rewrapped": False}
     assert (await env.decrypt("rewrap-job", v1)).status_code == 403
 
-    r = await env.http.post(f"/v1/keys/{kid}/versions/2/disable", headers=env.as_(env.writer))
+    r = await env.ops.post(f"/keys/{kid}/versions/2/disable")
     assert r.status_code == 409 and r.json()["code"] == "PRIMARY_VERSION"
-    r = await env.http.post(f"/v1/keys/{kid}/versions/1/disable", headers=env.as_(env.writer))
+    r = await env.ops.post(f"/keys/{kid}/versions/1/disable")
     assert r.status_code == 200
     r = await env.decrypt("llm", v1)
     assert r.status_code == 403 and r.json()["code"] == "VERSION_UNUSABLE"
     assert r.json()["details"] == {"version": 1, "state": "disabled"}
     assert (await env.rewrap("rewrap-job", v1)).status_code == 403
-    detail = (await env.http.get(f"/v1/keys/{kid}", headers=env.as_(env.reader))).json()
+    detail = (await env.ops.get(f"/keys/{kid}")).json()
     v1row = next(v for v in detail["versions"] if v["version"] == 1)
     assert v1row["denied_since_disabled"] == 2 and v1row["last_read"]
 
-    r = await env.http.post(f"/v1/keys/{kid}/versions/1/enable", headers=env.as_(env.writer))
+    r = await env.ops.post(f"/keys/{kid}/versions/1/enable")
     assert r.status_code == 200 and _plain(await env.decrypt("llm", v1)) == "old"
 
 
@@ -158,7 +158,7 @@ async def test_batch_decrypt_and_rewrap(env: Env) -> None:
     v1 = [await seal("atlas.credential", f"机密 {i}") for i in range(6)]
     other = await seal("atlas.sandbox-token", "令牌")
     foreign = await seal("uc.webhook", "别人的", "usercenter")
-    await env.http.post(f"/v1/keys/{key['id']}/rotate", headers=env.as_(env.owner))
+    await env.ops.post(f"/keys/{key['id']}/rotate")
     v2 = await seal("atlas.credential", "新的")
     broken = v1[0][:-6] + ("AAAAAA" if v1[0][-6:] != "AAAAAA" else "BBBBBB")
 
@@ -347,29 +347,23 @@ async def test_destroy_flow(env: Env) -> None:
     key = await env.create_key("mcp.upstream", {"mcp-gateway": ["encrypt", "decrypt"]})
     kid = key["id"]
     v1 = (await env.encrypt("mcp-gateway", "mcp.upstream", "token")).json()["ciphertext"]
-    await env.http.post(f"/v1/keys/{kid}/rotate", headers=env.as_(env.owner))
-    owner = env.as_(env.owner)
-
-    url = f"/v1/keys/{kid}/versions/1/schedule-destroy"
-    r = await env.http.post(url, json={"days": 30, "confirm": "mcp.upstream"}, headers=owner)
+    await env.ops.post(f"/keys/{kid}/rotate")
+    url = f"/keys/{kid}/versions/1/schedule-destroy"
+    r = await env.ops.post(url, json={"days": 30, "confirm": "mcp.upstream"})
     assert r.status_code == 409 and r.json()["code"] == "VERSION_STATE"
-    await env.http.post(f"/v1/keys/{kid}/versions/1/disable", headers=owner)
-    r = await env.http.post(
-        url, json={"days": 30, "confirm": "mcp.upstream"}, headers=env.as_(env.writer)
-    )
-    assert r.status_code == 403
-    r = await env.http.post(url, json={"days": 30, "confirm": "mcp"}, headers=owner)
+    await env.ops.post(f"/keys/{kid}/versions/1/disable")
+    r = await env.ops.post(url, json={"days": 30, "confirm": "mcp"})
     assert r.status_code == 422 and r.json()["code"] == "CONFIRM_MISMATCH"
-    r = await env.http.post(url, json={"days": 3, "confirm": "mcp.upstream"}, headers=owner)
+    r = await env.ops.post(url, json={"days": 3, "confirm": "mcp.upstream"})
     assert r.status_code == 422 and r.json()["code"] == "DESTROY_DAYS"
-    r = await env.http.post(url, json={"days": 7, "confirm": "mcp.upstream"}, headers=owner)
+    r = await env.ops.post(url, json={"days": 7, "confirm": "mcp.upstream"})
     assert r.status_code == 200
     r = await env.decrypt("mcp-gateway", v1)
     assert r.json()["details"]["state"] == "pending_destroy"
 
-    r = await env.http.post(f"/v1/keys/{kid}/versions/1/cancel-destroy", headers=owner)
+    r = await env.ops.post(f"/keys/{kid}/versions/1/cancel-destroy")
     assert {v["version"]: v["state"] for v in r.json()["versions"]}[1] == "disabled"
-    await env.http.post(url, json={"days": 7, "confirm": "mcp.upstream"}, headers=owner)
+    await env.ops.post(url, json={"days": 7, "confirm": "mcp.upstream"})
 
     job = VersionDestroyJob(env.app.state.kms)
     assert await job.run() == 0
@@ -388,7 +382,7 @@ async def test_destroy_flow(env: Env) -> None:
     async with get_sessionmaker()() as s:
         left = list(await s.scalars(select(KeyMaterial.version)))
     assert left == [2]
-    detail = (await env.http.get(f"/v1/keys/{kid}", headers=owner)).json()
+    detail = (await env.ops.get(f"/keys/{kid}")).json()
     assert {v["version"]: v["state"] for v in detail["versions"]} == {2: "primary", 1: "destroyed"}
 
 
@@ -396,66 +390,56 @@ async def test_key_disabled_stops_everything(env: Env) -> None:
     key = await env.create_key("uc.webhook", {"usercenter": ["encrypt", "decrypt"]})
     kid = key["id"]
     ct = (await env.encrypt("usercenter", "uc.webhook", "sig")).json()["ciphertext"]
-    r = await env.http.post(
-        f"/v1/keys/{kid}/disable", json={"confirm": "uc.webhook"}, headers=env.as_(env.writer)
-    )
-    assert r.status_code == 403
-    r = await env.http.post(
-        f"/v1/keys/{kid}/disable", json={"confirm": "uc.webhook"}, headers=env.as_(env.owner)
-    )
+    r = await env.ops.post(f"/keys/{kid}/disable", json={"confirm": "uc.webhook"})
     assert r.status_code == 200 and r.json()["status"] == "disabled"
     for resp in (
         await env.decrypt("usercenter", ct),
         await env.encrypt("usercenter", "uc.webhook", "x"),
     ):
         assert resp.status_code == 403 and resp.json()["code"] == "KEY_DISABLED"
-    await env.http.post(f"/v1/keys/{kid}/enable", headers=env.as_(env.owner))
+    await env.ops.post(f"/keys/{kid}/enable")
     assert (await env.decrypt("usercenter", ct)).status_code == 200
 
 
-async def test_restart_reloads_material_and_root_rewrap(env: Env, uc) -> None:  # type: ignore[no-untyped-def]
-    from conftest import R1, R2, client_of, make_app
+async def test_restart_reloads_material_and_root_rewrap(env: Env) -> None:
+    from conftest import R1, R2, client_of, make_app, ops_of
 
     await env.create_key("model.account", MODEL)
     ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
 
-    app2 = make_app(uc, roots=f"{R2}\n{R1}")
-    async with client_of(app2) as http2:
+    app2 = make_app(roots=f"{R2}\n{R1}")
+    async with client_of(app2) as http2, ops_of(app2) as ops2:
         r = await http2.post(
             "/v1/decrypt", json={"ciphertext": ct}, headers={"X-Caller-App": "llm"}
         )
         assert r.status_code == 200
-        owner = Env.as_(env.owner)
-        status = (await http2.get("/v1/root", headers=owner)).json()
+        status = (await ops2.get("/root")).json()
         assert status["current"] == "r2"
         assert [(x["id"], x["materials"]) for x in status["roots"]] == [("r2", 0), ("r1", 1)]
-        r = await http2.post(
-            "/v1/keys",
+        r = await ops2.post(
+            "/keys",
             json={"code": "mcp.upstream", "callers": {"mcp-gateway": ["encrypt"]}},
-            headers=owner,
         )
         assert r.status_code == 201
-        r = await http2.post("/v1/root/rewrap", headers=Env.as_(env.writer))
-        assert r.status_code == 403
-        r = await env.http.post("/v1/root/rewrap", json={"to": "r2"}, headers=owner)
+        r = await env.ops.post("/root/rewrap", json={"to": "r2"})
         assert (r.status_code, r.json()["code"]) == (409, "ROOT_KEY_OUTDATED"), "落到了旧副本"
-        r = await http2.post("/v1/root/rewrap", json={"to": "r2"}, headers=owner)
+        r = await ops2.post("/root/rewrap", json={"to": "r2"})
         assert r.json() == {"rewrapped": 1, "current": "r2", "remaining": 0}
 
-    app3 = make_app(uc, roots=R2)
+    app3 = make_app(roots=R2)
     async with client_of(app3) as http3:
         r = await http3.post(
             "/v1/decrypt", json={"ciphertext": ct}, headers={"X-Caller-App": "llm"}
         )
         assert r.status_code == 200 and _plain(r) == "k"
 
-    app4 = make_app(uc, roots=R1.replace("r1=", "r9="))
-    async with client_of(app4) as http4:
+    app4 = make_app(roots=R1.replace("r1=", "r9="))
+    async with client_of(app4) as http4, ops_of(app4) as ops4:
         r = await http4.post(
             "/v1/decrypt", json={"ciphertext": ct}, headers={"X-Caller-App": "llm"}
         )
         assert r.status_code == 503 and r.json()["code"] == "ROOT_KEY_MISSING"
-        status = (await http4.get("/v1/root", headers=Env.as_(env.owner))).json()
+        status = (await ops4.get("/root")).json()
         assert {"id": "r2", "current": False, "materials": 2, "missing": True} in status["roots"]
     assert (await _events())[-1].reason == "root_key_missing"
 

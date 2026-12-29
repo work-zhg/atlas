@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import subprocess
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -11,7 +10,18 @@ from atlas_itest.api import Api
 from atlas_itest.browser import PageProblems, Screens, button, row, row_action, toast
 from atlas_itest.config import Config
 from atlas_itest.kit import until
-from conftest import AUDITOR, DATABASE, KMS, SECRET, TestKey, drawer, more, opened_text
+from conftest import (
+    DATABASE,
+    EDITOR,
+    KMS,
+    PARAMS,
+    SECRET,
+    WATCHER,
+    TestKey,
+    drawer,
+    more,
+    opened_text,
+)
 from playwright.sync_api import Page, expect
 
 PERIOD = "key.rotation_days"
@@ -20,7 +30,7 @@ ROOTS = Path(__file__).parents[1] / "roots.py"
 STORED = ("mcp-gateway", "model-gateway")
 USED_S = 900
 SPREAD_S = 60
-SHOWN = {"source", "path", "instance", "current", "materials", "roots", "can_rewrap"}
+SHOWN = {"source", "path", "instance", "current", "materials", "roots"}
 
 
 @pytest.mark.case("RKY-P01")
@@ -30,7 +40,7 @@ def test_rky_p01(
     watch: Callable[..., PageProblems],
     screens: Screens,
 ) -> None:
-    page = ui_as(AUDITOR, "/keys")
+    page = ui_as(WATCHER, "/keys")
     watch(page)
     more(page, "根密钥")
     box = drawer(page, "根密钥")
@@ -148,9 +158,9 @@ def spread(ops: Api, wanted: dict[str, datetime]) -> bool:
 @pytest.mark.case("RKY-P03")
 def test_rky_p03(
     key: TestKey,
-    editor: str,
+    console: Callable[..., Page],
     ui: Callable[[str], Page],
-    ui_as: Callable[[str, str], Page],
+    ui_as: Callable[..., Page],
     api_as: Callable[..., Api],
     companies,
     watch: Callable[..., PageProblems],
@@ -161,22 +171,18 @@ def test_rky_p03(
     kept, before = ops.get(path), rotations(ops)
     print("原值：", kept["effective"], "改过没有：", kept["overridden"])
     body = {"value": kept["effective"], "expected_version": kept["version"], "note": "不该成功"}
-    refused = api_as(companies["platform"], editor).refusal("PUT", path, body)
-    assert refused == (403, "KEY_LEVEL_FORBIDDEN")
-    page = ui_as(editor, "/keys")
-    watch(page, r"/configs 返回 403")
-    more(page, "参数设置")
-    box = drawer(page, "参数设置")
-    screens.take(page, "编辑员打开参数设置")
-    denied = box.locator("[role=alert]").filter(has_text=re.compile("权限"))
-    edits = [b.is_enabled() for b in box.get_by_role("button", name="编辑").all()]
-    print("编辑员看到：", denied.all_inner_texts(), "能点的编辑：", sum(edits))
-    assert denied.count() or (edits and not any(edits))
-    page = ui("/keys")
+    refused = api_as(companies["platform"], EDITOR).refusal("PUT", path, body)
+    assert refused == (403, "MODULE_FORBIDDEN")
+    page = ui_as(EDITOR, PARAMS, under="")
     watch(page)
-    more(page, "参数设置")
-    box = drawer(page, "参数设置")
-    line = row(box, PERIOD)
+    expect(row(page, PERIOD)).to_be_visible()
+    screens.take(page, "编辑员打开系统参数")
+    edits = [b.is_enabled() for b in page.get_by_role("button", name="编辑").all()]
+    print("能点的编辑：", sum(edits), "，一共", len(edits))
+    assert edits and not any(edits)
+    page = console(PARAMS)
+    watch(page)
+    line = row(page, PERIOD)
 
     def change(value: int) -> None:
         button(line, "编辑").click()
@@ -194,10 +200,10 @@ def test_rky_p03(
         screens.take(page, "修改记录")
         later = {code: at + timedelta(days=1) for code, at in before.items()}
         print(f"改完 {until(lambda: spread(ops, later), SPREAD_S, 0.5):.1f} 秒后各副本都按新的算")
-        page.reload()
-        shown = row(page, key.code)
+        listed = ui("/keys")
+        shown = row(listed, key.code)
         expect(shown).to_contain_text(f"{later[key.code] + timedelta(hours=8):%Y-%m-%d}")
-        screens.take(page, "下次轮换晚了一天")
+        screens.take(listed, "下次轮换晚了一天")
     finally:
         now = ops.get(path)
         if now["effective"] != kept["effective"]:
@@ -206,6 +212,8 @@ def test_rky_p03(
             ops.put(path, back)
     assert ops.get(path)["effective"] == kept["effective"]
     print(f"改回 {until(lambda: spread(ops, before), SPREAD_S, 0.5):.1f} 秒后各副本都按原来的算")
-    page.reload()
-    expect(row(page, key.code)).to_contain_text(f"{before[key.code] + timedelta(hours=8):%Y-%m-%d}")
-    screens.take(page, "改回以后")
+    listed.reload()
+    expect(row(listed, key.code)).to_contain_text(
+        f"{before[key.code] + timedelta(hours=8):%Y-%m-%d}"
+    )
+    screens.take(listed, "改回以后")

@@ -11,7 +11,7 @@
     - 测试程序用它加密再解密: 得到原来的内容
     - 再建一把同样编码的: 说明已存在，填的内容还在
   api:
-    - POST /kms/v1/keys: 201；第二次 409 KEY_EXISTS
+    - POST /opscenter/api/systems/{system}/proxy/{path} 新建: 201；第二次 409 KEY_EXISTS
   data:
     - kms.kms_key 这个编码: {行数: 1, status: enabled, primary_version: 1, created_by_uuid: 平台管理员}
     - kms.kms_key_version 这把密钥: {行数: 1, state: primary}
@@ -47,7 +47,7 @@
     - 测试程序加密、解密: 都被拒绝，说明密钥已停用
     - 点「启用」，再加密、解密: 都成功
   api:
-    - POST /kms/v1/keys/{key_uuid}/disable: 编码不对时 422 CONFIRM_MISMATCH
+    - POST /opscenter/api/systems/{system}/proxy/{path} 停用: 编码不对时 422 CONFIRM_MISMATCH
     - POST /kms/v1/decrypt: 停用期间 403 KEY_DISABLED
   data:
     - kms.kms_key 测试密钥: {status: enabled}

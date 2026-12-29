@@ -1,3 +1,3 @@
-from .log import AuditAction, AuditEvent, AuditFilter, AuditLog, Outcome, RequestMeta
+from .log import AuditAction, AuditEvent, AuditLog, Outcome, RequestMeta
 
-__all__ = ["AuditAction", "AuditEvent", "AuditFilter", "AuditLog", "Outcome", "RequestMeta"]
+__all__ = ["AuditAction", "AuditEvent", "AuditLog", "Outcome", "RequestMeta"]

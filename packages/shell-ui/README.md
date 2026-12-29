@@ -8,7 +8,7 @@
 - `UserAvatar`：「我」的头像。中文名取最后一个字、英文名取首字母大写。
 
 ```tsx
-<ConsoleFrame app="kms" title="密钥管理" icon="key" home={{ href: "/keys" }}
+<ConsoleFrame app="report" title="报表平台" icon="chart" home={{ href: "/boards" }}
   menus={[{ label: "密钥", icon: "key", pages: [{ href: "/keys", label: "密钥", icon: "key" }] }]}
   user={{ name: me.name }}>
   {children}

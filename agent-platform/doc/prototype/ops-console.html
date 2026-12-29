@@ -267,6 +267,8 @@ const PARAMS = [
   { sys: '知识库', name: '单文件大小上限', key: 'upload.max_mb', doc: '单个文件的大小上限。', v: '100 MB', d: '100 MB' },
   { sys: '模型平台', name: '首字超时时间', key: 'gateway.first_content_timeout', v: '120 秒', d: '60 秒', mod: 1, at: '2026-12-11 陈默' },
   { sys: 'AI TeamFlow', name: '节点最大重试次数', key: 'node.max_retry', v: '3', d: '3' },
+  { sys: '密钥管理', name: '自动轮换周期', key: 'key.rotation_days', doc: '到期后自动生成新版本，对全部密钥生效。', v: '90 天', d: '365 天', mod: 1, at: '2026-12-02 陈默' },
+  { sys: '密钥管理', name: '审计记录保留时间', key: 'audit.retention_days', v: '180 天', d: '180 天' },
   { sys: '日志查询', name: '单次查询最大时间跨度', key: 'query.max_hours', v: '24 小时', d: '24 小时' },
   { sys: '监控告警', name: 'SQL 指标执行超时', key: 'sql.timeout_seconds', v: '10 秒', d: '10 秒' },
 ];
@@ -370,13 +372,12 @@ const NAV = {
     { t: '企业', i: 'building', items: [['tenants', '企业列表', 'building'], ['signup', '自助注册', 'userPlus'], ['template', '开通模板', 'template']] },
     { t: '智能平台', i: 'zap', items: [['models', '模型市场', 'layers'], ['skills', '技能市场', 'spark'], ['sandbox', '沙箱模板', 'box'], ['scopes', '记忆作用域', 'memory']] },
     { t: '数据平台', i: 'database', items: [['pipeline', '数据任务', 'database']] },
-    { t: '系统', i: 'sliders', items: [['apps', '应用管理', 'grid'], ['params', '系统参数', 'sliders'], ['jobs', '系统任务', 'timer']] },
+    { t: '系统', i: 'sliders', items: [['apps', '应用管理', 'grid'], ['keys', '密钥管理', 'key'], ['params', '系统参数', 'sliders'], ['jobs', '系统任务', 'timer']] },
   ] },
   mon: { name: '监控告警', icon: 'bell', menus: [
     { t: '告警', i: 'bell', items: [['alerts', '告警列表', 'bell'], ['rules', '告警规则', 'gauge'], ['channels', '通知渠道', 'send']] },
     { t: '日志', i: 'scroll', items: [['logs', '日志查询', 'scroll']] },
   ] },
-  kms: { name: '密钥管理', icon: 'key', menus: [{ t: '密钥', i: 'key', items: [['keys', '密钥', 'key']] }] },
   report: { name: '报表平台', icon: 'chart', menus: [
     { t: '看板', i: 'chart', items: [['boards', '看板', 'chart']] },
     { t: '数据', i: 'table', items: [['datasets', '数据集', 'table'], ['sources', '数据源', 'database']] },
@@ -386,7 +387,7 @@ const NAV = {
     { t: '我的渠道账号', i: 'user', items: [['mine', '我的渠道账号', 'user']] },
   ] },
 };
-const HOME = { ops: 'tenants', mon: 'alerts', kms: 'keys', report: 'boards', msg: 'bots' };
+const HOME = { ops: 'tenants', mon: 'alerts', report: 'boards', msg: 'bots' };
 const OTHER = [['Atlas', 'zap'], ['用户中心', 'user'], ['AI TeamFlow', 'flow'], ['代码仓库', 'git']];
 const reportLink = (id, label = '审计报表', arg = '') => btn(label, { i: 'chart', do: `go|#/report/boards/${id}${arg ? '/' + arg : ''}` });
 const find = (list, id) => list.find((x) => x.id === id) || list[0];
@@ -461,9 +462,9 @@ const PAGES = {
     + table({ rows: LOGS.map((l, i) => ({ ...l, i })), cls: 'lg', empty: '该时间范围内没有日志', on: (r) => 'open|log|' + r.i, cols: [{ t: '时间', w: 130, r: (r) => r.t }, { t: '级别', w: 80, r: (r) => tag(LV[r.level][0], LV[r.level][1]) }, { t: '服务', w: 130, r: (r) => r.svc }, { t: '内容', c: 'msg', r: (r) => esc(r.msg) }] }),
 
   /* ---------------- 密钥管理 ---------------- */
-  'kms/keys': (id) => id ? keyDetail(find(KEYS, id)) : head('密钥', reportLink('kms-audit') + btn('新建密钥', { k: 'p', i: 'plus', do: 'open|key', w: 1 }) + moreBtn([{ t: '根密钥', do: 'open|root' }, { t: '参数设置', do: 'open|kmsSettings' }]))
+  'ops/keys': (id) => id ? keyDetail(find(KEYS, id)) : head('密钥管理', reportLink('kms-audit') + btn('新建密钥', { k: 'p', i: 'plus', do: 'open|key', w: 1 }) + moreBtn([{ t: '根密钥', do: 'open|root' }]))
     + bar({ q: '搜索密钥编码、用途、应用', sel: [{ k: 'status', t: '全部状态', o: ['启用', '停用'] }] })
-    + table({ rows: KEYS, empty: '暂无密钥', first: btn('新建密钥', { k: 'p', do: 'open|key', w: 1 }), on: (r) => 'go|#/kms/keys/' + r.id, cols: [{ t: '密钥', r: (r) => `<div class="nm"><b class="mono" style="font-size:13.5px">${r.id}</b><div>${r.use}</div></div>` }, field('主版本', 'ver'), field('下次轮换', 'next', { g: 1 }), { t: '授权应用', r: (r) => tags(r.apps) }, { t: '状态', r: (r) => `<div class="tags">${st(r.status)}${r.kill ? tag(r.kill, 'r') : ''}</div>` }, { t: '操作', c: 'ac', r: (r) => acts([r.status === '启用' ? rotate(r) : { t: '启用', do: 'ok|已启用', w: 1 }], [{ t: '编辑', do: 'open|key|' + r.id, w: 1 }, r.status === '启用' ? ask('停用', r.id, '停用', '已停用', `停用后，${r.apps.join('、')}不能再加密、解密。`) : { t: '审计报表', do: 'go|#/report/boards/kms-audit/' + r.id }]) }] }),
+    + table({ rows: KEYS, empty: '暂无密钥', first: btn('新建密钥', { k: 'p', do: 'open|key', w: 1 }), on: (r) => 'go|#/ops/keys/' + r.id, cols: [{ t: '密钥', r: (r) => `<div class="nm"><b class="mono" style="font-size:13.5px">${r.id}</b><div>${r.use}</div></div>` }, field('主版本', 'ver'), field('下次轮换', 'next', { g: 1 }), { t: '授权应用', r: (r) => tags(r.apps) }, { t: '状态', r: (r) => `<div class="tags">${st(r.status)}${r.kill ? tag(r.kill, 'r') : ''}</div>` }, { t: '操作', c: 'ac', r: (r) => acts([r.status === '启用' ? rotate(r) : { t: '启用', do: 'ok|已启用', w: 1 }], [{ t: '编辑', do: 'open|key|' + r.id, w: 1 }, r.status === '启用' ? ask('停用', r.id, '停用', '已停用', `停用后，${r.apps.join('、')}不能再加密、解密。`) : { t: '审计报表', do: 'go|#/report/boards/kms-audit/' + r.id }]) }] }),
 
   /* ---------------- 报表平台 ---------------- */
   'report/boards': (id, arg) => id ? board(find(BOARDS, id), arg) : head('看板', btn('新建看板', { k: 'p', i: 'plus', do: 'ok|进入看板编辑', w: 1 }))
@@ -482,7 +483,7 @@ const PAGES = {
     + table({ rows: MATCHES, empty: '暂无员工', cols: [{ t: '员工', r: (r) => nm(r.name, r.dept) }, field('手机号', 'phone'), { t: '匹配状态', r: (r) => tag(r.st, r.st === '已匹配' ? 'g' : 'y') }, { t: '未匹配原因', r: (r) => `<span class="mu">${r.why || '—'}</span>` }, field('匹配时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: () => acts([{ t: '重新匹配', do: 'ok|匹配完成', w: 1 }]) }] }),
   'msg/mine': () => head('我的渠道账号') + table({ rows: MINE, empty: '暂无可用渠道', cols: [{ t: '渠道', r: (r) => `<b>${r.ch}</b>` }, field('账号', 'acc'), { t: '状态', r: (r) => tag(r.acc === '—' ? '未验证' : '已验证', r.acc === '—' ? '' : 'g') }, field('验证时间', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => (r.acc === '—' ? acts([{ t: '验证', do: 'open|verify|' + r.ch }]) : acts([], [ask('解除绑定', r.ch, '解除绑定', '已解除绑定', '解除后，该账号发来的消息需重新验证身份。')])) }] }),
 };
-const SYS = ['Atlas', '知识库', '技能', 'MCP 网关', '模型平台', '记忆服务', 'AI TeamFlow', '代码仓库', '报表平台', '消息服务', '数据平台', '设备网关', '用户中心', '监控告警', '日志查询', '运营中心'];
+const SYS = ['Atlas', '知识库', '技能', 'MCP 网关', '模型平台', '记忆服务', 'AI TeamFlow', '代码仓库', '报表平台', '消息服务', '数据平台', '设备网关', '用户中心', '监控告警', '日志查询', '密钥管理', '运营中心'];
 const rotate = (r) => ({ t: '轮换', w: 1, do: 'open|confirm|' + JSON.stringify([r.id, '生成新的主版本，历史数据仍可解密。', '轮换', '已生成新版本', 0]) });
 const tenantMenu = (r) => [{ t: '延长有效期', do: 'open|editTenant|' + r.id, w: 1 }, { t: '重置管理员密码', do: 'open|secret', w: 1 }, r.status === '已停用' ? { t: '恢复', do: 'ok|正在恢复', w: 1 } : ask('停用', r.name, '停用', '正在停用', '停用后，该企业的全部用户不能登录。'), ask('关闭企业', r.name, '关闭企业', '正在关闭', '关闭后，企业的全部数据会被删除，不能恢复。')];
 
@@ -515,7 +516,7 @@ function ruleEdit(r) {
     + `<div class="card"><div class="ch"><h2>通知策略</h2><span class="sp"></span>${btn('添加接收对象', { i: 'plus', do: 'ok|已添加一条', w: 1 })}</div>${table({ inner: 1, rows: [{ to: '平台运维群', lv: '警告', rep: '每 4 小时', cond: '全部' }, { to: '陈默', lv: '严重', rep: '每 1 小时', cond: 'tenant_name = 北辰制造' }].filter(() => r), empty: '暂无接收对象', cols: [field('接收对象', 'to'), { t: '级别', r: (x) => tag(x.lv, x.lv === '严重' ? 'r' : 'y') }, field('匹配条件', 'cond'), field('重复通知', 'rep'), { t: '操作', c: 'ac', r: () => acts([{ t: '编辑', do: 'open|notify', w: 1 }], [{ t: '移除', do: 'ok|已移除', red: 1, w: 1 }]) }] })}</div>`;
 }
 function keyDetail(k) {
-  return head(k.id, reportLink('kms-audit', '审计报表', k.id) + btn('接入示例', { do: 'open|sample|' + k.id }) + btn('轮换', { k: 'p', i: 'refresh', do: rotate(k).do, w: 1 }) + moreBtn([{ t: '编辑', do: 'open|key|' + k.id, w: 1 }, ask('停用', k.id, '停用', '已停用', `停用后，${k.apps.join('、')}不能再加密、解密。`)]), { back: '#/kms/keys', tag: st(k.status) })
+  return head(k.id, reportLink('kms-audit', '审计报表', k.id) + btn('接入示例', { do: 'open|sample|' + k.id }) + btn('轮换', { k: 'p', i: 'refresh', do: rotate(k).do, w: 1 }) + moreBtn([{ t: '编辑', do: 'open|key|' + k.id, w: 1 }, ask('停用', k.id, '停用', '已停用', `停用后，${k.apps.join('、')}不能再加密、解密。`)]), { back: '#/ops/keys', tag: st(k.status) })
     + tabs('key', [
       ['ver', '版本', () => table({ rows: VERS, empty: '暂无版本', cols: [{ t: '版本', r: (r) => `<b class="mono">${r.v}</b>` }, { t: '状态', r: (r) => `${tag(r.status, VS[r.status])} ${r.due ? `<span class="mu sm">${r.due} 销毁</span>` : ''}` }, field('创建日期', 'at', { g: 1 }), field('最近解密时间', 'last'), { t: '操作', c: 'ac', r: (r) => ({ 主版本: () => '', 可解密: () => acts([{ t: '停用', do: 'open|disableVer|' + r.v, w: 1 }]), 已停用: () => acts([{ t: '启用', do: 'ok|已启用', w: 1 }], [{ t: '计划销毁', red: 1, do: 'open|destroy|' + r.v, w: 1 }]), 待销毁: () => acts([{ t: '取消销毁', do: 'ok|已取消销毁', w: 1 }]) })[r.status]() }] })],
       ['app', '授权应用', () => bar({ q: '搜索应用', extra: btn('添加授权', { i: 'plus', do: 'open|grant', w: 1 }) }) + table({ rows: k.apps.map((a) => ({ a, p: '加密、解密', at: '2026-11-29' })), empty: '暂无授权应用', cols: [{ t: '应用', r: (r) => `<b>${r.a}</b>` }, field('权限', 'p'), field('授权日期', 'at', { g: 1 }), { t: '操作', c: 'ac', r: (r) => acts([{ t: '编辑', do: 'open|grant', w: 1 }], [ask('取消授权', r.a, '取消授权', '已取消授权', '取消后，该应用立即不能使用此密钥。')]) }] })],
@@ -582,7 +583,6 @@ const OV = {
 
   key: (id) => { const k = id && find(KEYS, id); return drawer(k ? '编辑密钥' : '新建密钥', `<div class="fm">${fi('密钥编码', inp(k?.id || '', '例如：model-secret', { mono: 1, dis: !!k }), { req: 1 })}${fi('用途', inp(k?.use || ''), { req: 1 })}${k ? '' : fi('授权应用', multi([], '选择应用'), { req: 1 })}${fi('自动轮换', pick(['每 90 天', '每 180 天', '每 365 天', '关闭']))}</div>`, save(k ? '保存' : '创建', k ? '已保存' : '已创建')); },
   root: () => drawer('根密钥', `<div class="fm">${table({ inner: 1, rows: [{ r: 'r2', s: '当前使用', n: 9 }, { r: 'r1', s: '待移除', n: 3 }], empty: '暂无根密钥', cols: [{ t: '根密钥', r: (r) => `<b class="mono">${r.r}</b>` }, { t: '状态', r: (r) => tag(r.s, r.n === 9 ? 'b' : 'y') }, { t: '加密的密钥版本', c: 'n', r: (r) => r.n }] })}<div class="al y" style="margin:0">${ic('alert')}<span>3 个密钥版本仍由 r1 加密</span></div></div>`, btn('关闭', { do: 'close' }) + btn('使用当前根密钥重新加密', { k: 'p', do: 'ok|已开始重新加密', w: 1 })),
-  kmsSettings: () => drawer('参数设置', `<div class="fm">${fi('默认轮换周期（天）', inp('90'), { req: 1 })}${fi('应用侧缓存时间（分钟）', inp('5'), { req: 1 })}${fi('审计记录保留时间（天）', inp('180'), { req: 1 })}${fi('销毁等待期（天）', inp('7'), { req: 1, he: '7–30 天' })}</div>`),
   grant: () => modal('授权应用', `<div class="fm">${fi('应用', pick(SYS), { req: 1 })}${fi('权限', cks(['加密', '解密']), { req: 1 })}</div>`, save('保存', '已保存')),
   disableVer: (v) => modal(`停用版本 ${v}`, `<div class="al y" style="margin:0 0 12px">${ic('alert')}<span>该版本最近解密时间为 2026-12-26 09:58，仍有数据在使用</span></div><p class="mu">停用后，使用该版本加密的数据不能解密，可重新启用。</p>`, btn('取消', { do: 'close' }) + btn('停用', { k: 'd', do: 'ok|已停用' })),
   destroy: (v) => modal(`计划销毁 ${v}`, `<div class="fm"><p class="mu">销毁后，使用该版本加密的数据永久不能解密。</p>${fi('销毁日期', inp('2027-01-25', '', { type: 'date' }), { req: 1 })}${fi('输入版本号确认', inp('', v, { mono: 1 }), { req: 1 })}</div>`, btn('取消', { do: 'close' }) + btn('计划销毁', { k: 'd', do: 'ok|已计划销毁' })),
@@ -642,10 +642,10 @@ function guide() {
     ['', '', `${go('ops/skills', '技能市场')}、${go('ops/sandbox', '沙箱模板')}、${go('ops/scopes', '记忆作用域')}`, '技能运营、Atlas 运营、记忆服务运营三个应用'],
     ['', '数据平台', go('ops/pipeline', '数据任务'), '批次、补数据（合成一张表）；「表与业务库」改成抽屉；「告警」并进监控告警'],
     ['', '系统', go('ops/apps', '应用管理'), '用户中心运营「应用目录」'],
+    ['', '', go('ops/keys', '密钥管理'), '密钥管理应用并进来；根密钥改成右上角「…」+ 抽屉，参数在「系统参数」里改；审计、用量改成报表'],
     ['', '', `${go('ops/params', '系统参数')}、${go('ops/jobs', '系统任务')}`, '16 个系统参数页、9 个系统任务页，合成两页，页内选系统。只有这两页的 7 个运营应用（知识库、TeamFlow、代码仓库、报表、消息、MCP 网关、设备网关）取消'],
     ['监控告警', '告警', `${go('mon/alerts', '告警列表')}、${go('mon/rules', '告警规则')}、${go('mon/channels', '通知渠道')}`, '告警三个页签里的「通知记录」进告警详情；机器人在消息服务创建，新建渠道时选择'],
     ['', '日志', go('mon/logs', '日志查询'), '日志查询应用并进来，打开就有最近 15 分钟的结果'],
-    ['密钥管理', '密钥', go('kms/keys', '密钥'), '根密钥、系统参数改成右上角「…」+ 抽屉；审计、用量改成报表'],
     ['报表平台', '看板、数据', `${go('report/boards', '看板')}、${go('report/datasets', '数据集')}、${go('report/sources', '数据源')}`, '「分析库」改叫数据源（已经能接 Prometheus）；新增四张系统预置看板'],
     ['消息服务', '消息管理', `${go('msg/bots', '机器人')}、${go('msg/records', '消息记录')}、${go('msg/matches', '账号匹配')}`, '机器人统一在这里创建、编辑、删除，智能体和监控告警只选用'],
     ['', '我的渠道账号', go('msg/mine', '我的渠道账号'), '所有员工可见；没有管理权限的人只有这一页'],
@@ -653,7 +653,7 @@ function guide() {
   <h2>分两期</h2>
   ${gt(['', '第一期', '第二期'], [
     ['范围', '全部界面的菜单、列表页、抽屉、文案，去掉页面上的统计', '四张系统预置看板：密钥审计、运营审计、日志查询审计、企业资源用量'],
-    ['审计页', '保留：密钥管理「审计」、运营中心「系统 → 操作审计」、日志查询右上角「查询记录」', '换成看板，页面上的入口改成「审计报表」按钮'],
+    ['审计页', '保留：运营中心「系统 → 操作审计」、日志查询右上角「查询记录」。密钥管理的审计页去掉，记录照常写', '换成看板，页面上的入口改成「审计报表」按钮'],
     ['原型里的对应', '除「审计报表」「用量报表」按钮以外的全部内容', '「审计报表」「用量报表」按钮和它们打开的看板'],
   ])}
   <h2>统计和审计的去向</h2>
@@ -678,7 +678,7 @@ function guide() {
   ])}
   <h2>统一规则</h2>
   ${gt(['规则', '做法'], [
-    ['外壳', '和智能平台相同：顶部产品名 + 一级菜单，右侧应用切换 + 头像；左侧二级菜单可收起，只有一项时不显示。去掉「平台」标签、域名、「N 个模块」和产品名旁的下拉。密钥管理、消息服务各自写的一份外壳也换成它'],
+    ['外壳', '和智能平台相同：顶部产品名 + 一级菜单，右侧应用切换 + 头像；左侧二级菜单可收起，只有一项时不显示。去掉「平台」标签、域名、「N 个模块」和产品名旁的下拉。消息服务自己写的一份外壳也换成它'],
     ['列表页', '标题 → 搜索和筛选 → 表格，三段。主按钮一个，在右上角；不常用的放按钮（抽屉）或「…」'],
     ['标题下面', '不放说明文字。字段旁只留格式要求，如「创建后不可修改」'],
     ['新建、编辑', '统一用右侧抽屉，必填项在前，其余收进折叠区。只有一两个字段的用弹窗'],
@@ -712,7 +712,7 @@ const NOTES = {
   'mon/rules': ['编辑页三段，和 Grafana、阿里云的叫法一致', '系统告警随部署发布，只能查看'],
   'mon/channels': ['机器人在消息服务创建，这里新建渠道时只选择，不填凭据和 Webhook', '「群机器人」只列群机器人，「个人」只列能按人发消息的机器人；都只列所属应用是监控告警的', '已保存 Webhook 地址的老渠道照常发送，编辑时可以换成机器人'],
   'mon/logs': ['打开就查最近 15 分钟，不用先点「查询」', '时间分布条是选时间段用的，不算统计，保留'],
-  'kms/keys': ['常用的是新建、轮换、授权。根密钥几年换一次，放「…」；有异常时列表顶部才出现提醒', '更换根密钥的步骤写进 README，页面只给「重新加密」这一个操作', '接入代码放「接入示例」按钮里'],
+  'ops/keys': ['常用的是新建、轮换、授权。根密钥几年换一次，放「…」；有异常时列表顶部才出现提醒', '更换根密钥的步骤写进 README，页面只给「重新加密」这一个操作', '接入代码放「接入示例」按钮里'],
   'report/boards': ['系统预置看板随版本更新，不能改，可以复制', '审计看板：上面看趋势和异常集中在哪，下面查单条记录'],
   'report/datasets': ['去掉字段数、指标数'], 'report/sources': ['平台提供的数据源自动登记，只能测试连接'],
   'msg/bots': ['机器人只在这里创建、编辑、换凭据、删除；智能体编辑页和监控告警的通知渠道只能选用', '创建时指定所属应用：收到的消息投递给它，也只有它能选用；不记录用于哪个智能体、哪条告警', '更换凭据、编辑和删除放在详情页'],

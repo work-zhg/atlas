@@ -29,7 +29,7 @@
     - 回到密钥列表: 最上面提醒哪把密钥的哪个版本哪天销毁，点「查看」能到
     - 点「取消销毁」: v1 变回「已停用」，列表上的提醒没有了
   api:
-    - POST /kms/v1/keys/{key_uuid}/versions/{n}/schedule-destroy: 等待期 1 天时 422 DESTROY_DAYS
+    - POST /opscenter/api/systems/{system}/proxy/{path} 计划销毁: 等待期 1 天时 422 DESTROY_DAYS
   data:
     - kms.kms_key_version 测试密钥的 v1: {state: disabled, destroy_after: 空}
     - kms.kms_key_material 测试密钥的 v1: {行数: 1}

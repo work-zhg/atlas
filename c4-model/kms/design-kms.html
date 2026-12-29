@@ -62,7 +62,7 @@
   </svg>
 
   <h1>密钥管理服务（KMS）设计：平台统一的钥匙柜，密文留在各应用自己的库里</h1>
-  <p class="lead">一句话：<b>新增一个独立服务 KMS，专门替各应用加密、解密那些「存进库、用的时候又要拿回原文」的机密：供应商的 API Key、上游服务的凭据、沙箱令牌。应用存之前请 KMS 加密，库里只放一行密文；用之前请 KMS 解密，明文只在内存里待几分钟。钥匙分三层：数据由密钥版本加密，版本材料由根密钥包着放在 KMS 的库里，根密钥是只有 KMS 的 Pod 才挂载的文件。只偷走任何一处都解不开。KMS 按请求头 X-Caller-App 认调用方，调用方不单独登记，直接写在密钥上、分操作给：模型网关对供应商账号只能解密、不能写，MCP 网关的凭据别的应用碰不到。KMS 不认识应用：没有所属系统、没有调用方清单，也不按密钥规定加密规则，接一个新应用只要建一把密钥、写上它的编码。每一次使用都记审计；轮换、停用、销毁都在 kms-ui 里由系统租户的管理员做。</b></p>
+  <p class="lead">一句话：<b>新增一个独立服务 KMS，专门替各应用加密、解密那些「存进库、用的时候又要拿回原文」的机密：供应商的 API Key、上游服务的凭据、沙箱令牌。应用存之前请 KMS 加密，库里只放一行密文；用之前请 KMS 解密，明文只在内存里待几分钟。钥匙分三层：数据由密钥版本加密，版本材料由根密钥包着放在 KMS 的库里，根密钥是只有 KMS 的 Pod 才挂载的文件。只偷走任何一处都解不开。KMS 按请求头 X-Caller-App 认调用方，调用方不单独登记，直接写在密钥上、分操作给：模型网关对供应商账号只能解密、不能写，MCP 网关的凭据别的应用碰不到。KMS 不认识应用：没有所属系统、没有调用方清单，也不按密钥规定加密规则，接一个新应用只要建一把密钥、写上它的编码。每一次使用都记审计；轮换、停用、销毁由平台方的管理员在运营中心的「密钥管理」里做。</b></p>
   <p>这份设计回答八个问题：钥匙为什么分三层、各放在哪；加密一个 API Key 时 KMS 做了哪几步；用的时候怎么解密，KMS 出故障时会怎样；密文被改过为什么解不开、抄到别的行为什么还能解；密钥怎么轮换、旧版本什么时候能销毁；谁能加解密、谁能管密钥；根密钥怎么换；大文件怎么加密。最后讲别的应用怎么接入，以及平台里现有的机密各自怎么迁过来。只需要校验、不需要取回原文的东西（用户密码、平台自己发出去的 Key）不进 KMS，照旧存哈希。</p>
 
   <h2>先认识几个词</h2>
@@ -364,7 +364,7 @@
     <text class="t-sub" x="310" y="442">明文不出 KMS</text>
     <rect class="node" x="420" y="290" width="200" height="72" rx="4"/>
     <text class="t-lab mid" x="520" y="314">管理员停用 v2</text>
-    <text class="t-sub" x="520" y="334">kms-ui 显示 v2 最近一次</text>
+    <text class="t-sub" x="520" y="334">页面显示 v2 最近一次</text>
     <text class="t-sub" x="520" y="352">解密是 11-02</text>
     <rect class="node" x="620" y="380" width="200" height="72" rx="4"/>
     <text class="t-lab mid" x="720" y="404">计划销毁，等 30 天</text>
@@ -387,13 +387,13 @@
   <ol class="steps">
     <li><span class="n">1</span>10-31 KMS 的定时任务发现 v2 已满 365 天：在一个事务里生成 v3（新的 32 字节材料，用当前根密钥包好）当主版本，v2 改成可解密。两个副本同时跑也只有一个成功，因为同一把密钥的版本号有唯一约束。从这一刻起新加密都用 v3，v2 的旧密文照样解得开，应用什么都不用做。</li>
     <li><span class="n">2</span>KMS 不知道密文存在哪些表里，所以换新由持有密文的应用做。模型平台每天跑一次换新任务：分批读出账号表的密文，调 KMS 的换新接口。KMS 用 v2 解开、用 v3 重新加密，明文不经过网络。已经是 v3 的原样返回，只写回变了的行。做换新只需要换新授权，不需要解密授权。11-02 全部换完。</li>
-    <li><span class="n">3</span>11-30 管理员在 kms-ui 的版本页签上看到 v2 最近一次解密是 11-02，已经 28 天没人用，点「停用」。从这一刻起，所有副本上用 v2 的解密都被拒，记审计并告警。停用可以恢复：如果哪个角落还有漏换的密文，用它的应用会报错，页签上也会显示「停用后被拒 N 次」。</li>
+    <li><span class="n">3</span>11-30 管理员在页面的「版本」页签上看到 v2 最近一次解密是 11-02，已经 28 天没人用，点「停用」。从这一刻起，所有副本上用 v2 的解密都被拒，记审计并告警。停用可以恢复：如果哪个角落还有漏换的密文，用它的应用会报错，页签上也会显示「停用后被拒 N 次」。</li>
     <li><span class="n">4</span>12-15 停用后两周没有被拒过，Owner 计划销毁：输入密钥编码确认，选等 30 天。v2 进入待销毁，期间仍然都拒，发现问题可以撤销回已停用。</li>
     <li><span class="n">5</span>2027-01-14 定时任务销毁 v2：删掉它的材料，各副本内存里的也不会再用（每次解密先查版本状态）。版本行留着、状态是已销毁，带着 v2 来的请求得到明确的「已销毁」而不是「不认识」。用 v2 加密、又没换新的数据从此永远找不回来，所以销毁一定要先停用、再等待。</li>
   </ol>
 
   <h2>原理 6　谁能加解密，谁能管密钥</h2>
-  <p>KMS 有两类请求，判断方式不同。加解密请求来自集群里的应用进程，看调用方和授权；管理请求来自经 API 网关打开 kms-ui 的人，看用户中心给的授权快照。</p>
+  <p>KMS 有两类请求，判断方式不同。加解密请求来自集群里的应用进程，看调用方和授权；管理请求来自在运营中心打开「密钥管理」的人，权限由运营中心判断，KMS 只认它的签名。</p>
   <svg width="1240" viewBox="0 0 1240 520" role="img" aria-label="调用方授权与管理员级别">
     <text class="t-key" x="20" y="24">加解密：写在每把密钥上的调用方和操作（下面是接入后的样子；KMS 没有单独的调用方清单）</text>
     <rect class="cell" x="20" y="36" width="200" height="34"/>
@@ -441,27 +441,27 @@
     <rect class="cell" x="1020" y="240" width="200" height="34"/><text class="t-lab mid" x="1120" y="262">加密 · 解密</text>
     <rect class="gap" x="20" y="288" width="1200" height="34" rx="4"/>
     <text class="t-hot" x="36" y="310">不在这把密钥上的调用方、gateway（人经 API 网关来的）：一律 403，记审计、告警。空格子 = 密钥上没有它 = 403。</text>
-    <text class="t-key" x="20" y="356">管理：系统租户 ∧ 「密钥」数据权限的级别（按单把密钥或「全部密钥」授，取高的）</text>
+    <text class="t-key" x="20" y="356">管理：运营中心按「密钥管理运营」的级别判断，对全部密钥生效；KMS 只认运营中心的签名</text>
     <rect class="node" x="20" y="368" width="240" height="56" rx="4"/>
-    <text class="t-lab mid" x="140" y="392">经 API 网关：X-Uid、X-Tenant-Id</text>
-    <text class="t-sub" x="140" y="412">向用户中心取授权快照（30 秒）</text>
+    <text class="t-lab mid" x="140" y="392">运营中心：登录、权限</text>
+    <text class="t-sub" x="140" y="412">判过级别，签名后转发</text>
     <path class="e-hot" d="M260 396 H298" marker-end="url(#h)"/>
     <rect class="node-hot" x="300" y="368" width="170" height="56" rx="4"/>
-    <text class="t-lab mid" x="385" y="392">是系统租户吗</text>
-    <text class="t-hot mid" x="385" y="412">不是 → 403</text>
+    <text class="t-lab mid" x="385" y="392">签名对吗</text>
+    <text class="t-hot mid" x="385" y="412">不对 → 403</text>
     <path class="e-hot" d="M470 396 H508" marker-end="url(#h)"/>
     <rect class="cell" x="510" y="368" width="230" height="44" rx="4"/>
     <text class="t-lab" x="522" y="394">只读：看密钥、调用方、用量</text>
     <rect class="cell" x="510" y="416" width="230" height="44" rx="4"/>
     <text class="t-lab" x="522" y="442">读写：建、轮换、改调用方、停用版本</text>
     <rect class="cell" x="510" y="464" width="230" height="44" rx="4"/>
-    <text class="t-lab" x="522" y="490">Owner：停用整把、销毁、换根</text>
+    <text class="t-lab" x="522" y="490">Owner：停用整把、销毁、换根、改参数</text>
     <rect class="node" x="780" y="368" width="440" height="56" rx="4"/>
-    <text class="t-lab mid" x="1000" y="392">看审计：另要操作码 kms:audit</text>
-    <text class="t-sub" x="1000" y="412">内置角色「密钥审计员」；看的人不一定能改</text>
+    <text class="t-lab mid" x="1000" y="392">操作审计：运营中心也记一条</text>
+    <text class="t-sub" x="1000" y="412">KMS 没有审计页面，以后在报表平台看</text>
     <rect class="band-a" x="780" y="440" width="440" height="68" rx="4"/>
-    <text class="t-lab" x="796" y="464">建密钥（连同调用方）：「全部密钥」读写</text>
-    <text class="t-lab" x="796" y="488">换根：「全部密钥」Owner</text>
+    <text class="t-lab" x="796" y="464">加解密接口不在 API 网关上</text>
+    <text class="t-lab" x="796" y="488">管理接口也不在，只能从运营中心来</text>
     <g class="badge"><circle cx="20" cy="36" r="10"/><text x="20" y="40">1</text></g>
     <g class="badge"><circle cx="420" cy="70" r="10"/><text x="420" y="74">2</text></g>
     <g class="badge"><circle cx="20" cy="288" r="10"/><text x="20" y="292">3</text></g>
@@ -473,9 +473,9 @@
     <li><span class="n">1</span>调用方就是应用出站时 X-Caller-App 写的值，和平台内网传身份的约定一样，应用接入不用管证书、令牌。KMS 相信这个请求头，所以安全边界落在密钥上：调用方不单独登记，建密钥时直接写上，每种操作分开给。KMS 不认识应用，也不知道调用方属于哪个系统。</li>
     <li><span class="n">2</span>能分开就分开。模型平台的管理平台和网关原来共用应用编码 model-gateway；网关进程调 KMS 时改写 llm，就能只给它解密。管理平台保存账号要加密、轮换后要换新、「测试连接」要解密，所以三项都有。哪个进程出问题，影响范围就是它被授的那几项。</li>
     <li><span class="n">3</span>拼错编码的、没写在任何密钥上的进程直接被拒，审计里按编码看得到，不用另外维护一份调用方清单。人经 API 网关来的请求带的是 gateway，永远不能加解密；加解密接口本来就不在网关的路由表里，这是第二道。</li>
-    <li><span class="n">4</span>密钥是整个平台的，不属于哪个租户，管理员必须是用户中心系统租户里的人。只看数据编码的话，任何租户的管理员都能在自己租户里给自己授「密钥」。kms 在用户中心是「仅系统租户」的应用。</li>
-    <li><span class="n">5</span>级别按单把密钥或「全部密钥」授，取高的。这样「模型平台的密钥能改、别的只读」也能表达。Owner 才能做不可恢复的操作：停用整把密钥、计划销毁、换根。</li>
-    <li><span class="n">6</span>看审计是跨所有密钥的一类事，用操作码 kms:audit 而不是数据权限。管理员权限晚 30 秒生效可以接受；密钥上的调用方是安全边界，KMS 每次查库，去掉立刻生效（应用缓存里已经解出来的最多还能用 5 分钟，见原理 3）。</li>
+    <li><span class="n">4</span>密钥是整个平台的，不属于哪个企业，所以在运营中心里管，和模型市场、系统参数一样。登录、是不是平台企业的人、有没有权限都由运营中心判断；它签名以后再转发，KMS 只验签名，不接用户中心。没有签名的、签名不对的一律 403。</li>
+    <li><span class="n">5</span>权限按模块「密钥管理运营」给，三级，对全部密钥生效。Owner 才能做不可恢复或影响全平台的操作：停用整把密钥、计划销毁、换根、改系统参数。不能只给某个人管某一把密钥，现在只有平台方几个人在管，用不上。</li>
+    <li><span class="n">6</span>KMS 自己每次都记审计，但不做审计页面：查记录、看趋势是报表的事，以后在报表平台做看板。密钥上的调用方是安全边界，KMS 每次查库，去掉立刻生效（应用缓存里已经解出来的最多还能用 5 分钟，见原理 3）。</li>
   </ol>
 
   <h2>原理 7　根密钥怎么换</h2>
@@ -495,7 +495,7 @@
     <path class="e-hot" d="M600 100 H638" marker-end="url(#h)"/>
     <rect class="node-hot" x="640" y="40" width="270" height="120" rx="4"/>
     <text class="t-name" x="775" y="66">重新包材料</text>
-    <text class="t-sub" x="775" y="92">kms-ui 点「重新加密」（Owner）</text>
+    <text class="t-sub" x="775" y="92">页面上点「重新加密」（Owner）</text>
     <text class="t-sub" x="775" y="112">r2 包的 11 份 → r3 包</text>
     <text class="t-sub" x="775" y="132">几秒做完，可中断续跑</text>
     <path class="e-hot" d="M910 100 H948" marker-end="url(#h)"/>
@@ -515,7 +515,7 @@
   <ol class="steps">
     <li><span class="n">1</span>运维生成新的 32 字节随机数，以 r3 的编号加到 Secret 文件的第一行，r2 留在后面。</li>
     <li><span class="n">2</span>KMS 两个副本滚动重启，重新读文件：从此新版本的材料用 r3 包，旧材料按记录里的编号找 r2 解开。文件里一把根密钥都没有时，KMS 启动失败，不会带病运行。</li>
-    <li><span class="n">3</span>Owner 在 kms-ui 密钥列表右上角「…」的「根密钥」里点「重新加密」（也可以 kubectl exec 进 KMS 的 Pod 跑运维命令）：分批把不是 r3 包的材料用 r2 解开、用 r3 重新包。包材料时附加数据是「密钥 uuid + 版本号」，换完也一样，抄到别的行还是解不开。</li>
+    <li><span class="n">3</span>Owner 在密钥列表右上角「…」的「根密钥」里点「重新加密」（也可以 kubectl exec 进 KMS 的 Pod 跑运维命令）：分批把不是 r3 包的材料用 r2 解开、用 r3 重新包。包材料时附加数据是「密钥 uuid + 版本号」，换完也一样，抄到别的行还是解不开。</li>
     <li><span class="n">4</span>根密钥抽屉里 r2 加密的密钥版本变成 0，就可以从 Secret 里删掉它，再滚动重启一次。从此旧的 Secret 备份即使泄露，也解不开现在库里的任何材料。</li>
   </ol>
 
@@ -612,7 +612,7 @@
     <text class="t-sub" x="1030" y="110">存前 encrypt、用前 decrypt</text>
     <text class="t-sub" x="1030" y="130">测试换成 LocalKms</text>
     <rect class="band-a" x="20" y="166" width="1200" height="28" rx="4"/>
-    <text class="t-lab" x="36" y="185">前两步在 kms-ui 的「新建密钥」里一次填完；新环境也可以用 KMS 的运维命令按清单一次做完（幂等）。KMS 的代码、配置都不用动。</text>
+    <text class="t-lab" x="36" y="185">前两步在「密钥管理」的「新建密钥」里一次填完；新环境也可以用 KMS 的运维命令按清单一次做完（幂等）。KMS 的代码、配置都不用动。</text>
     <g class="badge"><circle cx="20" cy="40" r="10"/><text x="20" y="44">1</text></g>
     <g class="badge"><circle cx="430" cy="40" r="10"/><text x="430" y="44">2</text></g>
     <g class="badge"><circle cx="840" cy="40" r="10"/><text x="840" y="44">3</text></g>
@@ -683,8 +683,8 @@
       <tr><td>每次加解密都记审计，包括被拒的，同步写，写不进去就失败</td><td>审计最要紧的是「谁解过」；宁可失败也不留没有记录的解密。量不大，因为应用侧有 5 分钟缓存。用量、最近使用都从审计现算。</td><td><a href="code-audit.html" target="_blank" rel="noopener">审计</a></td></tr>
       <tr><td>应用缓存明文 5 分钟，KMS 不可用时继续用旧值</td><td>KMS 不该成为每个模型调用的必经之路，它出故障也不该让在用的调用跟着停。代价：从密钥上去掉调用方、停用版本，最多晚 5 分钟在应用里生效；从没解过的机密在 KMS 故障期间用不了（原理 3）。</td><td><a href="code-client.html" target="_blank" rel="noopener">客户端库</a></td></tr>
       <tr><td>KMS 每个请求查库取授权和版本状态，只把解开的材料缓存在内存</td><td>改调用方、停用版本立刻在所有副本生效，不需要 Redis 广播；查的是几张小表的主键。</td><td><a href="component-server.html" target="_blank" rel="noopener">组件图</a></td></tr>
-      <tr><td>管理界面是独立的 kms-ui；管理员 = 系统租户 ∧ 「密钥」数据权限，看审计另要操作码 kms:audit</td><td>密钥是整个平台的，只有系统租户的人能管；级别按单把密钥授，「模型的能改、别的只读」也能表达。看审计的人不一定能改。</td><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td></tr>
-      <tr><td>加解密接口不登记到 API 网关；只有管理接口和 kms-ui 对外</td><td>外部根本连不到加解密；就算以后误登记，人经网关来的请求带的是 gateway，也不能加解密。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
+      <tr><td>页面是运营中心的一个菜单，不是单独的应用；权限按模块「密钥管理运营」给，KMS 只认运营中心的签名</td><td>密钥是整个平台的，只有平台方的人能管，和别的运营功能是一类事：一个入口、一套权限、一份操作审计。代价：不能按单把密钥给人授权。</td><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td></tr>
+      <tr><td>KMS 的接口都不登记到 API 网关；管理接口只能从运营中心转发过来</td><td>外部根本连不到加解密；就算以后误登记，人经网关来的请求带的是 gateway，也不能加解密。</td><td><a href="container.html" target="_blank" rel="noopener">容器图</a></td></tr>
       <tr><td>只需要校验的值不进 KMS</td><td>密码、平台自己发出去的 Key 存哈希就够了，能取回原文反而多一份风险；既要校验又要原文的，两列各管一件事。</td><td>接入 1</td></tr>
     </tbody>
   </table>
@@ -694,8 +694,8 @@
   <table>
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
-      <tr><td><a href="system-context.html" target="_blank" rel="noopener">KMS · 系统上下文</a></td><td>密钥管理员、安全审计员经 API 网关用 kms-ui；模型平台和其他业务应用加解密；用户中心提供管理员的授权快照，它自己的 Webhook 密钥也交 KMS。</td></tr>
-      <tr><td><a href="container.html" target="_blank" rel="noopener">KMS · 容器</a></td><td>kms-ui、KMS 服务（两个副本）、独立的 KMS 库、根密钥文件；加解密只在集群内。</td></tr>
+      <tr><td><a href="system-context.html" target="_blank" rel="noopener">KMS · 系统上下文</a></td><td>密钥管理员在运营中心里管密钥；模型平台和其他业务应用加解密；用户中心的 Webhook 密钥也交 KMS。</td></tr>
+      <tr><td><a href="container.html" target="_blank" rel="noopener">KMS · 容器</a></td><td>前端、运营中心、KMS 服务（两个副本）、独立的 KMS 库、根密钥文件；加解密只在集群内。</td></tr>
       <tr><td><a href="component-server.html" target="_blank" rel="noopener">KMS 服务 · 组件</a></td><td>三个入口加定时任务；五个领域：访问控制、加解密、密钥与版本、密钥材料、审计。</td></tr>
     </tbody>
   </table>
@@ -714,7 +714,7 @@
     <thead><tr><th style="width: 28%">图</th><th>看什么</th></tr></thead>
     <tbody>
       <tr><td><a href="code-domains.html" target="_blank" rel="noopener">领域总览</a></td><td>五个领域和依赖方向；根密钥来源是唯一的扩展点。</td></tr>
-      <tr><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td><td>原理 6：CallerCode（不单独登记）、Grant、Operation；AdminPrincipal、Level、授权快照缓存；表 kms_grant。</td></tr>
+      <tr><td><a href="code-access.html" target="_blank" rel="noopener">访问控制</a></td><td>原理 6：CallerCode（不单独登记）、Grant、Operation；表 kms_grant。</td></tr>
       <tr><td><a href="code-crypto.html" target="_blank" rel="noopener">加解密</a></td><td>原理 2、4、8：Ciphertext、AeadCipher（附加数据 = 密文头）、DataKey、失败种类。</td></tr>
       <tr><td><a href="code-keys.html" target="_blank" rel="noopener">密钥与版本</a></td><td>原理 5：Key、KeyVersion 状态机、KeyCode、RotationPolicy（全平台统一）；表 kms_key、kms_key_version。</td></tr>
       <tr><td><a href="code-material.html" target="_blank" rel="noopener">密钥材料</a></td><td>原理 1、7：MaterialVault、WrappedMaterial、内存缓存、RootKeyring 与文件实现；表 kms_key_material。</td></tr>

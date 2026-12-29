@@ -7,7 +7,6 @@ PLATFORM_APPS: frozenset[str] = frozenset(
         "atlas",
         "coderepo",
         "dataplatform",
-        "kms",
         "logquery",
         "mcp-gateway",
         "memory",

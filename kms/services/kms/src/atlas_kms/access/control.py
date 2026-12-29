@@ -7,7 +7,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import Forbidden, Unauthorized
-from .admin import AdminPrincipal, AuthzCache
 from .grants import GATEWAY, OP_TEXT, CallerCode, GrantService, Operation
 
 __all__ = ["AccessControl", "CallerDenied"]
@@ -21,9 +20,8 @@ class CallerDenied(Exception):
 
 
 class AccessControl:
-    def __init__(self, session: AsyncSession, authz: AuthzCache | None = None) -> None:
+    def __init__(self, session: AsyncSession) -> None:
         self.grants = GrantService(session)
-        self._authz = authz
 
     @staticmethod
     def caller(headers: Any) -> CallerCode:
@@ -59,7 +57,3 @@ class AccessControl:
             ),
             "not_granted" if key_uuid is not None else "key_not_found",
         )
-
-    async def admin(self, headers: Any) -> AdminPrincipal:
-        assert self._authz is not None
-        return await self._authz.get(headers)

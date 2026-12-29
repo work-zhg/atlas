@@ -12,22 +12,21 @@ from atlas_itest.browser import button
 from atlas_itest.config import Config
 from atlas_itest.db import Database
 from atlas_itest.inside import Answer, post_inside
-from atlas_itest.kit import until
 from atlas_itest.plugin import Companies
 from atlas_itest.walk import quiet
 from playwright.sync_api import Locator, Page, expect
 
 pytest_plugins = ["atlas_itest.plugin"]
 
-UI = "/kms-ui"
-KMS = "/kms/v1"
-UC = "/uc/api/v1"
+UI = "/kms-ops-ui"
+PARAMS = "/opscenter-ui/params?system=kms"
+KMS = "/opscenter/api/systems/kms/proxy"
 DATABASE = "atlas_kms"
 SERVICE = "http://atlas-kms.atlas-system.svc.cluster.local:8110/v1"
 TEST_KEY = "itest.page1227"
 APP, OTHER = "itest", "itest-two"
 SECRET = "集成测试的一段内容"
-EDITOR, AUDITOR = "平台编辑员", "平台审计员"
+EDITOR, WATCHER = "平台编辑员", "平台值班员"
 FIRST = "KEY-P01"
 
 
@@ -50,9 +49,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture
-def ui_as(page_as: Callable[..., Page], companies: Companies) -> Callable[[str, str], Page]:
-    def get(who: str, path: str) -> Page:
-        page = page_as(companies["platform"], who, f"{UI}{path}")
+def ui_as(page_as: Callable[..., Page], companies: Companies) -> Callable[..., Page]:
+    def get(who: str, path: str, under: str = UI) -> Page:
+        page = page_as(companies["platform"], who, f"{under}{path}")
         quiet(page)
         return page
 
@@ -126,25 +125,6 @@ def key(find_key: Callable[[], TestKey | None]) -> TestKey:
     if found.now()["status"] == "disabled":
         found.does("enable")
     return found
-
-
-@pytest.fixture
-def editor(key: TestKey, companies: Companies, api_as: Callable[..., Api]) -> str:
-    company = companies["platform"]
-    person = company.people[EDITOR]
-    listed = key.ops.get(f"{UC}/data", scope="all", data_code="KmsKey", q=key.code)
-    (data,) = [d for d in listed["items"] if d["data_id"] == key.id]
-    api = api_as(company, EDITOR)
-
-    def allowed() -> bool:
-        return api.status("GET", f"{KMS}/keys/{key.id}") == 200
-
-    if not allowed():
-        subjects = [{"type": "user", "id": person.id}]
-        body = {"level": "WRITE", "subjects": subjects, "include_sub": False}
-        key.ops.post(f"{UC}/data/{data['id']}/acl", body)
-        until(allowed, 90, 5)
-    return EDITOR
 
 
 def line(page: Page, text: str) -> Locator:

@@ -49,6 +49,7 @@ class OpsSettings(ServiceSettings):
     message_url: str = _address("message", "消息服务", 8170)
     dataplatform_url: str = _address("dataplatform", "数据平台", None)
     devicegw_url: str = _address("devicegw", "设备网关", 8095)
+    kms_url: str = _address("kms", "密钥管理", 8110)
     monitoring_url: str = _address("monitoring", "监控告警", None)
     logquery_url: str = _address("logquery", "日志查询", None)
 

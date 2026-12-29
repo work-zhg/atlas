@@ -46,14 +46,7 @@ def bootstrap_cmd(path: str) -> int:
     text = sys.stdin.read() if path == "-" else Path(path).read_text()
     manifest = parse_manifest(text)
 
-    async def _go():
-        kms = _kms()
-        try:
-            return await bootstrap(kms, manifest)
-        finally:
-            await kms.aclose()
-
-    report = asyncio.run(_go())
+    report = asyncio.run(bootstrap(_kms(), manifest))
     for code in report.created:
         print(f"＋ 建了密钥 {code}")
     for code, callers in report.granted.items():
@@ -67,11 +60,8 @@ def bootstrap_cmd(path: str) -> int:
 def root_status() -> int:
     async def _go():
         kms = _kms()
-        try:
-            async with kms.sessions() as s:
-                return await kms.vault(s).root_status()
-        finally:
-            await kms.aclose()
+        async with kms.sessions() as s:
+            return await kms.vault(s).root_status()
 
     for u in asyncio.run(_go()):
         flag = (
@@ -89,29 +79,26 @@ def root_rewrap() -> int:
     async def _go() -> tuple[int, str]:
         kms = _kms()
         total = 0
-        try:
-            while True:
-                async with kms.sessions() as s:
-                    n = await kms.vault(s).rewrap_root()
-                    await s.commit()
-                total += n
-                if n == 0:
-                    break
-            current = kms.keyring.current().root_id
+        while True:
             async with kms.sessions() as s:
-                AuditLog(s).record(
-                    RequestMeta(
-                        actor_name="运维命令 root rewrap",
-                        request_id="cli-root-rewrap",
-                        instance=kms.settings.instance,
-                    ),
-                    AuditAction.ROOT_REWRAP,
-                    params={"to": current, "count": total},
-                )
+                n = await kms.vault(s).rewrap_root()
                 await s.commit()
-            return total, current
-        finally:
-            await kms.aclose()
+            total += n
+            if n == 0:
+                break
+        current = kms.keyring.current().root_id
+        async with kms.sessions() as s:
+            AuditLog(s).record(
+                RequestMeta(
+                    actor_name="运维命令 root rewrap",
+                    request_id="cli-root-rewrap",
+                    instance=kms.settings.instance,
+                ),
+                AuditAction.ROOT_REWRAP,
+                params={"to": current, "count": total},
+            )
+            await s.commit()
+        return total, current
 
     total, current = asyncio.run(_go())
     print(

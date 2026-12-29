@@ -30,10 +30,10 @@
 <script type="application/json" id="c4-model">
 {
   "title": "代码图：密钥管理服务（KMS）- KMS 服务 - 访问控制",
-  "description": "调用方（写在密钥上，不单独登记）、授权（密钥 × 调用方 × 操作）和管理员级别；领域总览见 code-domains.html，整体设计见 design-kms.html",
+  "description": "调用方（写在密钥上，不单独登记）和授权（密钥 × 调用方 × 操作）；领域总览见 code-domains.html，整体设计见 design-kms.html",
   "component": "访问控制",
   "package": "atlas_kms.access",
-  "overview": "访问控制回答两类问题，都只给入口用，领域不依赖它。第一类是加解密接口的「哪个应用在调、能不能对这把密钥做这件事」：调用方按请求头 X-Caller-App 认，它的值就是应用出站时写的应用编码（atlas、mcp-gateway、model-gateway……），和平台内网传身份的约定一致。KMS 不认识应用：调用方不单独登记、没有自己的表，也不知道它属于哪个系统；建密钥时直接写上哪些调用方能做哪些操作，之后在密钥上增删。授权就是一条条「密钥 × 调用方编码 × 操作」，操作分加密、解密、换新、数据密钥四种，分开给。不在这把密钥上的编码、写着 gateway 的（人经 API 网关来的）一律拒。\n\n第二类是管理接口的「这个人能管到什么程度」：身份取 API 网关写的 X-Uid、X-Tenant-Id，授权快照向用户中心取、缓存 30 秒。必须是系统租户里的人，且有「密钥」数据编码的授权；级别按单把密钥或「全部密钥」授，取高的：只读能看，读写能建、轮换、改调用方、停用版本，Owner 能做不可恢复的（停用整把密钥、计划销毁、换根）。建密钥要「全部密钥」读写。看审计另要操作码 kms:audit。",
+  "overview": "访问控制回答加解密接口的一个问题：哪个应用在调、能不能对这把密钥做这件事。它只给入口用，领域不依赖它。调用方按请求头 X-Caller-App 认，它的值就是应用出站时写的应用编码（atlas、mcp-gateway、model-gateway……），和平台内网传身份的约定一致。KMS 不认识应用：调用方不单独登记、没有自己的表，也不知道它属于哪个系统；建密钥时直接写上哪些调用方能做哪些操作，之后在密钥上增删。授权就是一条条「密钥 × 调用方编码 × 操作」，操作分加密、解密、换新、数据密钥四种，分开给。不在这把密钥上的编码、写着 gateway 的（人经 API 网关来的）一律拒。\n\n管理接口的「这个人能做什么」不在这里判断：管理接口只认运营中心的签名（公共库 atlas_opsapi 的 OpsGuard），人的权限由运营中心按「密钥管理运营」（OpsKms）的级别判过才转发过来。",
   "elements": [
     {
       "id": "entry",
@@ -50,7 +50,7 @@
         ],
         [
           "+",
-          "管理接口：判管理员级别；建密钥时写调用方、之后增删"
+          "管理接口：建密钥时写调用方、之后增删"
         ]
       ],
       "external": true,
@@ -65,7 +65,7 @@
         0.1
       ],
       "stereotype": "应用服务",
-      "responsibility": "两类判断的唯一入口：从请求头取调用方编码并查它在不在这把密钥上；从请求头认人、取授权快照、判级别。不够就抛 403，原因写清（不在这把密钥的调用方里、没有解密这一项……）。",
+      "responsibility": "从请求头取调用方编码，并查它在不在这把密钥上、能不能做这一项。不够就抛 403，原因写清（不在这把密钥的调用方里、没有解密这一项……）。",
       "methods": [
         [
           "+",
@@ -74,10 +74,6 @@
         [
           "+",
           "authorize(caller, key_uuid, op)"
-        ],
-        [
-          "+",
-          "admin(headers) -> AdminPrincipal"
         ]
       ]
     },
@@ -185,93 +181,6 @@
           "add / delete / list"
         ]
       ]
-    },
-    {
-      "id": "principal",
-      "kind": "class",
-      "name": "AdminPrincipal",
-      "at": [
-        -3.0,
-        0.1
-      ],
-      "stereotype": "值对象",
-      "responsibility": "一次管理请求里的人：网关写的 X-Uid、X-Tenant-Id，加上授权快照里的「是否系统租户」、操作码和「密钥」级别。",
-      "attributes": [
-        [
-          "+",
-          "uid · tenant_uuid · system_tenant"
-        ],
-        [
-          "+",
-          "key_all: Level"
-        ],
-        [
-          "+",
-          "key_levels: {key_uuid: Level}"
-        ],
-        [
-          "+",
-          "operations: frozenset[str]"
-        ]
-      ],
-      "methods": [
-        [
-          "+",
-          "level(key_uuid=None) -> Level"
-        ]
-      ]
-    },
-    {
-      "id": "level",
-      "kind": "enum",
-      "name": "Level",
-      "at": [
-        -3.0,
-        1.9
-      ],
-      "stereotype": "值对象",
-      "responsibility": "公共库 atlas_ucclient 里的，各业务系统判数据权限用同一个。有效级别 = 单把密钥的授权和「全部密钥」里高的；不是系统租户一律 NONE。",
-      "attributes": [
-        [
-          "",
-          "OWNER > WRITE > READ > NONE"
-        ]
-      ],
-      "methods": null
-    },
-    {
-      "id": "cache",
-      "kind": "class",
-      "name": "AuthzCache",
-      "at": [
-        -3.0,
-        3.4
-      ],
-      "stereotype": "进程内缓存",
-      "responsibility": "授权快照按（人，租户）存 30 秒；过期了才问用户中心。",
-      "methods": [
-        [
-          "+",
-          "get(uid, tenant) -> AuthzSnapshot"
-        ]
-      ]
-    },
-    {
-      "id": "uc",
-      "kind": "class",
-      "name": "UserCenterGateway",
-      "at": [
-        -1.0,
-        3.4
-      ],
-      "stereotype": "防腐层",
-      "responsibility": "调用户中心开放接口取授权快照；透传身份请求头，X-Caller-App 写 kms。",
-      "methods": [
-        [
-          "+",
-          "snapshot(uid, tenant) -> AuthzSnapshot"
-        ]
-      ]
     }
   ],
   "relationships": [
@@ -312,27 +221,6 @@
       "description": "哪种操作"
     },
     {
-      "from": "svc",
-      "to": "principal",
-      "description": "creates"
-    },
-    {
-      "from": "principal",
-      "to": "level",
-      "description": "比较级别"
-    },
-    {
-      "from": "svc",
-      "to": "cache",
-      "description": "取快照"
-    },
-    {
-      "from": "cache",
-      "to": "uc",
-      "type": "association",
-      "description": "过期了才取"
-    },
-    {
       "from": "grant",
       "to": "caller",
       "description": "授给谁"
@@ -346,21 +234,9 @@
       "description": "没写 X-Caller-App 是 401；写着 gateway、不在这把密钥的调用方里、没有这一项操作都是 403，原因写清"
     },
     {
-      "name": "判管理员级别",
-      "entry": "admin(headers) · require(p, level, key_uuid)",
-      "callers": "管理接口",
-      "description": "系统租户 ∧ 「密钥」有效级别够；对单把密钥的操作看它的级别，建密钥、换根看「全部密钥」"
-    },
-    {
-      "name": "看审计",
-      "entry": "require_audit(p)",
-      "callers": "管理接口（审计页、密钥的审计页签）",
-      "description": "系统租户 ∧ 操作码 kms:audit"
-    },
-    {
       "name": "写调用方",
       "entry": "GrantService",
-      "callers": "管理接口（建密钥时一起写；之后改要读写）、运维命令 bootstrap",
+      "callers": "管理接口（建密钥时一起写；之后可以改）、运维命令 bootstrap",
       "description": "调用方编码 = 它出站写的 X-Caller-App；按（密钥，调用方，操作）一条一条存。建密钥和写调用方在同一个事务里"
     }
   ],
@@ -382,16 +258,12 @@
       "reason": "模型平台的管理平台和网关共用应用编码 model-gateway；网关进程调 KMS 时写 llm，才能分开授。"
     },
     {
-      "decision": "管理员 = 系统租户 ∧ 「密钥」数据权限",
-      "reason": "密钥是整个平台的，不属于哪个租户；只看数据编码的话，任何租户的管理员都能在自己租户里给自己授「密钥」。kms 在用户中心是「仅系统租户」的应用。"
+      "decision": "人的权限由运营中心判断，KMS 不接用户中心",
+      "reason": "密钥是整个平台的，只有平台方的人能管，和模型市场、系统参数是同一类事，所以页面放在运营中心，权限也和它们一样按模块给：只读、读写、Owner，对全部密钥生效。不能只给某个人管某一把密钥；真要分开，再在运营中心加按单把授权。"
     },
     {
-      "decision": "级别用数据权限，审计用操作码",
-      "reason": "「模型平台的密钥能改、别的只读」要按单把密钥授，角色表达不了；看审计是跨所有密钥的一类事，用操作码 kms:audit，内置角色「密钥审计员」，看的人不一定能改。"
-    },
-    {
-      "decision": "用户中心的快照缓存 30 秒，KMS 自己的授权每次查库",
-      "reason": "管理员权限变动不频繁，晚 30 秒可以接受；密钥上的调用方是安全边界，去掉要立刻生效。"
+      "decision": "密钥上的授权每次查库，不缓存",
+      "reason": "密钥上的调用方是安全边界，去掉要立刻生效。"
     }
   ],
   "schemaNote": "按平台约定：自增 id 是库内主键，xxx_uuid 是逻辑主键；kms_grant.key_uuid 指向密钥与版本领域的 kms_key，不建外键。调用方没有表，kms_grant 直接存编码。",

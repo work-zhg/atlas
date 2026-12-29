@@ -351,23 +351,14 @@ importers:
         specifier: ^5.7.0
         version: 5.7.2
 
-  kms/web:
+  kms/ops-web:
     dependencies:
-      '@ant-design/nextjs-registry':
-        specifier: ^1.0.2
-        version: 1.3.0(@ant-design/cssinjs@1.23.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(next@15.5.31(@types/node@22.20.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@ant-design/v5-patch-for-react-19':
-        specifier: ^1.0.3
-        version: 1.0.3(antd@5.29.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@atlas/api-types':
         specifier: workspace:*
         version: link:../../packages/api-types
-      '@atlas/appconfig-ui':
+      '@atlas/ops-ui':
         specifier: workspace:*
-        version: link:../../packages/appconfig-ui
-      '@atlas/shell-ui':
-        specifier: workspace:*
-        version: link:../../packages/shell-ui
+        version: link:../../packages/ops-ui
       '@atlas/site':
         specifier: workspace:*
         version: link:../../packages/site

@@ -79,7 +79,7 @@ class KeyLifecycle:
         return key
 
     async def disable(
-        self, key_uuid: UUID, n: int, actor: UUID, now: datetime
+        self, key_uuid: UUID, n: int, actor: UUID | None, now: datetime
     ) -> tuple[Key, KeyVersion]:
         key = await self._locked(key_uuid)
         v = self._version(key, n)
@@ -87,7 +87,7 @@ class KeyLifecycle:
         return key, v
 
     async def enable(
-        self, key_uuid: UUID, n: int, actor: UUID, now: datetime
+        self, key_uuid: UUID, n: int, actor: UUID | None, now: datetime
     ) -> tuple[Key, KeyVersion]:
         key = await self._locked(key_uuid)
         v = self._version(key, n)
@@ -95,7 +95,7 @@ class KeyLifecycle:
         return key, v
 
     async def schedule_destroy(
-        self, key_uuid: UUID, n: int, days: int, actor: UUID, now: datetime
+        self, key_uuid: UUID, n: int, days: int, actor: UUID | None, now: datetime
     ) -> tuple[Key, KeyVersion]:
         lo, hi = self.destroy_days
         if not lo <= days <= hi:
@@ -106,7 +106,7 @@ class KeyLifecycle:
         return key, v
 
     async def cancel_destroy(
-        self, key_uuid: UUID, n: int, actor: UUID, now: datetime
+        self, key_uuid: UUID, n: int, actor: UUID | None, now: datetime
     ) -> tuple[Key, KeyVersion]:
         key = await self._locked(key_uuid)
         v = self._version(key, n)

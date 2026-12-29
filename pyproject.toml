@@ -991,10 +991,11 @@ forbidden_modules = ["atlas_opscenter"]
 [[tool.importlinter.contracts]]
 # 密钥管理服务是独立系统（c4-model/kms/design-kms.html）：不认识任何应用，调用方按 X-Caller-App 认、写在密钥上；
 # 应用只经 atlas_kmsclient（HTTP）用它，谁都不 import KMS 的服务包
+# 管理接口只认运营中心的签名（atlas_opsapi），权限由运营中心判断，所以也不接用户中心
 name = "atlas_kms 不认识任何业务系统"
 type = "forbidden"
 source_modules = ["atlas_kms"]
-forbidden_modules = ["atlas_acp", "atlas_bench", "atlas_bridge", "atlas_skill", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_knowledge", "atlas_agent", "atlas_teamflow", "atlas_usercenter", "atlas_redislock", "atlas_mcpgateway", "atlas_modelgateway", "atlas_memory", "atlas_devicegw", "atlas_opscenter", "atlas_opsapi", "atlas_tenancy", "atlas_kmsclient"]
+forbidden_modules = ["atlas_acp", "atlas_bench", "atlas_bridge", "atlas_skill", "atlas_engine", "atlas_host", "atlas_jsonrpc", "atlas_knowledge", "atlas_agent", "atlas_teamflow", "atlas_usercenter", "atlas_redislock", "atlas_mcpgateway", "atlas_modelgateway", "atlas_memory", "atlas_devicegw", "atlas_opscenter", "atlas_ucclient", "atlas_kmsclient"]
 
 [[tool.importlinter.contracts]]
 name = "业务系统不认识 atlas_kms（只经 atlas_kmsclient）"

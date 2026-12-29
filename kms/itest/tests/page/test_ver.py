@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 import pytest
 from atlas_itest.browser import PageProblems, Screens, button, row, row_action
 from atlas_itest.walk import quiet
-from conftest import KMS, SECRET, TestKey, asked, line, opened_text
+from conftest import EDITOR, KMS, SECRET, TestKey, asked, line, opened_text
 from playwright.sync_api import Page, expect
 
 Ui = Callable[[str], Page]
@@ -22,11 +22,11 @@ def rotated(key: TestKey) -> tuple[int, str]:
 
 
 @pytest.mark.case("VER-P01")
-def test_ver_p01(ui_as: UiAs, key: TestKey, editor: str, watch: Watch, screens: Screens) -> None:
+def test_ver_p01(ui_as: UiAs, key: TestKey, watch: Watch, screens: Screens) -> None:
     old, sealed = rotated(key)
     fresh = key.encrypt().body["ciphertext"]
     assert opened_text(key.decrypt(sealed)) == SECRET
-    page = ui_as(editor, f"/keys/{key.id}")
+    page = ui_as(EDITOR, f"/keys/{key.id}")
     watch(page)
     before, now = line(page, f"v{old}"), line(page, f"v{old + 1}")
     expect(before.locator("td").nth(3)).to_contain_text(f"{datetime.now():%Y-%m-%d}")

@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from .access import AccessControl, AuthzCache, UserCenterGateway
+from .access import AccessControl
 from .audit import AuditLog
 from .crypto import CryptoService
 from .db.session import get_sessionmaker
@@ -22,8 +21,6 @@ class Kms:
     keyring: RootKeyring
     materials: MaterialCache
     sessions: async_sessionmaker[AsyncSession]
-    uc: UserCenterGateway
-    authz: AuthzCache
 
     @classmethod
     def build(
@@ -31,31 +28,18 @@ class Kms:
         settings: KmsSettings,
         *,
         keyring: RootKeyring | None = None,
-        uc_transport: httpx.AsyncBaseTransport | None = None,
         sessions: async_sessionmaker[AsyncSession] | None = None,
     ) -> Kms:
-        uc = UserCenterGateway(
-            settings.uc_base_url,
-            app_code=settings.uc_app_code,
-            data_code=settings.uc_data_code,
-            timeout=settings.uc_timeout_s,
-            transport=uc_transport,
-        )
         return cls(
             settings=settings,
             keyring=keyring or FileRootKeyring(settings.root_keys_file),
             materials=MaterialCache(),
             sessions=sessions or get_sessionmaker(),
-            uc=uc,
-            authz=AuthzCache(uc, ttl=settings.authz_cache_s, audit_op=settings.audit_operation),
         )
 
     @property
     def policy(self) -> RotationPolicy:
         return RotationPolicy(self.settings.rotation_days)
-
-    async def aclose(self) -> None:
-        await self.uc.aclose()
 
     def vault(self, session: AsyncSession) -> MaterialVault:
         return MaterialVault(session, self.keyring, self.materials)
@@ -76,7 +60,7 @@ class Kms:
         return CryptoService(self.vault(session), max_plaintext=self.settings.max_plaintext)
 
     def access(self, session: AsyncSession) -> AccessControl:
-        return AccessControl(session, self.authz)
+        return AccessControl(session)
 
     def audit(self, session: AsyncSession) -> AuditLog:
         return AuditLog(session)

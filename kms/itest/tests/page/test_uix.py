@@ -20,11 +20,16 @@ DOWN = {"code": "INTERNAL", "message": BUSY_TEXT}
 
 
 @pytest.mark.case("UIX-P01")
-def test_uix_p01(config: Config, ui: Ui, key: TestKey, screens: Screens) -> None:
-    page = ui("/keys")
+def test_uix_p01(
+    config: Config, console: Callable[..., Page], key: TestKey, screens: Screens
+) -> None:
+    page = console("/opscenter-ui/")
+    page.get_by_role("link", name="系统", exact=True).click()
+    page.get_by_role("link", name="密钥管理").click()
+    expect(page).to_have_url(re.compile(f"{UI}/keys$"))
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     walk = Walk(page, screens, f"{config.base_url}{UI}")
-    pages = {"密钥列表": "/keys", "密钥详情": f"/keys/{key.id}", "审计": "/audit"}
+    pages = {"密钥列表": "/keys", "密钥详情": f"/keys/{key.id}"}
     walk.all(pages)
     for where, path in pages.items():
         page.goto(f"{walk.url}{path}")
@@ -33,18 +38,11 @@ def test_uix_p01(config: Config, ui: Ui, key: TestKey, screens: Screens) -> None
         if not page.url.endswith(path):
             walk.note(where, f"刷新以后到了 {page.url}")
         walk.look(f"{where}-刷新")
-    page.locator("tbody tr.ant-table-row").first.click()
-    detail = page.locator(".ant-drawer-open").last
-    expect(detail).to_contain_text("请求 ID")
-    page.wait_for_timeout(600)
-    walk.look("审计-一条记录")
-    shut(page)
     walk.visit("密钥列表", "/keys")
-    for name in ("根密钥", "参数设置"):
-        more(page, name)
-        drawer(page, name)
-        walk.look(name)
-        shut(page)
+    more(page, "根密钥")
+    drawer(page, "根密钥")
+    walk.look("根密钥")
+    shut(page)
     walk.visit("密钥详情", pages["密钥详情"])
     button(page, "接入示例").click()
     sample = drawer(page, "接入示例")
@@ -65,18 +63,15 @@ def test_uix_p01(config: Config, ui: Ui, key: TestKey, screens: Screens) -> None
 def test_uix_p02(ui: Ui, ops: Api, db: Database, watch: Watch, screens: Screens) -> None:
     code, purpose = f"itest.never{datetime.now():%H%M%S}", "接口出错的时候填的用途"
     page = ui("/keys")
-    watch(page, "/kms/v1/(keys|audit).* 返回 500")
+    watch(page, f"{KMS}/keys 返回 500")
 
     def broken(route: Route) -> None:
-        if route.request.method == "POST" or "/audit?" in route.request.url:
-            route.fulfill(status=500, json=DOWN)
-        else:
-            route.continue_()
+        route.fulfill(status=500, json=DOWN)
 
-    routed = re.compile(rf"{KMS}/(keys|audit)(\?.*)?$")
-    page.route(routed, broken)
+    routed = re.compile(rf"{KMS}/keys(\?.*)?$")
     button(page, "新建密钥").click()
     form = drawer(page, "新建密钥")
+    page.route(routed, broken)
     field(form, "密钥编码").fill(code)
     field(form, "用途").fill(purpose)
     form.get_by_role("combobox", name="应用编码").fill("itest")
@@ -89,17 +84,17 @@ def test_uix_p02(ui: Ui, ops: Api, db: Database, watch: Watch, screens: Screens)
     said = refused.inner_text()
     kept = (field(form, "密钥编码").input_value(), field(form, "用途").input_value())
     assert kept == (code, purpose)
-    page.goto(f"{page.url.split(UI)[0]}{UI}/audit")
+    page.reload()
     wrong = page.locator("main .ant-table-placeholder")
     expect(wrong).to_contain_text("加载失败", timeout=20_000)
-    screens.take(page, "审计出错")
-    audit_said = wrong.inner_text()
-    print("新建：", said, "；审计：", audit_said)
-    assert not page.get_by_text("该时间范围内没有审计记录").count()
+    screens.take(page, "列表出错")
+    list_said = wrong.inner_text()
+    print("新建：", said, "；列表：", list_said)
+    assert not page.get_by_text("暂无密钥").count()
     page.unroute(routed)
     button(page, "重试").click()
     quiet(page)
     expect(page.locator("tbody tr.ant-table-row").first).to_be_visible()
     rows = db.rows(DATABASE, "SELECT id FROM kms_key WHERE code = %(c)s", c=code)
     assert rows == []
-    assert all(BUSY_TEXT in text for text in (said, audit_said))
+    assert all(BUSY_TEXT in text for text in (said, list_said))

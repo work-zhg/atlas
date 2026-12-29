@@ -141,7 +141,7 @@ def test_other_messages_are_fine(line: str) -> None:
     ],
 )
 def test_ids_come_from_the_real_address(file: str, source: str, clean: bool) -> None:
-    assert (conventions.check(f"kms/web/src/app/{file}", source) == []) == clean
+    assert (conventions.check(f"report/web/src/app/{file}", source) == []) == clean
 
 
 def test_the_repository_is_clean() -> None:

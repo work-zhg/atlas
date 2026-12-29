@@ -1,21 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, TypedDict
+from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from atlas_base import utcnow
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import AuditAction, AuditEvent, AuditFilter, Outcome
+from .models import AuditAction, AuditEvent, Outcome
 from .repository import AuditRepository
 from .usage import UsageCounts, UsageStats, usage_counts
 
 __all__ = [
     "AuditAction",
     "AuditEvent",
-    "AuditFilter",
     "AuditLog",
     "Outcome",
     "RequestMeta",
@@ -30,16 +29,6 @@ class RequestMeta:
     tenant_uuid: UUID | None = None
     request_id: str | None = None
     instance: str | None = None
-
-
-class DayUsage(TypedDict):
-    """一天里成功的次数。"""
-
-    date: str
-    encrypt: int
-    decrypt: int
-    rewrap: int
-    data_key: int
 
 
 class AuditLog:
@@ -79,14 +68,6 @@ class AuditLog:
         )
         self.repo.append(ev)
         return ev
-
-    async def query(
-        self, f: AuditFilter, *, page: int = 1, size: int = 50
-    ) -> tuple[list[AuditEvent], int]:
-        return await self.repo.find(f, page=page, size=size)
-
-    async def callers_seen(self, since: datetime) -> list[str]:
-        return await self.repo.callers_seen(since)
 
     async def counts(self, key_uuids: list[UUID], since: datetime) -> dict[UUID, UsageCounts]:
         rows = await self.repo.counts(key_uuids, since)
@@ -138,27 +119,6 @@ class AuditLog:
     async def _last_call(self, key_uuid: UUID) -> dict[str, datetime]:
         rows = await self.repo.last_call(key_uuid)
         return dict((c, t) for c, t in rows)
-
-    async def daily(self, key_uuid: UUID, days: int, now: datetime) -> list[DayUsage]:
-        start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        rows = await self.repo.count_by_day(key_uuid, start)
-        by_day: dict[str, dict[str, int]] = {}
-        for d, action, n in rows:
-            by_day.setdefault(d.date().isoformat(), {})[action] = int(n)
-        out = []
-        for i in range(days):
-            d = (start + timedelta(days=i)).date().isoformat()
-            counts = by_day.get(d, {})
-            out.append(
-                DayUsage(
-                    date=d,
-                    encrypt=counts.get("encrypt", 0),
-                    decrypt=counts.get("decrypt", 0),
-                    rewrap=counts.get("rewrap", 0),
-                    data_key=counts.get("data_key", 0),
-                )
-            )
-        return out
 
     async def creators(self, key_uuids: list[UUID]) -> dict[UUID, str]:
         rows = await self.repo.creators(key_uuids)

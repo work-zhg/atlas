@@ -36,15 +36,8 @@ def objects(deployment: Deployment) -> dict[str, list[dict[str, Any]]]:
     }
 
 
-def test_only_the_management_paths_of_kms_are_let_in(
-    objects: dict[str, list[dict[str, Any]]],
-) -> None:
-    [ingress] = [o for o in objects["kms"] if o["kind"] == "Ingress"]
-    [rule] = ingress["spec"]["rules"]
-    assert [(p["pathType"], p["path"]) for p in rule["http"]["paths"]] == [
-        *[("Prefix", p) for p in ("/v1/keys", "/v1/audit", "/v1/root", "/v1/configs")],
-        ("Exact", "/v1/me"),
-    ]
+def test_nothing_of_kms_is_let_in(objects: dict[str, list[dict[str, Any]]]) -> None:
+    assert [o for o in objects["kms"] if o["kind"] == "Ingress"] == []
 
 
 def test_one_version_is_put_everywhere(objects: dict[str, list[dict[str, Any]]]) -> None:
@@ -273,11 +266,11 @@ def test_the_images_of_an_old_version_are_kept_too(
 ) -> None:
     pages = deployment.services["pages"]
     _install(helm, deployment, pages)
-    images = [{"repository": f"x/atlas-{n}", "tag": n, "digest": ""} for n in ("web", "kms-web")]
+    images = [{"repository": f"x/atlas-{n}", "tag": n, "digest": ""} for n in ("web", "report-web")]
     old = {"service": "pages", "sites": {i["tag"]: {"port": 1, "image": i} for i in images}}
     helm.installed[pages.release] = old
     cluster = _cluster(deployment, monkeypatch)
-    assert release.in_use(cluster) == ["x/atlas-kms-web:kms-web", "x/atlas-web:web"]
+    assert release.in_use(cluster) == ["x/atlas-report-web:report-web", "x/atlas-web:web"]
     [change] = cluster.plan(["pages"])
     assert change.reasons[0].startswith("镜像 ？ → ")
 

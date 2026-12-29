@@ -5,7 +5,7 @@ description = "密钥管理服务（KMS）—— 替各应用加密、解密要�
 requires-python = ">=3.13"
 
 # ★ 独立系统（c4-model/kms/design-kms.html）：不认识任何应用。调用方按请求头 X-Caller-App 认、写在密钥上；
-#   管理员是用户中心系统租户里有「密钥」数据权限的人（只经开放接口）。与 atlas 其它服务包互不 import
+#   管理接口只给运营中心调（签名），谁能看、能改由运营中心判。与 atlas 其它服务包互不 import
 #   （根 pyproject 的 import-linter 守着）。
 dependencies = [
   "fastapi>=0.115",
@@ -14,17 +14,16 @@ dependencies = [
   "asyncpg>=0.30",
   "alembic>=1.14",
   "pydantic-settings>=2.6",
-  "httpx>=0.27",
   # AES-256-GCM
   "cryptography>=44",
   # 到期轮换、到期销毁、审计清理
   "atlas-jobs",
-  # 系统参数（轮换周期、审计保留期、用户中心的地址……）：管理台改，不读环境变量
+  # 系统参数（轮换周期、审计保留期……）：运营中心改，不读环境变量
   "atlas-base",
   "atlas-servicekit",
   "atlas-lifecycle",
   "atlas-appconfig",
-  "atlas-ucclient",
+  "atlas-opsapi",
 ]
 
 [build-system]

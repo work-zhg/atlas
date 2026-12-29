@@ -29,6 +29,7 @@ export interface Access {
   read: (module: string) => boolean;
   write: (module: string) => boolean;
   owner: (module: string) => boolean;
+  has: (module: string, need: Level) => boolean;
   moduleOf: (system: string) => string;
   canAudit: boolean;
 }
@@ -43,6 +44,7 @@ export function access(me: Me | undefined, systems: SystemInfo[] | undefined): A
     read: (m) => at(m, "READ"),
     write: (m) => at(m, "WRITE"),
     owner: (m) => at(m, "OWNER"),
+    has: at,
     moduleOf: (system) => bySystem.get(system) ?? systems?.find((s) => s.code === system)?.module ?? "",
     canAudit: !!me?.can_audit,
   };

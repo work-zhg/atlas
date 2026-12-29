@@ -4,6 +4,7 @@ import json
 from typing import Any
 from uuid import uuid4
 
+from atlas_ucclient import LevelName
 from fastapi import APIRouter, Request, Response
 
 from ..access import AccessPolicy, required_level
@@ -20,6 +21,7 @@ _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
 class DeployedSystemOut(SystemOut):
     key_configured: bool
+    settings_level: LevelName
 
 
 @router.get("")
@@ -27,7 +29,11 @@ async def list_systems(
     _: PrincipalDep, client: ClientDep, settings: SettingsDep
 ) -> list[DeployedSystemOut]:
     return [
-        {**e.view(), "key_configured": bool(settings.system_keys.get(e.code))}
+        {
+            **e.view(),
+            "key_configured": bool(settings.system_keys.get(e.code)),
+            "settings_level": required_level(e, "PUT", "/configs/x").code,
+        }
         for e in client.registry.all()
         if e.deployed
     ]

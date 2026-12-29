@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+from uuid import uuid4
 
 import httpx
 import mock_alembic
@@ -9,96 +10,43 @@ from atlas_base import utcnow
 from atlas_kms.audit import AuditEvent
 from atlas_kms.db.session import get_sessionmaker
 from atlas_kms.keys import Key, KeyVersion
-from conftest import OTHER_TENANT, Env
+from conftest import OTHER_TENANT, Env, SignedByOps
 from sqlalchemy import func, select, update
 
 
-async def test_who_can_enter(env: Env) -> None:
-    r = await env.http.get("/v1/me")
-    assert r.status_code == 401 and r.json()["code"] == "NOT_LOGGED_IN"
-    outsider = env.uc.add("外人", tenant=OTHER_TENANT, key_all="OWNER", ops={"kms:audit"})
-    r = await env.http.get("/v1/me", headers=env.as_(outsider))
-    assert r.status_code == 403 and r.json()["code"] == "NOT_KMS_ADMIN"
-    nobody = env.uc.add("路人")
-    r = await env.http.get("/v1/me", headers=env.as_(nobody))
-    assert r.status_code == 403 and r.json()["code"] == "NOT_KMS_ADMIN"
-
-    me = (await env.http.get("/v1/me", headers=env.as_(env.reader))).json()
-    assert me["key_all"] == "READ" and me["can_audit"] is False and me["rotation_days"] == 365
-    me = (await env.http.get("/v1/me", headers=env.as_(env.auditor))).json()
-    assert me["key_all"] == "NONE" and me["can_audit"] is True
+async def test_only_the_operations_centre_manages_keys(env: Env) -> None:
+    await env.create_key("model.account", {"model-gateway": ["encrypt"]})
+    for path in ("/keys", "/root", "/configs"):
+        logged_in = {"X-Uid": str(uuid4()), "X-Tenant-Id": str(uuid4())}
+        assert (await env.http.get(f"/ops/v1{path}", headers=logged_in)).status_code == 401
+        assert (await env.ops.get(path, auth=SignedByOps(key="别的钥匙"))).status_code == 401
+        assert (await env.ops.get(path)).status_code == 200
+        assert (await env.http.get(f"/v1{path}", headers=logged_in)).status_code == 404
 
 
-async def test_levels_per_key_and_all(env: Env) -> None:
-    model = await env.create_key("model.account", {"model-gateway": ["encrypt"]})
-    mcp = await env.create_key("mcp.upstream", {"mcp-gateway": ["encrypt"]})
-    p = env.uc.add("模型管理员", key_all="READ", keys={model["id"]: "WRITE"})
-    h = env.as_(p)
-    assert (await env.http.post(f"/v1/keys/{model['id']}/rotate", headers=h)).status_code == 200
-    r = await env.http.post(f"/v1/keys/{mcp['id']}/rotate", headers=h)
-    assert r.status_code == 403 and r.json()["code"] == "KEY_LEVEL_FORBIDDEN"
-    r = await env.http.post(
-        "/v1/keys", json={"code": "x.y", "callers": {"a": ["encrypt"]}}, headers=h
-    )
-    assert r.status_code == 403
-
-    q = env.uc.add("只管 mcp", keys={mcp["id"]: "READ"})
-    items = (await env.http.get("/v1/keys", headers=env.as_(q))).json()["items"]
-    assert [i["code"] for i in items] == ["mcp.upstream"] and items[0]["level"] == "READ"
-    assert (await env.http.get(f"/v1/keys/{model['id']}", headers=env.as_(q))).status_code == 403
-
-    r = await env.http.get("/v1/keys", headers=env.as_(env.reader))
-    assert {i["code"] for i in r.json()["items"]} == {"model.account", "mcp.upstream"}
-    r = await env.http.patch(
-        f"/v1/keys/{mcp['id']}", json={"purpose": "x"}, headers=env.as_(env.reader)
-    )
-    assert r.status_code == 403
-
-
-async def test_create_key_registers_in_user_center(env: Env) -> None:
-    r = await env.http.post(
-        "/v1/keys",
+async def test_create_key(env: Env) -> None:
+    r = await env.ops.post(
+        "/keys",
         json={"code": "Bad Code", "callers": {"a": ["encrypt"]}},
-        headers=env.as_(env.writer),
     )
     assert r.status_code == 422 and r.json()["code"] == "INVALID_KEY_CODE"
-    r = await env.http.post(
-        "/v1/keys", json={"code": "a.b", "callers": {}}, headers=env.as_(env.writer)
-    )
+    r = await env.ops.post("/keys", json={"code": "a.b", "callers": {}})
     assert r.status_code == 422 and r.json()["code"] == "NO_CALLERS"
-    r = await env.http.post(
-        "/v1/keys",
+    r = await env.ops.post(
+        "/keys",
         json={"code": "a.b", "callers": {"gateway": ["decrypt"]}},
-        headers=env.as_(env.writer),
     )
     assert r.status_code == 422 and r.json()["code"] == "RESERVED_CALLER"
 
-    key = await env.create_key(
-        "teamflow.webhook", {"teamflow": ["encrypt", "decrypt"]}, by=env.writer
-    )
-    assert key["versions"][0]["state"] == "primary" and key["created_by"] == "刘洋"
+    key = await env.create_key("teamflow.webhook", {"teamflow": ["encrypt", "decrypt"]})
+    assert key["versions"][0]["state"] == "primary" and key["created_by"] == "周岚"
+    assert key["destroy_days"] == [7, 30]
     assert key["callers"] == {"teamflow": ["encrypt", "decrypt"]}
-    assert env.uc.registered[key["id"]] == ("teamflow.webhook", str(env.writer.uid))
-    me = (await env.http.get("/v1/me", headers=env.as_(env.writer))).json()
-    assert me["key_levels"] == {key["id"]: "OWNER"}
-
-    r = await env.http.post(
-        "/v1/keys",
+    r = await env.ops.post(
+        "/keys",
         json={"code": "teamflow.webhook", "callers": {"a": ["encrypt"]}},
-        headers=env.as_(env.writer),
     )
     assert r.status_code == 409 and r.json()["code"] == "KEY_EXISTS"
-
-    env.uc.fail_register = True
-    r = await env.http.post(
-        "/v1/keys", json={"code": "c.d", "callers": {"a": ["encrypt"]}}, headers=env.as_(env.writer)
-    )
-    assert r.status_code == 400 and r.json()["code"] == "UC_REGISTER_FAILED"
-    codes = [
-        i["code"]
-        for i in (await env.http.get("/v1/keys", headers=env.as_(env.owner))).json()["items"]
-    ]
-    assert codes == ["teamflow.webhook"]
 
 
 async def test_callers_put_diffs_and_audits(env: Env) -> None:
@@ -109,16 +57,16 @@ async def test_callers_put_diffs_and_audits(env: Env) -> None:
     ct = (await env.encrypt("model-gateway", "model.account", "k")).json()["ciphertext"]
     await env.decrypt("bench", ct)
     await env.decrypt("bench", ct)
-    detail = (await env.http.get(f"/v1/keys/{kid}", headers=env.as_(env.reader))).json()
+    detail = (await env.ops.get(f"/keys/{kid}")).json()
     assert (
         detail["denied_callers"][0]["caller"] == "bench"
         and detail["denied_callers"][0]["count"] == 2
     )
 
-    r = await env.http.put(
-        f"/v1/keys/{kid}/callers",
+    r = await env.ops.put(
+        f"/keys/{kid}/callers",
         json={"callers": {"model-gateway": ["encrypt", "rewrap"], "bench": ["decrypt"]}},
-        headers=env.as_(env.writer),
+        auth=SignedByOps("刘洋"),
     )
     assert r.status_code == 200
     assert r.json()["callers"] == {"bench": ["decrypt"], "model-gateway": ["encrypt", "rewrap"]}
@@ -139,15 +87,14 @@ async def test_callers_put_diffs_and_audits(env: Env) -> None:
         ("revoke", "llm", ("decrypt",), "刘洋"),
         ("revoke", "model-gateway", ("decrypt",), "刘洋"),
     ]
-    r = await env.http.put(
-        f"/v1/keys/{kid}/callers",
+    r = await env.ops.put(
+        f"/keys/{kid}/callers",
         json={"callers": {"gateway": ["decrypt"]}},
-        headers=env.as_(env.writer),
     )
     assert r.status_code == 422
 
 
-async def test_audit_query_and_usage(env: Env) -> None:
+async def test_every_call_is_recorded_and_counted(env: Env) -> None:
     key = await env.create_key(
         "model.account", {"model-gateway": ["encrypt", "decrypt"], "llm": ["decrypt"]}
     )
@@ -156,31 +103,19 @@ async def test_audit_query_and_usage(env: Env) -> None:
         await env.decrypt("llm", ct, **{"X-Request-Id": "abc123" + "0" * 26})
     await env.decrypt("bench", ct)
 
-    r = await env.http.get("/v1/audit", headers=env.as_(env.reader))
-    assert r.status_code == 403 and r.json()["code"] == "PERMISSION_DENIED"
-
-    h = env.as_(env.auditor)
-    all_ = (await env.http.get("/v1/audit", headers=h)).json()
-    assert all_["total"] == 6
-    bad = (await env.http.get("/v1/audit", params={"outcome": "bad"}, headers=h)).json()
-    assert [(i["caller"], i["reason"]) for i in bad["items"]] == [("bench", "not_granted")]
-    admin = (await env.http.get("/v1/audit", params={"category": "admin"}, headers=h)).json()
-    assert admin["items"][0]["action"] == "key_create"
-    assert admin["items"][0]["params"]["callers"]["llm"] == ["decrypt"]
-    by_req = (await env.http.get("/v1/audit", params={"q": "abc123"}, headers=h)).json()
-    assert by_req["total"] == 3
-    assert (await env.http.get("/v1/audit/callers", headers=h)).json() == [
-        "bench",
-        "llm",
-        "model-gateway",
+    async with get_sessionmaker()() as s:
+        events = list(await s.scalars(select(AuditEvent).order_by(AuditEvent.id)))
+    assert [(e.action, e.caller_code, e.outcome) for e in events] == [
+        ("key_create", None, "ok"),
+        ("encrypt", "model-gateway", "ok"),
+        *[("decrypt", "llm", "ok")] * 3,
+        ("decrypt", "bench", "denied"),
     ]
+    assert events[0].actor_name == "周岚" and events[0].params["callers"]["llm"] == ["decrypt"]
+    assert {e.request_id for e in events[2:5]} == {"abc123" + "0" * 26}
+    assert events[5].reason == "not_granted"
 
-    assert (await env.http.get("/v1/keys", headers=h)).json()["items"] == []
-    assert (await env.http.get("/v1/audit/keys", headers=h)).json() == ["model.account"]
-    r = await env.http.get("/v1/audit/keys", headers=env.as_(env.reader))
-    assert r.status_code == 403, "看不了审计的人，也看不到别的密钥的编码"
-
-    listing = (await env.http.get("/v1/keys", headers=env.as_(env.reader))).json()
+    listing = (await env.ops.get("/keys")).json()
     assert listing["items"][0]["last24h"] == {
         "encrypt": 1,
         "decrypt": 3,
@@ -190,9 +125,7 @@ async def test_audit_query_and_usage(env: Env) -> None:
         "failed": 0,
     }
     assert listing["callers"] == ["llm", "model-gateway"]
-    usage = (await env.http.get(f"/v1/keys/{key['id']}/usage", headers=env.as_(env.reader))).json()
-    assert len(usage["days"]) == 14 and usage["days"][-1]["decrypt"] == 3
-    detail = (await env.http.get(f"/v1/keys/{key['id']}", headers=env.as_(env.reader))).json()
+    detail = (await env.ops.get(f"/keys/{key['id']}")).json()
     stats = {c["caller"]: c for c in detail["caller_stats"]}
     assert stats["llm"]["last24h"]["decrypt"] == 3 and stats["llm"]["last_call"]
     assert detail["versions"][0]["last_read"]
@@ -216,7 +149,7 @@ async def test_rotation_job_once_across_replicas(env: Env) -> None:
         assert ev is not None and ev.params == {"by": "定时任务", "from": 1, "to": 2}
     r = await env.encrypt("model-gateway", "model.account", "x")
     assert r.json()["version"] == 2
-    detail = (await env.http.get(f"/v1/keys/{key['id']}", headers=env.as_(env.reader))).json()
+    detail = (await env.ops.get(f"/keys/{key['id']}")).json()
     assert detail["next_rotation"] > detail["primary_created_at"]
 
 
@@ -258,11 +191,10 @@ async def test_bootstrap_idempotent(env: Env) -> None:
     assert (await bootstrap(kms, more)).granted == {"uc.webhook": {"usercenter": ["rewrap"]}}
     r = await env.encrypt("model-gateway", "model.account", "x")
     assert r.status_code == 200
-    items = (await env.http.get("/v1/keys", headers=env.as_(env.owner))).json()["items"]
+    items = (await env.ops.get("/keys")).json()["items"]
     assert {i["code"]: i["callers"] for i in items}["uc.webhook"] == {
         "usercenter": ["encrypt", "decrypt", "rewrap"]
     }
-    assert env.uc.registered == {}
 
 
 async def test_client_library_against_real_api(env: Env) -> None:
@@ -283,8 +215,8 @@ async def test_client_library_against_real_api(env: Env) -> None:
     blob = await kms.seal("mcp.upstream", b"x" * 100_000)
     assert await kms.open(blob) == b"x" * 100_000
 
-    key_id = (await env.http.get("/v1/keys", headers=env.as_(env.owner))).json()["items"][0]["id"]
-    await env.http.post(f"/v1/keys/{key_id}/rotate", headers=env.as_(env.owner))
+    key_id = (await env.ops.get("/keys")).json()["items"][0]["id"]
+    await env.ops.post(f"/keys/{key_id}/rotate")
     rows = {1: ct}
 
     def save(i: int, new: str) -> None:
@@ -316,35 +248,30 @@ def test_migration_matches_models() -> None:
     assert mock_alembic.differences(built, Base.metadata) == []
 
 
-async def test_system_params_owner_only(env: Env) -> None:
+async def test_system_params_take_effect(env: Env) -> None:
     from atlas_appconfig import LiveParams
     from atlas_kms.params import kms_config
     from atlas_kms.settings import get_settings
 
     config = kms_config()
     await config.register()
-    r = await env.http.get("/v1/configs", headers=env.as_(env.reader))
+    r = await env.ops.get("/configs")
     assert r.status_code == 200, r.text
     entry = {c["key"]: c for c in r.json()}["key.rotation_days"]
     assert entry["default"] == 365
     body = {"value": 90, "expected_version": entry["version"]}
-    url = "/v1/configs/key.rotation_days"
-    r = await env.http.put(url, json=body, headers=env.as_(env.writer))
-    assert r.status_code == 403 and r.json()["code"] == "KEY_LEVEL_FORBIDDEN"
-    r = await env.http.put(url, json=body, headers=env.as_(env.owner))
+    url = "/configs/key.rotation_days"
+    r = await env.ops.put(url, json=body)
     assert r.status_code == 200, r.text
 
     live = LiveParams(get_settings(), config, poll_s=0)
     await live.start()
     try:
         assert env.app.state.kms.policy.period.days == 90
-        me = (await env.http.get("/v1/me", headers=env.as_(env.reader))).json()
-        assert me["rotation_days"] == 90
+        assert (await env.ops.get("/keys")).json()["rotation_days"] == 90
     finally:
-        version = (await env.http.get(url, headers=env.as_(env.owner))).json()["version"]
-        r = await env.http.put(
-            url, json={"value": None, "expected_version": version}, headers=env.as_(env.owner)
-        )
+        version = (await env.ops.get(url)).json()["version"]
+        r = await env.ops.put(url, json={"value": None, "expected_version": version})
         assert r.status_code == 200, r.text
         await live.refresh()
         await live.stop()

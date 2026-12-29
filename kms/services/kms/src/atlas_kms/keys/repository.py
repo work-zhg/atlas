@@ -36,9 +36,6 @@ class KeyRepository:
     async def all(self) -> list[Key]:
         return list(await self.session.scalars(select(Key).order_by(Key.code)))
 
-    async def codes(self) -> list[str]:
-        return list(await self.session.scalars(select(Key.code).order_by(Key.code)))
-
     def add(self, key: Key) -> None:
         self.session.add(key)
 

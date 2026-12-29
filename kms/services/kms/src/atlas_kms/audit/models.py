@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -75,18 +74,3 @@ class AuditEvent(Base):
     reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     instance: Mapped[str | None] = mapped_column(String(64), nullable=True)
-
-
-@dataclass(frozen=True)
-class AuditFilter:
-    key_uuid: UUID | None = None
-    key_code: str | None = None
-    caller: str | None = None
-    actor_uid: UUID | None = None
-    action: str | None = None
-    category: str | None = None
-    outcome: str | None = None
-    tenant_uuid: UUID | None = None
-    since: datetime | None = None
-    until: datetime | None = None
-    q: str | None = None

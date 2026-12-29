@@ -60,9 +60,6 @@ sites:
   opscenter-web:   # 名字不能叫 ops：网关对含 /ops/ 段的路径一律 404
     path: opscenter/web
     env: {NEXT_PUBLIC_BASE_PATH: /opscenter-ui, NEXT_PUBLIC_API_BASE: /opscenter}
-  kms-web:
-    path: kms/web
-    env: {NEXT_PUBLIC_BASE_PATH: /kms-ui, NEXT_PUBLIC_API_BASE: /kms}
   coderepo-web:
     path: coderepo/web
     env: {NEXT_PUBLIC_BASE_PATH: /coderepo-ui, NEXT_PUBLIC_API_BASE: /coderepo}
@@ -98,3 +95,6 @@ sites:
   logquery-ops-web:
     path: logquery/ops-web
     env: {NEXT_PUBLIC_BASE_PATH: /logquery-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
+  kms-ops-web:
+    path: kms/ops-web
+    env: {NEXT_PUBLIC_BASE_PATH: /kms-ops-ui, NEXT_PUBLIC_API_BASE: /opscenter}
