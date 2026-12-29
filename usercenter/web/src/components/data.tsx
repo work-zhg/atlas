@@ -301,7 +301,7 @@ export function DataTypeGrants() {
         error={types.error}
         onRetry={() => void types.refetch()}
         dataSource={types.data ?? []}
-        empty="本企业开通的应用还没有登记数据类型"
+        empty="本企业可用的应用还没有登记数据类型"
         onOpen={(d) => setOpen(d)}
         columns={[
           { title: "数据", render: (_, d) => <b>全部{d.name}</b> },

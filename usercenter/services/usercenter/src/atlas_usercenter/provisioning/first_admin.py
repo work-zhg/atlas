@@ -12,7 +12,7 @@ from ..catalog.builtin import super_role_uuid
 from ..db.models import App, Role, Tenant, User
 from ..errors import Conflict
 from ..kernel.audit import Actor
-from ..kernel.tenancy import tenant_scope
+from ..kernel.tenancy import platform_scope, tenant_scope
 from ..settings import UCSettings
 from ..states import Status
 from .spec import AdminSpec
@@ -88,4 +88,21 @@ class FirstAdmin:
                     self.grants.grant_role(
                         role_uuid, names.get(role_uuid, ""), admin, tenant_admin_role=True
                     )
+            await self.session.flush()
+
+    async def grant_everywhere(self, app: App, tenants: Sequence[Tenant]) -> None:
+        role_uuid = app.tenant_admin_role_uuid
+        admin_uuids = [t.admin_uuid for t in tenants if t.admin_uuid is not None]
+        if role_uuid is None or not admin_uuids:
+            return
+        with platform_scope(self.session):
+            name = await self.session.scalar(select(Role.name).where(Role.uuid == role_uuid))
+            held = await self.grants.direct_holders(role_uuid, admin_uuids)
+            for admin in await self.session.scalars(
+                select(User)
+                .where(User.uuid.in_(admin_uuids), User.status == Status.ACTIVE)
+                .order_by(User.id)
+            ):
+                if admin.uuid not in held:
+                    self.grants.grant_role(role_uuid, name or "", admin, tenant_admin_role=True)
             await self.session.flush()

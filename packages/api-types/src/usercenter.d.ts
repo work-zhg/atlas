@@ -1361,7 +1361,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 本租户看得到的应用：内置的，和开通了的。 */
+        /** @description 本租户能用的应用：平台在用的、没有对本租户停用的都在。 */
         get: {
             parameters: {
                 query?: never;
@@ -1854,7 +1854,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 数据权限页：本租户开通了的应用的数据编码（编码、名称、所属应用）。所有登录用户可见。 */
+        /** @description 数据权限页：本租户能用的应用的数据编码（编码、名称、所属应用）。所有登录用户可见。 */
         get: {
             parameters: {
                 query?: never;
@@ -2654,11 +2654,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description 开通了本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
+         * @description 能用本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
+         *
+         *     默认都能用，停用了本应用的不在里面。
          *     is_system 标出系统租户。
          *
          *     ★ 不用带租户：后台任务、部署命令就是来问有哪些租户的，手上还没有。
-         *     ★ 只返回开通了**本应用**的；租户内的任何数据都不在这里。
+         *     ★ 只返回能用**本应用**的；租户内的任何数据都不在这里。
          */
         get: {
             parameters: {
@@ -3939,7 +3941,9 @@ export interface paths {
         };
         put?: never;
         /**
-         * @description 建租户、根部门与首个租户超级管理员，开通应用。临时密码只在响应里出现。
+         * @description 建租户、根部门与首个租户超级管理员。临时密码只在响应里出现。
+         *
+         *     应用默认都能用，只停掉 blocked_apps 里的；能用的应用设了企业管理员角色的，一起授给首个管理员。
          *
          *     已经建过（同一个 uuid 重做）→ 200；首个管理员还没登录过就重发临时密码，登录过为 null。
          *     带了首个管理员的密码（自助注册）→ 用它，临时密码为 null；密码不合规 422。
@@ -4300,6 +4304,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 这个租户的每个应用能不能用。没停过的都能用；只给系统租户的应用，别的租户看不到。 */
         get: {
             parameters: {
                 query?: never;
@@ -4338,6 +4343,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** @description 停用、恢复一个租户的一个应用。 */
         put: {
             parameters: {
                 query?: never;
@@ -4402,7 +4408,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** @description 接入应用。接入后哪个租户都还没开通，见 PUT /tenants/{id}/apps/{app_id}。 */
+        /** @description 接入应用。接入后每个租户都能用；哪家不能用，用 PUT /tenants/{id}/apps/{app_id} 停掉。 */
         post: {
             parameters: {
                 query?: never;
@@ -4467,6 +4473,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** @description 改应用的资料。换了企业管理员角色，就授给每家能用它的企业的首个管理员。 */
         patch: {
             parameters: {
                 query?: never;
@@ -6662,7 +6669,6 @@ export interface components {
         TenantAppSwitchOut: {
             app: components["schemas"]["AppBriefOut"];
             enabled: boolean;
-            enabled_at: string | null;
         };
         /** @description 每种筛选有几个租户，见 TenantState。 */
         TenantCounts: {
@@ -6680,7 +6686,7 @@ export interface components {
             admin: components["schemas"]["AdminIn"];
             max_users?: number | null;
             expires_at?: string | null;
-            apps?: string[];
+            blocked_apps?: string[];
         };
         TenantCreatedOut: {
             tenant: components["schemas"]["TenantOut"];

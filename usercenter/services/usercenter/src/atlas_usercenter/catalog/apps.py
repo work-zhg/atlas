@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 from uuid import UUID
 
 from atlas_base import utcnow
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common import require_text
@@ -19,7 +19,6 @@ from ..db.models import (
     Role,
     RoleMenu,
     RoleOperation,
-    TenantApp,
 )
 from ..errors import Conflict, Invalid, NotFound
 from ..kernel.audit import Actor, record
@@ -551,12 +550,11 @@ class AppCatalog:
             stmt = stmt.where(DataType.app_uuid == app_uuid)
         return list(await self.session.scalars(stmt))
 
-    async def tenant_data_types(self) -> builtins.list[tuple[DataType, str]]:
-        opened = select(TenantApp.app_uuid).where(TenantApp.status == Status.ACTIVE)
+    async def data_types_of(self, app_uuids: Iterable[UUID]) -> builtins.list[tuple[DataType, str]]:
         rows = await self.session.execute(
             select(DataType, App.name)
             .join(App, App.uuid == DataType.app_uuid)
-            .where(or_(App.is_builtin.is_(True), DataType.app_uuid.in_(opened)))
+            .where(DataType.app_uuid.in_(list(app_uuids)))
             .order_by(DataType.id)
         )
         return [(d, name) for d, name in rows.tuples()]

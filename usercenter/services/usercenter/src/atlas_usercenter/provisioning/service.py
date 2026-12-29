@@ -16,7 +16,7 @@ from ..errors import Conflict, NotFound
 from ..kernel.audit import Actor, record
 from ..kernel.tenancy import platform_scope
 from ..settings import UCSettings
-from ..states import Status, TenantStatus
+from ..states import TenantStatus
 from ..tenants.directory import TenantDirectory, check_code, check_quota, find_by_code
 from .first_admin import FirstAdmin
 from .purge import PURGES
@@ -84,7 +84,7 @@ class TenantProvisioning:
         admin, temp = await self.first_admin.create(
             t, spec.admin, root_name=t.name, tenant_created=True
         )
-        await self._enable(t, await self.apps.find_by_codes(spec.apps))
+        await self._set_up_apps(t, spec)
         return Opened(t, admin, temp, True)
 
     async def _reopen(self, t: Tenant, code: str, spec: TenantSpec) -> Opened:
@@ -92,7 +92,7 @@ class TenantProvisioning:
             raise Conflict("TENANT_UUID_CONFLICT", "这个租户 uuid 已被别的企业代码使用")
         if t.status == TenantStatus.CLOSED:
             raise Conflict("TENANT_CLOSED", "企业已关闭，不能再改")
-        await self._enable(t, await self.apps.find_by_codes(spec.apps))
+        await self._set_up_apps(t, spec)
         admin = await self.first_admin.of(t)
         if spec.admin.password or self.first_admin.activated(admin):
             return Opened(t, admin, None, False)
@@ -145,14 +145,12 @@ class TenantProvisioning:
                 f"「{target.name}」已停用或设了到期时间，不能当系统租户：先启用、去掉到期时间",
             )
         previous = next((t for t in rows if t.is_system), None)
-        apps = [] if previous is None else await self._system_only_apps(previous)
         target.is_system = True
         if previous is not None:
             previous.is_system = False
         await self.session.flush()
+        apps = [a for a, _ in await self.apps.of_tenant(target.uuid) if a.system_only]
         await self._enable(target, apps)
-        if previous is not None:
-            await self.apps.disable(previous, apps)
         record(
             self.session,
             self.actor,
@@ -166,13 +164,6 @@ class TenantProvisioning:
         )
         await self.session.flush()
         return SystemMoved(target, previous, apps)
-
-    async def _system_only_apps(self, t: Tenant) -> list[App]:
-        return [
-            app
-            for app, opened in await self.apps.of_tenant(t.uuid)
-            if app.system_only and opened is not None and opened.status == Status.ACTIVE
-        ]
 
     async def _add(self, t: Tenant) -> Tenant:
         t.status = TenantStatus.ACTIVE
@@ -198,9 +189,16 @@ class TenantProvisioning:
         await self.apps.disable(t, [app])
 
     async def _enable(self, t: Tenant, apps: Sequence[App]) -> None:
-        if apps:
-            await self.apps.enable(t, apps)
-            await self.first_admin.grant_app_roles(t, apps)
+        await self.apps.enable(t, apps)
+        await self.first_admin.grant_app_roles(t, apps)
+
+    async def _set_up_apps(self, t: Tenant, spec: TenantSpec) -> None:
+        await self.apps.disable(t, await self.apps.find_by_codes(spec.blocked_apps))
+        usable = [a for a, on in await self.apps.of_tenant(t.uuid) if on]
+        await self.first_admin.grant_app_roles(t, usable)
+
+    async def grant_admins(self, app: App) -> None:
+        await self.first_admin.grant_everywhere(app, await self.apps.tenants_of(app))
 
     async def block(self, uuid: UUID) -> Tenant:
         return await self.tenants.block(uuid)

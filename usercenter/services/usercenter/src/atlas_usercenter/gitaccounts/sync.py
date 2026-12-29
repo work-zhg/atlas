@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import batched
 from typing import Any
+from uuid import UUID
 
 import httpx
 from atlas_base import utcnow
 from atlas_servicekit import Sessions, transaction
-from sqlalchemy import case, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import GitAccount, Tenant, User
+from ..catalog.enablement import tenant_can_use
+from ..db.models import App, GitAccount, Tenant, User
 from ..kernel.tenancy import platform_scope
 from ..settings import UCSettings
 from ..states import Status
@@ -24,6 +26,7 @@ __all__ = ["GitAccountSync"]
 
 logger = logging.getLogger(__name__)
 
+CODE_REPO = "coderepo"
 BATCH = 40
 PER_CALL = 10
 LEASE = timedelta(minutes=5)
@@ -56,14 +59,18 @@ class GitAccountSync:
         self._transport = transport
         self._paused_until: datetime | None = None
 
-    async def run_once(self) -> int:
+    async def run_for(self, users: Collection[UUID]) -> None:
+        while await self.run_once(users):
+            pass
+
+    async def run_once(self, only: Collection[UUID] | None = None) -> int:
         url = self._settings.coderepo_url.strip()
         if not url or (self._paused_until is not None and utcnow() < self._paused_until):
             return 0
         client = CodeRepoClient(url, transport=self._transport)
         async with transaction(self._sessions) as session:
             with platform_scope(session):
-                due = await self._claim(session, utcnow())
+                due = await self._claim(session, utcnow(), only)
         by_tenant: dict[GitTenant, list[_Due]] = {}
         for item in due:
             by_tenant.setdefault(item.tenant, []).append(item)
@@ -77,14 +84,21 @@ class GitAccountSync:
             self._paused_until = utcnow() + RETRY_MAX
         return len(due)
 
-    async def _claim(self, session: AsyncSession, now: datetime) -> list[_Due]:
+    async def _claim(
+        self, session: AsyncSession, now: datetime, only: Collection[UUID] | None = None
+    ) -> list[_Due]:
+        code_repo = await session.scalar(select(App).where(App.code == CODE_REPO))
+        if code_repo is None or code_repo.status != Status.ACTIVE:
+            return []
+        usable = tenant_can_use(code_repo)
+        wanted = case((usable, User.status), else_=Status.DISABLED)
         rows = (
             await session.execute(
                 select(
                     User.uuid,
                     User.account,
                     User.name,
-                    User.status,
+                    wanted.label("wanted"),
                     Tenant.uuid.label("tenant_uuid"),
                     Tenant.code.label("tenant_code"),
                     Tenant.name.label("tenant_name"),
@@ -93,11 +107,11 @@ class GitAccountSync:
                 .join(Tenant, Tenant.uuid == User.tenant_uuid)
                 .outerjoin(GitAccount, GitAccount.user_uuid == User.uuid)
                 .where(
-                    Tenant.is_system.is_(False),
-                    or_(GitAccount.status.is_(None), GitAccount.status != User.status),
+                    or_(and_(GitAccount.status.is_(None), usable), GitAccount.status != wanted),
                     or_(GitAccount.retry_at.is_(None), GitAccount.retry_at <= now),
+                    *([] if only is None else [User.uuid.in_(list(only))]),
                 )
-                .order_by(case((User.status == Status.DISABLED, 0), else_=1), User.id)
+                .order_by(case((wanted == Status.DISABLED, 0), else_=1), User.id)
                 .limit(BATCH)
             )
         ).all()
@@ -121,8 +135,8 @@ class GitAccountSync:
         return [
             _Due(
                 tenant=GitTenant(r.tenant_uuid, r.tenant_code, r.tenant_name),
-                subject=GitSubject(r.uuid, r.account, r.name, r.status == Status.ACTIVE),
-                status=r.status,
+                subject=GitSubject(r.uuid, r.account, r.name, r.wanted == Status.ACTIVE),
+                status=r.wanted,
                 attempts=r.attempts or 0,
             )
             for r in rows

@@ -11,7 +11,7 @@ SYNC_EVERY_S = 5.0
 
 class GitAccountJob(Job):
     type = "usercenter.git_accounts"
-    description = "给新用户开通 Git 账号，停用、重新启用的跟着停用、恢复"
+    description = "补开没开通成的 Git 账号；用户停用、企业停用代码仓库的，跟着停用、恢复"
 
     def __init__(self, sync: GitAccountSync) -> None:
         self._sync = sync

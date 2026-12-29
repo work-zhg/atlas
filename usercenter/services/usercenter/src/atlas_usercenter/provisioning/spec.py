@@ -23,4 +23,4 @@ class TenantSpec:
     admin: AdminSpec
     max_users: int | None = None
     expires_at: datetime | None = None
-    apps: tuple[str, ...] = ()
+    blocked_apps: tuple[str, ...] = ()

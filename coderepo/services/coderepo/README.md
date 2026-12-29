@@ -45,7 +45,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 | `ADDRESS_BLOCKED` | 实例的地址落在平台自己的网段里。确实要接入的，把它的地址（写到 /32）加进系统参数 `host.allowed_networks`，再重启服务 |
 | `INSTANCE_UNAUTHORIZED` | 令牌过期或被吊销，在实例的设置里换一个；要的权限见「接入实例要的令牌」 |
 | `INSTANCE_RATE_LIMITED` | 实例限流了，过一会儿再试 |
-| 新用户一直没有 Git 账号 | 用户中心的表 `uc_git_account`：`error` 是上一次失败的原因，`retry_at` 是下一次重试的时间。整家企业都没有的，看上面「平台提供的 Gitea」配了没有 |
+| 新用户一直没有 Git 账号 | 用户中心的表 `uc_git_account`：`error` 是上一次失败的原因，`retry_at` 是下一次重试的时间。整家企业都没有的，看运营中心里这家企业的「代码仓库」是不是停用了，再看下面「平台提供的 Gitea」配了没有 |
 | `ORG_TAKEN` | 平台 Gitea 上和企业编码同名的组织不是本服务建的，加数字后缀的也都被占用了。看那几个组织是谁的 |
 | `REPO_TOO_LARGE`、`COMMIT_TOO_LARGE` | 仓库的文件数、一次提交的大小超过了系统参数 `repo.max_files`、`repo.commit_max_bytes` |
 | 智能体拉代码要密码 | 先看这个人（或数字员工）有没有开通；用户自己给这台 Gitea 配了令牌时用他自己的那份 |
@@ -62,7 +62,8 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 3. KMS 里要有密钥 `coderepo.account-token`（见「运营中心、KMS 登记」）。
 4. `kubectl -n atlas-system rollout restart deploy/atlas-coderepo`。
 
-之后用户中心把已有的和新建的用户都送过来开通，不用手工补：
+之后用户中心把已有的用户都送过来开通，新增的用户当场送来，不用手工补。企业默认都能用代码仓库；
+不想给某家开账号，就在运营中心停用它的代码仓库：
 
 | 用户中心里 | Gitea 上 |
 |---|---|
@@ -70,6 +71,7 @@ uv run python -m atlas_coderepo serve      # http://localhost:8120
 | 新建人、数字员工 | 建账号「组织名-登录名」（随机密码，不能自己建仓库和组织），加入 `everyone`，分配令牌 `atlas-agent`（只能读写仓库） |
 | 停用 | 停用账号，它的令牌和 SSH 公钥一起失效 |
 | 重新启用 | 恢复账号，原来的令牌接着用 |
+| 企业停用了代码仓库（运营中心「企业 → 应用」） | 全企业的账号一起停用，恢复后账号也恢复 |
 
 - 平台 Gitea 不出现在管理页面的实例列表里，也不能在那里改。
 - 换管理员令牌：删掉 Secret `atlas-coderepo-gitea`，重跑 `gitea.sh`，再重启本服务。

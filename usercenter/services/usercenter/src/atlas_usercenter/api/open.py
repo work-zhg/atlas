@@ -238,11 +238,13 @@ class OpenTenantOut(TypedDict):
 
 @router.get("/tenants")
 async def tenants(app: CallingAppDep, session: SessionDep) -> list[OpenTenantOut]:
-    """开通了本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
+    """能用本应用的租户 —— 多租户应用据此知道要服务哪些租户（租户设计 §09）。
+
+    默认都能用，停用了本应用的不在里面。
     is_system 标出系统租户。
 
     ★ 不用带租户：后台任务、部署命令就是来问有哪些租户的，手上还没有。
-    ★ 只返回开通了**本应用**的；租户内的任何数据都不在这里。
+    ★ 只返回能用**本应用**的；租户内的任何数据都不在这里。
     """
     return [
         {

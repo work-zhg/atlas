@@ -273,8 +273,8 @@ async def user_apps(
     user_id: UUID, session: SessionDep, p: Principal = require("user:view")
 ) -> list[AppOut]:
     user = await get_person(session, user_id)
-    apps = await AppCatalog(session, p.actor).external()
-    usable = await AppEnablement.on(session).accessible(user, apps, include_disabled_apps=True)
+    apps = await AppCatalog(session, p.actor).external(active_only=True)
+    usable = await AppEnablement.on(session).accessible(user, apps)
     return [app_view(a) for a in apps if a.uuid in usable]
 
 

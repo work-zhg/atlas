@@ -424,6 +424,7 @@ class GrantService:
                 role_uuid=role_uuid,
                 subject_type=SubjectType.USER,
                 user_uuid=user.uuid,
+                tenant_uuid=user.tenant_uuid,
             )
         )
         record(
@@ -433,6 +434,7 @@ class GrantService:
             "role",
             role_uuid,
             role_name,
+            tenant_uuid=user.tenant_uuid,
             subjects=[user.name],
             **detail,
         )
@@ -444,6 +446,17 @@ class GrantService:
                     Grant.kind == GrantKind.ROLE,
                     Grant.role_uuid.in_(role_uuids),
                     Grant.user_uuid == user_uuid,
+                )
+            )
+        )
+
+    async def direct_holders(self, role_uuid: UUID, user_uuids: Sequence[UUID]) -> set[UUID]:
+        return set(
+            await self.session.scalars(
+                select(Grant.user_uuid).where(
+                    Grant.kind == GrantKind.ROLE,
+                    Grant.role_uuid == role_uuid,
+                    Grant.user_uuid.in_(user_uuids),
                 )
             )
         )

@@ -41,7 +41,7 @@ export function Roles({ app, admin }: { app: AppInfo; admin: boolean }) {
   const mark = (r: RoleInfo, on: boolean) =>
     modal.confirm({
       title: on ? `将「${r.name}」设为企业管理员角色？` : `取消「${r.name}」的企业管理员角色？`,
-      content: on ? "企业开通该应用时，将自动为企业管理员授予此角色，已开通的企业不受影响。" : "企业开通该应用时，不再为企业管理员授予此角色。",
+      content: on ? "可使用该应用的企业，首个管理员将自动获得此角色。" : "新开通的企业不再自动授予此角色，已授予的不受影响。",
       okText: "确定",
       onOk: () => act(() => uc.patch(`/apps/${app.id}`, { tenant_admin_role_id: on ? r.id : null }), "已保存", [["app", app.id], ["apps"]]),
     });

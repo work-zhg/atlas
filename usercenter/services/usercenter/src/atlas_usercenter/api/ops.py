@@ -67,7 +67,7 @@ class TenantCreate(BaseModel):
     admin: AdminIn
     max_users: int | None = None
     expires_at: datetime | None = None
-    apps: list[str] = []
+    blocked_apps: list[str] = []
 
 
 class TenantUpdate(BaseModel):
@@ -238,7 +238,9 @@ async def create_tenant(
     settings: SettingsDep,
     actor: OpsDep,
 ) -> TenantCreatedOut:
-    """建租户、根部门与首个租户超级管理员，开通应用。临时密码只在响应里出现。
+    """建租户、根部门与首个租户超级管理员。临时密码只在响应里出现。
+
+    应用默认都能用，只停掉 blocked_apps 里的；能用的应用设了企业管理员角色的，一起授给首个管理员。
 
     已经建过（同一个 uuid 重做）→ 200；首个管理员还没登录过就重发临时密码，登录过为 null。
     带了首个管理员的密码（自助注册）→ 用它，临时密码为 null；密码不合规 422。
@@ -257,7 +259,7 @@ async def create_tenant(
             ),
             max_users=body.max_users,
             expires_at=body.expires_at,
-            apps=tuple(body.apps),
+            blocked_apps=tuple(body.blocked_apps),
         )
     )
     if not opened.created:
@@ -353,13 +355,13 @@ class AppBriefOut(TypedDict):
 class TenantAppSwitchOut(TypedDict):
     app: AppBriefOut
     enabled: bool
-    enabled_at: str | None
 
 
 @router.get("/tenants/{tenant_id}/apps")
 async def tenant_apps(
     tenant_id: UUID, session: SessionDep, actor: OpsDep
 ) -> list[TenantAppSwitchOut]:
+    """这个租户的每个应用能不能用。没停过的都能用；只给系统租户的应用，别的租户看不到。"""
     return [
         {
             "app": {
@@ -369,10 +371,9 @@ async def tenant_apps(
                 "icon": a.icon,
                 "status": Status(a.status),
             },
-            "enabled": bool(ta and ta.status == Status.ACTIVE),
-            "enabled_at": iso(ta.enabled_at) if ta else None,
+            "enabled": enabled,
         }
-        for a, ta in await AppEnablement(session, actor).of_tenant(tenant_id)
+        for a, enabled in await AppEnablement(session, actor).of_tenant(tenant_id)
     ]
 
 
@@ -385,6 +386,7 @@ async def switch_app(
     settings: SettingsDep,
     actor: OpsDep,
 ) -> dict[str, bool]:
+    """停用、恢复一个租户的一个应用。"""
     await TenantProvisioning(session, actor, settings).switch_app(tenant_id, app_id, body.enabled)
     return {"ok": True}
 
@@ -400,10 +402,10 @@ class OpsAppOut(CatalogAppOut):
 @router.get("/apps")
 async def list_apps(session: CatalogDep, actor: OpsDep) -> list[OpsAppOut]:
     svc = AppCatalog(session, actor)
-    using = await AppEnablement.on(session).tenants_using()
     apps = await svc.list()
+    using = await AppEnablement.on(session).tenants_using(apps)
     counts = await svc.counts(a.uuid for a in apps)
-    return [{**app_view(a), **counts[a.uuid], "tenants": using.get(a.uuid, 0)} for a in apps]
+    return [{**app_view(a), **counts[a.uuid], "tenants": using[a.uuid]} for a in apps]
 
 
 class AppSecretOut(TypedDict):
@@ -413,7 +415,7 @@ class AppSecretOut(TypedDict):
 
 @router.post("/apps", status_code=201)
 async def create_app(body: AppCreate, session: CatalogDep, actor: OpsDep) -> AppSecretOut:
-    """接入应用。接入后哪个租户都还没开通，见 PUT /tenants/{id}/apps/{app_id}。"""
+    """接入应用。接入后每个租户都能用；哪家不能用，用 PUT /tenants/{id}/apps/{app_id} 停掉。"""
     app, secret = await AppCatalog(session, actor).create(
         body.name, body.description, body.icon, body.code, body.home_url, body.system_only
     )
@@ -423,19 +425,24 @@ async def create_app(body: AppCreate, session: CatalogDep, actor: OpsDep) -> App
 @router.get("/apps/{app_id}")
 async def get_app(app_id: UUID, session: CatalogDep, actor: OpsDep) -> OpsAppOut:
     svc = AppCatalog(session, actor)
-    using = await AppEnablement.on(session).tenants_using()
-    return {
-        **app_view(await svc.get(app_id)),
-        **await svc.counts_of(app_id),
-        "tenants": using.get(app_id, 0),
-    }
+    app = await svc.get(app_id)
+    using = await AppEnablement.on(session).tenants_using([app])
+    return {**app_view(app), **await svc.counts_of(app_id), "tenants": using[app_id]}
 
 
 @router.patch("/apps/{app_id}")
-async def update_app(app_id: UUID, body: AppUpdate, session: CatalogDep, actor: OpsDep) -> AppOut:
+async def update_app(
+    app_id: UUID, body: AppUpdate, session: CatalogDep, settings: SettingsDep, actor: OpsDep
+) -> AppOut:
+    """改应用的资料。换了企业管理员角色，就授给每家能用它的企业的首个管理员。"""
     data = body.model_dump(exclude_unset=True)
     version = data.pop("version", None)
-    return app_view(await AppCatalog(session, actor).update(app_id, data, version))
+    svc = AppCatalog(session, actor)
+    before = (await svc.get(app_id)).tenant_admin_role_uuid
+    app = await svc.update(app_id, data, version)
+    if app.tenant_admin_role_uuid != before:
+        await TenantProvisioning(session, actor, settings).grant_admins(app)
+    return app_view(app)
 
 
 @router.post("/apps/{app_id}/disable")

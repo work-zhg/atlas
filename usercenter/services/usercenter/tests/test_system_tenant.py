@@ -97,9 +97,15 @@ async def test_system_only_app_only_for_system_tenant() -> None:
     acme_id, acme_boss = await make_tenant(ops, "acme")
     r = await ops.put(f"/ops/v1/tenants/{acme_id}/apps/{app['id']}", {"enabled": True})
     assert (r.status_code, r.json()["code"]) == (409, "SYSTEM_ONLY_APP")
-    sys_id = await ops.tenant_id("platform")
-    r = await ops.put(f"/ops/v1/tenants/{sys_id}/apps/{app['id']}", {"enabled": True})
-    assert r.status_code == 200, r.text
+    listed = {t["code"]: t["tenants"] for t in (await ops.get("/ops/v1/apps")).json()}
+    assert listed["opscenter"] == 1
+    called = (
+        await sys_boss.http.get("/open/v1/tenants", headers={"X-Caller-App": "opscenter"})
+    ).json()
+    assert [t["code"] for t in called] == ["platform"]
+    assert "opscenter" not in {
+        a["app"]["code"] for a in (await ops.get(f"/ops/v1/tenants/{acme_id}/apps")).json()
+    }
 
     async def snapshot(boss: Client) -> dict:
         me = (await boss.get("/api/v1/auth/me")).json()
@@ -144,8 +150,10 @@ async def test_move_system_tenant_to_existing_company() -> None:
     ops = OpsClient()
     app = (await ops.put("/ops/v1/catalog/apps/opscenter", OPSCENTER)).json()
     old_id = await ops.tenant_id("platform")
-    r = await ops.put(f"/ops/v1/tenants/{old_id}/apps/{app['id']}", {"enabled": True})
+    assert "opscenter" in await _opened_apps(ops, old_id)
+    r = await ops.put(f"/ops/v1/tenants/{old_id}/apps/{app['id']}", {"enabled": False})
     assert r.status_code == 200, r.text
+    assert "opscenter" not in await _opened_apps(ops, old_id)
     acme_id, acme_boss = await make_tenant(ops, "acme")
 
     assert await _move_system("acme") == ("acme", "platform", ["opscenter"])

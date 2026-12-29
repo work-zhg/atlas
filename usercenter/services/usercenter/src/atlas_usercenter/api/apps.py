@@ -15,6 +15,7 @@ from ..dataperm.objects import DataObjects
 from ..db.models import App
 from ..directory.lookup import get_person
 from ..errors import Forbidden, NotFound
+from ..states import Status
 from .deps import Principal, PrincipalDep, SessionDep, require
 from .views import (
     AppOut,
@@ -61,13 +62,18 @@ class TenantAppOut(AppOut, AppCounts):
     enabled: bool
 
 
+async def _usable_apps(svc: AppCatalog, session: SessionDep, p: Principal) -> list[App]:
+    apps = [a for a in await svc.list() if a.status == Status.ACTIVE]
+    usable = await AppEnablement.on(session).usable(p.tenant, apps)
+    return [a for a in apps if a.uuid in usable]
+
+
 @router.get("/apps")
 async def list_apps(session: SessionDep, p: PrincipalDep) -> list[TenantAppOut]:
-    """本租户看得到的应用：内置的，和开通了的。"""
+    """本租户能用的应用：平台在用的、没有对本租户停用的都在。"""
     _can_view_meta(p)
     svc = AppCatalog(session, p.actor)
-    opened = await AppEnablement.on(session).enabled_apps()
-    apps = [a for a in await svc.list() if a.is_builtin or a.uuid in opened]
+    apps = await _usable_apps(svc, session, p)
     counts = await svc.counts(a.uuid for a in apps)
     return [_tenant_view(a, counts[a.uuid]) for a in apps]
 
@@ -76,8 +82,8 @@ async def list_apps(session: SessionDep, p: PrincipalDep) -> list[TenantAppOut]:
 async def get_app(app_id: UUID, session: SessionDep, p: PrincipalDep) -> TenantAppOut:
     _can_view_meta(p)
     svc = AppCatalog(session, p.actor)
-    app = await svc.get(app_id)
-    if not app.is_builtin and app.uuid not in await AppEnablement.on(session).enabled_apps():
+    app = next((a for a in await _usable_apps(svc, session, p) if a.uuid == app_id), None)
+    if app is None:
         raise NotFound("APP_NOT_FOUND", "应用不存在")
     return _tenant_view(app, await svc.counts_of(app.uuid))
 
@@ -179,8 +185,7 @@ async def all_roles(session: SessionDep, p: PrincipalDep) -> list[AppRolesOut]:
     """
     _can_view_meta(p)
     svc = AppCatalog(session, p.actor)
-    opened = await AppEnablement.on(session).enabled_apps()
-    apps = [a for a in await svc.list() if a.is_builtin or a.uuid in opened]
+    apps = await _usable_apps(svc, session, p)
     views = await _role_views(RoleService(session, p.actor), session, [a.uuid for a in apps])
     return [{"app": _public(a), "roles": views[a.uuid]} for a in apps if views[a.uuid]]
 
@@ -257,6 +262,8 @@ class AppDataTypeOut(DataTypeOut):
 
 @router.get("/data-types")
 async def all_data_types(session: SessionDep, p: PrincipalDep) -> list[AppDataTypeOut]:
-    """数据权限页：本租户开通了的应用的数据编码（编码、名称、所属应用）。所有登录用户可见。"""
+    """数据权限页：本租户能用的应用的数据编码（编码、名称、所属应用）。所有登录用户可见。"""
     svc = AppCatalog(session, p.actor)
-    return [{**data_type_view(d), "app": name} for d, name in await svc.tenant_data_types()]
+    apps = await _usable_apps(svc, session, p)
+    found = await svc.data_types_of(a.uuid for a in apps)
+    return [{**data_type_view(d), "app": name} for d, name in found]

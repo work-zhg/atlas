@@ -53,6 +53,8 @@ def record(
     target_type: str,
     target_uuid: UUID | None = None,
     target_name: str | None = None,
+    *,
+    tenant_uuid: UUID | None = None,
     **detail: Any,
 ) -> None:
     clean = {k: _jsonable(v) for k, v in detail.items() if v is not None}
@@ -62,6 +64,7 @@ def record(
         clean.setdefault(k, _jsonable(v))
     session.add(
         AuditEvent(
+            tenant_uuid=tenant_uuid,
             actor_type=actor.kind,
             actor_uuid=actor.uuid,
             action=action,

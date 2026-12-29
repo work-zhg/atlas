@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from ..db.session import get_sessionmaker
 from ..errors import CATALOG
-from ..gitaccounts import SYNC_EVERY_S, GitAccountJob, GitAccountSync
+from ..gitaccounts import SYNC_EVERY_S, GitAccountFollower, GitAccountJob, GitAccountSync
 from ..params import uc_config
 from ..settings import get_settings
 from . import apps, auth, open, ops, org, perm, users
@@ -38,10 +38,13 @@ def create_app(*, cors_origins: list[str] | None = None) -> FastAPI:
         jobs.register(GitAccountJob(sync), scope="instance", every=SYNC_EVERY_S, jitter=1.0)
         jobs.start()
         watch_jobs(jobs)
+        follower = GitAccountFollower(sync)
+        follower.start()
         try:
             async with drain.running():
                 yield
         finally:
+            await follower.stop()
             await jobs.stop()
             await live.stop()
 

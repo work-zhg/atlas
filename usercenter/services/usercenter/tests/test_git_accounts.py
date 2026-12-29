@@ -1,27 +1,31 @@
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
 
 import httpx
 import pytest
 from atlas_base import utcnow
-from atlas_usercenter.db.models import GitAccount, User
+from atlas_usercenter.db.models import App, GitAccount, User
 from atlas_usercenter.db.session import get_sessionmaker
-from atlas_usercenter.gitaccounts import GitAccountSync
+from atlas_usercenter.gitaccounts import GitAccountFollower, GitAccountSync
 from atlas_usercenter.gitaccounts.sync import BATCH, PER_CALL
+from atlas_usercenter.kernel.audit import Actor
 from atlas_usercenter.kernel.tenancy import platform_scope
+from atlas_usercenter.provisioning.service import TenantProvisioning
+from atlas_usercenter.provisioning.spec import AdminSpec
 from atlas_usercenter.settings import get_settings
-from sqlalchemy import select, update
+from sqlalchemy import insert, select, update
 from uc_testkit import (
     OpsClient,
     admin_client,
     make_app,
     make_dept,
+    make_tenant,
     make_user,
     root_id,
 )
@@ -70,6 +74,12 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeCodeRepo]:
     yield FakeCodeRepo()
 
 
+@pytest.fixture(autouse=True)
+async def _apps(_clean: None) -> None:
+    await make_app("代码仓库", "coderepo")
+    await make_app("Atlas", "atlas")
+
+
 def _sync(repo: FakeCodeRepo) -> GitAccountSync:
     return GitAccountSync(get_sessionmaker(), get_settings(), transport=repo)
 
@@ -101,7 +111,6 @@ async def test_everyone_gets_an_account_whatever_created_them(repo: FakeCodeRepo
     c = await admin_client()
     dept = await make_dept(c, await root_id(c), "研发中心")
     zhang, _ = await make_user(c, "zhang.ming", dept)
-    await make_app("Atlas", "atlas")
     r = await c.http.post(
         "/open/v1/digital-employees",
         json={"external_ref": "agent-1", "name": "制度助手", "owner_id": zhang},
@@ -210,24 +219,187 @@ async def test_a_large_backlog_goes_in_small_requests(repo: FakeCodeRepo) -> Non
     assert await _sync(repo).run_once() == 0
 
 
-async def test_companies_are_asked_for_separately_and_operators_are_skipped(
-    repo: FakeCodeRepo,
-) -> None:
+async def _open_system() -> None:
+    async with get_sessionmaker()() as session:
+        await TenantProvisioning(session, Actor.system(), get_settings()).open_system(
+            "platform", "平台运营", AdminSpec(account="ops", name="运营", email="o@p.com")
+        )
+        await session.commit()
+
+
+async def _switch(ops: OpsClient, tenant: str, enabled: bool) -> None:
+    app = next(a for a in (await ops.get("/ops/v1/apps")).json() if a["code"] == "coderepo")
+    r = await ops.put(f"/ops/v1/tenants/{tenant}/apps/{app['id']}", {"enabled": enabled})
+    assert r.status_code == 200, r.text
+
+
+async def test_every_company_that_can_use_the_code_repo_gets_accounts(repo: FakeCodeRepo) -> None:
     ops = OpsClient()
-    other = UUID("00000000-0000-7000-8000-0000000000b2")
-    r = await ops.post(
-        "/ops/v1/tenants",
-        {
-            "uuid": str(other),
-            "code": "lanhai",
-            "name": "蓝海集团",
-            "admin": {"account": "admin", "name": "蓝海管理员", "email": "a@lanhai.com"},
-        },
-    )
-    assert r.status_code in (200, 201), r.text
+    await _open_system()
+    await make_tenant(ops, "lanhai")
+    await make_tenant(ops, "acme", blocked=("coderepo",))
     await _sync(repo).run_once()
-    assert {c["tenant_code"]: len(c["subjects"]) for c in repo.calls}["lanhai"] == 1
-    assert len({c["tenant"] for c in repo.calls}) == 2
+    assert {c["tenant_code"]: len(c["subjects"]) for c in repo.calls} == {
+        "default": 1,
+        "platform": 1,
+        "lanhai": 1,
+    }
+    assert len({c["tenant"] for c in repo.calls}) == 3
+
+
+async def test_accounts_follow_the_companys_code_repo_switch(repo: FakeCodeRepo) -> None:
+    ops = OpsClient()
+    lanhai, boss = await make_tenant(ops, "lanhai")
+    await _sync(repo).run_once()
+    repo.told()
+
+    await _switch(ops, lanhai, False)
+    await _sync(repo).run_once()
+    assert repo.told() == [("boss", False)]
+    await make_user(boss, "li.gong", await root_id(boss))
+    assert await _sync(repo).run_once() == 0
+
+    await _switch(ops, lanhai, True)
+    await _sync(repo).run_once()
+    assert sorted(repo.told()) == [("boss", True), ("li.gong", True)]
+
+
+async def test_no_accounts_until_the_code_repo_is_registered(repo: FakeCodeRepo) -> None:
+    async with get_sessionmaker()() as session:
+        await session.execute(update(App).where(App.code == "coderepo").values(code="other"))
+        await session.commit()
+    assert await _sync(repo).run_once() == 0
+    assert repo.calls == []
+
+
+@pytest.fixture
+async def follower(repo: FakeCodeRepo) -> AsyncIterator[GitAccountFollower]:
+    sync = _sync(repo)
+    await sync.run_once()
+    repo.told()
+    follower = GitAccountFollower(sync)
+    follower.start()
+    yield follower
+    await follower.stop()
+
+
+async def _until(repo: FakeCodeRepo, accounts: int) -> list[tuple[str, bool]]:
+    async with asyncio.timeout(5):
+        while sum(len(c["subjects"]) for c in repo.calls) < accounts:
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    return repo.told()
+
+
+async def test_a_new_user_gets_an_account_right_away(
+    repo: FakeCodeRepo, follower: GitAccountFollower
+) -> None:
+    c = await admin_client()
+    zhang, _ = await make_user(c, "zhang.ming", await root_id(c))
+    assert await _until(repo, 1) == [("zhang.ming", True)]
+    assert (await _row("zhang.ming")).status == "active"
+
+    r = await c.post(f"/api/v1/users/{zhang}/disable", {"reason": "离职"})
+    assert r.status_code == 200, r.text
+    assert await _until(repo, 1) == [("zhang.ming", False)]
+    r = await c.post(f"/api/v1/users/{zhang}/enable")
+    assert r.status_code == 200, r.text
+    assert await _until(repo, 1) == [("zhang.ming", True)]
+    r = await c.patch(f"/api/v1/users/{zhang}", {"name": "张明"})
+    assert r.status_code == 200, r.text
+    await asyncio.sleep(0.05)
+    assert repo.calls == []
+
+
+async def test_a_new_company_gets_its_first_account_right_away(
+    repo: FakeCodeRepo, follower: GitAccountFollower
+) -> None:
+    await make_tenant(OpsClient(), "lanhai")
+    assert await _until(repo, 1) == [("boss", True)]
+
+
+async def test_a_new_user_does_not_wait_behind_the_backlog(
+    repo: FakeCodeRepo, follower: GitAccountFollower
+) -> None:
+    async with get_sessionmaker()() as session:
+        with platform_scope(session):
+            admin = (await session.scalars(select(User).where(User.account == "admin"))).one()
+            await session.execute(
+                insert(User),
+                [
+                    {
+                        "tenant_uuid": admin.tenant_uuid,
+                        "dept_uuid": admin.dept_uuid,
+                        "account": f"u{n}",
+                        "name": f"员工{n}",
+                        "status": "active",
+                    }
+                    for n in range(BATCH + 5)
+                ],
+            )
+            await session.commit()
+    c = await admin_client()
+    await make_user(c, "zhang.ming", await root_id(c))
+    assert await _until(repo, 1) == [("zhang.ming", True)]
+
+
+async def test_many_new_users_at_once_all_get_accounts(
+    repo: FakeCodeRepo, follower: GitAccountFollower
+) -> None:
+    async with get_sessionmaker()() as session:
+        with platform_scope(session):
+            admin = (await session.scalars(select(User).where(User.account == "admin"))).one()
+            session.add_all(
+                User(
+                    tenant_uuid=admin.tenant_uuid,
+                    dept_uuid=admin.dept_uuid,
+                    account=f"u{n}",
+                    name=f"员工{n}",
+                    status="active",
+                )
+                for n in range(BATCH + 5)
+            )
+            await session.commit()
+    assert len(await _until(repo, BATCH + 5)) == BATCH + 5
+
+
+async def test_a_user_that_was_not_saved_gets_nothing(
+    repo: FakeCodeRepo, follower: GitAccountFollower
+) -> None:
+    async with get_sessionmaker()() as session:
+        with platform_scope(session):
+            admin = (await session.scalars(select(User).where(User.account == "admin"))).one()
+            for account, keep in (("kept", True), ("dropped", False)):
+                savepoint = await session.begin_nested()
+                session.add(
+                    User(
+                        tenant_uuid=admin.tenant_uuid,
+                        dept_uuid=admin.dept_uuid,
+                        account=account,
+                        name=account,
+                        status="active",
+                    )
+                )
+                await session.flush()
+                await (savepoint.commit() if keep else savepoint.rollback())
+            await asyncio.sleep(0.05)
+            assert repo.calls == []
+            await session.commit()
+    assert await _until(repo, 1) == [("kept", True)]
+
+
+async def test_what_could_not_be_done_at_once_is_retried(
+    repo: FakeCodeRepo, follower: GitAccountFollower
+) -> None:
+    repo.failing.add("zhang.ming")
+    c = await admin_client()
+    await make_user(c, "zhang.ming", await root_id(c))
+    assert await _until(repo, 1) == [("zhang.ming", True)]
+    await _due_now()
+    repo.failing.clear()
+    await _sync(repo).run_once()
+    assert repo.told() == [("zhang.ming", True)]
+    assert (await _row("zhang.ming")).status == "active"
 
 
 async def test_waits_quietly_while_there_is_no_platform_git(repo: FakeCodeRepo) -> None:

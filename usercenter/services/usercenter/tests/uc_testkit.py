@@ -124,7 +124,7 @@ async def admin_client() -> Client:
 
 
 async def make_tenant(
-    ops: OpsClient, code: str, *, max_users: int | None = None, apps: list[str] | None = None
+    ops: OpsClient, code: str, *, max_users: int | None = None, blocked: tuple[str, ...] = ()
 ) -> tuple[str, Client]:
     r = await ops.post(
         "/ops/v1/tenants",
@@ -133,7 +133,7 @@ async def make_tenant(
             "code": code,
             "name": f"{code} 公司",
             "max_users": max_users,
-            "apps": apps or [],
+            "blocked_apps": blocked,
             "admin": {"account": "boss", "name": "老板", "email": f"boss@{code}.com"},
         },
     )
@@ -144,16 +144,16 @@ async def make_tenant(
 
 
 async def make_app(
-    name: str, code: str | None = None, *, tenants: tuple[str, ...] = ("default",), **extra: Any
+    name: str, code: str | None = None, *, blocked: tuple[str, ...] = (), **extra: Any
 ) -> dict[str, Any]:
     ops = OpsClient()
     try:
         r = await ops.post("/ops/v1/apps", {"name": name, "code": code, **extra})
         assert r.status_code == 201, r.text
         app_id = r.json()["app"]["id"]
-        for t in tenants:
+        for t in blocked:
             tid = await ops.tenant_id(t)
-            s = await ops.put(f"/ops/v1/tenants/{tid}/apps/{app_id}", {"enabled": True})
+            s = await ops.put(f"/ops/v1/tenants/{tid}/apps/{app_id}", {"enabled": False})
             assert s.status_code == 200, s.text
         return r.json()
     finally:

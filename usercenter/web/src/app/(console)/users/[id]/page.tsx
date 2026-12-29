@@ -257,8 +257,7 @@ export default function UserDetailPage() {
                     key={a.id}
                     icon={<AppIcon app={a} />}
                     title={a.name}
-                    sub={a.status === "disabled" ? "应用已停用" : a.description}
-                    muted={a.status === "disabled"}
+                    sub={a.description}
                   />
                 ))}
               </CardGrid>

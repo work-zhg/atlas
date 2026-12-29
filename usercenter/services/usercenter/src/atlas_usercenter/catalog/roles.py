@@ -219,7 +219,7 @@ class RoleService:
         await self.session.flush()
         return role
 
-    async def delete(self, role: Role, impact: Mapping[str, object]) -> None:
+    async def delete(self, role: Role, impact: Mapping[str, Any]) -> None:
         self.mutable(role)
         await self.session.delete(role)
         await self.session.flush()

@@ -110,7 +110,7 @@ async def test_open_api_is_scoped_to_the_header_tenant() -> None:
     ops = OpsClient()
     dflt = await admin_client()
     acme_id, acme = await make_tenant(ops, "acme")
-    app_id = (await make_app("AI TeamFlow", "teamflow", tenants=()))["app"]["id"]
+    app_id = (await make_app("AI TeamFlow", "teamflow", blocked=("acme", "default")))["app"]["id"]
     li, _ = await make_user(acme, "li.gong", await root_id(acme))
     h = {"X-Caller-App": "teamflow", "X-Tenant-Id": acme_id}
 
@@ -194,7 +194,7 @@ async def test_roles_are_shared_or_owned_by_a_tenant() -> None:
     ops = OpsClient()
     _acme_id, acme = await make_tenant(ops, "acme")
     _other_id, other = await make_tenant(ops, "other")
-    app_id = (await make_app("AI TeamFlow", "teamflow", tenants=("acme", "other")))["app"]["id"]
+    app_id = (await make_app("AI TeamFlow", "teamflow"))["app"]["id"]
 
     shared = await ops.post(f"/ops/v1/apps/{app_id}/roles", {"name": "成员", "code": "TF_MEMBER"})
     assert shared.status_code == 201, shared.text
@@ -225,7 +225,7 @@ async def test_roles_are_shared_or_owned_by_a_tenant() -> None:
 async def test_catalog_shows_numbers_not_tenant_content() -> None:
     ops = OpsClient()
     _tid, acme = await make_tenant(ops, "acme")
-    app_id = (await make_app("合同系统", "contract", tenants=("acme",)))["app"]["id"]
+    app_id = (await make_app("合同系统", "contract"))["app"]["id"]
     op = (
         await ops.post(
             f"/ops/v1/apps/{app_id}/operations",
@@ -315,7 +315,7 @@ async def test_delete_tenant_removes_all_its_data() -> None:
     ops = OpsClient()
     dflt = await admin_client()
     acme_id, acme = await make_tenant(ops, "acme")
-    app_id = (await make_app("AI TeamFlow", "teamflow", tenants=("acme", "default")))["app"]["id"]
+    app_id = (await make_app("AI TeamFlow", "teamflow"))["app"]["id"]
     await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": "Team", "name": "团队"})
     root = await root_id(acme)
     li, _ = await make_user(acme, "li.gong", root)
@@ -453,11 +453,11 @@ async def test_database_refuses_cross_tenant_references() -> None:
         await session.rollback()
 
 
-async def test_data_types_only_from_opened_apps() -> None:
+async def test_data_types_only_from_usable_apps() -> None:
     ops = OpsClient()
     dflt = await admin_client()
     _, acme = await make_tenant(ops, "acme")
-    app_id = (await make_app("AI TeamFlow", "teamflow", tenants=("acme",)))["app"]["id"]
+    app_id = (await make_app("AI TeamFlow", "teamflow", blocked=("default",)))["app"]["id"]
     await ops.post(f"/ops/v1/apps/{app_id}/data-types", {"code": "Team", "name": "团队"})
     team = {"code": "Team", "name": "团队", "app": "AI TeamFlow"}
     got = [
