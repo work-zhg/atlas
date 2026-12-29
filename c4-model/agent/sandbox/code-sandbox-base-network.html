@@ -129,7 +129,7 @@
       "name": "MitmTrust",
       "stereotype": "值对象",
       "source": "sandbox/base/network/policy.py",
-      "responsibility": "开了凭据注入，egress 就拦截全部 HTTPS，沙箱里的工具都要信任 MITM CA。bootstrap 导出的三个变量要原样传给 CLI；git 不认 SSL_CERT_FILE，要另给 GIT_SSL_CAINFO。",
+      "responsibility": "开了凭据注入，egress 会解开命令访问有绑定的网站的 HTTPS，沙箱里的工具都要信任 MITM CA。bootstrap 导出的三个变量要原样传给 CLI；git 不认 SSL_CERT_FILE，要另给 GIT_SSL_CAINFO。",
       "attributes": [
         [
           "+",
@@ -433,7 +433,7 @@
     },
     {
       "decision": "MITM CA 的信任收在一处",
-      "reason": "开了凭据注入后 egress 会拦截全部 HTTPS（P0-3 实测），CLI 及其子进程都要信任 CA；git 不认 SSL_CERT_FILE（Debian 的 libcurl 在编译期写死了 CA 路径），要另给 GIT_SSL_CAINFO。这些都写在 MitmTrust 里，新增一个工具只看一处。"
+      "reason": "开了凭据注入后，访问有绑定的网站时 egress 会解开 HTTPS，CLI 及其子进程都要信任 CA；git 不认 SSL_CERT_FILE（Debian 的 libcurl 在编译期写死了 CA 路径），要另给 GIT_SSL_CAINFO。这些都写在 MitmTrust 里，新增一个工具只看一处。"
     },
     {
       "decision": "写凭据前等 egress 监听；每次整份覆盖",
@@ -449,7 +449,7 @@
     },
     {
       "decision": "平台的沙箱一律打开凭据代理",
-      "reason": "凭据代理只能在建沙箱时打开（with_credentials 在 CreateSpec 里），运行期打不开；而人的沙箱长期共享，令牌常常是建好之后才加的，共享凭据里也多半有令牌。所以原生沙箱和会话 Pod 建时都开，每轮整份覆盖 Credential Vault，空的就清空。代价：所有 HTTPS 都被解开再加密，工具要信任 MITM CA；OpenSandbox 上游的 OSEP-0023 做完后只解开有绑定的网站。"
+      "reason": "凭据代理只能在建沙箱时打开（with_credentials 在 CreateSpec 里），运行期打不开；而人的沙箱长期共享，令牌常常是建好之后才加的，共享凭据里也多半有令牌。所以原生沙箱和会话 Pod 建时都开，每轮整份覆盖 Credential Vault，空的就清空。egress 镜像里的 commands_only.py 只让它解开命令访问有绑定的网站：浏览器的连接从不解开，网页拿不到令牌，握手特征也不变。代价：访问这些网站的工具要信任 MITM CA。"
     }
   ]
 }

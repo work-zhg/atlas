@@ -69,7 +69,7 @@ class CliCapabilityAssembly:
             tools.append(ChartTool().platform_tool(files=not segment.spec.cli.on_device))
         credentials = await self._credentials(segment)
         if credentials is not None:
-            sections.append(credentials.hint(egress=browser is None, masked=False))
+            sections.append(credentials.hint(masked=False))
         prompt = "\n\n".join(x for x in sections if x) or None
         return CliCapabilities(
             mcp_servers=servers,

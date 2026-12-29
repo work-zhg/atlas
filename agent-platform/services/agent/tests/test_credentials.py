@@ -449,12 +449,12 @@ def test_notice_lists_what_is_delivered_and_never_a_secret() -> None:
     author = _opened("env", "GIT_AUTHOR_NAME", ["env:GIT_AUTHOR_NAME"], None, value="周景行")
     npmrc = _opened("file", "~/.npmrc", ["file:~/.npmrc"], "//npm/:_authToken=npm_secret\n")
     notice = CredentialNotice.build([ssh, moved, token, pwd, dsn, author, npmrc], {corp, github})
-    text = notice.render(egress=True, masked=True)
+    text = notice.render(masked=True)
     assert text is not None
     assert "SSH 密钥「公司 Gitea」：连 git.corp:2222、github.com 时自动使用" in text
     assert "旧主机" not in text and "old.corp" not in text, "没写进 ~/.ssh 的（主机身份变了）不提"
-    assert "令牌「Gitea 令牌」：HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
-    assert "账号密码「私服」：HTTPS 访问 pypi.corp" in text
+    assert "令牌「Gitea 令牌」：用命令经 HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
+    assert "账号密码「私服」：用命令经 HTTPS 访问 pypi.corp" in text
     assert "环境变量 SENTRY_DSN、GIT_AUTHOR_NAME：" in text and "文件 ~/.npmrc：" in text
     assert "不要去翻找凭据" in text and REDACTED in text
     for secret in ("tok-secret-123", "p@ss-secret", "dsn-secret-value", "周景行", "npm_secret"):
@@ -462,7 +462,7 @@ def test_notice_lists_what_is_delivered_and_never_a_secret() -> None:
     assert all(line not in text for line in key.splitlines())
 
 
-def test_notice_in_a_browser_sandbox_says_tokens_do_not_work_here() -> None:
+def test_notice_says_the_browser_itself_gets_no_token() -> None:
     gh = _opened(
         "token",
         "GitHub",
@@ -470,12 +470,12 @@ def test_notice_in_a_browser_sandbox_says_tokens_do_not_work_here() -> None:
         "ghp_x",
         code_hosts={"github.com": "github", "api.github.com": "github"},
     )
-    text = CredentialNotice.build([gh], set()).render(egress=False, masked=False)
+    text = CredentialNotice.build([gh], set()).render(masked=False)
     assert text is not None
-    assert "「GitHub」在这个沙箱里不生效" in text and "github.com、api.github.com" in text
-    assert "出口自动带上" not in text
+    assert "访问 github.com、api.github.com 时平台在出口自动带上认证" in text
+    assert "浏览器打开网页时不带" in text
     assert REDACTED not in text and "回答里不要写出凭据原文" in text
-    assert CredentialNotice.build([], set()).render(egress=True, masked=True) is None
+    assert CredentialNotice.build([], set()).render(masked=True) is None
     untrusted = _opened("ssh", "x", ["ssh:old.corp:22"], _key())
     assert CredentialNotice.build([untrusted], set()).empty(), "一把能用的都没有：不写这一段"
 
@@ -553,11 +553,12 @@ async def test_cli_gets_the_notice_after_the_other_system_prompt_sections(
 
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
     assert text is not None and text.startswith("## 可查的知识\n\n这一轮沙箱里能用下面的凭据")
-    assert "令牌「Gitea 令牌」：HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
+    assert "令牌「Gitea 令牌」：用命令经 HTTPS 访问 git.corp 时平台在出口自动带上认证" in text
     assert REDACTED not in text, "CLI 的模型看到的是原始输出：不说打码"
     browser[0] = object()
     text = (await assembly.resolve(segment, None)).system_prompt_append  # type: ignore[arg-type]
-    assert text is not None and "## 浏览器" in text and "「Gitea 令牌」在这个沙箱里不生效" in text
+    assert text is not None and "## 浏览器" in text
+    assert "访问 git.corp 时平台在出口自动带上认证" in text
 
 
 class MemFiles:

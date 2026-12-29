@@ -84,28 +84,22 @@ class PodRequest:
     tree: UUID | None = None
 
     @property
-    def credential_proxy(self) -> bool:
-        return not self.browser
-
-    @property
     def layout(self) -> WorkspaceLayout:
         return WorkspaceLayout.of(
             self.user_uuid, self.thread_uuid, self.workspace_dir, space=self.space
         )
 
 
-def _git_env(trust: MitmTrust | None) -> dict[str, str]:
-    env = {
+def _git_env(trust: MitmTrust) -> dict[str, str]:
+    return {
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_COUNT": "2",
         "GIT_CONFIG_KEY_0": "init.defaultBranch",
         "GIT_CONFIG_VALUE_0": "master",
         "GIT_CONFIG_KEY_1": "pull.rebase",
         "GIT_CONFIG_VALUE_1": "true",
+        **trust.env(),
     }
-    if trust is not None:
-        env |= trust.env()
-    return env
 
 
 class CliPodKind:
@@ -126,21 +120,18 @@ class CliPodKind:
             raise CliImageMissing()
 
     def share(self, req: PodRequest) -> Sharing:
-        key = "browser" if req.browser else "cred-proxy"
+        key = "cred-proxy|browser" if req.browser else "cred-proxy"
         if req.tree is not None:
             key += f"|tree:{req.tree}"
         return Sharing(key, self._settings.cli_sessions_per_pod)
 
     def build(self, req: PodRequest, biz: BizRef) -> CreateSpec:
         s = self._settings
-        network = NetworkPolicy.allow_all()
-        if req.credential_proxy:
-            network = network.with_credentials()
         return CreateSpec(
             template=CLI_TEMPLATE,
             image=req.cli.image,
             entrypoint=("tail", "-f", "/dev/null"),
-            network=network,
+            network=NetworkPolicy.allow_all().with_credentials(),
             resources=Resources(
                 s.cli_cpu_request,
                 s.cli_cpu_limit,
@@ -167,7 +158,7 @@ class CliPodKind:
         return (data, Volume("space", pvc, layout.space, SPACE_MOUNT))
 
     async def attach(self, ref: SandboxRef, req: PodRequest, *, created: bool) -> None:
-        if req.credentials is None or not req.credential_proxy:
+        if req.credentials is None:
             return
         try:
             await self._egress.bind(ref.sandbox_uuid, list(req.credentials.egress))
@@ -260,10 +251,9 @@ class BridgeLauncher:
         if model is not None:
             agent_env |= adapter.model_env(model)
             allow.append(adapter.model_key_env)
-        trust = MitmTrust() if req.credential_proxy else None
+        trust = MitmTrust()
         agent_env.update(_git_env(trust))
-        if trust is not None:
-            allow.extend(trust.inherited)
+        allow.extend(trust.inherited)
         if req.credentials is not None:
             allow.extend(req.credentials.env.names())
         agent_env.update(req.agent_env)

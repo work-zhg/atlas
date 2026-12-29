@@ -244,6 +244,8 @@ OTEL_COLLECTOR_CONFIG=collector-langfuse.yaml docker compose --profile langfuse 
 # 镜像：每个服务一个，全部页面合成一个（deploy/images.yaml）；没变的不重新构建
 uv run --script scripts/images.py build
 docker build -f docker/bridge/Dockerfile -t atlas-cli-bridge:0.4.0 .
+deploy/local/egress-rules.sh && docker build -t atlas-egress:release-1.1.1 docker/egress
+docker build --target proxy -t atlas-egress-cli:release-1.1.1 docker/egress
 
 deploy/local/opensandbox.sh     # OpenSandbox：CSI 驱动、控制器、lifecycle server
 deploy/local/apply.sh           # 全部服务和页面：只更新变了的，没起来的自动退回；库的迁移也在里面

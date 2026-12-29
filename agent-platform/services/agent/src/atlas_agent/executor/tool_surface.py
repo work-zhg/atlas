@@ -111,11 +111,10 @@ class ToolSurface:
                     "勾选了 Shell（bash）但服务端未开启沙箱（SANDBOX_ENABLED=false）"
                 )
             settings = self._settings
-            if self._credentials is not None and segment.spec.sandbox.profile != "bench":
-                secrets = await self._credentials.for_turn(segment.thread)
             proxy = credential_proxy(segment.spec.sandbox)
-            if secrets is not None:
-                hint = secrets.hint(egress=proxy, masked=True)
+            if self._credentials is not None and proxy:
+                secrets = await self._credentials.for_turn(segment.thread)
+                hint = secrets.hint(masked=True)
             shell = ShellSandbox(
                 native=sandbox.native,
                 exec=sandbox.exec,

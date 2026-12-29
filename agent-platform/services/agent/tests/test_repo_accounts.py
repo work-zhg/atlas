@@ -492,9 +492,8 @@ async def test_each_kind_of_agent_uses_its_own_git_token(
     [binding] = [b for b in turn.egress if GIT_HOST in b.hosts]
     assert binding.binding_json()["match"] == {"hosts": [GIT_HOST], "paths": ["/xinghe/*"]}
     assert "demo_token_of_li" not in repr(turn)
-    hint = turn.hint(egress=True, masked=True) or ""
+    hint = turn.hint(masked=True) or ""
     assert f"https://{GIT_HOST}/xinghe/" in hint and "demo_token_of_li" not in hint
-    assert turn.hint(egress=False, masked=True) is None
 
     assert _git_auth(await _turn(digital)) == [
         ((GIT_HOST,), ("/xinghe/*",), f"xinghe-{bot[-4:]}:demo_token_of_bot")

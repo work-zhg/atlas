@@ -68,8 +68,8 @@ class TurnCredentials:
     def redactor(self) -> Callable[[str], str] | None:
         return self.mask.redactor()
 
-    def hint(self, *, egress: bool, masked: bool) -> str | None:
-        return self.notice.render(egress=egress, masked=masked)
+    def hint(self, *, masked: bool) -> str | None:
+        return self.notice.render(masked=masked)
 
 
 class UsageLog:

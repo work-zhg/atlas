@@ -47,7 +47,8 @@ configToml: |
   type = "sqlite"
   path = "/var/lib/opensandbox/opensandbox.db"
 
-  # Credential Vault（git 档案）要透明 MITM：dns+nft，且请求里带 networkPolicy（设计 §12、§15）
+  # Credential Vault（git 档案）要透明 MITM：dns+nft，且请求里带 networkPolicy（设计 §12、§15）。
+  # 镜像是上游 egress 加 commands_only.py（docker/egress 的 proxy 一层）：CLI 要访问集群里的模型网关，没有 deny.always
   [egress]
-  image = "sandbox-registry.cn-zhangjiakou.cr.aliyuncs.com/opensandbox/egress:release-1.1.1"
+  image = "atlas-egress-cli:release-1.1.1"
   mode = "dns+nft"

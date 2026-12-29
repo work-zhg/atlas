@@ -116,9 +116,8 @@ class ImagePolicy:
             raise ImageDenied(f"沙箱镜像 {image!r} 不在{scope}允许范围内")
 
 
-def credential_proxy(req: NativeRequest | SandboxSpec) -> bool:
-    spec = req.spec if isinstance(req, NativeRequest) else req
-    return spec.profile != "bench" and not spec.browser
+def credential_proxy(spec: SandboxSpec) -> bool:
+    return spec.profile != "bench"
 
 
 class NativeSandboxKind:
@@ -135,7 +134,7 @@ class NativeSandboxKind:
     def share(self, req: NativeRequest) -> Sharing | None:
         if req.spec.profile == "bench" or req.ws.exclusive:
             return None
-        return Sharing("browser") if req.browser else Sharing("cred-proxy")
+        return Sharing("cred-proxy|browser" if req.browser else "cred-proxy")
 
     def build(self, req: NativeRequest, biz: BizRef) -> CreateSpec:
         s = self._settings
@@ -151,11 +150,10 @@ class NativeSandboxKind:
         network = NetworkPolicy.allow_all()
         if req.spec.profile != "bench":
             env["HOME"] = "/home/agent"
-            if credential_proxy(req):
-                network = network.with_credentials()
-                trust = network.trust()
-                assert trust is not None
-                env |= trust.env()
+            network = network.with_credentials()
+            trust = network.trust()
+            assert trust is not None
+            env |= trust.env()
         elif proxy := s.sandbox_bench_proxy.get_secret_value():
             for name in ("http_proxy", "https_proxy"):
                 env[name] = env[name.upper()] = proxy

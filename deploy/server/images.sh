@@ -19,7 +19,8 @@ spec() {
     bridge)    echo "atlas-cli-bridge:0.4.0-amd64|atlas-cli-bridge:0.4.0|docker/bridge/Dockerfile|." ;;
     sandbox)   echo "atlas-sandbox:dev-amd64|atlas-sandbox:dev|docker/sandbox/Dockerfile|docker/sandbox" ;;
     csi)       echo "atlas-csi-s3:0.43.7-amd64|atlas-csi-s3:0.43.7|docker/csi-s3/Dockerfile|docker/csi-s3" ;;
-    egress)    echo "atlas-egress:release-1.1.1-amd64|atlas-egress:release-1.1.1|docker/egress/Dockerfile|docker/egress" ;;
+    egress)    echo "atlas-egress:release-1.1.1-amd64|atlas-egress:release-1.1.1|docker/egress/Dockerfile|docker/egress|baseline" ;;
+    egress-cli) echo "atlas-egress-cli:release-1.1.1-amd64|atlas-egress-cli:release-1.1.1|docker/egress/Dockerfile|docker/egress|proxy" ;;
     sandbox-browser) echo "atlas-sandbox-browser:dev-amd64|atlas-sandbox-browser:dev|docker/browser/Dockerfile.sandbox|." ;;
     cli-browser) echo "atlas-cli-browser:0.4.0-amd64|atlas-cli-browser:0.4.0|docker/browser/Dockerfile.cli|." ;;
     seatunnel) echo "atlas-seatunnel:2.3.13-amd64|atlas-seatunnel:2.3.13|docker/seatunnel/Dockerfile|docker/seatunnel" ;;
@@ -55,7 +56,8 @@ THIRD_DIGEST=(
   "$(sed -n 's/^ *image: \(cgr.dev\/chainguard\/minio-client@sha256:[0-9a-f]*\)$/\1/p' deploy/server/10-infra.yaml | head -1)"
 )
 
-FIXED=(atlas-cli-bridge:0.4.0 atlas-sandbox:dev atlas-csi-s3:0.43.7 atlas-egress:release-1.1.1)
+FIXED=(atlas-cli-bridge:0.4.0 atlas-sandbox:dev atlas-csi-s3:0.43.7 atlas-egress:release-1.1.1
+       atlas-egress-cli:release-1.1.1)
 [ "$ATLAS_DATAPLATFORM" != on ] || FIXED+=(atlas-seatunnel:2.3.13)
 
 if [ "${1:-}" = "check" ]; then
@@ -114,7 +116,7 @@ fi
 
 NAMES=("$@")
 if [ ${#NAMES[@]} -eq 0 ]; then
-  NAMES=(bridge sandbox csi egress)
+  NAMES=(bridge sandbox csi egress egress-cli)
   [ "$ATLAS_DATAPLATFORM" != on ] || NAMES+=(seatunnel)
 fi
 for name in "${NAMES[@]}"; do
@@ -125,7 +127,7 @@ for name in "${NAMES[@]}"; do
 done
 
 for name in "${NAMES[@]}"; do
-  IFS='|' read -r local_tag remote_tag dockerfile context <<<"$(spec "$name")"
+  IFS='|' read -r local_tag remote_tag dockerfile context stage <<<"$(spec "$name")"
   if [ -z "${SKIP_BUILD:-}" ]; then
     BASE_ARGS=()
     case "$name" in
@@ -134,7 +136,7 @@ for name in "${NAMES[@]}"; do
     esac
     echo "── 构建 $local_tag"
     docker build --platform linux/amd64 -f "$dockerfile" -t "$local_tag" ${PROXY_ARGS[@]+"${PROXY_ARGS[@]}"} \
-      ${BASE_ARGS[@]+"${BASE_ARGS[@]}"} "$context"
+      ${BASE_ARGS[@]+"${BASE_ARGS[@]}"} ${stage:+--target "$stage"} "$context"
   fi
   echo "── 导入 $remote_tag → $TARGET"
   docker save "$local_tag" | on_server "ctr -n k8s.io images import --platform linux/amd64 -"

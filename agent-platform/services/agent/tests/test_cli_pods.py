@@ -132,12 +132,11 @@ def test_pod_spec_has_nothing_session_specific() -> None:
     assert body["credentialProxy"] == {"enabled": True}
 
 
-def test_the_proxy_is_on_unless_the_pod_has_a_browser() -> None:
+def test_the_proxy_is_on_with_or_without_a_browser() -> None:
     body = _body(_req(credentials=_granted()))
     assert body["credentialProxy"] == {"enabled": True}
     assert "gitee-secret" not in str(body) and "TeamFlow" not in str(body)
-    browser = _body(_req(browser=True))
-    assert "credentialProxy" not in browser, "浏览器的 TLS 指纹会变：带浏览器的不开"
+    assert _body(_req(browser=True))["credentialProxy"] == {"enabled": True}
 
 
 def test_bridge_env_is_what_the_bridge_expects() -> None:
@@ -196,8 +195,8 @@ def test_cli_trusts_the_mitm_ca_and_sees_the_credential_variables() -> None:
     ):
         assert name in allow
     assert "gitee-secret" not in str(env) and "TeamFlow" not in str(env)
-    _, plain = _bridge(_req(browser=True))
-    assert "GIT_SSL_CAINFO" not in plain and plain["GIT_TERMINAL_PROMPT"] == "0"
+    _, browser = _bridge(_req(browser=True))
+    assert browser["GIT_SSL_CAINFO"] == env["GIT_SSL_CAINFO"]
 
 
 def test_the_script_writes_the_token_file_and_hides_the_token(

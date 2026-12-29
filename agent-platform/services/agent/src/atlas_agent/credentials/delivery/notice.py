@@ -22,10 +22,6 @@ def _ssh_target(e: SshEndpoint) -> str:
     return e.host if e.port == 22 else f"{e.host}:{e.port}"
 
 
-def _quoted(items: Sequence[_Item]) -> str:
-    return "、".join(f"「{i.name}」" for i in items)
-
-
 @dataclass(frozen=True)
 class CredentialNotice:
     items: tuple[_Item, ...] = ()
@@ -59,8 +55,8 @@ class CredentialNotice:
     def empty(self) -> bool:
         return not self.items and not self.git
 
-    def render(self, *, egress: bool, masked: bool) -> str | None:
-        if not self.items and not (self.git and egress):
+    def render(self, *, masked: bool) -> str | None:
+        if self.empty():
             return None
 
         def of(*kinds: CredentialKind) -> list[_Item]:
@@ -73,29 +69,19 @@ class CredentialNotice:
                 f"- SSH 密钥「{i.name}」：连 {hosts} 时自动使用，私钥和主机公钥平台都配好了，"
                 "直接 git clone / git push / ssh 即可"
             )
-        http = of(CredentialKind.TOKEN, CredentialKind.PASSWORD)
-        if http and egress:
-            for i in http:
-                hosts = "、".join(i.targets)
-                lines.append(
-                    f"- {'令牌' if i.kind == CredentialKind.TOKEN else '账号密码'}「{i.name}」："
-                    f"HTTPS 访问 {hosts} 时平台在出口自动带上认证（git、curl、调接口都一样）。"
-                    "沙箱里没有它的原文，"
-                    "也不需要配 credential helper、~/.git-credentials 或环境变量"
-                )
-        elif http:
-            hosts = "、".join(dict.fromkeys(h for i in http for h in i.targets))
+        for i in of(CredentialKind.TOKEN, CredentialKind.PASSWORD):
+            hosts = "、".join(i.targets)
             lines.append(
-                f"- 令牌 / 账号密码{_quoted(http)}在这个沙箱里不生效"
-                "（它带浏览器，平台不在出口代带认证）："
-                f"访问 {hosts} 时不会自动带上；需要写权限时改用 SSH，或请用户换不带浏览器的智能体"
+                f"- {'令牌' if i.kind == CredentialKind.TOKEN else '账号密码'}「{i.name}」："
+                f"用命令经 HTTPS 访问 {hosts} 时平台在出口自动带上认证（git、curl、调接口都一样；"
+                "浏览器打开网页时不带）。沙箱里没有它的原文，"
+                "也不需要配 credential helper、~/.git-credentials 或环境变量"
             )
-        if egress:
-            for url in self.git:
-                lines.append(
-                    f"- 平台的 Git 仓库 {url}：用 HTTPS 地址直接 git clone / git pull / git push，"
-                    "平台在出口自动带上本次身份的 Git 账号；调它的其他接口时不带"
-                )
+        for url in self.git:
+            lines.append(
+                f"- 平台的 Git 仓库 {url}：用 HTTPS 地址直接 git clone / git pull / git push，"
+                "平台在出口自动带上本次身份的 Git 账号；调它的其他接口时不带"
+            )
         envs = of(CredentialKind.ENV)
         if envs:
             names = "、".join(t for i in envs for t in i.targets)
