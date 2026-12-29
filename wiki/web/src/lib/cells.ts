@@ -13,6 +13,12 @@ export function columnName(index: number): string {
   return (rest >= 0 ? columnName(rest) : "") + String.fromCharCode(A + (index % LETTERS));
 }
 
+export function cellAt(name: string): { r: number; c: number } {
+  const [, letters = "A", row = "1"] = /^([A-Z]+)(\d+)$/.exec(name) ?? [];
+  const column = [...letters].reduce((sum, letter) => sum * LETTERS + letter.charCodeAt(0) - A + 1, 0);
+  return { r: Number(row) - 1, c: column - 1 };
+}
+
 export function rangeOf(from: { r: number; c: number }, to: { r: number; c: number }): Range {
   return { r1: Math.min(from.r, to.r), r2: Math.max(from.r, to.r), c1: Math.min(from.c, to.c), c2: Math.max(from.c, to.c) };
 }

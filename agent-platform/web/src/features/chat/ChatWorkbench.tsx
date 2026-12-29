@@ -111,7 +111,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
             )}
           </>
         }
-        headerExtra={
+        headerExtra={(sources) => (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             {device && <DeviceChip device={device} />}
             <ContextMeter threadId={threadId} live={live.usage} running={live.running} minPercent={60} />
@@ -131,6 +131,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
             <Button size="small" type="text" icon={<Icon name="folder" size={15} />} onClick={() => setFilesOpen(true)}>
               文件{fileCount > 0 && <span style={{ color: "var(--fg-3)" }}> {fileCount}</span>}
             </Button>
+            {sources}
             <Dropdown
               trigger={["click"]}
               placement="bottomRight"
@@ -149,7 +150,7 @@ export function ChatWorkbench({ threadId }: { threadId: string }) {
               <Button size="small" type="text" icon={<Icon name="more" size={16} />} aria-label="更多" />
             </Dropdown>
           </span>
-        }
+        )}
       />
 
       {device ? (

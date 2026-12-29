@@ -6,6 +6,7 @@ import { Alert, Spin } from "antd";
 import type { PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 
+import { placeOf, showCited } from "@/lib/cite";
 import { usePdf } from "@/lib/hooks";
 import type { Preview } from "@/lib/types";
 import { vendorUrl } from "@/lib/vendor";
@@ -53,12 +54,21 @@ async function open(blob: Blob): Promise<Opened> {
   return { pdfjs, doc, ratio: width / height };
 }
 
-export function PdfView({ project, preview }: { project: string; preview: Preview }) {
+async function pageWith(doc: PDFDocumentProxy, quote: string): Promise<number | null> {
+  for (let number = 1; number <= doc.numPages; number++) {
+    const { items } = await (await doc.getPage(number)).getTextContent();
+    if (placeOf(items.map((item) => ("str" in item ? item.str : "")), quote)) return number;
+  }
+  return null;
+}
+
+export function PdfView({ project, preview, cited }: { project: string; preview: Preview; cited?: string }) {
   const file = usePdf(project, preview);
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [broken, setBroken] = useState<ApiError | null>(null);
+  const [citedOn, setCitedOn] = useState<number | null>(null);
   const blob = file.data;
 
   useEffect(() => {
@@ -89,6 +99,18 @@ export function PdfView({ project, preview }: { project: string; preview: Previe
     };
   }, [blob]);
 
+  useEffect(() => {
+    if (!opened || !cited) return;
+    let gone = false;
+    pageWith(opened.doc, cited).then(
+      (number) => !gone && setCitedOn(number),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [opened, cited]);
+
   return (
     <div className={styles.desk}>
       <div ref={box} className={styles.pages}>
@@ -99,14 +121,14 @@ export function PdfView({ project, preview }: { project: string; preview: Previe
         ) : !opened || !width ? (
           <Spin style={{ display: "block", margin: "120px auto" }} />
         ) : (
-          Array.from({ length: opened.doc.numPages }, (_, i) => <Page key={i} opened={opened} number={i + 1} width={width} />)
+          Array.from({ length: opened.doc.numPages }, (_, i) => <Page key={i} opened={opened} number={i + 1} width={width} cited={citedOn === i + 1 ? cited : undefined} />)
         )}
       </div>
     </div>
   );
 }
 
-function Page({ opened, number, width }: { opened: Opened; number: number; width: number }) {
+function Page({ opened, number, width, cited }: { opened: Opened; number: number; width: number; cited?: string }) {
   const { pdfjs, doc } = opened;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -122,6 +144,10 @@ function Page({ opened, number, width }: { opened: Opened; number: number; width
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (cited) box.current?.scrollIntoView({ block: "start" });
+  }, [cited]);
 
   useEffect(() => {
     if (!near) return;
@@ -144,6 +170,7 @@ function Page({ opened, number, width }: { opened: Opened; number: number; width
       text.current.replaceChildren();
       layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text.current, viewport });
       await layer.render();
+      if (!gone && cited && text.current) showCited(text.current, cited);
     };
     draw().catch(() => undefined);
     return () => {
@@ -151,7 +178,7 @@ function Page({ opened, number, width }: { opened: Opened; number: number; width
       drawing?.cancel();
       layer?.cancel();
     };
-  }, [near, pdfjs, doc, number, width]);
+  }, [near, pdfjs, doc, number, width, cited]);
 
   return (
     <div>

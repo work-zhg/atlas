@@ -1,11 +1,10 @@
 "use client";
 
-import { CardGrid, CountFilter, date, EmptyState, ErrorBox, Icon, ItemCard, ListToolbar, LoadMore, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
+import { CardGrid, CountFilter, date, EmptyState, ErrorBox, FileIcon, Highlight, Icon, ItemCard, ListToolbar, LoadMore, PageHead, SearchInput, useDebounced, usePaging } from "@atlas/ui";
 import { Button, Pagination, Spin, Tag } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 
-import { FileIcon, Highlight } from "@/components/bits";
 import { CreateDrawer } from "@/components/CreateDrawer";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { PROJECTS_PER_PAGE, type Scope, useCounts, useMe, useProjects, useSearch } from "@/lib/hooks";

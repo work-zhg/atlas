@@ -40,6 +40,14 @@ a {
   text-decoration: none;
 }
 
+.hiddenCanvasElement {
+  display: none;
+}
+
+::highlight(wiki-cited) {
+  background: rgb(250 204 21 / 0.4);
+}
+
 mark {
   background: #fde68a;
   color: inherit;

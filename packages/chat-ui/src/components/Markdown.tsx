@@ -11,6 +11,7 @@ import remarkMath from "remark-math";
 
 import "katex/dist/katex.min.css";
 
+import { usePageLink } from "../references/chat";
 import styles from "./markdown.module.css";
 
 const schema = {
@@ -34,11 +35,7 @@ export function Markdown({ children, className }: { children: string; className?
         remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
         rehypePlugins={[[rehypeSanitize, schema], [rehypeKatex, { strict: "ignore" }], rehypeHighlight]}
         components={{
-          a: ({ href, children: inner }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {inner}
-            </a>
-          ),
+          a: PageLink,
           pre: CodeBlock,
         }}
       >
@@ -46,6 +43,10 @@ export function Markdown({ children, className }: { children: string; className?
       </ReactMarkdown>
     </div>
   );
+}
+
+function PageLink({ href, children }: { href?: string; children?: ReactNode }) {
+  return <a {...usePageLink()(href)}>{children}</a>;
 }
 
 function languageOf(children: ReactNode): string {

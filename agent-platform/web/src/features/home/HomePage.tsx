@@ -3,7 +3,7 @@
 import { ErrorBox, errorText } from "@atlas/ui";
 import { App as AntdApp, Button, Result, Skeleton } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useAgent, useAgents, useDefaultAgent } from "@/api/agents";
 import { SETTINGS_MANAGE } from "@/api/tenant-settings";
@@ -16,8 +16,11 @@ import { Composer, type ComposerFill } from "@atlas/chat-ui/src/chat/Composer";
 import { ModelPicker } from "@atlas/chat-ui/src/chat/ModelPicker";
 import { ModePicker } from "@atlas/chat-ui/src/chat/ModePicker";
 import { newIdempotencyKey } from "@atlas/chat-ui/src/lib/id";
+import { ChatContext } from "@atlas/chat-ui/src/references/chat";
 import { sourcesFor } from "@atlas/chat-ui/src/references/source";
-import { readChatDraft, type ChatRef } from "@atlas/web-core";
+import { SourceButton } from "@atlas/chat-ui/src/references/SourceButton";
+import { useBroughtDraft, useReferences, useRefsFromPages } from "@atlas/chat-ui/src/references/useReferences";
+import { chatBegan, type ChatRef, NEW_CHAT } from "@atlas/web-core";
 
 import { SetupGuide } from "@/features/settings/SetupGuide";
 import { DirHint, DirPicker } from "@/features/workspace/DirPicker";
@@ -47,12 +50,14 @@ export function HomePage() {
   const [fill, setFill] = useState<ComposerFill>();
   const [devicePick, setDevicePick] = useState<DevicePick>({});
 
-  useEffect(() => {
-    const brought = readChatDraft(window.location.hash);
-    if (!brought) return;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    setFill({ ...brought, seq: Date.now() });
-  }, []);
+  const draftKey = me ? `home:${me.id}` : undefined;
+  const [chat] = useState(() => NEW_CHAT + newIdempotencyKey());
+  const references = useReferences(draftKey);
+  useRefsFromPages(chat, references.add);
+  useBroughtDraft(({ refs, text }) => {
+    references.replace(refs);
+    setFill({ text, seq: Date.now() });
+  });
 
   const dir = params.get("dir") ?? "";
   const pickDir = (next: string) => {
@@ -88,6 +93,7 @@ export function HomePage() {
 
   const skills = spec?.skills;
   const sources = useMemo(() => sourcesFor((skills ?? []).map((s) => s.slug)), [skills]);
+  const actsAs = agent?.auth_subject === "agent" ? (agent.digital_employee_uid ?? undefined) : undefined;
 
   const send = async (text: string, files: File[], refs: ChatRef[]) => {
     if (!agentId) return;
@@ -111,6 +117,7 @@ export function HomePage() {
         approvalMode: mode ?? undefined,
         model: sendModel ?? undefined,
       });
+      chatBegan(chat, thread.id);
       router.push(`/chat/${thread.id}`);
     } catch (e) {
       message.error(errorText(e));
@@ -157,7 +164,15 @@ export function HomePage() {
   }
 
   return (
+    <ChatContext.Provider value={chat}>
     <div className={styles.hero}>
+      {sources.length > 0 && (
+        <div className={styles.corner}>
+          {sources.map((source) => (
+            <SourceButton key={source.system} source={source} references={references} actsAs={actsAs} />
+          ))}
+        </div>
+      )}
       <h1 className={styles.title}>
         {greeting()}，{me?.name ?? ""}
       </h1>
@@ -171,9 +186,9 @@ export function HomePage() {
           placeholder={dir && !deviceCli ? "想让智能体用这个目录里的文件做什么？" : "有什么可以帮你？"}
           fill={fill}
           sources={sources}
-          actsAs={agent?.auth_subject === "agent" ? (agent.digital_employee_uid ?? undefined) : undefined}
+          references={references}
           onSend={send}
-          draftKey={me ? `home:${me.id}` : undefined}
+          draftKey={draftKey}
           toolbar={
             <>
               <AgentPicker
@@ -244,5 +259,6 @@ export function HomePage() {
         </div>
       )}
     </div>
+    </ChatContext.Provider>
   );
 }

@@ -1,7 +1,8 @@
+import { baseOf, folderOf } from "@atlas/web-core";
+
 import type { WikiFile } from "./types";
 
-export const baseOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+export { baseOf, folderOf };
 
 export function extensionOf(path: string): string {
   const name = baseOf(path);
@@ -38,28 +39,6 @@ export function resolveLink(from: string, href: string): LinkTarget {
     else if (part && part !== ".") parts.push(part);
   }
   return { kind: "file", path: parts.join("/"), id: decoded(id) };
-}
-
-export interface Folder {
-  path: string;
-  name: string;
-  folders: Folder[];
-  files: WikiFile[];
-}
-
-export function folderTree(files: readonly WikiFile[]): Folder {
-  const root: Folder = { path: "", name: "", folders: [], files: [] };
-  const known = new Map([["", root]]);
-  const at = (path: string): Folder => {
-    const found = known.get(path);
-    if (found) return found;
-    const made: Folder = { path, name: baseOf(path), folders: [], files: [] };
-    known.set(path, made);
-    at(folderOf(path)).folders.push(made);
-    return made;
-  };
-  for (const file of files) at(folderOf(file.path)).files.push(file);
-  return root;
 }
 
 export function allFolders(files: readonly WikiFile[]): string[] {

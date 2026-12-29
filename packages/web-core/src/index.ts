@@ -1,5 +1,7 @@
 export { chatDraftUrl, MAX_QUOTE, MAX_REFS, readChatDraft, type ChatDraft, type ChatRef } from "./chat-draft";
+export { chatBegan, chatUrl, listenForRefs, NEW_CHAT, type RefResult, sendToChat, takeFromChat, withChat } from "./chat-link";
 export { ApiError, OFFLINE_TEXT, SYSTEM_BUSY_TEXT, toApiError } from "./errors";
+export { baseOf, type Folder, folderOf, folderTree } from "./file-tree";
 export {
   apiUrl,
   makeHttp,

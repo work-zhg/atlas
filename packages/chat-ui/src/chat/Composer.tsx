@@ -2,7 +2,6 @@
 
 import { Icon } from "@atlas/ui";
 import type { ChatRef } from "@atlas/web-core";
-import { Popover } from "antd";
 import {
   useEffect,
   useRef,
@@ -14,18 +13,15 @@ import {
 } from "react";
 
 import { readDraft, saveDraft } from "../lib/draft";
-import { AddMenu } from "../references/AddMenu";
 import { ReferenceChip } from "../references/ReferenceChip";
-import { ReferencePicker } from "../references/ReferencePicker";
 import refStyles from "../references/references.module.css";
 import { sourceOf, type ReferenceSource } from "../references/source";
-import { useReferences } from "../references/useReferences";
+import type { References } from "../references/useReferences";
 import styles from "./chat.module.css";
 
 export interface ComposerFill {
   seq: number;
   text?: string;
-  refs?: ChatRef[];
 }
 
 interface Props {
@@ -43,10 +39,11 @@ interface Props {
   fill?: ComposerFill;
   draftKey?: string;
   sources?: ReferenceSource[];
-  actsAs?: string;
+  references?: References;
 }
 
 const NO_SOURCES: ReferenceSource[] = [];
+const NO_REFS: ChatRef[] = [];
 
 export function Composer({
   disabled = false,
@@ -63,7 +60,7 @@ export function Composer({
   fill,
   draftKey,
   sources = NO_SOURCES,
-  actsAs,
+  references,
 }: Props) {
   const [value, setText] = useState("");
   const setValue = (text: string) => {
@@ -79,9 +76,7 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const filled = useRef(0);
-  const { refs, replace: replaceRefs, add: addRef, remove: removeRef } = useReferences(draftKey);
-  const [picking, setPicking] = useState<"menu" | ReferenceSource>();
-  const mark = useRef<number>(undefined);
+  const refs = references?.refs ?? NO_REFS;
 
   useEffect(() => {
     if (!fill || fill.seq === filled.current) return;
@@ -90,24 +85,9 @@ export function Composer({
       setText(fill.text);
       saveDraft(draftKey, fill.text);
     }
-    if (fill.refs) replaceRefs(fill.refs);
     ref.current?.focus();
-  }, [fill, draftKey, replaceRefs]);
+  }, [fill, draftKey]);
 
-  const openPicker = (at?: number) => {
-    mark.current = at;
-    setPicking(sources.length === 1 ? sources[0] : "menu");
-  };
-  const closePicker = () => {
-    setPicking(undefined);
-    ref.current?.focus();
-  };
-  const pick = (picked: ChatRef) => {
-    addRef(picked);
-    const at = mark.current;
-    if (at !== undefined && value[at] === "@") setValue(value.slice(0, at) + value.slice(at + 1));
-    closePicker();
-  };
   const unreadable = [...new Set(refs.map((r) => r.system))].filter((system) => !sources.some((s) => s.system === system));
 
   const [dragging, setDragging] = useState(false);
@@ -171,7 +151,7 @@ export function Composer({
     }
     setValue("");
     setFiles([]);
-    replaceRefs([]);
+    references?.replace([]);
     if (ref.current) ref.current.style.height = "auto";
   };
 
@@ -198,7 +178,7 @@ export function Composer({
       {(files.length > 0 || refs.length > 0) && (
         <div className={styles.attachList}>
           {refs.map((r) => (
-            <ReferenceChip key={`${r.system}|${r.item}|${r.quote ?? ""}`} value={r} onRemove={() => removeRef(r)} />
+            <ReferenceChip key={`${r.system}|${r.item}|${r.quote ?? ""}`} value={r} onRemove={() => references?.remove(r)} />
           ))}
           {files.map((f, i) => (
             <span key={`${f.name}-${i}`} className={styles.attachChip} title={f.name}>
@@ -234,63 +214,23 @@ export function Composer({
         onChange={(e) => {
           setValue(e.target.value);
           grow(e.target);
-          const at = e.target.selectionStart - 1;
-          const typed = (e.nativeEvent as InputEvent).data === "@";
-          if (sources.length && typed && !/[A-Za-z0-9]/.test(e.target.value[at - 1] ?? "")) openPicker(at);
         }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         aria-label="消息输入框"
       />
       <div className={styles.composerBar}>
-        {sources.length > 0 ? (
-          <Popover
-            open={picking !== undefined}
-            onOpenChange={(open) => {
-              mark.current = undefined;
-              setPicking(open ? "menu" : undefined);
-            }}
-            trigger="click"
-            placement="topLeft"
-            arrow={false}
-            destroyOnHidden
-            styles={{ body: { padding: 0 } }}
-            content={
-              typeof picking === "object" ? (
-                <ReferencePicker source={picking} actsAs={actsAs} onPick={pick} onClose={closePicker} />
-              ) : (
-                <AddMenu
-                  sources={sources}
-                  onSource={setPicking}
-                  onFile={
-                    acceptFiles
-                      ? () => {
-                          setPicking(undefined);
-                          fileRef.current?.click();
-                        }
-                      : undefined
-                  }
-                />
-              )
-            }
+        {acceptFiles && (
+          <button
+            type="button"
+            className={styles.iconBtn}
+            title="添加文件（也可以粘贴截图、把文件拖进来）"
+            aria-label="添加文件"
+            disabled={disabled || busy}
+            onClick={() => fileRef.current?.click()}
           >
-            <button type="button" className={styles.iconBtn} title="引用或添加文件" aria-label="引用或添加文件" disabled={disabled || busy}>
-              <Icon name="plus" size={17} />
-            </button>
-          </Popover>
-        ) : (
-          acceptFiles && (
-            <button
-              type="button"
-              className={styles.iconBtn}
-              title="添加文件（也可以粘贴截图、把文件拖进来）"
-              aria-label="添加文件"
-              disabled={disabled || busy}
-              onClick={() => fileRef.current?.click()}
-            >
-              <Icon name="clip" size={17} />
-            </button>
-          )
+            <Icon name="clip" size={17} />
+          </button>
         )}
         {acceptFiles && (
           <input

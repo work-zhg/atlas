@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
 import { useClone, useMe, useRefresh, useSource } from "@/lib/hooks";
-import { sizeText } from "@/lib/kinds";
+import { sizeText } from "@/lib/size";
 import { allFolders, baseOf, extensionOf, stemOf } from "@/lib/paths";
 import type { Done, Tree, WikiFile } from "@/lib/types";
 

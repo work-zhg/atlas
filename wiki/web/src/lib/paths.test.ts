@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allFolders, extensionOf, fileHref, folderTree, resolveLink, stemOf } from "./paths";
+import { allFolders, extensionOf, fileHref, resolveLink, stemOf } from "./paths";
 import type { WikiFile } from "./types";
 
 const file = (path: string): WikiFile => ({ path, kind: "markdown", size: 1, blob_id: path });
@@ -39,13 +39,6 @@ describe("文件里的链接", () => {
 
 describe("目录", () => {
   const files = ["首页.md", "产品/a.md", "产品/深/b.md", "技术/第 10 章/c.md", "技术/第 2 章/d.md"].map(file);
-
-  it("按文件夹收起来，顺序和给的一样", () => {
-    const root = folderTree(files);
-    expect(root.files.map((f) => f.path)).toEqual(["首页.md"]);
-    expect(root.folders.map((f) => f.name)).toEqual(["产品", "技术"]);
-    expect(root.folders[0]?.folders[0]?.files[0]?.path).toBe("产品/深/b.md");
-  });
 
   it("能选的文件夹，包括只装着文件夹的", () => {
     expect(allFolders(files)).toEqual(["产品", "产品/深", "技术", "技术/第 2 章", "技术/第 10 章"]);

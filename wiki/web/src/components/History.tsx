@@ -2,7 +2,7 @@
 
 import { dateTime, EmptyState, ErrorBox, Icon, LoadMore, PersonAvatar } from "@atlas/ui";
 import { Button, Drawer, Segmented, Spin, Tag } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useRevert } from "@/lib/actions";
 import { useDiff, useHistory } from "@/lib/hooks";
@@ -33,28 +33,21 @@ interface EntryProps {
   undone: boolean;
   first: boolean;
   editable: boolean;
-  opened?: boolean;
   onReverted: () => void;
 }
 
-function Entry({ project, entry, undone, first, editable, opened = false, onReverted }: EntryProps) {
-  const [open, setOpen] = useState(opened);
+function Entry({ project, entry, undone, first, editable, onReverted }: EntryProps) {
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const revert = useRevert(project);
   const again = entry.reverts !== null;
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const entryBox = box.current;
-    const scroller = opened ? entryBox?.closest(".ant-drawer-body") : null;
-    if (entryBox && scroller) scroller.scrollTop += entryBox.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  }, [opened]);
   const undo = async () => {
     setBusy(true);
     if (await revert(entry.commit, again ? "已恢复" : "已撤销")) onReverted();
     setBusy(false);
   };
   return (
-    <div className={styles.entry} ref={box}>
+    <div className={styles.entry}>
       <div className="wk-row">
         <b className="wk-grow">{entry.title}</b>
         {undone && <Tag>已撤销</Tag>}
@@ -98,20 +91,16 @@ function Changes({ project, commit }: { project: string; commit: string }) {
 interface HistoryDrawerProps {
   project: string;
   path: string;
-  commit: string | null;
   editable: boolean;
   onClose: () => void;
   onReverted: () => void;
 }
 
-export function HistoryDrawer({ project, path, commit, editable, onClose, onReverted }: HistoryDrawerProps) {
-  const [scope, setScope] = useState<"file" | "all">(commit || !path ? "all" : "file");
+export function HistoryDrawer({ project, path, editable, onClose, onReverted }: HistoryDrawerProps) {
+  const [scope, setScope] = useState<"file" | "all">(path ? "file" : "all");
   const history = useHistory(project, scope === "file" ? path : null);
-  const asked = useDiff(project, commit ?? "");
   const listed = useMemo(() => history.data?.pages.flatMap((p) => p.items) ?? [], [history.data]);
   const undone = useMemo(() => undoneIn(listed), [listed]);
-  const missing = commit && scope === "all" && !history.isLoading && !listed.some((e) => e.commit === commit) ? asked.data?.commit : undefined;
-  const entries = missing ? [missing, ...listed] : listed;
   const oldest = history.hasNextPage ? undefined : listed.at(-1)?.commit;
   return (
     <Drawer open title="修改记录" width={680} onClose={onClose}>
@@ -130,11 +119,11 @@ export function HistoryDrawer({ project, path, commit, editable, onClose, onReve
         <ErrorBox error={history.error} onRetry={() => void history.refetch()} />
       ) : history.isLoading ? (
         <Spin style={{ display: "block", marginTop: 60 }} />
-      ) : entries.length === 0 ? (
+      ) : listed.length === 0 ? (
         <EmptyState>暂无修改记录</EmptyState>
       ) : (
         <div className={styles.entries}>
-          {entries.map((e) => (
+          {listed.map((e) => (
             <Entry
               key={e.commit}
               project={project}
@@ -142,7 +131,6 @@ export function HistoryDrawer({ project, path, commit, editable, onClose, onReve
               undone={undone.has(e.commit)}
               first={scope === "all" && e.commit === oldest}
               editable={editable}
-              opened={e.commit === commit}
               onReverted={onReverted}
             />
           ))}

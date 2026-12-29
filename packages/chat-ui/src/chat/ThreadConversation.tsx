@@ -16,10 +16,15 @@ import type { ApprovalMode } from "../lib/events";
 import { newIdempotencyKey } from "../lib/id";
 import { refsOf, textOf } from "../lib/conversation";
 import { isStreamDone, type RunState } from "../lib/run-reducer";
-import { sourcesFor } from "../references/source";
+import { ChangeCard, HiddenCard } from "../references/ChangeCard";
+import { ChatContext } from "../references/chat";
+import { sourcesFor, type Changes, type ReferenceSource } from "../references/source";
+import { SourceButton } from "../references/SourceButton";
+import { useChanges } from "../references/useChanges";
+import { useBroughtDraft, useReferences, useRefsFromPages } from "../references/useReferences";
 import styles from "./chat.module.css";
 import { Composer, type ComposerFill } from "./Composer";
-import { MessageStream } from "./MessageStream";
+import { MessageStream, type AttachedCard } from "./MessageStream";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { ConversationReadOnly } from "./readOnly";
@@ -37,7 +42,7 @@ export interface ThreadConversationProps {
   submitRun?: SubmitRun;
   readOnlyHint?: ReactNode;
   denied?: ReactNode;
-  headerExtra?: ReactNode;
+  headerExtra?: ReactNode | ((sources: ReactNode) => ReactNode);
   notice?: ReactNode;
   onStreamState?: (s: ConversationStreamState) => void;
   onAgentClick?: (agentId: string) => void;
@@ -59,6 +64,17 @@ function withAttachments(text: string, paths: string[]): string {
 }
 
 const RETRY_TEXT = "继续";
+
+function cardsOf(source: ReferenceSource, { projects, changes, hidden }: Changes): AttachedCard[] {
+  const known = new Map(projects.map((p) => [p.id, p]));
+  return [
+    ...changes.flatMap((change) => {
+      const project = known.get(change.project_id);
+      return project ? [{ key: change.commit, at: change.at, card: <ChangeCard source={source} project={project} change={change} /> }] : [];
+    }),
+    ...hidden.map((at) => ({ key: `${source.system}|${at}`, at, card: <HiddenCard /> })),
+  ];
+}
 
 export function ThreadConversation({
   threadId,
@@ -163,7 +179,16 @@ export function ThreadConversation({
       ? () => void handleSend(lastQuestion.text, [], lastQuestion.refs).catch(() => undefined)
       : undefined;
   const [fill, setFill] = useState<ComposerFill>();
-  const onReuse = !readOnly ? (text: string, refs: ChatRef[]) => setFill({ text, refs, seq: Date.now() }) : undefined;
+  const refsHere = !hideHeader && !readOnly ? threadId : null;
+  const references = useReferences(threadId);
+  useRefsFromPages(refsHere, references.add);
+  useBroughtDraft(({ refs }) => refs.forEach(references.add));
+  const onReuse = !readOnly
+    ? (text: string, refs: ChatRef[]) => {
+        setFill({ text, seq: Date.now() });
+        references.replace(refs);
+      }
+    : undefined;
   const onRetry = !running && !readOnly ? () => void handleSend(RETRY_TEXT).catch(() => undefined) : undefined;
 
   const modeSelector = approval && !hideModePicker && (
@@ -198,10 +223,25 @@ export function ThreadConversation({
   const agent = threadQ.data;
   const skills = agent?.skills;
   const sources = useMemo(() => sourcesFor(skills ?? []), [skills]);
+  const changes = useChanges(sources, threadId, running);
+  const attached = sources.flatMap((s, i) => (changes[i]?.data ? cardsOf(s, changes[i].data) : []));
+  const mentioned = useMemo(() => [...messages].reverse().flatMap((m) => refsOf(m.content)), [messages]);
   if (denied && threadQ.error instanceof ApiError && [403, 404].includes(threadQ.error.status)) return <>{denied}</>;
+
+  const sourceButtons = sources.map((source, i) => (
+    <SourceButton
+      key={source.system}
+      source={source}
+      references={readOnly ? undefined : references}
+      mentioned={mentioned}
+      changes={changes[i]}
+      actsAs={agent?.acts_as ?? undefined}
+    />
+  ));
 
   return (
     <ConversationReadOnly.Provider value={readOnly}>
+    <ChatContext.Provider value={refsHere}>
     <section className={`${styles.pane} ${styles.chat}`} aria-label="对话">
       {!hideHeader && (
       <header className={`${styles.paneHead} ${styles.chatHead}`}>
@@ -242,7 +282,9 @@ export function ThreadConversation({
             <span style={{ color: "var(--fg-3)", fontSize: 13 }}>{threadQ.isLoadingError ? "对话" : "加载会话…"}</span>
           )}
         </div>
-        {headerExtra && <div style={{ marginLeft: "auto" }}>{headerExtra}</div>}
+        <div style={{ marginLeft: "auto" }}>
+          {typeof headerExtra === "function" ? headerExtra(sourceButtons) : (<>{sourceButtons}{headerExtra}</>)}
+        </div>
       </header>
       )}
 
@@ -276,6 +318,7 @@ export function ThreadConversation({
         failureHint={failureHint}
         renderUserMessage={renderUserMessage}
         slowStart={agent?.model_choice?.switchable === false}
+        attached={attached}
       />
 
       {notice && (
@@ -312,10 +355,11 @@ export function ThreadConversation({
           foot={hideHeader ? undefined : "内容由 AI 生成，请核实重要信息"}
           fill={fill}
           sources={sources}
-          actsAs={agent?.acts_as ?? undefined}
+          references={references}
         />
       )}
     </section>
+    </ChatContext.Provider>
     </ConversationReadOnly.Provider>
   );
 }

@@ -2,8 +2,9 @@
 
 import { type MouseEvent, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { columnName, columnWidths, isNumber, type Range, rangeName, rangeOf, rangeText } from "@/lib/cells";
-import type { Sheet } from "@/lib/types";
+import { cellAt as placeOf, columnName, columnWidths, isNumber, type Range, rangeName, rangeOf, rangeText } from "@/lib/cells";
+import { rowWith } from "@/lib/cite";
+import type { CellChange, FileDiff, Sheet } from "@/lib/types";
 
 import type { Quote } from "./quote";
 import styles from "./preview.module.css";
@@ -13,14 +14,45 @@ const SPARE_ROWS = 12;
 const MIN_ROWS = 10;
 const MIN_COLUMNS = 6;
 const HEAD_PX = 48;
+const MARK_ROOM = "    ";
 
-export function SheetView({ sheets, onQuote }: { sheets: Sheet[]; onQuote: (quote: Quote | null) => void }) {
-  const [index, setIndex] = useState(0);
+interface Marks {
+  cells: Map<string, CellChange>;
+  added: Set<number>;
+  first?: number;
+}
+
+const NO_MARKS: Marks = { cells: new Map(), added: new Set() };
+const keyOf = (r: number, c: number) => `${r}:${c}`;
+
+function marksIn(sheet: string, { cells, rows }: Pick<FileDiff, "cells" | "rows">): Marks {
+  const changed = new Map(
+    cells.filter((x) => x.sheet === sheet).map((x) => {
+      const { r, c } = placeOf(x.cell);
+      return [keyOf(r, c), x];
+    }),
+  );
+  const added = new Set(rows.filter((x) => x.sheet === sheet && x.op === "+").map((x) => x.row - 1));
+  const touched = [...added, ...[...changed.values()].map((x) => placeOf(x.cell).r)];
+  return { cells: changed, added, first: touched.length ? Math.min(...touched) : undefined };
+}
+
+interface SheetViewProps {
+  sheets: Sheet[];
+  changes?: Pick<FileDiff, "cells" | "rows">;
+  cited?: string;
+  onQuote: (quote: Quote | null) => void;
+}
+
+export function SheetView({ sheets, changes, cited, onQuote }: SheetViewProps) {
+  const found = useMemo(() => (cited ? rowWith(sheets, cited) : null), [sheets, cited]);
+  const marks = useMemo(() => sheets.map((s) => (changes ? marksIn(s.name, changes) : NO_MARKS)), [sheets, changes]);
+  const [index, setIndex] = useState(() => found?.sheet ?? Math.max(0, marks.findIndex((m) => m.first !== undefined)));
   const sheet = sheets[Math.min(index, sheets.length - 1)];
   if (!sheet) return <p className="wk-muted">暂无内容</p>;
   return (
     <div className={styles.sheet}>
-      <Grid key={index} sheet={sheet} onQuote={onQuote} />
+      <Grid key={index} sheet={sheet} marks={marks[index] ?? NO_MARKS} cited={found?.sheet === index ? found.row : undefined} onQuote={onQuote} />
       {(sheets.length > 1 || sheet.name) && (
         <div className={styles.tabs} role="tablist">
           {sheets.map((s, i) => (
@@ -35,6 +67,7 @@ export function SheetView({ sheets, onQuote }: { sheets: Sheet[]; onQuote: (quot
               }}
             >
               {s.name}
+              {marks[i]?.first !== undefined && <i className={styles.dot} title="有改动" />}
             </button>
           ))}
         </div>
@@ -50,14 +83,28 @@ function cellAt(e: MouseEvent): Cell | null {
   return td ? { r: Number(td.dataset.r), c: Number(td.dataset.c) } : null;
 }
 
-function Grid({ sheet, onQuote }: { sheet: Sheet; onQuote: (quote: Quote | null) => void }) {
+interface GridProps {
+  sheet: Sheet;
+  marks: Marks;
+  cited?: number;
+  onQuote: (quote: Quote | null) => void;
+}
+
+function Grid({ sheet, marks, cited, onQuote }: GridProps) {
   const { rows, name, truncated } = sheet;
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 640 });
   const [from, setFrom] = useState<Cell | null>(null);
   const [picked, setPicked] = useState<Range | null>(null);
   const columns = useMemo(() => Math.max(MIN_COLUMNS, ...rows.map((r) => r.length)), [rows]);
-  const widths = useMemo(() => columnWidths(rows, columns), [rows, columns]);
+  const widths = useMemo(() => {
+    const both = [...marks.cells.values()].map((x) => {
+      const row: string[] = [];
+      row[placeOf(x.cell).c] = `${x.old}${MARK_ROOM}${x.new}`;
+      return row;
+    });
+    return columnWidths([...both, ...rows], columns);
+  }, [rows, columns, marks]);
   const count = Math.max(rows.length, MIN_ROWS);
   const first = Math.max(0, Math.floor(view.top / ROW_PX) - SPARE_ROWS);
   const last = Math.min(count, Math.ceil((view.top + view.height) / ROW_PX) + SPARE_ROWS);
@@ -69,6 +116,11 @@ function Grid({ sheet, onQuote }: { sheet: Sheet; onQuote: (quote: Quote | null)
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
+
+  const goTo = cited ?? marks.first;
+  useEffect(() => {
+    if (goTo !== undefined && box.current) box.current.scrollTop = goTo * ROW_PX - box.current.clientHeight / 3;
+  }, [goTo]);
 
   useEffect(() => {
     if (!from) return;
@@ -126,13 +178,21 @@ function Grid({ sheet, onQuote }: { sheet: Sheet; onQuote: (quote: Quote | null)
           <tbody>
             {first > 0 && <tr style={{ height: first * ROW_PX }} />}
             {Array.from({ length: last - first }, (_, i) => first + i).map((r) => (
-              <tr key={r}>
+              <tr key={r} data-added={marks.added.has(r) || undefined} data-cited={r === cited || undefined}>
                 <th>{r + 1}</th>
                 {widths.map((_, c) => {
                   const text = rows[r]?.[c] ?? "";
+                  const change = marks.cells.get(keyOf(r, c));
                   return (
                     <td key={c} data-r={r} data-c={c} data-on={inside(r, c) || undefined} data-number={isNumber(text) || undefined}>
-                      {text}
+                      {change ? (
+                        <>
+                          {change.old && <del>{change.old}</del>}
+                          {change.new && <ins>{change.new}</ins>}
+                        </>
+                      ) : (
+                        text
+                      )}
                     </td>
                   );
                 })}

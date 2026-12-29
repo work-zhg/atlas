@@ -45,11 +45,11 @@ export function useTree(id: string, enabled: boolean) {
   return useQuery({ queryKey: ["tree", id], queryFn: () => api.get(`/projects/${id}/tree`), enabled });
 }
 
-export function usePreview(id: string, path: string, blob: string | undefined, commit: string | null) {
+export function usePreview(id: string, path: string, version: string | undefined, commit: string | null) {
   return useQuery({
-    queryKey: ["preview", id, path, blob],
+    queryKey: ["preview", id, path, version],
     queryFn: () => api.get(`/projects/${id}/preview`, { path, commit }),
-    enabled: !!blob,
+    enabled: !!version,
     staleTime: Infinity,
     placeholderData: (last: Preview | undefined) => (last?.path === path ? last : undefined),
     refetchInterval: (query) => (query.state.data?.state === "running" ? POLL_MS : false),
@@ -94,6 +94,10 @@ export function useDiff(id: string, commit: string) {
     enabled: commit !== "",
     staleTime: Infinity,
   });
+}
+
+export function useStanding(id: string, commit: string) {
+  return useQuery({ queryKey: ["standing", id, commit], queryFn: () => api.get(`/projects/${id}/commits/${commit}/standing`) });
 }
 
 export function useSearch(q: string, project?: string, limit = 20) {
@@ -141,7 +145,7 @@ export function useRefresh(id: string) {
   return useCallback(
     () =>
       Promise.all(
-        [["tree", id], ["history", id], ["project", id], ["search"], ["projects"]].map((queryKey) => qc.invalidateQueries({ queryKey })),
+        [["tree", id], ["history", id], ["standing", id], ["project", id], ["search"], ["projects"]].map((queryKey) => qc.invalidateQueries({ queryKey })),
       ),
     [qc, id],
   );

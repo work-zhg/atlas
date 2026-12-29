@@ -12,6 +12,11 @@ export function splitArticle(text: string): Article {
   return found ? { title: plainText(found[1]!), body: body.slice(found[0].length) } : { title: null, body };
 }
 
+export function titleOf(line: string): string | null {
+  const found = TITLE.exec(line);
+  return found && plainText(found[1]!);
+}
+
 export function plainText(inline: string): string {
   return inline
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")

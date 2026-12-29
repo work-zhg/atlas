@@ -11,6 +11,9 @@
 | `errors.ts` | `ApiError`：`status`、`code`（按它判断怎么做）、`message`（直接给人看）、`details`、`requestId` |
 | `session.ts` | `webClient(apiBase)`：带登录 Cookie、CSRF 头，401 时续期一次再重发；`loginUrl`、`logout` |
 | `level.ts` | 数据级别 `Level` 的比较：`atLeast`、`higher` |
+| `chat-draft.ts` | 带着引用和文字打开对话页：`chatDraftUrl` 拼地址，`readChatDraft` 在对话页读出来；引用的形状 `ChatRef`、最多几项 `MAX_REFS` |
+| `chat-link.ts` | 从对话打开的页面引用回原来的对话：对话页用 `withChat` 拼链接、`listenForRefs` 收；别的页面用 `takeFromChat` 认出来自哪段对话、`sendToChat` 送回去 |
+| `file-tree.ts` | 一列文件路径排成目录树 `folderTree`；`baseOf`、`folderOf` |
 | `save.ts` | `saveFile`：让浏览器把内容存成文件 |
 
 ## 用法

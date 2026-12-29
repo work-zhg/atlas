@@ -377,6 +377,38 @@
   box-shadow: inset 0 0 0 1px var(--primary-hover);
 }
 
+.grid td del,
+.grid td ins {
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.grid td del {
+  margin-right: 5px;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.grid td ins,
+.grid tr[data-added] td {
+  background: #d1fae5;
+  color: #065f46;
+  text-decoration: none;
+}
+
+.grid tr[data-cited] td {
+  background: #fef3c7;
+}
+
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
 .more {
   padding: 8px 12px;
   border-top: 1px solid var(--line);

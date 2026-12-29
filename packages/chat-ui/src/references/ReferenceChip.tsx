@@ -1,6 +1,7 @@
-import { Icon } from "@atlas/ui";
+import { Icon, type IconName } from "@atlas/ui";
 import type { ChatRef } from "@atlas/web-core";
 
+import { usePageLink } from "./chat";
 import styles from "./references.module.css";
 import { sourceOf } from "./source";
 
@@ -9,25 +10,31 @@ interface Props {
   onRemove?: () => void;
 }
 
+function iconOf({ system, item }: ChatRef): IconName {
+  if (item.endsWith("/")) return "folder";
+  return item.includes("/") ? "file" : (sourceOf(system)?.icon ?? "link");
+}
+
 export function ReferenceChip({ value, onRemove }: Props) {
+  const pageLink = usePageLink();
   const body = (
     <>
-      <Icon name={sourceOf(value.system)?.icon ?? "link"} size={13} />
+      <Icon name={iconOf(value)} size={13} />
       <span className={styles.name}>{value.name}</span>
       {value.place && <span className={styles.place}>{value.place}</span>}
       {value.quote && <span className={styles.quote}>{value.quote.replace(/\s+/g, " ")}</span>}
     </>
   );
   const title = [value.place, value.name].filter(Boolean).join(" / ") + (value.quote ? `\n${value.quote}` : "");
-  if (!onRemove && value.href)
-    return (
-      <a className={styles.chip} href={value.href} target="_blank" rel="noopener noreferrer" title={title}>
-        {body}
-      </a>
-    );
   return (
     <span className={styles.chip} title={title}>
-      {body}
+      {value.href ? (
+        <a className={styles.what} {...pageLink(value.href)}>
+          {body}
+        </a>
+      ) : (
+        <span className={styles.what}>{body}</span>
+      )}
       {onRemove && (
         <button type="button" className={styles.remove} onClick={onRemove} aria-label={`移除引用 ${value.name}`}>
           <Icon name="x" size={12} />

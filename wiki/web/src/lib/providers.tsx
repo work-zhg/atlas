@@ -11,9 +11,12 @@ import { useState, type ReactNode } from "react";
 import { atlasTheme } from "@atlas/ui";
 import { requestDefaults } from "@atlas/web-core";
 
+import { FromChat, useOpenedFromChat } from "./chat";
+
 dayjs.locale("zh-cn");
 
 export function Providers({ children }: { children: ReactNode }) {
+  const chat = useOpenedFromChat();
   const [client] = useState(
     () =>
       new QueryClient({
@@ -27,7 +30,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <AntdRegistry>
       <ConfigProvider locale={zhCN} theme={atlasTheme} button={{ autoInsertSpace: false }}>
         <QueryClientProvider client={client}>
-          <AntdApp>{children}</AntdApp>
+          <AntdApp>
+            <FromChat.Provider value={chat}>{children}</FromChat.Provider>
+          </AntdApp>
         </QueryClientProvider>
       </ConfigProvider>
     </AntdRegistry>

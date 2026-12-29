@@ -79,6 +79,10 @@
   font-size: 12px;
 }
 
+.lines {
+  content-visibility: auto;
+}
+
 .line {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
@@ -86,6 +90,16 @@
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.lines[data-numbered] .line {
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 12px;
+  font: 13px/24px var(--mono);
+}
+
+.lines[data-numbered] i {
+  text-align: right;
 }
 
 .line i {
@@ -149,4 +163,74 @@
 .cell ins {
   background: #d1fae5;
   color: #065f46;
+}
+
+.boxed {
+  margin: 0 0 16px;
+  padding: 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-1);
+  color: var(--fg);
+  font: 12.5px/1.7 var(--mono);
+}
+
+.above {
+  margin-bottom: 20px;
+}
+
+.below {
+  margin-top: 14px;
+}
+
+.marked del,
+.marked ins {
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.marked del {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.marked ins {
+  background: #d1fae5;
+  color: #065f46;
+  text-decoration: none;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 9px 10px 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-side);
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg-3);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .bar {
+    flex-wrap: wrap;
+  }
+
+  .what {
+    flex-basis: 100%;
+  }
 }

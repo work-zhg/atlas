@@ -1,0 +1,37 @@
+.file {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 25%;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.word {
+  background: #2b579a;
+}
+
+.sheet {
+  background: #1f7a4d;
+}
+
+.slides {
+  background: #c8502d;
+}
+
+.pdf {
+  background: #d1353a;
+}
+
+.plain {
+  color: var(--fg-4);
+}
+
+.image {
+  color: #8b5cf6;
+}
+
+.code {
+  color: #0891b2;
+}

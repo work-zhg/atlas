@@ -16,7 +16,7 @@ import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { Sidebar } from "@/components/Sidebar";
 import { openChat, useAnnounce, useRemoveProject, wikiRef } from "@/lib/actions";
 import { api } from "@/lib/api";
-import { isMissing, useProject, useTree } from "@/lib/hooks";
+import { isMissing, useDiff, useProject, useTree } from "@/lib/hooks";
 import { fileHref, folderOf } from "@/lib/paths";
 import type { Done, Project } from "@/lib/types";
 
@@ -66,22 +66,20 @@ function Reading() {
   const project = projectQ.data;
   const treeQ = useTree(id, !!project && project.status !== "creating");
   const tree = treeQ.data;
-  const path = asked ?? tree?.home ?? tree?.files[0]?.path ?? "";
+  const diffQ = useDiff(id, commit ?? "");
+  const change = commit ? diffQ.data : undefined;
+  const inside = asked?.endsWith("/") ? tree?.files.find((f) => f.path.startsWith(asked))?.path : undefined;
+  const path = inside ?? asked ?? change?.files[0]?.path ?? tree?.home ?? tree?.files[0]?.path ?? "";
   const file = tree?.files.find((f) => f.path === path);
+  const changed = change?.files.some((f) => f.path === path);
 
-  useEffect(() => {
-    if (commit) setDialog("history");
-  }, [commit]);
   useEffect(() => {
     void qc.invalidateQueries({ queryKey: ["tree", id] });
   }, [qc, id, asked]);
 
   const goHome = useCallback(() => router.replace(fileHref(id)), [router, id]);
   const announce = useAnnounce(id, goHome);
-  const close = () => {
-    setDialog(null);
-    if (commit) router.replace(fileHref(id, asked));
-  };
+  const close = () => setDialog(null);
   const moved = (text: string, done: Done) => {
     announce(text, done);
     router.replace(fileHref(id, done.path));
@@ -138,9 +136,22 @@ function Reading() {
         <ErrorBox error={treeQ.error} onRetry={() => void treeQ.refetch()} />
       </div>
     );
-  else if (!tree) content = <Spin style={{ display: "block", margin: "120px auto" }} />;
-  else if (file)
-    content = <FilePane key={file.path} project={project} tree={tree} file={file} treeButton={treeButton} onOpen={setDialog} onDeleted={(text, done) => (announce(text, done), goHome())} />;
+  else if (!tree || diffQ.isLoading) content = <Spin style={{ display: "block", margin: "120px auto" }} />;
+  else if (file || changed)
+    content = (
+      <FilePane
+        key={`${path}@${commit ?? ""}`}
+        project={project}
+        tree={tree}
+        path={path}
+        file={file}
+        change={change}
+        cited={params.get("q") ?? undefined}
+        treeButton={treeButton}
+        onOpen={setDialog}
+        onDeleted={(text, done) => (announce(text, done), goHome())}
+      />
+    );
   else
     content = (
       <div className={styles.state}>
@@ -188,10 +199,11 @@ function Reading() {
           />
         )}
         {tree && !tree.stale && tree.edit.reason && ["push_rule", "repo_missing"].includes(tree.edit.reason) && <Alert banner type="warning" message={tree.edit.message} />}
+        {diffQ.isLoadingError && <Alert banner type="warning" message={errorText(diffQ.error)} />}
         {content}
       </main>
       {dialog === "settings" && <SettingsDrawer id={id} onClose={close} />}
-      {dialog === "history" && <HistoryDrawer project={id} path={commit ? "" : path} commit={commit} editable={editable} onClose={close} onReverted={reverted} />}
+      {dialog === "history" && <HistoryDrawer project={id} path={path} editable={editable} onClose={close} onReverted={reverted} />}
       {dialog === "local" && <LocalDialog project={id} canPush={project.level !== "READ" && !project.archived} onClose={close} />}
       {tree && dialog === "upload" && <UploadDialog project={id} tree={tree} folder={folderOf(path)} onClose={close} onDone={announce} />}
       {tree && file && dialog === "source" && <SourceDialog project={id} path={path} commit={tree.commit} onClose={close} />}

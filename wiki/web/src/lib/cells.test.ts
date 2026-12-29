@@ -1,9 +1,17 @@
 import { expect, it } from "vitest";
 
-import { columnName, columnWidths, isNumber, rangeName, rangeOf, rangeText } from "./cells";
+import { cellAt, columnName, columnWidths, isNumber, rangeName, rangeOf, rangeText } from "./cells";
 
 it("列名和 Excel 一样", () => {
   expect([0, 25, 26, 51, 52, 701, 702].map(columnName)).toEqual(["A", "Z", "AA", "AZ", "BA", "ZZ", "AAA"]);
+});
+
+it.each([
+  ["A1", 0, 0],
+  ["B12", 11, 1],
+  ["AA3", 2, 26],
+])("单元格名称对应的行列：%s", (name, r, c) => {
+  expect(cellAt(name)).toEqual({ r, c });
 });
 
 it("从哪个角开始选都一样", () => {

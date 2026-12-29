@@ -1,15 +1,15 @@
 "use client";
 
-import { ErrorBox, Icon, LoadMore, SearchInput, useDebounced } from "@atlas/ui";
+import { ErrorBox, FileIcon, Highlight, Icon, LoadMore, SearchInput, useDebounced } from "@atlas/ui";
+import { type Folder, folderTree } from "@atlas/web-core";
 import { Button, Dropdown, Spin, type MenuProps } from "antd";
 import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { useProjects, useSearch } from "@/lib/hooks";
-import { baseOf, fileHref, type Folder, folderTree } from "@/lib/paths";
+import { baseOf, fileHref } from "@/lib/paths";
 import type { Project, Tree, WikiFile } from "@/lib/types";
 
-import { FileIcon, Highlight } from "./bits";
 import styles from "./reader.module.css";
 
 const OPEN_ALL_BELOW = 30;
@@ -51,7 +51,7 @@ function Leaf({ project, file, current, depth }: { project: string; file: WikiFi
 
 interface BranchProps {
   project: string;
-  folder: Folder;
+  folder: Folder<WikiFile>;
   current: string;
   depth: number;
   isOpen: (path: string) => boolean;

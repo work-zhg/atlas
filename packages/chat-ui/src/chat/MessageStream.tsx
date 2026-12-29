@@ -3,7 +3,7 @@
 import { copyText, errorText, Icon } from "@atlas/ui";
 import type { ChatRef } from "@atlas/web-core";
 import { Alert, App, Button, Skeleton, Tag } from "antd";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 
 import { useRunTrace } from "../api/runs";
 import type { Message } from "../api/types";
@@ -11,6 +11,7 @@ import { Markdown } from "../components/Markdown";
 import { relativeTime } from "../lib/format";
 import { endedWithoutAnswer, planConversation, timelineEntries, waitingSince, type ConversationEntry } from "../lib/conversation";
 import type { AgentModeData, ApprovalMode } from "../lib/events";
+import { byTurn, LIVE_TURN } from "../lib/turns";
 import { APPROVAL_MODE_LABEL, cliModeLabel, mcpDriftText } from "../lib/labels";
 import {
   isStreamDone,
@@ -55,6 +56,19 @@ interface Props {
   failureHint?: ReactNode;
   renderUserMessage?: (message: Message, text: string, runId: string | null) => ReactNode | undefined;
   slowStart?: boolean;
+  attached?: AttachedCard[];
+}
+
+export interface AttachedCard {
+  key: string;
+  at: string;
+  card: ReactNode;
+}
+
+const NOTHING_ATTACHED: AttachedCard[] = [];
+
+function Attached({ cards }: { cards: AttachedCard[] | undefined }) {
+  return cards?.map(({ key, card }) => <Fragment key={key}>{card}</Fragment>);
 }
 
 function startedRuns(entries: ConversationEntry[], showLive: boolean, liveRunId: string | undefined): Map<string, string> {
@@ -413,6 +427,7 @@ export function MessageStream({
   failureHint,
   renderUserMessage,
   slowStart = false,
+  attached = NOTHING_ATTACHED,
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -435,7 +450,9 @@ export function MessageStream({
     };
   }, []);
 
-  const { entries, showLive } = planConversation(messages, live, liveRunId);
+  const plan = planConversation(messages, live, liveRunId);
+  const { entries, showLive } = plan;
+  const cards = byTurn(attached, plan, hasMore);
   const preparing =
     slowStart &&
     live?.status === "running" &&
@@ -461,13 +478,19 @@ export function MessageStream({
 
       {entries.map((e) =>
         e.kind === "user" ? (
-          <UserMessage
-            key={e.message.id}
-            text={e.text}
-            refs={e.refs}
-            custom={renderUserMessage?.(e.message, e.text, runOfUser?.get(e.message.id) ?? null)}
-            onReuse={onReuse}
-          />
+          <Fragment key={e.message.id}>
+            <UserMessage
+              text={e.text}
+              refs={e.refs}
+              custom={renderUserMessage?.(e.message, e.text, runOfUser?.get(e.message.id) ?? null)}
+              onReuse={onReuse}
+            />
+            {cards.has(e.message.id) && (
+              <div className={styles.msg}>
+                <Attached cards={cards.get(e.message.id)} />
+              </div>
+            )}
+          </Fragment>
         ) : (
           <div key={e.message.id} className={styles.msg}>
             <div className={styles.msgHead}>
@@ -488,6 +511,7 @@ export function MessageStream({
               fallback={e.useLiveFallback ? live : undefined}
               onRetry={e.canRegenerate ? onRetry : undefined}
             />
+            <Attached cards={cards.get(e.message.id)} />
             <MessageActions
               threadId={threadId}
               messageId={e.feedbackMessageId}
@@ -527,6 +551,7 @@ export function MessageStream({
           )}
 
           <TurnTimeline state={live} streaming={!isStreamDone(live.status)} />
+          <Attached cards={cards.get(LIVE_TURN)} />
 
           {live.status === "running" &&
             (waitingSince(live) !== undefined ? (

@@ -20,6 +20,7 @@ interface FilePreviewProps {
   tree: Tree;
   preview: Preview;
   body: string;
+  cited?: string;
   onQuote: (quote: Quote | null) => void;
 }
 
@@ -37,7 +38,7 @@ function Unseen({ project, preview, children }: { project: string; preview: Prev
   );
 }
 
-export const FilePreview = memo(function FilePreview({ project, tree, preview, body, onQuote }: FilePreviewProps) {
+export const FilePreview = memo(function FilePreview({ project, tree, preview, body, cited, onQuote }: FilePreviewProps) {
   if (preview.state === "running")
     return (
       <div className={styles.waiting} role="status">
@@ -65,9 +66,9 @@ export const FilePreview = memo(function FilePreview({ project, tree, preview, b
         </div>
       );
     case "pdf":
-      return <PdfView key={preview.blob_id} project={project} preview={preview} />;
+      return <PdfView key={preview.blob_id} project={project} preview={preview} cited={cited} />;
     case "sheets":
-      return <SheetView key={preview.path} sheets={preview.sheets ?? []} onQuote={onQuote} />;
+      return <SheetView key={preview.path} sheets={preview.sheets ?? []} cited={cited} onQuote={onQuote} />;
     case "text":
       return (
         <>

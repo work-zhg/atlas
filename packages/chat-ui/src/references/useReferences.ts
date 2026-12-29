@@ -1,9 +1,9 @@
-import { MAX_REFS, type ChatRef } from "@atlas/web-core";
+import { listenForRefs, MAX_REFS, readChatDraft, type ChatDraft, type ChatRef } from "@atlas/web-core";
 import { App } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { readDraft, saveDraft } from "../lib/draft";
-import { sameRef } from "./source";
+import { withRef } from "./refs";
 
 function keptRefs(key: string): ChatRef[] {
   try {
@@ -13,25 +13,56 @@ function keptRefs(key: string): ChatRef[] {
   }
 }
 
-export function useReferences(draftKey: string | undefined) {
+export interface References {
+  refs: ChatRef[];
+  add: (ref: ChatRef) => boolean;
+  remove: (ref: ChatRef) => void;
+  replace: (refs: ChatRef[]) => void;
+}
+
+export function useReferences(draftKey: string | undefined): References {
   const { message } = App.useApp();
   const [refs, setRefs] = useState<ChatRef[]>([]);
+  const now = useRef<ChatRef[]>([]);
   const key = draftKey && `${draftKey}:refs`;
-  useEffect(() => {
-    if (key) setRefs((now) => (now.length ? now : keptRefs(key)));
-  }, [key]);
   const replace = useCallback(
     (next: ChatRef[]) => {
+      now.current = next;
       setRefs(next);
       saveDraft(key, next.length ? JSON.stringify(next) : "");
     },
     [key],
   );
-  const add = (ref: ChatRef) => {
-    if (refs.some((r) => sameRef(r, ref))) return;
-    if (refs.length >= MAX_REFS) message.warning(`最多引用 ${MAX_REFS} 项，更多内容请引用整个项目`);
-    else replace([...refs, ref]);
-  };
-  const remove = (ref: ChatRef) => replace(refs.filter((r) => r !== ref));
-  return { refs, replace, add, remove };
+  useEffect(() => {
+    if (key) replace(now.current.length ? now.current : keptRefs(key));
+  }, [key, replace]);
+  const add = useCallback(
+    (ref: ChatRef) => {
+      const next = withRef(now.current, ref);
+      if (next.length > MAX_REFS) {
+        message.warning(`最多引用 ${MAX_REFS} 项，更多内容请引用上一级文件夹或整个项目`);
+        return false;
+      }
+      if (next !== now.current) replace(next);
+      return true;
+    },
+    [message, replace],
+  );
+  const remove = useCallback((ref: ChatRef) => replace(now.current.filter((r) => r !== ref)), [replace]);
+  return { refs, add, remove, replace };
+}
+
+export function useRefsFromPages(chat: string | null, add: References["add"]): void {
+  useEffect(() => (chat ? listenForRefs(chat, add) : undefined), [chat, add]);
+}
+
+export function useBroughtDraft(onDraft: (draft: ChatDraft) => void): void {
+  const take = useRef(onDraft);
+  take.current = onDraft;
+  useEffect(() => {
+    const brought = readChatDraft(window.location.hash);
+    if (!brought) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    take.current(brought);
+  }, []);
 }
